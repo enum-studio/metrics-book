@@ -322,16 +322,16 @@ def dbt_manifest(project: Path, *, compiled: bool = True) -> Manifest:
     `dbt compile` of the project's own models, so each carries the SQL it reads
     (`compiled_code`); with `compiled` False, from `dbt parse`. Raises
     ManifestUnavailableError with the reason when dbt cannot compile it."""
-    from metrics_book.dbt_rules.dialect import offline_compile
+    from metrics_book.dbt_rules.dialect import compile_project
     from metrics_book.dbt_rules.harness import HarnessError, dev_harness
 
     try:
         with dev_harness(project) as harness:
             if compiled:
-                offline_compile(harness)
+                manifest = compile_project(harness)
             else:
                 harness.dbt("parse")
-            manifest = json.loads((harness.target / "manifest.json").read_text())
+                manifest = json.loads((harness.target / "manifest.json").read_text())
     except (HarnessError, OSError, ValueError) as error:
         reason = str(error)[-500:] or type(error).__name__
         raise ManifestUnavailableError(reason) from error

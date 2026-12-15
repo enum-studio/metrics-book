@@ -807,7 +807,8 @@ file and grants no read or write operation.
   `/api/v1/me` and `/api/v1/shell` (`apps/web/index.html`) carry no
   `X-Opened-Here`, so those two answers always go uncompressed, the app's
   reuse of them included. What an unmarked document stores is
-  kept out of a marked one: its shared filters carry `opened_elsewhere`, which
+  kept out of a marked one: its shared filters, and the last entity it opened
+  on each entity page (`mb-last-entities`), carry `opened_elsewhere`, which
   a marked document does not read, and it records no early read
   (`apps/web/src/pages/shared-filters.ts`, `page-read.ts`). A residual risk
   remains: a person who reloads, signs in again or follows an in-app link
@@ -1021,7 +1022,7 @@ file and grants no read or write operation.
   declared query's rows and column metadata. Level 3 declares datasets, checked
   again by the host bridge before query, suggestion or export calls. Every
   data read still reaches the query service, Cerbos and audit. The one new
-  crossing is `block.action`: the host checks the action against the visible
+  crossing to the api is `block.action`: the host checks the action against the visible
   page's declared actions and requires the host page's transient user activation
   (`navigator.userActivation.isActive`). A call at load receives a refusal
   without posting. A click anywhere on the host page counts as activation,
@@ -1029,7 +1030,20 @@ file and grants no read or write operation.
   until that activation clears. Pending calls and further calls within the same
   activation receive the same refusal, even after the first call finishes.
   The host posts to the existing authenticated actions endpoint, which decides
-  and audits as usual. The frame never gets a
+  and audits as usual.
+  `block.open` crosses the same way and changes only the address. The host
+  builds the path from the block's `link` in the page file and one key of at
+  most 512 characters, written as one path segment; a control character and a
+  key of one or two dots are refused. So a script chooses no other folder, host
+  or query, but a key that spells the name of a page in that folder opens it.
+  It requires the same transient activation, and a block refuses a second call
+  while a page opens. It does not use the click up, so a script can open pages
+  under its declared link for some seconds after any click in the app. Those
+  pages are the project's own, write nothing by opening and make their own
+  access decision. The key, which a script may take from a row it read, then
+  stands in the reader's browser history and in the page request
+  (`pages/blocks/custom/open_security_test.ts`).
+  The frame never gets a
   credential or an open connect-src. Page previews admit only the existing
   constant bearer-authenticated preview frame, and no action POST.
   Block builds refuse links and non-JavaScript entries, cap each script at
@@ -1048,7 +1062,15 @@ file and grants no read or write operation.
   `/brand/fonts/` (no host, query, traversal or encoded form), and whose
   weight and style are a hundred step and `normal` or `italic`; at most 16.
   The `/report-frame` policy's `font-src` already names that folder at
-  `PUBLIC_BASE_URL`. After the look it writes the kit block, the
+  `PUBLIC_BASE_URL`, but the SDK's own policy inside the frame does not, so
+  the address never loads there. The SPA therefore reads the files a report
+  or a block names, by that same checked file name only and at most 16, from
+  its own origin, and writes each into the document as a `data:` font
+  (`reports/fonts.ts`): only an answer typed as exactly the font its name says,
+  with no redirect followed, and only its base64, at most 16 times in one
+  document, so nothing in an answer can end the rule. The files are public, the frame sends
+  no request for them and neither policy changes
+  (`reports/fonts_security_test.ts`). After the look it writes the kit block, the
   core's static `kit.css` bundled into the SPA, in a `<style>` of its own:
   `look.ts` refuses it if it holds `<`, a backslash, `url(`, `src(`, an image
   function, `expression(` or an at-rule but `@media`, `@keyframes`,
@@ -2082,6 +2104,9 @@ Crossing: authorization questions, the api's reads and writes.
   Cerbos decides `query` on the stored dataset again before any row is read.
   `read_query_result` and `download_query_result` decision and result audits
   include failures and the rows and bytes served. These reads never call anfra.
+  A table that joins several datasets, or has a Total row, writes its CSV in
+  the browser from answers it already read, so that file has no
+  `download_query_result` row; each read behind it is audited as a query.
 - MCP `query` and `get_query_page` return one page and a fresh `csv_url`.
   The page tool uses the same ownership, Cerbos `query` decision and
   `read_query_result` audits as REST. A result belongs to a principal,
@@ -3713,6 +3738,20 @@ from runtime resolution to the merge.
   reaches the read's later queries only at the next read: until then they
   check against the definitions of the sync the read began under, as the
   api did for every query between a redeploy and its catalog sync before.
+  The api also reads the definitions ahead: before it listens, after each
+  catalog sync, and after an anfra process restarts. Queries under one sync
+  share one call in flight. Reading ahead allows nothing more: an answer is
+  kept only for the sync it was read under, one that lands after a newer read
+  or an anfra restart is dropped, and a read that failed allows nothing. The
+  restart matters because a deploy replaces anfra before its catalog sync
+  passes. Residual: until the api notices the new anfra, a query can check
+  against the old one's definitions, as its compiled SQL can be the old one's.
+  It checks every 5 seconds, and waits on a process that does not answer, so
+  that takes up to about 20 seconds. When processes are removed and none is
+  new, nothing is noticed until the next passed catalog sync. A caller's own
+  passthrough never uses these definitions. A new definition's native that
+  reads beyond its arguments can then run in anfra before the plan wall refuses
+  its answer, instead of being refused first.
   Caller passthroughs are checked against `BOUND_PLAN_FUNCTIONS` alone, so a
   native a new definition adds is not reachable by a caller in that window.
   Each dataset's published row policy check (`publishedRowPolicies`) is
@@ -4318,6 +4357,9 @@ compile instead of two.
   plans the rail's badges and every page's default read as a person's open
   page plans it and compiles each query it sends, planned and deferred
   (`compile-pages-ahead.ts`).
+  Last come the queries a reader sends on picking another metric of a trend,
+  from the same plan. The boot leaves them to a pass of their own, once its
+  compiles have ended.
   Once in the 15 minutes before 00:00 UTC it plans them again as of the next
   day, whose periods end on that day, and compiles those queries the same way:
   SQL with fixed dates under its key without a day, and SQL keyed by its day
@@ -4349,9 +4391,10 @@ compile instead of two.
     row in the boot's probes, read-back or recompiles, and a page nobody
     reads leaves the table after a day.
   - *Behind readers.* It plans a page only while no reader's query waits for
-    anfra, and compiles under the same rule.
+    anfra, and compiles under the same rule. Each pass after the
+    boot's leaves one anfra process free where there is more than one.
   - *One audit row a pass.* `audit_event` gets one row a pass, action
-    `compile_ahead`, resource `compiled_sql` `pages:<boot|catalog|publish|midnight>`,
+    `compile_ahead`, resource `compiled_sql` `pages:<boot|closed_trends|catalog|publish|midnight>`,
     with the queries compiled in `rows`, written when the pass settles (the
     boot's may settle after the api serves). A pass that stops on an error
     writes `status` `error`. Usage counts `describe`, `query` and `view`
@@ -4801,8 +4844,23 @@ passthrough_not_allowed` with the field and the function, after Cerbos and
   `count_only` and `deny` only. An ad hoc field, and a field the
   catalog does not list, such as a measure its model's map leaves out, takes
   every tag of the models it reads, or of the whole catalog for a model whose
-  mart the catalog cannot name. A `year` column may be grouped by its year,
-  which equals its mask.
+  mart the catalog cannot name. One ad hoc measure does not: a listed metric
+  limited to dates, `m0: metric | where(f >= @a, f <= @b)`, is the number the
+  metric answers under those filters, so it takes the metric's tags and those
+  of each field in the `where`. The api reads that only from the exact text
+  the page planner and goals write (`filtered-metrics.ts`). Beside it the
+  query's structured input may hold only what a page and its export write:
+  `is` filters on a plain `model.field`, with a value and no modifier or
+  aggregation, and an export's pinned periods of one date field as a
+  condition. Each of their fields adds its tags as a field of the `where`
+  does. Any other operator or condition, a sort or a date drill keeps the
+  wider rule. A condition or filter on a field the catalog does not list,
+  whose tag does not fit or sits on no column it reads adds every tag of its
+  model and the ad hoc ones. The plan's proof runs on it unchanged, so a
+  filter on a masked column is refused as before. Under a row rule the row
+  plan proof refuses the filtered measure itself, so a page reads each period
+  in its own query there. A `year` column may be grouped by its year, which
+  equals its mask.
 - **Reference cycles.** The catalog sync gives a semantic field in or reading
   a reference cycle every tag in the project, not only its model's. This
   over-masks and fails closed, so it stays.
@@ -9437,7 +9495,7 @@ record attached to a metric period and a write decided by a metric tag
 ### Targets by day and by folder, 14 December 2026
 
 Extends "Period records and budget owners". The design is
-`docs/specs/2026-12-14-metric-targets.md`. Migration `0135_record_day_targets`.
+`docs/specs/2026-12-14-metric-targets.md`. Migration `0137_record_day_targets`.
 
 - **Complete days (rule 3).** On an `edit: owner` type, a deferred constraint
   trigger on `record_version` refuses a commit that leaves a calendar month with some
@@ -11031,6 +11089,31 @@ MCP `ask_question` tool are added in later waves and extend this section.
   and never read as a pattern, and each person's pages are gathered once a run,
   without nested loops, so neither an odd file name nor a flood of visits stops
   the rollup.
+- **A read ahead of a click is a full read.** A browser may read a page while
+  the pointer rests on its link (`docs/decisions/page_prefetch.md`). The
+  `X-Page-Prefetch` header marks it, and only a person's own browser session
+  can set the mark: a token, a service account, a visitor and an impersonated
+  view that send it are read and counted as ever. The credential check, Cerbos
+  decisions, row rules, masking, proofs and audit rows are those of the page's
+  own read. The mark takes away only: its queries run while no other waits and
+  leave half the slots free (its compiles are not held back), no other reader
+  waits on its answer, it is held to the first 120 of the person's 240
+  `browser_read` tokens, and its rows stay out of usage counts.
+  `audit_event.prefetch_id` names its rows, refused ones too, and the admin
+  audit read returns it, so the log shows which reads nobody had clicked for.
+  Over the reserve it answers 204 and plans and runs nothing.
+- **Reporting a page as opened.** `POST /api/v1/pages/{path}/opened` checks its
+  own credential, and only the same person's browser session, page and filters
+  make the id it looks for, a SHA-256 over all of them and the browser's
+  UUID. It takes an allowed page view under a minute old, once (a unique
+  index), writes one `open_prefetch` row, and returns only whether it did, so
+  it names no page the caller could not already read. Its one other effect is
+  that the waiting queries of that read take turns as the page's own would,
+  from the moment the allowance lets the call through, row or no row. It draws
+  on the `recent_visit` allowance. Accepted: a person who writes their
+  own requests can mark reads and never report them, which keeps the metrics
+  and datasets they read out of usage counts. The counts are advice; every row
+  is still in the audit log under their name.
 - **Threats left to the services.** Who may see a question, a usage count or
   `search_miss` is decided per request in the services through Cerbos, not by
   these grants: `api_rw` can read every row of these tables.

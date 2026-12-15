@@ -5,6 +5,7 @@ import {
 } from "@tanstack/react-query";
 import { useEffect, useRef } from "react";
 import { createRoot } from "react-dom/client";
+import { ownFontsQuery, withOwnFonts } from "./fonts";
 import { mountReport } from "./host";
 import { loadReportDatasets, definitionQuery, reportQuery } from "./data";
 import { previewParameters } from "./preview-parameters";
@@ -29,6 +30,10 @@ function Preview() {
       return {
         report,
         definition,
+        html: withOwnFonts(
+          definition.html,
+          await client.query(ownFontsQuery(definition.html)),
+        ),
         datasets: await loadReportDatasets(report.datasets),
       };
     },
@@ -43,7 +48,7 @@ function Preview() {
       if (!body) throw new Error("Preview frame unavailable");
       mounted = mountReport(
         body,
-        content.data.definition.html,
+        content.data.html,
         content.data.datasets,
         parameters.theme,
         content.data.report.label,

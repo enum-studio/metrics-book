@@ -146,6 +146,8 @@ build.duckdb_headroom
 build.target_requires_env
 build.target_requires_postgres
 chain_argument_unknown
+chain_load_incomplete
+chain_skip_load_invalid
 check.cache_bypass
 check.cache_evidence
 check.cache_hit
@@ -378,6 +380,7 @@ pages.subpage_orphan
 pages.subpage_unlisted
 pages.table_dataset
 pages.table_sort
+pages.table_totals
 pages.unknown_action
 pages.unknown_alert_rule
 pages.unknown_area
@@ -558,6 +561,7 @@ secrets.unknown_name
 secrets.value_on_command_line
 secrets.value_too_large
 semantic.breakdown_metric
+semantic.file_linked
 semantic.format_invalid
 semantic.importance_required
 semantic.moves_with_form

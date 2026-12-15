@@ -1,5 +1,5 @@
 {
-  "id": "2733f740-898e-4c67-b1a0-5b30c6cfdc7e",
+  "id": "d59dd036-acdf-4a6d-80ba-bef0ed4c844d",
   "prevId": "68b81e81-8904-4e14-9b77-ae47a29b6316",
   "version": "7",
   "dialect": "postgresql",
@@ -1250,6 +1250,12 @@
           "type": "text",
           "primaryKey": false,
           "notNull": false
+        },
+        "prefetch_id": {
+          "name": "prefetch_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
         }
       },
       "indexes": {
@@ -1345,6 +1351,38 @@
           "method": "btree",
           "with": {}
         },
+        "audit_event_prefetch_id_idx": {
+          "name": "audit_event_prefetch_id_idx",
+          "columns": [
+            {
+              "expression": "prefetch_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"audit_event\".\"prefetch_id\" is not null",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "audit_event_open_prefetch_uidx": {
+          "name": "audit_event_open_prefetch_uidx",
+          "columns": [
+            {
+              "expression": "prefetch_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"audit_event\".\"action\" = 'open_prefetch'",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
         "audit_event_at_id_idx": {
           "name": "audit_event_at_id_idx",
           "columns": [
@@ -1414,6 +1452,10 @@
         "audit_event_sync_result_check": {
           "name": "audit_event_sync_result_check",
           "value": "(\"audit_event\".\"action\"='sync_result')=(\"audit_event\".\"sync_grant_id\" is not null)"
+        },
+        "audit_event_open_prefetch_check": {
+          "name": "audit_event_open_prefetch_check",
+          "value": "\"audit_event\".\"action\" <> 'open_prefetch' or \"audit_event\".\"prefetch_id\" is not null"
         },
         "audit_event_decision_check": {
           "name": "audit_event_decision_check",

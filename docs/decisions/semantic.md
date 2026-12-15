@@ -1146,7 +1146,11 @@ warm-up reads for reader shapes it knows, so neither covered such a page.
   read, planned as a person's open page plans it, planned and deferred
   queries both, then compiled only
   (`apps/api/src/services/compile-pages-ahead.ts`). No row is read and no
-  answer kept.
+  answer kept. Last, since 14 December, the series of every trend metric a page
+  does not open on, as the browser asks for it once a reader picks the metric:
+  two queries a metric where the page compares. They are compiled and never
+  warmed, because warming them costs two queries a metric for every reader
+  shape, and a compile serves every shape.
 - **As whom.** `compile_ahead`, a reserved service account with no roles and
   no attributes, through catalog and page services of its own that decide and
   audit for it alone (`docs/security/threat_model.md`, "Every page's default
@@ -1164,7 +1168,12 @@ warm-up reads for reader shapes it knows, so neither covered such a page.
   SQL keyed by its day is compiled from the next day's start, as the
   midnight compile of stored requests does. A deploy inside that window
   compiles the next day's again. It plans a page and starts a compile only
-  while no reader waits for anfra.
+  while no reader waits for anfra. The boot's pass leaves the trends' other
+  metrics out, since the api waits for it before it serves, for up to 20
+  seconds; a pass of their own compiles them once the boot's compiles have
+  ended. Every pass over the pages after the boot's leaves one anfra process
+  free where there is more than one, so a reader who comes while it compiles
+  is sent there.
 - **What it keeps.** Each page query's SQL, stored as if read six days ago:
   it never outranks what readers asked, and a page nobody reads leaves the
   store after a day unless a pass compiles it again.
@@ -1207,6 +1216,26 @@ When this stops being right:
   for an ungoverned caller.
 - A project may name a data source other than `serve`.
 
+## Plans and definitions read before the api listens, 14 December 2026
+
+The first page read after a restart of the api was slow with every answer kept.
+Profit took 994 ms on the example project, against 336 ms once all was warm. No
+time went to anfra or the warehouse. The api parsed today's kept plans beside
+that first read, which held up its sign-in, rate limit and Postgres calls.
+
+The api now parses those plans before it listens, and reads each served
+dataset's definitions from anfra then too. Every query waits for its dataset's
+definitions before it runs. They are read again, in the background, after a
+catalog sync and after an anfra process restarts. The api waits for both at
+most 2 seconds, so a slow or stopped anfra never keeps it from starting.
+
+Parsing first, tried alone, took that read to 433 ms and the start from 9.5 to
+9.9 seconds.
+
+When this stops being right: a project's kept plans take longer than the 2
+seconds to parse. The rest is then parsed beside the first readers again, so
+parse in a worker thread instead.
+
 ## Answers warmed before readers ask, 11 December 2026
 
 The first read after a publish, a catalog sync, a new UTC day or a restart used
@@ -1231,7 +1260,8 @@ default state ahead of time, once per reader shape, into the kept answers
   api fail when the warm-up or the compile ahead ask for anything else.
 - **What it leaves cold.** A KPI's prior period, one query for every KPI with
   a sparkline on every page, is compiled ahead and read on the first hover.
-  Other tabs of a trend, filter values, further table rows, a map or pivot on
+  So is each metric of a trend the page does not open on, read once picked.
+  Filter values, further table rows, a map or pivot on
   another metric and a person's own pins are read when asked for. A key
   number's second query is written from its first one's answer, so it can be
   warmed but not compiled ahead.

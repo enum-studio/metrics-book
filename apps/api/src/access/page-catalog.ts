@@ -170,19 +170,29 @@ const block = z
   .superRefine((value, context) => {
     const table = value.table;
     if (!table) return;
-    let dataset = typeof table.dataset === "string" ? table.dataset : undefined;
+    // mb build names the dataset that decides the rows. Without it, columns of
+    // several datasets have no main one to join on; and a joined row holds one
+    // value per metric name.
+    const metrics = new Map<string, string>();
     const columns = Array.isArray(table.columns) ? table.columns : [];
     for (const [index, column] of columns.entries()) {
       if (typeof column === "string" || !("metric" in column)) continue;
-      dataset ??= column.dataset;
-      if (column.dataset !== dataset)
+      const known = metrics.get(column.metric);
+      if (known !== undefined && known !== column.dataset)
         context.addIssue({
           code: "custom",
           path: ["table", "columns", index, "dataset"],
-          message:
-            "Table metric columns must use the table's single dataset; rebuild with metrics from one dataset or separate blocks.",
+          message: "A table reads a metric name from one dataset.",
         });
+      metrics.set(column.metric, column.dataset);
     }
+    if (table.dataset === undefined && new Set(metrics.values()).size > 1)
+      context.addIssue({
+        code: "custom",
+        path: ["table", "dataset"],
+        message:
+          "A table whose metric columns come from several datasets names the one that decides its rows; rebuild the catalog with mb build.",
+      });
   });
 const audience = z.union([z.literal("everyone"), z.array(name).min(1)]);
 const page = z
@@ -200,6 +210,18 @@ const page = z
     parameter: name.nullable(),
     dimension: name.nullable(),
     entity_datasets: z.array(name).optional(),
+    /**
+     * What names an entity page's entities, read by mb build from the block that
+     * already labels them, that block's dataset, and every dataset that holds
+     * the label. Left out when no block labels them.
+     */
+    entity_label: z
+      .strictObject({
+        dimension: name,
+        dataset: name.nullable(),
+        datasets: z.array(name),
+      })
+      .optional(),
     filters: z.array(name),
     exports: exportsSchema,
     csv: z.boolean(),
@@ -305,15 +327,62 @@ const connection = z.strictObject({
     )
     .min(1),
 });
-export const alertCondition = z.union([
-  z.strictObject({
-    change: z.string().regex(/^[+\-±][0-9]+(?:\.[0-9]+)?%$/),
-    against: z.enum(["prior_period", "prior_year"]),
-  }),
-  z.strictObject({ above: z.number() }),
-  z.strictObject({ below: z.number() }),
-  z.strictObject({ outside: z.literal("expected") }),
-]);
+/**
+ * What is wrong with an alert condition's range, in a sentence that names the
+ * fix, or undefined when its range is sound. `above` and `below` exclude their
+ * value; `at_most` and `at_least` include theirs, so two bands meet with no gap
+ * and no overlap. The values are JSON numbers, and two of them compare as the
+ * decimal texts they are stored as.
+ */
+export function alertRangeProblem(when: unknown): string | undefined {
+  if (typeof when !== "object" || when === null) return undefined;
+  const has = (key: string) => key in when;
+  const at = (key: string): unknown =>
+    Object.entries(when).find(([k]) => k === key)?.[1];
+  if (has("above") && has("below"))
+    return "Use above with at_most for a range, never above and below together.";
+  if (has("at_most") && !has("above"))
+    return "at_most needs above; the range is above N and at_most M.";
+  if (has("at_least") && !has("below"))
+    return "at_least needs below; the range is below N and at_least M.";
+  const top = at("at_most");
+  const above = at("above");
+  if (typeof top === "number" && typeof above === "number" && top <= above)
+    return "at_most must be greater than above.";
+  const bottom = at("at_least");
+  const below = at("below");
+  if (
+    typeof bottom === "number" &&
+    typeof below === "number" &&
+    bottom >= below
+  )
+    return "at_least must be less than below.";
+  return undefined;
+}
+export const alertConditionError = (issue: { input?: unknown }) =>
+  alertRangeProblem(issue.input) ??
+  "Use change with against, above with at_most, below with at_least, or outside: expected.";
+/** A personal alert has no expected range, so its refusal does not offer one. */
+export const personalAlertConditionError = (issue: { input?: unknown }) =>
+  alertRangeProblem(issue.input) ??
+  "Use change with against, above with at_most, or below with at_least.";
+const rangeSound = (when: object) => alertRangeProblem(when) === undefined;
+export const alertCondition = z.union(
+  [
+    z.strictObject({
+      change: z.string().regex(/^[+\-±][0-9]+(?:\.[0-9]+)?%$/),
+      against: z.enum(["prior_period", "prior_year"]),
+    }),
+    z
+      .strictObject({ above: z.number(), at_most: z.number().optional() })
+      .refine(rangeSound, "at_most must be greater than above."),
+    z
+      .strictObject({ below: z.number(), at_least: z.number().optional() })
+      .refine(rangeSound, "at_least must be less than below."),
+    z.strictObject({ outside: z.literal("expected") }),
+  ],
+  { error: alertConditionError },
+);
 const decimalBound = z
   .string()
   .max(128)
@@ -341,6 +410,8 @@ const alertRule = z.strictObject({
   when: alertCondition,
   expected: expectedRange.optional(),
   by: z.array(name).optional(),
+  /** With by: leave out a group whose by values are all empty. */
+  skip_empty: z.boolean().optional(),
   grain: z.enum(["day", "week", "month"]),
   severity: z.enum(["info", "warning", "critical"]),
   notify: z.array(alertRecipient).min(1),

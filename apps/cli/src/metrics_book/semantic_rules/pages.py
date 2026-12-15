@@ -3,7 +3,7 @@
 import json
 import re
 from collections import Counter
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from difflib import get_close_matches
 from pathlib import Path
@@ -84,6 +84,66 @@ def datasets_holding(blocks: Sequence[AmlBlock], dimension: str) -> set[str]:
         for b in blocks
         if b.kind == "dataset" and (owner in b.models or b.name == owner)
     }
+
+
+def table_metrics(
+    inputs: Mapping[str, Any], metric_datasets: Mapping[str, Collection[str]]
+) -> list[tuple[int, str, str]]:
+    """A table's metric columns, each with its place, name and the one dataset
+    that defines it. A name several datasets define is refused by the build."""
+    found = []
+    for at, column in enumerate(inputs.get("columns", [])):
+        name = column if isinstance(column, str) else column.get("metric")
+        holders = metric_datasets.get(name, ()) if isinstance(name, str) else ()
+        if isinstance(name, str) and len(holders) == 1:
+            found.append((at, name, next(iter(holders))))
+    return found
+
+
+def table_fields(
+    inputs: Mapping[str, Any], metric_datasets: Mapping[str, Collection[str]]
+) -> list[str]:
+    """The `model.field` names a table reads from its main dataset beside its
+    rows: its label, dimension columns and segments. A bare name is a field of
+    the rows' own model."""
+    columns = [
+        column if isinstance(column, str) else column.get("dimension")
+        for column in inputs.get("columns", [])
+    ]
+    names = [
+        inputs.get("label"),
+        *(name for name in columns if name not in metric_datasets),
+        *(
+            value if key == "mine" else key
+            for key, value in inputs.get("segments", {}).items()
+        ),
+    ]
+    return [name for name in names if isinstance(name, str) and "." in name]
+
+
+def table_main(
+    inputs: Mapping[str, Any],
+    row_datasets: Collection[str],
+    blocks: Sequence[AmlBlock],
+    metric_datasets: Mapping[str, Collection[str]],
+) -> str | None:
+    """The dataset that decides a table's rows: the one it names, else the
+    first in column order that answers a metric column and holds the rows,
+    label, dimension columns and segments."""
+    named = inputs.get("dataset")
+    if isinstance(named, str):
+        return named
+    holding = set(row_datasets)
+    for field in table_fields(inputs, metric_datasets):
+        holding &= datasets_holding(blocks, field)
+    return next(
+        (
+            dataset
+            for _, _, dataset in table_metrics(inputs, metric_datasets)
+            if dataset in holding
+        ),
+        None,
+    )
 
 
 def shell_icons() -> list[str]:
@@ -736,12 +796,16 @@ def check_pages(
         if not problems:
             documents.append(document)
     shell = next((d for d in documents if d.path == shell_path), None)
-    filters = {f["name"] for f in shell.value.get("filters", [])} if shell else set()
+    declared_filters = list(shell.value.get("filters", [])) if shell else []
     if (home / MANIFEST).is_file() and not (home / STACK_FILE).is_file():
         # A template contribution is checked in the project mb init supplies.
-        filters.update(
-            entry["name"] for entry in load_shell(ASSETS / "project")["filters"]
-        )
+        declared_filters.extend(load_shell(ASSETS / "project")["filters"])
+    filters = {entry["name"] for entry in declared_filters}
+    filter_dimensions = {
+        entry["name"]: entry["dimension"]
+        for entry in declared_filters
+        if "dimension" in entry
+    }
     if shell:
         for i, group in enumerate(shell.value.get("groups", [])):
             for j, entry in enumerate(group["pages"]):
@@ -926,6 +990,11 @@ def check_pages(
             reference(
                 document, ("filters", i), name, filters, codes.PAGES_UNKNOWN_FILTER
             )
+        shown = document.value.get("filters", list(filter_dimensions))
+        # What narrows every query of the page: its filters and its entity.
+        scope = [filter_dimensions[name] for name in shown if name in filter_dimensions]
+        if parameter is not None:
+            scope.append(parameter)
         page_exports = document.value.get(
             "exports",
             shell.value.get("exports", ["present", "markdown", "pdf", "pptx"])
@@ -978,6 +1047,16 @@ def check_pages(
                             dataset,
                             {b.name for b in blocks if b.kind == "dataset"},
                             codes.BLOCKS_UNKNOWN_DATASET,
+                        )
+                    if "link" in inputs:
+                        reference(
+                            document,
+                            (*where, "link"),
+                            inputs["link"],
+                            # The script names a key, so the page must take one.
+                            [name for name in pages if page_parameter(name, pages)],
+                            codes.PAGES_UNKNOWN_PAGE,
+                            "A custom block's link is an entity page of the project",
                         )
                 references = {
                     "metric": (metrics, codes.PAGES_UNKNOWN_METRIC),
@@ -1190,37 +1269,8 @@ def check_pages(
                     if block.kind == "dataset"
                     and (owners.intersection(block.models) or block.name in owners)
                 }
-                table_dataset: str | None = None
                 for k, column in enumerate(inputs.get("columns", [])):
                     location = (*where, "columns", k)
-                    column_metric = (
-                        column if isinstance(column, str) else column.get("metric")
-                    )
-                    choices = metric_datasets.get(column_metric, set())
-                    if len(choices) == 1 and owners:
-                        dataset = next(iter(choices))
-                        if dataset not in row_datasets or (
-                            table_dataset is not None and dataset != table_dataset
-                        ):
-                            expected = (
-                                table_dataset
-                                or ", ".join(sorted(row_datasets))
-                                or f"a dataset containing {rows}"
-                            )
-                            refuse_at(
-                                document,
-                                location
-                                if isinstance(column, str)
-                                else (*location, "metric"),
-                                codes.PAGES_TABLE_DATASET,
-                                column_metric,
-                                "Table metrics must use one dataset "
-                                "containing the row dimension",
-                                f"Use metrics from {expected}, or move this metric "
-                                "to a separate table or custom block",
-                            )
-                        else:
-                            table_dataset = dataset
                     if isinstance(column, dict) and "label" in column:
                         heading = column["label"]
                         if (
@@ -1290,6 +1340,7 @@ def check_pages(
                         blocks,
                         dimensions,
                         metric_datasets,
+                        scope,
                     )
                 )
                 if "link" in inputs:
@@ -1480,10 +1531,11 @@ def table_problems(
     blocks: Sequence[AmlBlock],
     dimensions: Sequence[Any],
     metric_datasets: dict[str, set[str]],
+    scope: Sequence[str],
 ) -> list[Problem]:
-    """A table's label, declared sort and dataset: one dataset must hold
-    its rows, label, dimension columns and metrics, and it is the declared
-    one when the table names it."""
+    """A table's label, declared sort, totals and datasets. Its main dataset
+    holds its rows, label, dimension columns and segments; a dataset that adds
+    metric columns holds its rows and what narrows the page (`scope`)."""
     found: list[Problem] = []
 
     def flag(
@@ -1513,7 +1565,6 @@ def table_problems(
         )
     columns: list[str] = []
     metric_names: list[str] = []
-    dimension_owners: set[str] = set()
     for column in inputs.get("columns", []):
         name = (
             column
@@ -1527,10 +1578,6 @@ def table_problems(
             isinstance(column, dict) and "metric" in column
         ):
             metric_names.append(name)
-        elif "." in name:
-            dimension_owners.add(name.split(".")[0])
-    if isinstance(label, str):
-        dimension_owners.add(label.split(".")[0])
     sortable = [rows, *([label] if isinstance(label, str) else []), *columns]
     sort = inputs.get("sort")
     if sort is not None and sort not in sortable:
@@ -1543,39 +1590,120 @@ def table_problems(
             "as written in the table",
             nearest[0] if nearest else rows,
         )
-    datasets = {b.name: b for b in blocks if b.kind == "dataset"}
-    with_metrics = {
-        name
-        for name in row_datasets
-        if all(name in metric_datasets.get(m, set()) for m in metric_names)
-    }
-    holding = {
-        name
-        for name in with_metrics
-        if all(
-            owner in datasets[name].models or owner == name
-            for owner in dimension_owners
+    if inputs.get("totals") is True and inputs.get("segments"):
+        flag(
+            (*where, "totals"),
+            codes.PAGES_TABLE_TOTALS,
+            ", ".join(inputs["segments"]),
+            "A table with segments has no Total row: a segment narrows the rows "
+            "a reader sees, and the total would still cover every row",
+            "Remove totals, or remove segments and make each a page filter",
         )
-    }
+    if not owners:
+        return found
+    datasets = {b.name: b for b in blocks if b.kind == "dataset"}
+    metric_columns = table_metrics(inputs, metric_datasets)
+    main = table_main(inputs, row_datasets, blocks, metric_datasets)
     declared = inputs.get("dataset")
+    joins = len({d for _, _, d in metric_columns} | ({declared} - {None})) > 1
+
+    def flag_column(at: int, name: str, dataset: str, missing: str, hint: str) -> None:
+        column = inputs["columns"][at]
+        flag(
+            (*where, "columns", at, *([] if isinstance(column, str) else ["metric"])),
+            codes.PAGES_TABLE_DATASET,
+            name,
+            f"Every dataset a table reads holds its rows and the page's filters; "
+            f"{name} comes from {dataset}, which does not hold {missing}",
+            hint,
+        )
+
+    def unfiltered(dataset: str) -> str | None:
+        """The first filter of the page a dataset holds no field for. A name
+        no model declares is refused where the filter names it."""
+        models = {*datasets[dataset].models, dataset}
+        for field in scope:
+            fields = [
+                f"{f.owner}.{f.name}"
+                for f in dimensions
+                if field in (f.name, f"{f.owner}.{f.name}")
+            ]
+            if fields and not any(each.split(".")[0] in models for each in fields):
+                return fields[0]
+        return None
+
+    for at, name, dataset in metric_columns:
+        if dataset not in row_datasets:
+            flag_column(
+                at,
+                name,
+                dataset,
+                rows,
+                "Use metrics from "
+                + (", ".join(sorted(row_datasets)) or f"a dataset containing {rows}")
+                + ", or move this metric to a separate table or custom block",
+            )
+            continue
+        missing = unfiltered(dataset) if joins else None
+        if missing is not None:
+            flag_column(
+                at,
+                name,
+                dataset,
+                missing,
+                f"Move {name} to a page that is not filtered by {missing}, "
+                f"or add {missing.split('.')[0]} and its join to {dataset}",
+            )
+    # A main dataset that only decides the rows has no column to name.
+    if joins and main in datasets and main not in {d for _, _, d in metric_columns}:
+        missing = unfiltered(main)
+        if missing is not None:
+            flag(
+                (*where, "dataset"),
+                codes.PAGES_TABLE_DATASET,
+                main,
+                "Every dataset a table reads holds its rows and the page's "
+                f"filters; {main} does not hold {missing}",
+                f"Add {missing.split('.')[0]} and its join to {main}, or move "
+                f"the table to a page that is not filtered by {missing}",
+            )
+    # The datasets that could be the main one. One dataset's segments are
+    # checked where they are named, and it answers every metric.
+    read = inputs if joins else {**inputs, "segments": {}}
+    holding = set(row_datasets)
+    for field in table_fields(read, metric_datasets):
+        holding &= datasets_holding(blocks, field)
+    if not joins:
+        for name in metric_names:
+            holding &= metric_datasets.get(name, set())
     if declared is not None and declared not in holding:
         flag(
             (*where, "dataset"),
             codes.PAGES_TABLE_DATASET,
             declared,
-            "A table's dataset holds its rows, label and every column",
+            "A table's dataset holds its rows, label, dimension columns and segments",
             "Set dataset to " + ", ".join(sorted(holding))
             if holding
             else "Remove dataset, or split the table so one dataset holds each part",
         )
-    # A metric no row dataset holds is refused at its column already.
-    elif declared is None and owners and with_metrics and not holding:
+    # An unknown metric, or one no row dataset holds, is refused at its column.
+    elif (
+        declared is None
+        and row_datasets
+        and all(
+            metric_datasets.get(name, set()) & row_datasets for name in metric_names
+        )
+        and not (main if joins else holding)
+    ):
         flag(
             (*where, "rows"),
             codes.PAGES_TABLE_DATASET,
             rows,
-            "One dataset must hold a table's rows, label and every column",
-            "Move the columns another dataset holds to a separate table, "
+            "One dataset must hold a table's rows, label, dimension columns and "
+            "segments, and answer one of its metric columns",
+            "Set dataset to " + ", ".join(sorted(holding))
+            if joins and holding
+            else "Move the columns another dataset holds to a separate table, "
             "or declare them in " + ", ".join(sorted(row_datasets)),
         )
     return found

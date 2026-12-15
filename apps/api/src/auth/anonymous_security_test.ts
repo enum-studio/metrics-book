@@ -74,6 +74,7 @@ import { createModelTestsService } from "../services/model-tests.js";
 import { createCatalogService } from "../services/catalog.js";
 import { createSearchService } from "../services/search.js";
 import { createPageService } from "../services/pages.js";
+import { createOpenedPages } from "../services/page-prefetch.js";
 import { createPageRead } from "../services/page-read.js";
 import { createPageExports } from "../services/page-exports.js";
 import { createPageMarkdown } from "../services/page-markdown.js";
@@ -402,6 +403,11 @@ function start(
         catalog,
         queries,
         datasets: common.catalog,
+        limiter: createRateLimiter(pool),
+      }),
+      openedPages: createOpenedPages({
+        pool,
+        audit: common.audit,
         limiter: createRateLimiter(pool),
       }),
       pageExports: createPageExports({

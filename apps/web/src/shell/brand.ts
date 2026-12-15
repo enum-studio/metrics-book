@@ -259,3 +259,16 @@ export function applyBrand(brand: Brand): void {
   );
   configureTheme(brand.modes, brand.default_mode);
 }
+
+const FONT_WAIT_MS = 10_000;
+
+/** A project's own font file under /brand/fonts/, or a refusal when the answer is anything but that type of font. */
+export async function brandFont(path: string, type: string): Promise<Blob> {
+  const response = await fetch(path, {
+    redirect: "error",
+    signal: AbortSignal.timeout(FONT_WAIT_MS),
+  });
+  if (!response.ok || response.headers.get("content-type") !== type)
+    throw new Error(`${path} is not served as ${type}`);
+  return response.blob();
+}

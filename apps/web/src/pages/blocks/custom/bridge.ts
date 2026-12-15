@@ -1,6 +1,7 @@
 import { forbidden, type Plugin } from "../../../reports/host";
 import { api, read } from "../../../api/client";
 import type { operations } from "../../../api/schema";
+import { entityPagePath } from "../../filters";
 import type { BlockProps } from "../types";
 
 type ActionBody =
@@ -46,6 +47,40 @@ function releaseActivation() {
   else actionPending = false;
 }
 
+// A record's key is text; a page's address holds no control character, and a
+// browser reads a whole segment of one or two dots as a step up the path.
+const KEY = /^(?!\.{1,2}$)[^\p{Cc}]{1,512}$/u;
+
+/**
+ * Opens the block's declared `link` at one key. The block names the key only:
+ * the page file names the folder, so a script chooses no other folder, host or
+ * query. It takes a click, and the block opens one page at a time.
+ */
+export function pageOpener(
+  link: unknown,
+  open: (page: string) => Promise<unknown>,
+) {
+  let opening = false;
+  return async (key: unknown) => {
+    if (typeof link !== "string")
+      throw forbidden("This block declares no link to open");
+    const text = typeof key === "number" ? String(key) : key;
+    if (typeof text !== "string" || !KEY.test(text))
+      throw forbidden("Open a linked page with the record's key");
+    if (opening) throw forbidden("A page is already opening");
+    if (!navigator.userActivation.isActive)
+      throw forbidden(
+        "Opening a page requires transient user activation on the page",
+      );
+    opening = true;
+    try {
+      await open(entityPagePath(link, text));
+    } finally {
+      opening = false;
+    }
+  };
+}
+
 export async function runBlockAction(
   actions: readonly string[],
   request: unknown,
@@ -83,6 +118,7 @@ export function blockPlugin(
   data: unknown,
   actions: readonly string[],
   datasets: readonly string[] = [],
+  open: (page: string) => Promise<unknown> = () => Promise.resolve(),
 ): Plugin {
   const settings = JSON.stringify({ ...props, data }).replaceAll(
     "<",
@@ -100,6 +136,10 @@ export function blockPlugin(
           frame: true,
           handler: (request: unknown, { signal }) =>
             runBlockAction(actions, request, signal),
+        },
+        open: {
+          frame: true,
+          handler: pageOpener(props.inputs?.link, open),
         },
       },
       middleware: [
@@ -122,7 +162,7 @@ export function blockPlugin(
       setup: `var __anfraPlugin = { default(context) {
       context.window.addEventListener("error", () => context.emit("failure", true));
       context.window.addEventListener("unhandledrejection", () => context.emit("failure", true));
-      context.provide({ ...${settings}, action: (name, body) => context.call("block.action", {name, body}) });
+      context.provide({ ...${settings}, action: (name, body) => context.call("block.action", {name, body}), open: (key) => context.call("block.open", key) });
       const apply = theme => {
         context.window.document.documentElement.style.colorScheme = theme.scheme;
         context.window.document.documentElement.classList.toggle("dark", theme.scheme === "dark");

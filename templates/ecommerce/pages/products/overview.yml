@@ -8,8 +8,8 @@ sections:
     blocks:
       - table:
           rows: dim_products_base__products.product
+          label: dim_products_base__products.product_title
           columns:
-            - dimension: product_title
             - total_net_sales_excl_vat
             - record: product_note
               show: latest

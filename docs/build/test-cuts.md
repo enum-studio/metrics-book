@@ -905,7 +905,11 @@ block's `@font-face` rules are written by the test from the Python kit
 No longer measured there: the api's real `/report-preview-frame` route (its
 headers, its policy as served, its brand routes' answer for the font file),
 and the `@font-face` rules `apps/web/src/pages/blocks/custom/look.ts` itself writes into a
-custom block's frame. Still measured: the frame route and its policy by
+custom block's frame. Nor does it meet the content policy the anfra SDK
+writes inside the frame, which refuses the font's address:
+`apps/web/src/reports/fonts_security_test.ts` draws a report and a block
+through the real SDK host under both policies, with the address as its
+control. Still measured: the frame route and its policy by
 `apps/api/src/spa/report-preview_security_test.ts`, and the faces `look.ts`
 writes, with their hostile cases, by `look.test.tsx` and
 `frame_security_test.tsx` beside it.

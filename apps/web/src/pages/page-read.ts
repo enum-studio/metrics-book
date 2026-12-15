@@ -5,6 +5,7 @@ import {
   type TableLayout,
 } from "@metrics-book/charts/page-queries";
 import {
+  hashKey,
   queryOptions,
   useQuery,
   type QueryClient,
@@ -25,6 +26,13 @@ import {
   takeEarlyRead,
 } from "./early-read";
 import type { FilterSearch } from "./filters";
+import {
+  holdsRead,
+  hoverReading,
+  openedPage,
+  prefetchHeaders,
+  yieldToRead,
+} from "./prefetch";
 import type { PageViewer } from "./viewer";
 
 // The page's data in one read (docs/specs/2026-12-02-page-query-planner.md,
@@ -413,7 +421,29 @@ export const pageReadQuery = (
       deferKpiComparisons,
       keep: (snapshot: PageReadSnapshot) => snapshot.phase === "done",
     },
-    queryFn: async ({ client, signal, queryKey }) => {
+    queryFn: async (context) => {
+      const { client, signal, queryKey, meta } = context;
+      const hash = hashKey(queryKey);
+      const hover =
+        meta?.["prefetch"] === true ? hoverReading(hash) : undefined;
+      if (hover?.read !== undefined && !hover.wanted) {
+        const ahead = hover.read;
+        const wanted = () => hover.wanted;
+        try {
+          const early = await readAhead(context, ahead.name);
+          if (early !== undefined) {
+            ahead.answered = true;
+            return early;
+          }
+        } catch (error) {
+          signal.throwIfAborted();
+          if (!wanted()) throw error;
+        }
+        // Refused or incomplete. A page the person has opened meanwhile reads
+        // for itself, as it would have; nobody else asked.
+        if (!wanted()) throw new Error("The read ahead was not answered.");
+      }
+      yieldToRead(client, hash);
       let snapshot = startSnapshot();
       client.setQueryData(queryKey, snapshot);
       const json = pageReadRequest({
@@ -479,9 +509,72 @@ export const pageReadQuery = (
         );
       return snapshot;
     },
-    staleTime: (query) => readStaleTime(query.state.data),
+    staleTime: (query) =>
+      holdsRead(query.queryHash) ? Infinity : readStaleTime(query.state.data),
   });
+
+  /**
+   * The same read, sent ahead of a click. Undefined when the api had no room
+   * for it, or when a part of it failed for want of room or time, which the
+   * page's own read may not.
+   */
+  async function readAhead(
+    {
+      client,
+      signal,
+      queryKey,
+    }: { client: QueryClient; signal: AbortSignal; queryKey: PageReadKey },
+    name: string,
+  ): Promise<PageReadSnapshot | undefined> {
+    let snapshot = startSnapshot();
+    client.setQueryData(queryKey, snapshot);
+    const json = pageReadRequest({
+      viewer,
+      interactive: true,
+      filters,
+      parameter,
+    });
+    const answer = await api.POST("/api/v1/pages/{path}/read", {
+      params: { path: { path } },
+      headers: prefetchHeaders(name),
+      body: JSON.parse(json) as NonNullable<
+        operations["read_page"]["requestBody"]
+      >["content"]["application/json"],
+      bodySerializer: () => json,
+      parseAs: "stream",
+      signal,
+    });
+    if (answer.response.status === 204) return undefined;
+    const body = await read(Promise.resolve(answer));
+    if (body === null) return undefined;
+    await readLines(body, signal, (line) => {
+      signal.throwIfAborted();
+      snapshot = applyLine(snapshot, line);
+      client.setQueryData(queryKey, snapshot);
+    });
+    const failedPart = [...snapshot.parts.values()].some(
+      (part) => part.status === "error" && part.error.status >= 429,
+    );
+    return snapshot.phase === "done" && !failedPart ? snapshot : undefined;
+  }
 };
+
+/**
+ * The open page has asked for its data: it joins or takes the read made ahead
+ * of the click when that is this exact read, which is then recorded for the
+ * next load of the address as a read the page sends itself is.
+ */
+export function takeReadAhead(client: QueryClient, key: PageReadKey) {
+  const [, , path, filters, parameter, viewer] = key;
+  const taken = openedPage(client, path, hashKey(key));
+  if (taken === undefined || !openedHere()) return;
+  recordEarlyRead({
+    path,
+    body: pageReadRequest({ viewer, interactive: true, filters, parameter }),
+    filters,
+    shared: sharedNow(),
+  });
+}
 
 const readStaleTime = (snapshot: PageReadSnapshot | undefined) =>
   snapshot?.phase === "reading" ? 0 : freshWindow();

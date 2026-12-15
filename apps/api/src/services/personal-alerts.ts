@@ -3,6 +3,7 @@ import { z } from "zod";
 import type { Authorizer } from "../access/authorize.js";
 import {
   alertCondition,
+  personalAlertConditionError,
   type CatalogAlertRule,
 } from "../access/page-catalog.js";
 import type { Principal } from "../access/principal.js";
@@ -18,11 +19,14 @@ import { unavailable, type DatasetCatalog } from "./query.js";
 import { notFound, ServiceError } from "./service-error.js";
 
 const condition = z
-  .union([
-    alertCondition.options[0],
-    alertCondition.options[1],
-    alertCondition.options[2],
-  ])
+  .union(
+    [
+      alertCondition.options[0],
+      alertCondition.options[1],
+      alertCondition.options[2],
+    ],
+    { error: personalAlertConditionError },
+  )
   .refine(
     (when) => !("change" in when) || when.change.length <= 64,
     "Use a signed percentage of at most 64 characters.",
@@ -202,6 +206,24 @@ export function createPersonalAlerts(deps: {
           409,
           "invalid_limit",
           "Remove a personal alert before adding another. You can have up to 32.",
+        );
+      if (
+        typeof cause === "object" &&
+        cause !== null &&
+        "constraint" in cause &&
+        cause.constraint === "personal_alert_rule_condition"
+      )
+        throw new ServiceError(
+          400,
+          "invalid_body",
+          "The database refused this alert condition.",
+          undefined,
+          {
+            field: "when",
+            rule: "personal alert condition",
+            suggestion:
+              "Use change with against, above with at_most, or below with at_least, with numbers of at most 100 digits.",
+          },
         );
       throw unavailable(cause);
     }

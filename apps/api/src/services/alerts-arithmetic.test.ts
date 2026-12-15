@@ -222,3 +222,46 @@ it("compares exponent notation and negative bases exactly", () => {
     )[0],
   ).toMatchObject({ change: 0.1, triggered: true });
 });
+
+it.each([
+  ["50", false, false],
+  ["50.01", true, false],
+  ["80", true, false],
+  ["100", true, false],
+  ["100.0000001", false, true],
+  ["120", false, true],
+])(
+  "tiles two bands with no gap and no overlap at %s",
+  (value, warning, critical) => {
+    const groups = (when: CatalogAlertRule["when"]) =>
+      alertGroups(when, [{ by: {}, value }], [])[0]?.triggered;
+    expect(groups({ above: 50, at_most: 100 })).toBe(warning);
+    expect(groups({ above: 100 })).toBe(critical);
+  },
+);
+
+it("bounds a below band from below with an inclusive at_least", () => {
+  const groups = (value: string) =>
+    alertGroups({ below: 50, at_least: 10 }, [{ by: {}, value }], [])[0]
+      ?.triggered;
+  expect([groups("50"), groups("49.9"), groups("10"), groups("9.9")]).toEqual([
+    false,
+    true,
+    true,
+    false,
+  ]);
+});
+
+it("leaves out a group whose by values are all empty only when asked", () => {
+  const rows: AlertValue[] = [
+    { by: { partner: null }, value: "9" },
+    { by: { partner: "" }, value: "9" },
+    { by: { partner: "A" }, value: "9" },
+  ];
+  expect(alertGroups({ above: 5 }, rows, [])).toHaveLength(3);
+  const kept = alertGroups({ above: 5 }, rows, [], undefined, true);
+  expect(kept.map((group) => group.by)).toEqual([{ partner: "A" }]);
+  expect(
+    alertGroups({ above: 5 }, [{ by: {}, value: "9" }], [], undefined, true),
+  ).toHaveLength(1);
+});

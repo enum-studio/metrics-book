@@ -19,7 +19,7 @@ from metrics_book.project.metric_values import (
     read_metric_values,
 )
 from metrics_book.project.owner_policies import owner_roles
-from metrics_book.project.pages import Page, load_pages, load_shell
+from metrics_book.project.pages import Page, entity_label, load_pages, load_shell
 from metrics_book.project.ui import UI_CODES, default_ui
 from metrics_book.project.writes import load_writes
 from metrics_book.semantic_rules.aml import AmlBlock, read_repo
@@ -28,6 +28,8 @@ from metrics_book.semantic_rules.pages import (
     datasets_holding,
     map_datasets,
     read_block_script,
+    table_main,
+    table_metrics,
 )
 from metrics_book.semantic_rules.rules import metric_links
 from metrics_book.semantic_rules.writes import target_metrics
@@ -73,6 +75,7 @@ def page_catalog_json(project_root: Path) -> str:
         or p.code
         in (
             codes.PAGES_TABLE_DATASET,
+            codes.PAGES_TABLE_TOTALS,
             codes.PAGES_BREAKDOWN_NOT_OFFERED,
             codes.PAGES_MAP_DATASET,
             codes.PAGES_PIVOT_DATASET,
@@ -221,7 +224,8 @@ def page_catalog_json(project_root: Path) -> str:
         if "dimension" in entry:
             entry["kind"] = "dimension"
     pages = []
-    for page in [*load_pages(project_root), *core_documents]:
+    project_pages = load_pages(project_root)
+    for page in [*project_pages, *core_documents]:
         document = page.document
         dimension = None
         if page.parameter:
@@ -259,15 +263,14 @@ def page_catalog_json(project_root: Path) -> str:
                         if b.kind == "dataset"
                         and (owners.intersection(b.models) or b.name in owners)
                     }
-                    column_datasets = {
-                        column["dataset"]
-                        for column in table.get("columns", [])
-                        if isinstance(column, dict) and "metric" in column
+                    main = table_main(table, candidates, blocks, metrics)
+                    answering = {
+                        dataset for _, _, dataset in table_metrics(table, metrics)
                     }
-                    if column_datasets:
-                        candidates &= column_datasets
-                    if table.get("dataset") in candidates:
-                        candidates = {table["dataset"]}
+                    if main is not None:
+                        candidates = {main}
+                    elif answering:
+                        candidates &= answering
                     if len(candidates) == 1:
                         table["dataset"] = next(iter(candidates))
                 if "statement" in block and "label" in inputs:
@@ -290,6 +293,14 @@ def page_catalog_json(project_root: Path) -> str:
                             + ", ".join(sorted(candidates))
                         )
                     inputs["dataset"] = next(iter(candidates))
+        label = entity_label(page, project_pages)
+        if label is not None:
+            labelled = label["dimension"].split(".", 1)[0]
+            label["datasets"] = sorted(
+                b.name
+                for b in blocks
+                if b.kind == "dataset" and (b.name == labelled or labelled in b.models)
+            )
         pages.append(
             {
                 "path": page.path,
@@ -316,6 +327,7 @@ def page_catalog_json(project_root: Path) -> str:
                     if dimension is not None
                     else {}
                 ),
+                **({"entity_label": label} if label is not None else {}),
                 "filters": document.get(
                     "filters", [f["name"] for f in shell["filters"]]
                 ),

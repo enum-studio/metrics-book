@@ -341,13 +341,13 @@
         "label": {
           "type": "string",
           "pattern": "^[a-z][a-z0-9_]*\\.[a-z][a-z0-9_]*$",
-          "description": "Display-name dimension of the rows' model, shown in the first column instead of the row key; the key still links and scopes the row.",
+          "description": "Display-name dimension of the rows' model, shown in the first column instead of the row key; the key still links and scopes the row. The picker of the entity page these rows are, or link to, uses the same names.",
           "examples": ["orders.order_number"]
         },
         "dataset": {
           "type": "string",
           "minLength": 1,
-          "description": "Dataset the table reads; set it when several datasets hold the rows. It must hold the rows, label and every column."
+          "description": "The table's main dataset, which decides the rows that show. It must hold the rows, label, dimension columns and segments. Set it when several datasets hold the rows; left out, it is the first in column order that holds all of them and answers a metric column. A metric column another dataset defines is read from that dataset and joined on the row key."
         },
         "sort": {
           "type": "string",
@@ -462,12 +462,17 @@
           "maximum": 200,
           "default": 50
         },
+        "totals": {
+          "type": "boolean",
+          "default": false,
+          "description": "Add a Total row: each metric over every row, its own query per dataset, never a sum of the rows. Search does not change it, and a text or date metric has none. Not with segments."
+        },
         "exports": {
           "$ref": "#/properties/exports"
         }
       },
       "required": ["rows"],
-      "description": "Entity rows with metrics, records and actions, read from one dataset that holds the rows, label and every column; use separate tables or a custom block for different datasets. Text and date metrics show as text. Search, sort and page are kept per table.",
+      "description": "Entity rows with metrics, records and actions. The main dataset decides the rows; metric columns from other datasets join it on the row key, and a row without a match shows an empty cell. Each of those datasets holds the rows and the page's filter fields, and is one more query. Text and date metrics show as text. Search, sort and page are kept per table.",
       "examples": [
         {
           "rows": "partners.partner",
@@ -476,6 +481,11 @@
           "direction": "desc",
           "link": "partners/[partner]",
           "actions": ["add_note"]
+        },
+        {
+          "rows": "partners.partner",
+          "columns": ["number_of_partners"],
+          "totals": true
         }
       ]
     },
@@ -901,7 +911,7 @@
         "label": {
           "type": "string",
           "pattern": "^[a-z][a-z0-9_]*\\.[a-z][a-z0-9_]*$",
-          "description": "Display-name dimension in the entity model; the stable entity key still scopes the query.",
+          "description": "Display-name dimension in the entity model; the stable entity key still scopes the query. The page's picker uses the same names.",
           "examples": ["partners.name"]
         },
         "dataset": {
@@ -1434,6 +1444,12 @@
           "default": 320,
           "description": "The drawing's height in pixels, on screen and in an export. On a page whose title takes one line and that holds nothing else, 1008 fills one A4 page of the PDF.",
           "examples": [1008]
+        },
+        "link": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The entity page the block may open, such as stores/[store]. From a click, the script calls Anfra.block.open(key) and the app opens that page for the key, keeping the page's filters.",
+          "examples": ["stores/[store]"]
         },
         "width": {
           "enum": ["full", "half", "third"],

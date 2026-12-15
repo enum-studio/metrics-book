@@ -30,7 +30,8 @@ it("puts Search and Home first, groups Pages in the middle and keeps Settings be
     "Guides",
   ]);
   expect(groups[0]?.textContent).toContain("Sales overview");
-  expect(groups[0]?.textContent).not.toContain("Partner");
+  // An entity page sits in the sidebar like any page.
+  expect(groups[0]?.textContent).toContain("Partner");
   const links = [...rail().querySelectorAll("a")].map((a) => a.textContent);
   const hrefs = [...rail().querySelectorAll("a")].map((link) =>
     link.getAttribute("href"),

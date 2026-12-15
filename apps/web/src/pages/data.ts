@@ -16,6 +16,7 @@ import type { PageViewer } from "./viewer";
 import { shellQueryKey } from "./shell-key";
 import { preloadRenderers } from "./blocks/renderers";
 import { takeInlineDefinition } from "./page-inline";
+import { nameDefinition, prefetchHeaders } from "./prefetch";
 
 export type Shell =
   operations["get_shell"]["responses"][200]["content"]["application/json"];
@@ -64,7 +65,11 @@ export const pageQuery = (
 ) =>
   queryOptions({
     queryKey: ["pages", "page", path],
-    queryFn: async () => {
+    queryFn: async (context) => {
+      // Asked for by a hover (hover-prefetch.ts): no visit until the page
+      // opens, and stopped when the pointer leaves.
+      const ahead =
+        context.meta?.["prefetch"] === true ? nameDefinition(path) : undefined;
       // The definition the document's HTML carried, once, for the page it opened.
       const carried =
         caller === "interactive" ? await takeInlineDefinition(path) : undefined;
@@ -75,6 +80,10 @@ export const pageQuery = (
           : await read(
               api.GET("/api/v1/pages/{path}", {
                 params: { path: { path } },
+                ...(ahead !== undefined && {
+                  headers: prefetchHeaders(ahead),
+                  signal: context.signal,
+                }),
                 // The export credential checks the same literal separators as the router.
                 ...(caller === "renderer" && {
                   pathSerializer: (template) =>

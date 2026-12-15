@@ -1,4 +1,4 @@
-import { DownloadCsv } from "../download-csv";
+import { DownloadCsv, DownloadText } from "../download-csv";
 import { Select } from "../../../shell/page";
 import { useQueries, useQuery } from "@tanstack/react-query";
 import { Link, useLocation, useNavigate } from "@tanstack/react-router";
@@ -10,9 +10,12 @@ import {
   isDecimal,
 } from "@metrics-book/charts";
 import {
+  compareTableKeys,
   partNames,
   tableLabel,
   tableRecordKey,
+  tableSortKey,
+  tableText as text,
   type TableColumn,
 } from "@metrics-book/charts/page-queries";
 import { brandQuery } from "../../../shell/brand";
@@ -23,6 +26,7 @@ import { StatusChip } from "../../../shell/status-chip";
 import { sentence, readable } from "../../../shell/text";
 import { accountQueryReference } from "../../../api/account-reference";
 import { pagesSearch } from "../../../url-state";
+import { linkedPage } from "../../entity";
 import { BlockEmpty, BlockFailure } from "../state";
 import { inputsOf, type BlockProps } from "../types";
 import { ActionDrawer } from "../records/action-drawer";
@@ -35,6 +39,7 @@ import {
 import {
   ANONYMOUS_TABLE_ROWS,
   columnsOf,
+  tableCsv,
   tableQuery,
   type TableRow,
 } from "./data";
@@ -51,27 +56,6 @@ import {
   type SignedInPageViewer,
 } from "../../viewer";
 
-// A value's text as recordText writes one field, without building a record
-// for it: a sort and a search call this for every row many times.
-const text = (value: unknown): string => {
-  if (value === null || value === undefined) return "";
-  if (typeof value === "string") return value;
-  // Undefined for a function or symbol, which recordText writes as "".
-  const json = JSON.stringify(value) as string | undefined;
-  return json ?? "";
-};
-/** A row's sort value, worked out once rather than at every comparison. */
-type SortKey = { text: string; number: number | null };
-const sortKey = (value: unknown): SortKey => {
-  const shown = text(value);
-  const number = shown === "" ? Number.NaN : Number(shown);
-  return { text: shown, number: Number.isFinite(number) ? number : null };
-};
-// Numbers compare as numbers when both sides are one, anything else as text.
-const compareKeys = (a: SortKey, b: SortKey) =>
-  a.number !== null && b.number !== null
-    ? a.number - b.number
-    : a.text.localeCompare(b.text);
 const label = (name: string) => sentence(name.split(/[.:]/).at(-1) ?? name);
 /** A metric value the number formats can draw: a number, or decimal text. */
 const numeric = (value: unknown): value is number | `${number}` =>
@@ -171,7 +155,8 @@ export default function Table(props: BlockProps) {
           ...Object.fromEntries(
             Object.entries(values).map(([key, value]) => [
               `${prefix}${key}`,
-              value,
+              // An emptied search or sort leaves the address.
+              value === "" ? undefined : value,
             ]),
           ),
         }),
@@ -248,11 +233,15 @@ export default function Table(props: BlockProps) {
   );
   const ordered = (list: TableRow[], value: (row: TableRow) => unknown) =>
     list
-      .map((row) => ({ row, by: sortKey(value(row)), tie: sortKey(row[key]) }))
+      .map((row) => ({
+        row,
+        by: tableSortKey(value(row)),
+        tie: tableSortKey(row[key]),
+      }))
       .sort(
         (left, right) =>
-          (descending ? -1 : 1) * compareKeys(left.by, right.by) ||
-          compareKeys(left.tie, right.tie),
+          (descending ? -1 : 1) * compareTableKeys(left.by, right.by) ||
+          compareTableKeys(left.tie, right.tie),
       )
       .map((entry) => entry.row);
   const key = answer.data?.key ?? text(inputs.rows);
@@ -426,6 +415,20 @@ export default function Table(props: BlockProps) {
       formatted
     );
   };
+  // A total comes from its own query over every row, whatever the search. Only
+  // a metric column has one; a text or date metric's is empty.
+  const { totals } = answer.data;
+  const total = (column: TableColumn, index: number) => {
+    if (index === 0) return "Total";
+    const value = column.kind === "metric" ? totals?.[column.name] : null;
+    if (!numeric(value)) return "";
+    const format = answer.data.formats[column.name] ?? null;
+    return (
+      <span className="block text-right tabular-nums">
+        {formatValue(value, format, brand.data)}
+      </span>
+    );
+  };
   if (print !== null) {
     // Left out of the page once its section is; its rows are not drawn.
     if (declared.length > 1 && printed.length === 1) return null;
@@ -463,6 +466,15 @@ export default function Table(props: BlockProps) {
               ))}
             </tr>
           ))}
+          {totals !== undefined && (
+            <tr data-table-total className="font-semibold">
+              {printed.map((column) => (
+                <td key={column.name} className={kept(column)}>
+                  {total(column, declared.indexOf(column))}
+                </td>
+              ))}
+            </tr>
+          )}
         </tbody>
       </table>
     );
@@ -497,7 +509,15 @@ export default function Table(props: BlockProps) {
             }}
           />
         )}
-        {csv && <DownloadCsv csv={answer.data.csv} />}
+        {csv &&
+          (answer.data.csv === null ? (
+            <DownloadText
+              name={`${label(text(inputs.rows))}.csv`}
+              text={() => tableCsv(answer.data)}
+            />
+          ) : (
+            <DownloadCsv csv={answer.data.csv} />
+          ))}
       </div>
       {answer.data.capped && (
         <p className="text-meta text-ink-secondary" data-table-capped>
@@ -571,53 +591,61 @@ export default function Table(props: BlockProps) {
           ...(actions.length ? ["Actions"] : []),
         ]}
       >
-        {shown.map((row) => (
+        {shown.map((row) => {
+          const page =
+            typeof inputs.link === "string"
+              ? linkedPage(inputs.link, text(row[key]))
+              : null;
+          return (
+            <DataRow
+              key={text(row[key])}
+              linked={page !== null}
+              cells={declared.map((column, index) =>
+                index === 0 && page !== null ? (
+                  <Link
+                    className={`link ${LINK_CARD_TARGET}`}
+                    to="/pages/$"
+                    params={{ _splat: page }}
+                    search={(previous) => pagesSearch(previous)}
+                  >
+                    {cell(row, column, index)}
+                  </Link>
+                ) : (
+                  cell(row, column, index)
+                ),
+              )}
+              actions={
+                actions.length ? (
+                  <div className="flex flex-wrap gap-2">
+                    {actions.map((entry) => (
+                      <button
+                        className="mb-button"
+                        key={entry.name}
+                        onClick={() => {
+                          if (privateViewer !== null)
+                            setAction({
+                              definition: entry,
+                              key: text(row[key]),
+                              viewer: privateViewer,
+                            });
+                        }}
+                      >
+                        {entry.label}
+                      </button>
+                    ))}
+                  </div>
+                ) : undefined
+              }
+            />
+          );
+        })}
+        {totals !== undefined && (
           <DataRow
-            key={text(row[key])}
-            linked={typeof inputs.link === "string"}
-            cells={declared.map((column, index) =>
-              index === 0 && typeof inputs.link === "string" ? (
-                <Link
-                  className={`link ${LINK_CARD_TARGET}`}
-                  to="/pages/$"
-                  params={{
-                    _splat: inputs.link.replace(
-                      /\[[^\]]+\]/,
-                      encodeURIComponent(text(row[key])),
-                    ),
-                  }}
-                  search={(previous) => pagesSearch(previous)}
-                >
-                  {cell(row, column, index)}
-                </Link>
-              ) : (
-                cell(row, column, index)
-              ),
-            )}
-            actions={
-              actions.length ? (
-                <div className="flex flex-wrap gap-2">
-                  {actions.map((entry) => (
-                    <button
-                      className="mb-button"
-                      key={entry.name}
-                      onClick={() => {
-                        if (privateViewer !== null)
-                          setAction({
-                            definition: entry,
-                            key: text(row[key]),
-                            viewer: privateViewer,
-                          });
-                      }}
-                    >
-                      {entry.label}
-                    </button>
-                  ))}
-                </div>
-              ) : undefined
-            }
+            className="table-total"
+            cells={declared.map(total)}
+            actions={actions.length ? "" : undefined}
           />
-        ))}
+        )}
       </DataTable>
       {records.some((record) => record.isLoading) && (
         <Loading what="row records" />

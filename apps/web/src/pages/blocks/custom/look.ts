@@ -11,13 +11,15 @@
  * with no fallback. A font stylesheet is linked only from its jsdelivr fontsource pin, with
  * its sha384 integrity hash. A project's own font file is an @font-face whose
  * address is a checked file name under the api's root-relative /brand/fonts/,
- * the address a report's font block names, and nothing else.
+ * the address a report's font block names, and nothing else. The host puts the
+ * file itself in its place before the frame draws (reports/fonts.ts).
  *
  * After the look comes the kit block: the core's kit.css (packages/kit), the
  * components a block's own HTML may use, as `mb fmt` writes it into a report.
  * It is static and the core's, and it is held to load and run nothing.
  */
 import kitCss from "@metrics-book/kit/kit.css?raw";
+import { OWN_FONT } from "../../../reports/fonts";
 
 export type FontLink = { readonly href: string; readonly integrity: string };
 export type FontFace = {
@@ -67,10 +69,9 @@ const FUNCTIONS = new Set([
 const FONT =
   /^https:\/\/cdn\.jsdelivr\.net\/npm\/@fontsource(?:-variable)?\/[a-z0-9]+(?:-[a-z0-9]+)*@\d+\.\d+\.\d+\/index\.css$/;
 const INTEGRITY = /^sha384-[A-Za-z0-9+/]{64}$/;
-// brand.look's FAMILY_NAME in quotes, and its FILE_NAME under /brand/fonts/.
+// brand.look's FAMILY_NAME in quotes.
 const FACE_FAMILY = /^"[A-Za-z0-9 _-]{1,64}"$/;
-const FACE_SRC =
-  /^\/brand\/fonts\/[a-z0-9]+(?:-[a-z0-9]+)*-(?:[1-9]00|regular|bold)(?:-italic)?\.(?:woff2|woff|ttf|otf)$/;
+const FACE_SRC = new RegExp(`^${OWN_FONT}$`);
 const FACE_WEIGHT = /^[1-9]00$/;
 const FACE_STYLES = new Set(["normal", "italic"]);
 // brand.assets.FONT_MAX_FILES.

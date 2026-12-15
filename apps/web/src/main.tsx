@@ -17,6 +17,7 @@ import { onSessionEnd } from "./api/session-ended";
 import { appRoot } from "./app-ready";
 import { startTheme } from "./shell/theme";
 import "./styles.css";
+import { prefetchOnRest } from "./pages/hover-prefetch";
 import "./shell/material.css";
 
 // A 401 mid-session sends a signed-in reader to sign-in, and back after.
@@ -37,6 +38,7 @@ const queryClient = new QueryClient({
 });
 const leave = onSessionEnd(queryClient);
 const router = createAppRouter(queryClient);
+prefetchOnRest(queryClient);
 
 // Only the app's own entry: the page preview's bundle never holds it.
 api.use(afterFirstFigure());

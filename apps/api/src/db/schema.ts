@@ -403,6 +403,9 @@ export const auditEvent = pgTable(
     durationMs: integer("duration_ms"),
     status: text("status"),
     error: text("error"),
+    // Every row of one read the browser made ahead of a click, and the row
+    // that says the person then opened the page (services/page-prefetch.ts).
+    prefetchId: uuid("prefetch_id"),
   },
   (table) => [
     check(
@@ -439,6 +442,17 @@ export const auditEvent = pgTable(
       table.status,
       table.dataset,
       table.at,
+    ),
+    index("audit_event_prefetch_id_idx")
+      .on(table.prefetchId)
+      .where(sql`${table.prefetchId} is not null`),
+    // A prefetch is opened once, however often the browser says so.
+    uniqueIndex("audit_event_open_prefetch_uidx")
+      .on(table.prefetchId)
+      .where(sql`${table.action} = 'open_prefetch'`),
+    check(
+      "audit_event_open_prefetch_check",
+      sql`${table.action} <> 'open_prefetch' or ${table.prefetchId} is not null`,
     ),
     // The admin audit read pages newest first by (at, id).
     index("audit_event_at_id_idx").on(table.at, table.id),
@@ -2275,6 +2289,29 @@ export const personTitle = pgTable(
   ],
 );
 
+/**
+ * A stored alert condition: a change, or a threshold that may carry a second
+ * bound. above and below exclude their value; at_most and at_least include
+ * theirs. A far bound is only valid with its own key, as a number on the right
+ * side of it, and the condition holds nothing else.
+ */
+const alertConditionCheck = (condition: SQL | AnyPgColumn) => {
+  const band = (key: string, far: string, order: string) => sql`(
+      jsonb_typeof(${condition}->${sql.raw(`'${key}'`)})='number' and (
+        ${condition}=jsonb_build_object(${sql.raw(`'${key}'`)},${condition}->${sql.raw(`'${key}'`)}) or
+        case when jsonb_typeof(${condition}->${sql.raw(`'${far}'`)})='number' then
+          ${condition}=jsonb_build_object(${sql.raw(`'${key}'`)},${condition}->${sql.raw(`'${key}'`)},${sql.raw(`'${far}'`)},${condition}->${sql.raw(`'${far}'`)}) and
+          (${condition}->>${sql.raw(`'${far}'`)})::numeric ${sql.raw(order)} (${condition}->>${sql.raw(`'${key}'`)})::numeric
+        else false end))`;
+  return sql`octet_length(${condition}::text)<=256 and (
+      ${band("above", "at_most", ">")} or
+      ${band("below", "at_least", "<")} or
+      (jsonb_typeof(${condition}->'change')='string' and ${condition}->>'change' ~ '^[+±-][0-9]+([.][0-9]+)?%$' and
+      ${condition}->>'against' in ('prior_period','prior_year') and
+      ${condition}=jsonb_build_object('change',${condition}->'change','against',${condition}->'against'))
+    ) is true`;
+};
+
 export const personalAlertRule = pgTable(
   "personal_alert_rule",
   {
@@ -2313,13 +2350,7 @@ export const personalAlertRule = pgTable(
     ),
     check(
       "personal_alert_rule_condition",
-      sql`octet_length(${table.condition}::text)<=256 and (
-      (jsonb_typeof(${table.condition}->'above')='number' and ${table.condition}=jsonb_build_object('above',${table.condition}->'above')) or
-      (jsonb_typeof(${table.condition}->'below')='number' and ${table.condition}=jsonb_build_object('below',${table.condition}->'below')) or
-      (jsonb_typeof(${table.condition}->'change')='string' and ${table.condition}->>'change' ~ '^[+±-][0-9]+([.][0-9]+)?%$' and
-      ${table.condition}->>'against' in ('prior_period','prior_year') and
-      ${table.condition}=jsonb_build_object('change',${table.condition}->'change','against',${table.condition}->'against'))
-    ) is true`,
+      alertConditionCheck(table.condition),
     ),
   ],
 );
@@ -2403,16 +2434,7 @@ export const teamAlertRule = pgTable(
       "team_alert_rule_severity",
       sql`${table.severity} in ('info','warning','critical')`,
     ),
-    check(
-      "team_alert_rule_condition",
-      sql`octet_length(${table.condition}::text)<=256 and (
-      (jsonb_typeof(${table.condition}->'above')='number' and ${table.condition}=jsonb_build_object('above',${table.condition}->'above')) or
-      (jsonb_typeof(${table.condition}->'below')='number' and ${table.condition}=jsonb_build_object('below',${table.condition}->'below')) or
-      (jsonb_typeof(${table.condition}->'change')='string' and ${table.condition}->>'change' ~ '^[+±-][0-9]+([.][0-9]+)?%$' and
-      ${table.condition}->>'against' in ('prior_period','prior_year') and
-      ${table.condition}=jsonb_build_object('change',${table.condition}->'change','against',${table.condition}->'against'))
-    ) is true`,
-    ),
+    check("team_alert_rule_condition", alertConditionCheck(table.condition)),
   ],
 );
 
