@@ -358,6 +358,25 @@ def check_pages(
         known = [m for m in names if m in metrics]
         if own and known:
             holders = map_datasets(model, known, blocks)
+            if "image" in inputs:
+                chosen_dataset = inputs.get("dataset")
+                held = {
+                    each
+                    for b in blocks
+                    if b.kind == "dataset"
+                    and b.name in holders
+                    and chosen_dataset in (None, b.name)
+                    for each in (b.name, *b.models)
+                }
+                reference(
+                    document,
+                    (*where, "image"),
+                    inputs["image"],
+                    {f"{f.owner}.{f.name}" for f in dimensions if f.owner in held}
+                    or qualified,
+                    codes.PAGES_UNKNOWN_DIMENSION,
+                    "A map's image must be a dimension of the map's dataset",
+                )
             model_datasets = map_datasets(model, [], blocks)
             if "dataset" in inputs:
                 chosen = inputs["dataset"]
