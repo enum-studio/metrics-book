@@ -6,22 +6,20 @@ import "./large-view.css";
 
 /**
  * A block's large view: the button that opens it, and the dialog that draws
- * what the block has already read at the window's size. The dialog asks for
- * nothing: hand it the block's own data, never a second copy of the block.
+ * what the block has already read at the window's size. A picture of the page
+ * offers none.
  */
 export function useLargeView() {
-  const [opener, setOpener] = useState<HTMLElement | null>(null);
-  return {
-    opener,
-    open: setOpener,
-    close: () => {
-      setOpener(null);
-    },
-  };
+  const offered = useContext(PreviewIdentity) === undefined;
+  const [open, setOpen] = useState(false);
+  // The button as it stands now: a block that fails and recovers draws a new
+  // one, and focus goes back to that.
+  const [button, setButton] = useState<HTMLElement | null>(null);
+  return { offered, open, setOpen, button, setButton };
 }
 type Large = ReturnType<typeof useLargeView>;
 
-/** Stands last in a block's row of controls; a picture of the page has none. */
+/** Stands last in a block's row of controls. */
 export function LargeViewButton({
   large,
   disabled = false,
@@ -30,18 +28,21 @@ export function LargeViewButton({
   /** Until the block has something to show. */
   disabled?: boolean;
 }) {
-  if (useContext(PreviewIdentity) !== undefined) return null;
+  if (!large.offered) return null;
   return (
     <button
+      ref={large.setButton}
       type="button"
       data-large-view
       className="icon-button large-view-button"
       aria-label="View large"
       aria-haspopup="dialog"
       title="View large"
-      disabled={disabled}
-      onClick={(event) => {
-        large.open(event.currentTarget);
+      // Not `disabled`, which could not take focus back when the dialog
+      // closes over a block that is reading.
+      aria-disabled={disabled}
+      onClick={() => {
+        if (!disabled) large.setOpen(true);
       }}
     >
       <Maximize2 size={15} aria-hidden="true" />
@@ -49,7 +50,12 @@ export function LargeViewButton({
   );
 }
 
-export function LargeView({
+/**
+ * A block drawn twice from one read: in its place, and whole in the dialog
+ * once that is open. Return it for every state of the block, loading and
+ * failures too, so the dialog stays open while the block changes.
+ */
+export function LargeBlock({
   large,
   title,
   tools,
@@ -59,25 +65,31 @@ export function LargeView({
   title: string;
   /** The block's own controls, beside Close. */
   tools?: ReactNode;
-  children: ReactNode;
+  children: (whole: boolean) => ReactNode;
 }) {
-  if (large.opener === null) return null;
   return (
-    <SideSheet
-      large
-      label={title}
-      opener={large.opener}
-      onClose={large.close}
-      heading={
-        <div className="flex min-w-0 items-center justify-between gap-3">
-          <h2 className="min-w-0 font-display text-body font-semibold text-ink">
-            {title}
-          </h2>
-          {tools}
-        </div>
-      }
-    >
-      <div className="large-view">{children}</div>
-    </SideSheet>
+    <>
+      {children(false)}
+      {large.open && (
+        <SideSheet
+          large
+          label={title}
+          opener={large.button}
+          onClose={() => {
+            large.setOpen(false);
+          }}
+          heading={
+            <div className="flex min-w-0 items-center justify-between gap-3">
+              <h2 className="min-w-0 font-display text-body font-semibold text-ink">
+                {title}
+              </h2>
+              {tools}
+            </div>
+          }
+        >
+          <div className="large-view">{children(true)}</div>
+        </SideSheet>
+      )}
+    </>
   );
 }

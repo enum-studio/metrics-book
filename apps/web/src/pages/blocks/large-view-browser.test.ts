@@ -100,6 +100,7 @@ describe.each(WIDTHS)("report tables at %i px", (width) => {
         ["table", 0],
         ["table", 1],
         ["table", 2],
+        ["table", 3],
       ] as const) {
         const found = await layout(page, block, index);
         const what = `${block} ${String(index)}`;
@@ -109,6 +110,51 @@ describe.each(WIDTHS)("report tables at %i px", (width) => {
       expect(
         await page.evaluate(() => document.documentElement.scrollWidth),
       ).toBeLessThanOrEqual(width);
+    } finally {
+      await page.close();
+    }
+  }, 60_000);
+});
+
+describe.each(WIDTHS)("a block's large view at %i px", (width) => {
+  it("holds every column inside the window, with one place to scroll", async () => {
+    const { page } = await open(width, TABLES);
+    try {
+      for (const [index, rows] of [
+        [0, "few"],
+        [2, "many"],
+      ] as const) {
+        await page
+          .locator("[data-block=table]")
+          .nth(index)
+          .getByRole("button", { name: "View large" })
+          .click();
+        const found = await page
+          .locator("dialog[data-side-sheet]")
+          .evaluate((dialog) => {
+            const frame = dialog.querySelector(".table-frame");
+            const body = dialog.querySelector(".large-view")?.parentElement;
+            if (!frame || !body) throw new Error("No large table");
+            return {
+              away: dialog.querySelectorAll("[data-away]").length,
+              bottom: dialog.getBoundingClientRect().bottom,
+              height: dialog.clientHeight,
+              frame: frame.scrollHeight > frame.clientHeight + 1,
+              body: body.scrollHeight > body.clientHeight + 1,
+            };
+          });
+        const what = `${rows} rows`;
+        expect(found.away, what).toBe(0);
+        expect(found.bottom, what).toBeLessThanOrEqual(
+          page.viewportSize()?.height ?? 0,
+        );
+        expect(found.body, what).toBe(false);
+        expect(found.frame, what).toBe(rows === "many");
+        // A short table opens a short dialog, the whole screen on a phone.
+        if (rows === "few" && width >= 640)
+          expect(found.height, what).toBeLessThan(700);
+        await page.keyboard.press("Escape");
+      }
     } finally {
       await page.close();
     }

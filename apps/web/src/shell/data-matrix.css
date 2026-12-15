@@ -102,6 +102,11 @@
     display: table-cell;
   }
 
+  /* Columns leave before a value breaks over two lines. */
+  .data-matrix[data-fits] tbody td {
+    white-space: nowrap;
+  }
+
   /* A long text wraps in a readable width of its own. */
   .data-matrix tbody tr > .data-long {
     min-width: 14rem;

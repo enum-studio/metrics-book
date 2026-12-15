@@ -101,7 +101,10 @@ export function DataTable({
     <Head value={head}>
       <Matrix value={matrix}>
         <Away value={away}>
-          <div className={matrix ? "data-matrix" : "data-table"}>
+          <div
+            className={matrix ? "data-matrix" : "data-table"}
+            data-fits={matrix && give !== undefined ? "" : undefined}
+          >
             <div
               ref={frame}
               className="table-frame mb-table"

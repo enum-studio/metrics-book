@@ -18,7 +18,7 @@ import { Loading } from "../../../shell/states";
 import { readable } from "../../../shell/text";
 import { partSource, useBlockRead } from "../../page-read";
 import { usePageDefinition } from "../records/data";
-import { LargeView, LargeViewButton, useLargeView } from "../large-view";
+import { LargeBlock, LargeViewButton, useLargeView } from "../large-view";
 import { BlockEmpty, BlockFailure } from "../state";
 import type { BlockProps } from "../types";
 import { usePageMetricDescriptors, usePageViewer } from "../../viewer";
@@ -80,31 +80,37 @@ export default function PivotBlock(props: BlockProps) {
     );
   const error =
     answers.find((answer) => answer.error)?.error ?? brand.error ?? null;
-  if (error) return <BlockFailure error={error} />;
   const [cells, ...totals] = answers.map((answer) => answer.data);
-  if (cells === undefined || !brand.data || totals.includes(undefined))
-    return <Loading what="the pivot" />;
+  const { data: numbers } = brand;
+  const ready =
+    cells !== undefined && numbers !== undefined && !totals.includes(undefined);
   const csv =
     typeof inputs.csv === "boolean" ? inputs.csv : (page?.csv ?? true);
   const picker = (
     <MetricPicker pivot={pivot} index={index} choose={setChosen} />
   );
-  // Drawn twice from one read: in the block, and at the window's size.
+  // The picker stays while a picked metric reads, and when it fails.
   const view = (whole: boolean) => (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center gap-3">
         {picker}
-        {csv && cells.cells.length > 0 && <DownloadCsv csv={cells.csv} />}
+        {csv && ready && cells.cells.length > 0 && (
+          <DownloadCsv csv={cells.csv} />
+        )}
         {!whole && (
           <div className="ml-auto flex">
             <LargeViewButton
               large={large}
-              disabled={cells.cells.length === 0}
+              disabled={!ready || cells.cells.length === 0}
             />
           </div>
         )}
       </div>
-      {cells.cells.length === 0 ? (
+      {error ? (
+        <BlockFailure error={error} />
+      ) : !ready ? (
+        <Loading what="the pivot" />
+      ) : cells.cells.length === 0 ? (
         <BlockEmpty filtered>No values in this period.</BlockEmpty>
       ) : (
         <PivotGrid
@@ -124,21 +130,18 @@ export default function PivotBlock(props: BlockProps) {
                 }
               : null
           }
-          format={(value) => pivotText(value, cells.format, brand.data)}
+          format={(value) => pivotText(value, cells.format, numbers)}
         />
       )}
     </div>
   );
   return (
-    <>
-      {view(false)}
-      <LargeView
-        large={large}
-        title={pivotCaption(pivot, pivot.metrics[index]?.metric ?? "")}
-      >
-        {view(true)}
-      </LargeView>
-    </>
+    <LargeBlock
+      large={large}
+      title={pivotCaption(pivot, pivot.metrics[index]?.metric ?? "")}
+    >
+      {view}
+    </LargeBlock>
   );
 }
 

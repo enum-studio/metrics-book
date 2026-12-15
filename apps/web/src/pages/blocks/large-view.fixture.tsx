@@ -71,17 +71,18 @@ type Inputs = { [key: string]: Json };
 const trend = (metric: typeof SALES, width: string): { trend: Inputs } => ({
   trend: { metrics: [metric], grain: "week", annotations: false, width },
 });
+const COLUMNS: Json[] = [
+  { metric: "sales", dataset: "shop", bar: true },
+  { dimension: "shop.status" },
+  { metric: "orders", dataset: "shop" },
+  { metric: "average_order_value", dataset: "shop" },
+  { metric: "return_rate", dataset: "shop" },
+  { metric: "gross_margin", dataset: "shop" },
+  { metric: "new_customers", dataset: "shop" },
+];
 const FIGURES: Inputs = {
   rows: "shop.name",
-  columns: [
-    { metric: "sales", dataset: "shop", bar: true },
-    { dimension: "shop.status" },
-    { metric: "orders", dataset: "shop" },
-    { metric: "average_order_value", dataset: "shop" },
-    { metric: "return_rate", dataset: "shop" },
-    { metric: "gross_margin", dataset: "shop" },
-    { metric: "new_customers", dataset: "shop" },
-  ],
+  columns: COLUMNS,
   totals: true,
   width: "half",
 };
@@ -95,7 +96,13 @@ const TEXTS: Inputs = {
   ],
   width: "half",
 };
-const WIDE: Inputs = { ...FIGURES, width: "full" };
+const THIRD: Inputs = { ...FIGURES, width: "third" };
+// More rows than a window holds.
+const WIDE: Inputs = {
+  ...FIGURES,
+  columns: [...COLUMNS, { dimension: "shop.opened" }],
+  width: "full",
+};
 const PIVOT: Inputs = {
   rows: "shop.name",
   columns: "dates.month",
@@ -142,7 +149,10 @@ const PAGE: Page = {
       title: "Months",
       blocks: [{ pivot: PIVOT }, { profit_and_loss: STATEMENT }],
     },
-    { title: "In a third", blocks: [trend(SALES, "third")] },
+    {
+      title: "In a third",
+      blocks: [trend(SALES, "third"), { table: THIRD }],
+    },
   ],
   exports: [],
   csv: true,
@@ -158,6 +168,7 @@ const SHOPS = [
 ].map((name, index) => ({
   "shop.name": name,
   "shop.id": String(index),
+  "shop.opened": `2024-${String(index + 1).padStart(2, "0")}-15`,
   "shop.status": index % 3 === 0 ? "watch" : "healthy",
   "shop.about":
     "Outerwear and knitwear for cold coasts, long winters and short summers.",
@@ -237,11 +248,17 @@ function seed(client: QueryClient) {
         previous: weeks("2026-06-08", scale * 0.94),
       },
     );
-  for (const table of [FIGURES, TEXTS, WIDE])
+  for (const table of [FIGURES, TEXTS, WIDE, THIRD])
     client.setQueryData(
       tableQuery(table, FILTERS, null, undefined, VIEWER).queryKey,
       {
-        rows: SHOPS,
+        rows:
+          table === WIDE
+            ? Array.from({ length: 48 }, (_, index) => ({
+                ...SHOPS[index % SHOPS.length],
+                "shop.id": String(index),
+              }))
+            : SHOPS,
         key: "shop.id",
         types: {},
         data: { columns: [], rows: [] },

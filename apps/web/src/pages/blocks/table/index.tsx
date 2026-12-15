@@ -2,7 +2,7 @@ import { DownloadCsv, DownloadText } from "../download-csv";
 import { Select } from "../../../shell/page";
 import { useQueries, useQuery } from "@tanstack/react-query";
 import { Link, useLocation, useNavigate } from "@tanstack/react-router";
-import { useState } from "react";
+import { useCallback, useState } from "react";
 import {
   formatResultCell,
   formatStatus,
@@ -32,7 +32,7 @@ import { figureAbout } from "../data";
 import { accountQueryReference } from "../../../api/account-reference";
 import { pagesSearch } from "../../../url-state";
 import { linkedPage } from "../../entity";
-import { LargeView, LargeViewButton, useLargeView } from "../large-view";
+import { LargeBlock, LargeViewButton, useLargeView } from "../large-view";
 import { BlockEmpty, BlockFailure } from "../state";
 import { inputsOf, type BlockProps } from "../types";
 import { ActionDrawer } from "../records/action-drawer";
@@ -183,6 +183,17 @@ export default function Table(props: BlockProps) {
   };
   const large = useLargeView();
   const [away, setAway] = useState(0);
+  // A picture of the page has no View large, so a table that would give up a
+  // column there draws the list every value fits in.
+  const [cut, setCut] = useState(false);
+  const { offered } = large;
+  const gaveWay = useCallback(
+    (count: number) => {
+      setAway(count);
+      if (count > 0 && !offered) setCut(true);
+    },
+    [offered],
+  );
   const [action, setAction] = useState<{
     definition: Action;
     key: string;
@@ -332,24 +343,40 @@ export default function Table(props: BlockProps) {
     brand.error ??
     records.find((record) => record.error)?.error ??
     (viewer === null ? person.error : null);
-  if (error) return <BlockFailure error={error} />;
-  if (!answer.data || !brand.data) return <Loading what="the table" />;
+  const section =
+    place === undefined ? undefined : page?.sections[place.section]?.title;
+  const frame = {
+    large,
+    title: section ?? page?.title ?? label(text(inputs.rows)),
+  };
+  if (error)
+    return (
+      <LargeBlock {...frame}>{() => <BlockFailure error={error} />}</LargeBlock>
+    );
+  if (!answer.data || !brand.data)
+    return (
+      <LargeBlock {...frame}>{() => <Loading what="the table" />}</LargeBlock>
+    );
   if (!rows.length)
     return print === null ? (
-      <BlockEmpty filtered>No rows in this period.</BlockEmpty>
+      <LargeBlock {...frame}>
+        {() => <BlockEmpty filtered>No rows in this period.</BlockEmpty>}
+      </LargeBlock>
     ) : null;
   // A note or a long text wraps; everything else keeps one line.
   const long = (column: TableColumn) =>
     column.kind === "record"
       ? column.show !== "count"
       : rows.some((row) => text(row[column.name]).length > SHORT_TEXT);
-  // Where the block is narrow its last columns go first, and never the one
-  // that names the row or the one it is sorted by.
+  // Where the block is narrow its last columns go first, the one it is sorted
+  // by after them, and the one that names the row never.
+  const sortedAt = declared.findIndex(
+    (column, index) => sortName(column, index) === sort,
+  );
   const give = declared
-    .flatMap((column, index) =>
-      index === 0 || sortName(column, index) === sort ? [] : [index],
-    )
-    .reverse();
+    .flatMap((_, index) => (index === 0 || index === sortedAt ? [] : [index]))
+    .reverse()
+    .concat(sortedAt > 0 ? [sortedAt] : []);
   // Bars start on one line and so do the amounts beside them, so every bar in
   // a column is the same width and the total's amount keeps that room free.
   const barWidth = "h-2 w-20 min-w-6 shrink sm:@max-[56rem]/data-table:w-10";
@@ -520,13 +547,10 @@ export default function Table(props: BlockProps) {
       </>
     );
   }
-  const section =
-    place === undefined ? undefined : page?.sections[place.section]?.title;
   const columns =
     away === 0
       ? ""
       : ` · ${String(declared.length - away)} of ${String(declared.length)} columns`;
-  // Drawn twice from one read: in the block, and at the window's size.
   const view = (whole: boolean) => (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center gap-3">
@@ -615,9 +639,9 @@ export default function Table(props: BlockProps) {
       )}
       <DataTable
         label="Rows"
-        matrix
-        give={whole ? undefined : give}
-        onAway={whole ? undefined : setAway}
+        matrix={!cut}
+        give={whole || cut ? undefined : give}
+        onAway={whole ? undefined : gaveWay}
         head={[
           ...declared.map((column, index): Column => {
             const name = sortName(column, index);
@@ -746,24 +770,22 @@ export default function Table(props: BlockProps) {
     </div>
   );
   return (
-    <>
-      {view(false)}
-      <LargeView
-        large={large}
-        title={section ?? page?.title ?? label(text(inputs.rows))}
-      >
-        {view(true)}
-      </LargeView>
-      {action !== null && action.viewer === privateViewer && (
-        <ActionDrawer
-          viewer={action.viewer}
-          action={action.definition}
-          entityKey={action.key}
-          close={() => {
-            setAction(null);
-          }}
-        />
+    <LargeBlock {...frame}>
+      {(whole) => (
+        <>
+          {view(whole)}
+          {!whole && action !== null && action.viewer === privateViewer && (
+            <ActionDrawer
+              viewer={action.viewer}
+              action={action.definition}
+              entityKey={action.key}
+              close={() => {
+                setAction(null);
+              }}
+            />
+          )}
+        </>
       )}
-    </>
+    </LargeBlock>
   );
 }

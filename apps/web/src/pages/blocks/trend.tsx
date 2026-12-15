@@ -50,7 +50,7 @@ import {
   type Grain,
   type Point,
 } from "./data";
-import { LargeView, LargeViewButton, useLargeView } from "./large-view";
+import { LargeBlock, LargeViewButton, useLargeView } from "./large-view";
 import { BlockEmpty, BlockFailure } from "./state";
 import { metricRefs, type BlockProps, type Parameter } from "./types";
 
@@ -329,71 +329,73 @@ function TrendLine({
   useEffect(() => {
     onFigure(drawn);
   }, [drawn, onFigure]);
-  if (scope === null && viewerFailure !== null)
-    return <BlockFailure error={viewerFailure} />;
-  if (descriptor === null) return <Loading what="the trend" />;
-  if (trend.error !== null) return <BlockFailure error={trend.error} />;
-  if (brandError !== null) return <BlockFailure error={brandError} />;
-  if (trend.data === undefined || brand === undefined)
-    return <Loading what="the trend" />;
-  if (trend.data.current.length === 0)
-    return <BlockEmpty filtered>No values in this period.</BlockEmpty>;
-  const better = trend.data.direction ?? null;
   const shownNotes = visibleNotes ?? [];
   const { data } = trend;
-  // Drawn twice from one read: in the block, and at the window's size.
-  const figure = (whole: boolean) => (
-    <>
-      {/* A limited line says so: its label alone could read as the metric. */}
-      {metric.where !== undefined && (
-        <p data-figure-about className="text-meta text-ink-secondary">
-          {data.label}: {data.about}
-        </p>
-      )}
-      {view === "table" ? (
-        <TrendTable
-          label={data.label}
-          grain={grain}
-          current={data.current}
-          previous={data.previous}
-          comparisonLabel={comparisonLabel}
-          format={data.format}
-          brand={brand}
-          better={better}
-          whole={whole}
-        />
-      ) : (
-        <ReportLine
-          categories={categories}
-          dateGrain={grain}
-          lines={lines}
-          markers={markers}
-          format={data.format}
-          brand={brand}
-          label={`${data.label} over the period. Numbers are available through the metric's values.${
-            shownNotes.length === 0 ? "" : " Its notes are listed below."
-          }`}
-          comparisonLabel={comparisonLabel}
-          better={better}
-          scope={whole ? undefined : seriesScope}
-          zoom
-        />
-      )}
-      <TrendNotes notes={shownNotes} />
-      {viewer != null && notes.error !== null && (
-        <p role="status" className="text-meta text-ink-secondary">
-          Annotations could not be loaded.
-        </p>
-      )}
-    </>
-  );
+  const better = data?.direction ?? null;
+  const figure = (whole: boolean) => {
+    if (scope === null && viewerFailure !== null)
+      return <BlockFailure error={viewerFailure} />;
+    if (descriptor === null) return <Loading what="the trend" />;
+    if (trend.error !== null) return <BlockFailure error={trend.error} />;
+    if (brandError !== null) return <BlockFailure error={brandError} />;
+    if (data === undefined || brand === undefined)
+      return <Loading what="the trend" />;
+    if (data.current.length === 0)
+      return <BlockEmpty filtered>No values in this period.</BlockEmpty>;
+    return (
+      <>
+        {/* A limited line says so: its label alone could read as the metric. */}
+        {metric.where !== undefined && (
+          <p data-figure-about className="text-meta text-ink-secondary">
+            {data.label}: {data.about}
+          </p>
+        )}
+        {view === "table" ? (
+          <TrendTable
+            label={data.label}
+            grain={grain}
+            current={data.current}
+            previous={data.previous}
+            comparisonLabel={comparisonLabel}
+            format={data.format}
+            brand={brand}
+            better={better}
+            whole={whole}
+          />
+        ) : (
+          <ReportLine
+            categories={categories}
+            dateGrain={grain}
+            lines={lines}
+            markers={markers}
+            format={data.format}
+            brand={brand}
+            label={`${data.label} over the period. Numbers are available through the metric's values.${
+              shownNotes.length === 0 ? "" : " Its notes are listed below."
+            }`}
+            comparisonLabel={comparisonLabel}
+            better={better}
+            scope={whole ? undefined : seriesScope}
+            zoom
+          />
+        )}
+        <TrendNotes notes={shownNotes} />
+        {viewer != null && notes.error !== null && (
+          <p role="status" className="text-meta text-ink-secondary">
+            Annotations could not be loaded.
+          </p>
+        )}
+      </>
+    );
+  };
   return (
-    <>
-      {figure(false)}
-      <LargeView large={large} title={data.label} tools={viewSwitch}>
-        {figure(true)}
-      </LargeView>
-    </>
+    <LargeBlock
+      large={large}
+      title={data?.label ?? readable(metric.metric)}
+      tools={viewSwitch}
+    >
+      {figure}
+    </LargeBlock>
   );
 }
 

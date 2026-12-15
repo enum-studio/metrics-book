@@ -7,7 +7,7 @@ import { type ReactNode, useEffect, useLayoutEffect, useRef } from "react";
  * that changes.
  */
 const LARGE =
-  "inset-x-0 top-0 mx-auto h-dvh sm:top-(--space-7) sm:h-auto sm:max-h-[calc(100dvh-2*var(--space-7))] sm:w-[calc(100%-2*var(--space-7))] sm:max-w-screen-2xl sm:rounded-card sm:border";
+  "inset-x-0 top-0 mx-auto h-dvh sm:top-(--space-7) sm:h-fit sm:max-h-[calc(100dvh-2*var(--space-7))] sm:w-[calc(100%-2*var(--space-7))] sm:max-w-screen-2xl sm:rounded-card sm:border";
 
 /**
  * The one sheet frame: a modal `<dialog>` on the right edge, so the browser

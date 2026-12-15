@@ -6,6 +6,7 @@ import { pageQuery, type Page } from "../data";
 import { pageFilters } from "../filters";
 import { close, openAt, PAGE, SHELL, TODAY } from "../test-open";
 import { trendQuery } from "./data";
+import { pivotPartQuery } from "./pivot/data";
 import { tableQuery } from "./table/data";
 
 vi.mock("../../charts/line", () => ({
@@ -151,9 +152,50 @@ it("shows the trend large from the numbers already read, switches there, and clo
   expect(document.activeElement).toBe(opener());
 });
 
+it("keeps the pivot's large view open while another metric reads", async () => {
+  const inputs = {
+    rows: "shop.name",
+    columns: "dates.month",
+    metrics: [SALES, { metric: "orders", dataset: "shop" }],
+  };
+  const { client } = await show([{ pivot: inputs }]);
+  const answer = (index: number, value: number) =>
+    act(async () => {
+      client.setQueryData(
+        pivotPartQuery(inputs, index, "cells", FILTERS, null, "person:viewer")
+          .queryKey,
+        {
+          cells: [{ r: "Amber", c: "2026-11", v: value }],
+          partial: false,
+          capped: false,
+          truncated: false,
+          limit: 5000,
+          format: null,
+          csv: "/api/v1/query-results/pivot.csv",
+        },
+      );
+      // The cache tells its readers on the next turn.
+      await new Promise((done) => setTimeout(done, 0));
+    });
+  await answer(0, 1200);
+  press(opener());
+  const before = need(LARGE);
+  press(need(`${LARGE} [role=tab][aria-selected=false]`));
+  expect(need(LARGE)).toBe(before);
+  expect(before.querySelector("table")).toBeNull();
+  await answer(1, 77);
+  expect(need(LARGE)).toBe(before);
+  expect(need("table", before).textContent).toContain("77");
+  press(need("button[aria-label=Close]", before));
+  expect(dialog()).toBeNull();
+  expect(document.activeElement).toBe(opener());
+});
+
 it("offers no large view until there is something to show", async () => {
   await show([{ trend: { ...TREND, grain: "day" } }]);
-  expect(need("[data-large-view]").hasAttribute("disabled")).toBe(true);
+  expect(opener().getAttribute("aria-disabled")).toBe("true");
+  press(opener());
+  expect(dialog()).toBeNull();
 });
 
 it("keeps a narrow desktop block a table, gives up its last columns and shows them all large", async () => {
@@ -168,7 +210,7 @@ it("keeps a narrow desktop block a table, gives up its last columns and shows th
   const table = need("[data-block=table]");
   expect(table.querySelector(".data-matrix")).not.toBeNull();
   expect(table.querySelector(".data-table")).toBeNull();
-  // The sorted column is the last one, and stays.
+  // The sorted column is the last one, and goes after the others.
   expect(shown(table)).toEqual(["Name", "About", "Sales"]);
   expect(
     table.querySelectorAll("tbody tr:first-child > [data-away]"),

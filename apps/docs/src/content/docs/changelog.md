@@ -10,8 +10,8 @@ Each release gets an entry here, newest first, with what it adds, what it change
 A trend's table and a `table` block are tables on every screen but a phone. In
 half a page they used to turn into a card per row. Now a narrow block keeps its
 rows and hides the last columns that do not fit, and a `table` block says how
-many it shows, such as `6 rows · 5 of 8 columns`. The first column and the
-column the table is sorted by always stay. On a phone each row is a card with
+many it shows, such as `6 rows · 5 of 8 columns`. The first column
+always stays, and the column the table is sorted by goes last. On a phone each row is a card with
 every value.
 
 `trend`, `table`, `pivot` and `profit_and_loss` blocks have a View large button.

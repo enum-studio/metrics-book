@@ -19,7 +19,7 @@ import { KindLink } from "../../../shell/ui";
 import type { PageFilters } from "../../filters";
 import { useBlockRead } from "../../page-read";
 import { usePageMetricDescriptors, usePageViewer } from "../../viewer";
-import { LargeView, LargeViewButton, useLargeView } from "../large-view";
+import { LargeBlock, LargeViewButton, useLargeView } from "../large-view";
 import { BlockEmpty, BlockFailure } from "../state";
 import type { BlockProps } from "../types";
 import { statementQuery, type LineView, type StatementData } from "./data";
@@ -62,35 +62,39 @@ export default function ProfitAndLoss(props: BlockProps) {
       />
     );
   const error = answer.error ?? brand.error ?? null;
-  if (error) return <BlockFailure error={error} />;
-  if (!answer.data || !brand.data) return <Loading what="the statement" />;
-  if (answer.data.current.every((value) => value === null))
-    return <BlockEmpty filtered>No values in this period.</BlockEmpty>;
   const { data } = answer;
-  const statement = (tools?: ReactNode) => (
-    <Statement
-      data={data}
-      brand={brand.data}
-      filters={filters}
-      folded={
-        folded ??
-        new Set(
-          inputs.expanded === false
-            ? groupsOf(data).map((line) => line.index)
-            : [],
-        )
-      }
-      fold={setFolded}
-      tools={tools}
-    />
-  );
+  const { data: numbers } = brand;
+  const statement = (whole: boolean) => {
+    if (error) return <BlockFailure error={error} />;
+    if (!data || !numbers) return <Loading what="the statement" />;
+    if (data.current.every((value) => value === null))
+      return <BlockEmpty filtered>No values in this period.</BlockEmpty>;
+    return (
+      <Statement
+        data={data}
+        brand={numbers}
+        filters={filters}
+        folded={
+          folded ??
+          new Set(
+            inputs.expanded === false
+              ? groupsOf(data).map((line) => line.index)
+              : [],
+          )
+        }
+        fold={setFolded}
+        tools={
+          whole || !large.offered ? undefined : (
+            <LargeViewButton large={large} />
+          )
+        }
+      />
+    );
+  };
   return (
-    <>
-      {statement(<LargeViewButton large={large} />)}
-      <LargeView large={large} title="Profit and loss">
-        {statement()}
-      </LargeView>
-    </>
+    <LargeBlock large={large} title="Profit and loss">
+      {statement}
+    </LargeBlock>
   );
 }
 

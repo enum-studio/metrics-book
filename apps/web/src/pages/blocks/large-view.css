@@ -4,6 +4,10 @@
 .large-view {
   --large-rest: calc(var(--space-8) * 8);
   --large-room: max(18rem, calc(100dvh - var(--large-rest)));
+
+  /* The page's bars are behind the dialog, so nothing sticks below them. */
+  --viewing-bar: 0px;
+  --top-bar: 0px;
 }
 
 .large-view [data-line-chart] {
@@ -26,12 +30,17 @@
   z-index: 3;
 }
 
+/* Values keep one line here too; only a long text wraps. */
+.large-view .data-matrix tbody td:not(.data-long) {
+  white-space: nowrap;
+}
+
 /* A presentation is the page at its largest already, and Escape leaves it. */
 [data-present] .large-view-button {
   display: none;
 }
 
-.large-view-button:disabled {
+.large-view-button[aria-disabled="true"] {
   opacity: 0.5;
   cursor: default;
 }

@@ -340,7 +340,10 @@
 /* A dashboard table keeps its tinted header in view, above the held first
    column: its frame scrolls inside one screen and the header sticks. */
 @media (min-width: 1024px) {
-  .dashboard-section [data-block="table"] .data-matrix > .table-frame {
+  .dashboard-section
+    [data-block="table"]
+    .data-matrix:not(dialog *)
+    > .table-frame {
     max-block-size: calc(100dvh - var(--viewing-bar) - 8rem);
     overflow: auto;
   }
