@@ -280,6 +280,10 @@ def test_without_host_inventory_names_an_unsafe_crash_handler_the_api_saw(
     (check,) = (c for c in result.checks if c.field == "crash_dumps")
     assert check.value == "bad"
     assert any("(bad)" in str(line) for line in detail(result, "limits"))
+    assert not any(
+        "Crash dump settings were not checked" in str(line)
+        for line in detail(result, "limits")
+    )
     # The flag excuses what was not checked; without it the fault refuses.
     assert not run(api, None).ok
 
