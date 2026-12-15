@@ -7,22 +7,19 @@ models:
   - name: fct_customer_notes_base__customer_notes
     config: *layer
     description: |
-      ### Description
-      One row per published customer note.
-      ### Business purpose and context
-      - **Primary domain**: Customer support
-      - **Key stakeholders**: Customer support
-      - **Business need addressed**: Join current notes to customers
-      ### Data overview
-      - **Data grain**: One row per record
-      - **Coverage and scope**: Current published notes
-      ### Key business rules
-      - **Rules and calculations**: Preserve the record id and entity key
-      - **Edge cases**: Empty when the published table is absent
-      ### Usage
-      - **Primary use cases**: Count customer notes
-      - **Join to**: dim_customers_base__customers on customer_id
-      - **Caveats**: Published notes are one chain run behind the screen
+      One row per published customer note, whichever customer it names.
+
+      **Purpose:** Lets customer support count and follow up current notes, and relate them to customers.
+
+      **How it is worked out:**
+
+      1. Each current published note is carried over as it is, with its record id and customer key.
+
+      **Leaves out:** Nothing. It is empty when no published notes exist.
+
+      **Known limits:**
+
+      - A note can name a customer who is not in the customer list.
     columns:
       - name: customer_note_id
         data_type: string

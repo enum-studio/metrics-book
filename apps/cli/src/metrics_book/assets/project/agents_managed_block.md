@@ -1277,6 +1277,18 @@ the five (`shell.guide_section_unknown`), a page under `help/`
 use the setup, so write yours the same way. Agents read the list with
 `get_page("guides")`. `mb upgrade` never rewrites your guides.
 
+### Describing a model
+
+The first words of a model's description say what one row is. A mart then
+answers `**Purpose:**`, `**How it is worked out:**` (numbered steps),
+`**Leaves out:**` and `**Known limits:**`, each a label on its own line; an
+intermediate model needs the first two, a staging model none. Write for someone
+who knows the business and not dbt, take the rules from the SQL and its tests,
+and never guess: ask, or leave the section out. The catalog page and the MCP
+tools show this text. `mb check` warns with `model_description.only_grain` about
+a mart or intermediate model that stops at its grain. The template and examples:
+`.metrics_book/standards/sql.md`.
+
 ### Quality score
 
 Every metric, dataset, dbt model and source has a score from 0 to 100 over
@@ -1293,8 +1305,8 @@ tests, freshness and business owners show as not measured locally.
 
 Documentation follows a template per type. Without `documentation:` in
 `conventions.yml` it is the core standard of the type: metrics in
-`docs/standards/naming.md`, models and datasets in `docs/standards/modeling.md`,
-sources in `docs/standards/pipelines.md`, pages in `docs/standards/naming.md`. Each names its sections and where the
+`docs/standards/naming.md`, models in `docs/standards/sql.md`, datasets in
+`docs/standards/modeling.md`, sources in `docs/standards/pipelines.md`, pages in `docs/standards/naming.md`. Each names its sections and where the
 owning team, primary key and schedule are read; `mb quality --json` gives the
 `suggestion` for each gap. The project may add a section,
 for example `documentation: {metric: {sections: [{name: Accounting treatment,

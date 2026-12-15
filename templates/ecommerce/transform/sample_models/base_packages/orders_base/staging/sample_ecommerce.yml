@@ -11,21 +11,13 @@ anchors:
 models:
   - name: stg_orders_base__sample_ecommerce_orders
     description: |
-      ### Description
-      One row per order from the sample_ecommerce source, with order amounts, status and visit attribution fields prepared for the shared staging contract. Both test and real orders appear here.
+      One row per order as the sample shop records it, test orders included.
 
-      ### Transformation purpose
-      - **Pipeline layer**: Raw to clean
-      - **Transformation objectives**: Business names for every column, VAT and currency named on every amount, ids as text, timestamps in UTC, the source's test flag as is_test_order
-      - **Pipeline position**: raw_sample_ecommerce.orders, then this model, then `stg_orders_base__orders` and the downstream order models
+      **How it is worked out:**
 
-      ### Key business logic
-      - **Main transformations**: Renaming, timestamps kept in UTC, is_cancelled_order set from the cancellation time, the marketing channel worked out from the landing medium
-      - **Business rules implemented**: Web and app orders get a marketing channel from the landing medium. Marketplace and store orders get `no_tracked_visit`. An ad order comes from paid search or paid social
-      - **Edge cases**: No row is left out here, including test and cancelled orders. A missing landing medium maps to direct for a tracked web or app visit. The cancellation time is null for orders that went ahead
-
-      ### Context
-      - **Key stakeholders**: Every orders_base model downstream
+      1. An order with a cancellation time is cancelled.
+      2. Web and app orders take their marketing channel from the visit's medium, direct when there is none; other orders get `no_tracked_visit`.
+      3. Paid search and paid social orders are ad orders.
     config:
       <<: *layer
       contract: { enforced: true }
@@ -142,21 +134,7 @@ models:
 
   - name: stg_orders_base__sample_ecommerce_discount_codes
     description: |
-      ### Description
-      One row per discount code used on an order, from the sample_ecommerce source. Sits beside the staged orders, which it points to.
-
-      ### Transformation purpose
-      - **Pipeline layer**: Raw to clean
-      - **Transformation objectives**: Business names, VAT and currency named on the amount, ids as text
-      - **Pipeline position**: the discount_codes JSON list of raw_sample_ecommerce.orders, then this model, then fct_orders_base__orders
-
-      ### Key business logic
-      - **Main transformations**: One row per element of the order's JSON list, with unnest_json_array; each key becomes a typed column through json_value_text
-      - **Business rules implemented**: None; no row is left out here
-      - **Edge cases**: A code has no id of its own, so its key is made from the order_id and the code's position in the order's list. An order with no codes has no row
-
-      ### Context
-      - **Key stakeholders**: fct_orders_base__orders, for whether an order used a code
+      One row per discount code applied to an order, taken from the list of codes the sample shop keeps on each order. An order with no code has no row.
     config:
       <<: *layer
       contract: { enforced: true }
@@ -184,21 +162,7 @@ models:
 
   - name: stg_orders_base__sample_ecommerce_order_lines
     description: |
-      ### Description
-      One row per order line from the sample_ecommerce source, named in business words. The first stop for what was ordered, before any amount is worked out.
-
-      ### Transformation purpose
-      - **Pipeline layer**: Raw to clean
-      - **Transformation objectives**: Business names, VAT and currency named on every amount, ids as text
-      - **Pipeline position**: raw_sample_ecommerce.order_lines, then this model, then int_orders_base__calculate_order_line_amounts, the refund and return models and fct_orders_base__orders
-
-      ### Key business logic
-      - **Main transformations**: Renaming and casting only
-      - **Business rules implemented**: None; no row is left out here, lines of test orders included
-      - **Edge cases**: Prices are incl VAT; the VAT rate is the line's own and follows the country the order ships to
-
-      ### Context
-      - **Key stakeholders**: The line amounts model, and through it every sales metric; the orders mart, for the VAT rate of shipping
+      One row per order line as the sample shop records it, with prices including VAT and the line's own VAT rate. Lines of test orders are here too.
     config:
       <<: *layer
       contract: { enforced: true }
@@ -241,21 +205,7 @@ models:
 
   - name: stg_orders_base__sample_ecommerce_refunds
     description: |
-      ### Description
-      One row per refund paid to a customer from the sample_ecommerce source, with any shipping paid back. The lines it pays back are staged apart.
-
-      ### Transformation purpose
-      - **Pipeline layer**: Raw to clean
-      - **Transformation objectives**: Business names, VAT and currency named on the amount, ids as text, timestamps in UTC
-      - **Pipeline position**: raw_sample_ecommerce.refunds, then this model, then the refund intermediate models and fct_orders_base__orders
-
-      ### Key business logic
-      - **Main transformations**: Renaming and casting only
-      - **Business rules implemented**: None; no row is left out here
-      - **Edge cases**: The source lists the lines inside the refund, as a JSON list that stg_orders_base__sample_ecommerce_refund_lines unnests
-
-      ### Context
-      - **Key stakeholders**: int_orders_base__calculate_refund_line_amounts, and fct_orders_base__orders for shipping paid back
+      One row per refund paid to a customer, with any shipping paid back. The order lines it pays back are in the refund lines.
     config:
       <<: *layer
       contract: { enforced: true }
@@ -286,21 +236,7 @@ models:
 
   - name: stg_orders_base__sample_ecommerce_refund_lines
     description: |
-      ### Description
-      One row per order line a refund pays back, from the sample_ecommerce source, with the units and the amount. Sits beside the staged refunds, which it points to.
-
-      ### Transformation purpose
-      - **Pipeline layer**: Raw to clean
-      - **Transformation objectives**: Business names, VAT and currency named on the amounts, ids as text
-      - **Pipeline position**: the refund_lines JSON list of raw_sample_ecommerce.refunds, then this model, then int_orders_base__calculate_refund_line_amounts
-
-      ### Key business logic
-      - **Main transformations**: One row per element of the refund's JSON list, with unnest_json_array; each key becomes a typed column through json_value_text
-      - **Business rules implemented**: None; no row is left out here
-      - **Edge cases**: A line has no id of its own, so its key is made from the refund_id and the line's position in the refund's list. The same order line can be paid back in more than one refund
-
-      ### Context
-      - **Key stakeholders**: int_orders_base__calculate_refund_line_amounts
+      One row per order line paid back in a refund, taken from the list of lines the sample shop keeps on each refund. The same order line can be paid back in more than one refund.
     config:
       <<: *layer
       contract: { enforced: true }
@@ -331,21 +267,7 @@ models:
 
   - name: stg_orders_base__sample_ecommerce_returns
     description: |
-      ### Description
-      One row per order line a customer sends back, from the sample_ecommerce source, with the units, the reason and how far the return has got.
-
-      ### Transformation purpose
-      - **Pipeline layer**: Raw to clean
-      - **Transformation objectives**: Business names, ids as text, timestamps in UTC
-      - **Pipeline position**: raw_sample_ecommerce.returns, then this model, then int_orders_base__calculate_line_refunds_and_returns and fct_orders_base__returns
-
-      ### Key business logic
-      - **Main transformations**: Renaming and casting only
-      - **Business rules implemented**: None; no row is left out here
-      - **Edge cases**: A return that is still on its way or was rejected is kept; the marts decide that only a received one counts
-
-      ### Context
-      - **Key stakeholders**: The return and order line marts
+      One row per return of an order line, with the units, the reason and how far the return has got. Returns still on their way or rejected are kept.
     config:
       <<: *layer
       contract: { enforced: true }
@@ -395,21 +317,7 @@ models:
 
   - name: stg_orders_base__sample_ecommerce_fulfillments
     description: |
-      ### Description
-      One row per parcel shipped to a customer, from the sample_ecommerce source, with the carrier, the promised and actual delivery and what shipping and packaging cost.
-
-      ### Transformation purpose
-      - **Pipeline layer**: Raw to clean
-      - **Transformation objectives**: Business names, VAT and currency named on the costs, ids as text, timestamps in UTC
-      - **Pipeline position**: raw_sample_ecommerce.fulfillments, then this model, then int_orders_base__calculate_order_deliveries
-
-      ### Key business logic
-      - **Main transformations**: Renaming and casting only
-      - **Business rules implemented**: None; no row is left out here
-      - **Edge cases**: Store orders have no parcel. An order can have several parcels
-
-      ### Context
-      - **Key stakeholders**: int_orders_base__calculate_order_deliveries
+      One row per parcel shipped to a customer, with the carrier, the delivery promised and made, and what shipping and packaging cost. An order can have several parcels.
     config:
       <<: *layer
       contract: { enforced: true }

@@ -205,8 +205,8 @@ See [Standards](/docs/reference/standards/) for the core rules.
 `documentation:` sets what each resource type must document, and so how the
 [quality score](/docs/reference/cli/commands/) counts its documentation points.
 Omitted, each type uses the core standard: a metric's description sections
-(`docs/standards/naming.md`), a model's grain-first description, described
-columns and named primary key, a source's description, described columns and
+(`docs/standards/naming.md`), a model's description, described columns and named
+primary key (`docs/standards/sql.md`), a source's description, described columns and
 named loader and schedule, a dataset's description, described dimensions and
 audience, and a page's question, decision and action. Its schema is `documentation.schema.json`.
 
@@ -221,8 +221,8 @@ documentation:
 
 - One template per type: `metric`, `dataset`, `model`, `source`, `page`.
 - `sections` adds a section, or tightens a core one with `required: true` or
-  `applies_to`, a tag such as `unit:money`. Names are plain text of at most 60
-  characters. There are no expressions and no plugins.
+  `applies_to`, a tag such as `unit:money` or a list of tags where one is enough.
+  Names are plain text of at most 60 characters. There are no expressions and no plugins.
 - `off` leaves a core section out of the score. Turning off a required section
   is refused with `conventions.required_section_off`; `mb check` already
   requires it.
@@ -233,6 +233,14 @@ documentation:
   section you add is answered once per page. Its `applies_to` reads the page's
   labels, such as `label:finance`. `mb check` warns with `pages.about_missing`
   where a page leaves a section out, and refuses when the section is `required`.
+- A `model` section reads the model's layer as a tag: `layer:mart`,
+  `layer:intermediate` or `layer:staging`. Every model says what one row is. A mart
+  and an intermediate model also answer `Purpose` and `How it is worked out`, and a
+  mart `Leaves out` and `Known limits`. A purpose that only says the grain again
+  earns nothing, and `mb check` warns with `model_description.only_grain` about a
+  mart or an intermediate model that stops at its grain. To ask for limits
+  everywhere, list `{name: Known limits, applies_to: [layer:mart,
+  layer:intermediate, layer:staging]}`.
 - The documentation points split evenly, in whole points, across the sections
   that apply to a resource. The remainder goes one point each to the first
   sections, so required sections take it.

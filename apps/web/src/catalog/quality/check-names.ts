@@ -23,6 +23,10 @@ const NAMES: Readonly<Record<string, string>> = {
   also_called: "Also called",
   // Models, sources and datasets.
   grain: "Grain first",
+  purpose: "What it is for",
+  how_it_is_worked_out: "How it is worked out",
+  leaves_out: "What it leaves out",
+  known_limits: "Known limits",
   columns_described: "Columns described",
   primary_key_named: "Primary key named",
   description: "Description",

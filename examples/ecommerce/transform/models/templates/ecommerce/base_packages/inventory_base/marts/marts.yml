@@ -18,28 +18,23 @@ anchors:
 models:
   - name: fct_inventory_base__stock_snapshots
     description: |
-      ### Description
-      One row per Monday, variant and warehouse: how many units were on hand at
-      the weekly count, what each unit cost, and what the stock was worth at
-      cost. It is the record of stock at the start of each week.
+      One row per Monday, variant and warehouse: the units counted, what each unit cost and what the stock is worth at cost.
 
-      ### Business purpose and context
-      - **Primary domain**: Inventory
-      - **Key stakeholders**: Buying for stock levels and sell-through; finance for the value of stock; operations for items that sell out
-      - **Business need addressed**: How much stock there is, what it is worth and which variants are sold out, week by week
+      **Purpose:** Shows stock levels and stock value week by week and which variants are sold out, for buying and the accounts.
 
-      ### Data overview
-      - **Data grain**: One row per Monday, variant and warehouse
-      - **Coverage and scope**: Both warehouses, the online one and the one holding the stores' stock; every variant from the first Monday it was counted; the full history
+      **How it is worked out:**
 
-      ### Key business rules
-      - **Rules and calculations**: Stock value at cost is the units on hand times the unit cost of the count. A variant is out of stock when the count shows no units on hand
-      - **Edge cases**: There is no row for a variant before its first count, and none for days between counts, so a sale before the first count has no row here. Out of stock is judged per variant and warehouse, so a variant sold out online still counts as in stock while the stores have some
+      1. Stock value at cost is the units on hand times that count's unit cost, excl VAT, in EUR.
+      2. A variant is out of stock when its count shows no units on hand.
+      3. Out of stock is judged per variant and warehouse, so a variant sold out online is still in stock while the stores hold some.
 
-      ### Usage
-      - **Primary use cases**: Stock value, units on hand and share of variants out of stock at a point in time
-      - **Join to**: dim_products_base__variants on variant_id
-      - **Caveats**: Counts are weekly, so stock between two Mondays is not shown. Amounts are in EUR and never rounded
+      **Leaves out:** Days between counts, and any variant before its first count.
+
+      **Known limits:**
+
+      - Counts are weekly, so stock between two Mondays is not shown.
+      - Add warehouses for one Monday to get total stock. Adding counts across Mondays counts the same stock again.
+      - A source that lets stock be oversold can show fewer than 0 units, and a negative value.
     config:
       <<: *layer
       sorted_by: stock_snapshot_date
@@ -91,28 +86,22 @@ models:
 
   - name: fct_inventory_base__stock_receipts
     description: |
-      ### Description
-      One row per delivery: units of one variant arriving from a supplier into a
-      warehouse, with the day it arrived and what each unit cost. It is the
-      record of stock coming in.
+      One row per delivery: units of one variant arriving from a supplier in one warehouse.
 
-      ### Business purpose and context
-      - **Primary domain**: Inventory
-      - **Key stakeholders**: Buying for what has been bought and when it arrived; finance for the cost of purchases
-      - **Business need addressed**: How many units arrived, when and at what cost, to set against the weekly counts and the units sold
+      **Purpose:** Shows what was bought, when it arrived and what it cost, to set against the weekly counts and the units sold.
 
-      ### Data overview
-      - **Data grain**: One row per delivery of one variant into one warehouse
-      - **Coverage and scope**: Both warehouses; every supplier; the full history
+      **How it is worked out:**
 
-      ### Key business rules
-      - **Rules and calculations**: None; the model passes through the deliveries as they arrived, each with its UTC day
-      - **Edge cases**: A delivery received after a variant's latest weekly count is not yet in any count. The unit cost is the cost of that delivery, which can differ from the cost in a count
+      1. Each delivery is shown as it arrived, with its UTC arrival day.
+      2. The unit cost is the cost of that delivery, excl VAT, in EUR, per unit and not for the whole delivery.
 
-      ### Usage
-      - **Primary use cases**: Units received over a period, and deliveries set against sales for sell-through
-      - **Join to**: dim_products_base__variants on variant_id
-      - **Caveats**: Amounts are in EUR and never rounded. The delivery's cost is per unit, not for the whole delivery
+      **Leaves out:** Nothing.
+
+      **Known limits:**
+
+      - A delivery is what arrived, not what is held. Use the stock snapshots for stock at a point in time.
+      - A delivery after a variant's latest weekly count is not yet in any count.
+      - The delivery's unit cost can differ from the unit cost in a count.
     config:
       <<: *layer
       sorted_by: stock_received_date

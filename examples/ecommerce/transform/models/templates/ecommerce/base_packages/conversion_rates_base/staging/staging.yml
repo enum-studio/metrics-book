@@ -13,22 +13,7 @@ anchors:
 models:
   - name: stg_conversion_rates_base__rates
     description: |
-      ### Description
-      One row per published day and currency pair, carrying the rate against the
-      reported base currency.
-
-      ### Transformation purpose
-      - **Pipeline layer**: Staging contract
-      - **Transformation objectives**: Give the downstream models a shared set of fields and types
-      - **Pipeline position**: Takes rows from registered source fillers. Read by `int_conversion_rates_base__fill_every_date` before rates are carried forward across missing days.
-
-      ### Key business logic
-      - **Main transformations**: Keep the declared fields from every registered filler and append their rows
-      - **Business rules implemented**: No filtering or deduplication here
-      - **Edge cases**: With no registered filler, the contract has no rows. A date with no published rate has no row here. Use the daily exchange-rate dimension for transaction dates, including weekends.
-
-      ### Context
-      - **Key stakeholders**: Analysts and engineers mapping new source data or tracing a record into the marts
+      One row per day a rate was published and currency, with the rate against the base currency. Rows from every registered data source are stacked as they come, and with none registered it is empty.
     config:
       {
         <<: *layer,

@@ -19,6 +19,7 @@ from typing import Any
 
 from metrics_book import __version__, page_about
 from metrics_book.conventions.load import load_conventions
+from metrics_book.dbt_rules.rules import model_layer
 from metrics_book.output import codes
 from metrics_book.output.refusal import refuse
 from metrics_book.project.domains import (
@@ -36,7 +37,10 @@ from metrics_book.project.model_domains import (
     raw_table_node_id,
 )
 from metrics_book.project.pages import load_pages
+from metrics_book.quality.model_text import HEADING, repeats_grain, section_text
+from metrics_book.quality.model_text import grain_sentence as first_sentence
 from metrics_book.quality.templates import (
+    LAYER_TAGS,
     Documentation,
     Section,
     Template,
@@ -62,7 +66,6 @@ POINTS: Mapping[str, Mapping[str, int]] = {
     "page": {"documentation": 100},
 }
 GRAIN = re.compile(r"one row (?:per|for each|of)\b", re.IGNORECASE)
-HEADING = re.compile(r"\s*#{1,6}\s")
 Manifest = Mapping[str, Any]
 Check = dict[str, Any]
 
@@ -541,13 +544,20 @@ def _model_resources(
                     node, keys, declared.get(str(node["name"]), ())
                 )
             text = str(node.get("description") or "")
-            written = labelled(text, section.name)
-            return (1.0, "written") if written else (0.0, f"no {section.name} section")
+            if not labelled(text, section.name):
+                return 0.0, f"no {section.name} section"
+            if section.id == "purpose" and repeats_grain(
+                section_text(text, section.name), first_sentence(text)
+            ):
+                return 0.0, "the purpose only says again what one row is"
+            return 1.0, "written"
 
         points = POINTS["model"]
         team, detail = _model_team(manifest, node)
         foreign, foreign_detail = _foreign_keys(node, attached, keys)
-        checks = _documentation("model", template, _node_tags(node), file, evaluate)
+        layer = LAYER_TAGS.get(model_layer(node.get("fqn") or []) or "")
+        tags = [*_node_tags(node), *([layer] if layer else [])]
+        checks = _documentation("model", template, tags, file, evaluate)
         checks += [
             _check(
                 "ownership",
@@ -824,7 +834,9 @@ def quality_document(
                         "id": s.id,
                         "name": s.name,
                         "required": s.required,
-                        "applies_to": s.applies_to,
+                        "applies_to": list(s.applies_to)
+                        if isinstance(s.applies_to, tuple)
+                        else s.applies_to,
                         "share": s.share,
                         "origin": s.origin,
                     }

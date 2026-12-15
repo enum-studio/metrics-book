@@ -232,7 +232,7 @@ describe("trace_lineage", () => {
       });
       const node = answer.nodes.find((node) => node.id === fixture.id.stg);
       expect(node?.kind === "node" ? node.description : undefined).toBe(
-        "One row per order line: every item a customer ordered, online and in store, with the amounts the sales and return metrics add up.",
+        "One row per order line: every item a customer ordered, from every sales channel.",
       );
     },
   );

@@ -9,7 +9,12 @@ from jsonschema import Draft202012Validator
 
 from metrics_book.conventions.load import load_conventions
 from metrics_book.output.refusal import RefusalError
-from metrics_book.quality.templates import CORE_SECTIONS, Documentation, split_points
+from metrics_book.quality.templates import (
+    CORE_SECTIONS,
+    Documentation,
+    applies,
+    split_points,
+)
 from metrics_book.semantic_rules.rules import metric_description_sentences
 
 
@@ -37,7 +42,7 @@ def test_omitted_documentation_uses_each_types_core_standard(tmp_path: Path) -> 
     assert loaded is not None
     for type_, file in {
         "metric": "docs/standards/naming.md",
-        "model": "docs/standards/modeling.md",
+        "model": "docs/standards/sql.md",
         "source": "docs/standards/pipelines.md",
         "dataset": "docs/standards/modeling.md",
     }.items():
@@ -76,7 +81,7 @@ def test_a_project_adds_a_section_and_turns_a_core_one_off(tmp_path: Path) -> No
     caveats = next(s for s in template.sections if s.name == "Caveats")
     assert (caveats.required, caveats.origin) == (True, "core")
     assert template.file == "conventions.yml"
-    assert documentation.template("model").file == "docs/standards/modeling.md"
+    assert documentation.template("model").file == "docs/standards/sql.md"
 
 
 @pytest.mark.parametrize(
@@ -113,6 +118,10 @@ def test_turning_off_a_required_section_is_refused_with_a_suggestion(
             "conventions.invalid",
         ),
         (
+            {"metric": {"sections": [{"name": "A", "applies_to": ["a:b", "c"]}]}},
+            "conventions.invalid",
+        ),
+        (
             {"metric": {"sections": [{"name": "A"}, {"name": "a"}]}},
             "conventions.conflict",
         ),
@@ -135,12 +144,53 @@ def test_documentation_is_valid_under_its_json_schema() -> None:
         "metric": {
             "off": ["Not for"],
             "sections": [{"name": "Accounting treatment", "applies_to": "unit:money"}],
-        }
+        },
+        "model": {
+            "sections": [
+                {"name": "Purpose", "applies_to": ["layer:mart", "layer:staging"]}
+            ]
+        },
     }
     assert not list(validator.iter_errors(good))
     assert list(
         validator.iter_errors({"metric": {"sections": [{"name": "x", "expr": "1"}]}})
     )
+
+
+def asked(documentation: Documentation, *tags: str) -> list[str]:
+    template = documentation.template("model")
+    return [s.id for s in template.sections if applies(s, tags)]
+
+
+def test_a_mart_answers_more_than_the_steps_before_it(tmp_path: Path) -> None:
+    core = Documentation()
+    base = ["grain", "columns_described", "primary_key_named"]
+    middle = ["grain", "purpose", "how_it_is_worked_out", *base[1:]]
+    assert asked(core, "layer:staging") == asked(core) == base
+    assert asked(core, "layer:intermediate") == middle
+    assert asked(core, "layer:mart") == [
+        *middle[:3],
+        "leaves_out",
+        "known_limits",
+        *base[1:],
+    ]
+    # Tightening a section keeps its layers; a list names others.
+    changed = load(
+        tmp_path,
+        {
+            "model": {
+                "sections": [
+                    {"name": "Purpose", "required": True},
+                    {
+                        "name": "Known limits",
+                        "applies_to": ["layer:mart", "layer:staging"],
+                    },
+                ]
+            }
+        },
+    )
+    assert asked(changed, "layer:staging") == ["grain", "known_limits", *base[1:]]
+    assert "purpose" in asked(changed, "layer:mart")
 
 
 def test_points_split_in_whole_points_with_the_remainder_first() -> None:

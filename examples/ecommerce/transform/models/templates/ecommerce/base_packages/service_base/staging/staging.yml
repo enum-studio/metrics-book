@@ -11,22 +11,7 @@ anchors:
 models:
   - name: stg_service_base__complaints
     description: |
-      ### Description
-      One row per customer service case, with the related order, contact channel,
-      category and case milestones.
-
-      ### Transformation purpose
-      - **Pipeline layer**: Staging contract
-      - **Transformation objectives**: Give the downstream models a shared set of fields and types
-      - **Pipeline position**: Takes rows from registered source fillers. Read by `fct_service_base__complaints` for case volume and response or resolution time.
-
-      ### Key business logic
-      - **Main transformations**: Keep the declared fields from every registered filler and append their rows
-      - **Business rules implemented**: No filtering or deduplication here
-      - **Edge cases**: With no registered filler, the contract has no rows. The first reply and resolution can be empty while a case is being handled. An order can have more than one case.
-
-      ### Context
-      - **Key stakeholders**: Analysts and engineers mapping new source data or tracing a record into the marts
+      One row per customer service case on an order, with its category, contact channel and when it was opened, first answered and resolved. Rows from every registered data source are stacked as they come, and with none registered it is empty.
     config:
       <<: *layer
       contract: { enforced: true }

@@ -260,7 +260,7 @@ it("renders fresh lineage, counts its reads and keeps the canvas corners visible
     expect(
       await page.locator(".lineage-root .lineage-description").textContent(),
     ).toBe(
-      "One row per order line: every item a customer ordered, online and in store, with the amounts the sales and return metrics add up.",
+      "One row per order line: every item a customer ordered, from every sales channel.",
     );
     expect(
       reads.filter((read) => read.includes("fct_orders_base__order_lines")),

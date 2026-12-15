@@ -1,5 +1,6 @@
-"""The model folder READMEs: a warning for each dbt model folder the change
-touched that has no README.md (metrics_book.model_folder_readmes)."""
+"""Two warnings about dbt models the change touched: a model folder without a
+README.md (metrics_book.model_folder_readmes), and a description that says only
+what one row is (metrics_book.model_descriptions)."""
 
 from pathlib import Path
 
@@ -22,11 +23,25 @@ def is_model_folder_input(path: Path) -> bool:
     )
 
 
+def is_model_properties(path: Path) -> bool:
+    """A properties file in a dbt project's models."""
+    return path.suffix in {".yml", ".yaml"} and is_model_folder_input(path)
+
+
 register(
     Check(
         "model_folder_readmes",
         "sql",
         words("{python} -m metrics_book.model_folder_readmes {files}"),
         is_model_folder_input,
+    )
+)
+
+register(
+    Check(
+        "model_descriptions",
+        "sql",
+        words("{python} -m metrics_book.model_descriptions {files}"),
+        is_model_properties,
     )
 )

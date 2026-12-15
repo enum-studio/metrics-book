@@ -11,21 +11,7 @@ anchors:
 models:
   - name: stg_products_base__sample_ecommerce_products
     description: |
-      ### Description
-      One row per product from the sample_ecommerce source, named in business words. The first stop for product data, before any business rule is applied.
-
-      ### Transformation purpose
-      - **Pipeline layer**: Raw to clean
-      - **Transformation objectives**: Business names for every column, ids as text, timestamps in UTC
-      - **Pipeline position**: raw_sample_ecommerce.products, then this model, then dim_products_base__products and dim_products_base__variants
-
-      ### Key business logic
-      - **Main transformations**: Renaming and casting only
-      - **Business rules implemented**: None; no row is left out here
-      - **Edge cases**: Exactly one product is the gift card
-
-      ### Context
-      - **Key stakeholders**: The products_base marts
+      One row per catalogue product in the sample shop's data, with its title, category, subcategory, brand and whether it is the gift card.
     config:
       <<: *layer
       contract: { enforced: true }
@@ -62,21 +48,7 @@ models:
 
   - name: stg_products_base__sample_ecommerce_variants
     description: |
-      ### Description
-      One row per variant (a size and colour of a product) from the sample_ecommerce source, named in business words. The first stop for variant data, before any business rule is applied.
-
-      ### Transformation purpose
-      - **Pipeline layer**: Raw to clean
-      - **Transformation objectives**: Business names for every column, VAT and currency named on every amount, ids as text, timestamps in UTC
-      - **Pipeline position**: raw_sample_ecommerce.variants, then this model, then dim_products_base__variants
-
-      ### Key business logic
-      - **Main transformations**: Renaming and casting only
-      - **Business rules implemented**: None; no row is left out here
-      - **Edge cases**: The price and the unit cost are today's, not the ones an old order was sold at. Size is empty for home products, accessories and the gift card
-
-      ### Context
-      - **Key stakeholders**: The products_base marts
+      One row per catalogue variant in the sample shop's data, a size and colour of a product, with today's list price and unit cost.
     config:
       <<: *layer
       contract: { enforced: true }
