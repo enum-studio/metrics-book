@@ -1829,7 +1829,9 @@ names and states, and `GET /api/v1/admin/secrets/hints` the last four characters
   field, JSON under such a content type or a byte order mark could show the
   guards one scope, client or signed assertion and the provider another.
   `requireOneReading` (`apps/api/src/auth/oauth.ts`) refuses those fields at the
-  device code and token endpoints unless both read the same.
+  device code and token endpoints unless both read the same. Better Auth also
+  trims `grant_type` after the guards, so the token endpoint refuses one with
+  space around it: padded, it would skip the refresh and device code checks.
 - **Three levels, each after the one before.** Cerbos decides `open` for the
   section, then `list` and `hint` for each secret. The shipped policies allow
   admins alone, as people. A policy that grants `hint` alone shows nothing.

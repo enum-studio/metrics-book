@@ -1051,6 +1051,14 @@ function oauthGuards(
               "client_assertion",
               "client_assertion_type",
             ]);
+            // The provider trims the grant type after these checks, the only
+            // field it changes: a padded one would pass them as no known grant.
+            const grant = field(context.body, "grant_type");
+            if (typeof grant === "string" && grant !== grant.trim())
+              throw refusal(
+                "invalid_request",
+                "grant_type must have no space around it.",
+              );
             if (Array.isArray(field(context.body, "client_id")))
               throw refusal(
                 "invalid_request",

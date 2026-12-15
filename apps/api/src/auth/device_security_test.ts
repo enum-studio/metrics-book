@@ -768,6 +768,9 @@ it.each([
   ["grant_type", "refresh_token"],
   ["scope", "metrics:read"],
   ["client_id", "another-client"],
+  ["client_secret", "a-made-up-value"],
+  ["client_assertion", "a.made-up.assertion"],
+  ["client_assertion_type", "another-type"],
 ])(
   "gives no token when the provider would read another %s than the checks",
   async (name, hidden) => {
@@ -788,6 +791,28 @@ it.each([
       expect(await json(refused)).toMatchObject({
         error: "invalid_request",
         error_description: `${name} must read the same in the body and its content type.`,
+      });
+    }
+  },
+);
+
+it.each([
+  "refresh_token",
+  "client_credentials",
+  "urn:ietf:params:oauth:grant-type:device_code",
+])(
+  "gives no token for %s with space around it, which the provider would trim",
+  async (grant) => {
+    for (const padded of [`${grant} `, ` ${grant}`, `${grant}\t`]) {
+      expect(
+        await token({
+          grant_type: padded,
+          refresh_token: "no-such-token",
+          device_code: "no-such-code",
+        }),
+      ).toMatchObject({
+        error: "invalid_request",
+        error_description: "grant_type must have no space around it.",
       });
     }
   },
