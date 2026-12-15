@@ -64,7 +64,8 @@ beforeAll(async () => {
   pool = new pg.Pool({ connectionString: isolated.url("api_rw") });
   await owner.query(
     `insert into catalog_node (id, kind, layer, name, attrs)
-     values ('policy_tag:pii', 'policy_tag', 'semantic', 'pii', '{}')`,
+     values ('policy_tag:pii', 'policy_tag', 'semantic', 'pii',
+             '{"name":"pii","description":"Identifies a person.","applies_when":"At the source.","examples":["email"],"mask":"sha256","aggregates":"count_only"}')`,
   );
   await owner.query(
     `insert into access_assignment (domain, provider, roles, state, created_by, revoked_at) values
