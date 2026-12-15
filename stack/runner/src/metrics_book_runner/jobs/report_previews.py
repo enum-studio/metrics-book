@@ -41,6 +41,7 @@ from metrics_book_runner.descendants import (
     stop_descendants,
 )
 from metrics_book_runner.identity import render_command
+from metrics_book_runner.page_powerpoint_capture import PAGE_NOT_READ
 from metrics_book_runner.protection import enable_subreaper
 from metrics_book_runner.records import Finished
 from metrics_book_runner.report import Outcome, report
@@ -202,6 +203,7 @@ FAILURE_CODES = frozenset(
         "preview_query_unavailable",
         "preview_did_not_settle",
         "preview_block_not_drawn",
+        PAGE_NOT_READ,
         "preview_script_failed",
         "preview_render_failed",
         "preview_output_too_large",

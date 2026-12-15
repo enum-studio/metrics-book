@@ -71,8 +71,17 @@ def test_capture_reads_visible_blocks_native_cells_and_2x_images() -> None:
             one_x.set_content("<main></main>")
             with pytest.raises(ValueError, match=r"^powerpoint_requires_2x$"):
                 capture_page(one_x)
-            page.set_content("<main><p>Another page</p></main>")
-            with pytest.raises(ValueError, match=r"^powerpoint_page_not_read$"):
-                capture_page(page)
+            # A page built another way fails, whichever part moved; an empty
+            # page is still a page.
+            block = "<div data-block='trend'>Trend</div>"
+            for body in (
+                f"<p>No title</p>{block}",
+                f"<header><h1>A</h1></header>{block}",
+            ):
+                page.set_content(f"<main>{body}</main>")
+                with pytest.raises(ValueError, match=r"^preview_page_not_read$"):
+                    capture_page(page)
+            page.set_content("<main><header><h1>Empty</h1></header></main>")
+            assert capture_page(page).sections == ()
         finally:
             browser.close()

@@ -4,7 +4,7 @@ import { afterEach, expect, it } from "vitest";
 import { pageQuery, type Page } from "./data";
 import { close, openAt, PAGE } from "./test-open";
 
-// The renderer reads a drawn page with three selectors of its own. When the
+// The renderer reads a drawn page with selectors of its own. When the
 // page's markup moves and they do not, every PowerPoint comes out empty.
 const CAPTURE = readFileSync(
   join(
