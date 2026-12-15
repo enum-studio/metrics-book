@@ -33,6 +33,7 @@ Model fct_web_analytics_base__daily_sessions {
     definition: @sql {{ #SOURCE.device }};;
   }
   @tag('term')
+  @tag('domain:site.traffic')
   @tag('template:ecommerce@1')
   dimension sessions {
     label: 'Sessions'

@@ -17,7 +17,9 @@ For example, open `semantic/datasets/templates/ecommerce/ecommerce_sales.dataset
 
 If the change moves a number for a closed period, name that metric in the pull request's `expected_changes`. Check the metric over a known period against an independent total that applies the same exclusions.
 
-To add a glossary entry for a field such as `is_cancelled_order`, tag the AML dimension with `@tag('term')` and document its meaning on the dimension. For a concept such as Cohort, use `terms/<term_key>.md` with `name`, `aliases`, `related` and `owner` in frontmatter and the definition in the body. `related` uses `dataset.field` references. `owner` is an email address for the glossary entry. The optional `group` sets its glossary group. The template's `terms/templates/ecommerce/cohort.md` is a complete example.
+To add a glossary entry for a field such as `is_cancelled_order`, tag the AML dimension with `@tag('term')` and document its meaning on the dimension. For a concept such as Cohort, use `terms/<term_key>.md` with `name`, `aliases`, `related` and `owner` in frontmatter and the definition in the body. `related` uses `dataset.field` references. `owner` is an email address for the glossary entry. The optional `group` sets the group a page's `glossary` block lists it in. The template's `terms/templates/ecommerce/cohort.md` is a complete example.
+
+The Terms page groups terms as the Metrics page groups metrics. Give a term file `domain: customers.retention`, or a term dimension `@tag('domain:customers.retention')`, and it is listed in the Retention table under Customers, beside the metrics with that domain. The first part must be a domain in `access/domains.yml`; what follows the dot is free. Terms without a `domain` are listed last, under Other. This places a term and never decides access: everyone signed in reads every term file, also one filed under a restricted domain.
 
 ### Format a metric's values
 

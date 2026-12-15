@@ -16,6 +16,7 @@ Model dim_ecommerce_high_level__variant_grades {
     definition: @sql {{ #SOURCE.variant_id }};;
   }
   @tag('term')
+  @tag('domain:inventory.sell_through')
   @tag('template:ecommerce@1')
   dimension abc_grade {
     label: 'ABC grade'

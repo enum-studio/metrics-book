@@ -7,7 +7,7 @@ from collections.abc import Collection, Sequence
 from pathlib import Path
 
 from metrics_book.project import ProjectError, parse_yaml, validate
-from metrics_book.project.domain_uses import aml_blocks, domain_uses
+from metrics_book.project.domain_uses import aml_blocks, domain_uses, term_uses
 from metrics_book.project.domains import (
     DBT_PROJECT,
     FILE,
@@ -99,7 +99,7 @@ def domains_in_use(
     except AmlReadError:
         blocks = ()
     found: dict[str, list[str]] = {}
-    for use in domain_uses(root, blocks):
+    for use in [*domain_uses(root, blocks), *term_uses(root, blocks)]:
         name = first_segment(use.domain)
         if use.file not in owned and name in declared:
             found.setdefault(name, []).append(f"{use.kind}:{use.name}")

@@ -11,6 +11,7 @@ import {
   TechnicalName,
 } from "../../shell/page";
 import { EmptyState, ErrorState, Loading } from "../../shell/states";
+import { folderPath } from "../metrics";
 import { useRecordVisit } from "../../home/record-visit";
 import { fieldType, sentence } from "../../shell/text";
 import { treeQuery, type Tree } from "../../api/catalog";
@@ -169,6 +170,20 @@ export function TermContent({ term, catalog }: { term: Term; catalog: Tree }) {
               <dt>Kind</dt>
               <dd>{field ? "Data field" : "Business term"}</dd>
             </div>
+            {term.domain && (
+              <div>
+                <dt>Listed under</dt>
+                <dd>
+                  <Link
+                    to="/catalog/terms"
+                    search={{ area: term.domain }}
+                    className="link"
+                  >
+                    {folderPath(term.domain)}
+                  </Link>
+                </dd>
+              </div>
+            )}
             {field && (
               <div>
                 <dt>Data type</dt>

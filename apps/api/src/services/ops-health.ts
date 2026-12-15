@@ -38,6 +38,32 @@ const REQUIRED_CONTAINERS = [
   "jobs",
 ] as const;
 const DAY = 86400000;
+/** Where each next step is, for a check whose cause is on the server. */
+const VM_GUIDE =
+  "Follow /docs/deploy/vm/#monitoring-on-the-host to turn it on.";
+export const MONITORING_DOWN =
+  "On the server, run `docker ps -a` to see why the victoriametrics container stopped.";
+const COLLECTOR_DOWN =
+  "On the server, run `systemctl list-timers 'metrics-book-host-metrics-*'` and read the failed unit's log with `journalctl`.";
+/** Monitoring answered without it: nothing says whether it ever ran. */
+const COLLECTOR_SILENT =
+  "On the server, run `systemctl list-timers 'metrics-book-host-metrics-*'` and `docker ps -a`. Without a timer, follow /docs/deploy/vm/#monitoring-on-the-host; with one, start node_exporter.";
+const JOBS_LOG = "On the server, the jobs container's `docker logs` say why.";
+const CRASH_DUMP_FIX =
+  "On the server run `sudo systemctl disable --now apport.service`, put `kernel.core_pattern = core` and `fs.suid_dumpable = 0` in /etc/sysctl.d/90-metrics-book.conf, then run `sudo sysctl --system`";
+
+/** Every scrape of /metrics is audited, so one row proves monitoring ran here. */
+export async function monitoringEverRead(
+  pool: Pick<Pool, "query">,
+): Promise<boolean> {
+  const answer = await pool.query<{ read: boolean }>(
+    "select exists(select 1 from audit_event where action='read' and status='ok' and resource_kind='ops' and resource_id='metrics') as read",
+  );
+  return answer.rows[0]?.read !== false;
+}
+/** The kernel setting is the host's own, readable in every container on it. */
+export const readCorePattern = (): Promise<string | null> =>
+  readFile("/proc/sys/kernel/core_pattern", "utf8").catch(() => null);
 const scalar = (value: string): number | string =>
   Number(value) <= Number.MAX_SAFE_INTEGER ? Number(value) : value;
 const metric = (items: readonly OpsItem[], name: string) =>
@@ -121,13 +147,18 @@ function inventory(report: OpsReport, items: readonly OpsItem[], now: number) {
     );
   const passed =
     fresh && failures.length > 0 && failures.every((failed) => failed === 0);
+  // Monitoring relays the collector's report, so its own fault comes first.
+  const unread = report.checks.find(
+    (entry) => entry.field === "monitoring.images",
+  );
   return check(
     report,
     "host_inventory",
     null,
     passed,
-    "All host inventory signals must succeed and be <=120 seconds old.",
-    "mb ops doctor",
+    "The host collector must have reported every signal within the last 2 minutes.",
+    unread?.suggestion ??
+      (timestamps.length ? COLLECTOR_DOWN : COLLECTOR_SILENT),
     !timestamps.length
       ? "missing"
       : !fresh
@@ -149,6 +180,7 @@ function inventory(report: OpsReport, items: readonly OpsItem[], now: number) {
 function crashDumps(
   items: readonly OpsItem[],
   hostInventory: OpsCheck,
+  corePattern: string | null,
 ): OpsCheck {
   const hosts = metric(
     items,
@@ -163,6 +195,20 @@ function crashDumps(
       : "measured";
   const measured = evidence === "measured";
   const safe = handler.every((value) => value === 0);
+  const rule =
+    "The server must write crash dumps to a file, never hand them to another program or socket.";
+  // Without the collector the api still sees an unsafe pattern. A safe one
+  // proves nothing here: passing needs the collector's whole evidence.
+  if (!measured && /^[|@]/.test(corePattern ?? ""))
+    return {
+      code: "crash_dumps",
+      field: "crash_dumps",
+      value: "core_pattern=handler",
+      passed: false,
+      rule,
+      suggestion: CRASH_DUMP_FIX,
+      evidence: "failed",
+    };
   return {
     code: "crash_dumps",
     field: "crash_dumps",
@@ -170,12 +216,12 @@ function crashDumps(
       ? `core_pattern=${safe ? "file" : "handler"},suid_dumpable=${dumpable.map(String).join("/")}`
       : null,
     passed: measured && safe,
-    rule: "kernel.core_pattern must not hand cores to a program or socket (| or @).",
+    rule,
     suggestion: measured
-      ? "On the host run `sudo systemctl disable --now apport.service`, put `kernel.core_pattern = core` and `fs.suid_dumpable = 0` in /etc/sysctl.d/90-metrics-book.conf, then run `sudo sysctl --system`"
-      : evidence === "missing"
+      ? CRASH_DUMP_FIX
+      : hostInventory.passed
         ? "Rerun `sudo /opt/metrics-book/bin/mb host-metrics install` from this core's wheel; an older collector does not report crash dump settings"
-        : "mb ops doctor",
+        : hostInventory.suggestion,
     evidence,
   };
 }
@@ -267,6 +313,8 @@ export function createOpsHealth(deps: {
   projectRoot: string;
   budgets: OpsBudgets;
   externalCheckUrl: string | null;
+  /** The kernel's core_pattern, or null where it cannot be read. */
+  corePattern?: () => Promise<string | null>;
 }): OpsHealth {
   const { pool, act, engine, monitoring, gitSha, projectRoot, budgets } = deps;
   const externalCheckUrl = deps.externalCheckUrl;
@@ -323,10 +371,8 @@ export function createOpsHealth(deps: {
         `monitoring.${kind}`,
         null,
         false,
-        "Configured monitoring must answer valid observations.",
-        error.evidence === "missing"
-          ? "Configure VICTORIAMETRICS_URL at startup, then run mb ops doctor."
-          : "Restore VictoriaMetrics availability, then run mb ops doctor.",
+        "Monitoring must run and answer.",
+        error.evidence === "missing" ? VM_GUIDE : MONITORING_DOWN,
         error.evidence,
       );
       return [];
@@ -637,6 +683,9 @@ export function createOpsHealth(deps: {
           );
         const now = Date.parse(result.as_of);
         const deadlines = await observations(result, "job_deadlines");
+        const deadlinesUnread = result.checks.find(
+          (entry) => entry.field === "monitoring.job_deadlines",
+        );
         try {
           const state = (
             await pool.query<{
@@ -651,7 +700,7 @@ export function createOpsHealth(deps: {
             "postgres",
             true,
             true,
-            "Postgres must answer a real statement.",
+            "The app database must answer a query.",
             "mb ops doctor",
           );
           for (const name of ["catalog", "deployment", "first_job", "queue"]) {
@@ -670,9 +719,9 @@ export function createOpsHealth(deps: {
               row?.value ?? null,
               passed,
               name === "queue"
-                ? "No request may wait more than 10 minutes."
-                : "Successful current-SHA evidence is required.",
-              "mb ops doctor",
+                ? "No requested job may wait more than 10 minutes."
+                : "It must have passed on the deployed version.",
+              JOBS_LOG,
               row ? "measured" : "missing",
             );
           }
@@ -701,8 +750,10 @@ export function createOpsHealth(deps: {
               job,
               row?.finished_at?.toISOString() ?? null,
               valid,
-              `Successful recorded evidence must be younger than ${String(age * 24)} hours.`,
-              job === "backup" ? "mb ops doctor" : "mb ops restore-test",
+              job === "backup"
+                ? "A backup must have passed within the last 26 hours."
+                : "A restore of a backup must have passed within the last 32 days.",
+              job === "backup" ? JOBS_LOG : "mb ops restore-test",
               !row
                 ? "missing"
                 : row.status !== "passed" || !row.recorded
@@ -756,9 +807,16 @@ export function createOpsHealth(deps: {
                 `schedule.${schedule.job}`,
                 last?.finished_at?.toISOString() ?? null,
                 passed,
-                "Latest scheduled work must pass with fresh success and deadline observations.",
-                "mb ops doctor",
-                passed ? "measured" : "failed",
+                "The last scheduled run must have passed, and the next must not be late.",
+                deadlinesUnread && last?.status === "passed"
+                  ? deadlinesUnread.suggestion
+                  : JOBS_LOG,
+                passed
+                  ? "measured"
+                  : // The last run passed; only whether the next is late is unknown.
+                    deadlinesUnread && last?.status === "passed"
+                    ? "missing"
+                    : "failed",
               );
             }
           } catch {
@@ -778,8 +836,8 @@ export function createOpsHealth(deps: {
             "postgres",
             null,
             false,
-            "Postgres health evidence must be readable.",
-            "mb ops doctor",
+            "The app database must answer a query.",
+            "On the server, the postgres container's `docker logs` say why.",
             "failed",
           );
         }
@@ -790,8 +848,8 @@ export function createOpsHealth(deps: {
             "anfra",
             status.ok,
             status.ok,
-            "SemanticEngine.status must be healthy.",
-            "mb ops doctor",
+            "The query engine must answer.",
+            "On the server, the anfra container's `docker logs` say why.",
           );
         } catch {
           check(
@@ -799,8 +857,8 @@ export function createOpsHealth(deps: {
             "anfra",
             null,
             false,
-            "SemanticEngine.status must answer.",
-            "mb ops doctor",
+            "The query engine must answer.",
+            "On the server, the anfra container's `docker logs` say why.",
             "failed",
           );
         }
@@ -838,13 +896,15 @@ export function createOpsHealth(deps: {
               : services.size
             : null,
           passed: measured && failed.size === 0,
-          rule: "Required containers must be present and every listed container healthy, with fresh host inventory.",
+          rule: "Every required container must run and be healthy, as the host collector saw within the last 2 minutes.",
           suggestion: measured
-            ? "Start the service; `docker compose ps` on the host shows why it stopped"
-            : "mb ops doctor",
+            ? "Start the service; `docker ps -a` on the server shows why it stopped"
+            : hostInventory.suggestion,
           evidence,
         });
-        result.checks.push(crashDumps(host, hostInventory));
+        result.checks.push(
+          crashDumps(host, hostInventory, (await deps.corePattern?.()) ?? null),
+        );
         for (const item of host.filter((entry) =>
           String(entry.values.metric).startsWith("metrics_book_container_"),
         ))
@@ -910,7 +970,7 @@ export function createOpsHealth(deps: {
             "secret_manifest",
             null,
             false,
-            "Committed secret names must be readable.",
+            "The api must be able to read which secrets the project declares.",
             "mb secrets check",
             "missing",
           );
@@ -921,7 +981,7 @@ export function createOpsHealth(deps: {
           "secret_rotation",
           null,
           false,
-          "Rotation metadata must be available without reading credentials.",
+          "The date each secret was last changed must be recorded.",
           "mb secrets check",
           "missing",
         );

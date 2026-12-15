@@ -18162,6 +18162,9 @@
                             },
                             "type": "array"
                           },
+                          "domain": {
+                            "type": ["string", "null"]
+                          },
                           "group": {
                             "type": ["string", "null"]
                           },
@@ -50958,6 +50961,9 @@
                       "type": "object"
                     },
                     "definition": {
+                      "type": ["string", "null"]
+                    },
+                    "domain": {
                       "type": ["string", "null"]
                     },
                     "from_template": {

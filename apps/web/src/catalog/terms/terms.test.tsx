@@ -152,6 +152,7 @@ async function show(
     term?: Term;
     treeError?: ApiError;
     termError?: ApiError;
+    search?: string;
   } = {},
 ) {
   const client = new QueryClient({
@@ -182,7 +183,9 @@ async function show(
   ]);
   const router = createRouter({
     routeTree,
-    history: createMemoryHistory({ initialEntries: ["/catalog/terms/cohort"] }),
+    history: createMemoryHistory({
+      initialEntries: [`/catalog/terms/cohort${options.search ?? ""}`],
+    }),
   });
   await act(async () => {
     root = createRoot(document.body.appendChild(document.createElement("div")));
@@ -210,6 +213,57 @@ it("names flags and separates the description sections", () => {
     Values: "true (no sales), false (sold)",
     "Not the same as": "Out of stock, which has no units.",
   });
+});
+const headings = (level: string) =>
+  [...document.querySelectorAll(level)].map((heading) => heading.textContent);
+const filed: Tree = {
+  ...catalog,
+  terms: [
+    other,
+    { ...field, domain: "stock.levels" },
+    { ...concept, domain: "customers.retention" },
+    {
+      ...concept,
+      id: "term:plan",
+      name: "plan",
+      label: "Plan",
+      domain: "stock",
+    },
+  ],
+};
+it("lists the terms by folder as the metrics are, the unfiled ones last", async () => {
+  await show(TermsList, { tree: filed });
+  expect(document.querySelector(".page-note")?.textContent).toBe(
+    "4 terms in 4 folders",
+  );
+  expect(
+    [...document.querySelectorAll('nav[aria-label="Area"] a')].map(
+      (choice) => choice.textContent,
+    ),
+  ).toEqual(["All", "Customers1", "Stock2", "Other1"]);
+  // A term in a domain itself is under the domain's heading, beside its folders.
+  expect(headings("h2")).toEqual(["Customers1", "Stock2"]);
+  expect(headings("h3")).toEqual(["Retention1", "Stock1", "Levels1", "Other1"]);
+});
+it("narrows the terms to the words and the folder in the address", async () => {
+  await show(TermsList, { tree: filed, search: "?q=retention" });
+  expect(document.querySelector(".page-note")?.textContent).toBe(
+    "1 of 4 terms",
+  );
+  expect(headings("h3")).toEqual(["Retention1"]);
+  act(() => root?.unmount());
+  await show(TermsList, { tree: filed, search: "?area=stock" });
+  expect(headings("h3")).toEqual(["Stock1", "Levels1"]);
+  expect(
+    document.querySelector('nav[aria-label="Area"] [aria-current]')
+      ?.textContent,
+  ).toBe("Stock2");
+});
+it("keeps one plain table when no term names a folder", async () => {
+  await show(TermsList, { tree: catalog });
+  expect(document.querySelector(".page-note")?.textContent).toBe("4 terms");
+  expect(headings("h2, h3")).toEqual([]);
+  expect(document.querySelector('nav[aria-label="Area"]')).toBeNull();
 });
 it("lists long terms from the tree alone, with real paths, and unique other names", async () => {
   const { client } = await show(TermsList, { tree: catalog });
@@ -267,7 +321,16 @@ it("renders field sections and tree facts with only the stated confusion", async
   );
 });
 it("renders term markdown and no-field facts without repeating its name", async () => {
-  await show(() => <TermContent term={detail()} catalog={catalog} />);
+  await show(() => (
+    <TermContent
+      term={{ ...detail(), domain: "customers.retention" }}
+      catalog={catalog}
+    />
+  ));
+  expect(
+    document.querySelector('a[href="/catalog/terms?area=customers.retention"]')
+      ?.textContent,
+  ).toBe("Customers / Retention");
   expect(document.querySelector("strong")?.textContent).toBe("group");
   expect(links()).toContain("/catalog/metrics/shop/stock_value");
   expect(links()).toContain("/catalog/terms/dimension%3Astock.is_dead_stock");

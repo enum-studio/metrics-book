@@ -1,4 +1,5 @@
 import type { Tree } from "../api/catalog";
+import { sentence } from "../shell/text";
 import { nestedDomains, type Domain } from "../shell/tree";
 
 export type Metric = Tree["domains"][number]["metrics"][number] & {
@@ -13,7 +14,7 @@ export const TIERS: Readonly<Record<string, string>> = {
 export function allMetrics(source: Domain | Tree): Metric[] {
   const domains = "key" in source ? [source] : nestedDomains(source.domains);
   return domains.flatMap((domain) => [
-    ...domain.metrics.map((metric) => ({
+    ...domain.items.map((metric) => ({
       ...metric,
       area: domain.key.slice("domain:".length).split(".")[0] ?? "",
     })),
@@ -21,7 +22,10 @@ export function allMetrics(source: Domain | Tree): Metric[] {
   ]);
 }
 /** A folder's place in the catalog, as an address names it: `sales.orders`, or `other`. */
-export const folderOf = (domain: Domain) =>
+export const folderOf = (domain: Pick<Domain, "key">) =>
   domain.key.slice("domain:".length) || "other";
+/** A folder's names from the outermost in, as the lists' headings show them. */
+export const folderPath = (folder: string) =>
+  folder.split(".").filter(Boolean).map(sentence).join(" / ");
 export const counted = (count: number, what: string) =>
   `${String(count)} ${what}${count === 1 ? "" : "s"}`;

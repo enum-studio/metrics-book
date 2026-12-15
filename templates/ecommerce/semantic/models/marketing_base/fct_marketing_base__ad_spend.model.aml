@@ -63,6 +63,7 @@ Model fct_marketing_base__ad_spend {
     definition: @sql {{ #SOURCE.channel }};;
   }
   @tag('term')
+  @tag('domain:marketing.spend_and_clicks')
   @tag('template:ecommerce@1')
   dimension is_paid_ads {
     label: 'Is paid ads'

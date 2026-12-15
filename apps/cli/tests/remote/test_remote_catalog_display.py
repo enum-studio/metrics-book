@@ -153,7 +153,7 @@ def test_null_fields_and_empty_sections_are_explicit() -> None:
         marts=[],
     )
     term = copy.deepcopy(TERM)
-    term.update(label=None, summary=None, related_metrics=[])
+    term.update(label=None, summary=None, related_metrics=[], domain="sales.orders")
     validate_response("get_metric", 200, metric)
     validate_response("get_dataset", 200, dataset)
     validate_response("get_term", 200, term)
@@ -172,6 +172,10 @@ def test_null_fields_and_empty_sections_are_explicit() -> None:
     for header in ("Models", "Relationships", "Metrics", "Dimensions", "Marts"):
         assert f"{header}:\n  none" in dataset_output
     assert "Label: none" in term_output and "Summary: none" in term_output
+    assert "Domain: sales.orders" in term_output
+    # An older deployment answers without it.
+    del term["domain"]
+    assert "Domain" not in term_text(term)
     assert "Related metrics:\n  none" in term_output
 
 

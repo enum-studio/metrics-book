@@ -3,6 +3,7 @@ import type { LinkOptions } from "@tanstack/react-router";
 import { api, read } from "../../api/client";
 import type { operations } from "../../api/schema";
 import { sentence } from "../../shell/text";
+import { nested } from "../../shell/tree";
 import type { Tree } from "../../api/catalog";
 
 export type Term =
@@ -21,6 +22,22 @@ export function title(term: Pick<NamedTerm, "kind" | "name" | "label">) {
       : (term.label ?? term.name);
   return words.charAt(0).toUpperCase() + words.slice(1).replaceAll("_", " ");
 }
+/** The terms by the folder each names, the ones that name none last, as the api lists the metrics. */
+export const termFolders = (terms: Tree["terms"]) =>
+  nested(
+    [
+      ...Map.groupBy(
+        terms.toSorted((left, right) =>
+          title(left).localeCompare(title(right)),
+        ),
+        (term) => term.domain ?? null,
+      ),
+    ]
+      .sort(([left], [right]) =>
+        right === null || (left !== null && left < right) ? -1 : 1,
+      )
+      .map(([name, items]) => ({ name, items })),
+  );
 export const otherNames = (term: NamedTerm) =>
   term.aliases.filter(
     (alias) =>

@@ -335,6 +335,7 @@ def findings(root: Path) -> Iterator[Finding]:
     lineage = guarded_lineage(root, names, columns)
     if lineage is not None:
         yield from lineage_findings(root, lineage, columns)
+        yield from _later_run_unread(root, lineage, columns)
     yield from _declassifications(root, names, declassifying, lineage)
     tags_of = _dimension_tags(names, columns, blocks, lineage)
     yield from _narrow_by_tagged(root, names, tags_of)
@@ -575,9 +576,43 @@ def guarded_lineage(
         tag in names for column in columns for tag in meta_tags(column.meta, names)
     ):
         return None
-    return trace_lineage(
-        _Compiled(root).manifest(), names, COMPILED_DIALECT, locked_revisions(root)
+    compiled = _Compiled(root)
+    lineage = trace_lineage(
+        compiled.manifest(), names, COMPILED_DIALECT, locked_revisions(root)
     )
+    lineage.later_unread = compiled.unread
+    return lineage
+
+
+def _later_run_unread(
+    root: Path, lineage: Lineage, columns: list[DbtColumn]
+) -> Iterator[Finding]:
+    """Warns on each incremental model whose later-run SQL asks the warehouse a
+    question while it renders. Its first-build SQL is judged; a relation only
+    its later runs read is not, until the lineage step on the server."""
+    files = {column.owner: column.file for column in columns if column.kind == "model"}
+    for id in lineage.later_unread:
+        name = lineage.names.get(id, id)
+        file = files.get(name, "transform")
+        finding = _finding(
+            root,
+            file,
+            None,
+            codes.POLICY_TAGS_LATER_RUN_UNREAD,
+            f"mb check cannot compile the SQL later runs of {name} build, so it "
+            "judged only its first build",
+            f"{file}:{name}",
+            name,
+            "mb check compiles without a warehouse, so SQL that calls run_query "
+            "or looks a relation up while it renders has no later-run form to "
+            "judge. The policy_tag_lineage step judges it on the server, before "
+            "publish. A warning: it does not fail the check.",
+            f"Read {{{{ this }}}} in a subquery of {name}'s SQL instead of "
+            "through run_query or adapter.get_relation, so mb check judges what "
+            "later runs build.",
+        )
+        finding["severity"] = "warning"
+        yield finding
 
 
 def _undeclared(root: Path, file: str, line: int, where: str, tag: str) -> Finding:
@@ -718,15 +753,19 @@ COMPILED_DIALECT = "duckdb"
 
 class _Compiled:
     """The manifest `dbt compile` writes for a project on the dev profile,
-    offline, compiled once and only when a finding needs it."""
+    offline, compiled once and only when a finding needs it. An incremental
+    model also holds the SQL a deployment's later runs compile, which reads its
+    own table; `unread` names each whose later-run SQL no compile without a
+    warehouse can give."""
 
     def __init__(self, root: Path) -> None:
         self.root = root
         self._manifest: dict[str, Any] | None = None
+        self.unread: list[str] = []
 
     def manifest(self) -> dict[str, Any]:
         if self._manifest is None:
-            from metrics_book.dbt_rules.dialect import offline_compile
+            from metrics_book.dbt_rules.dialect import add_later_runs, offline_compile
             from metrics_book.dbt_rules.harness import dev_harness
 
             with dev_harness(self.root / "transform") as harness:
@@ -741,7 +780,9 @@ class _Compiled:
                         "mb check.",
                     )
                 text = (harness.target / "manifest.json").read_text()
-            self._manifest = json.loads(text)
+                manifest: dict[str, Any] = json.loads(text)
+                self.unread = add_later_runs(harness, manifest)
+            self._manifest = manifest
         return self._manifest
 
 
