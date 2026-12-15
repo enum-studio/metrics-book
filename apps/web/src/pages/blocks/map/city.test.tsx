@@ -131,10 +131,10 @@ const STREETS = {
   version: "0123456789abcdef",
   areas: [],
   names: [],
-  credit: {
-    label: "© OpenStreetMap",
-    url: "https://www.openstreetmap.org/copyright",
-  },
+  credits: [
+    { label: "Protomaps", url: "https://protomaps.com" },
+    { label: "© OpenStreetMap", url: "https://openstreetmap.org/copyright" },
+  ],
 };
 const FILTERS = pageFilters(
   SHELL.filters,
@@ -258,9 +258,35 @@ it("opens on the first place, lists what is in view and says each point's change
   );
   expect(verdicts).toEqual(["better", "worse"]);
   expect(document.querySelector("[data-plain]")).toBeNull();
-  expect(named("© OpenStreetMap").getAttribute("href")).toBe(
-    STREETS.credit.url,
-  );
+});
+
+/** Every street map names who made it, in words, each with a link. */
+const credited = (within: ParentNode) => {
+  const credit = within.querySelector(".city-credit");
+  expect(credit?.textContent).toBe("Protomaps © OpenStreetMap");
+  expect(
+    [...(credit?.querySelectorAll("a") ?? [])].map((link) => [
+      link.textContent,
+      link.getAttribute("href"),
+    ]),
+  ).toEqual([
+    ["Protomaps", "https://protomaps.com"],
+    ["© OpenStreetMap", "https://openstreetmap.org/copyright"],
+  ]);
+};
+it("credits both makers of the map, on the page and in full screen", async () => {
+  Object.defineProperty(HTMLElement.prototype, "showPopover", {
+    configurable: true,
+    value: () => undefined,
+  });
+  try {
+    await show();
+    credited(document);
+    await press("Full screen");
+    credited(document.querySelector("[data-fills-screen]") ?? document);
+  } finally {
+    Reflect.deleteProperty(HTMLElement.prototype, "showPopover");
+  }
 });
 
 it("follows the map: the list is the land in view after each move", async () => {
@@ -645,14 +671,14 @@ it("lowers the list on a narrow block to its search, and raises it for whoever g
       named("Search by name").focus();
       await Promise.resolve();
     });
-    expect(sheet()).toBe("540px");
+    expect(sheet()).toBe("526px");
     // Lowered again by hand, the search keeps the focus.
     await press("Hide the list");
     await press("Search by name");
-    expect(sheet()).toBe("540px");
+    expect(sheet()).toBe("526px");
     await press("Hide the list");
     await set("Search by name", "birch");
-    expect(sheet()).toBe("540px");
+    expect(sheet()).toBe("526px");
   } finally {
     height.mockRestore();
   }
@@ -731,6 +757,7 @@ it("prints the place, the metric, every number and what is left out as plain tex
     "button, select, input, label:has(select, input)",
   ))
     pressed.remove();
+  credited(host);
   const text = host.textContent;
   for (const said of [
     "Lisbon",

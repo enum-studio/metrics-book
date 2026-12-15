@@ -6,8 +6,8 @@ const STANDS: readonly Stand[] = ["peek", "half", "full"];
 
 /** The grip and the search under it. */
 const PEEK = 86;
-/** The row of the city and the types stays free above a full sheet. */
-const ABOVE = 60;
+/** The row of the city and the types, and the credit under it, stay free above a full sheet. */
+const ABOVE = 74;
 /** A finger this much off its start, in px, drags; less is a tap. */
 const SLACK = 5;
 /** A flick this fast, in px per ms, goes on to the next stand. */

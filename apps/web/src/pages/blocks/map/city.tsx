@@ -15,6 +15,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import {
+  Fragment,
   lazy,
   Suspense,
   useCallback,
@@ -567,14 +568,16 @@ export function City({
             })}
           </div>
         )}
-        <a
-          className="city-credit"
-          href={tiles.credit.url}
-          target="_blank"
-          rel="noreferrer"
-        >
-          {tiles.credit.label}
-        </a>
+        <p className="city-credit">
+          {tiles.credits.map(({ label, url }, index) => (
+            <Fragment key={url}>
+              {index > 0 && " "}
+              <a href={url} target="_blank" rel="noreferrer">
+                {label}
+              </a>
+            </Fragment>
+          ))}
+        </p>
         {missing && (
           <p className="city-missing" role="status">
             Some streets did not load.

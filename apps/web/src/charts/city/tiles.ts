@@ -12,7 +12,8 @@ export type MapTiles = {
     bounds: readonly [number, number, number, number];
   }[];
   names: readonly { name: string; lon: number; lat: number; rank: number }[];
-  credit: { label: string; url: string };
+  /** Who made the map: every street map shows them all, in this order. */
+  credits: readonly { label: string; url: string }[];
 };
 
 /** The scheme of the map's own tile addresses, which `loadTile` answers. */

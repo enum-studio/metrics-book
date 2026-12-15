@@ -31,8 +31,8 @@ WebGL 2 keep the ECharts map.
 - **The look is ours.** The style is a function of the brand's palette and the
   theme (`apps/web/src/charts/city/`). Names use the brand's font, so no glyph
   files are shipped. Pictograms are Lucide's (ISC), drawn on a canvas.
-- **The credit stays.** OpenStreetMap's data is under the ODbL, so every map
-  shows "© OpenStreetMap" with a link, prints included.
+- **The credit stays.** Every street map shows "Protomaps © OpenStreetMap" with
+  both links, prints included ([map tiles](map_tiles.md)).
 - **Only a page with such a map loads it.** The library is its own chunk,
   306 KB compressed, and its worker is 151 KB.
 - **Photos are drawn, not linked.** A list's photo is a small `data:` text from

@@ -51,16 +51,20 @@ export const mapTileIndex = z.strictObject({
     .describe(
       "Districts of the places the pages name, the largest first. Rank 1 is a district, rank 2 a smaller neighbourhood.",
     ),
-  credit: z
-    .strictObject({ label: z.string(), url: z.url() })
-    .describe("The credit a map drawn from these tiles must show."),
+  credits: z
+    .array(z.strictObject({ label: z.string(), url: z.url() }))
+    .min(1)
+    .describe(
+      "Who made the map. A map drawn from these tiles must show all of them, in this order, each linked to its url.",
+    ),
 });
 export type MapTileIndex = z.infer<typeof mapTileIndex>;
 
-const CREDIT = {
-  label: "© OpenStreetMap",
-  url: "https://www.openstreetmap.org/copyright",
-};
+/** The credit Protomaps gives on its own maps: https://docs.protomaps.com/basemaps/maplibre */
+export const MAP_CREDITS: MapTileIndex["credits"] = [
+  { label: "Protomaps", url: "https://protomaps.com" },
+  { label: "© OpenStreetMap", url: "https://openstreetmap.org/copyright" },
+];
 const stored = mapTileIndex.pick({ areas: true, names: true }).extend({
   version: z.string().regex(MAP_TILE_VERSION),
 });
@@ -86,8 +90,8 @@ export function createMapTiles({ pool }: { pool: Pick<Pool, "query"> }) {
         });
       const [row] = rows as unknown[];
       if (row === undefined)
-        return { version: null, areas: [], names: [], credit: CREDIT };
-      return { ...stored.parse(row), credit: CREDIT };
+        return { version: null, areas: [], names: [], credits: MAP_CREDITS };
+      return { ...stored.parse(row), credits: MAP_CREDITS };
     },
     /** One tile as stored: a gzip of a Mapbox vector tile. */
     async tile(

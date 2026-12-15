@@ -704,6 +704,34 @@ it.each([
   else expect(text).not.toContain("CSV:");
 });
 
+it("credits the makers of a map with places, and only there", async () => {
+  const { markdown } = reader();
+  const write = (places: object) =>
+    markdown(principal, {
+      ...page,
+      sections: [
+        {
+          blocks: [
+            {
+              map: {
+                points: "stores.location_id",
+                latitude: "stores.latitude",
+                longitude: "stores.longitude",
+                metrics: [{ dataset: "sales", metric: "net_sales" }],
+                ...places,
+              },
+            },
+          ],
+        },
+      ],
+    });
+  const bounds = { west: -9.25, south: 38.68, east: -9.08, north: 38.8 };
+  expect(await write({ places: [{ name: "Lisbon", bounds }] })).toContain(
+    "\n\nMap: [Protomaps](https://protomaps.com) [© OpenStreetMap](https://openstreetmap.org/copyright)",
+  );
+  expect(await write({})).not.toContain("OpenStreetMap");
+});
+
 it("tells a capped map's total as a lower bound", async () => {
   const { markdown, dependencies } = reader();
   const queryDataset = dependencies.queries.queryDataset;

@@ -145,7 +145,7 @@
   font-size: 11px;
   line-height: 16px;
 }
-.city-credit:hover {
+.city-credit a:hover {
   color: var(--mb-ink);
   text-decoration: underline;
 }
@@ -168,6 +168,10 @@
 }
 .city[data-layout="stacked"] .city-credit {
   bottom: var(--foot);
+}
+/* Never behind the sheet: above a full one it stands under the types. */
+.city[data-sheet] .city-credit {
+  bottom: var(--sheet);
 }
 .city[data-layout="stacked"] :is(.city-zoom, .city-missing) {
   bottom: calc(var(--foot) + 28px);

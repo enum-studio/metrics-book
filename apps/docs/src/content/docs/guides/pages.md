@@ -347,6 +347,8 @@ Give 1 to 30 places, each with its own name of at most 60 characters and bounds 
 
 The tiles are cut from OpenStreetMap by the `map_tiles` job and served by your own stack, so opening a page never loads anything from another site. After a deploy that adds or moves a place, the running worker fetches them when it is next idle, which takes seconds for a city. Until then, the map shows no streets. The job keeps the set for 90 days and then fetches a newer one. All the pages' places share one set, up to `MAP_TILES_MAX_BYTES` ([settings](/docs/deploy/vm/)) and 1,000,000 tiles; `mb check` counts the tiles and refuses places that need more with `pages.map_places`.
 
+Every street map shows "Protomaps © OpenStreetMap" in a corner, with a link to each, in PDF and PowerPoint exports too. The credit cannot be turned off: OpenStreetMap's contributors made the map and its license requires the credit, and Protomaps builds the tiles.
+
 Anyone who can sign in, and any visitor where you allow anonymous access, can read the tiles and district names of every place you list, whether or not they can open the page. They hold only public map data, but do not list a place whose location is secret. Protomaps, whose server the tiles come from, can also see which areas your project downloads.
 
 ## Let a reader act on a row

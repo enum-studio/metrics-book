@@ -6,11 +6,11 @@ const NONE: MapTiles = {
   version: null,
   areas: [],
   names: [],
-  credit: { label: "", url: "" },
+  credits: [],
 };
 
-/** The api names the credit even with no streets stored, so one without it was never read. */
-const unread = (streets: MapTiles | undefined) => streets?.credit.url === "";
+/** The api names the credits even with no streets stored, so an answer without them was never read. */
+const unread = (streets: MapTiles | undefined) => streets?.credits.length === 0;
 
 /**
  * The streets this deployment holds. A refusal reads as none: the block then
