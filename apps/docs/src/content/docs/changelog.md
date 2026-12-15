@@ -7,6 +7,17 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 ## Unreleased
 
+While the first jobs of a new version run, the Ops page shows one calm row, "A
+new version is being set up", with the job that is queued or running and since
+when. Catalog, Deployment, First job and Transform freshness used to stand
+under "Needs attention" until the first chain had passed, though nothing was
+wrong. If a job fails, or none starts within 5 minutes, the row becomes a
+warning that names the failed step and the kind of error. `mb ops doctor`,
+with `--strict` too, and `mb verify` still report those checks as failing until
+they pass. The doctor's answer has a new item, `version_setup`, that says where
+the version stands. Transform freshness past its limit now says how old the
+last load is, not that it has not finished.
+
 In the catalog, the panel under the sidebar's main list shows only the section
 you are in: the metric folders on Metrics, the term folders on Terms, the
 datasets on Datasets. It no longer repeats the other sections under Reference.

@@ -1959,6 +1959,8 @@ Passed reports require exactly one ops/result step, at most 1 MiB, the run's
 git_sha and a matching report kind. There is no content hash of this database
 report. The API trusts jobs_rw and does not scrub scalar strings a second time.
 Failed/skipped requests expose fixed metadata, not run.error or log_tail.
+The doctor's version_setup item names a failed run's step and only the leading
+code or exception name of run.error, cut in SQL, never its message.
 
 Budget checks use createOpsAction for ops/read on budgets. Their read-only,
 repeatable-read transaction has a 5-second statement timeout. They disclose

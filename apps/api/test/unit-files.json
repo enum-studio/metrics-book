@@ -58,5 +58,6 @@
   "src/spa/page-inline.test.ts",
   "src/services/compile-ahead.test.ts",
   "src/services/lineage-flags.test.ts",
-  "src/services/visit-queries.test.ts"
+  "src/services/visit-queries.test.ts",
+  "src/services/ops-version-setup.test.ts"
 ]

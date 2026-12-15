@@ -1,8 +1,15 @@
-import { Check, ChevronRight, CircleDashed, TriangleAlert } from "lucide-react";
+import {
+  Check,
+  ChevronRight,
+  CircleDashed,
+  Hourglass,
+  TriangleAlert,
+} from "lucide-react";
 import type { ReactNode } from "react";
 import type { api, MethodResponse } from "../../api/client";
 import { sentence } from "../../shell/text";
-import { measured, readableRule } from "./format";
+import { dateTime, measured, readableRule } from "./format";
+import { settingUp, type Setup } from "./setup";
 
 type Checks = MethodResponse<typeof api, "get", "/api/v1/ops/doctor">["checks"];
 type Check = Checks[number];
@@ -33,6 +40,7 @@ const list = (checks: Checks) =>
     ),
   );
 
+const DAY_MS = 86_400_000;
 const SHA = /^[0-9a-f]{40}$/;
 /** A Git SHA as people read it; the JSON keeps all 40 characters. */
 const short = (sha: string) => sha.slice(0, 7);
@@ -80,7 +88,10 @@ function failure(check: Check, gitSha: string | undefined) {
           ? "no transform of this Git SHA yet"
           : "the last transform of this Git SHA recorded no build";
       case "stale":
-        return `the last transform of this Git SHA has not finished (${current(check)} ago)`;
+        // Past its limit a passed run reads as stale too, only older.
+        return "value" in check && Number(check.value) > DAY_MS
+          ? `the last load was ${current(check)} ago`
+          : `the last transform of this Git SHA has not finished (${current(check)} ago)`;
     }
   return current(check);
 }
@@ -128,6 +139,83 @@ type Row = {
   fix: ReactNode;
 };
 
+const JOBS: Record<string, string> = {
+  catalog: "catalog job",
+  noop: "first deploy job",
+};
+/**
+ * One row for every check that only waits for a new version's first jobs:
+ * calm while they are on their way, and a warning once one fails or none
+ * starts.
+ */
+function versionRow(setup: Setup, waiting: Checks): Row {
+  const job = setup.job === null ? "first job" : (JOBS[setup.job] ?? setup.job);
+  const since = dateTime(setup.since);
+  const also = ` Waiting for it: ${list(waiting)}.`;
+  const row = { field: "version", title: "A new version is being set up" };
+  const calm =
+    "Nothing to do. If a job fails, or none starts, this becomes a warning.";
+  switch (setup.status) {
+    case "running":
+      return {
+        ...row,
+        text: `The ${job} started on ${since}.${also}`,
+        fix: calm,
+      };
+    case "queued":
+      return {
+        ...row,
+        text: `The ${job} has been queued since ${since}.${also}`,
+        fix: calm,
+      };
+    case "starting":
+      return {
+        ...row,
+        text: `Its next job should start within 5 minutes of ${since}.${also}`,
+        fix: calm,
+      };
+    case "not_started":
+      return {
+        field: "version",
+        title: "The new version is not set up",
+        text: `${
+          setup.job === null
+            ? `No job has run for it since ${since}.`
+            : `The ${job} has been queued since ${since} and has not started.`
+        }${also}`,
+        fix: withCode(
+          setup.job === null
+            ? "Start a chain, or wait for the next scheduled one"
+            : "Another job may be running. On the server, the jobs container's `docker logs` say why",
+        ),
+      };
+    case "failed":
+      return {
+        field: "version",
+        title: "Setting up the new version failed",
+        text: (
+          <>
+            The {job} failed on {since}
+            {setup.step !== null && (
+              <>
+                , in <code className="break-words">{setup.step}</code>
+              </>
+            )}
+            {setup.error !== null && (
+              <>
+                , with <code className="break-words">{setup.error}</code>
+              </>
+            )}
+            .{also}
+          </>
+        ),
+        fix: withCode(
+          "On the server, the jobs container's `docker logs` hold the full error",
+        ),
+      };
+  }
+}
+
 /** A check whose evidence never arrived, because what it reads is not there. */
 const unread = (check: Check) => check.evidence !== "failed" || nothing(check);
 
@@ -138,7 +226,11 @@ const unread = (check: Check) => check.evidence !== "failed" || nothing(check);
  * instead of each check warning on its own. Only a check with no answer of
  * its own is folded; one that found a fault keeps its row.
  */
-function read(checks: Checks, gitSha: string | undefined) {
+function read(
+  checks: Checks,
+  gitSha: string | undefined,
+  setup: Setup | undefined,
+) {
   const left = new Map(
     checks
       .filter((check) => !check.passed)
@@ -146,6 +238,7 @@ function read(checks: Checks, gitSha: string | undefined) {
   );
   const problems: Row[] = [];
   const off: Row[] = [];
+  const busy: Row[] = [];
   const take = (wanted: (check: Check) => boolean) => {
     const taken = [...left.values()].filter(wanted);
     for (const check of taken) left.delete(check.field);
@@ -156,6 +249,11 @@ function read(checks: Checks, gitSha: string | undefined) {
       How to turn it on
     </a>
   );
+  if (setup) {
+    const waiting = take((check) => setup.checks.has(check.field));
+    if (waiting.length > 0)
+      (settingUp(setup) ? busy : problems).push(versionRow(setup, waiting));
+  }
   const monitoring = left.get("monitoring.images");
   const collector = left.get("host_inventory");
   if (monitoring) {
@@ -260,7 +358,7 @@ function read(checks: Checks, gitSha: string | undefined) {
       ),
     });
   }
-  return { problems, off };
+  return { problems, busy, off };
 }
 
 const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
@@ -286,10 +384,12 @@ function Rows({
 }: {
   title: string;
   rows: Row[];
-  tone: "fail" | "off";
+  tone: "fail" | "busy" | "off";
 }) {
   if (rows.length === 0) return null;
-  const Icon = tone === "fail" ? TriangleAlert : CircleDashed;
+  const Icon = { fail: TriangleAlert, busy: Hourglass, off: CircleDashed }[
+    tone
+  ];
   return (
     <section aria-label={title}>
       <h3 className="ops-group">
@@ -316,20 +416,23 @@ function Rows({
 }
 
 /**
- * What needs attention first, in amber; then what this server never had set
- * up, in grey; then the passing checks in one line naming them, which opens
+ * What needs attention first, in amber; then a new version still being set
+ * up and what this server never had set up, in grey; then the passing checks in one line naming them, which opens
  * to each one's rule and value. A check that had nothing to measure is
  * listed there and never counted as passed.
  */
 export function Doctor({
   checks,
   gitSha,
+  setup,
 }: {
   checks: Checks;
   /** The api's own Git SHA, which SHA evidence is compared with. */
   gitSha?: string;
+  /** Where a newly deployed version stands, until it is set up. */
+  setup?: Setup;
 }) {
-  const { problems, off } = read(checks, gitSha);
+  const { problems, busy, off } = read(checks, gitSha, setup);
   const measuredPass = checks.filter(
     (check) => check.passed && check.evidence !== "no_evidence",
   );
@@ -343,6 +446,7 @@ export function Doctor({
   return (
     <div className="ops-checks">
       <Rows title="Needs attention" rows={problems} tone="fail" />
+      <Rows title="In progress" rows={busy} tone="busy" />
       <Rows title="Not set up" rows={off} tone="off" />
       {folded.length > 0 && (
         <details className="ops-pass">

@@ -430,6 +430,27 @@ value in the check and under `limits`.
 This stops being right when audit events expire, because a stack whose
 monitoring stopped long ago would then read as never set up.
 
+## Show a new version's first jobs as progress, not as faults
+
+After a deploy, four doctor checks fail until the version's first catalog job
+and first chain have passed. The checks stay as they are: they fail in the
+report, in `mb ops doctor` and in `mb verify`, so a deploy is never called good
+early. The report adds one item, `version_setup`, and the Ops page shows the
+checks it names as one row.
+
+The row is calm only while a job of the deployed Git SHA is queued, running or
+due within 5 minutes. It is a warning when the newest run of any such job
+failed, when a running run's lock is free (its runner is gone), or when nothing
+started. A backup or another job that says nothing about the version does not
+count. A check that judged a run of this version and failed keeps its own row.
+The item ends with the first passed transform or chain on the Git SHA.
+
+`run.error` can quote a value, and an ops reader may not see data. So the item
+carries only the error's leading code or exception name and the failed step's
+name, which run reports already show. The full error stays in the jobs log.
+
+This stops being right when a version's setup no longer ends with a transform.
+
 ## Read container usage through the existing host unit
 
 The host inventory unit runs every 60 seconds. It now also reads Docker CLI

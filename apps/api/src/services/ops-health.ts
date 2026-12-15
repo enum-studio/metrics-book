@@ -20,6 +20,7 @@ import type {
   OpsScalar,
   OpsWhoami,
 } from "./ops-contracts.js";
+import { versionSetup } from "./ops-version-setup.js";
 import { auditTarget } from "./ops-action.js";
 import { ServiceError, notFound } from "./query.js";
 
@@ -315,9 +316,12 @@ export function createOpsHealth(deps: {
   externalCheckUrl: string | null;
   /** The kernel's core_pattern, or null where it cannot be read. */
   corePattern?: () => Promise<string | null>;
+  /** When this api started: a version no job has run for is at least as old. */
+  startedAt?: Date;
 }): OpsHealth {
   const { pool, act, engine, monitoring, gitSha, projectRoot, budgets } = deps;
   const externalCheckUrl = deps.externalCheckUrl;
+  const startedAt = deps.startedAt ?? new Date();
   const report = (): OpsReport => ({
     as_of: new Date().toISOString(),
     git_sha: gitSha,
@@ -918,8 +922,11 @@ export function createOpsHealth(deps: {
             status: "unavailable",
           },
         });
+        const transformChecks = new Set<string>();
         try {
           for (const observation of await budgets.measure(new Date(now))) {
+            if (observation.of_transform)
+              transformChecks.add(observation.field);
             const { code, field, value, rule, passed, suggestion, evidence } =
               observation;
             result.checks.push({
@@ -985,6 +992,16 @@ export function createOpsHealth(deps: {
           "mb secrets check",
           "missing",
         );
+        // Only an explanation of checks that already fail, so a report
+        // without it is complete and reads as the faults alone.
+        const setup = await versionSetup(
+          pool,
+          result.checks,
+          transformChecks,
+          gitSha,
+          startedAt,
+        ).catch(() => null);
+        if (setup && result.items.length < 100) result.items.push(setup);
         return finish(result);
       }),
     disk: (context, warehouseRequestId) =>
