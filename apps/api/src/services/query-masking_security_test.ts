@@ -2354,6 +2354,28 @@ describe("a column the served run's lineage step flags (policy tags safety net)"
     }
   });
 
+  it("answers a query on another model while a column of the same name is flagged", async () => {
+    // 15 December 2026: one flagged model refused every query that read any
+    // column of one of its names (locked-reads_security_test.ts).
+    const other = "dbt_column:other_visits.shipping_country_code";
+    const served = await serveFlaggedRun(
+      migrator,
+      { [other]: DETAIL },
+      { columns: { [other]: { tags: [] }, [FLAGGED]: { tags: [] } } },
+    );
+    try {
+      for (const principal of [viewer(), admin()])
+        await expect(
+          services().queries.queryDataset(principal, {
+            dataset,
+            aql: byCountry,
+          }),
+        ).resolves.toBeDefined();
+    } finally {
+      await served.drop();
+    }
+  });
+
   it("refuses a stored answer's pages and CSV once a column is flagged after it was stored", async () => {
     const before = await serveFlaggedRun(migrator);
     const { queries } = services();

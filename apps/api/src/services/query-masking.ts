@@ -19,6 +19,7 @@ import {
   type MaskedOutput,
   type Binding,
   type PlanNames,
+  type PlanReads,
   type PlanOutput,
   bindPlan,
   planNames,
@@ -224,7 +225,9 @@ type TagCatalog = {
   all: Set<string>;
   /**
    * Each column the served run's lineage step flags, by column name folded:
-   * denied for every caller (lineage-untagged.ts, lineage-flags.ts).
+   * denied for every caller (lineage-untagged.ts, lineage-flags.ts). Each
+   * flag names its own model, so a plan whose reads are known is refused for
+   * that model's column alone (refuseLockedReads), and any other by the name.
    */
   lineage: Map<string, LineageFlag[]>;
   /**
@@ -293,11 +296,13 @@ const addColumn = (
   add(columns, column, tags);
   into.set(mart, columns);
 };
-const splitId = (id: string, kind: string) => {
-  const rest = id.slice(kind.length + 1);
-  const dot = rest.indexOf(".");
-  return dot < 0 ? [rest, ""] : [rest.slice(0, dot), rest.slice(dot + 1)];
+/** `<model>.<column>` in its two parts; a dbt model's name holds no dot. */
+const splitColumn = (name: string) => {
+  const dot = name.indexOf(".");
+  return dot < 0 ? [name, ""] : [name.slice(0, dot), name.slice(dot + 1)];
 };
+const splitId = (id: string, kind: string) =>
+  splitColumn(id.slice(kind.length + 1));
 
 /**
  * Reads every tagged column, field, measure and metric of the catalog, and
@@ -758,8 +763,19 @@ export async function boundPlan(
   bound++;
   // The names are read from the very text the key hashes, never passed in,
   // so no caller can keep one plan's binding under another plan's text.
-  const output = refuseUnrecorded(catalog, await planNames(sql));
-  if (output === undefined) return output;
+  const names = await planNames(sql);
+  let binding: ReturnType<typeof refuseUnrecorded>;
+  try {
+    binding = refuseUnrecorded(catalog, names);
+  } catch (error) {
+    // What the plan reads is not certain, so a lock counts by its name.
+    refuseLineage(catalog, names);
+    throw error;
+  }
+  if (binding === undefined) return undefined;
+  // A kept binding passed this for the same catalog, locks included.
+  refuseLockedReads(catalog, binding.reads);
+  const { output } = binding;
   const bytes = bindBytes(output);
   // Too large to keep: used as it is, without a frozen copy.
   if (bytes > BIND_MAX_BYTES) return output;
@@ -784,12 +800,13 @@ export function planBinds(): { bound: number; values: number; bytes: number } {
  * reading the record as a lower bound on each relation's columns: a
  * reference is accepted only where it binds to a column the record lists,
  * and a plan holding a node, clause or function off the binder's closed set
- * is refused. Returns the plan's output, for refuseUnrecordedAnswer.
+ * is refused. Returns the plan's output, for refuseUnrecordedAnswer, and
+ * the columns it reads of each mart, for refuseLockedReads.
  */
 function refuseUnrecorded(
   catalog: TagCatalog,
   names: PlanNames,
-): PlanOutput | undefined {
+): { output: PlanOutput; reads: PlanReads } | undefined {
   const { recorded } = catalog;
   if (recorded === null) return undefined;
   const martOf = (relation: PlanRelation) => {
@@ -833,7 +850,7 @@ function refuseUnrecorded(
             ? undefined
             : { mart, columns };
         });
-  if ("output" in bound) return bound.output;
+  if ("output" in bound) return bound;
   const { reason, relation, column, construct } = bound.unbound;
   if (reason === "function") throw functionUnchecked(column);
   const field = relation ? `${relation}.${column}` : column;
@@ -923,9 +940,26 @@ function refuseUnrecordedAnswer(
 }
 
 /**
- * Refuses a plan that may read a column the lineage check flags: one it names
- * by any part of a reference, or any column when it selects a star or cannot
- * be read. Denied for every caller, before any tag is decided.
+ * Refuses a bound plan that reads a column the lineage check flags, of the
+ * model the flag names. The binder proved where each reference reads, as both
+ * warehouses bind it, so a flag on another model's column of the same name
+ * does not count. A star of a served relation may return a column no record
+ * lists, so every flag counts there. Denied for every caller, before any tag
+ * is decided.
+ */
+function refuseLockedReads(catalog: TagCatalog, reads: PlanReads): void {
+  const read = new Map([...reads].map(([mart, names]) => [fold(mart), names]));
+  const star = [...reads.values()].some((names) => names.has("*"));
+  for (const flag of [...catalog.lineage.values()].flat()) {
+    const [mart = "", column = ""] = splitColumn(flag.column).map(fold);
+    if (star || read.get(mart)?.has(column)) throw lineageUntaggedRefusal(flag);
+  }
+}
+
+/**
+ * Refuses a plan whose reads are not certain and that may read a column the
+ * lineage check flags, of whatever model: one it names by any part of a
+ * reference, or any column when it selects a star or cannot be read.
  */
 function refuseLineage(catalog: TagCatalog, names: PlanNames): void {
   if (catalog.lineage.size === 0) return;
@@ -1481,7 +1515,6 @@ export async function dimensionTags(
     const read = reads.rows
       .filter((edge) => edge.child_id === id)
       .map((edge) => splitId(edge.parent_id, "dbt_column").map(fold));
-    const columns = read.map(([, column = ""]) => column);
     // A listed dimension carries its published tags and, as a plan reading
     // its columns would, the tags the served run declares on them before the
     // catalog sync copies them (tagCatalog keeps both in catalog.marts). One
@@ -1509,8 +1542,17 @@ export async function dimensionTags(
       : [];
     // A field with no edge may read any column of its model: any flag counts.
     const [lineage] =
-      listed && columns.length > 0
-        ? columns.flatMap((column) => catalog.lineage.get(column) ?? [])
+      listed && read.length > 0
+        ? read.flatMap(([mart = "", column = ""]) =>
+            (catalog.lineage.get(column) ?? []).filter(
+              // The edge says which model it reads. Where the runs in force
+              // did not record that column, the edge is another build's, and
+              // the name alone counts.
+              (flag) =>
+                fold(flag.column) === `${mart}.${column}` ||
+                catalog.recorded?.columns.get(mart)?.has(column) !== true,
+            ),
+          )
         : [...catalog.lineage.values()].flat();
     const declared = types.rows.find((row) => row.id === id)?.type ?? "";
     result.set(field, {
@@ -1744,7 +1786,8 @@ async function readMasking(
       // Every column the plan references, read from its parse tree, and
       // every semantic tag of the models it reads, before anfra runs it.
       const names = await planNames(sql);
-      refuseLineage(catalog, names);
+      // With nothing recorded no reference can be bound: a lock counts by name.
+      if (catalog.recorded === null) refuseLineage(catalog, names);
       lastOutput = await boundPlan(catalog, sql);
       const touched: string[] = names.everything ? [...catalog.all] : [];
       for (const name of names.columns)

@@ -1999,8 +1999,15 @@ export type PlanOutput = {
   segments: { columns: (string | null)[]; open?: string }[];
 };
 
-/** A bound plan's output, or the first reference it could not bind. */
-export type Binding = { output: PlanOutput } | { unbound: Unbound };
+/**
+ * The columns a bound plan reads of each base relation, by the mart the
+ * record knows it as: `*` where it selects a star of that relation.
+ */
+export type PlanReads = ReadonlyMap<string, ReadonlySet<string>>;
+
+/** A bound plan's output and reads, or the first reference it could not bind. */
+export type Binding =
+  { output: PlanOutput; reads: PlanReads } | { unbound: Unbound };
 
 /** A base relation's recorded columns, and the mart a refusal names. */
 export type RecordedColumns = (
@@ -2014,10 +2021,14 @@ const UNNAMED = "\u0000";
  * The columns a select returns or a source offers, in order where known.
  * `star` names the relation a star or base relation reads, which may hold
  * columns its record does not list. `holds` names columns one warehouse
- * alone returns. `segments` is a select's output, as PlanOutput.
+ * alone returns. `segments` is a select's output, as PlanOutput. `bases`
+ * names the marts whose own columns the source offers: a base relation's, or
+ * those an aliased join hides. A CTE or subquery has none, since its own
+ * select read them.
  */
 type Shape = {
   columns: string[];
+  bases?: readonly string[];
   star?: string;
   holds?: readonly string[];
   segments?: PlanOutput["segments"];
@@ -2189,6 +2200,14 @@ const distinct = (shape: Shape): void => {
 export function bindPlan(tree: unknown, recorded: RecordedColumns): Binding {
   type Ctes = Map<string, Shape>;
 
+  // What each bound reference reads. A name an aliased join offers counts for
+  // every relation behind the join.
+  const reads = new Map<string, Set<string>>();
+  const read = (source: Source, name: string): void => {
+    for (const mart of source.bases ?? [])
+      reads.set(mart, (reads.get(mart) ?? new Set()).add(name));
+  };
+
   // An unqualified name binds in the innermost select with a source that
   // lists it, and no other source there that may hold it; a select on the
   // way whose source may hold it stops the search.
@@ -2222,6 +2241,7 @@ export function bindPlan(tree: unknown, recorded: RecordedColumns): Binding {
           (source) => source !== lister && mayHold(source, name),
         );
         if (other) refuseAt(other.star ?? other.key);
+        read(lister, name);
         return;
       }
       const base = at.sources.find((source) => source.star !== undefined);
@@ -2240,6 +2260,7 @@ export function bindPlan(tree: unknown, recorded: RecordedColumns): Binding {
       const shadow = shadowed(source, name);
       if (shadow !== undefined)
         refuseBinding({ reason: "source", relation: shadow, column: name });
+      read(source, name);
       return;
     }
     refuseBinding({
@@ -2532,7 +2553,11 @@ export function bindPlan(tree: unknown, recorded: RecordedColumns): Binding {
         refuseBinding({ reason: "relation", column: name });
       // A base relation may hold columns its record does not list.
       const base = renamed(
-        { columns: [...(found?.columns ?? [])], star: found?.mart ?? name },
+        {
+          columns: [...(found?.columns ?? [])],
+          star: found?.mart ?? name,
+          bases: [found?.mart ?? name],
+        },
         alias.columns,
       );
       addSource(scope, sourceOf(base, key));
@@ -2583,6 +2608,7 @@ export function bindPlan(tree: unknown, recorded: RecordedColumns): Binding {
             columns: joined.flatMap((source) => source.columns),
             ...(star !== undefined && { star }),
             ...(holds.length > 0 && { holds }),
+            bases: joined.flatMap((source) => source.bases ?? []),
             segments: joined.flatMap(segmentsOf),
           },
           alias.columns,
@@ -2640,19 +2666,20 @@ export function bindPlan(tree: unknown, recorded: RecordedColumns): Binding {
         .slice(0, -1)
         .map((part) => word(object(part.String).sval));
       if (path.length > 1) refuseShape("star of more than two parts");
-      const read = scope.sources.filter(
+      const starred = scope.sources.filter(
         (source) => path.length === 0 || source.key === path[0],
       );
-      if (read.length === 0)
+      if (starred.length === 0)
         refuseBinding({ reason: "nothing", column: [...path, "*"].join(".") });
       // A column one warehouse alone returns is a star's column there.
-      const holder = read.find((source) => source.holds !== undefined);
+      const holder = starred.find((source) => source.holds !== undefined);
       if (holder) refuseShape(`${holder.key}.*`);
-      const star = read.find((source) => source.star)?.star;
+      const star = starred.find((source) => source.star)?.star;
+      for (const source of starred) read(source, "*");
       return {
-        columns: read.flatMap((source) => source.columns),
+        columns: starred.flatMap((source) => source.columns),
         ...(star !== undefined && { star }),
-        segments: starSegments(read),
+        segments: starSegments(starred),
       };
     }
     expression(resTarget.val, scope, "select", ctes, depth + 1);
@@ -2790,7 +2817,7 @@ export function bindPlan(tree: unknown, recorded: RecordedColumns): Binding {
       return {
         unbound: { reason: "position", relation: second.open, column: "*" },
       };
-    return { output: { segments } };
+    return { output: { segments }, reads };
   } catch (error) {
     if (error instanceof Refusal) return { unbound: error.unbound };
     return { unbound: { reason: "shape", column: "aql" } };

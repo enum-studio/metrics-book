@@ -28,6 +28,11 @@ take every tag of its models, so a reader who sees any of them masked was
 refused the metric. Masked readers can now read such metrics after the next
 catalog sync.
 
+A column the policy tag check locks no longer takes other models down with it. A
+query is refused only when it reads the locked column of that model, and not when
+it reads another model's column of the same name. Where the api cannot tell which
+model a query reads, it still refuses.
+
 ## 0.5.13 (2026-12-15)
 
 Project format 4. To upgrade: `mb upgrade 0.5.13`.
