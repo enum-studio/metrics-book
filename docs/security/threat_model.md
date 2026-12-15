@@ -6754,7 +6754,9 @@ guard in Phase 7.
     file with exactly that inode state as the bytes that were hashed, without
     reading it: the kernel moves the ctime on every write, chmod, link and
     rename of the file, and setting it back takes the host's clock or its raw
-    disk. They hash any other file whole before the manifest names it. Both
+    disk. (Linux before 6.13 takes the ctime from a clock tick of a few
+    milliseconds, so a write in the same tick as that read would not show. Only
+    uid 1001 and root could make it.) They hash any other file whole before the manifest names it. Both
     happen outside the serving lock; then they check under the lock that
     the path still is the inode that was checked, unchanged, worker-owned with
     one link and closed to writes, and the only entry of a real folder that is
@@ -6767,12 +6769,13 @@ guard in Phase 7.
     `serving_catalog_missing` alert. A publish retried on an installed run
     refuses with `export_changed` instead.
   - The digest catches a changed file and a restore that mixed two volumes. A
-    disk that returns other bytes with no write goes unnoticed at a start. It is no
-    signature: the record is on the same volume, and whoever can rewrite both,
-    uid 1001 or root, can serve other tables.
+    disk that returns other bytes with no write goes unnoticed at a start or a
+    rollback. It is no signature: the record is on the same volume, and whoever
+    can rewrite both, uid 1001 or root, can serve other tables.
   - Between two checks, nothing but uid 1001 and root can change the file, as
     with the Parquet. A disk that corrupts served bytes in place is not noticed
-    until the next start, rollback or publish. The serving observer checks only
+    by a start or a rollback while the inode state is unchanged. Only a retried
+    publish of that run reads the file again. The serving observer checks only
     that the file is there and not empty.
   - Memory and scratch disk. The manifest's path also carries a memory limit, a
     scratch folder and that folder's largest size

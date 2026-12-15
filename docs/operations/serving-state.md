@@ -98,8 +98,8 @@ The record holds that file's size, SHA-256 and inode state. A start or a rollbac
 serves an untouched file at once, and hashes one whose inode state differs, such as
 a restored file, before the manifest names it. `serve-<run>.duckdb` in the config
 volume holds views over the sealed Parquet and answers when the tables do not
-match. The first start after a restore takes a few seconds longer for each GB of
-tables, and so does every start until the first publish after the upgrade.
+match. After a restore, or after the upgrade to this version, every start takes a few
+seconds longer for each GB of tables, until the next publish.
 Project Python jobs still run in the worker with its privileges and reach
 production only through a reviewed pull request.
 
@@ -121,7 +121,7 @@ run on the Docker host. `marts_mount` and `build_mount` are the marts and build
 volumes' Mountpoints, identified by this project's Docker volume labels.
 
 **`served_tables_refused` in the worker's log.** The run's tables are missing or
-are not the ones its record names, which a restore or a damaged disk can cause.
+are not the ones its record names, which a restore or a changed file can cause.
 Nothing wrong is served: the run answers from its sealed Parquet, slower. If its
 views are missing too, it serves empty marts and `serving_catalog_missing` is logged. Run
 the chain to publish a new run, which writes its tables again.

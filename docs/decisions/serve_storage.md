@@ -66,9 +66,10 @@ checks the file against the record first. A file whose device, inode, size, mtim
 and ctime are the recorded ones is served without reading it. Every write, chmod,
 link, copy and restore moves the ctime, and no container can set it back. Any
 other file is hashed whole. Until 15 December 2026 every start hashed it, and no
-chart loaded meanwhile: 33 seconds for 7.8 GB, on deploys that changed no data.
+chart loaded meanwhile: half a minute for 8 GB, on deploys that changed no data.
 What this gives up: a disk that returns other bytes without a write is no longer
-noticed at a start. This stops being right if marts move to storage that does not
+noticed at a start or a rollback. A file restored or written by an older core has no matching
+state, so every start hashes it until the next publish. This stops being right if marts move to storage that does not
 keep a ctime, or if another identity than the worker's gets to write them.
 
 A file that is missing, changed,

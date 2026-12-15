@@ -1580,7 +1580,7 @@ class DuckdbWarehouse(PruningWarehouse):
         path = selected[1]
         if path == self._tables_path(selected[0]):
             # The observer asks every 30 seconds, and no uid 1001 process opens a
-            # file made from step-written Parquet. A start compares its digest.
+            # file made from step-written Parquet. A start checks it against its record.
             return not os.path.lexists(path) or path.lstat().st_size == 0
         try:
             return not os.path.lexists(path) or self._unpublished_catalog(path)
@@ -3099,7 +3099,7 @@ class DuckdbWarehouse(PruningWarehouse):
 
     def rollback(self, *, expected: tuple[str, str] | None = None) -> str:
         _, target = self.rollback_target() if expected is None else expected
-        # Outside the lock: the file is read whole, and serving waits 5 seconds.
+        # Outside the lock: the file can be read whole, and serving waits 5 seconds.
         tables = self._checked_tables(target)
         with self.serving_lock():
             retired = self._retired()
