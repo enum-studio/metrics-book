@@ -3,8 +3,8 @@
 Status: approved by a maintainer on 15 December 2026, with the three
 recommendations at the end: no reveal, hints only where `secrets.yml` opts a
 secret in, and no setting of values from the browser yet. It is built in the
-order under "Build order". An independent security review ran twice on this
-text. Its four High findings are fixed here.
+order under "Build order". An independent security review read this text three
+times. Its findings, four of them High, are fixed here.
 
 ## The goal
 
@@ -94,8 +94,10 @@ server when the migration has no login.
 
 Both implementations run the same table of made-up values and expected hints
 (`apps/cli/src/metrics_book/secrets/screen_hint_cases.json`), so they cannot
-drift apart. Both match the whole value: a trailing newline fails in each,
-though Python's `$` would allow it.
+drift apart. The api reads its names, and which may show a hint, from
+`catalog/secrets.json` (S5), never from a list of its own. If that file is
+missing or unreadable it sends no report. Both match the whole value: a trailing
+newline fails in each, though Python's `$` would allow it.
 
 **The same under every provider.** The report reads the environment after the
 entrypoint has filled it:
@@ -173,9 +175,10 @@ sync or connection name, so a pipeline called `pinterest` is not caught by
   `merchant-0001-4821` and `Sommer-Kampagne-Shop-2026` show nothing;
 - it does not decode from base64 to printable text (ASCII 32 to 126), as
   `user:password` in a basic auth header does. The test runs on the whole value
-  and on each part between dots, except in a three-part JWT. It takes both
-  base64 alphabets and missing padding, and refuses any other character, so
-  Python and Node agree.
+  and on each part between dots that has at least 12 characters. In a JWT, which
+  is three parts whose first two each decode to a JSON object, it runs on the
+  third part alone. It takes both base64 alphabets and missing padding, and
+  refuses any other character, so Python and Node agree.
 
 A JWT passes, and shows the end of its signature. Anything that fails shows
 **No hint**, with the same words whatever the reason. The report does not say
@@ -224,9 +227,12 @@ the other values. The report carries a mark of the key too. When that differs:
 - every other name keeps `since` and gets `maybe_since` = now, shown as "may have
   been replaced on 3 December". The next change that is seen clears it.
 
-A name that goes missing and comes back with the same mark keeps its `since`. A
-date here is evidence, not proof: it can be wrong in either direction after a
-key change or a forged report (below).
+A name that goes missing and comes back with the same mark keeps its `since`.
+When the key changes, a missing name's mark is cleared; if it comes back with no
+mark to compare, it keeps `since` and gets `maybe_since` = now. A name never
+seen set has no mark and no date until it is. A date here is evidence, not
+proof: it can be wrong in either direction after a key change or a forged report
+(below).
 
 **What the page says:**
 
@@ -271,6 +277,20 @@ the `description` and `how_to_get` text, even for a sync they could not open
 elsewhere. The level is defined that way. Both texts are shown as plain text,
 only an `https:` address becomes a link, and the schema's help and the docs tell
 authors that people will read them.
+
+**One source for Settings and Ops.** The Ops health checks "Secret manifest" and
+"Secret rotation" cannot measure anything today, because the api knows neither
+the names nor a date. The service behind this page gives them its `summary`: how
+many required secrets are missing, how many are due and when each container
+reported. Both pages then count with the same code over the same rows. Ops shows
+counts and report times only, and says when a report is missing or stale instead
+of passing. The doctor's present items per secret, which carry names, and its
+read of `secrets.yml` are removed.
+
+It stays a display, because a report can be forged (see "What an attacker
+gains"). Both checks carry the code `secret_report`. `mb ops doctor` prints them
+but leaves them out of its exit code, `--strict` included. `mb verify`, metrics
+and alerts never read them.
 
 The catalog is the list of what exists. The reports only add state to it. A
 name in a report that the catalog lacks is ignored. The page never shows a
@@ -342,6 +362,11 @@ before it asks Cerbos, as warehouse limits do today:
 - the anonymous visitor of a public demo;
 - anyone viewing as another person (impersonation).
 
+**One exception, for counts.** The two Ops health checks give the `summary`
+counts and the report times to anyone who may read Ops, service accounts and an
+ordinary `mb login` included. They give no name, area, position or hint. An
+anonymous visitor and anyone viewing as another person get neither check.
+
 There is no MCP tool. Search, the catalog, lineage and `describe` answers do
 not mention the section. Hints need the person's own browser session. Names
 and states can also be read by `mb` (S9).
@@ -352,9 +377,9 @@ the floor refuses and for an app's token. The entry depends on it alone, not on
 `may_admin`, which a marketing lead lacks. The app never probes the route, which
 would write a refusal to the audit log on every visit.
 
-So an agent gets nothing by default. It sees what this page shows only if it
-drives a signed-in person's browser, or if the person grants `mb` one hour of
-`secrets:read`.
+So an agent gets no name, state or hint by default. It sees what this page shows
+only if it drives a signed-in person's browser, or if the person grants `mb` one
+hour of `secrets:read`.
 
 ### S7. The routes and what is stored
 
@@ -379,10 +404,10 @@ has no hint. Their rules are in the database (rule 3):
 
 - The only way to write is `secret_report_write(commit, key_mark, items)`, a
   `SECURITY DEFINER` function owned by the migrator, with a fixed search path
-  and `EXECUTE` revoked from `PUBLIC`. The container is not a
-  parameter. It comes from `session_user`: `api_rw` writes api's report,
-  `jobs_rw` writes jobs', and anyone else is refused. One call replaces the
-  container's whole report.
+  and `EXECUTE` revoked from `PUBLIC`. The container is not a parameter. It
+  comes from `session_user`: `api_rw` writes api's report, `jobs_rw` writes
+  jobs', and anyone else is refused. One call replaces the container's whole
+  report.
 - The function compares marks and sets every date from the database's clock. It
   returns nothing. An unchanged report updates `reported_at` alone. A call
   within a minute of the last stored one writes nothing; if its report changed
@@ -391,14 +416,14 @@ has no hint. Their rules are in the database (rule 3):
   parameter, so a server with more talkative logging than ours prints no hint.
 - A hint must match `^[A-Za-z0-9_-]{4}$`, a name `^[A-Z][A-Z0-9_]*$` and at most
   200 characters, a mark `^[0-9a-f]{4}$`. A report has at most 1,000 items.
-- `jobs_rw` may execute the function and select nothing. `api_rw` may execute
-  it and select every column but the two marks. `PUBLIC`, `audit_writer` and
-  the delivery roles get nothing.
+- `jobs_rw` may execute the function and select nothing. `api_rw` may execute it
+  and select every column but the two marks. `PUBLIC`, `audit_writer` and the
+  delivery roles get nothing.
 - **Backups leave the rows out.** Both tables are named in
   `--exclude-table-data`, and the migration revokes `SELECT` from
   `backup_reader`, which gets it on every new table by default, and grants it
-  `MAINTAIN`, which `pg_dump` needs for its lock (as migration 0130 does). After a restore the
-  containers report again, and ages start over as "first seen".
+  `MAINTAIN`, which `pg_dump` needs for its lock (as migration 0130 does). After
+  a restore the containers report again, and ages start over as "first seen".
 
 ### S8. Audit, and where a name or hint must never go
 
@@ -408,19 +433,19 @@ log that cannot be written is a 503, as for other admin reads.
 | Event | Row |
 |---|---|
 | Open allowed or refused | `open_secrets`, resource `secret/section` |
-| Names answered | `list_secrets`: how many, and the names, in `after` (a new field of the audit writer, limited to these two actions) |
-| Hints answered | `read_secret_hints`: the names whose hints were sent, never the hints |
+| Names answered | `list_secrets`: the project commit and the positions of the secrets listed, such as `{commit, secrets: [3, 17]}`, in `after` (a new field of the audit writer, limited to these two actions) |
+| Hints answered | `read_secret_hints`: the same, for the secrets whose hints were sent |
 | A caller refused by S6 | `deny`, with the reason code, such as `service_account` |
 
-The names in those rows are themselves at the Names level. The audit page, its
-API and its export therefore ask the same function the list route asks, floor
-and all, and show a reader only the names that reader may list through that
-credential now. Everyone else gets a count. An ordinary `mb login`, which may
-read the audit log, has no `secrets:read` and so reads no name there. A name the
-current catalog lacks is counted, never shown. If Cerbos or the catalog cannot
-answer, every name is left out. The shared function only decides: reading the
-audit log writes no `list_secrets` row. Backups hold the audit log, names
-included.
+**No audit row holds a name or a hint.** A position is the secret's place in
+`catalog/secrets.json`, whose order is fixed by the commit: the core's names
+that apply, then the project's, each in file order, counted from 1. The file
+stores each position, it is the number Cerbos sees, and the commit is the api's
+own. A build from uncommitted files cannot be traced this way. Someone who
+investigates runs `mb secrets list --json` at that commit, which prints each
+position, so the log answers "who saw the hint of which token" for people with
+the repository and tells nobody else a name. The audit page, its API, its export
+and the backups need no special rule.
 
 **Names and hints never reach:**
 
@@ -432,7 +457,8 @@ included.
 - **The browser's storage.** The two answers live in memory while the page is
   open (`gcTime: 0`), never in `localStorage`, `sessionStorage`, IndexedDB or
   the address. Search text in the page stays in the page.
-- **Metrics, usage counts, page exports, previews and search documents.**
+- **Audit rows** (above), **search, the catalog, lineage and every MCP answer.**
+- **Metrics, usage counts, page exports and previews.**
 
 A whole value never leaves its container this way: the report has no field that
 could hold one, and the database refuses a hint longer than four characters.
@@ -540,13 +566,13 @@ names and hints, and its renders at 1280 and 375.
 | Someone with a copy of the database | no secret values | hints and marks, without the key to the marks. Backups hold neither. |
 | Anything that holds jobs' database login: the build, sync worker and observer lanes, a project's `jobs/*.py` in the build worker, and the restore container | `jobs_rw` | can write a false report for jobs: hide a missing secret, change dates, or plant four characters on a name that may show a hint. It cannot touch api's report. |
 | Someone who can read the containers' logs | Cerbos's decisions | which positions and areas a person asked about, no names |
-| A person with Open | nothing | counts |
+| A person with Open, or anyone who may read Ops | nothing, or the stack's health | counts |
 | A person with Names | nothing | which vendors and databases the project uses, which helps phishing. That is why it is a level of its own. |
 | A person with Hints | nothing | four characters of a value a reviewer marked as generated. At least 20 stay hidden, and they are hard to guess only if it really was generated. |
 | A stolen admin session | People, audit, operations | names and hints, each read audited. No value. |
 
 Because a report can be forged, **it is for people to look at**. No job, alert,
-check or automation may act on one.
+exit code or automation may act on one.
 
 This adds rows to B2 (api and Postgres) and B4 (jobs and Postgres) of the
 threat model, and to its residual risks: the hints a compromised api can read,
@@ -564,43 +590,48 @@ in them are made up.
    `DESTINATION__POSTGRES__CREDENTIALS__PASSWORD` it must not show.
 2. **The floor holds under a policy that allows everyone everything:** service
    account, API key, MCP token, connector, declared app, anonymous,
-   impersonation, and an `mb` token without `secrets:read`, with it but
-   expired, and with it on the hints route. The same callers read no name from
-   the audit API. `secrets:read` is refused through the code flow, a refresh, a
-   service account and a declared app.
+   impersonation, and an `mb` token without `secrets:read`, with it but expired,
+   and with it on the hints route. `secrets:read` is refused through the code
+   flow, a refresh, a service account and a declared app. On the Ops checks, an
+   Ops reader of each kind gets counts and no name, and an anonymous visitor and
+   someone viewing as another person get neither check. A forged report leaves
+   the exit code of `mb ops doctor` unchanged.
 3. **No value leaves.** A planted value for every name in the manifest, in real
    api and jobs containers on each provider's entrypoint. Then a search for it,
    in plain, base64 and hex, and for any 5-character piece of it, in every
    table, log, audit row and answer. The same search for every name in the logs
    of api, jobs, Postgres and Cerbos after both routes were read.
 4. **The hint rules**, from the shared cases, in both languages: short,
-   repetitive, made-up, URL, connection string, JSON, PEM, base64 login, padding,
-   space, trailing newline and non-ASCII values give none, a JWT gives one, and
-   each refused name gives none. Every name without `hint: last4` gives none
-   for a value that would pass. A hint withdrawn in the catalog, from a stale
-   report or from another commit is not sent.
+   repetitive, made-up, URL, connection string, JSON, PEM, base64 login,
+   padding, space, trailing newline and non-ASCII values give none, a JWT gives
+   one, and each refused name gives none. Every name without `hint: last4` gives
+   none for a value that would pass. A hint withdrawn in the catalog, from a
+   stale report or from another commit is not sent.
 5. **The database refuses:** a write by another role, a write for another
    container, a longer hint, a direct insert, `jobs_rw` selecting, and `api_rw`
    or `backup_reader` selecting a mark. A real `backup_reader` dump succeeds and
    holds no row.
-6. **The audit** has the row before the answer, refuses when it cannot be
-   written, and shows a reader only names they may list.
-7. **The browser** holds nothing after the page closes: storage, the address
-   and the query cache.
-8. **The supervisor** starts its lanes when Postgres refuses the report, and
-   the thread holds no value but its own login and does not delay a stop.
+6. **The audit** has the row before the answer, and refuses when it cannot be
+   written. After both routes were read at every level, no name and no hint is
+   in any audit row, search answer, MCP answer, error or log line, and each
+   position leads back to the right name at its commit.
+7. **The browser** holds nothing after the page closes: storage, the address and
+   the query cache.
+8. **The supervisor** starts its lanes when Postgres refuses the report, and the
+   thread holds no value but its own login and does not delay a stop.
 
 ## Build order
 
 Each is one pull request with a security review, and nothing is visible before
 the third.
 
-1. **Reports.** The migration and its function, the hint rules and shared
-   cases in both languages, the reporter in jobs and in api, `hint: last4`,
-   `core.yml`'s `area`, the backup exclusion. Tests 3, 4, 5 and 8.
-2. **Service and policies.** `catalog/secrets.json`, the policy files and their
-   tests, the two routes, the audit and its redaction, `mb upgrade`. Tests 1,
-   2 and 6.
+1. **Reports.** The migration and its function, `catalog/secrets.json`, the hint
+   rules and shared cases in both languages, the reporter in jobs and in api,
+   `hint: last4`, `core.yml`'s `area`, the backup exclusion. Tests 5 and 8, test
+   3 without the routes, and test 4's rules.
+2. **Service and policies.** The policy files and their tests, the two routes,
+   the audit, the positions in `mb secrets list`, the two Ops health checks,
+   `mb upgrade`. Tests 1, 2 and 6, and the rest of 3 and 4.
 3. **Screen.** The page at every level and state, its Settings entry, at 1920,
    1280, 768 and 375. Test 7. The public demo leaves the page out.
 4. **CLI and docs.** `secrets:read`, `mb secrets status`, the agent ask rules,
