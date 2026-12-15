@@ -49,6 +49,12 @@ on their import path. pytest's `pythonpath` setting does not set their
   build's output or failure, an image unique to the call, its cleanup, or
   the product's `mb build`. List it in `docs/build/test-cuts.md` with the
   reason.
+- `testkit.planted.planted(name)` and `traces(value)`: a made-up secret value, and
+  every piece of it to look for where it must not appear.
+- `testkit.providers`: an encrypted sops file, or a stand-in Infisical CLI and its
+  folder, for a container that starts through `with_secrets.sh`.
+- `testkit.postgres.planted_database(name)`: a server of its own whose passwords
+  are planted values.
 - `testkit.project(destination, name="acme", *, template=None,
   code_owner="@test-operator")`: a copy of the project `mb init` makes,
   optionally with a template installed and left uncommitted.

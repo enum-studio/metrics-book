@@ -181,6 +181,15 @@ take every tag of its models, so a reader who sees any of them masked was
 refused the metric. Masked readers can now read such metrics after the next
 catalog sync.
 
+The api and jobs containers now report which of their own secrets are set to the
+app database, and when each value was first seen. No screen or command shows
+this yet. No whole value leaves its container, and backups skip the reports.
+`secrets.yml` takes a new setting, `hint: last4`, which lets the report hold a
+secret's last four characters. Add it only for a token a vendor generated;
+`mb check` refuses it on a name that says password, login or address. An
+existing project changes nothing: its own secrets report no characters until it
+adds the line.
+
 The catalog's Terms page is built like the Metrics page: a switch with counts
 per domain, a section per domain and a table per folder, with a search across
 all of them. A term names its folder with the path a metric's `domain:` tag has:
