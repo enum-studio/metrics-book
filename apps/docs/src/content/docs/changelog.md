@@ -7,6 +7,13 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 ## Unreleased
 
+The catalog's model list and folders answer several times faster on a large
+project, and no longer slow down as runs pile up. A model counts as not built
+when the last run tried it and it failed or was skipped, or when no run ever
+built it. A model the last run left alone, because nothing it reads had
+changed, used to be counted too, so a healthy project could show most of its
+models in red.
+
 A chain no longer takes working pages down by locking their columns. When the
 policy tag check would lock a column that the served run answers and a field,
 metric, page or sync reads, the chain stops before publish with
