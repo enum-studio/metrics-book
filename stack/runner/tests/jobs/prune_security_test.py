@@ -583,7 +583,14 @@ def test_real_template_removal_matches_manifest_and_drops_only_listed_objects(
             **publication(build_run(context), manifest),
             **{
                 key: record[key]
-                for key in ("snapshot", "exports", "files", "schema", "served_tables")
+                for key in (
+                    "snapshot",
+                    "exports",
+                    "files",
+                    "schema",
+                    "served_tables",
+                    "served_tables_state",
+                )
             },
         }
         assert set(record["served_tables"]) == {"size", "sha256"}
