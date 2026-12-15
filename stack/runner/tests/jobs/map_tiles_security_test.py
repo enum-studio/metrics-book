@@ -4,6 +4,8 @@ No test here reaches the network: the host is a local transport, and the build
 is written with the pmtiles package, which the job's own reader must agree with."""
 
 import gzip
+import io
+import json
 import math
 import time
 from collections.abc import Callable
@@ -33,7 +35,8 @@ from pmtiles.tile import Compression, Entry, TileType, tileid_to_zxy, zxy_to_til
 from metrics_book.project import map_places
 from metrics_book.project.map_places import Bounds
 from metrics_book_runner.jobs import map_tiles
-from metrics_book_runner.map_tiles import archive, areas
+from metrics_book_runner.map_tiles import archive, areas, child, fetch
+from metrics_book_runner.map_tiles import names as name_reader
 from metrics_book_runner.map_tiles.names import Names
 from metrics_book_runner.refusals import StepRefusal
 
@@ -301,25 +304,63 @@ def test_a_directory_cannot_place_a_tile_outside_the_build() -> None:
 
 def test_limits_are_checked_before_a_tile_is_downloaded() -> None:
     host = Host(build_of(tiles_of()), DAY)
-    build = opened(host)
-    pieces = build.pieces(areas.tile_ranges(areas.areas_of((LISBON,))))
-    asked = len(host.asked)
-    size = sum(piece.tiles * piece.length for piece in pieces)
-    assert size > len(set(tiles_of().values())) * len(OCEAN)
-    refusal = refused(lambda: map_tiles._refuse_large(pieces, size - 1))
+    ranges = areas.tile_ranges(areas.areas_of((LISBON,)))
+    client = archive.open_client
+    sent = io.BytesIO()
+    request = {"today": TODAY.isoformat(), "seconds": 60, "ranges": ranges}
+    # One line to go on: to the totals, and not to the tiles after them.
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(archive, "open_client", lambda: client(httpx.MockTransport(host)))
+        child.read_build(io.BytesIO(json.dumps(request).encode() + b"\n\n"), sent)
+    # What was read ends where the tiles begin.
+    data_at = opened(host)._header["tile_data_offset"]
+    assert all(start + length <= data_at for start, length in host.asked[1:])
+    size = sum(len(data) for data in tiles_of().values())
+    messages = messages_of(sent.getvalue())
+    assert [kind for kind, _ in messages] == [child.BUILD, child.TOTALS]
+    totals = fetch.Totals(**json.loads(messages[1][1]))
+    assert (totals.tiles, totals.bytes) == (len(tiles_of()), size)
+    assert totals.largest == max(map(len, tiles_of().values()))
+
+    refusal = refused(lambda: map_tiles._refuse_large(totals, size - 1))
     assert (refusal.code, refusal.refused.value) == ("map_tiles.too_large", size)
     assert "MAP_TILES_MAX_BYTES" in refusal.refused.suggestion
-    assert map_tiles._refuse_large(pieces, size)
-    large = archive.Piece(1, 1, 0, archive.TILE_BYTES + 1)
-    assert refused(lambda: map_tiles._refuse_large([large], 2**40)).refused.field == (
+    map_tiles._refuse_large(totals, size)
+    large = replace(totals, largest=archive.TILE_BYTES + 1)
+    assert refused(lambda: map_tiles._refuse_large(large, 2**40)).refused.field == (
         "tile"
     )
-    scattered = [archive.Piece(n, 1, n * 200_000, 1) for n in range(50)]
-    assert (
-        refused(lambda: map_tiles._refuse_large(scattered, 1_000_000)).refused.field
-        == "download"
+    scattered = replace(totals, download=2 * size + 1)
+    assert refused(lambda: map_tiles._refuse_large(scattered, size)).refused.field == (
+        "download"
     )
-    assert len(host.asked) == asked
+
+
+def messages_of(sent: bytes) -> list[tuple[bytes, bytes]]:
+    found = []
+    while sent:
+        kind, size = child.HEAD.unpack_from(sent)
+        body = sent[child.HEAD.size :][:size]
+        sent = sent[child.HEAD.size + size :]
+        found.append((kind, body))
+    return found
+
+
+def test_a_directory_full_of_pointers_is_read_in_one_pass() -> None:
+    count = archive.DIRECTORY_ENTRIES
+    ids = b"\x00" + b"\x01" * (count - 1)
+    full = number(count) + ids + b"\x00" * count + b"\x01" * count + b"\x01" * count
+    build = opened(Host(build_of(tiles_of()), DAY))
+    build._root = gzip.compress(full)
+    start = time.monotonic()
+    # Every pointer leads to a byte that is no directory; the first is refused.
+    refusal = refused(lambda: build.pieces([(count - 1, count)]))
+    assert refusal.code == "map_tiles.archive_invalid"
+    # Copying the rest of the list for each pointer takes minutes.
+    assert time.monotonic() - start < 20
+    over = number(count + 1) + b"\x01" * 4 * (count + 1)
+    refusal = refused(lambda: archive.read_directory(gzip.compress(over)))
+    assert refusal.refused.value == count + 1
 
 
 @pytest.mark.parametrize(
@@ -342,9 +383,9 @@ def test_the_limit_stops_at_what_a_fetch_can_read_in_its_deadline() -> None:
 
 
 def test_a_tile_that_opens_without_end_or_breaks_off_is_refused() -> None:
-    for data in (zipped(b"\0" * (map_tiles.TILE_PLAIN_BYTES + 1)), OCEAN[:-3]):
+    for data in (zipped(b"\0" * (child.TILE_PLAIN_BYTES + 1)), OCEAN[:-3]):
         refusal = refused(
-            lambda data=data: archive.gunzip(data, map_tiles.TILE_PLAIN_BYTES, "tile")
+            lambda data=data: archive.gunzip(data, child.TILE_PLAIN_BYTES, "tile")
         )
         assert refusal.code == "map_tiles.archive_invalid"
 
@@ -437,6 +478,71 @@ def test_names_stop_at_their_caps_with_the_largest_kept() -> None:
     assert listed[0]["name"] == "A3999"
     long = names_of(many("浅" * 70))
     assert 0 < len(long) < 3000
+
+
+def test_a_name_is_refused_by_its_size_and_a_shared_value_read_once(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Every feature can point at one value as long as the tile."""
+
+    def shared(name: str) -> bytes:
+        tags = field(2, b"\x00\x00\x01\x01") + field(3, 1)
+        feature = field(2, tags + field(4, b"\x09\x80\x20\x80\x20"))
+        return field(
+            3,
+            field(1, b"places")
+            + feature * name_reader.TILE_FEATURES
+            + field(3, b"kind")
+            + field(3, b"name")
+            + field(4, field(1, b"neighbourhood"))
+            + field(4, field(1, name.encode())),
+        )
+
+    read: list[int] = []
+    value = name_reader._value
+    monkeypatch.setattr(
+        name_reader, "_value", lambda data: (read.append(len(data)), value(data))[1]
+    )
+    assert names_of(shared("a" * 8 * 1024**2)) == []
+    assert len(read) == 2
+    assert [row["name"] for row in names_of(shared("Alfama"))] == ["Alfama"]
+    assert len(read) == 4
+
+
+def test_a_tile_of_too_many_features_or_two_places_layers_names_nothing() -> None:
+    hood = {"kind": "neighbourhood", "name": "Alfama"}
+    feature = field(2, field(3, 1))
+    crowded = field(3, field(1, b"places") + feature * (name_reader.TILE_FEATURES + 1))
+    good = places_tile(hood)
+    assert names_of(crowded) == []
+    with pytest.raises(ValueError, match="count"):
+        list(name_reader._in_layer(next(name_reader._messages(crowded, 3)), 12, 0, 0))
+    assert names_of(good + good) == []
+
+
+def test_names_held_stay_bounded_and_the_largest_survive(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def tile(start: int) -> bytes:
+        return places_tile(
+            *(
+                {"kind": "neighbourhood", "name": f"N{n}", "population": n}
+                for n in range(start, start + 40)
+            )
+        )
+
+    # The largest come first and last, so neither end may be lost.
+    order = [960, *range(0, 960, 40)]
+    tiles = [tile(start) for start in order]
+    monkeypatch.setattr(name_reader, "NAMES", 50)
+    whole = names_of(*tiles)
+    monkeypatch.setattr(name_reader, "NAMES_HELD", 60)
+    names = Names()
+    for each in tiles:
+        names.read(each, 12, 1944, 1569)
+        assert sum(map(len, names._found.values())) == names._held <= 60
+    assert names.listed() == whole
+    assert [row["name"] for row in whole] == [f"N{n}" for n in range(999, 949, -1)]
 
 
 @pytest.mark.parametrize(

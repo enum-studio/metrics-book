@@ -93,6 +93,7 @@ rules:
         - "/stack/runner/src/metrics_book_runner/cli.py" # Supervisor credential children.
         - "/stack/runner/src/metrics_book_runner/context.py" # Recorded step children.
         - "/stack/runner/src/metrics_book_runner/sync_worker.py" # Sync child over the protected pipe.
+        - "/stack/runner/src/metrics_book_runner/map_tiles/fetch.py" # uid 1000 map tile reader child, given no credential.
         - "/stack/runner/src/metrics_book_runner/warehouses/__init__.py" # Published input ACL check child.
         - "/stack/runner/src/metrics_book_runner/warehouses/duckdb.py" # Killable publish copy child.
         - "/stack/runner/src/metrics_book_runner/warehouses/native.py" # Native parser child.

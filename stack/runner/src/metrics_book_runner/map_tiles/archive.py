@@ -1,9 +1,9 @@
 """Reads a Protomaps daily build over HTTPS, a byte range at a time.
 
 This is the one module of the job that opens a connection, and it reaches one
-fixed host (docs/security/threat_model.md). Nothing a project or a person
-writes becomes part of an address, and nothing read here is trusted: every
-length is checked before it is asked for or decompressed."""
+fixed host (docs/security/threat_model.md), from `child.py`'s process. Nothing a
+project or a person writes becomes part of an address, and nothing read here is
+trusted: every length is checked before it is asked for or decompressed."""
 
 import threading
 import time
@@ -41,6 +41,7 @@ TILE_BYTES = 4 * 1024**2
 DIRECTORY_BYTES = 1024**2
 DIRECTORIES_BYTES = 128 * 1024**2
 DIRECTORY_PLAIN_BYTES = 16 * 1024**2
+DIRECTORY_ENTRIES = 250_000
 DIRECTORY_DEPTH = 4
 ATTEMPTS = 3
 TIMEOUT = httpx.Timeout(20, connect=10)
@@ -82,8 +83,8 @@ def fetch_refused(value: str | int | None, rule: str) -> StepRefusal:
     )
 
 
-def _invalid(value: str | int | None, rule: str) -> NoReturn:
-    raise StepRefusal(
+def archive_invalid(value: str | int | None, rule: str) -> StepRefusal:
+    return StepRefusal(
         codes.MAP_TILES_ARCHIVE_INVALID,
         field="build.protomaps.com",
         value=value,
@@ -91,6 +92,10 @@ def _invalid(value: str | int | None, rule: str) -> NoReturn:
         suggestion="The set in use stays. Run mbr run map_tiles after the next "
         "daily build",
     )
+
+
+def _invalid(value: str | int | None, rule: str) -> NoReturn:
+    raise archive_invalid(value, rule)
 
 
 def gunzip(data: bytes, limit: int, what: str) -> bytes:
@@ -133,6 +138,8 @@ def read_directory(data: bytes) -> list[Entry]:
         # Every entry takes four numbers of a byte or more.
         if not 0 < count <= len(plain) // 4:
             raise ValueError("count")
+        if count > DIRECTORY_ENTRIES:
+            _invalid(count, f"A directory lists at most {DIRECTORY_ENTRIES} entries")
         for _ in range(4):
             column = []
             for _ in range(count):
@@ -322,8 +329,8 @@ class Archive:
                             for low, high in wanted(entry.tile_id, stop)
                         )
                         continue
-                    after = entries[index + 1 :][:1]
-                    stop = after[0].tile_id if after else end
+                    last = index + 1 == len(entries)
+                    stop = end if last else entries[index + 1].tile_id
                     if any(wanted(entry.tile_id, stop)):
                         pointers.append((entry.tile_id, stop, entry))
             if not pointers:
@@ -361,11 +368,17 @@ class BuildMissing(Exception):  # noqa: N818 - an answer, not a failure
     """No build was published for that day."""
 
 
+def recent_builds(today: date) -> list[str]:
+    """The builds that may be read, the newest first."""
+    return [
+        f"{today - timedelta(days=days):%Y%m%d}" for days in range(1, BUILDS_TRIED + 1)
+    ]
+
+
 def newest_build(
     client: httpx.Client, today: date, deadline: float, retry_seconds: float = 1.0
 ) -> Archive:
-    for days in range(1, BUILDS_TRIED + 1):
-        build = f"{today - timedelta(days=days):%Y%m%d}"
+    for build in recent_builds(today):
         try:
             return Archive(client, build, deadline, retry_seconds)
         except BuildMissing:

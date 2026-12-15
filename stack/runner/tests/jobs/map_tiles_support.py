@@ -1,8 +1,10 @@
 """A small Protomaps build and the host that serves it, with no network."""
 
 import gzip
+import sys
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
+from pathlib import Path
 
 import httpx
 from pmtiles.tile import (
@@ -174,3 +176,27 @@ class Host:
             headers=answer.headers,
             stream=httpx.ByteStream(answer.body),
         )
+
+
+PROBE = Path(__file__).with_name("map_tiles_child_probe.py")
+
+
+class Served:
+    """A build in a folder, and the child that reads it from there."""
+
+    def __init__(self, folder: Path, build: bytes, day: str) -> None:
+        self.folder = folder
+        self.command = (sys.executable, "-I", str(PROBE), str(folder), day)
+        self.change("")
+        self.hold(build)
+
+    def hold(self, build: bytes) -> None:
+        (self.folder / "build").write_bytes(build)
+
+    def change(self, name: str) -> None:
+        (self.folder / "change").write_text(name)
+
+    def asked(self) -> int:
+        """How many ranges were read, over every run."""
+        log = self.folder / "asked"
+        return len(log.read_text().splitlines()) if log.exists() else 0

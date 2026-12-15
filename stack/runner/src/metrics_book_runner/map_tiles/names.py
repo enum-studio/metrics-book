@@ -17,6 +17,13 @@ LAYER = b"places"
 NAMES = 3_000
 NAMES_BYTES = 400_000
 NAME_CHARACTERS = 80
+# No character takes more than four bytes.
+NAME_BYTES = 4 * NAME_CHARACTERS
+# A real tile's places layer has a few hundred features and their translations.
+TILE_FEATURES = 10_000
+TILE_TAGS = 500_000
+# Past this many the smallest go; the list sent holds NAMES of them.
+NAMES_HELD = 10_000
 SAME_PLACE_KM = 2.0
 # Arabic, Hebrew, Indic and other scripts need shaping the renderer lacks.
 DRAWN = regex.compile(
@@ -79,7 +86,8 @@ def _value(data: bytes) -> str | int | None:
     """A tag's text or whole number; no other kind names a place."""
     for number, value in _fields(data):
         if number == 1 and isinstance(value, bytes):
-            return value.decode()
+            # Refused before it is decoded: one value can be the whole tile.
+            return value.decode() if len(value) <= NAME_BYTES else None
         if number in (4, 5, 6) and isinstance(value, int):
             return _signed(value) if number == 6 else value
     return None
@@ -130,11 +138,15 @@ def _in_layer(layer: bytes, z: int, x: int, y: int) -> Iterator[_Found]:
         if isinstance(value, bytes):
             if number in (2, 3, 4):
                 (features, keys, values)[number - 2].append(value)
+                if len(features) > TILE_FEATURES or len(keys) + len(values) > TILE_TAGS:
+                    raise ValueError("count")
         elif number == 5:
             extent = value
     if not 0 < extent <= 1 << 16:
         raise ValueError("extent")
     names = [key.decode() for key in keys]
+    # Features share values, so each is decoded at most once.
+    decoded: dict[int, str | int | None] = {}
     for feature in features:
         parts = dict(_fields(feature))
         tags, geometry = parts.get(2), parts.get(4)
@@ -148,7 +160,9 @@ def _in_layer(layer: bytes, z: int, x: int, y: int) -> Iterator[_Found]:
             if key >= len(names) or at >= len(values):
                 raise ValueError("tag")
             if names[key] in ("kind", "kind_detail", "name", "name:en", "population"):
-                said[names[key]] = _value(values[at])
+                if at not in decoded:
+                    decoded[at] = _value(values[at])
+                said[names[key]] = decoded[at]
         rank = _rank(said.get("kind"), said.get("kind_detail"))
         name = drawable(said.get("name:en")) or drawable(said.get("name"))
         if rank is None or name is None:
@@ -180,15 +194,18 @@ class Names:
 
     def __init__(self) -> None:
         self._found: dict[str, list[_Found]] = {}
+        self._held = 0
 
     def read(self, tile: bytes, z: int, x: int, y: int) -> None:
         try:
-            found = [
-                each
+            layers = [
+                layer
                 for layer in _messages(tile, 3)
                 if next(_messages(layer, 1), None) == LAYER
-                for each in _in_layer(layer, z, x, y)
             ]
+            if len(layers) > 1:
+                raise ValueError("layers")  # The format names a layer once.
+            found = [each for layer in layers for each in _in_layer(layer, z, x, y)]
         except ValueError:  # UnicodeDecodeError is one too.
             return
         for each in found:
@@ -203,10 +220,20 @@ class Names:
                     same[index] = found
                 return
         same.append(found)
+        self._held += 1
+        if self._held > NAMES_HELD:
+            self._drop_smallest()
 
-    def listed(self) -> list[dict[str, object]]:
-        """Larger places first, so the caps drop the smallest."""
-        found = sorted(
+    def _drop_smallest(self) -> None:
+        """Keeps what the list would hold now: a place only ever moves up in it,
+        so one dropped here could not have been sent."""
+        kept = self._largest()[:NAMES]
+        self._found, self._held = {}, len(kept)
+        for each in kept:
+            self._found.setdefault(each.place.name, []).append(each)
+
+    def _largest(self) -> list[_Found]:
+        return sorted(
             (each for same in self._found.values() for each in same),
             key=lambda each: (
                 each.place.rank,
@@ -216,9 +243,12 @@ class Names:
                 each.place.lat,
             ),
         )
+
+    def listed(self) -> list[dict[str, object]]:
+        """Larger places first, so the caps drop the smallest."""
         rows: list[dict[str, object]] = []
         size = 2
-        for each in found[:NAMES]:
+        for each in self._largest()[:NAMES]:
             row = asdict(each.place)
             # As Postgres prints jsonb: escapes off, a space after each comma.
             size += len(json.dumps(row, ensure_ascii=False).encode()) + 2
