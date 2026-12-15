@@ -205,6 +205,8 @@ class Built:
     folders: dict[str, int] = field(default_factory=dict)
     # The size and digest of the marts as tables, as the record carries them.
     tables: dict[str, object] | None = None
+    # Their file's inode state, taken when that digest was.
+    tables_state: tuple[int, ...] | None = None
 
 
 @contextmanager
@@ -1491,9 +1493,8 @@ class DuckdbWarehouse(PruningWarehouse):
         pass
 
     def prepare_serving(self, manifest_path: Path, out_dir: Path) -> None:
-        # A volume can come back from a restore with other bytes, so a start reads
-        # the whole file against its record. Serving waits 5 seconds for the lock,
-        # so this runs before it; the manifest is replaced whole and read whole.
+        # Can read a file of several GB, and serving waits 5 seconds for the lock, so
+        # this runs before it; the manifest is replaced whole and read whole.
         self.check_serving()
         tables = self._checked_tables(self._current())
         with self.serving_lock():
@@ -1743,7 +1744,11 @@ class DuckdbWarehouse(PruningWarehouse):
 
     def _checked_tables(self, run: str) -> serve_tables.ServedTables | None:
         """The run's table file when its bytes are the ones its record names. None
-        serves the run's views over the same sealed Parquet instead."""
+        serves the run's views over the same sealed Parquet instead.
+
+        A file whose inode is as publish sealed it has the bytes publish hashed: any
+        write, restore or copy since gives it another change time, which no process
+        in these containers can set. Any other file is read whole."""
         if run == UNPUBLISHED:
             return None
         root = self.marts.resolve()
@@ -1751,11 +1756,16 @@ class DuckdbWarehouse(PruningWarehouse):
             refuse_unless_run_id(run)
             path = self._tables_path(run)
             with directory((root / run).absolute()) as parent:
-                known = serve_tables.recorded(read_publication(parent))
+                record = read_publication(parent)
+            known = serve_tables.recorded(record)
             if known is None:
                 return None
             size, digest = known
             before = serve_tables.inode_state(path)
+            checked = serve_tables.ServedTables(run, path, before)
+            if before == serve_tables.sealed_state(record) and checked.unchanged():
+                self._trusted_file(path)
+                return checked
             with directory(root.absolute()) as folder:
                 found = self._copy(
                     "hash",
@@ -1772,7 +1782,6 @@ class DuckdbWarehouse(PruningWarehouse):
                     ],
                     identity.current_uid(),
                 )
-            checked = serve_tables.ServedTables(run, path, before)
             (measured,) = found.values()
             if measured["sha256"] != digest:
                 reason = "digest"
@@ -2347,8 +2356,9 @@ class DuckdbWarehouse(PruningWarehouse):
         staging_name: str,
         folders: dict[str, int],
         marts: Mapping[str, lake.LakeMart],
-    ) -> dict[str, object]:
+    ) -> tuple[dict[str, object], tuple[int, ...]]:
         """Writes the staged marts again as one file of DuckDB tables, beside them.
+        Answers its size and digest, and its inode state from before anything read it.
 
         A uid 1000 child parses the Parquet and writes the file; the supervisor
         copies it, as it copies a lake file, and a second child lists the copy."""
@@ -2384,14 +2394,12 @@ class DuckdbWarehouse(PruningWarehouse):
                     # what a publish captures from the lake.
                     max_bytes=size,
                 )
-        serve_tables.refuse_other_contents(
-            marts,
-            generation / serve_tables.FOLDER / serve_tables.FILE,
-            resources,
-        )
+        path = generation / serve_tables.FOLDER / serve_tables.FILE
+        state = serve_tables.inode_state(path)
+        serve_tables.refuse_other_contents(marts, path, resources)
         refuse_live_builders()
         (found,) = copied.values()
-        return {"size": found["size"], "sha256": found["sha256"]}
+        return {"size": found["size"], "sha256": found["sha256"]}, state
 
     @contextmanager
     def _generation(
@@ -2490,6 +2498,7 @@ class DuckdbWarehouse(PruningWarehouse):
             folders: dict[str, int] = {}
             digests: dict[str, list[str]] = {}
             served_tables: dict[str, object] | None = None
+            tables_state: tuple[int, ...] | None = None
             try:
                 if names:
                     refuse_live_builders()
@@ -2509,7 +2518,7 @@ class DuckdbWarehouse(PruningWarehouse):
                     digests = self._place_files(staged, folders, marts, exports, run_id)
                     if manifest is not None:
                         # Without a manifest there is no record to hold a digest.
-                        served_tables = self._place_tables(
+                        served_tables, tables_state = self._place_tables(
                             staged, staging_name, folders, marts
                         )
                 yield Built(
@@ -2521,6 +2530,7 @@ class DuckdbWarehouse(PruningWarehouse):
                     staging_name,
                     folders,
                     served_tables,
+                    tables_state,
                 )
             finally:
                 lake_generation.close_all(folders)
@@ -2673,6 +2683,7 @@ class DuckdbWarehouse(PruningWarehouse):
                     }
                     if built.tables is not None:
                         record[serve_tables.RECORD_KEY] = built.tables
+                        record[serve_tables.STATE_KEY] = built.tables_state
                 try:
                     self._install_generation(run_id, names, built, record)
                 except OSError as error:

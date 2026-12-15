@@ -6749,9 +6749,14 @@ guard in Phase 7.
     DuckDB's 1.5 format, and a test refuses a format newer than the version
     anfra's probe recorded.
   - The record holds the copy's size and SHA-256, worked out over the bytes the
-    worker wrote. Start and rollback hash the whole file against it before the
-    manifest names it, outside the serving lock, then check under the lock that
-    the path still is the inode that was hashed, unchanged, worker-owned with
+    worker wrote, and the file's device, inode, size, mtime and ctime, read
+    right after the copy and before anything opened it. Start and rollback take a
+    file with exactly that inode state as the bytes that were hashed, without
+    reading it: the kernel moves the ctime on every write, chmod, link and
+    rename of the file, and setting it back takes the host's clock or its raw
+    disk. They hash any other file whole before the manifest names it. Both
+    happen outside the serving lock; then they check under the lock that
+    the path still is the inode that was checked, unchanged, worker-owned with
     one link and closed to writes, and the only entry of a real folder that is
     too. DuckDB replays a `serve.duckdb.wal` beside the file even when it opens
     it read-only, so a log there would run as SQL without changing the digest. A
@@ -6761,7 +6766,8 @@ guard in Phase 7.
     empty marts, as any lost catalog does, and raises the
     `serving_catalog_missing` alert. A publish retried on an installed run
     refuses with `export_changed` instead.
-  - The digest catches damage and a restore that mixed two volumes. It is no
+  - The digest catches a changed file and a restore that mixed two volumes. A
+    disk that returns other bytes with no write goes unnoticed at a start. It is no
     signature: the record is on the same volume, and whoever can rewrite both,
     uid 1001 or root, can serve other tables.
   - Between two checks, nothing but uid 1001 and root can change the file, as

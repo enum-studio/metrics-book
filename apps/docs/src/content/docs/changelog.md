@@ -14,6 +14,11 @@ mostly on one CPU. It now uses every CPU the jobs container has and writes up to
 four marts at a time, as far as the container's memory goes round. Pages read the
 same tables as before. Nothing to do on upgrade.
 
+A start no longer reads the whole table file before charts load. On 7.8 GB of
+tables that took 33 seconds of every deploy. Publish now records the file's inode
+state, and a start reads the file only when that differs, such as after a restore.
+It starts to help with the first publish after the upgrade.
+
 A chain no longer takes working pages down by locking their columns. When the
 policy tag check would lock a column that the served run answers and a field,
 metric, page or sync reads, the chain stops before publish with

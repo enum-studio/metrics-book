@@ -94,10 +94,12 @@ on the build volume, and publish seals a copy of each file under
 writes the marts volume, so none can change served bytes or the SQL anfra runs.
 A file no later build changed is a hardlink shared with the older generations.
 Anfra reads the run's marts as DuckDB tables, `MARTS_URI/<run>/.serve/serve.duckdb`.
-The record holds that file's size and SHA-256, and a start or a rollback hashes
-the whole file before the manifest names it. `serve-<run>.duckdb` in the config
+The record holds that file's size, SHA-256 and inode state. A start or a rollback
+serves an untouched file at once, and hashes one whose inode state differs, such as
+a restored file, before the manifest names it. `serve-<run>.duckdb` in the config
 volume holds views over the sealed Parquet and answers when the tables do not
-match. A start takes about a second longer for each 1 to 2 GB of tables.
+match. The first start after a restore takes a few seconds longer for each GB of
+tables, and so does every start until the first publish after the upgrade.
 Project Python jobs still run in the worker with its privileges and reach
 production only through a reviewed pull request.
 
