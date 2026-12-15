@@ -154,6 +154,20 @@ it("prints a table's total as its last row, under the columns that print", async
   ]);
 });
 
+it("prints why a table has no total of its rows", async () => {
+  const totalled = { ...DAYS, totals: "rows" };
+  const missing = "No total of these rows: their key is a date.";
+  await openAt("/pages/sales/overview?export=pdf", (client) => {
+    seed(page({ blocks: [STATEMENT, { table: totalled }] }))(client);
+    client.setQueryData(
+      tableQuery(totalled, FILTERS, null, undefined, "person:viewer").queryKey,
+      { ...result(DAY_ROWS, "shop.day"), totalsMissing: missing },
+    );
+  });
+  expect(document.querySelectorAll(".print-table tbody tr")).toHaveLength(3);
+  expect(text()).toContain(missing);
+});
+
 it("leaves out a printed section whose blocks read nothing, and keeps one that reads a value", async () => {
   await openAt(
     "/pages/sales/overview?export=pdf",

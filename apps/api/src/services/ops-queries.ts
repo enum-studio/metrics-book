@@ -1,5 +1,6 @@
 import type { Pool } from "pg";
 import type { AuditLog } from "../audit/audit-log.js";
+import { clearerThan } from "./clear-evidence.js";
 import { publishedRowPolicies } from "./row-scope.js";
 import { SINCE_HOURS } from "./ops-input.js";
 import type { AccessResource, Authorizer } from "../access/authorize.js";
@@ -174,13 +175,20 @@ export function createOpsQueries({
         const policies = await publishedRowPolicies(pool, catalog, [
           ...allowed,
         ]);
-        const requestIds = candidates
+        const readable = candidates
           .filter(
             (candidate) =>
               allowed.has(candidate.dataset) &&
               policies.get(candidate.dataset)?.protected === false,
           )
           .map((candidate) => candidate.request_id);
+        const clearer = await clearerThan(
+          pool,
+          authorizer,
+          context.principal,
+          readable,
+        );
+        const requestIds = readable.filter((id) => !clearer.has(id));
         const compiled =
           requestIds.length === 0
             ? []

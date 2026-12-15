@@ -48,8 +48,12 @@ import {
   tableQuery,
   tableRecordKey,
   tableSortKey,
+  tableRowsFilter,
+  tableRowsRefused,
   tableTotal,
+  tableTotalLabel,
   tableTotalQuery,
+  tableTotals as totalsOver,
   type TablePart,
 } from "@metrics-book/charts/page-queries";
 import {
@@ -415,6 +419,10 @@ const figureName = (ref: FigureRef, metric = ref.metric) => {
 };
 
 /** A block the reader may not see (403) or that names nothing there (404) is left out. */
+/** A request refused for what it asks, not for a limit, an outage or a failed audit. */
+const refusal = (error: unknown): error is ServiceError =>
+  error instanceof ServiceError && error.status < 429;
+
 function refusedBlock(error: unknown) {
   return (
     error instanceof Error &&
@@ -526,8 +534,12 @@ export function createPageMarkdown(deps: Deps) {
     ) {
       if (!anonymous) {
         const settled = await Promise.allSettled(entries.map(operation));
-        const failed = settled.find((entry) => entry.status === "rejected");
-        if (failed) throw failed.reason;
+        const failed = settled.filter((entry) => entry.status === "rejected");
+        // A failed audit, a limit or an outage is reported before a refusal,
+        // which a caller may leave a block or a total out for.
+        const first =
+          failed.find(({ reason }) => !refusal(reason)) ?? failed[0];
+        if (first) throw first.reason;
         return settled.flatMap((entry) =>
           entry.status === "fulfilled" ? [entry.value] : [],
         );
@@ -1239,20 +1251,23 @@ export function createPageMarkdown(deps: Deps) {
         readAll,
       );
       if (main === undefined) throw new Error("The table's rows are missing.");
-      refuseSharedKeyMask(
-        main.answer.masked_fields,
-        fields.find(({ name }) => name === key)?.alias ?? "",
-      );
+      const keyAlias = fields.find(({ name }) => name === key)?.alias ?? "";
+      if (rest.length > 0)
+        refuseSharedKeyMask(main.answer.masked_fields, keyAlias);
       if (anonymous && main.rows.length >= limit) main.rows.length = limit - 1;
-      const rows = joinTableRows(
-        key,
-        main.rows,
-        rest.map((part, index) => ({
-          ...part,
-          rows: others[index]?.rows ?? [],
-          limit,
-        })),
-      );
+      // A table of one dataset, read whole for a Total of its rows, joins nothing.
+      const rows =
+        rest.length === 0
+          ? main.rows
+          : joinTableRows(
+              key,
+              main.rows,
+              rest.map((part, index) => ({
+                ...part,
+                rows: others[index]?.rows ?? [],
+                limit,
+              })),
+            );
       const csv = [main, ...others].flatMap(({ answer }, index) =>
         linked && answer.result_id !== null
           ? [
@@ -1260,7 +1275,13 @@ export function createPageMarkdown(deps: Deps) {
             ]
           : [],
       );
-      return { key, rows, csv };
+      const keyMasked =
+        main.answer.masked_fields?.some(({ field }) => field === keyAlias) ??
+        false;
+      const keyType = main.answer.columns.find(
+        ({ name }) => name === keyAlias,
+      )?.semantic_type;
+      return { key, rows, csv, masked: keyMasked, type: keyType ?? null };
     }
     /** The date field a table's query on one dataset filters: its first metric's. */
     async function tableDate({ dataset, metrics: [first] }: TablePart) {
@@ -1270,8 +1291,19 @@ export function createPageMarkdown(deps: Deps) {
         null
       );
     }
-    /** A table's Total row by metric: one query per dataset, without the rows. */
-    async function tableTotals(parts: readonly TablePart[]) {
+    /**
+     * A table's Total row by metric: one query per dataset, without the rows,
+     * or for a Total of the shown rows narrowed to their keys by one filter
+     * more. Each is decided, masked and audited as any other query.
+     */
+    async function tableTotals(
+      parts: readonly TablePart[],
+      narrow?: (typeof input)["filters"][number],
+    ) {
+      const narrowed =
+        narrow === undefined
+          ? input
+          : { ...input, filters: [...input.filters, narrow] };
       const totals = await mapReads(
         parts.filter(({ metrics }) => metrics.length > 0),
         async (part) => {
@@ -1279,7 +1311,11 @@ export function createPageMarkdown(deps: Deps) {
             date: await tableDate(part),
             range: applied.range,
           });
-          const { result } = await query({ dataset: part.dataset, aql, input });
+          const { result } = await query({
+            dataset: part.dataset,
+            aql,
+            input: narrowed,
+          });
           return fields.map(({ name, alias }): [string, unknown] => [
             name,
             tableTotal(result.records[0]?.[result.fields.indexOf(alias)]),
@@ -1419,7 +1455,10 @@ export function createPageMarkdown(deps: Deps) {
           )
             continue;
           const parts = tableParts(inputs, dataset);
-          const joins = parts.length > 1;
+          const over = totalsOver(inputs);
+          // A Total of the shown rows needs every row's key, so such a table
+          // reads its rows whole, as a table of several datasets does.
+          const joins = parts.length > 1 || over === "rows";
           const detail =
             first && !joins
               ? await metric({ dataset, metric: first.metric })
@@ -1664,19 +1703,44 @@ export function createPageMarkdown(deps: Deps) {
             ),
             rows,
           );
-          if (inputs.totals === true) {
-            const totals = await tableTotals(parts);
+          // A Total of the shown rows covers every row the table read, the
+          // ones past the first page included.
+          const narrowing =
+            over === "rows" && joined !== null
+              ? tableRowsFilter(joined.key, joined.rows, joined)
+              : null;
+          const rowsFilter =
+            narrowing !== null && "filter" in narrowing && total > 0
+              ? narrowing.filter
+              : undefined;
+          let totalMissing =
+            narrowing !== null && "missing" in narrowing
+              ? narrowing.missing
+              : undefined;
+          let totals: Map<string, unknown> | undefined;
+          if (over === "all") totals = await tableTotals(parts);
+          else if (rowsFilter !== undefined)
+            try {
+              totals = await tableTotals(parts, rowsFilter);
+            } catch (error) {
+              // The rows stand without their total, which says why. A failed
+              // audit, a limit or an unavailable service still ends the block.
+              if (!refusal(error)) throw error;
+              totalMissing = tableRowsRefused(error.message);
+            }
+          if (totals !== undefined) {
+            const answered = totals;
             text += `\n${markdownRow(
               columns.map((column, index) =>
                 index === 0
-                  ? "Total"
+                  ? tableTotalLabel(over === "rows" ? total : undefined)
                   : column.kind === "metric"
-                    ? totals.get(column.name)
+                    ? answered.get(column.name)
                     : "",
               ),
             )}`;
           }
-          text += `\n\nFirst ${String(shown.length)} of ${String(total)} rows.${inputs.totals === true && shown.length < total ? " The total covers every row." : ""}${csv}`;
+          text += `\n\nFirst ${String(shown.length)} of ${String(total)} rows.${shown.length < total ? (totals === undefined ? "" : over === "all" ? " The total covers every row." : ` The total covers all ${String(total)} rows.`) : ""}${totalMissing === undefined ? "" : ` ${totalMissing}`}${csv}`;
           break;
         }
       } else if (kind === "profit_and_loss") {

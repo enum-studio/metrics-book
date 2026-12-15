@@ -617,7 +617,10 @@ export async function pageAsks(
    * first that holds all it reads, else the first that holds its rows, as the
    * browser finds it, passing over a dataset whose schema cannot be read.
    * Each other dataset its metric columns name is one query more, and so is
-   * each dataset's Total row. None when the browser reads the table itself.
+   * each dataset's Total row with `totals: true`. A Total of the shown rows
+   * (`totals: rows`) needs their keys, so the browser reads it after the rows
+   * and it is planned here not at all. None when the browser reads the table
+   * itself.
    */
   async function tableAsks(inputs: Readonly<Record<string, unknown>>) {
     const named = tableDataset(inputs);

@@ -50,8 +50,13 @@ import {
   tableHolds,
   TableJoinError,
   tableParts,
+  TABLE_ROWS_TOTAL_BYTES,
+  TABLE_ROWS_TOTAL_MAX,
+  tableRowsFilter,
   tableTotal,
+  tableTotalLabel,
   tableTotalQuery,
+  tableTotals,
   tableLabel,
   tableQuery,
   tableRecordKey,
@@ -679,6 +684,79 @@ describe("a table of several datasets", () => {
     expect(() => {
       refuseSharedKeyMask(undefined, "partner_id");
     }).not.toThrow();
+  });
+
+  it("reads which total a table asks for, and heads a total of its rows with their count", () => {
+    expect(
+      [true, "rows", false, undefined, "all", 1].map((totals) =>
+        tableTotals({ totals }),
+      ),
+    ).toEqual(["all", "rows", null, null, null, null]);
+    expect([undefined, 1, 16, 1000].map(tableTotalLabel)).toEqual([
+      "Total",
+      "Total of 1 row",
+      "Total of 16 rows",
+      "Total of 1,000 rows",
+    ]);
+  });
+
+  it("narrows a total to the shown rows' keys as data, and names why it cannot", () => {
+    const rows = [
+      { id: "a'; drop", n: 1 },
+      { id: 7 },
+      { id: "a'; drop" },
+      { id: true },
+    ];
+    expect(tableRowsFilter("partners.id", [], { masked: false })).toEqual({
+      filter: { field: "partners.id", operator: "is", values: [] },
+    });
+    expect(
+      tableRowsFilter(
+        "id",
+        rows.map(({ id }) => ({ id })),
+        { masked: false, type: "text" },
+      ),
+    ).toEqual({
+      filter: { field: "id", operator: "is", values: ["a'; drop", "7", true] },
+    });
+    expect(tableRowsFilter("id", rows, { masked: true })).toEqual({
+      missing: expect.stringContaining("masked") as unknown,
+    });
+    // JSON does not hold this integer exactly.
+    expect(tableRowsFilter("id", [{ id: 2 ** 53 }], { masked: false })).toEqual(
+      {
+        missing: expect.stringContaining("too large a number") as unknown,
+      },
+    );
+    for (const id of [null, ""])
+      expect(
+        tableRowsFilter("id", [{ id: "a" }, { id }], { masked: false }),
+      ).toEqual({ missing: expect.stringContaining("no key") as unknown });
+    for (const type of ["date", "datetime", "json"])
+      expect(
+        tableRowsFilter("id", [{ id: "2026-08-01T00:00:00Z" }], {
+          masked: false,
+          type,
+        }),
+      ).toEqual({ missing: expect.stringContaining("is a date") as unknown });
+    const long = (length: number) => [{ id: "é".repeat(length / 2) }];
+    expect(
+      tableRowsFilter("id", long(TABLE_ROWS_TOTAL_BYTES), { masked: false }),
+    ).toHaveProperty("filter");
+    expect(
+      tableRowsFilter("id", long(TABLE_ROWS_TOTAL_BYTES + 2), {
+        masked: false,
+      }),
+    ).toEqual({ missing: expect.stringContaining("too long") as unknown });
+    const many = Array.from({ length: TABLE_ROWS_TOTAL_MAX + 1 }, (_, id) => ({
+      id,
+    }));
+    expect(
+      tableRowsFilter("id", many.slice(1), { masked: false }),
+    ).toHaveProperty("filter.values.length", TABLE_ROWS_TOTAL_MAX);
+    expect(tableRowsFilter("id", many, { masked: false })).toEqual({
+      missing: expect.stringContaining("at most 1,000 rows") as unknown,
+    });
   });
 
   it("totals a number and leaves a text or date metric empty", () => {
