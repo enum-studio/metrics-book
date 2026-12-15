@@ -98,6 +98,7 @@ export function createOpsMetrics({
   access,
   eventLoop,
   warehouse,
+  anfraDown,
 }: {
   pool: Pool;
   act: OpsAction;
@@ -105,6 +106,8 @@ export function createOpsMetrics({
   access: ProjectAccess;
   eventLoop: EventLoopDelay;
   warehouse?: ResourceWarehouse;
+  /** How many anfra processes do not answer; nothing while unknown. */
+  anfraDown?: () => number | undefined;
 }): OpsMetrics {
   const observer = createAuthFailureObserver();
   const accounts = [...access.serviceAccounts.values()].toSorted(
@@ -232,6 +235,7 @@ export function createOpsMetrics({
         }
         for (const { route, count } of observer.snapshot())
           sample("auth_failures_total", count, { route });
+        sample("anfra_processes_down", anfraDown?.() ?? null);
         const delay = eventLoop.last();
         if (delay !== undefined) {
           sample("event_loop_delay_ms", delay.p99Ms, { quantile: "0.99" });

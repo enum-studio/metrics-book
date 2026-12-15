@@ -80,7 +80,6 @@ def run_planned(
     run_id: str = "",
     expected_seconds: Mapping[str, float] | None = None,
     expected_cpus: Mapping[str, float] | None = None,
-    container_budget: float | None = None,
     collected: list[CheckResult] | None = None,
 ) -> list[CheckResult]:
     """Show completions immediately, returning results in plan order.
@@ -124,7 +123,6 @@ def run_planned(
             on_finish=on_finish,
             expected_seconds=expected_seconds,
             expected_cpus=expected_cpus,
-            container_budget=container_budget,
         ):
             results[index] = outcome
             if collected is not None:

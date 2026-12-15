@@ -35,6 +35,7 @@ export type ScalarAsk = AskOrigin & {
   dataset: string;
   /** The metric's date field, as its definition names it. */
   date: string;
+  /** The measure: the metric's name, with its filter when the page limits it (`figureAql`). */
   metric: string;
   range: Range;
   input: QueryTransforms | undefined;
@@ -42,6 +43,7 @@ export type ScalarAsk = AskOrigin & {
 
 /** A series a block reads: one metric bucketed by a date grain over one window. */
 export type SeriesShape = {
+  /** The measure, as a scalar's. */
   metric: string;
   /** The metric's date field, as its definition names it. */
   date: string;

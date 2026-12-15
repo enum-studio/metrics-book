@@ -121,7 +121,7 @@ print(json.dumps(sorted(
     and node["package_name"] != "dbt_project_evaluator"
 )))
 """
-# The catalog the manifest names, which is the file anfra opens.
+# The file the manifest names, which is the one anfra opens: the marts as tables.
 SERVED_CATALOG = """
 import yaml
 with open("/data/anfra_config/data_sources.yml") as manifest:
@@ -134,7 +134,7 @@ SERVED_VIEWS = (
 import duckdb, json
 with duckdb.connect(served_catalog, read_only=True) as connection:
     views = [name for (name,) in connection.sql(
-        "select view_name from duckdb_views() where schema_name = 'marts'"
+        "select table_name from information_schema.tables where table_schema = 'marts'"
     ).fetchall()]
     print(json.dumps({
         view: connection.execute(
@@ -269,12 +269,12 @@ with tempfile.TemporaryDirectory(prefix="mb_e2e_parquet_") as temporary:
             config = Path.from_uri(os.environ["ANFRA_CONFIG_URI"])
             source = yaml.safe_load((config / "data_sources.yml").read_text())
             connection_path = source["data_sources"]["serve"]["connection"]["path"]
-            served = Path(connection_path.split("?")[0])
-            run = served.stem.removeprefix("serve-")
-            marts = Path.from_uri(os.environ["MARTS_URI"])
+            # The run's tables are <run>/.serve/serve.duckdb, beside its Parquet.
+            run = Path(connection_path.split("?")[0]).parents[1]
+            assert run.parent == Path.from_uri(os.environ["MARTS_URI"]).resolve()
             # A mart's files in the generation: <mart>/<n>.parquet, as many as
-            # the lake held, read together like the views anfra opens.
-            parquet = marts / run / "fct_orders_base__order_lines" / "*.parquet"
+            # the lake held, the rows the tables anfra opens were made from.
+            parquet = run / "fct_orders_base__order_lines" / "*.parquet"
         else:
             # Postgres serves views. Preserve their decimal values in a Parquet
             # snapshot so DuckDB, independently of anfra, computes the reference.

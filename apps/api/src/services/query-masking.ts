@@ -29,7 +29,10 @@ import {
   type PassthroughCall,
   passthroughCall,
 } from "../semantic/passthrough.js";
-import type { QueryTransforms } from "../semantic/query-input.js";
+import {
+  inputAqlTexts,
+  type QueryTransforms,
+} from "../semantic/query-input.js";
 import type { QueryColumn } from "../semantic/types.js";
 import { clipName } from "../semantic/plan-syntax.js";
 import type { ReadPool } from "./catalog.js";
@@ -559,7 +562,7 @@ function placementCacheBytes(catalog: TagCatalog): number | undefined {
  * validated after the read began, instead of each validating its own.
  */
 export function createPlacementReader(
-  pool: Pool,
+  pool: Pick<Pool, "query" | "connect">,
   catalogs = PLACEMENT_CACHE_CATALOGS,
 ) {
   const validate = createValidatedPlacementReader(pool, catalogs);
@@ -597,7 +600,10 @@ export function createPlacementReader(
  * in the writer's own transaction. A miss marks the snapshot it reads the catalog
  * in, so a kept catalog never pairs one catalog state with another's mark.
  */
-function createValidatedPlacementReader(pool: Pool, catalogs: number) {
+function createValidatedPlacementReader(
+  pool: Pick<Pool, "query" | "connect">,
+  catalogs: number,
+) {
   type Entry =
     | { mark: ChangeMark; catalog: Promise<TagCatalog>; bytes: number }
     | { skipUntil: number };
@@ -1233,11 +1239,110 @@ function semanticTags(
   return carried;
 }
 
+type FieldTags = { tags: readonly string[]; unfit: readonly string[] };
+
+/**
+ * The tags of each field that sit on no column it reads, by the field's own
+ * name: a dataset metric's, and those of a measure or dimension of any model.
+ * The plan shows none of them, so a computed field can only take them from
+ * the name its query writes. Without published own tags every tag counts.
+ */
+const unplacedTags = (catalog: TagCatalog): ReadonlyMap<string, FieldTags> =>
+  fromCatalog(catalog, "unplaced_tags", () => {
+    const found = new Map<string, { tags: Set<string>; unfit: Set<string> }>();
+    for (const from of [catalog.fields, catalog.fieldsUnfit])
+      for (const [field, tags] of from) {
+        if (catalog.placed.has(field)) continue;
+        const own = catalog.own.get(field);
+        const loose = own ? tags.filter((tag) => own.includes(tag)) : tags;
+        if (loose.length === 0) continue;
+        const name = field.slice(field.indexOf(".") + 1);
+        const into = found.get(name) ?? { tags: new Set(), unfit: new Set() };
+        found.set(name, into);
+        for (const tag of loose) {
+          into.tags.add(tag);
+          if (from === catalog.fieldsUnfit) into.unfit.add(tag);
+        }
+      }
+    return new Map(
+      [...found].map(([name, { tags, unfit }]) => [
+        name,
+        { tags: [...tags], unfit: [...unfit] },
+      ]),
+    );
+  });
+/** The own name of every field and metric the catalog lists. */
+const fieldWords = (catalog: TagCatalog): ReadonlySet<string> =>
+  fromCatalog(
+    catalog,
+    "field_words",
+    () =>
+      new Set(
+        [...catalog.listed, ...catalog.metrics].map((field) =>
+          field.slice(field.indexOf(".") + 1),
+        ),
+      ),
+  );
+/**
+ * Whether a text names a field. anfra can glue an operator to a name, so a
+ * name counts at the end of a longer word too, unless that word is another
+ * listed field joined by an underscore: `plan_x` is no `x`, and no operator
+ * ends in one.
+ */
+const names = (text: string, name: string, words: ReadonlySet<string>) => {
+  for (let at = text.indexOf(name); at >= 0; at = text.indexOf(name, at + 1)) {
+    const end = at + name.length;
+    if (/\w/.test(text.charAt(end))) continue;
+    if (text.charAt(at - 1) !== "_") return true;
+    let start = at;
+    while (start > 0 && /\w/.test(text.charAt(start - 1))) start--;
+    if (!words.has(text.slice(start, end))) return true;
+  }
+  return false;
+};
+
+type NamedTags = {
+  /** Each tag, with the name of a field that carries it. */
+  tags: ReadonlyMap<string, string>;
+  unfit: ReadonlySet<string>;
+};
+/**
+ * The unplaced tags of every field the query's text or input names. Any
+ * computed field may be made of any of them, so each takes them all: AQL
+ * reaches a field only by its name. Without the query every field counts as
+ * named.
+ */
+function namedTags(
+  catalog: TagCatalog,
+  query: { aql: string; input: QueryTransforms | undefined } | undefined,
+): NamedTags {
+  const tags = new Map<string, string>();
+  const unfit = new Set<string>();
+  const unplaced = unplacedTags(catalog);
+  if (unplaced.size === 0) return { tags, unfit };
+  const texts =
+    query &&
+    [
+      query.aql,
+      ...(query.input ? inputAqlTexts(query.input) : []).map(
+        ({ text }) => text,
+      ),
+    ].map(fold);
+  const words = fieldWords(catalog);
+  for (const [name, carried] of unplaced) {
+    if (texts && !texts.some((text) => names(text, name, words))) continue;
+    for (const tag of carried.tags) if (!tags.has(tag)) tags.set(tag, name);
+    for (const tag of carried.unfit) unfit.add(tag);
+  }
+  return { tags, unfit };
+}
+
 /**
  * The tags a semantic output column carries from its field, measure or
  * metric. An ad hoc field, or a field the catalog does not list, takes every
  * tag of the models it reads: its own model's, and those of the relations
- * its values come from, or of every relation of the plan when it reads none.
+ * its values come from, or of every relation of the plan when it reads none,
+ * and, when it is `computed`, the `named` tags.
  */
 function fieldTags(
   catalog: TagCatalog,
@@ -1245,6 +1350,8 @@ function fieldTags(
   reads: readonly string[],
   plan: readonly string[],
   sourceCheck: string | undefined,
+  named: Iterable<string>,
+  computed: boolean,
 ): string[] {
   const key = fold(semanticField(column));
   // The alert source check is the core's own constant, `@aql 1`. Only the
@@ -1262,9 +1369,10 @@ function fieldTags(
   if (
     column.modelId === undefined &&
     catalog.metrics.has(key) &&
-    (!column.adhoc || !column.isMeasure)
+    (!column.adhoc || (!column.isMeasure && computed))
   )
-    return catalog.fields.get(key) ?? [];
+    // Another computed value, or a plain breakdown, may take a metric's name.
+    return [...new Set([...(catalog.fields.get(key) ?? []), ...named])].sort();
   if (!column.adhoc && column.modelId !== undefined && catalog.listed.has(key))
     return catalog.fields.get(key) ?? [];
   const relations = new Set(
@@ -1275,17 +1383,18 @@ function fieldTags(
   const every = relationTags(catalog, relations);
   if (column.modelId !== undefined)
     for (const tag of modelTags(catalog, fold(column.modelId))) every.add(tag);
+  for (const tag of named) every.add(tag);
   return [...every].sort();
 }
 
 /**
  * The tags the conditions of a filtered metric add to the metric's own
- * (filtered-metrics.ts): those of each field its `where` and the structured
- * input name. The catalog must list the field as a dimension whose tags all
- * fit and sit on the columns it reads, so the plan's proof finds them there.
- * Any other field adds every tag of its model and those the output carries as
- * an ad hoc field. A column the lineage check flags was refused with its plan
- * (refuseLineage).
+ * (filtered-metrics.ts): those of each field its `where`, the query's own
+ * `filters` and the structured input name. The catalog must list the field as
+ * a dimension whose tags all fit and sit on the columns it reads, so the
+ * plan's proof finds them there. Any other field adds every tag of its model
+ * and those the output carries as an ad hoc field. A column the lineage check
+ * flags was refused with its plan (refuseLineage).
  */
 function conditionTags(
   catalog: TagCatalog,
@@ -1343,13 +1452,15 @@ const SEMANTIC_TYPES: ReadonlySet<string> = new Set([
  * column the served run's lineage step flags is denied for everyone, as a
  * plan reading that column is refused. Null when the catalog carries no tag
  * and flags nothing. It reads in several statements, so a caller gives it
- * one snapshot (readSnapshot), as narrowMasking does.
+ * one snapshot (readSnapshot), as narrowMasking does. `kept` is a catalog a
+ * placement reader (createPlacementReader) validated for this same read.
  */
 export async function dimensionTags(
   db: Queryable,
   fields: readonly string[],
+  kept?: TagCatalog,
 ): Promise<Map<string, DimensionTags> | null> {
-  const catalog = await tagCatalog(db, "");
+  const catalog = kept ?? (await tagCatalog(db, ""));
   if (catalog.all.size === 0 && catalog.lineage.size === 0) return null;
   const ids = fields.map((field) => `dimension:${field}`);
   // One after the other: a snapshot is one client, which runs one query at a time.
@@ -1687,6 +1798,20 @@ async function readMasking(
       const plan = lastPlan;
       // Where each output's values come from decides an ad hoc field's tags.
       const outputs = checked ?? (await prove(plan));
+      const named = namedTags(catalog, query);
+      // A metric is an aggregate or reads no column. A breakdown of plain
+      // values, such as a date's month, is no metric and takes no metric's tag.
+      const computed = (name: string, column: QueryColumn) => {
+        const output = outputs.find(
+          (each) => fold(each.name) === planName(name),
+        );
+        return (
+          column.isMeasure ||
+          !output ||
+          output.computed ||
+          output.reads.length === 0
+        );
+      };
       const tagsOf = (name: string, column: QueryColumn) => {
         const carried = (each: QueryColumn) =>
           fieldTags(
@@ -1696,6 +1821,8 @@ async function readMasking(
               ?.reads ?? [],
             lastRelations,
             context.sourceCheck,
+            each.adhoc && computed(name, each) ? named.tags.keys() : [],
+            computed(name, each),
           );
         const found = filtered.get(name);
         if (!found) return carried(column);
@@ -1706,6 +1833,7 @@ async function readMasking(
           ]),
         ].sort();
       };
+      await decide(named.tags.keys());
       await decide(
         fields.flatMap((name) => {
           const column = fieldOf(name);
@@ -1746,7 +1874,13 @@ async function readMasking(
       // plan is proved again, so a filter or sort on it is refused. A field
       // that reads no column marks every aggregate instead.
       const extra = new Map<string, Columns>();
-      const unattributed = new Map<string, string>();
+      // A field the query names may be what it filters or sorts on, also one
+      // of a model the plan does not read.
+      const unattributed = new Map(
+        [...named.tags].filter(
+          ([tag]) => masked.has(tag) && !unplaced.has(tag),
+        ),
+      );
       for (const name of fields) {
         const column = fieldOf(name);
         const output = checked.find(
@@ -1768,7 +1902,14 @@ async function readMasking(
       if (extra.size > 0 || unattributed.size > 0)
         await prove(plan, extra, unattributed);
       const found = outputMasks(
-        { masked, catalog, tagsOf },
+        {
+          masked,
+          tagsOf,
+          unfitOf: (name, column) => [
+            ...(catalog.fieldsUnfit.get(fold(semanticField(column))) ?? []),
+            ...(column.adhoc && computed(name, column) ? named.unfit : []),
+          ],
+        },
         checked,
         fields,
         columns,
@@ -2012,8 +2153,8 @@ export type OutputMasks = {
 function outputMasks(
   masking: {
     masked: ReadonlyMap<string, TagPolicy>;
-    catalog: TagCatalog;
     tagsOf: (name: string, column: QueryColumn) => string[];
+    unfitOf: (name: string, column: QueryColumn) => string[];
   },
   plan: readonly MaskedOutput[],
   fields: readonly string[],
@@ -2033,7 +2174,7 @@ function outputMasks(
     const output = plan.find((each) => fold(each.name) === planName(name));
     if (!column || !output) throw notChecked(name, masking.masked);
     const source = semanticField(column);
-    const unfit = masking.catalog.fieldsUnfit.get(fold(source)) ?? [];
+    const unfit = masking.unfitOf(name, column);
     const semantic = masking
       .tagsOf(name, column)
       .filter((tag) => masking.masked.has(tag));

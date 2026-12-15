@@ -231,6 +231,8 @@ export type SpacePages = {
   linkPages: (
     principal: Principal,
     requestId?: string,
+    /** Refuses when a page's blocks cannot all be decided, for a block taken by its place. */
+    exact?: boolean,
   ) => Promise<
     readonly { path: string; title: string; sections: PageSections }[]
   >;
@@ -969,7 +971,7 @@ export function createSaved(deps: {
           const pages = deps.pages;
           if (pages === undefined) throw notFound("saved.target_unavailable");
           const definition = pages.definition(input.page);
-          const page = (await pages.linkPages(principal, requestId)).find(
+          const page = (await pages.linkPages(principal, requestId, true)).find(
             (one) => one.path === input.page,
           );
           const block =

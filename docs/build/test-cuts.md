@@ -141,7 +141,7 @@ Seconds are the runner's own duration for the file run alone on the Mac. Where t
 
 The rule and what it loses: [D11](../specs/2026-11-17-test-architecture.md#d11-medium-and-low-tests-measure-a-third-as-much-martin-23-november-2026). A cut that drops a proof names who decided it.
 
-Image builds run in the Docker daemon, so the CPU ledger (`docs/build/check-cpu.json`) does not count them: it sums the CPU of a check's processes and of the containers they start. A build's cost shows only in a host reading such as `vmstat`.
+Image builds run in the Docker daemon, so a check's `cpu_ms` and `container_cpu_ms` leave them out. `machine_cpu_ms` counts them, and the CPU ledger (`docs/build/check-cpu.json`) takes that figure from a check that ran alone.
 
 ## Shared Python Postgres and Cerbos
 
@@ -791,6 +791,8 @@ every one of them. The setup guard does not flag it, so it is listed here.
 | `stack/runner/tests/test_secret_reach_security_test.py` | setup.image_build | Bakes an age identity generated for this run into the image, so it never repeats |
 | `stack/runner/tests/warehouses/anfra_serving_security_test.py` | setup.service | Runs the serving runner image hardened as in compose (read-only, uid 1001, caps dropped, 256m memory) with a store volume shared with its own anfra, and measures what that topology allows; Postgres comes from testkit |
 | `stack/tests/anfra_render_support.py::build_anfra_image` | setup.image_build | Shared image setup (phase 5, partial): Its own tests prove per-call unique images, deletion and failure cleanup |
+| `stack/tests/anfra_render_security_test.py::test_each_anfra_spills_to_a_folder_of_its_own_and_clears_the_dead_ones` | setup.service | anfra's own render entrypoint is the subject: it gives a scratch volume anfra's owner, as the project's image does |
+| `stack/tests/anfra_render_security_test.py::start_on_scratch` | setup.service | anfra's own render entrypoint is the subject: containers on one scratch volume prove that each keeps its own folder and only a dead one's is cleared. No query runs, so a testkit anfra server would not exercise it |
 | `stack/tests/anfra_render_support.py::run_anfra` | setup.service | anfra's own render entrypoint is the subject: it runs the anfra image with its credential tmpfs, render on or off, to prove what it scrubs (rule 12's exception), so a shared anfra cannot stand in |
 | `stack/tests/api_image_files_security_test.py::test_api_copy_files` | setup.image_build | Shared image setup (phase 5, partial): Asserts build failure or the resulting copied file types; only the two core fixtures were in scope |
 | `stack/tests/jobs_packages_security_test.py` | setup.image_build | Shared image setup (phase 5, partial): Callers assert failed build status and output, successful image sizes and package contents; all builds remain direct |

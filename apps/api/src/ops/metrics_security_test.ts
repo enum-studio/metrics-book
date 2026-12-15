@@ -1035,3 +1035,26 @@ it("exports the last whole minute of event-loop delay and nothing before it", as
     "metrics_book_event_loop_delay_window_end_timestamp_seconds 1795520000",
   ]);
 });
+
+it("exports how many anfra processes are down, and nothing while unknown", async () => {
+  let down: number | undefined = undefined;
+  const service = createOpsMetrics({
+    pool,
+    act,
+    budgets,
+    access: built.access,
+    eventLoop: idleEventLoop,
+    anfraDown: () => down,
+  });
+  const target = metricsApp(built.access, service);
+  const read = async () =>
+    samples(
+      await (await from(target, PATH, { headers: { cookie: reader } })).text(),
+      "metrics_book_anfra_processes_down",
+    );
+  expect(await read()).toEqual([]);
+  down = 0;
+  expect(await read()).toEqual(["metrics_book_anfra_processes_down 0"]);
+  down = 2;
+  expect(await read()).toEqual(["metrics_book_anfra_processes_down 2"]);
+});

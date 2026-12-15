@@ -188,7 +188,10 @@ def internal_model(
         "networks": {
             name: core["networks"][name] for name in ("query", "warehouse", "data")
         },
-        "volumes": {name: core["volumes"][name] for name in ("marts", "anfra_config")},
+        "volumes": {
+            name: core["volumes"][name]
+            for name in ("marts", "anfra_config", "anfra_scratch")
+        },
     }
 
 
@@ -665,10 +668,15 @@ def value_pipe(value: str) -> Iterator[Path]:
         finally:
             # If the CLI never read the pipe, or not to its end, the writer still
             # waits; a read end held open here until it is done lets it finish.
+            # What that read end gets is what the CLI never took.
             reader = os.open(pipe, os.O_RDONLY | os.O_NONBLOCK)
-            while writer.is_alive():
+            while True:
+                done = not writer.is_alive()
                 with suppress(BlockingIOError):
-                    os.read(reader, 65536)
+                    while os.read(reader, 65536):
+                        failed.append(True)
+                if done:
+                    break
                 writer.join(0.01)
             os.close(reader)
     if failed:

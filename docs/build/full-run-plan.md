@@ -130,8 +130,8 @@ the cache's hits.
 1. `mb check --all --e2e --dry-run --json --jobs 8 > plan.json`, then
    `uv run python apps/cli/scripts/simulate_full_run.py --plan plan.json --seconds 'NAME=SECONDS'`
    with the changed check's new figure from `mb check --only "<name>" --json`.
-2. Compare the simulator's total with the work: `cpu_ms + container_cpu_ms` of
-   every check, divided by the CPUs. A schedule within 10% of that has nothing
+2. Compare the simulator's total with the work: each check's busy CPUs in
+   `check-cpu.json` times its seconds, divided by the CPUs. A schedule within 10% of that has nothing
    left to win from ordering.
 3. The next release's `mb check --all --e2e` run is the confirmation. Its
    progress file gives the total and `busy_cpus` and `load` give the machine's

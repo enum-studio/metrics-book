@@ -129,7 +129,7 @@ DuckDB is the default warehouse, and Postgres is supported: the warehouse end-to
              │ anfra serve --no-apps  │  internal network, no published port
              └───────────┬────────────┘
                          │ reads
-         ANFRA_CONFIG_URI/serve-<run>.duckdb ──► MARTS_URI/<run>/*.parquet
+         MARTS_URI/<run>/.serve/serve.duckdb ◄── MARTS_URI/<run>/*.parquet
                                                         ▲ run data
    jobs (Python 3.13): runner ── dlt ──► build.duckdb ── dbt ──┘
                          │

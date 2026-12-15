@@ -105,7 +105,10 @@ def _warning(
         f"Remove it and query {one} by the field: explore {{ dimensions "
         f"{{ {field} }} measures {{ {base or '<metric>'} }} }}. A page's table, "
         "pivot or trend takes the same two, and a breakdown in "
-        "semantic/metric_values.yml offers the field on the metric's own page",
+        "semantic/metric_values.yml offers the field on the metric's own page. For "
+        "one value, limit a tile, trend line or table column with "
+        f"{{metric: {base or '<metric>'}, where: {{<breakdown>: <value>}}, "
+        "label: <title>}",
         name=f"{metric.owner}.{metric.name}",
         severity="warning",
     )

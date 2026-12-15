@@ -16,6 +16,7 @@ import pytest
 from warehouses_support import (
     PUBLISH_MANIFEST,
     finishes,
+    forget_tables,
     orders_manifest,
     served_path,
     write_duckdb_run,
@@ -423,14 +424,14 @@ def test_retention_gives_readers_a_grace_period_and_states_its_limit(
         final = str(uuid4())
         write_duckdb_run(warehouse, final, 10)
         warehouse.publish(final, export_models=(), manifest=PUBLISH_MANIFEST)
-        # Past the grace period: gone, and a reader still holding it gets an error.
+        # Past the grace period: gone. A reader still holding the run's tables has
+        # the whole file, so it goes on with that run's own numbers.
         assert not (warehouse.marts / runs[0]).exists()
         assert not (warehouse.anfra_config / f"serve-{runs[0]}.duckdb").exists()
         assert not (warehouse.anfra_config / ".unpublished").exists()
         assert not (warehouse.anfra_config / "serve-.unpublished.duckdb").exists()
         assert not orphan.exists()
-        with pytest.raises(duckdb.IOException):
-            held.execute(QUERY).fetchone()
+        assert held.execute(QUERY).fetchone() == (0,)
         # A retained rollback target is never removed, however old its stamp.
         assert (warehouse.anfra_config / f"serve-{next_run}.duckdb").exists()
         assert warehouse.rollback() == next_run
@@ -939,6 +940,7 @@ def test_serve_init_ignores_saved_marts_that_are_no_regular_file(
     saved: bool,
 ) -> None:
     warehouse, run = published_single
+    forget_tables(warehouse)
     hand_off(warehouse)
     if not saved:
         (warehouse.marts / run / ".marts.json").unlink()
@@ -965,6 +967,7 @@ def test_serve_init_ignores_garbage_parquet_without_a_traceback(
     published_single: tuple[DuckdbWarehouse, str], tmp_path: Path, saved: bool
 ) -> None:
     warehouse, run = published_single
+    forget_tables(warehouse)
     hand_off(warehouse)
     (mart_file(warehouse, run)).write_bytes(b"not parquet")
     if not saved:
@@ -980,6 +983,7 @@ def test_the_recovery_after_a_damaged_handoff_starts_unpublished(
     published_single: tuple[DuckdbWarehouse, str], tmp_path: Path
 ) -> None:
     warehouse, run = published_single
+    forget_tables(warehouse)
     hand_off(warehouse)
     (warehouse.marts / "current").symlink_to(run)
     (mart_file(warehouse, run)).write_bytes(b"not parquet")
@@ -1124,6 +1128,8 @@ def test_garbage_parquet_in_a_rollback_target_lands_and_answers_no_number(
     damaged = mart_file(warehouse, target)
     # Garbage of the recorded size: the seal check vouches for sizes and modes, and
     # nothing reads the Parquet first, so rollback lands and the view answers no number.
+    # A run's tables hold its rows already, so only a run without them is asked.
+    forget_tables(warehouse)
     damaged.write_bytes(b"x" * damaged.stat().st_size)
     assert warehouse.rollback(expected=(current, target)) == target
     with (

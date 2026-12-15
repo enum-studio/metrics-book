@@ -40,6 +40,9 @@ groups:
       - alert: metrics_book_disk_full_soon
         expr: metrics_book_disk_days_until_full < 7
         for: 2m
+      - alert: metrics_book_anfra_process_down
+        expr: metrics_book_anfra_processes_down > 0
+        for: 2m
       - alert: metrics_book_denied_requests
         expr: sum(increase(metrics_book_audit_events_total{event="deny"}[5m])) >= 10
       - alert: metrics_book_auth_failures

@@ -186,6 +186,22 @@ def usable_cpus(root: Path = Path("/sys/fs/cgroup")) -> tuple[int, str]:
         return max(1, os.cpu_count() or 1), "host"
 
 
+def machine_cpu_ms(root: Path = Path("/sys/fs/cgroup")) -> int | None:
+    """CPU time used so far by the machine, or by the container mb runs in.
+
+    It counts what no check can claim for itself: image builds and the Docker
+    daemon, when that daemon runs on this host or in this container. None off
+    Linux or without cgroup v2.
+    """
+    try:
+        usage = re.search(
+            r"^usage_usec (\d+)$", (root / "cpu.stat").read_text(), re.MULTILINE
+        )
+    except OSError:
+        return None
+    return None if usage is None else int(usage[1]) // 1000
+
+
 def inherited_cpus() -> int | None:
     """The CPUs a parent mb check gave this run through MB_CHECK_CPUS."""
     if (value := os.environ.get("MB_CHECK_CPUS")) is None:
@@ -355,6 +371,8 @@ class CheckResult:
     cpu_ms: int | None = None
     container_cpu_ms: int | None = None
     container_cpu_reason: str | None = None
+    machine_cpu_ms: int | None = None
+    """CPU the whole machine used while the check ran (machine_cpu_ms)."""
     cost_slots: int = 1
     workers: int = 1
     # A test check's counts from its junit report; None for other checks and
@@ -766,7 +784,6 @@ def completed_checks(
     on_finish: FinishObserver | None = None,
     expected_seconds: Mapping[str, float] | None = None,
     expected_cpus: Mapping[str, float] | None = None,
-    container_budget: float | None = None,
 ) -> Iterator[tuple[int, CheckResult]]:
     """Yield each check's result as it completes.
 
@@ -778,13 +795,9 @@ def completed_checks(
     later check starts only if it is expected to end before they free; a
     check without an entry never starts past the hold.
 
-    expected_cpus maps checks to busy CPUs per measured worker. Admission costs
-    scale with granted workers, rounded up and capped at jobs.
-
-    container_budget caps the container CPUs of running checks: a check with
-    container_cpus waits while its own and the running ones pass the budget,
-    and starts alone when it is heavier. Later container checks queue behind
-    a waiting one; checks without containers keep starting.
+    expected_cpus maps checks to busy CPUs per measured worker, containers and
+    image builds included. Running checks' costs (check_cost) stay within jobs;
+    a check heavier than that starts alone.
 
     on_start gets (invocation, started_ms, start_order) just before a
     check starts. on_finish gets (result, stopped) in the worker thread
@@ -824,7 +837,6 @@ def completed_checks(
                 on_finish,
                 expected_seconds,
                 expected_cpus,
-                container_budget,
             )
         except BaseException:
             groups.stop()
@@ -877,39 +889,34 @@ def _slots_free_at(
     return None
 
 
+CONTAINER_LIMIT_SHARE = 0.2
+"""How much of its containers' CPU limits an unmeasured one-worker check counts.
+
+Limits cap a burst: alone on a 16-CPU VM on 14 December 2026, e2e main_duckdb used
+1.9 CPUs, image builds included, under limits of 9.5, and e2e scale_1_duckdb and
+sample_postgres together 3.4 under 17.
+"""
+
+
 def check_cost(
     invocation: Invocation, jobs: int, expected_cpus: Mapping[str, float] | None
 ) -> int:
-    """The slots a check occupies: its workers, or its measured busy CPUs."""
-    expected = None if expected_cpus is None else expected_cpus.get(invocation.name)
-    return (
-        invocation.weight
-        if expected is None
-        else min(max(1, math.ceil(expected * invocation.weight)), jobs)
-    )
+    """The CPUs a check occupies: one budget for all it starts (architecture D13).
 
-
-CONTAINER_HEADROOM = 2.0
-"""Container CPUs admission counts per busy CPU a check measured."""
-
-
-def container_cost(
-    invocation: Invocation, expected_cpus: Mapping[str, float] | None
-) -> float:
-    """The container CPUs admission counts for a check.
-
-    A suite declares the CPU limits of every container its workers start, which
-    only cap a burst: the 8 December gate measured 0.5 to 2.4 CPUs for shards
-    that declare 17.8, so one such shard filled the budget. A check with a
-    measured busy-CPU figure counts CONTAINER_HEADROOM times that instead, never
-    more than its limits. A check without one counts its limits.
+    A measured check costs what the machine used while it ran alone: its
+    workers, its containers and its image builds. Without a measurement, as in
+    every run but --all, a check with several workers costs those: a worker
+    mostly waits for its own containers. One with a single worker, such as an
+    e2e group, costs a share of its containers' limits.
     """
-    expected = None if expected_cpus is None else expected_cpus.get(invocation.name)
-    if expected is None or invocation.container_cpus <= 0:
-        return invocation.container_cpus
-    return min(
-        invocation.container_cpus, CONTAINER_HEADROOM * expected * invocation.weight
-    )
+    expected = (expected_cpus or {}).get(invocation.name)
+    if expected is not None:
+        cpus = expected * invocation.weight
+    elif invocation.weight > 1:
+        cpus = invocation.weight
+    else:
+        cpus = CONTAINER_LIMIT_SHARE * invocation.container_cpus
+    return min(max(1, math.ceil(cpus)), jobs)
 
 
 @dataclass(frozen=True)
@@ -917,7 +924,6 @@ class _Running:
     """A running check as admission sees it."""
 
     cost_slots: int
-    container_cpus: float
     resources: frozenset[str]
     expected_end: float | None
 
@@ -935,19 +941,13 @@ def _admit(
     *,
     jobs: int,
     cost: Callable[[Invocation], int],
-    container_budget: float | None,
     expected_seconds: Mapping[str, float] | None,
     now: float,
-    containers_of: Callable[[Invocation], float] = lambda each: each.container_cpus,
 ) -> _Admission:
     """Which pending checks start now, in order, and which are dropped.
 
-    A check whose dependency failed is dropped. A check that starts containers
-    waits while the running checks' container CPUs and its own pass the
-    container budget, unless no running check starts containers; once one
-    waits, later container checks wait behind it and checks without
-    containers keep starting. Slots, the hold and resources then apply as
-    completed_checks describes.
+    A check whose dependency failed is dropped. Slots, the hold and resources
+    apply as completed_checks describes.
     """
     running = list(running)
     done = dict(completed)
@@ -955,8 +955,7 @@ def _admit(
     dropped: list[tuple[int, Invocation]] = []
     occupied = sum(each.cost_slots for each in running)
     held: frozenset[str] = frozenset().union(*(each.resources for each in running))
-    containers = sum(each.container_cpus for each in running)
-    holding = containers_held = False
+    holding = False
     hold_until: float | None = None
     for entry in pending:
         invocation = entry[1]
@@ -965,17 +964,6 @@ def _admit(
             done[invocation.name] = False
             continue
         if not invocation.after <= done.keys():
-            continue
-        container_cpus = containers_of(invocation)
-        if (
-            container_budget is not None
-            and container_cpus > 0
-            and (
-                containers_held
-                or (containers > 0 and containers + container_cpus > container_budget)
-            )
-        ):
-            containers_held = True
             continue
         seconds = (
             None if expected_seconds is None else expected_seconds.get(invocation.name)
@@ -999,14 +987,12 @@ def _admit(
         running.append(
             _Running(
                 cost_slots,
-                container_cpus,
                 invocation.resources,
                 None if seconds is None else now + seconds,
             )
         )
         held |= invocation.resources
         occupied += cost_slots
-        containers += container_cpus
     return _Admission(starts, dropped)
 
 
@@ -1038,10 +1024,8 @@ def _schedule(
     on_finish: FinishObserver | None,
     expected_seconds: Mapping[str, float] | None,
     expected_cpus: Mapping[str, float] | None,
-    container_budget: float | None,
 ) -> Iterator[tuple[int, CheckResult]]:
     cost = partial(check_cost, jobs=jobs, expected_cpus=expected_cpus)
-    containers_of = partial(container_cost, expected_cpus=expected_cpus)
     pending = _ordered(invocations, expected_seconds)
     completed: dict[str, bool] = {}
     if reap_created and runner is subprocess_runner:
@@ -1070,21 +1054,14 @@ def _schedule(
         admission = _admit(
             pending,
             [
-                _Running(
-                    cost(item),
-                    containers_of(item),
-                    item.resources,
-                    expected_ends[future],
-                )
+                _Running(cost(item), item.resources, expected_ends[future])
                 for future, (_, item) in running.items()
             ],
             completed,
             jobs=jobs,
             cost=cost,
-            container_budget=container_budget,
             expected_seconds=expected_seconds,
             now=now,
-            containers_of=containers_of,
         )
         for entry in admission.dropped:
             pending.remove(entry)
@@ -1159,10 +1136,14 @@ def _observed_check(
     on_finish: FinishObserver | None,
     cost_slots: int,
 ) -> CheckResult:
+    used = machine_cpu_ms()
+    result = _run_check(invocation, runner, cwd, run_started, start_order)
+    ended = machine_cpu_ms()
     result = replace(
-        _run_check(invocation, runner, cwd, run_started, start_order),
+        result,
         cost_slots=cost_slots,
         workers=invocation.weight,
+        machine_cpu_ms=None if used is None or ended is None else ended - used,
     )
     cleanup = _cleanup_after_result.get()
     _cleanup_after_result.set(None)

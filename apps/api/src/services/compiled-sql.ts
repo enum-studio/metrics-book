@@ -1,4 +1,8 @@
 import { createHash } from "node:crypto";
+import {
+  figureAql,
+  type FigureFilter,
+} from "@metrics-book/charts/page-queries";
 import type { QueryTransforms } from "../semantic/query-input.js";
 import type { RunnableSql } from "../semantic/runnable-sql.js";
 
@@ -400,6 +404,56 @@ const fixedValue = (value: string | boolean, horizon: DateHorizon) =>
     (!/\d/u.test(value) || ISO_DATE.test(value)) &&
     (horizon === "one_day" || !DAY_WORD.test(value)));
 
+// A limited figure's measure, `name: metric | where(...)`, as figureAql writes
+// it: text in single quotes with its escapes, a plain number, true or false.
+// No control character: aqlLiteral writes none, and figureAql throws on one.
+const LITERAL = String.raw`(?:'(?:[^'\\\p{Cc}]|\\\P{Cc})*'|-?\d+(?:\.\d+)?|true|false)`;
+const LIMIT = String.raw`[a-z][a-z0-9_]*\.[a-z][a-z0-9_]* (?:== ${LITERAL}|in \[${LITERAL}(?:, ${LITERAL})+\])`;
+const LIMITED = new RegExp(
+  String.raw`(?<=: )([a-z][a-z0-9_]*) \| where\((${LIMIT}(?:, ${LIMIT})*)\)`,
+  "gu",
+);
+const LIMITS = new RegExp(LIMIT, "gu");
+const LITERALS = new RegExp(LITERAL, "gu");
+const UNESCAPED: Record<string, string> = { n: "\n", r: "\r", t: "\t" };
+
+/** A literal's value: what aqlLiteral wrote, which figureAql must write back. */
+const literalValue = (text: string): string | number | boolean =>
+  text.startsWith("'")
+    ? text
+        .slice(1, -1)
+        .replace(/\\(.)/gu, (_, each: string) => UNESCAPED[each] ?? each)
+    : text === "true" || text === "false"
+      ? text === "true"
+      : Number(text);
+
+/**
+ * Measures with each limited figure the horizon holds as its whole metric, so
+ * the rest is read as any page's. A figure counts only when figureAql writes
+ * exactly its text, its fields are plain and its values pass the rules of a
+ * page filter's (`fixedValue`): on a date field 'today' moves, and what a
+ * number means there is anfra's to say, so one never counts. Any other
+ * keeps its `where`, and its quote or its bound is then refused.
+ */
+function wholeMeasures(text: string, horizon: DateHorizon): string {
+  return text.replace(LIMITED, (figure, metric: string, limits: string) => {
+    const where = (limits.match(LIMITS) ?? []).map((limit): FigureFilter => {
+      const field = limit.slice(0, limit.indexOf(" "));
+      const values = limit.slice(field.length).match(LITERALS) ?? [];
+      return { field, label: "", values: values.map(literalValue) };
+    });
+    return where.every(
+      ({ field, values }) =>
+        plainField(field) &&
+        values.every(
+          (value) => typeof value !== "number" && fixedValue(value, horizon),
+        ),
+    ) && figureAql({ metric, where }) === figure
+      ? metric
+      : figure;
+  });
+}
+
 /** Whether a query's structured input adds no period the horizon cannot hold. */
 function fixedInput(input: QueryTransforms, horizon: DateHorizon): boolean {
   return (
@@ -444,7 +498,10 @@ export function fixedPageDates(
     if (!clause) return body.slice(end).trim() === "";
     end = clauses.lastIndex;
     const [, name = "", fields = ""] = clause;
-    const text = fields.trim();
+    const text =
+      name.toLowerCase() === "measures"
+        ? wholeMeasures(fields.trim(), horizon)
+        : fields.trim();
     if (name.toLowerCase() === "filters") {
       if (!fixedFilters(text, horizon)) return false;
       continue;

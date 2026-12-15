@@ -73,6 +73,7 @@ def test_names_the_metric_and_field_a_filtered_copy_repeats(
         "explore { dimensions { days.day_type } measures { number } }"
         in warning.suggestion
     )
+    assert "{metric: number, where: {<breakdown>: <value>}" in warning.suggestion
 
 
 @pytest.mark.parametrize(

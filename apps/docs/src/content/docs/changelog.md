@@ -7,6 +7,21 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 ## Unreleased
 
+A tile, a trend line or a table column can show one value of a field, so a
+project no longer needs a metric per value:
+`{metric: number_of_orders, where: {channel: web}, label: Web orders}`. `where`
+takes breakdowns the metric offers in `semantic/metric_values.yml`, and the
+label is required. The filter covers the figure's comparison, sparkline,
+breakdown, Total row, CSV and exports, and shows in words on the page and in
+`get_page`. It costs no query beside the whole metric, except for an unfolded
+breakdown. A reader who sees the field masked, or who reads the dataset under a
+row rule, gets the page without the figure. `label` alone renames a tile or a
+trend line.
+
+Upgrade before you use `where`. A browser tab opened before the upgrade does not
+know it and can show the whole metric's number in a limited table column. Add
+`where` in a later deploy, after open tabs were reloaded.
+
 An alert can take a range. `above` may carry `at_most` and `below` may carry
 `at_least`, so one metric has two severities as two rules: critical
 `{above: 100}` and warning `{above: 50, at_most: 100}`, with no second metric
@@ -36,6 +51,17 @@ shows after the upgrade.
 
 A `table` or `map` link to an entity page encodes the row's key once. A key
 with a colon, a space or another special character opened an empty page.
+
+Readers who see a column masked now get tiles, trends and goals with a
+comparison. A page reads a metric's two periods in one query, and that query
+was refused when the table behind the metric held a masked column, such as a
+customer id, that the metric never reads. It is now masked as the metric alone
+is, also with a page filter such as one country set, on an entity page and in a
+page export. A metric that carries a masked tag itself and a filter on a masked
+column are still refused.
+
+A figure a query computes from a metric, such as a share or a sum of two, now
+follows the policy tags of each metric it names, as the metric alone does.
 
 ## 0.5.12 (2026-12-14)
 
@@ -102,14 +128,6 @@ Project format 4. To upgrade: `mb upgrade 0.5.12`.
 - Run the SQL anfra already compiled instead of compiling it twice ([#510](https://github.com/enum-studio/metrics-book/pull/510))
 - Make semgrep pass: literal SQL, test code out of the SQL rules, reviewed exceptions ([#483](https://github.com/enum-studio/metrics-book/pull/483))
 - Count the tag catalog listener's pool in the recovery test ([#481](https://github.com/enum-studio/metrics-book/pull/481))
-
-Readers who see a column masked now get tiles, trends and goals with a
-comparison. A page reads a metric's two periods in one query, and that query
-was refused when the table behind the metric held a masked column, such as a
-customer id, that the metric never reads. It is now masked as the metric alone
-is, also with a page filter such as one country set, on an entity page and in a
-page export. A metric that carries a masked tag itself and a filter on a masked
-column are still refused.
 
 ## 0.5.11 (2026-12-14)
 

@@ -2,6 +2,7 @@
 
 import errno
 import fcntl
+import hashlib
 import io
 import json
 import os
@@ -28,6 +29,7 @@ from metrics_book_runner.warehouses import (
     lake,
     lake_generation,
     replace_file,
+    serve_tables,
     write_data_sources,
 )
 from metrics_book_runner.warehouses import duckdb as warehouse_module
@@ -202,7 +204,8 @@ def check_generations() -> dict[str, int]:
     """Every sealed generation as D5 and D11 state it: folders sealed to the
     worker, served files the worker's PARQUET_MODE inodes named by the record, a
     sync-read mart's copies alone (nlink 1), any other file shared by at most
-    the generations whose record names its lake path."""
+    the generations whose record names its lake path, and the tables anfra reads
+    one worker file alone in its folder, with the record's size and digest."""
     assert os.geteuid() == 1001
     root = ROOT / "marts"
     generations: list[tuple[Path, dict[str, Any]]] = []
@@ -235,7 +238,27 @@ def check_generations() -> dict[str, int]:
         ), directory
         expected = {lake_generation.CATALOG_COPY, *record["files"]}
         expected |= {lake_generation.MARTS_FILE, lake_generation.RECORD_FILE}
+        expected |= {serve_tables.FOLDER}
         assert set(os.listdir(directory)) == expected, directory
+        tables = serve_tables.path_of(root, directory.name)
+        info = os.lstat(tables.parent)
+        assert stat.S_ISDIR(info.st_mode), tables
+        assert (info.st_uid, stat.S_IMODE(info.st_mode)) == (
+            1001,
+            warehouse_module.GENERATION_MODE,
+        ), tables
+        assert os.listdir(tables.parent) == [tables.name], tables
+        info = os.lstat(tables)
+        assert stat.S_ISREG(info.st_mode), tables
+        assert (info.st_uid, stat.S_IMODE(info.st_mode), info.st_nlink) == (
+            1001,
+            warehouse_module.PARQUET_MODE,
+            1,
+        ), tables
+        assert record[serve_tables.RECORD_KEY] == {
+            "size": info.st_size,
+            "sha256": hashlib.sha256(tables.read_bytes()).hexdigest(),
+        }, tables
         for mart, files in record["files"].items():
             folder = directory / mart
             info = os.lstat(folder)
@@ -533,7 +556,7 @@ def main() -> None:
             checkpoint("renamed")
 
         os.fdopen, os.replace = opened, rename  # Force a legal short write.
-        WAREHOUSE._activate(runs[0])
+        WAREHOUSE._activate(runs[0], path=WAREHOUSE._tables_path(runs[0]))
     elif operation == "publish":
         publish(runs[0])
     elif operation == "schema":
@@ -757,6 +780,7 @@ def main() -> None:
         catalog = generation / lake_generation.CATALOG_COPY
         lake_file = lake_data_files()[0]
         sibling = sorted((generation / "changed").glob("*.parquet"))[0]
+        tables = serve_tables.path_of(ROOT / "marts", runs[0])
         original = target.read_bytes()
         before = sealed_state(generation)
         attempts: dict[str, tuple[Callable[[], object], ...]] = {
@@ -780,6 +804,12 @@ def main() -> None:
                 lambda: directory.rename(generation / "moved"),
                 lambda: os.chmod(directory, 0o2770),
                 lambda: os.chmod(target, 0o660),
+                # The tables anfra opens, and the log it would replay beside them.
+                lambda: tables.write_bytes(b"corrupt"),
+                lambda: tables.with_name(f"{tables.name}.wal").write_bytes(b"log"),
+                # Only an owner may change a mode, whatever the mode is.
+                lambda: os.chmod(tables, 0o600),
+                lambda: os.chmod(tables.parent, 0o600),
             ),
             "step_links_parquet": (
                 target.unlink,
@@ -790,6 +820,11 @@ def main() -> None:
                 catalog.unlink,
                 lambda: catalog.rename(generation / ".lake.ducklake.old"),
                 lambda: shutil.rmtree(directory),
+                tables.unlink,
+                lambda: tables.with_name(f"{tables.name}.wal").symlink_to(
+                    "/proc/self/environ"
+                ),
+                lambda: tables.parent.rename(generation / "moved"),
             ),
             "step_plants_fifo": (
                 target.unlink,

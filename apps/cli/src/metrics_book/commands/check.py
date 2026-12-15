@@ -21,8 +21,8 @@ from metrics_book.checks.changes import (
     staged_files,
 )
 from metrics_book.checks.container_cpu import progress_status
-from metrics_book.checks.containers import container_budget
 from metrics_book.checks.durations import (
+    cpu_ledger_warnings,
     duration_warnings,
     load_cpu_ledger,
     load_duration_ledger,
@@ -77,8 +77,8 @@ from metrics_book.checks.runner import (
     default_budget,
     format_result,
     inherited_cpus,
+    machine_cpu_ms,
     subprocess_runner,
-    usable_cpus,
 )
 from metrics_book.checks.services import borrowed
 from metrics_book.commands import JsonOption, project_unusable
@@ -350,15 +350,11 @@ def command(
     A check that starts containers, such as an e2e group, carries
     container_cpus: the CPU limits of the services its compose files keep up,
     plus worker_container_cpus for each worker when each worker starts its own.
-    An e2e group counts the lower of that and 3 CPUs, the busiest stack's
-    measured average doubled (STACK_BUSY_CPUS in stack/e2e/e2e_selection.py);
-    a check with an entry in docs/build/check-cpu.json counts twice its busy
-    CPUs, never more than its limits.
-    Running checks' container_cpus stay within container_budget, twice the
-    CPUs, or MB_CHECK_CONTAINER_CPUS; a check that does not fit waits while
-    checks without containers keep starting. Such a suite gets no more workers
-    than fit the budget; one that does not fit with one worker runs alone.
-    --json reports both.
+    One budget covers workers, containers and image builds: the costs of the
+    running checks stay within the slots. With --all, a check with an entry in
+    docs/build/check-cpu.json costs its busy CPUs. Otherwise a check costs its
+    workers, and one with a single worker, such as an e2e group, a fifth of
+    its container_cpus. --json reports cost_slots.
     Failed checks retain findings in full, including Semgrep file, line, rule
     and what (message), and test_failed entries naming tests even at a deadline.
 
@@ -368,8 +364,13 @@ def command(
     command refuses before planning with check.duration_ledger_invalid.
     --all warns above 1.5 times an entry, once per missing check name, and for
     entries absent from the full --all --e2e plan, including in dry runs.
+    It also warns, with check.cpu_ledger_low, when the machine used far more CPU
+    during the run than docs/build/check-cpu.json counts for its checks, or its
+    average load passed 1.5 times its CPUs. Other work on the machine counts too.
     Warnings never affect the exit status. --json includes duration_warnings
-    with measured_seconds, expected_seconds and a suggestion.
+    with measured_seconds, expected_seconds and a suggestion; a
+    check.cpu_ledger_low entry has used_cpus, recorded_cpus, average_load and
+    missing (checks without an entry) instead of seconds.
     To update from a quiet Mac run, save mb check --all --json output to
     .metrics_book/state/check-result.json. Map checks[].name to duration_ms / 1000:
 
@@ -387,8 +388,15 @@ def command(
     PY
 
     In the core, --all admits checks using docs/build/check-cpu.json, a mapping
-    of check names to [busy CPUs, workers measured]. Image builds run in the
-    Docker daemon and are not counted. Update it from the same saved result:
+    of check names to [busy CPUs, workers measured]. A busy figure is
+    machine_cpu_ms / duration_ms: the CPU the whole machine used while the check
+    ran, image builds included, so it holds only for a check that ran alone on a
+    machine with nothing else to do. Beside other checks, a check gets less CPU
+    than it wants, and recording that admits too many next time. Save
+    mb check --only NAME --no-cache --json from a quiet Linux machine whose
+    Docker daemon runs there too, then update the ledger from it. The script
+    skips a check that failed, one that overlapped another and one --only added
+    for NAME. Measure test_images on a commit whose images are not built yet:
 
     \b
     uv run python - <<'PY'
@@ -397,12 +405,17 @@ def command(
     ledger = Path("docs/build/check-cpu.json")
     entries = json.loads(Path(".metrics_book/state/check-result.json").read_text())
     expected = json.loads(ledger.read_text()) if ledger.is_file() else {}
-    expected.update({c["name"]: [(c["cpu_ms"] + c["container_cpu_ms"])
-                                 / c["duration_ms"], c["workers"]]
-                     for c in entries["checks"]
-                     if c["cpu_ms"] is not None and c["container_cpu_ms"] is not None
-                     and c.get("code") != "check.deadline"
-                     and c.get("cache", {}).get("status") != "hit"})
+    added = entries.get("added_for_dependencies", [])
+    ran = [c for c in entries["checks"]
+           if c.get("cache", {}).get("status") != "hit"]
+    def end(c):
+        return c["started_ms"] + c["duration_ms"]
+    expected.update({c["name"]: [c["machine_cpu_ms"] / c["duration_ms"], c["workers"]]
+                     for c in ran
+                     if c["passed"] and c["name"] not in added
+                     and c["cpu_ms"] is not None and c["machine_cpu_ms"] is not None
+                     and all(o is c or o["started_ms"] >= end(c)
+                             or c["started_ms"] >= end(o) for o in ran)})
     ledger.write_text(json.dumps(expected, indent=2, sort_keys=True) + "\\n")
     PY
 
@@ -498,12 +511,6 @@ def command(
             suggestion="Use --jobs 4, or --jobs 1 to run serially",
             exit_code=2,
         )
-    if budget is not None:
-        machine_cpus = budget.cpus
-    else:
-        usable = usable_cpus()[0]
-        machine_cpus = min(usable, inherited_cpus() or usable)
-    containers_budget = container_budget(machine_cpus)
     if staged and everything:
         raise refuse(
             codes.USAGE_CONFLICT,
@@ -763,7 +770,7 @@ def command(
         ]
     planned = [
         replace(
-            suite_invocation(each, parsed_jobs, containers_budget),
+            suite_invocation(each, parsed_jobs),
             deadline_seconds=deadline_seconds,
         )
         for each in planned
@@ -882,7 +889,6 @@ def command(
                 details={
                     "dry_run": True,
                     "budget": parsed_jobs,
-                    **({} if project else {"container_budget": containers_budget}),
                     **({"budget_basis": asdict(budget)} if budget is not None else {}),
                     **light_details,
                     **convention_details,
@@ -1010,6 +1016,7 @@ def command(
         ) as services,
     ):
         finished: list[CheckResult] = []
+        used_before = machine_cpu_ms()
         try:
             results = run_planned(
                 planned,
@@ -1024,7 +1031,6 @@ def command(
                 run_id=run_id,
                 expected_seconds=scheduling_seconds,
                 expected_cpus=expected_cpus,
-                container_budget=containers_budget,
                 collected=finished,
             )
         except BaseException:
@@ -1032,17 +1038,31 @@ def command(
             # repeat it; SIGTERM and SIGHUP arrive here as an interrupt.
             cache.finish(planned, finished, run_id, root)
             raise
+    used_after = machine_cpu_ms()
+    used_ms = (
+        None if used_before is None or used_after is None else used_after - used_before
+    )
     completed_names = {each.name for each in results}
     not_run = [each.name for each in planned if each.name not in completed_names]
     results = sorted(
         [*replayed, *cache.finish(planned, results, run_id, root)],
         key=lambda each: order.get(each.name, len(order)),
     )
+    duration_ms = round((time.perf_counter() - started) * 1000)
     warnings = (
         duration_warnings(results, expected_durations, full_plan_names)
         if expected_durations is not None
         else []
     )
+    if expected_cpus is not None:
+        warnings += cpu_ledger_warnings(
+            results,
+            expected_cpus,
+            used_ms,
+            duration_ms,
+            load=load,
+            cpus=os.cpu_count() or 1,
+        )
     if everything and loaded:
         review += unused_exceptions(loaded, evidence, results)
     if review:
@@ -1071,7 +1091,6 @@ def command(
             typer.echo(
                 f"warning: {warning['message']}; {warning['suggestion']}", err=True
             )
-    duration_ms = round((time.perf_counter() - started) * 1000)
     # The closing table goes where the run's log goes, stderr beside --json,
     # before the line naming what the light set left out, which stays last.
     with suppress(BrokenPipeError):
@@ -1131,12 +1150,21 @@ def command(
             "triggered": triggered,
             "not_run": not_run,
             "budget": parsed_jobs,
-            # A project's output keeps its keys (rule 16); it starts no stacks.
-            **({} if project else {"container_budget": containers_budget}),
             **({"budget_basis": asdict(budget)} if budget is not None else {}),
             "duration_ms": duration_ms,
             "load": load,
             "busy_cpus": busy_cpus,
+            # What the machine used, image builds included; a project's output
+            # keeps its keys (rule 16).
+            **(
+                {}
+                if project
+                else {
+                    "machine_busy_cpus": None
+                    if used_ms is None
+                    else round(used_ms / max(1, duration_ms), 2)
+                }
+            ),
             "services": services.services,
             # A project's output keeps its keys (rule 16).
             **(

@@ -7,6 +7,7 @@ from warehouses_support import (
     PUBLISH_MANIFEST,
     orders_manifest,
     served_path,
+    tables_path,
     write_duckdb_run,
 )
 
@@ -22,12 +23,12 @@ def test_publish_pins_held_readers_and_moves_the_manifest(
     write_duckdb_run(warehouse, first, 7)
     warehouse.publish(first, export_models=(), manifest=PUBLISH_MANIFEST)
     first_path = served_path(warehouse)
-    assert first_path.name == f"serve-{first}.duckdb"
+    assert first_path == tables_path(warehouse, first)
     with duckdb.connect(str(first_path), read_only=True) as held:
         write_duckdb_run(warehouse, second, 11)
         warehouse.publish(second, export_models=(), manifest=PUBLISH_MANIFEST)
         assert held.execute("select net_sales from marts.fct_orders").fetchone() == (7,)
-        assert served_path(warehouse).name == f"serve-{second}.duckdb"
+        assert served_path(warehouse) == tables_path(warehouse, second)
         assert warehouse.rollback() == first
         assert served_path(warehouse) == first_path
 
@@ -111,7 +112,7 @@ def test_rollback_uses_the_served_path_when_the_compatibility_link_is_stale(
     assert warehouse.current_run() == second
     assert warehouse.rollback_target() == (second, first)
     assert warehouse.rollback(expected=(second, first)) == first
-    assert served_path(warehouse).name == f"serve-{first}.duckdb"
+    assert served_path(warehouse) == tables_path(warehouse, first)
 
 
 def test_prepare_uses_the_active_manifest_before_changing_config_directory(
@@ -131,4 +132,4 @@ def test_prepare_uses_the_active_manifest_before_changing_config_directory(
     warehouse.publish(second, export_models=(), manifest=PUBLISH_MANIFEST)
     warehouse.prepare_serving(orders_manifest(tmp_path / "manifest.json"), destination)
     assert warehouse.current_run() == second
-    assert served_path(warehouse).name == f"serve-{second}.duckdb"
+    assert served_path(warehouse) == tables_path(warehouse, second)

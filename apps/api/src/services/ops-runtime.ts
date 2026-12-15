@@ -13,6 +13,7 @@ import {
   type EngineProcessHealth,
   createSemanticEngine,
 } from "../semantic/engine.js";
+import { ANFRA_PROCESSES } from "../semantic/anfra-process-count.js";
 import type { AheadAdmission } from "./compile-ahead.js";
 import { deadlinedPool } from "./deadlined-pool.js";
 import { createOpsAction } from "./ops-action.js";
@@ -53,6 +54,8 @@ export function createOpsRuntime(deps: {
   maskingKey?: Buffer | undefined;
   /** Readers' anfra admission, which compiles ahead wait behind. */
   admission?: AheadAdmission;
+  /** How many anfra processes should run; ANFRA_PROCESSES unless a test says. */
+  anfraProcesses?: number;
   healthIntervalMs?: number;
   healthProbe?: () => Promise<{
     ok: boolean;
@@ -130,9 +133,21 @@ export function createOpsRuntime(deps: {
   // answer a process added: neither has loaded a dataset, so its datasets are
   // loaded again in the background, never on a reader's request.
   const anfraInstances = new Map<string, string>();
-  // How many of anfra's processes did not answer the last check: /health
-  // stays up while any answers, so a change is logged.
-  let anfraDown = 0;
+  // How many of the anfra processes that should run did not answer the last
+  // check, for the alert: /health stays up while any answers. Counted from
+  // how many should run, because Docker's DNS drops a stopped container, so
+  // it is asked nothing. Nothing is known before the first check.
+  const anfraExpected = deps.anfraProcesses ?? ANFRA_PROCESSES;
+  let anfraDown: number | undefined;
+  const countAnswered = (answered: number) => {
+    const down = Math.max(0, anfraExpected - answered);
+    if (anfraExpected > 1 && down !== (anfraDown ?? 0))
+      deps.logger.warn("anfra processes not answering changed", {
+        down,
+        processes: anfraExpected,
+      });
+    anfraDown = down;
+  };
   // anfra was down before its first healthy answer, so the boot warm-up's
   // probes failed and that answer's datasets are cold too.
   let downAtBoot = false;
@@ -156,13 +171,7 @@ export function createOpsRuntime(deps: {
         const processes = answer.processes ?? [
           { address: "", ok: answer.ok, instance: answer.instance },
         ];
-        const down = processes.filter((each) => !each.ok).length;
-        if (answer.processes !== undefined && down !== anfraDown)
-          deps.logger.warn("anfra processes not answering changed", {
-            down,
-            processes: processes.length,
-          });
-        anfraDown = down;
+        countAnswered(processes.filter((each) => each.ok).length);
         const first = anfraInstances.size === 0;
         for (const each of processes) {
           if (!each.ok || each.instance === undefined) continue;
@@ -193,6 +202,9 @@ export function createOpsRuntime(deps: {
           }
           engineUnhealthy = true;
         }
+        // Refused and timed out too, the ways a stopped anfra fails: /health
+        // waits out a moment of either, and the alert's two minutes do here.
+        countAnswered(0);
       },
     );
   const refreshHealth = (): Promise<void> => {
@@ -258,6 +270,8 @@ export function createOpsRuntime(deps: {
     opsPools: [readPool, jobPool, jobReadPool, evidencePool],
     healthReady,
     refreshHealth,
+    /** Nothing before the first check has ended. */
+    anfraDown: () => anfraDown,
     queryService: (
       results: QueryResultStore,
       publicBaseUrl: URL,

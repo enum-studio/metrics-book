@@ -57,6 +57,7 @@ SUPPORT_MODULES = frozenset(
     {
         "bigquery_pipeline",
         "dbt_identifiers",
+        "anfra_limits",
         "ddl",
         "diagnostics",
         "pruning",
@@ -76,6 +77,8 @@ SUPPORT_MODULES = frozenset(
         "pipeline_child",
         "pipeline_receipts",
         "publish_copy",
+        "serve_tables",
+        "serve_tables_child",
         "resource_policy",
         "snowflake_pipeline",
     }
@@ -273,6 +276,7 @@ class Warehouse(Protocol):
     def refuse_partial_build(self) -> None: ...
     def refuse_unreadable_served_generation(self) -> None: ...
     def build_disks(self) -> tuple[Path, ...]: ...
+    def clear_stale_build(self) -> None: ...
     def prepare_lake(self, context: "JobContext") -> None: ...
 
     def refuse_unbuilt_marts(self, manifest: Mapping[str, object]) -> None: ...

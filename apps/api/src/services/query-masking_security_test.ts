@@ -2,7 +2,15 @@ import { eachRun } from "../../test/engine-runs.js";
 import { DEFAULT_UI } from "./ui.js";
 import { randomUUID } from "node:crypto";
 import type pg from "pg";
-import { HOME_TILE_VIEW } from "@metrics-book/charts/page-queries";
+import {
+  breakdownAql,
+  figureAql,
+  HOME_TILE_VIEW,
+  scalarAql,
+  seriesAql,
+  tableColumnsQuery,
+  tableTotalQuery,
+} from "@metrics-book/charts/page-queries";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { alertFixture } from "../../test/alerts-fixture.js";
 import {
@@ -727,6 +735,16 @@ describe("a query answer", () => {
         `explore { dimensions { k: ${orders}.shipping_country_code } measures { n: count(${orders}.order_id) } filters { ${orders}.customer_id == 'c_1' } }`,
         "masked_field_filter",
       ],
+      // A page figure limited by a value of the masked field, beside the whole
+      // metric: refused as a filter on it.
+      ...(["c_1", ["c_1", "c_2"]] as const).map(
+        (values) =>
+          [
+            sha256,
+            `explore { measures { whole: count(${orders}.order_id), part: ${figureAql({ metric: `count(${orders}.order_id)`, where: [{ field: `${orders}.customer_id`, label: "Customer", values: [values].flat() }] })} } }`,
+            "masked_field_filter",
+          ] as const,
+      ),
       [
         sha256,
         `explore { dimensions { c: ${orders}.customer_id } sorts { c asc } }`,
@@ -1613,6 +1631,545 @@ describe("a metric limited by dates inside the query", () => {
       const { queries } = services(sha256, [pay("allowed")]);
       for (const aql of [explore(one), alone])
         await expect(ask(aql, viewer(), queries)).resolves.toBeDefined();
+    });
+  });
+});
+
+// A page figure reads `metric | where(field == 'value')`: the metric under
+// that filter, so it carries the metric's tags and the field's, never every
+// tag of the fact behind it (filtered-metrics.ts).
+describe("a metric limited to values of a field", () => {
+  const metric = "total_gross_sales_excl_vat";
+  const date = `${orders}.order_created_date`;
+  const country = `${orders}.shipping_country_code`;
+  const customer = `${orders}.customer_id`;
+  const products = "dim_products_base__products";
+  const total = `sum(${orders}.order_total_incl_vat_eur)`;
+  const period = { start: "2026-06-01", end: "2026-07-31" };
+  const range = `${date} >= @2026-06-01, ${date} <= @2026-07-31`;
+  const node = (id: string, attrs: object = {}) => ({
+    id,
+    kind: id.slice(0, id.indexOf(":")),
+    name: id.slice(Math.max(id.lastIndexOf("."), id.indexOf(":")) + 1),
+    attrs,
+  });
+  const metricNode = (attrs: object = {}) =>
+    node(`metric:${dataset}.${metric}`, attrs);
+  const figure = (field: string, ...values: string[]) => ({
+    metric,
+    where: [{ field, label: "", values }],
+  });
+  const danish = figureAql(figure(country, "DK"));
+  const ask = (
+    aql: string,
+    principal: Principal,
+    queries = services().queries,
+  ) => queries.queryDataset(principal, { dataset, aql });
+  const options = { anonymous: false, date, range: period };
+  // The table page-markdown.ts writes, sorted by the limited column.
+  const markdown = (measures: string, sort = "column_2") =>
+    `explore { dimensions { column_0: ${country} } measures { ${measures} } filters { ${range} } sorts { ${sort} desc } }`;
+
+  // Each text a page writes, and the same block of the whole metric under the
+  // query's own filter on the field. The whole column beside a limited one is
+  // the metric's own.
+  const own = (aql: string) =>
+    aql.replace("filters { ", `filters { ${country} == 'DK', `);
+  it.each<[string, string, string]>([
+    [
+      "a tile",
+      scalarAql(danish, date, period),
+      own(scalarAql(metric, date, period)),
+    ],
+    [
+      "a trend",
+      seriesAql(danish, date, period, "week"),
+      own(seriesAql(metric, date, period, "week")),
+    ],
+    [
+      "a breakdown",
+      breakdownAql(
+        {
+          dataset,
+          date,
+          by: country,
+          tiles: [{ index: 0, ...figure(country, "DK", "SE") }],
+        },
+        period,
+      ),
+      breakdownAql(
+        { dataset, date, by: country, tiles: [{ index: 0, metric }] },
+        period,
+      ).replace("filters { ", `filters { ${country} in ['DK', 'SE'], `),
+    ],
+    [
+      "a table's columns",
+      tableColumnsQuery(country, [danish], options).aql,
+      own(tableColumnsQuery(country, [metric], options).aql),
+    ],
+    [
+      "a cut table's columns",
+      tableColumnsQuery(country, [danish], { ...options, anonymous: true }).aql,
+      own(
+        tableColumnsQuery(country, [metric], { ...options, anonymous: true })
+          .aql,
+      ),
+    ],
+    [
+      "a Total row",
+      tableTotalQuery([danish], options).aql,
+      own(tableTotalQuery([metric], options).aql),
+    ],
+    [
+      "a table in Markdown, sorted by the figure",
+      markdown(`column_2: ${danish}`),
+      own(markdown(`column_2: ${metric}`)),
+    ],
+  ])(
+    "answers %s as the metric does under the same filter",
+    async (_, aql, alone) => {
+      await withNodes([metricNode()], [], async () => {
+        for (const principal of [viewer(), reader()]) {
+          const expected = await ask(alone, principal);
+          expect(Number(expected.result.records[0]?.at(-1))).toBeGreaterThan(0);
+          const limited = await ask(aql, principal);
+          // Rows the filter leaves out stay beside a limited figure, empty.
+          expect(
+            sorted(limited.result.records.filter((row) => row.at(-1) !== null)),
+          ).toEqual(sorted(expected.result.records));
+          expect(limited.masked_fields).toBeUndefined();
+        }
+      });
+    },
+  );
+
+  it("answers a limited figure beside the whole metric, in one period, two and a table", async () => {
+    // A segment is an ad hoc dimension: it takes every tag of its own model.
+    const segmented = [`model:${products}`, `dbt_model:${products}`] as const;
+    const nodes = [metricNode(), ...segmented.map((id) => node(id))];
+    await withNodes(nodes, [[...segmented]], async () => {
+      const merged = (figure: string) =>
+        `explore { measures { m0: ${metric} | where(${range}), m1: ${figure} | where(${range}) } filters { ${range} } }`;
+      for (const aql of [
+        merged(danish),
+        tableTotalQuery([metric, danish], options).aql,
+        tableColumnsQuery(country, [metric, danish], options).aql,
+        markdown(`column_1: ${metric}, column_2: ${danish}`),
+        `dimension ${products}.page_segment_c = coalesce(${products}.product_category, '');\nexplore { dimensions { c: ${products}.page_segment_c } measures { whole: ${metric}, part: ${danish} } filters { ${range} } }`,
+      ]) {
+        const masked = await ask(aql, viewer());
+        const open = await ask(aql, reader());
+        expect(sorted(masked.result.records)).toEqual(
+          sorted(open.result.records),
+        );
+        const [whole, part] =
+          masked.result.records
+            .map((row) => row.slice(-2).map(Number))
+            .sort((left, right) => (right[1] ?? 0) - (left[1] ?? 0))[0] ?? [];
+        expect(part).toBeGreaterThan(0);
+        expect(whole).toBeGreaterThanOrEqual(part ?? 0);
+      }
+    });
+  });
+
+  it("answers a limited figure under a page's filter and an export's pinned periods", async () => {
+    const input: QueryTransforms = {
+      filters: [{ field: country, operator: "is", values: ["DK", "SE"] }],
+      conditions: [
+        { expr: `(${date} >= @2026-07-01 and ${date} <= @2026-07-31)` },
+      ],
+      sorts: [],
+      dateDrills: [],
+    };
+    await withNodes([metricNode()], [], async () => {
+      const { queries } = services();
+      const answer = async (principal: Principal, aql: string) =>
+        (await queries.queryDataset(principal, { dataset, aql, input })).result
+          .records;
+      const aql = scalarAql(danish, date, period);
+      const masked = await answer(viewer(), aql);
+      expect(Number(masked[0]?.[0])).toBeGreaterThan(0);
+      expect(masked).toEqual(await answer(reader(), aql));
+      expect(masked).toEqual(
+        await answer(viewer(), own(scalarAql(metric, date, period))),
+      );
+    });
+  });
+
+  it.each([
+    [
+      "an and",
+      `value: ${metric} | where(${country} == 'DK' and ${country} == 'DK')`,
+    ],
+    ["is", `value: ${metric} | where(${country} is 'DK')`],
+    ["a list of one", `value: ${metric} | where(${country} in ['DK'])`],
+    ["two limits", `value: ${danish} | where(${country} == 'DK')`],
+    [
+      "a limit after the dates",
+      `m0: ${metric} | where(${range}) | where(${country} == 'DK')`,
+    ],
+    ["an expression", `value: ${metric} * 1 | where(${country} == 'DK')`],
+    ["parentheses", `value: (${danish})`],
+    [
+      "a model's measure",
+      `value: ${orders}.total_order_value_incl_vat | where(${country} == 'DK')`,
+    ],
+    ["an ad hoc sum", `value: ${total} | where(${country} == 'DK')`],
+    ["an ad hoc sum beside it", `value: ${danish}, n: ${total}`],
+    [
+      "an ad hoc sum under the metric's name",
+      `${metric}: ${total}, value: ${danish}`,
+    ],
+    [
+      "a metric under another's name",
+      `${metric}: total_net_sales_excl_vat, value: ${danish}`,
+    ],
+  ])("keeps every tag of the fact on %s", async (_, measures) => {
+    await withNodes([metricNode()], [], async () => {
+      const { queries, asked } = services();
+      const aql = `explore { measures { ${measures} } filters { ${range} } }`;
+      expect(await refusal(ask(aql, viewer(), queries))).toMatchObject({
+        status: 403,
+        code: "masked_field_use",
+        value: "pii",
+      });
+      expect(asked.compiles).toBeGreaterThan(0);
+      // The text is valid: only the mask refuses it.
+      await expect(ask(aql, reader(), queries)).resolves.toBeDefined();
+    });
+  });
+
+  it("refuses a limit on the masked field in every block, as a filter on it", async () => {
+    const limited = figureAql(figure(customer, "5", "6"));
+    await withNodes([metricNode()], [], async () => {
+      const { queries, asked } = services();
+      for (const aql of [
+        scalarAql(limited, date, period),
+        `explore { measures { m0: ${metric} | where(${range}), m1: ${limited} | where(${range}) } filters { ${range} } }`,
+        seriesAql(limited, date, period, "week"),
+        tableColumnsQuery(country, [metric, limited], options).aql,
+        tableTotalQuery([metric, limited], options).aql,
+        markdown(`column_1: ${metric}, column_2: ${limited}`),
+        scalarAql(metric, date, period).replace(
+          "filters { ",
+          `filters { ${customer} in ['5', '6'], `,
+        ),
+      ])
+        expect(await refusal(ask(aql, viewer(), queries)), aql).toMatchObject({
+          status: 403,
+          code: "masked_field_filter",
+          field: customer,
+          value: "pii",
+        });
+      expect(asked.rows).toBe(0);
+    });
+  });
+
+  it("gives a limit whose field it cannot vouch for every tag of its model", async () => {
+    const page = (field: string) =>
+      scalarAql(figureAql(figure(field, "direct")), date, period);
+    // A dimension the catalog does not list, and one whose own tag sits on no
+    // column it links.
+    const channel = `${orders}.channel`;
+    const unlisted = page(channel);
+    const tag = tagPolicy("fix_channel", "A channel.", {
+      mask: "sha256",
+      aggregates: "allowed",
+    });
+    const own = node(`dimension:${channel}`, { policy_tags: ["fix_channel"] });
+    for (const nodes of [[metricNode()], [metricNode(), own]])
+      await withNodes(nodes, [], async () => {
+        const { queries } = services(sha256, [tag]);
+        expect(await refusal(ask(unlisted, viewer(), queries))).toMatchObject({
+          status: 403,
+          code: "masked_field_use",
+          value: "pii",
+        });
+      });
+    await withNodes(
+      [metricNode(), node(`dimension:${channel}`)],
+      [],
+      async () => {
+        await expect(ask(unlisted, viewer())).resolves.toBeDefined();
+      },
+    );
+  });
+
+  it("refuses a limited metric that carries a masked tag, sorted or not, as the metric is refused", async () => {
+    const pay = tagPolicy("fix_pay", "Pay.", {
+      mask: "sha256",
+      aggregates: "count_only",
+    });
+    const tagged = { policy_tags: ["fix_pay"], policy_tags_own: ["fix_pay"] };
+    await withNodes([metricNode(tagged)], [], async () => {
+      const { queries } = services(sha256, [pay]);
+      for (const block of [
+        (measure: string) => scalarAql(measure, date, period),
+        (measure: string) => markdown(`column_2: ${measure}`, "column_0"),
+        (measure: string) => markdown(`column_2: ${measure}`),
+      ]) {
+        const alone = await refusal(ask(block(metric), viewer(), queries));
+        expect(alone).toMatchObject({ status: 403, value: "fix_pay" });
+        const limited = await refusal(ask(block(danish), viewer(), queries));
+        expect(limited).toMatchObject({
+          status: 403,
+          code: (alone as ServiceError).code,
+          value: "fix_pay",
+        });
+      }
+    });
+  });
+});
+
+// A metric's own tag sits on no column and no model, so a computed field
+// takes it from the name the query writes.
+describe("a computed field over a metric with its own tag", () => {
+  const metric = "total_gross_sales_excl_vat";
+  const plain = "number_of_orders";
+  const country = `${orders}.shipping_country_code`;
+  const date = `${orders}.order_created_date`;
+  const range = `${date} >= @2026-06-01, ${date} <= @2026-07-31`;
+  const explore = (measures: string, rest = "") =>
+    `explore { dimensions { k: ${country} } measures { ${measures} } ${rest} }`;
+  // The fact's own pii is allowed here, so only the metric's tag can refuse.
+  const open = pii({ mask: "sha256", aggregates: "allowed" });
+  const pay = (attrs: object = {}) =>
+    tagPolicy("fix_own", "Pay.", {
+      mask: "sha256",
+      aggregates: "count_only",
+      ...attrs,
+    });
+  const node = (name: string, tags: string[], more: object = {}) => ({
+    id: `metric:${dataset}.${name}`,
+    kind: "metric",
+    name,
+    attrs: { policy_tags: tags, policy_tags_own: tags, ...more },
+  });
+  // Every model the metric reads, as the sync lists them: a relation the
+  // catalog cannot name would take every tag and hide what is tested.
+  const lines = "fct_orders_base__order_lines";
+  const model = (name: string) => ({
+    id: `model:${name}`,
+    kind: "model",
+    name,
+    attrs: { measure_policy_tags: {}, measure_policy_tags_own: {} },
+  });
+  const mart = (name: string) => ({
+    id: `dbt_model:${name}`,
+    kind: "dbt_model",
+    name,
+    attrs: {},
+  });
+  const edges = [orders, lines].map((name): [string, string] => [
+    `model:${name}`,
+    `dbt_model:${name}`,
+  ]);
+  const nodes = [
+    ...[orders, lines].flatMap((name) => [model(name), mart(name)]),
+    node(metric, ["fix_own"]),
+    node(plain, []),
+  ];
+  const ask = (
+    queries: ReturnType<typeof services>["queries"],
+    principal: Principal,
+    aql: string,
+    input?: QueryTransforms,
+  ) =>
+    queries.queryDataset(principal, { dataset, aql, ...(input && { input }) });
+
+  it.each([
+    ["the metric itself", explore(`n: ${metric}`)],
+    ["arithmetic", explore(`n: ${metric} * 1`)],
+    ["a negative", explore(`n: 0 - ${metric}`)],
+    ["parentheses", explore(`n: (${metric})`)],
+    ["coalesce", explore(`n: coalesce(${metric}, 0)`)],
+    ["a share", explore(`n: ${metric} / ${plain}`)],
+    [
+      "a chained where",
+      explore(`n: ${metric} | where(${range}) | where(${country} is 'DK')`),
+    ],
+    ["of_all", explore(`n: ${metric} | of_all(${country})`)],
+    [
+      "a relative period",
+      explore(`n: ${metric} | relative_period(${date}, interval(-1 month))`),
+    ],
+    ["a case", explore(`n: case(when: ${metric} > 3, then: 1, else: 0)`)],
+    ["another metric's name", explore(`${plain}: ${metric} * 1`)],
+    ["a constant", `const x = ${metric} * 1;\nexplore { measures { n: x } }`],
+    [
+      "a select",
+      `${orders} | group(${country}) | select(${country}, n: ${metric} * 1)`,
+    ],
+    [
+      "a select of the metric",
+      `${orders} | group(${country}) | select(${country}, ${metric})`,
+    ],
+    [
+      "a nested average",
+      explore(`n: avg(${orders} | group(${date}) | select(v: ${metric}), v)`),
+    ],
+  ])("refuses %s", async (_, aql) => {
+    await withNodes(nodes, edges, async () => {
+      const { queries, asked } = services(open, [pay()]);
+      expect(await refusal(ask(queries, reader(), aql))).toMatchObject({
+        status: 403,
+        value: "fix_own",
+      });
+      expect(asked.compiles).toBeGreaterThan(0);
+      // The text is valid: only the mask refuses it.
+      await expect(ask(queries, admin(), aql)).resolves.toBeDefined();
+    });
+  });
+
+  // A median is no aggregate a masked plan names, so nothing but its call says
+  // it is one. The reader sees the fact's own pii, so only the tag refuses.
+  const ship = "median_time_to_ship_in_hours";
+  const median = `${orders}.${ship}`;
+  it.each([
+    ["arithmetic", `${median} * 1`],
+    [
+      "an alias in a select",
+      `unique(${country}) | select(k: ${country}, v: ${median})`,
+    ],
+    [
+      "coalesce in a select",
+      `${orders} | group(${country}) | select(${country}, v: coalesce(${median}, 0))`,
+    ],
+    [
+      "a listed metric's name",
+      `unique(${country}) | select(k: ${country}, ${plain}: ${median} * 1)`,
+    ],
+    [
+      "a window",
+      `unique(${country}) | select(k: ${country}, v: previous(${median}, order: ${country}))`,
+    ],
+  ])("refuses a median as %s", async (_, aql) => {
+    // The plan shows no tag of a metric: the catalog holds it by name alone.
+    const tagged = node(ship, ["fix_own"]);
+    await withNodes([...nodes.slice(0, 4), tagged], edges, async () => {
+      for (const attrs of [{}, { mask: "deny", aggregates: "deny" }]) {
+        const { queries, asked } = services(open, [pay(attrs)]);
+        expect(await refusal(ask(queries, reader(), aql))).toMatchObject({
+          status: 403,
+          value: "fix_own",
+        });
+        expect(asked.compiles).toBeGreaterThan(0);
+        await expect(ask(queries, admin(), aql)).resolves.toBeDefined();
+      }
+    });
+  });
+
+  it("masks a plain breakdown under a metric's name as the field it is", async () => {
+    const tagged = {
+      id: `dimension:${country}`,
+      kind: "dimension",
+      name: "shipping_country_code",
+      attrs: { policy_tags: ["fix_own"] },
+    };
+    await withNodes(
+      [...nodes.slice(0, 4), node(plain, []), tagged],
+      edges,
+      async () => {
+        const { queries } = services(open, [pay()]);
+        const shown = await ask(
+          queries,
+          reader(),
+          `${orders} | select(${plain}: ${country})`,
+        );
+        expect(shown.masked_fields).toMatchObject([{ tag: "fix_own" }]);
+        for (const [value] of shown.result.records.slice(0, 5))
+          expect(value).toMatch(/^h_[0-9a-f]{16}$/);
+      },
+    );
+  });
+
+  it("refuses a filter on a measure whose tag sits on a model the plan does not read", async () => {
+    const measure = "number_of_delivered_orders";
+    const tagged = {
+      id: "model:fct_orders_base__returns",
+      kind: "model",
+      name: "fct_orders_base__returns",
+      attrs: {
+        measure_policy_tags: { [measure]: ["fix_own"] },
+        measure_policy_tags_own: { [measure]: ["fix_own"] },
+      },
+    };
+    await withNodes([...nodes.slice(0, 4), tagged], edges, async () => {
+      const { queries } = services(open, [pay()]);
+      const aql = explore(
+        `n: ${plain}`,
+        `filters { ${orders}.${measure} > 1 }`,
+      );
+      expect(await refusal(ask(queries, reader(), aql))).toMatchObject({
+        status: 403,
+        code: "masked_field_filter",
+        value: "fix_own",
+      });
+      await expect(ask(queries, admin(), aql)).resolves.toBeDefined();
+    });
+  });
+
+  it("reads a longer metric's name as its own", async () => {
+    const longer = `plan_${metric}`;
+    await withNodes([...nodes, node(longer, [])], edges, async () => {
+      const { queries } = services(open, [pay()]);
+      const named = (name: string) =>
+        explore(`${name}: sum(${orders}.order_total_incl_vat_eur) * 1`);
+      await expect(
+        ask(queries, reader(), named(longer)),
+      ).resolves.toBeDefined();
+      // A longer word the catalog does not list may hold the metric.
+      expect(
+        await refusal(ask(queries, reader(), named(`other_${metric}`))),
+      ).toMatchObject({ status: 403, value: "fix_own" });
+    });
+  });
+
+  it("denies it where the tag's mask does not fit the metric", async () => {
+    const unfit = node(metric, ["fix_own"], { policy_tags_unfit: ["fix_own"] });
+    await withNodes([...nodes.slice(0, -2), unfit], edges, async () => {
+      const { queries } = services(open, [pay({ aggregates: "allowed" })]);
+      for (const measure of [metric, `${metric} * 1`])
+        expect(
+          await refusal(ask(queries, viewer(), explore(`n: ${measure}`))),
+          measure,
+        ).toMatchObject({
+          status: 403,
+          code: "masked_field_denied",
+          value: "fix_own",
+        });
+    });
+  });
+
+  it("answers it where the tag allows the metric, and leaves a date's month beside it in the clear", async () => {
+    await withNodes(nodes, edges, async () => {
+      const { queries } = services(open, [pay({ aggregates: "allowed" })]);
+      const aql = `explore { dimensions { bucket: ${date} | month() } measures { n: ${metric} * 1 } sorts { bucket asc } }`;
+      const shown = await ask(queries, viewer(), aql);
+      const real = await ask(queries, admin(), aql);
+      expect(shown.result.records.length).toBeGreaterThan(1);
+      expect(shown.result.records).toEqual(real.result.records);
+      expect(shown.masked_fields).toBeUndefined();
+    });
+  });
+
+  it("leaves every query that does not name the metric as it was", async () => {
+    await withNodes(nodes, edges, async () => {
+      const { queries } = services(open, [pay()]);
+      const none = { filters: [], conditions: [], sorts: [], dateDrills: [] };
+      // A filter's value is data: it names no metric.
+      const input = {
+        ...none,
+        filters: [{ field: country, operator: "is_not", values: [metric] }],
+      };
+      for (const measure of [
+        `${plain} * 1`,
+        `sum(${orders}.order_total_incl_vat_eur)`,
+      ])
+        await expect(
+          ask(queries, viewer(), explore(`n: ${measure}`), input),
+          measure,
+        ).resolves.toBeDefined();
     });
   });
 });

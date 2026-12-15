@@ -160,6 +160,7 @@ check.cache_scanner
 check.cache_stage
 check.cache_unavailable
 check.cpu_ledger_invalid
+check.cpu_ledger_low
 check.deadline
 check.duration_exceeded
 check.duration_ledger_invalid
@@ -361,6 +362,8 @@ pages.entity_parameter
 pages.exists
 pages.export_not_yet
 pages.export_off
+pages.figure_label
+pages.figure_repeated
 pages.link_parameter
 pages.map_dataset
 pages.notice_value
@@ -391,6 +394,8 @@ pages.unknown_icon
 pages.unknown_metric
 pages.unknown_page
 pages.unknown_record_type
+pages.where_is_breakdown
+pages.where_value
 palette.categorical.chroma
 palette.categorical.lightness
 palette.categorical.separation.deutan
@@ -452,6 +457,7 @@ project.definition_file
 project.input_type
 project.unusable
 publish.lake_refused
+publish.served_tables
 python_packages.architecture_differs
 python_packages.compile_failed
 python_packages.core_version
@@ -580,6 +586,7 @@ semantic.tag_count
 semantic.tag_value
 semantic.unique_source_other_fact
 serving_directory_unsafe
+serving_limits_invalid
 serving_manifest_unsupported
 serving_retirement_unreadable
 shell.guide_listed_twice

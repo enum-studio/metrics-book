@@ -1,3 +1,4 @@
+import { figureOf } from "@metrics-book/charts/page-queries";
 import type { ComponentType } from "react";
 import type { Theme } from "../../shell/theme";
 import type { MetricRef, Page } from "../data";
@@ -38,10 +39,16 @@ export const widthOf = (inputs: unknown): Width =>
 
 export function metricRef(value: unknown): MetricRef | undefined {
   if (!isRecord(value)) return undefined;
-  const { metric, dataset } = value;
-  return typeof metric === "string" && typeof dataset === "string"
-    ? { metric, dataset }
-    : undefined;
+  const { dataset } = value;
+  const figure = figureOf(value);
+  if (figure === null || typeof dataset !== "string") return undefined;
+  const { metric, where, label } = figure;
+  return {
+    metric,
+    dataset,
+    ...(where && { where }),
+    ...(label !== undefined && { heading: label }),
+  };
 }
 export const metricRefs = (value: unknown): MetricRef[] =>
   Array.isArray(value)

@@ -37,7 +37,7 @@
 - rule: "python.lang.security.audit.insecure-file-permissions.insecure-file-permissions"
   file: stack/runner/src/metrics_book_runner/warehouses/duckdb.py
   line: "        os.fchmod(staged, GENERATION_MODE)"
-  reason: "fchmod to GENERATION_MODE, 0o2750, on a published generation folder: setgid group read for readers, no group or other write. Martin approved on 22 November 2026. #262 (10 December) moved the call onto the staged generation folder, which is renamed into place after the chmod; the line text changed, the mode and the folder it ends on did not."
+  reason: "fchmod to GENERATION_MODE, 0o2750, on a published generation folder: setgid group read for readers, no group or other write. Martin approved on 22 November 2026. #262 (10 December) moved the call onto the staged generation folder, which is renamed into place after the chmod; the line text changed, the mode and the folder it ends on did not. The method has two callers: before the generation's table file is built, and before the rename. From the first, group 1000 (the uid 1000 child and the anfra container) can read, and not write, the sealed marts of a run not yet published; the catalog copy stays 0600. A killed publish leaves the folder readable by that group until cleanup. The scan sees one line however many callers there are. Martin approved that second use on 14 December 2026."
 - rule: "python.lang.security.audit.insecure-file-permissions.insecure-file-permissions"
   file: stack/runner/tests/warehouses/published_export_security_test.py
   line: "        os.chmod(folder, 0o755)"
@@ -122,3 +122,11 @@
   file: apps/web/src/boot.ts
   line: '  const response = await fetch("/api/v1/me", { credentials: "include" });'
   reason: "The SPA's boot code runs in the person's browser, where the guarded fetcher does not exist. It reads the fixed relative same-origin URL /api/v1/me from the api that served it, as brand.ts reads brand.json. Martin approved on 14 December 2026."
+- rule: "runner-child-launch-confined"
+  file: stack/runner/src/metrics_book_runner/warehouses/serve_tables.py
+  line: "from metrics_book_runner.identity import ("
+  reason: "Imports launch_child for the one call below and no other launcher. Martin approved on 14 December 2026."
+- rule: "runner-child-launch-confined"
+  file: stack/runner/src/metrics_book_runner/warehouses/serve_tables.py
+  line: "        process, existing = launch_child("
+  reason: "The uid 1000 child that writes a run's marts as DuckDB tables, the one that lists the copy, and the one that removes the .serve- and .parse- work folders a killed child left in the lake, all one script started by path under python -I with only PATH. It runs as the step and not the worker because it parses Parquet a step wrote; the worker copies and checks what it wrote (docs/security/threat_model.md, Served tables). Martin approved on 14 December 2026."

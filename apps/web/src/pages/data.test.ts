@@ -367,6 +367,51 @@ it("combines only matching metric scopes and returns display-order partial resul
   expect(bodies.some((body) => body.dataset === "staff")).toBe(true);
 });
 
+it("reads a limited figure beside the whole metric in one group, each with its own filter", async () => {
+  const bodies: { aql: string }[] = [];
+  served.answer = async (request) => {
+    if (new URL(request.url).pathname !== "/api/v1/query")
+      return Response.json({
+        label: "Orders",
+        tags: [],
+        format: null,
+        values: { date: "orders.created_on" },
+      });
+    const body = (await request.json()) as { aql: string };
+    bodies.push(body);
+    return Response.json(
+      body.aql.includes("bucket")
+        ? { columns: [], result: { fields: ["bucket", "value"], records: [] } }
+        : {
+            result: { fields: ["value_0", "value_1"], records: [["12", "5"]] },
+          },
+    );
+  };
+  const limited = {
+    ...BADGE,
+    heading: "Web orders",
+    where: [{ field: "orders.channel", label: "Channel", values: ["web"] }],
+  };
+  const cards = await new QueryClient().query(
+    tileGroupQuery([BADGE, limited], FILTERS, null, true, "person:viewer"),
+  );
+  expect(cards.map((card) => [card.data?.label, card.data?.value])).toEqual([
+    ["Orders", 12],
+    ["Web orders", 5],
+  ]);
+  const measure = "orders | where(orders.channel == 'web')";
+  const grouped = bodies.filter(({ aql }) => aql.includes("value_0"));
+  // The period and its comparison.
+  expect(grouped).toHaveLength(2);
+  for (const { aql } of grouped)
+    expect(aql).toContain(`{ value_0: orders, value_1: ${measure} }`);
+  // Each period's sparkline, of the whole metric and of the limited one.
+  const series = bodies.filter(({ aql }) => aql.includes("bucket"));
+  expect(series).toHaveLength(4);
+  expect(
+    series.filter(({ aql }) => aql.includes(`value: ${measure}`)),
+  ).toHaveLength(2);
+});
 it("uses permitted Page descriptors for native totals and trends without metric GETs", async () => {
   const requests: string[] = [];
   served.answer = async (request) => {

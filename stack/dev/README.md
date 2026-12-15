@@ -260,13 +260,20 @@ A full run of one commit:
 /srv/checkouts/main/stack/dev/test-vm.sh full $SHA
 ```
 
-`mb check` sizes its budget from the host: containers of running checks may
-claim twice its CPUs. On a VM that also runs proofs, or where many stacks
-starting at once overload it, set a lower budget for the run. The script passes
-`MB_CHECK_CPUS` and `MB_CHECK_CONTAINER_CPUS` on to `mb check` when set:
+A full run leaves some checks and tests to the release: `left_out_by_design` in
+`mb check --all --e2e --dry-run --json` lists them. Run all of them before a tag:
 
 ```bash
-MB_CHECK_CONTAINER_CPUS=12 /srv/checkouts/main/stack/dev/test-vm.sh full $SHA
+/srv/checkouts/main/stack/dev/test-vm.sh release $SHA
+```
+
+`mb check` sizes its budget from the host: the workers, containers and image
+builds of the running checks share its CPUs. On a VM that also runs proofs, set a
+lower budget for the run. The script passes `MB_CHECK_CPUS` on to `mb check` when
+set:
+
+```bash
+MB_CHECK_CPUS=12 /srv/checkouts/main/stack/dev/test-vm.sh full $SHA
 ```
 
 One test file:
@@ -350,7 +357,7 @@ stay in `/srv/checkouts/results/$SHA/<kind>-<time>/`:
 
 - `summary.txt` and `summary.json`: the exit code, the duration, and the
   free disk before and after;
-- `log.txt`: the run's output, and for a full run `check.json`, the
+- `log.txt`: the run's output, and for a full or release run `check.json`, the
   `mb check --json` document;
 - `clean-before.json` and `clean-after.json`: what `mb dev clean` removed.
 

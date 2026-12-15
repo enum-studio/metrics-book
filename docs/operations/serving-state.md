@@ -31,16 +31,18 @@ A manifest that names a missing, zero-byte or invalid DuckDB catalog starts with
 empty typed views at that same protected path. Other open failures, including
 mode 000, log `serving_catalog_unavailable` and preserve the original file.
 Startup serves a separate protected empty catalog, named
-`serve-empty-<run>.<nonce>.duckdb`, retaining the published identity and history.
-Startup reads the dbt contracts, never the
-run's `.marts.json` or Parquet. For a lost or invalid catalog, the protected manifest and history stay byte for
-byte unchanged. For other open failures, only the manifest path changes.
-The published identity and rollback targets remain true.
-`mb verify`, implemented on the later `build/phase-10` branch, uses the last
-published identity for closed-period comparisons.
-The catalog records that it is an empty replacement so an explicit publish or
-rollback can rebuild it. Each start logs `serving_catalog_missing` with the run
-id until recovery. There is no operator step to start the stack.
+`serve-empty-<run>.<nonce>.duckdb`, retaining the published identity and
+history. For these empty views startup reads the dbt contracts, never the run's
+`.marts.json` or Parquet. For a run whose tables match their record it reads
+`.marts.json`, to write the run's views again if they are gone; if it cannot, it
+logs `serving_views_unavailable` and serves the tables. For a lost or invalid
+catalog, the protected manifest and history stay byte for byte unchanged. For
+other open failures, only the manifest path changes. The published identity and
+rollback targets remain true. `mb verify`, implemented on the later
+`build/phase-10` branch, uses the last published identity for closed-period
+comparisons. The catalog records that it is an empty replacement so an explicit
+publish or rollback can rebuild it. Each start logs `serving_catalog_missing`
+with the run id until recovery. There is no operator step to start the stack.
 
 A lost catalog gives no rows for grouped questions. Total questions can return
 null or zero. On anfra 0.13.3, the example's 115 metrics give null totals for 103
@@ -91,6 +93,11 @@ on the build volume, and publish seals a copy of each file under
 (`.lake.ducklake`) and the validated record (`.publication.json`). No step
 writes the marts volume, so none can change served bytes or the SQL anfra runs.
 A file no later build changed is a hardlink shared with the older generations.
+Anfra reads the run's marts as DuckDB tables, `MARTS_URI/<run>/.serve/serve.duckdb`.
+The record holds that file's size and SHA-256, and a start or a rollback hashes
+the whole file before the manifest names it. `serve-<run>.duckdb` in the config
+volume holds views over the sealed Parquet and answers when the tables do not
+match. A start takes about a second longer for each 1 to 2 GB of tables.
 Project Python jobs still run in the worker with its privileges and reach
 production only through a reviewed pull request.
 
@@ -110,6 +117,47 @@ still passes.
 Each of these is a refusal or a symptom, what it means, and what to do. Commands
 run on the Docker host. `marts_mount` and `build_mount` are the marts and build
 volumes' Mountpoints, identified by this project's Docker volume labels.
+
+**`served_tables_refused` in the worker's log.** The run's tables are missing or
+are not the ones its record names, which a restore or a damaged disk can cause.
+Nothing wrong is served: the run answers from its sealed Parquet, slower. If its
+views are missing too, it serves empty marts and `serving_catalog_missing` is logged. Run
+the chain to publish a new run, which writes its tables again.
+
+**`publish.served_tables`.** Publish could not write the marts as tables, or the
+file holds something else than the marts. The last run stays served. `value`
+names what it found. Run the chain again; if it refuses again, the build's marts
+are what to look at.
+
+**A query fails with DuckDB's out-of-memory error.** It needed more than its run's
+share of anfra's memory and could not spill the rest. anfra keeps answering
+others. If the message names `max_temp_directory_size`, raise
+`ANFRA_SCRATCH_MAX_BYTES` in the stack env when the disk has room. Otherwise
+give anfra more memory (`MB_ANFRA_MEMORY`). Run the stack's `up -d` after either:
+Compose then replaces `serve_init`, which writes the new limits, and anfra,
+which may still have the run open with the old ones.
+
+**`serving_limits_invalid` from serve_init.** `MB_ANFRA_MEMORY` must be a whole
+number followed by `m` or `g`, and `ANFRA_SCRATCH_MAX_BYTES` a whole number of
+bytes. The refusal names the setting. The manifest is unchanged.
+
+**`anfra_scratch_busy` in anfra's log.** Two anfra processes were starting and one
+held the scratch volume's lock for 30 seconds. Docker starts it again.
+
+**`anfra_scratch_left` in anfra's log.** A start could not clear a dead process's
+folder on the scratch volume. anfra starts anyway; the folder only takes disk.
+With `anfra_scratch_missing` it could not make its own, most often because the
+disk is full: a query too large for memory is refused until anfra starts again.
+
+**`serving_limits_missing` in the worker's log.** The worker found no limits to
+copy, because the manifest was lost. It says so once; later publishes copy a path
+without limits. DuckDB may then take 80% of anfra's memory for each open run
+until `serve_init` next runs. Recreate `serve_init` and `anfra` to write them again.
+
+**`build.disk_floor` from publish.** Publish needs twice the run's Parquet free
+above `BUILD_DISK_FLOOR_BYTES`, on the lake's disk and on the marts' disk, and
+both amounts when one disk holds them. Give the disk room and run the chain
+again. The last run stays served.
 
 **`publish_served: run <run> is served`.** The protected manifest confirms the
 switch. The job failed afterwards. Preserve its files and resolve the recorded

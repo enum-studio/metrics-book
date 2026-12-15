@@ -9,7 +9,6 @@ import pytest
 from apps.cli.scripts.simulate_full_run import simulate
 from typer.testing import CliRunner
 
-from metrics_book.checks.containers import CONTAINER_CPUS_ENV
 from metrics_book.checks.registry import SUITE_WORKERS, Invocation
 from metrics_book.cli import app
 
@@ -88,61 +87,21 @@ def test_lower_budget_serializes_suites(tmp_path: Path) -> None:
     assert serial.critical_path == ("longer", "shorter")
 
 
-def test_stacks_over_the_container_budget_wait_while_light_checks_run(
-    tmp_path: Path,
-) -> None:
+def test_stacks_over_the_budget_wait_while_light_checks_run(tmp_path: Path) -> None:
     plan = [
-        Invocation("stack_a", "stack", ("stack_a",), container_cpus=9.5),
-        Invocation("stack_b", "stack", ("stack_b",), container_cpus=9.5),
+        Invocation("stack_a", "stack", ("stack_a",), container_cpus=25),
+        Invocation("stack_b", "stack", ("stack_b",), container_cpus=25),
         Invocation("light", "cli", ("light",)),
     ]
     seconds = {"stack_a": 300, "stack_b": 200, "light": 100}
-    report = simulate(plan, seconds, {}, 8, tmp_path, container_budget=12)
-    checks = {each.name: each for each in report.checks}
+    report = simulate(plan, seconds, {}, 8, tmp_path)
     assert {
-        name: (each.start_seconds, each.end_seconds) for name, each in checks.items()
-    } == {"stack_a": (0, 300), "light": (0, 100), "stack_b": (300, 500)}
-    assert checks["stack_b"].waited_on == ("containers",)
-    assert report.container_budget == 12
-    assert simulate(plan, seconds, {}, 8, tmp_path).total_seconds == 300
-
-
-def test_measured_busy_cpus_replace_declared_limits_in_container_admission(
-    tmp_path: Path,
-) -> None:
-    # Two shards declare 17.8 CPUs of limits each; measured, each is busy 1 CPU.
-    plan = [
-        Invocation(name, "python", (name,), weight=2, container_cpus=17.8)
-        for name in ("shard_a", "shard_b")
-    ]
-    seconds = {"shard_a": 100, "shard_b": 100}
-    measured = simulate(
-        plan, seconds, {"shard_a": 0.5, "shard_b": 0.5}, 8, tmp_path, 24
-    )
-    assert [(each.start_seconds, each.container_cpus) for each in measured.checks] == [
-        (0, 2.0),
-        (0, 2.0),
-    ]
-    assert measured.total_seconds == 100
-    # Without a measurement the limits count, so the second shard waits.
-    declared = simulate(plan, seconds, {}, 8, tmp_path, 24)
-    assert [each.start_seconds for each in declared.checks] == [0, 100]
-    assert declared.checks[1].waited_on == ("containers",)
-    assert declared.total_seconds == 200
-
-
-def test_container_cost_never_exceeds_the_limits_or_counts_a_check_without_any() -> (
-    None
-):
-    from metrics_book.checks.runner import container_cost
-
-    shard = Invocation("shard", "python", ("shard",), weight=4, container_cpus=17.8)
-    assert container_cost(shard, None) == 17.8
-    assert container_cost(shard, {"other": 1.0}) == 17.8
-    assert container_cost(shard, {"shard": 0.5}) == 4.0
-    assert container_cost(shard, {"shard": 5.0}) == 17.8
-    bare = Invocation("bare", "python", ("bare",), weight=4)
-    assert container_cost(bare, {"bare": 5.0}) == 0.0
+        each.name: (each.start_seconds, each.end_seconds, each.cost_slots)
+        for each in report.checks
+    } == {"stack_a": (0, 300, 5), "light": (0, 100, 1), "stack_b": (300, 500, 5)}
+    # Measured, both fit beside each other.
+    measured = simulate(plan, seconds, {"stack_a": 3.5, "stack_b": 3.5}, 9, tmp_path)
+    assert measured.total_seconds == 300
 
 
 def test_dry_run_exports_scheduler_fields_and_saved_plan_runs(
@@ -151,7 +110,6 @@ def test_dry_run_exports_scheduler_fields_and_saved_plan_runs(
     # The plan reads the machine: pin what a run may have set around this test.
     for suite in SUITE_WORKERS:
         monkeypatch.delenv(f"MB_TEST_WORKERS_{suite.upper()}", raising=False)
-    monkeypatch.setenv(CONTAINER_CPUS_ENV, "32")
     result = CliRunner().invoke(
         app, ["check", "--all", "--e2e", "--dry-run", "--jobs", "8", "--json"]
     )
@@ -167,11 +125,9 @@ def test_dry_run_exports_scheduler_fields_and_saved_plan_runs(
     assert entries["e2e main_duckdb"]["after"] == []
     # stack/e2e/e2e_selection.py GROUP_SECONDS, main's first part.
     assert entries["e2e main_duckdb"]["expected_seconds"] == 930
-    # Its busy CPUs (STACK_BUSY_CPUS), under examples/ecommerce/compose.yml's
-    # 9.5 CPUs of limits with the monitoring profile.
-    assert entries["e2e main_duckdb"]["container_cpus"] == 3.0
+    # examples/ecommerce/compose.yml's limits with the monitoring profile.
+    assert entries["e2e main_duckdb"]["container_cpus"] == 9.5
     assert entries["dbt_rules"]["container_cpus"] == 0
-    assert document["container_budget"] > 0
     saved = tmp_path / "plan.json"
     saved.write_text(result.output)
     command = [
@@ -189,6 +145,5 @@ def test_dry_run_exports_scheduler_fields_and_saved_plan_runs(
     assert run.returncode == 0, run.stderr
     report = json.loads(run.stdout)
     assert report["jobs"] == 8
-    assert report["container_budget"] == document["container_budget"]
     e2e = next(each for each in report["checks"] if each["name"] == "e2e main_duckdb")
     assert e2e["end_seconds"] - e2e["start_seconds"] == 123

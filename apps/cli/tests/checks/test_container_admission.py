@@ -1,9 +1,9 @@
-"""The scheduler admits checks that start stacks by their compose CPU limits."""
+"""The scheduler admits checks within one CPU budget, containers included."""
 
 import json
 import re
 from collections.abc import Sequence
-from dataclasses import replace
+from functools import partial
 from pathlib import Path
 from threading import Event, Lock
 
@@ -15,22 +15,19 @@ from typer.testing import CliRunner
 
 from metrics_book.checks import registry
 from metrics_book.checks.containers import (
-    CONTAINER_CPUS_ENV,
     Stack,
     WorkerContainer,
     compose_cpus,
-    container_budget,
     cpus_value,
     stacks_cpus,
     worker_cpus,
-    workers_within,
 )
+from metrics_book.checks.durations import load_cpu_ledger
 from metrics_book.checks.e2e_proofs import e2e_checks
 from metrics_book.checks.registry import Invocation, Outcome
-from metrics_book.checks.runner import _admit, completed_checks
+from metrics_book.checks.runner import _admit, check_cost, completed_checks
 from metrics_book.checks.shards import base_name
 from metrics_book.cli import app
-from metrics_book.output.refusal import RefusalError
 
 ROOT = Path(__file__).resolve().parents[4]
 
@@ -117,45 +114,18 @@ def test_the_project_stack_leaves_out_serve_init_and_adds_monitoring() -> None:
     assert monitored == 9.5
 
 
-@pytest.mark.parametrize(
-    ("value", "expected"), [(None, 24.0), ("30", 30.0), ("7.5", 7.5)]
-)
-def test_the_container_budget_defaults_to_twice_the_cpus(
-    monkeypatch: pytest.MonkeyPatch, value: str | None, expected: float
-) -> None:
-    if value is None:
-        monkeypatch.delenv(CONTAINER_CPUS_ENV, raising=False)
-    else:
-        monkeypatch.setenv(CONTAINER_CPUS_ENV, value)
-    assert container_budget(12) == expected
-
-
-@pytest.mark.parametrize("value", ["0", "-1", "inf", "nan", "many"])
-def test_a_bad_container_budget_is_refused(
-    monkeypatch: pytest.MonkeyPatch, value: str
-) -> None:
-    monkeypatch.setenv(CONTAINER_CPUS_ENV, value)
-    with pytest.raises(RefusalError) as refused:
-        container_budget(12)
-    refusal = refused.value.refusals[0]
-    assert (refusal.field, refusal.suggestion) == (
-        CONTAINER_CPUS_ENV,
-        f"Set {CONTAINER_CPUS_ENV}=24",
-    )
-
-
 class _Recorder:
-    """Runs fake checks, recording what overlapped and the container peak."""
+    """Runs fake checks, recording what overlapped and the most CPUs held."""
 
-    def __init__(self, plan: Sequence[Invocation], wait_for: dict[str, str]):
-        self.cpus = {each.name: each.container_cpus for each in plan}
+    def __init__(self, costs: dict[str, int], wait_for: dict[str, str]):
+        self.costs = costs
         self.wait_for = wait_for
-        self.started = {each.name: Event() for each in plan}
+        self.started = {name: Event() for name in costs}
         self.order: list[str] = []
         """Start order as the scheduler admits checks, not as threads run."""
         self.running: set[str] = set()
         self.together: list[frozenset[str]] = []
-        self.peak = 0.0
+        self.peak = 0
         self.lock = Lock()
 
     def __call__(self, argv: Sequence[str], cwd: Path) -> Outcome:
@@ -163,7 +133,7 @@ class _Recorder:
         with self.lock:
             self.running.add(name)
             self.together.append(frozenset(self.running))
-            self.peak = max(self.peak, sum(self.cpus[each] for each in self.running))
+            self.peak = max(self.peak, sum(self.costs[each] for each in self.running))
         self.started[name].set()
         if name in self.wait_for:
             assert self.started[self.wait_for[name]].wait(10)
@@ -175,11 +145,13 @@ class _Recorder:
 def _run(
     tmp_path: Path,
     plan: list[Invocation],
-    budget: float | None,
+    cpus: dict[str, float] | None,
     wait_for: dict[str, str] | None = None,
-    jobs: int = 8,
+    jobs: int = 12,
 ) -> _Recorder:
-    recorder = _Recorder(plan, wait_for or {})
+    recorder = _Recorder(
+        {each.name: check_cost(each, jobs, cpus) for each in plan}, wait_for or {}
+    )
 
     def admitted(invocation: Invocation, started_ms: int, order: int) -> None:
         recorder.order.append(invocation.name)
@@ -191,7 +163,7 @@ def _run(
             tmp_path,
             jobs=jobs,
             on_start=admitted,
-            container_budget=budget,
+            expected_cpus=cpus,
         )
     )
     assert sorted(result.name for _, result in results) == sorted(
@@ -201,72 +173,95 @@ def _run(
     return recorder
 
 
-def _check(name: str, cpus: float = 0.0) -> Invocation:
-    return Invocation(name, "test", (name,), container_cpus=cpus)
+def _check(name: str, limits: float = 0.0, workers: int = 1) -> Invocation:
+    return Invocation(name, "test", (name,), weight=workers, container_cpus=limits)
 
 
-def test_stacks_over_the_budget_take_turns_while_light_checks_run(
-    tmp_path: Path,
+@pytest.mark.parametrize(
+    ("workers", "limits", "measured", "cost"),
+    [
+        # Measured alone: workers, containers and image builds, rounded up. The
+        # limits and the worker count say nothing more.
+        (1, 9.5, 4.2, 5),
+        (8, 29.75, 2.6 / 8, 3),
+        (1, 0.0, 0.2, 1),
+        # Not measured: several workers, or a fifth of one worker's limits.
+        (1, 9.5, None, 2),
+        (6, 29.75, None, 6),
+        (1, 0.0, None, 1),
+        # Never more than the machine, so the check still runs, alone.
+        (1, 60.0, None, 12),
+        (1, 0.0, 30.0, 12),
+    ],
+)
+def test_one_cost_covers_workers_containers_and_builds(
+    workers: int, limits: float, measured: float | None, cost: int
 ) -> None:
-    plan = [_check("stack_a", 9.5), _check("stack_b", 9.5), _check("light")]
-    # stack_a ends only once light has started: light runs beside it while
-    # stack_b waits for container room.
-    recorder = _run(tmp_path, plan, budget=12, wait_for={"stack_a": "light"})
-    assert recorder.peak == 9.5
-    assert recorder.order == ["stack_a", "light", "stack_b"]
+    check = _check("check", limits, workers)
+    cpus = {} if measured is None else {"check": measured}
+    assert check_cost(check, 12, cpus) == cost
+    # Only --all reads measurements; every other run counts as if it had none.
+    assert check_cost(check, 12, None) == check_cost(check, 12, {})
 
 
-def test_stacks_within_the_budget_run_together(tmp_path: Path) -> None:
-    plan = [_check("stack_a", 9.5), _check("stack_b", 7.5)]
+def test_e2e_groups_without_all_do_not_start_a_stack_per_slot(tmp_path: Path) -> None:
+    """`mb check --e2e` reads no measurements and starts only stacks."""
+    plan = [_check(f"e2e {number}", 9.5) for number in range(8)]
+    recorder = _run(tmp_path, plan, None)
+    assert max(len(running) for running in recorder.together) <= 6
+
+
+def test_a_light_run_starts_two_suites_beside_each_other(tmp_path: Path) -> None:
+    plan = [
+        _check("light pytest stack/runner", 23.75, workers=6),
+        _check("light pytest apps/cli", 11.75, workers=6),
+    ]
+    names = [each.name for each in plan]
     recorder = _run(
-        tmp_path, plan, budget=24, wait_for={"stack_a": "stack_b", "stack_b": "stack_a"}
+        tmp_path, plan, None, wait_for=dict(zip(names, reversed(names), strict=True))
     )
-    assert recorder.peak == 17.0
+    assert recorder.order == names
+    assert recorder.peak == 12
 
 
-def test_a_stack_heavier_than_the_budget_runs_without_other_stacks(
-    tmp_path: Path,
-) -> None:
-    plan = [_check("heavy", 20), _check("stack", 5), _check("light")]
-    recorder = _run(tmp_path, plan, budget=12, wait_for={"heavy": "light"})
-    assert recorder.peak == 20
-    assert not any({"heavy", "stack"} <= running for running in recorder.together)
+def test_a_stack_and_a_suite_share_the_machine_s_cpus(tmp_path: Path) -> None:
+    # The 14 December run held one slot for the stack and let the suite start.
+    plan = [_check("suite", 13.75, workers=8), _check("stack", 9.5), _check("light")]
+    cpus = {"suite": 7.5 / 8, "stack": 4.6, "light": 1.0}
+    recorder = _run(tmp_path, plan, cpus, wait_for={"suite": "light"})
+    assert recorder.peak <= 12
+    assert not any({"suite", "stack"} <= running for running in recorder.together)
+    assert recorder.order == ["suite", "light", "stack"]
 
 
-def test_a_smaller_stack_waits_behind_the_one_that_does_not_fit(
-    tmp_path: Path,
-) -> None:
-    # small fits beside first, but second came first in the plan; small must
-    # not take the room second is waiting for.
-    plan = [_check("first", 9.5), _check("second", 9.5), _check("small", 2)]
-    recorder = _run(tmp_path, plan, budget=12)
-    assert recorder.order.index("second") < recorder.order.index("small")
-    assert not any({"first", "small"} <= running for running in recorder.together)
-
-
-def test_without_a_budget_stacks_are_admitted_by_slots_alone(tmp_path: Path) -> None:
-    plan = [_check("stack_a", 9.5), _check("stack_b", 9.5)]
+def test_stacks_that_fit_the_machine_run_together(tmp_path: Path) -> None:
+    plan = [_check("stack_a", 9.5), _check("stack_b", 7.5)]
     recorder = _run(
         tmp_path,
         plan,
-        budget=None,
+        {"stack_a": 5.5, "stack_b": 5.5},
         wait_for={"stack_a": "stack_b", "stack_b": "stack_a"},
     )
-    assert recorder.peak == 19.0
+    assert recorder.peak == 12
+
+
+def test_a_check_heavier_than_the_machine_runs_alone(tmp_path: Path) -> None:
+    plan = [_check("heavy", 60), _check("stack", 5), _check("light")]
+    recorder = _run(tmp_path, plan, {})
+    assert recorder.peak == 12
+    assert not any(
+        "heavy" in running and len(running) > 1 for running in recorder.together
+    )
 
 
 def test_every_e2e_check_carries_its_stack_cpus() -> None:
     checks, _ = e2e_checks(ROOT, {}, 12)
     cpus = {each.name: each.container_cpus for each in checks}
-    # A group is admitted at its measured busy CPUs, not its compose limits.
-    assert cpus["e2e main_duckdb"] == cpus["e2e sample_postgres"] == 3.0
-    assert (
-        cpus["e2e test_demo_project"] == 3.0 < compose_cpus(ROOT / "stack/compose.yml")
-    )
-    assert (
-        cpus["e2e test_upgrade_from_wheel"]
-        == 3.0
-        < compose_cpus(ROOT / "apps/api/test/compose.yml")
+    monitored = compose_cpus(ROOT / "stack/compose.yml", ("restarts_only",))
+    assert (cpus["e2e main_duckdb"], cpus["e2e sample_postgres"]) == (9.5, 7.5)
+    assert cpus["e2e main_duckdb"] == monitored
+    assert cpus["e2e test_upgrade_from_wheel"] == compose_cpus(
+        ROOT / "apps/api/test/compose.yml"
     )
     assert cpus["e2e no_stack"] == cpus["e2e test_own_source"] == 0.0
     assert all(value >= 0 for value in cpus.values())
@@ -325,8 +320,6 @@ def full_plan() -> dict[str, dict[str, object]]:
     with pytest.MonkeyPatch.context() as patch:
         patch.chdir(ROOT)
         patch.setenv("MB_TEST_ROTATION", "all")
-        # The 12-CPU test VM's budget, whatever this machine has.
-        patch.setenv(CONTAINER_CPUS_ENV, "24")
         result = CliRunner().invoke(
             app, ["check", "--all", "--e2e", "--dry-run", "--jobs", "12", "--json"]
         )
@@ -391,7 +384,8 @@ def _ordered(
                 name,
                 "test",
                 (name,),
-                container_cpus=float(plan[name]["container_cpus"]),
+                weight=int(str(plan[name]["weight"])),
+                container_cpus=float(str(plan[name]["container_cpus"])),
             ),
         )
         for index, name in enumerate(names)
@@ -410,46 +404,19 @@ HEAVY = (
 )
 
 
-@pytest.mark.parametrize(
-    ("names", "started"),
-    [
-        # The e2e groups come first, at their measured 3 CPUs each: the first
-        # heavy suite fits beside them, and the rest queue behind it.
-        (
-            [*E2E_PAIR, *HEAVY, "ruff_check"],
-            [*E2E_PAIR, "pytest apps/cli: check", "ruff_check"],
-        ),
-        # The heavy suites come first: the runner's six workers, each with its
-        # own Postgres and jobs container, do not fit beside apps/cli's, and
-        # what follows queues behind them.
-        (
-            [*HEAVY, *E2E_PAIR, "ruff_check"],
-            ["pytest apps/cli: check", "ruff_check"],
-        ),
-    ],
-)
-def test_two_e2e_groups_and_the_heavy_suites_no_longer_run_together(
-    full_plan: dict[str, dict[str, object]],
-    names: list[str],
-    started: list[str],
+@pytest.mark.parametrize("names", [[*E2E_PAIR, *HEAVY], [*HEAVY, *E2E_PAIR]])
+def test_the_checks_of_the_overloaded_runs_no_longer_start_together(
+    full_plan: dict[str, dict[str, object]], names: list[str]
 ) -> None:
+    """The 3 and 14 December runs held all of these at once, load 35 to 55."""
+    cpus = load_cpu_ledger(ROOT)
+    cost = partial(check_cost, jobs=12, expected_cpus=cpus)
     pending = _ordered(full_plan, names)
     admission = _admit(
-        pending,
-        [],
-        {},
-        jobs=12,
-        cost=lambda _: 1,
-        container_budget=24.0,
-        expected_seconds=None,
-        now=0.0,
+        pending, [], {}, jobs=12, cost=cost, expected_seconds=None, now=0.0
     )
-    admitted = [each.name for _, each in admission.starts]
-    assert admitted == started
-    assert sum(each.container_cpus for _, each in admission.starts) <= 24.0
-    # The 3 December gate ran both groups beside five suites, 49.5 CPUs of
-    # limits; the groups now count 3 CPUs each, so 41.5 here.
-    assert sum(each.container_cpus for _, each in pending) > 24.0 + 12
+    assert sum(cost(each) for _, each in pending) > 12
+    assert 0 < sum(cost(each) for _, each in admission.starts) <= 12
 
 
 def test_worker_cpus_reads_compose_services_and_testkit_constants(
@@ -481,14 +448,14 @@ def test_the_anfra_fixture_passes_its_declared_cpu_limit_to_docker() -> None:
     assert ANFRA_SERVER_CPUS == 2.0
 
 
-@pytest.mark.parametrize(
-    ("budget", "workers"),
-    [(24.0, 6), (16.0, 3), (12.0, 2), (8.0, 1), (4.0, 1)],
-)
-def test_a_suite_gets_the_workers_whose_containers_fit_the_budget(
-    monkeypatch: pytest.MonkeyPatch, budget: float, workers: int
+@pytest.mark.parametrize(("asked", "workers"), [(None, 6), ("8", 8)])
+def test_a_suite_counts_its_workers_containers_for_the_workers_it_gets(
+    monkeypatch: pytest.MonkeyPatch, asked: str | None, workers: int
 ) -> None:
-    monkeypatch.delenv("MB_TEST_WORKERS_RUNNER", raising=False)
+    if asked is None:
+        monkeypatch.delenv("MB_TEST_WORKERS_RUNNER", raising=False)
+    else:
+        monkeypatch.setenv("MB_TEST_WORKERS_RUNNER", asked)
     suite = Invocation(
         "pytest stack/runner",
         "python",
@@ -496,60 +463,9 @@ def test_a_suite_gets_the_workers_whose_containers_fit_the_budget(
         container_cpus=5.75 + 3.0,
         worker_container_cpus=3.0,
     )
-    planned = registry.suite_invocation(suite, 12, budget)
+    planned = registry.suite_invocation(suite, 12)
     assert planned.weight == workers
     assert planned.argv[planned.argv.index("-n") + 1] == str(workers)
     assert planned.container_cpus == 5.75 + 3.0 * workers
-    # One that cannot fit with a single worker still runs, alone.
-    assert planned.container_cpus <= budget or workers == 1
     # Planning twice, as mb check does, keeps the stack counted once.
-    assert registry.suite_invocation(planned, 12, budget) == planned
-
-
-def test_a_person_s_worker_count_wins_over_the_container_budget(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setenv("MB_TEST_WORKERS_RUNNER", "8")
-    suite = Invocation(
-        "pytest stack/runner",
-        "python",
-        ("uv", "run", "pytest", "-q", "stack/runner"),
-        container_cpus=5.75 + 3.0,
-        worker_container_cpus=3.0,
-    )
-    planned = registry.suite_invocation(suite, 12, 24.0)
-    assert (planned.weight, planned.container_cpus) == (8, 5.75 + 24.0)
-
-
-@pytest.mark.parametrize(
-    ("workers", "stack", "per_worker", "budget", "granted"),
-    [(6, 5.75, 0.0, 1.0, 6), (6, 5.75, 3.0, 24.0, 6), (6, 30.0, 1.0, 24.0, 1)],
-)
-def test_workers_within_never_grants_none(
-    workers: int, stack: float, per_worker: float, budget: float, granted: int
-) -> None:
-    assert workers_within(workers, stack, per_worker, budget) == granted
-
-
-def test_a_suite_heavier_than_the_budget_with_one_worker_runs_alone(
-    tmp_path: Path,
-) -> None:
-    heavy = registry.suite_invocation(
-        Invocation(
-            "pytest stack/runner",
-            "python",
-            ("uv", "run", "pytest", "-q", "stack/runner"),
-            container_cpus=10.0 + 3.0,
-            worker_container_cpus=3.0,
-        ),
-        12,
-        12.0,
-    )
-    assert (heavy.weight, heavy.container_cpus) == (1, 13.0)
-    # The fake executor runs a check by its name.
-    plan = [replace(heavy, argv=(heavy.name,)), _check("e2e", 9.5), _check("ruff")]
-    recorder = _run(tmp_path, plan, budget=12, wait_for={"pytest stack/runner": "ruff"})
-    assert recorder.peak == 13.0
-    assert not any(
-        {"pytest stack/runner", "e2e"} <= running for running in recorder.together
-    )
+    assert registry.suite_invocation(planned, 12) == planned

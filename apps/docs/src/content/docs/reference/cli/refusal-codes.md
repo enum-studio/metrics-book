@@ -119,6 +119,7 @@ and add a line under Changes. Do not delete the row.
 | `build.disk_floor` | current |
 | `build.duckdb_headroom` | current |
 | `publish.lake_refused` | current |
+| `publish.served_tables` | current |
 | `lake.setting_out_of_range` | current |
 | `lake.location_refused` | current |
 | `lake.option_refused` | current |
@@ -307,6 +308,7 @@ and add a line under Changes. Do not delete the row.
 | `check.deadline` | current |
 | `check.duration_exceeded` | current |
 | `check.cpu_ledger_invalid` | current |
+| `check.cpu_ledger_low` | current |
 | `check.duration_ledger_invalid` | current |
 | `check.unknown_name` | current |
 | `check.duration_missing` | current |
@@ -449,6 +451,8 @@ and add a line under Changes. Do not delete the row.
 | `pages.bridge_needs_sum` | current |
 | `pages.drivers_needs_product` | current |
 | `pages.exists` | current |
+| `pages.figure_label` | current |
+| `pages.figure_repeated` | current |
 | `pages.link_parameter` | current |
 | `pages.map_dataset` | current |
 | `pages.notice_value` | current |
@@ -487,6 +491,8 @@ and add a line under Changes. Do not delete the row.
 | `pages.unknown_metric` | current |
 | `pages.unknown_page` | current |
 | `pages.unknown_record_type` | current |
+| `pages.where_is_breakdown` | current |
+| `pages.where_value` | current |
 | `palette.categorical.chroma` | current |
 | `palette.categorical.lightness` | current |
 | `palette.categorical.separation.deutan` | current |
@@ -591,6 +597,7 @@ and add a line under Changes. Do not delete the row.
 | `secrets.value_on_command_line` | current |
 | `secrets.value_too_large` | current |
 | `serving_directory_unsafe` | current |
+| `serving_limits_invalid` | current |
 | `serving_manifest_unsupported` | current |
 | `serving_retirement_unreadable` | current |
 | `shell.guide_listed_twice` | current |
@@ -1004,6 +1011,13 @@ owner and decides access; a label never does (`docs/decisions/access.md`).
 
 ## Changes
 
+- 2026-12-14: `publish.served_tables` added. On a duckdb warehouse, publish
+  could not write the run's marts as DuckDB tables, or the file it wrote does
+  not hold exactly the marts. The last run stays served.
+  `build.disk_floor` now also refuses a publish without room for those tables.
+- 2026-12-14: `serving_limits_invalid` added. `serve_init` could not read
+  `MB_ANFRA_MEMORY`, such as `1.5g`, or `ANFRA_SCRATCH_MAX_BYTES`, such as
+  `20GiB`. Write whole MiB or GiB for the first, and bytes for the second.
 - 2026-12-14: `pages.table_totals` added. `mb check` refuses a table with both
   `totals` and `segments`: a segment narrows the rows a reader sees, and the
   total would still cover every row.
@@ -1017,6 +1031,11 @@ owner and decides access; a label never does (`docs/decisions/access.md`).
   `semantic/metric_values.yml`. It read a path no project has, so a budget
   split by a tagged dimension gave no warning. It may now show one; a warning
   does not fail `mb check`.
+- 2026-12-14: `pages.where_value`, `pages.where_is_breakdown`,
+  `pages.figure_label` and `pages.figure_repeated` added for a tile, trend line
+  or table column limited by `where`. `pages.breakdown_not_offered` also refuses
+  a `where` the metric does not offer, and `pages.column_label_empty` and
+  `pages.column_label_long` also cover the label of a tile or a trend line.
 - 2026-12-14: `chain_skip_load_invalid` and `chain_load_incomplete` added. The
   first: a chain's `skip_load` argument is not true or false, or the chain is a
   scheduled one, which always loads. The second: `skip_load` was asked for, but

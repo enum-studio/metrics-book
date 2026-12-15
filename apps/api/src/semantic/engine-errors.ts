@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { parse } from "yaml";
 import { z } from "zod";
-import { aqlLiteral } from "../services/metric-values-data.js";
+import { aqlLiteral } from "@metrics-book/charts/page-queries";
 
 /** EngineDetail as the REST schema and MCP output name it. */
 export const engineDetailShape = z

@@ -1,4 +1,10 @@
-import { partNames, type PartPeriod } from "@metrics-book/charts/page-queries";
+import {
+  type Figure,
+  figureAql,
+  figureFilter,
+  partNames,
+  type PartPeriod,
+} from "@metrics-book/charts/page-queries";
 import {
   queryOptions,
   skipToken,
@@ -32,6 +38,8 @@ export type Point = { date: string; value: number | null };
 
 type TileDisplay = {
   label: string;
+  /** What a figure with the page's own label measures (`figureAbout`). */
+  about?: string;
   format: string | null;
   direction: Direction;
   /** A north-star metric's tile is drawn larger. */
@@ -49,6 +57,15 @@ export function directionOfTag(tag: string | null | undefined): Direction {
       : null;
 }
 
+/**
+ * What a figure under the page's own label measures: the governed metric's
+ * name and, when it is limited, its filter in words.
+ */
+export const figureAbout = (name: string, figure: Pick<Figure, "where">) =>
+  [name, figureFilter(figure)]
+    .flatMap((line) => (line === null ? [] : [`${line}.`]))
+    .join(" ");
+
 export function tileDefinition(
   metric: Pick<PageMetricDescriptor, "label" | "format" | "tags">,
   ref: MetricRef,
@@ -58,8 +75,10 @@ export function tileDefinition(
       .find((each) => each.startsWith("direction:"))
       ?.slice("direction:".length),
   );
+  const name = metric.label ?? ref.metric;
   return {
-    label: metric.label ?? ref.metric,
+    label: ref.heading ?? name,
+    ...(ref.heading !== undefined && { about: figureAbout(name, ref) }),
     format: metric.format,
     direction,
     hero: metric.tags.includes("tier:north_star"),
@@ -153,10 +172,7 @@ export const tileQuery = (
       const metric =
         descriptor?.metric ??
         (await metricDefinition(client, ref, descriptor?.viewer));
-      const { label, format, direction, hero, tags } = tileDefinition(
-        metric,
-        ref,
-      );
+      const display = tileDefinition(metric, ref);
       const date = metric.values?.date ?? null;
       const scalar = (range: Range, part: PartPeriod) =>
         source === undefined
@@ -177,11 +193,7 @@ export const tileQuery = (
           : null,
       ]);
       const summary: TileSummary = {
-        label,
-        format,
-        direction,
-        hero,
-        tags,
+        ...display,
         value: value.value,
         comparison: comparison?.value ?? null,
         spark: spark?.points ?? [],
@@ -250,7 +262,7 @@ async function scalarReads(
         client,
         signal,
         first.ref.dataset,
-        tiles.map(({ ref }) => ref.metric),
+        tiles.map(({ ref }) => figureAql(ref)),
         first.date,
         range,
         input,
@@ -432,7 +444,7 @@ export const trendQuery = (
       const metric =
         descriptor?.metric ??
         (await metricDefinition(client, ref, descriptor?.viewer));
-      const { label, format, direction } = tileDefinition(metric, ref);
+      const { label, about, format, direction } = tileDefinition(metric, ref);
       const date = metric.values?.date ?? null;
       if (date === null)
         throw new ApiError(
@@ -460,6 +472,7 @@ export const trendQuery = (
       ]);
       return {
         label,
+        ...(about !== undefined && { about }),
         format,
         direction,
         current: current.points,
