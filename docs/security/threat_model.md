@@ -3055,7 +3055,7 @@ policies sync` writes the core's copy, all or none, and refuses to replace a
   from this caller. The public
   demo and a view-as may read it, with the same decisions for their principal.
   Tests: `catalog-facts_security_test.ts`,
-  `authorization-matrix_security_test.ts`.
+  `authorization-matrix_security_test.ts`, `impersonation_security_test.ts`.
 - Tests: `apps/api/src/services/catalog_security_test.ts`, which covers:
   - every role, against the real Cerbos image;
   - hidden answering the same as missing;

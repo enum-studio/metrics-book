@@ -965,7 +965,10 @@ describe("every REST endpoint", () => {
     // gets what of either.
     // 144 and 145: /api/v1/map-tiles and one of its tiles, the street map of the
     // places the pages name; rest/map-tiles_security_test.ts proves who reads them.
-    expect(paths.size).toBe(145);
+    // 146: /api/v1/catalog/models/:name/pages, the pages that use a model. The
+    // walk above proves it refuses without a credential, and
+    // services/catalog-facts_security_test.ts which pages it names to whom.
+    expect(paths.size).toBe(146);
     for (const path of [
       "/api/v1/cache",
       "/api/v1/alerts",
