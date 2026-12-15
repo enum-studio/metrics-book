@@ -674,3 +674,26 @@ def test_stored_operations_are_exact_and_unknown_still_refuses() -> None:
         wire.operation("download_query_result_link")
     assert caught.value.exit_code == 2
     assert caught.value.refusals[0].code == codes.USAGE
+
+
+def test_only_a_download_refuses_a_json_call() -> None:
+    refused = set()
+    without_content = set()
+    for name in wire._ALLOWED:
+        for status, reply in wire._definition(name)["responses"].items():
+            if status.startswith("2") and "content" not in reply:
+                without_content.add((name, status))
+        try:
+            wire.operation(name, json_response=True)
+        except RefusalError as error:
+            assert error.refusals[0].code == codes.USAGE
+            refused.add(name)
+    assert refused == {
+        "download_query_result",
+        "get_page_export",
+        "get_page_preview",
+        "get_report_preview",
+    }
+    # A browser's read ahead of a click; mb never asks for one, so it refuses
+    # this reply as remote.protocol. Decide the same for any name added here.
+    assert without_content == {("read_page", "204")}
