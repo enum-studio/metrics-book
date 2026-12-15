@@ -13,17 +13,17 @@ export const STREETS = "streets";
 /** District names the streets' tiles hold only from zoom 12, so the opening view has them too. */
 export const DISTRICTS = "districts";
 
-type Tone = "transit" | "green" | "place";
+type Tone = "transit" | "garden" | "place";
 
 /** The landmarks a map names, each with its pictogram and one of three quiet tones. */
 const LANDMARKS: Readonly<Record<string, readonly [IconName, Tone]>> = {
   station: ["train-front", "transit"],
   aerodrome: ["plane", "transit"],
   ferry_terminal: ["ship", "transit"],
-  park: ["tree-palm", "green"],
-  golf_course: ["flag", "green"],
-  zoo: ["tree-palm", "green"],
-  beach: ["umbrella", "green"],
+  park: ["tree-palm", "garden"],
+  golf_course: ["flag", "garden"],
+  zoo: ["tree-palm", "garden"],
+  beach: ["umbrella", "garden"],
   marina: ["anchor", "transit"],
   mall: ["shopping-bag", "place"],
   hospital: ["hospital", "place"],
@@ -166,7 +166,7 @@ export function basemapLayers(
   });
   const tone = {
     transit: colours.transit,
-    green: colours.parkLabel,
+    garden: colours.parkLabel,
     place: colours.place,
   };
   const named = Object.entries(LANDMARKS);
@@ -481,8 +481,8 @@ export function basemapLayers(
           ["get", "kind"],
           of("transit"),
           tone.transit,
-          of("green"),
-          tone.green,
+          of("garden"),
+          tone.garden,
           tone.place,
         ],
         "text-halo-color": colours.halo,

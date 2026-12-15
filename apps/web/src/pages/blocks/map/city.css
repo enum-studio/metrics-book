@@ -3,7 +3,6 @@
    from the map's foot. A print has all of it in the page's flow. */
 
 .city {
-  --city-float: 0 1px 2px rgb(0 0 0 / 0.18), 0 2px 8px rgb(0 0 0 / 0.12);
   position: relative;
   isolation: isolate;
   min-width: 0;
@@ -59,7 +58,7 @@
 .city-chip,
 .city-missing {
   background: var(--mb-surface-raised, var(--mb-surface));
-  box-shadow: var(--city-float);
+  box-shadow: var(--shadow-float);
   color: var(--mb-ink-secondary);
 }
 
@@ -69,7 +68,7 @@
   z-index: 2;
   display: flex;
   overflow: hidden;
-  border-radius: 10px;
+  border-radius: var(--radius-control);
 }
 .city-zoom {
   right: var(--space-3);
@@ -109,7 +108,7 @@
   right: 0;
   bottom: 0;
   padding: 2px var(--space-2);
-  border-top-left-radius: 6px;
+  border-start-start-radius: var(--radius-control);
   background: color-mix(in srgb, var(--mb-surface) 78%, transparent);
   color: var(--mb-ink-secondary);
   font-size: 11px;
@@ -125,7 +124,7 @@
   right: 64px;
   bottom: 34px;
   padding: var(--space-2) var(--space-3);
-  border-radius: 10px;
+  border-radius: var(--radius-control);
   font-size: var(--mb-type-meta, 13px);
 }
 
@@ -190,7 +189,7 @@
   padding-inline: 12px 2px;
   border-radius: var(--radius-pill);
   background: var(--mb-accent);
-  box-shadow: var(--city-float);
+  box-shadow: var(--shadow-float);
   color: var(--mb-accent-ink);
 }
 .city-place:focus-within {
@@ -204,7 +203,7 @@
   border: 0;
   outline: 0;
   background: transparent;
-  box-shadow: none;
+  box-shadow: var(--shadow-none);
   color: inherit;
   font-size: 14px;
   font-weight: 600;
@@ -256,13 +255,15 @@
   left: var(--space-3);
   width: 388px;
   overflow: hidden;
-  border-radius: 16px;
-  box-shadow: var(--city-float);
+  border-radius: var(--radius-sheet);
+  box-shadow: var(--shadow-float);
 }
 .city[data-layout="stacked"] .city-panel {
   margin-top: -20px;
-  border-radius: 20px 20px 0 0;
-  box-shadow: 0 -2px 10px rgb(0 0 0 / 0.14);
+  border-radius: var(--radius-sheet);
+  border-end-start-radius: var(--radius-none);
+  border-end-end-radius: var(--radius-none);
+  box-shadow: var(--shadow-float);
 }
 /* It is gone once it has slid away, and there at once when it comes back. */
 .city[data-folded] {
@@ -292,9 +293,11 @@
   width: 26px;
   height: 52px;
   place-items: center;
-  border-radius: 0 10px 10px 0;
+  border-radius: var(--radius-control);
+  border-start-start-radius: var(--radius-none);
+  border-end-start-radius: var(--radius-none);
   background: var(--mb-surface-raised, var(--mb-surface));
-  box-shadow: var(--city-float);
+  box-shadow: var(--shadow-float);
   color: var(--mb-ink-secondary);
   cursor: pointer;
   translate: 0 -50%;
@@ -319,7 +322,7 @@
 .city-grip::before {
   width: 36px;
   height: 4px;
-  border-radius: 2px;
+  border-radius: var(--radius-pill);
   background: var(--mb-input);
   content: "";
 }
@@ -378,7 +381,7 @@
 }
 .city-search:focus-within {
   border-color: var(--mb-accent);
-  box-shadow: 0 0 0 1px var(--mb-accent);
+  outline: 1px solid var(--mb-accent);
 }
 .city-search input {
   min-width: 0;
@@ -396,7 +399,7 @@
   width: 34px;
   height: 34px;
   place-items: center;
-  border-radius: 50%;
+  border-radius: var(--radius-round);
   cursor: pointer;
 }
 .city-search button:hover {
@@ -415,12 +418,10 @@
 }
 .city[data-layout="stacked"] .city-scroll {
   max-height: 36rem;
-  border-radius: inherit;
 }
 /* At the list's end the page scrolls on. */
 .city[data-sheet] .city-scroll {
   max-height: none;
-  border-radius: 0;
   overscroll-behavior: auto;
 }
 .city[data-sheet] :is(.city-head, .city-back) {
@@ -451,7 +452,7 @@
   padding-inline-start: 0;
   border: 0;
   background: transparent;
-  box-shadow: none;
+  box-shadow: var(--shadow-none);
   color: var(--mb-ink);
   font-size: 14px;
   font-weight: 600;
@@ -467,7 +468,7 @@
   gap: 14px;
   margin-block: var(--space-2) var(--space-3);
   padding: 14px;
-  border-radius: 12px;
+  border-radius: var(--radius-card);
   background: var(--mb-sunken);
 }
 .city-limit {
@@ -515,10 +516,10 @@
   width: 18px;
   height: 18px;
   border: 2px solid var(--mb-surface);
-  border-radius: 50%;
+  border-radius: var(--radius-round);
   appearance: none;
   background: var(--mb-accent);
-  box-shadow: 0 1px 3px rgb(0 0 0 / 0.3);
+  box-shadow: var(--shadow-float);
   cursor: pointer;
   pointer-events: auto;
 }
@@ -526,7 +527,7 @@
   width: 14px;
   height: 14px;
   border: 2px solid var(--mb-surface);
-  border-radius: 50%;
+  border-radius: var(--radius-round);
   background: var(--mb-accent);
   cursor: pointer;
   pointer-events: auto;
@@ -626,7 +627,7 @@
   flex: none;
   overflow: hidden;
   place-items: center;
-  border-radius: 12px;
+  border-radius: var(--radius-card);
   background: color-mix(in srgb, var(--kind) 16%, var(--mb-surface));
   color: color-mix(in srgb, var(--kind) 78%, var(--mb-ink));
 }
@@ -742,7 +743,7 @@
   width: 36px;
   height: 36px;
   order: -1;
-  border-radius: 10px;
+  border-radius: var(--radius-control);
 }
 .city[data-still] .city-photo svg {
   width: 18px;

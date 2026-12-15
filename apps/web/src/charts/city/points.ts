@@ -6,7 +6,14 @@ import type {
 } from "maplibre-gl";
 import { numeric, pointId, type Bounds, type MapPoint } from "../map-layout";
 import { textFont } from "./basemap";
-import { faded, mix, type CityColours, type CityRoles } from "./colours";
+import {
+  BLACK,
+  faded,
+  mix,
+  WHITE,
+  type CityColours,
+  type CityRoles,
+} from "./colours";
 import { imageId, PILL_RISE, pillWidth } from "./images";
 import { categoryIcon } from "./kinds";
 
@@ -30,14 +37,14 @@ export type PointData = {
 
 const NAME_SIZE = 12.5;
 
-/** White or near-black, whichever reads better on the colour. */
+/** White or black, whichever reads better on the colour. */
 export function inkOn(colour: string): string {
   const at = (from: number) => {
     const part = Number.parseInt(colour.slice(from, from + 2), 16) / 255;
     return part <= 0.04045 ? part / 12.92 : ((part + 0.055) / 1.055) ** 2.4;
   };
   const light = 0.2126 * at(1) + 0.7152 * at(3) + 0.0722 * at(5);
-  return 1.05 / (light + 0.05) >= 3 ? "#ffffff" : "#16201f";
+  return 1.05 / (light + 0.05) >= 3 ? WHITE : BLACK;
 }
 
 export type Looks = {
@@ -127,7 +134,7 @@ export function pointFeatures(
       const text = point.value === null ? "" : looks.text(point.value);
       const edge = roles.dark
         ? mix(roles.raised, roles.ink, 0.14)
-        : mix(roles.raised, "#000000", 0.08);
+        : mix(roles.raised, BLACK, 0.08);
       return {
         type: "Feature",
         id: rank,
@@ -166,14 +173,14 @@ export function pointFeatures(
           dot: imageId(
             "dot",
             colour,
-            roles.dark ? mix(roles.page, "#000000", 0.3) : "#ffffff",
+            roles.dark ? mix(roles.page, BLACK, 0.3) : WHITE,
           ),
           pin: imageId(
             "pin",
             icon,
             colour,
             ink,
-            roles.dark ? roles.page : "#ffffff",
+            roles.dark ? roles.page : WHITE,
           ),
           reach: Math.round(pillWidth(text, looks.numberFont) / 2),
         },

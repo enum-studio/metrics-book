@@ -1,4 +1,5 @@
 import type { StyleImageMetadata } from "maplibre-gl";
+import { BLACK, faded } from "./colours";
 import { ICON_PATHS, type IconName } from "./icons";
 
 /** Canvas pixels per CSS px: sharp on a retina screen and in a printed page. */
@@ -105,7 +106,7 @@ function pill(
   shape.lineTo(round, height);
   shape.arc(round, round, round, Math.PI / 2, (Math.PI * 3) / 2);
   shape.closePath();
-  context.shadowColor = "rgba(0,0,0,0.3)";
+  context.shadowColor = faded(BLACK, 0.3);
   context.shadowBlur = 3 * SCALE;
   context.shadowOffsetY = SCALE;
   context.fillStyle = ground;
@@ -134,7 +135,7 @@ function pin(icon: IconName, fill: string, ink: string, edge: string): Drawn {
   const shape = new Path2D(
     "M20 49C18.6 49 17.6 47.9 17 46.6 14 39.8 1 33.4 1 19.6A19 18.6 0 0 1 39 19.6C39 33.4 26 39.8 23 46.6 22.4 47.9 21.4 49 20 49Z",
   );
-  context.shadowColor = "rgba(0,0,0,0.38)";
+  context.shadowColor = faded(BLACK, 0.38);
   context.shadowBlur = 4 * SCALE;
   context.shadowOffsetY = SCALE;
   context.fillStyle = fill;

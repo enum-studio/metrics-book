@@ -99,6 +99,8 @@
     --radius-text-field: var(--radius-field, var(--radius-control));
     --radius-nav-search: var(--radius-field, var(--radius-nav-item));
     --shadow-card: none;
+    /* What floats on a map stands clear of any land under it. */
+    --shadow-float: 0 1px 2px rgb(0 0 0 / 0.18), 0 2px 8px rgb(0 0 0 / 0.12);
     /* A sticky column's 1px rule, drawn as a shadow so it stays with the
        column where a border would scroll away. */
     --shadow-rule-start: inset 1px 0 0 var(--mb-border);

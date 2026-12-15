@@ -8,7 +8,7 @@
 
 type Rgb = [number, number, number];
 
-const rgb = (colour: string): Rgb => {
+const toRgb = (colour: string): Rgb => {
   const hex = colour.trim().replace("#", "");
   const full = hex.length === 3 ? hex.replace(/./gu, "$&$&") : hex;
   return [0, 2, 4].map((at) =>
@@ -24,21 +24,25 @@ const hex = (parts: readonly number[]) =>
     )
     .join("")}`;
 
+/** The ends of every scale of lightness, whatever the brand. */
+export const BLACK = hex([0, 0, 0]);
+export const WHITE = hex([255, 255, 255]);
+
 /** `a` moved towards `b`: 0 is `a`, 1 is `b`. */
 export function mix(a: string, b: string, share: number): string {
-  const to = rgb(b);
+  const to = toRgb(b);
   return hex(
-    rgb(a).map((part, index) => part + ((to[index] ?? 0) - part) * share),
+    toRgb(a).map((part, index) => part + ((to[index] ?? 0) - part) * share),
   );
 }
 
 /** A colour at another opacity, for the heat layer's fade. */
 export const faded = (colour: string, opacity: number) =>
-  `rgba(${rgb(colour).join(",")},${String(opacity)})`;
+  `${hex(toRgb(colour))}${hex([opacity * 255]).slice(1)}`;
 
 /** Hue in degrees, with saturation and lightness from 0 to 1. */
-export function hsl(colour: string): [number, number, number] {
-  const [r, g, b] = rgb(colour).map((part) => part / 255) as Rgb;
+export function toHsl(colour: string): [number, number, number] {
+  const [r, g, b] = toRgb(colour).map((part) => part / 255) as Rgb;
   const high = Math.max(r, g, b);
   const low = Math.min(r, g, b);
   const light = (high + low) / 2;
@@ -101,7 +105,7 @@ function brandHue(
   let found = wanted;
   let nearest = reach;
   for (const colour of candidates) {
-    const [hue, saturation] = hsl(colour);
+    const [hue, saturation] = toHsl(colour);
     if (saturation < 0.15) continue;
     const apart = Math.abs(((hue - wanted + 540) % 360) - 180);
     if (apart < nearest) {
@@ -125,20 +129,20 @@ export function cityColours(roles: CityRoles) {
     const road = mix(land, fromHsl(slate, 0.3, 0.6), 0.32);
     return {
       land,
-      water: mix(ground, "#000000", 0.42),
+      water: mix(ground, BLACK, 0.42),
       park: mix(land, fromHsl(green, 0.5, 0.42), 0.3),
       sand: mix(land, fromHsl(yellow, 0.5, 0.55), 0.08),
       built: mix(land, roles.ink, 0.03),
       building: roles.ink,
       road,
-      casing: mix(land, "#000000", 0.18),
+      casing: mix(land, BLACK, 0.18),
       highway: mix(land, fromHsl(slate, 0.42, 0.62), 0.62),
-      highwayCasing: mix(land, "#000000", 0.3),
+      highwayCasing: mix(land, BLACK, 0.3),
       rail: mix(land, roles.ink, 0.22),
       border: mix(land, roles.ink, 0.36),
       label: mix(roles.inkSecondary, land, 0.12),
       strong: roles.ink,
-      halo: mix(ground, "#000000", 0.25),
+      halo: mix(ground, BLACK, 0.25),
       waterLabel: fromHsl(water, 0.35, 0.58),
       parkLabel: fromHsl(green, 0.34, 0.66),
       shield: mix(land, fromHsl(slate, 0.42, 0.62), 0.4),
@@ -163,11 +167,11 @@ export function cityColours(roles: CityRoles) {
     border: mix(land, roles.ink, 0.4),
     label: roles.inkSecondary,
     strong: roles.ink,
-    halo: "#ffffff",
+    halo: WHITE,
     waterLabel: fromHsl(water, 0.5, 0.34),
     parkLabel: fromHsl(green, 0.45, 0.3),
     shield: fromHsl(slate, 0.5, 0.42),
-    shieldInk: "#ffffff",
+    shieldInk: WHITE,
     transit: fromHsl(slate, 0.3, 0.42),
     place: roles.inkMuted,
   };
@@ -188,9 +192,9 @@ export function readCityRoles(
     const colour = read(`mb-${name}`);
     return /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/iu.test(colour) ? colour : otherwise;
   };
-  const surface = role("surface", dark ? "#101a1e" : "#ffffff");
-  const ink = role("ink", dark ? "#f2f2ee" : "#1c1c1a");
-  const accent = role("accent", role("current", "#2f6e55"));
+  const surface = role("surface", dark ? BLACK : WHITE);
+  const ink = role("ink", dark ? WHITE : BLACK);
+  const accent = role("accent", role("current", ink));
   return {
     page: role("page", surface),
     surface,
@@ -201,9 +205,9 @@ export function readCityRoles(
     inkMuted: role("ink-muted", mix(ink, surface, 0.4)),
     border: role("border", mix(surface, ink, 0.12)),
     accent,
-    accentInk: role("accent-ink", dark ? "#101a1e" : "#ffffff"),
-    better: role("better", "#337347"),
-    warning: role("warning", "#b36a07"),
+    accentInk: role("accent-ink", surface),
+    better: role("better", accent),
+    warning: role("warning", accent),
     categorical: series("cat", 8),
     sequential: series("seq", 7),
     dark,
