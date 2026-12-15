@@ -514,6 +514,7 @@ const recordService = createRecordService({
   maskingKey: maskingKey(config.authSecret),
 });
 const metricOwners = createMetricOwners({
+  queries,
   logger,
   pool: limiterPool,
   authorizer,

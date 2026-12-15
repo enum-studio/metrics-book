@@ -30,18 +30,24 @@ export function ScoreRing({ score, band }: { score: number; band: Band }) {
   );
 }
 
-/** A share of its points as a bar; the numbers beside it say the same in words. */
+/**
+ * A share of its points as a bar; the numbers beside it say the same in words.
+ * A full bar is drawn quieter, so the eye goes to the ones with points missing.
+ */
 export function Bar({ value, max }: { value: number; max: number }) {
   const share = max > 0 ? Math.max(0, Math.min(1, value / max)) : 0;
   return (
     <svg
       className="quality-bar"
-      viewBox="0 0 100 4"
-      preserveAspectRatio="none"
+      data-full={share === 1 ? "" : undefined}
       aria-hidden="true"
     >
-      <rect className="quality-bar-track" width="100" height="4" />
-      <rect className="quality-bar-fill" width={share * 100} height="4" />
+      <rect className="quality-bar-track" width="100%" height="100%" />
+      <rect
+        className="quality-bar-fill"
+        width={`${String(share * 100)}%`}
+        height="100%"
+      />
     </svg>
   );
 }

@@ -24,6 +24,12 @@ import {
 import type { RecordStore, StoredRecord } from "./record-store.js";
 import type { MaskingAudit } from "../access/policy-tags.js";
 import {
+  createTargetAccess,
+  holdsTargets,
+  joinedMasking,
+  targetReadRefusal,
+} from "./target-access.js";
+import {
   type NarrowRowRule,
   narrowMeetsRules,
   publishedRowPolicies,
@@ -64,7 +70,7 @@ export type RecordDeps = {
   recordTypes: readonly CatalogRecordType[];
   /** api_rw reads the catalog's semantic memberships; narrow masking reads one snapshot. */
   pool: Pick<Pool, "query"> & ReadPool;
-  queries?: Pick<QueryService, "queryDataset">;
+  queries?: Pick<QueryService, "queryDataset" | "metricReading">;
   /** Backed by the deadlined audit_writer pool. */
   audit: AuditLog;
   /** The HMAC key of sha256 masks, the query service's; without it a keyed narrow mask is unavailable. */
@@ -263,7 +269,8 @@ export async function recordReadDecisions(
 /**
  * Reads of records. A record is read when Cerbos allows `read` on its type and
  * the person may `query` every catalog dataset containing its entity model
- * (for an attach type, its metric). Row policies also restrict entity keys and
+ * (for an attach type, its metric). A period record, a target, is read only by
+ * a person who may see its metric's own value (target-access.ts). Row policies also restrict entity keys and
  * the stored scope of attachments.
  * A type or dataset the person may not read answers like a type that is missing.
  */
@@ -279,6 +286,42 @@ export function createRecordService({
   tagPolicies = catalogTagPolicies(pool),
 }: RecordDeps) {
   const byName = new Map(recordTypes.map((type) => [type.name, type]));
+  const targetAccess = createTargetAccess({
+    pool,
+    authorizer,
+    tagPolicies,
+    ...(queries && { queries }),
+  });
+
+  /** A page export's release is rechecked for the tags its records show in the clear. */
+  const foldIntoExport = async (principal: Principal, audit: MaskingAudit) => {
+    if (principal.page_export)
+      await pool.query(
+        "select public.page_export_note_masking($1::uuid,$2::jsonb)",
+        [principal.page_export.id, JSON.stringify(audit)],
+      );
+  };
+
+  /**
+   * Refuses the targets of a metric whose own value this reader may not see,
+   * with the value's refusal, and answers the decision for the audit row
+   * otherwise. Records that are no targets are not asked about.
+   */
+  async function readTargets(
+    principal: Principal,
+    type: CatalogRecordType,
+    metric: string | null | undefined,
+    keepMasking: (audit: MaskingAudit) => void,
+  ): Promise<MaskingAudit | undefined> {
+    if (!holdsTargets(type)) return undefined;
+    if (metric === null || metric === undefined)
+      throw notFound("record_type_not_found");
+    const { refusal, masking } = await targetAccess(principal, metric);
+    if (masking) keepMasking(masking);
+    if (refusal !== null) throw targetReadRefusal(refusal, metric);
+    if (masking) await foldIntoExport(principal, masking);
+    return masking;
+  }
 
   /**
    * Masks every record's narrow for the reader, as a query masks its output
@@ -324,11 +367,7 @@ export function createRecordService({
         ? record
         : { ...record, narrow, masked_fields };
     });
-    if (principal.page_export && masking.decided)
-      await pool.query(
-        "select public.page_export_note_masking($1::uuid,$2::jsonb)",
-        [principal.page_export.id, JSON.stringify(masking.audit)],
-      );
+    if (masking.decided) await foldIntoExport(principal, masking.audit);
     return { records: masked, masking: masking.audit };
   }
 
@@ -423,7 +462,14 @@ export function createRecordService({
         const datasets = await recordDatasets(pool, attach, {
           metric: query.metric,
         });
-        await decide(principal, attach, datasets, query.metric);
+        const type = await decide(principal, attach, datasets, query.metric);
+        // Before the row rules and the records: a refusal says nothing of them.
+        const target = await readTargets(
+          principal,
+          type,
+          query.metric,
+          keepMasking,
+        );
         const rowRules = await recordNarrowRules(
           pool,
           catalog,
@@ -449,10 +495,13 @@ export function createRecordService({
                 ? { metric: query.metric }
                 : null,
           },
-          keepMasking,
+          (audit) => {
+            keepMasking(joinedMasking(target, audit) ?? audit);
+          },
         );
+        const decided = joinedMasking(target, masking);
         return {
-          ...(masking && { masking }),
+          ...(decided && { masking: decided }),
           answer: {
             records,
             ...(query.limit === undefined
@@ -584,9 +633,12 @@ export function createRecordService({
               error.code === "records.split_binding_conflict") ||
             // A picked member of a breakdown masked for the reader: its
             // notes would answer a filter on a masked value.
+            // So do those of a metric whose value is withheld, where the
+            // project's notes are period records.
             (error.status === 403 &&
               (error.code === "masked_field_filter" ||
-                error.code === "masked_field_denied")))
+                error.code === "masked_field_denied" ||
+                error.code === "masked_field_use")))
         )
           return none;
         throw error;
@@ -609,6 +661,7 @@ export function createRecordService({
           const declared = byName.get(name);
           let datasets: string[];
           let narrowRules: NarrowRowRule[] = [];
+          let targets: MaskingAudit | undefined;
           if (declared?.attach === undefined) {
             datasets =
               declared?.entity === undefined
@@ -638,6 +691,17 @@ export function createRecordService({
               const metric = target.attach_metric;
               datasets = await recordDatasets(pool, declared, { metric });
               await decide(principal, declared, datasets, metric ?? undefined);
+              // As every refusal below: one for this id would confirm it exists.
+              targets = await readTargets(
+                principal,
+                declared,
+                metric,
+                keepMasking,
+              ).catch((error: unknown) => {
+                if (error instanceof ServiceError && error.status === 403)
+                  throw notFound("record_type_not_found");
+                throw error;
+              });
               // A split key bound to several fields refuses a list read. The
               // history answers like a missing record instead, because a
               // refusal for this id would tell the reader the record exists.
@@ -668,7 +732,9 @@ export function createRecordService({
                   rules,
                   split: declared.attach.date === "period" ? { metric } : null,
                 },
-                keepMasking,
+                (audit) => {
+                  keepMasking(joinedMasking(targets, audit) ?? audit);
+                },
               ).catch((error: unknown) => {
                 if (
                   error instanceof ServiceError &&
@@ -704,12 +770,15 @@ export function createRecordService({
                   ? { metric: versions[0]?.attach_metric }
                   : null,
             },
-            keepMasking,
+            (audit) => {
+              keepMasking(joinedMasking(targets, audit) ?? audit);
+            },
           );
+          const decided = joinedMasking(targets, masking);
           return {
             answer: { records },
             rows: records.length,
-            ...(masking && { masking }),
+            ...(decided && { masking: decided }),
           };
         },
         requestId,

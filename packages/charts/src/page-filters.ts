@@ -432,6 +432,38 @@ export function trendRanges(
   };
 }
 
+/** The last day of a trend's step, given the day it starts on. */
+const stepEnd = (step: string, grain: TrendGrain) => {
+  const start = step.slice(0, 10);
+  return grain === "day"
+    ? start
+    : addDays(grain === "week" ? addDays(start, 7) : addMonths(start, 1), -1);
+};
+
+/** The periods that ended before today; every other one holds today. */
+const ENDED: readonly Period[] = [
+  "yesterday",
+  "last_month",
+  "last_quarter",
+  "last_year",
+];
+
+/**
+ * Whether a step holds only part of its days: `running` where it holds today,
+ * `cut` where a period that is over ends inside it, else null. Today counts as
+ * part of a day, so a step that ends today is still running.
+ */
+export function unfinishedStep(
+  step: string,
+  grain: TrendGrain,
+  { period, range }: Pick<PageFilters, "period" | "range">,
+): "running" | "cut" | null {
+  const end = stepEnd(step, grain);
+  const running = !ENDED.includes(period);
+  if (end < range.end || (end === range.end && !running)) return null;
+  return running ? "running" : "cut";
+}
+
 /** The comparison line's name where a person reads it: "Last year" when the trend compares a year earlier. */
 export const trendComparisonName = (grain: TrendGrain, compare: Compare) =>
   grain === "month" || compare === "prior_year"

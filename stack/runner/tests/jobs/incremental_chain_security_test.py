@@ -451,12 +451,12 @@ def test_people_read_what_a_clean_build_gives_after_every_other_kind_of_run(
     assert "d1" in shop.stored_lines(), step
     check(step, loaded)
 
-    # The next run must still see those lines as new to the mart, and the changed
-    # SQL reaches only their days: the others keep the old rule, and no number in
-    # the new column. Known fault: were this run another commit, the lineage step
-    # would not know what the failed one left in the intermediate model, and would
-    # lock every column until a full refresh.
+    # The fix is a commit of its own. Its run must still see those lines as new to
+    # the mart, and the changed SQL reaches only their days: the others keep the
+    # old rule, and no number in the new column. It must also know what the failed
+    # run left in the intermediate model, or every column locks.
     step = "the run after a failed one"
+    shop.commit()
     shop.holds(shop.corrected("d2", "2026-01-11 01:00:00", net_sales="99.00"))
     chain(step)
     built = {"2026-01-06", "2026-01-09"}
