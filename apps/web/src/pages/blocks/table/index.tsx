@@ -34,6 +34,7 @@ import { figureAbout } from "../data";
 import { accountQueryReference } from "../../../api/account-reference";
 import { pagesSearch } from "../../../url-state";
 import { linkedPage } from "../../entity";
+import { BlockToolsHint } from "../../hint";
 import { LargeBlock, LargeViewButton, useLargeView } from "../large-view";
 import { BlockEmpty, BlockFailure } from "../state";
 import { inputsOf, type BlockProps } from "../types";
@@ -619,7 +620,8 @@ export default function Table(props: BlockProps) {
             <DownloadCsv csv={answer.data.csv} />
           ))}
         {!whole && (
-          <div className="ml-auto flex">
+          <div className="ml-auto flex items-center gap-2">
+            <BlockToolsHint />
             <LargeViewButton large={large} />
           </div>
         )}
