@@ -210,7 +210,7 @@ It does not add scanners unless combined with `--all`.
 | `mb check --area` | checks and every test of each changed area | an agent whose change reaches across its area, or a maintainer before merging a phase |
 | `mb check --all` | every file, area suites and security scanners; agent evals only with `MB_TEST_ROTATION=all` | a maintainer; add `--e2e` for the merge to `main`; releases set full rotation |
 
-Changes are relative to the merge base with `main`, including uncommitted and untracked files.
+Changes are relative to the merge base with `main` or `origin/main`, whichever is closer to `HEAD`, including uncommitted and untracked files. Nothing is fetched.
 The merge gate points its checkout's `refs/worktree/changes-base` at the last main SHA whose gate run passed, and changes are relative to that commit, because one push can land several merges. The ref is per worktree, so the temporary repositories tests make never see it.
 Without it, a detached checkout at a commit `main` or `origin/main` already holds compares with the merge base of that commit's parents, which counts both sides because Git does not record which parent was `main`, but misses earlier commits of the same push. A root commit compares with the empty tree; a shallow checkout fails.
 `--staged` selects staged files instead; it cannot be combined with `--all`.

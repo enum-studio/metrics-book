@@ -394,9 +394,25 @@ export async function startAnfraFixture(
  * added inside the `dataset` definition, as a project's own definitions in
  * git would add it, over the template's DuckDB marts.
  */
-export async function startAnfraFixtureWithDefinitions(
+export const startAnfraFixtureWithDefinitions = (
   dataset: string,
   aml: string,
+): Promise<AnfraFixture> =>
+  startAnfraFixtureWithSemantics((root) => {
+    const file = join(root, "datasets", `${dataset}.dataset.aml`);
+    const text = readFileSync(file, "utf8").trimEnd();
+    if (!text.endsWith("}")) throw new Error(`${file} does not end in }`);
+    writeFileSync(file, `${text.slice(0, -1)}\n${aml}\n}\n`);
+  });
+
+/**
+ * The same over the template's semantic files as `change` leaves them in their
+ * folder, on the template's DuckDB marts or as `start` serves that folder.
+ */
+export async function startAnfraFixtureWithSemantics(
+  change: (root: string) => void,
+  start = (semanticRoot: string): Promise<AnfraFixture> =>
+    startAnfraFixture("engine", undefined, false, { semanticRoot }),
 ): Promise<AnfraFixture> {
   const root = mkdtempSync(
     join(CHECKOUT, ".metrics_book/state/anfra-definitions-"),
@@ -404,13 +420,8 @@ export async function startAnfraFixtureWithDefinitions(
   try {
     for (const part of ["models", "datasets"])
       cpSync(join(SEMANTIC, part), join(root, part), { recursive: true });
-    const file = join(root, "datasets", `${dataset}.dataset.aml`);
-    const text = readFileSync(file, "utf8").trimEnd();
-    if (!text.endsWith("}")) throw new Error(`${file} does not end in }`);
-    writeFileSync(file, `${text.slice(0, -1)}\n${aml}\n}\n`);
-    const fixture = await startAnfraFixture("engine", undefined, false, {
-      semanticRoot: root,
-    });
+    change(root);
+    const fixture = await start(root);
     return {
       ...fixture,
       close() {
@@ -430,6 +441,7 @@ export async function startAnfraFixtureWithDefinitions(
 /** Serve tables created in the caller's isolated Postgres test database. */
 export async function startPostgresWarehouseAnfraFixture(
   databaseName: string,
+  semanticRoot?: string,
 ): Promise<AnfraFixture> {
   if (!/^api_[a-f0-9]{32}_worker_\d+$/u.test(databaseName))
     throw new Error("Requires the isolated API worker database");
@@ -462,6 +474,7 @@ export async function startPostgresWarehouseAnfraFixture(
     );
     const fixture = await startAnfraFixture("engine", dataSources, false, {
       network: databaseNetwork(),
+      ...(semanticRoot !== undefined && { semanticRoot }),
     });
     return {
       ...fixture,
