@@ -11981,9 +11981,10 @@ anonymous door only where it is open.
 
 - No Cerbos dataset decision is made and no audit row is written. This is not
   a data request under rule 5: a tile holds public OpenStreetMap data and
-  nothing from the warehouse. Accepted: any signed-in reader can learn the
-  bounds and district names of every place the project's pages name, also
-  those of pages they cannot open. The pages guide says so.
+  nothing from the warehouse. Accepted: any signed-in reader, and any visitor
+  where anonymous access is on, can learn the bounds and district names of
+  every place the project's pages name, also those of pages they cannot open.
+  The pages guide says so.
 - A tile is one read by primary key, with a version, zoom, column and row
   checked by shape and range before the query. In each api process two run at
   once for anonymous readers and two more for signed-in ones, and one waits at
