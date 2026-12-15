@@ -205,7 +205,6 @@ it("pages rows, links by their key, scales bars, joins records by key and downlo
   );
   await click("Next");
   expect(titles()).toEqual(["Cedar"]);
-  expect(document.querySelector(".data-cell[data-label]")).not.toBeNull();
 });
 it("links a key with a colon, a slash and a space to that entity's page", async () => {
   const key = "AE:12/3 b";
@@ -738,9 +737,9 @@ it("shows the declared label in the first column while the key links the row", a
   expect(document.querySelector("th button")?.textContent).toBe("Trading name");
 });
 
-it("stays a matrix for figures and short words, and becomes cards for notes, long text and actions", async () => {
+it("stays a table whatever its rows hold, and wraps the columns of notes and long text", async () => {
   const long = "Makes outerwear and knitwear for cold coasts and long winters.";
-  const layoutOf = async (inputs: Inputs, status = "watch") => {
+  const wrapped = async (inputs: Inputs, status = "watch") => {
     await openAt("/pages/sales/overview", (client) => {
       client.setQueryData(pageQuery(PAGE.path).queryKey, {
         ...PAGE,
@@ -775,16 +774,13 @@ it("stays a matrix for figures and short words, and becomes cards for notes, lon
           { records: [] },
         );
     });
-    const found = {
-      matrix: document.querySelector(".data-matrix") !== null,
-      cards: document.querySelector(".data-table") !== null,
-      select: document.querySelector("[aria-label='Sort rows']") !== null,
-    };
+    expect(document.querySelector(".data-table")).toBeNull();
+    const found = [
+      ...document.querySelectorAll(".data-matrix thead .data-long"),
+    ].map((cell) => cell.textContent);
     close();
     return found;
   };
-  const matrix = { matrix: true, cards: false, select: false };
-  const cards = { matrix: false, cards: true, select: true };
   const figures: Inputs = {
     rows: "shop.name",
     columns: [
@@ -793,15 +789,15 @@ it("stays a matrix for figures and short words, and becomes cards for notes, lon
     ],
     page_size: 2,
   };
-  expect(await layoutOf(figures)).toEqual(matrix);
-  expect(await layoutOf(figures, long)).toEqual(cards);
-  expect(await layoutOf({ ...figures, actions: ["add_note"] })).toEqual(cards);
+  expect(await wrapped(figures)).toEqual([]);
+  expect(await wrapped(figures, long)).toEqual(["Status"]);
+  expect(await wrapped({ ...figures, actions: ["add_note"] })).toEqual([]);
   const noted = (show: string): Inputs => ({
     ...figures,
     columns: [{ record: "note", show }],
   });
-  expect(await layoutOf(noted("count"))).toEqual(matrix);
-  expect(await layoutOf(noted("latest"))).toEqual(cards);
+  expect(await wrapped(noted("count"))).toEqual([]);
+  expect(await wrapped(noted("latest"))).toEqual(["Note"]);
 });
 
 it("draws two columns of one metric apart, and sorts by the limited one's label", async () => {

@@ -1,4 +1,13 @@
-import { createContext, use, type ReactNode } from "react";
+import {
+  createContext,
+  use,
+  useEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
+import { useColumnsAway } from "./fit-columns";
+import { usePhone } from "./phone";
 import "./data-matrix.css";
 import "./link-card.css";
 
@@ -31,6 +40,8 @@ const isEmpty = (cell: ReactNode) =>
 const Head = createContext<readonly Column[] | null>(null);
 /** Whether the open `DataTable` is a matrix, for its rows. */
 const Matrix = createContext(false);
+/** The columns the open `DataTable` has no room for, for its rows. */
+const Away = createContext<readonly number[]>([]);
 function useHead() {
   const head = use(Head);
   if (head === null) throw new Error("A row belongs in a DataTable.");
@@ -56,7 +67,10 @@ export function DataTable({
   head,
   grouped = false,
   fixed = false,
-  matrix = false,
+  matrix: compared = false,
+  give,
+  keep = false,
+  onAway,
   columnWidths,
   children,
 }: {
@@ -71,65 +85,100 @@ export function DataTable({
    * for rows with long text or actions, which read better as cards.
    */
   matrix?: boolean;
+  /**
+   * The columns a matrix gives up where it has no room, the first to go
+   * first, so nothing scrolls sideways; leave out the ones that stay. On a
+   * phone each row is then a card that holds every value.
+   */
+  give?: readonly number[];
+  /**
+   * Nothing else shows what a column that left held, as on a picture of the
+   * page: once one would leave, every row is a card, at any width.
+   */
+  keep?: boolean;
+  /** Hears how many columns have no room. */
+  onAway?: (count: number) => void;
   /** Width utilities apply to columns, so phone card cells retain their full width. */
   columnWidths?: readonly string[];
   children: ReactNode;
 }) {
+  const phone = usePhone();
+  // Once set it stays, or the table would come back and lose the column again.
+  const [short, setShort] = useState(false);
+  const carded = keep && short;
+  const matrix = compared && !carded && !(give !== undefined && phone);
+  const frame = useRef<HTMLDivElement>(null);
+  const away = useColumnsAway(frame, matrix ? give : undefined);
+  const count = away.length;
+  useEffect(() => {
+    if (count > 0) setShort(true);
+    onAway?.(count);
+  }, [onAway, count]);
   return (
     <Head value={head}>
       <Matrix value={matrix}>
-        <div className={matrix ? "data-matrix" : "data-table"}>
+        <Away value={away}>
           <div
-            className="table-frame mb-table"
-            tabIndex={0}
-            role="region"
-            aria-label={label}
+            className={matrix ? "data-matrix" : "data-table"}
+            data-cards={carded ? "" : undefined}
+            data-fits={matrix && give !== undefined ? "" : undefined}
           >
-            <table
-              role="table"
+            <div
+              ref={frame}
+              className="table-frame mb-table"
+              tabIndex={0}
+              role="region"
               aria-label={label}
-              className={joined("table", fixed && "table-fixed")}
             >
-              {columnWidths !== undefined && (
-                <colgroup>
-                  {columnWidths.map((width, index) => (
-                    <col key={String(index)} className={width} />
-                  ))}
-                </colgroup>
-              )}
-              <thead role="rowgroup">
-                <tr role="row">
-                  {head.map((column) => (
-                    <th
-                      key={labelOf(column)}
-                      role="columnheader"
-                      scope="col"
-                      aria-sort={
-                        typeof column === "object" ? column.sort : undefined
-                      }
-                      className={classOf(column)}
-                    >
-                      {typeof column === "object" &&
-                      column.heading !== undefined ? (
-                        <>
-                          <span className="data-heading">{column.heading}</span>
-                          {!matrix && (
-                            <span className="data-heading-text">
-                              {column.label}
+              <table
+                role="table"
+                aria-label={label}
+                className={joined("table", fixed && "table-fixed")}
+              >
+                {columnWidths !== undefined && (
+                  <colgroup>
+                    {columnWidths.map((width, index) => (
+                      <col key={String(index)} className={width} />
+                    ))}
+                  </colgroup>
+                )}
+                <thead role="rowgroup">
+                  <tr role="row">
+                    {head.map((column, index) => (
+                      <th
+                        key={labelOf(column)}
+                        data-away={away.includes(index) ? "" : undefined}
+                        role="columnheader"
+                        scope="col"
+                        aria-sort={
+                          typeof column === "object" ? column.sort : undefined
+                        }
+                        className={classOf(column)}
+                      >
+                        {typeof column === "object" &&
+                        column.heading !== undefined ? (
+                          <>
+                            <span className="data-heading">
+                              {column.heading}
                             </span>
-                          )}
-                        </>
-                      ) : (
-                        labelOf(column)
-                      )}
-                    </th>
-                  ))}
-                </tr>
-              </thead>
-              {grouped ? children : <tbody role="rowgroup">{children}</tbody>}
-            </table>
+                            {!matrix && (
+                              <span className="data-heading-text">
+                                {column.label}
+                              </span>
+                            )}
+                          </>
+                        ) : (
+                          labelOf(column)
+                        )}
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                {grouped ? children : <tbody role="rowgroup">{children}</tbody>}
+              </table>
+            </div>
           </div>
-        </div>
+        </Away>
       </Matrix>
     </Head>
   );
@@ -197,6 +246,7 @@ export function DataRow({
 }) {
   const head = useHead();
   const matrix = use(Matrix);
+  const away = use(Away);
   const [title, ...rest] = cells;
   return (
     <>
@@ -221,6 +271,7 @@ export function DataRow({
             <td
               key={labelOf(column)}
               role="cell"
+              data-away={away.includes(index + 1) ? "" : undefined}
               data-label={
                 matrix || index + 1 === lead || card !== undefined
                   ? undefined

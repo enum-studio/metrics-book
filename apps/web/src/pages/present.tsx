@@ -13,6 +13,7 @@ import { PageContent } from "./content";
 import type { Page } from "./data";
 import { placedSections } from "./export-formats";
 import type { FilterSearch, PageFilters } from "./filters";
+import { Presenting } from "./preview-context";
 import type { Theme } from "../shell/theme";
 
 /** Present's steps: a section each, or a block each on a phone, each block keeping its place in the page's file. */
@@ -203,13 +204,15 @@ function Presentation({
       className="fixed inset-0 z-50 flex flex-col overflow-auto bg-surface p-6 text-ink"
     >
       <div className="min-h-0 flex-1 overflow-auto">
-        <PageContent
-          page={page}
-          only={only}
-          blocks={BLOCKS}
-          filters={filters}
-          theme={theme}
-        />
+        <Presenting value={true}>
+          <PageContent
+            page={page}
+            only={only}
+            blocks={BLOCKS}
+            filters={filters}
+            theme={theme}
+          />
+        </Presenting>
       </div>
       <nav
         aria-label="Presentation controls"

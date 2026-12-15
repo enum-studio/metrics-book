@@ -7,6 +7,22 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 ## Unreleased
 
+A trend's table and a `table` block are tables on every screen but a phone. In
+half a page they used to turn into a card per row. Now a narrow block keeps its
+rows and hides columns that do not fit, the last ones first, and a `table` block says how
+many it shows, such as `6 rows · 5 of 8 columns`. The first column always
+stays, and the column the table is sorted by goes last. On a phone, and where a
+table has no room on a slide or in an exported picture, each row is a card with
+every value.
+
+`trend`, `table`, `pivot` and `profit_and_loss` blocks have a View large button.
+It opens the same chart or table over the page with every column, from the
+numbers the block already read. In a trend you can switch between chart and
+table there too.
+
+A line chart no longer prints its range, first, last, lowest and highest number
+above the drawing. Screen readers still read that line.
+
 A dimension written without a `definition` keeps only the policy tags of the
 column of its own name, which is the column it reads. It used to take every tag
 of its model, so one tagged column hid every count and share built on the
