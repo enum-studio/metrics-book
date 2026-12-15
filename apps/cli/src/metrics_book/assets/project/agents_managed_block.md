@@ -294,7 +294,7 @@ encrypted file; `--dry-run` previews names only.
 | models | `transform/` (dbt) |
 | metrics, dimensions, datasets | `semantic/` (AML) |
 | a report | `semantic/apps/`, listed in `semantic/apps/_meta.yaml` with its `audience` and `owner`, with a description in its HTML head |
-| a term with no field behind it | `terms/<term_name>.md` |
+| a term with no field behind it | `terms/<term_name>.md`, with `domain: <name>.<folder>` for its place on the Terms page |
 | who may sign in, and what they see | `access/` |
 | a job of the project's own | `jobs/`, scheduled in `stack.yml` |
 
@@ -1336,6 +1336,10 @@ The file holds no secret; every caller can read it.
 - A dataset: exactly one `@tag('domain:<name>')`. A metric: exactly one
   `@tag('domain:<name>[.<more>]')`, whose first part is its dataset's domain.
   The part after the dot is a topic, not a domain, and declares nothing.
+- A term: optional. `domain: sales.orders` in a term file, or
+  `@tag('domain:sales.orders')` on a dimension tagged `term`, lists it on the
+  Terms page under the folder of the metrics with that path. It never decides
+  access: everyone signed in reads every term file, whatever domain it names.
 - A dbt model, seed or snapshot: optional. Its dbt `group`, set on a folder with
   `+group: <name>` in `dbt_project.yml` or on one model, names a declared domain.
 - A raw table: optional. `config: {meta: {domain: <name>}}` on its dbt source

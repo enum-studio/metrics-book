@@ -49,6 +49,13 @@
       "pattern": "^[a-z][a-z0-9_]*@[1-9][0-9]*$",
       "patternErrorMessage": "template is the template and its major version, like ecommerce@1"
     },
+    "domain": {
+      "description": "Where the catalog lists the term, spelled as a metric's domain: tag is: a domain declared in access/domains.yml, then any folders. It never decides access.",
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_]*(\\.[a-z0-9_]+)*$",
+      "patternErrorMessage": "a term's domain is a path in snake_case, like sales.orders",
+      "suggestion": "Use the path a metric's domain: tag has, like domain: sales.orders."
+    },
     "group": {
       "type": "string",
       "pattern": "^[a-z][a-z0-9_]*$",

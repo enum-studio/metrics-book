@@ -86,11 +86,17 @@ def test_removal_keeps_a_template_domain_a_project_resource_still_names(
     (project / "transform/models/mine.yml").write_text(
         "models:\n  - name: mine\n    config:\n      group: sales\n"
     )
+    (project / "terms/season.md").write_text(
+        "---\nname: Season\naliases: []\nrelated: []\nowner: me@example.com\n"
+        "domain: sales.orders\n---\nA part of the year.\n"
+    )
 
     removed = run_templates("remove", project, "--keep-data", "--json")
 
     assert removed.exit_code == 0, removed.stderr
-    assert json.loads(removed.stdout)["kept_domains"] == {"sales": ["dbt:mine"]}
+    assert json.loads(removed.stdout)["kept_domains"] == {
+        "sales": ["dbt:mine", "term:season"]
+    }
     text = (project / "access/domains.yml").read_text()
     assert "template:" not in text
     assert yaml.safe_load(text) == {"domains": {"sales": {"owner": "data@example.com"}}}

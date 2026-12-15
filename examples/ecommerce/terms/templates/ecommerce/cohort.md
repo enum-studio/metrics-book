@@ -7,6 +7,7 @@ related:
   - ecommerce_customers.months_since_first_order
   - ecommerce_marketing.customer_lifetime_value_to_acquisition_cost_ratio
   - ecommerce_marketing.acquisition_cost_payback_period_in_months
+domain: customers.retention
 group: customers
 owner: data@example.com
 template: ecommerce@1

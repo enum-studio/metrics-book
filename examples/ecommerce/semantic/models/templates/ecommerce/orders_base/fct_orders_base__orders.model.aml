@@ -15,6 +15,7 @@ Model fct_orders_base__orders {
     definition: @sql {{ #SOURCE.order_id }};;
   }
   @tag('term')
+  @tag('domain:sales.orders')
   @tag('template:ecommerce@1')
   dimension order_id {
     label: 'Order ID'
@@ -77,6 +78,7 @@ Model fct_orders_base__orders {
     definition: @sql {{ #SOURCE.location_id }};;
   }
   @tag('term')
+  @tag('domain:marketing.acquisition')
   @tag('template:ecommerce@1')
   dimension channel {
     label: 'Channel'
@@ -109,6 +111,7 @@ Model fct_orders_base__orders {
     definition: @sql {{ #SOURCE.landing_utm_campaign }};;
   }
   @tag('term')
+  @tag('domain:marketing.acquisition')
   @tag('template:ecommerce@1')
   dimension is_ad_order {
     label: 'Is ad order'
@@ -140,6 +143,7 @@ Model fct_orders_base__orders {
     definition: @sql {{ #SOURCE.fulfillment_status }};;
   }
   @tag('term')
+  @tag('domain:sales.orders')
   @tag('template:ecommerce@1')
   dimension is_cancelled_order {
     label: 'Is cancelled order'
@@ -171,6 +175,7 @@ Model fct_orders_base__orders {
     definition: @sql {{ #SOURCE.has_discount_code }};;
   }
   @tag('term')
+  @tag('domain:sales.customers')
   @tag('template:ecommerce@1')
   dimension is_first_order {
     label: 'Is first order'
@@ -184,6 +189,7 @@ Model fct_orders_base__orders {
     definition: @sql {{ #SOURCE.is_first_order }};;
   }
   @tag('term')
+  @tag('domain:sales.customers')
   @tag('template:ecommerce@1')
   dimension customer_type {
     label: 'Customer type'
@@ -204,6 +210,7 @@ Model fct_orders_base__orders {
     definition: @sql {{ #SOURCE.customer_first_order_date }};;
   }
   @tag('term')
+  @tag('domain:customers.lifetime_value')
   @tag('template:ecommerce@1')
   dimension is_early_order {
     label: 'Is early order'
@@ -217,6 +224,7 @@ Model fct_orders_base__orders {
     definition: @sql {{ #SOURCE.is_early_order }};;
   }
   @tag('term')
+  @tag('domain:customers.retention')
   @tag('template:ecommerce@1')
   dimension is_repeat_customer {
     label: 'Is repeat customer'
@@ -242,6 +250,7 @@ Model fct_orders_base__orders {
     definition: @sql {{ #SOURCE.is_delivered_order }};;
   }
   @tag('term')
+  @tag('domain:operations.delivery')
   @tag('template:ecommerce@1')
   dimension is_delivered_on_time {
     label: 'Is delivered on time'
