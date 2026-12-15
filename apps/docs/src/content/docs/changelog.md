@@ -16,6 +16,9 @@ says why it has no total. `totals: true` keeps its meaning, everything the page'
 select, so existing pages show the same numbers. The screen, the CSV and
 `get_page` name which total they show.
 
+A table column with `bar: true` starts on the left, with its amounts right
+after the bars, so bars and amounts line up down the column.
+
 `mb ops queries` and a query's plan no longer show the SQL of a query whose
 caller saw a policy tag in the clear that you see masked, since the SQL can
 hold values of the tagged column. They show it as redacted, as they do for a
