@@ -2358,11 +2358,18 @@ describe("a column the served run's lineage step flags (policy tags safety net)"
     // 15 December 2026: one flagged model refused every query that read any
     // column of one of its names (locked-reads_security_test.ts).
     const other = "dbt_column:other_visits.shipping_country_code";
-    const served = await serveFlaggedRun(
-      migrator,
-      { [other]: DETAIL },
-      { columns: { [other]: { tags: [] }, [FLAGGED]: { tags: [] } } },
-    );
+    const serve = (relation?: string) =>
+      serveFlaggedRun(
+        migrator,
+        { [other]: DETAIL },
+        {
+          columns: {
+            [other]: { tags: [], ...(relation && { relation }) },
+            [FLAGGED]: { tags: [] },
+          },
+        },
+      );
+    const served = await serve("other_visits");
     try {
       for (const principal of [viewer(), admin()])
         await expect(
@@ -2373,6 +2380,17 @@ describe("a column the served run's lineage step flags (policy tags safety net)"
         ).resolves.toBeDefined();
     } finally {
       await served.drop();
+    }
+    // A run that names no relation may serve any model under any name.
+    const unnamed = await serve();
+    try {
+      expect(
+        await refusal(
+          services().queries.queryDataset(admin(), { dataset, aql: byCountry }),
+        ),
+      ).toMatchObject(denied);
+    } finally {
+      await unnamed.drop();
     }
   });
 

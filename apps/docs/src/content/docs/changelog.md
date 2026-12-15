@@ -31,7 +31,8 @@ catalog sync.
 A column the policy tag check locks no longer takes other models down with it. A
 query is refused only when it reads the locked column of that model, and not when
 it reads another model's column of the same name. Where the api cannot tell which
-model a query reads, it still refuses.
+model a query reads, or the lock is on a column that lacks a tag declared below
+it (`policy_tags.upstream_untagged`), it still refuses by the name.
 
 ## 0.5.13 (2026-12-15)
 

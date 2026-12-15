@@ -3,10 +3,24 @@ import { boundPlan } from "./query-masking.js";
 
 type Catalog = Parameters<typeof boundPlan>[0];
 
-/** A catalog whose served run recorded `columns` and locked `locked`. */
+/**
+ * A catalog whose served run recorded `columns`, served each model under its
+ * name in `served`, its own by default, and locked `locked`.
+ */
 const recording = (
   columns: Record<string, string[]>,
   locked: string[] = [],
+  {
+    code = "policy_tags.lineage_untagged",
+    served = Object.fromEntries(
+      Object.keys(columns).map((model) => [model, model]),
+    ),
+    unrelated = false,
+  }: {
+    code?: string;
+    served?: Record<string, string>;
+    unrelated?: boolean;
+  } = {},
 ): Catalog =>
   ({
     lineage: new Map(
@@ -16,7 +30,7 @@ const recording = (
           {
             column,
             tag: "pii",
-            code: "policy_tags.lineage_untagged",
+            code,
             origin: "raw.id",
             suggestion: "Tag it.",
           },
@@ -29,8 +43,11 @@ const recording = (
       columns: new Map(
         Object.entries(columns).map(([mart, names]) => [mart, new Set(names)]),
       ),
+      unrelated,
     },
-    served: new Map(),
+    served: new Map(
+      Object.entries(served).map(([name, model]) => [name, new Set([model])]),
+    ),
     models: new Map(),
   }) as unknown as Catalog;
 
@@ -92,6 +109,44 @@ it("refuses by name where it cannot tell which model a plan reads", async () => 
     "not a plan",
   ])
     await expect(bind(locked, sql), sql).rejects.toMatchObject(refusal);
+});
+
+it("refuses a name DuckDB and Postgres bind to different sources", async () => {
+  for (const sql of [
+    // Inside a subquery, or in ON, DuckDB reads the FROM items before it and
+    // Postgres the outer select: here orders on one and visits on the other.
+    "select (select s.v from marts.orders o, (select o.is_test as v) s limit 1) as x from marts.visits o",
+    "select o.id from marts.visits o where exists (select 1 from marts.orders o, (select 1 as k) a join (select 1 as j) b on o.is_test = 'x')",
+  ])
+    await expect(bind(locked, sql), sql).rejects.toMatchObject(refusal);
+});
+
+it("counts a column whose tag is declared below it in every model of its name", async () => {
+  // dim.email is tagged and reads stg.email, which is not. orders.email reads
+  // stg.email too, and nothing flags it: only the name is left to judge by.
+  const upstream = recording(
+    { stg: ["email"], orders: ["id", "email"] },
+    ["stg.email"],
+    { code: "policy_tags.upstream_untagged" },
+  );
+  await expect(bind(upstream, reads("email"))).rejects.toMatchObject({
+    field: "stg.email",
+  });
+  await expect(bind(upstream, reads("id"))).resolves.toBeDefined();
+});
+
+it("reads a relation as the model it is served as, and by name where no run says", async () => {
+  const models = { dim_visits: ["id", "is_test"], visits: ["id", "is_test"] };
+  const sql = "select v.is_test from marts.visits v";
+  const served = { visits: "dim_visits" };
+  for (const catalog of [
+    recording(models, ["dim_visits.is_test"], { served }),
+    // Recorded before the lineage step kept relations.
+    recording(models, ["dim_visits.is_test"], { served: {}, unrelated: true }),
+  ])
+    await expect(bind(catalog, sql)).rejects.toMatchObject({
+      field: "dim_visits.is_test",
+    });
 });
 
 it("judges a kept binding by the locks of its own catalog", async () => {

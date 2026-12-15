@@ -40,12 +40,14 @@ import type { ReadPool } from "./catalog.js";
 import { type FilteredMetric, filteredMetrics } from "./filtered-metrics.js";
 import type { Queryable } from "./freshness.js";
 import {
+  catalogFollowsServedRun,
   columnUnrecorded,
   dbtColumnFlags,
   type RunsInForce,
   servedRunLineage,
 } from "./lineage-flags.js";
 import {
+  flagCounts,
   type LineageFlag,
   lineageUntaggedRefusal,
 } from "./lineage-untagged.js";
@@ -241,6 +243,8 @@ type TagCatalog = {
     relations: Set<string>;
     /** Each recorded relation's columns, folded. */
     columns: Map<string, Set<string>>;
+    /** A run in force does not say which model a relation is (RunColumns). */
+    unrelated?: boolean;
   } | null;
   /**
    * Each mart relation the runs in force serve, by the name a compiled plan
@@ -452,7 +456,12 @@ async function tagCatalog(
       if (tags.length || unfit.length)
         runRows.push({ id: `run:${id}`, kind: "dbt_column", tags, unfit });
     }
-    catalog.recorded = { run: served.run, relations, columns: listed };
+    catalog.recorded = {
+      run: served.run,
+      relations,
+      columns: listed,
+      ...(served.columns.unrelated && { unrelated: true }),
+    };
     catalog.served = served.columns.relations;
   }
   for (const [name, flags] of flagged) {
@@ -775,6 +784,8 @@ export async function boundPlan(
   if (binding === undefined) return undefined;
   // A kept binding passed this for the same catalog, locks included.
   refuseLockedReads(catalog, binding.reads);
+  // A run in force may serve a relation as a model the record cannot name.
+  if (catalog.recorded.unrelated) refuseLineage(catalog, names);
   const { output } = binding;
   const bytes = bindBytes(output);
   // Too large to keep: used as it is, without a frozen copy.
@@ -943,17 +954,19 @@ function refuseUnrecordedAnswer(
  * Refuses a bound plan that reads a column the lineage check flags, of the
  * model the flag names. The binder proved where each reference reads, as both
  * warehouses bind it, so a flag on another model's column of the same name
- * does not count. A star of a served relation may return a column no record
+ * does not count, unless the flag says nothing of the columns below it
+ * (flagCounts). A star of a served relation may return a column no record
  * lists, so every flag counts there. Denied for every caller, before any tag
  * is decided.
  */
 function refuseLockedReads(catalog: TagCatalog, reads: PlanReads): void {
-  const read = new Map([...reads].map(([mart, names]) => [fold(mart), names]));
+  const columns = [...reads].flatMap(([mart, names]) =>
+    [...names].map((name) => fold(`${mart}.${name}`)),
+  );
   const star = [...reads.values()].some((names) => names.has("*"));
-  for (const flag of [...catalog.lineage.values()].flat()) {
-    const [mart = "", column = ""] = splitColumn(flag.column).map(fold);
-    if (star || read.get(mart)?.has(column)) throw lineageUntaggedRefusal(flag);
-  }
+  for (const flag of [...catalog.lineage.values()].flat())
+    if (star || columns.some((column) => flagCounts(flag, column)))
+      throw lineageUntaggedRefusal(flag);
 }
 
 /**
@@ -1428,7 +1441,7 @@ function fieldTags(
  * a dimension whose tags all fit and sit on the columns it reads, so the
  * plan's proof finds them there. Any other field adds every tag of its model
  * and those the output carries as an ad hoc field. A column the lineage check
- * flags was refused with its plan (refuseLineage).
+ * flags was refused with its plan (boundPlan, verify).
  */
 function conditionTags(
   catalog: TagCatalog,
@@ -1506,6 +1519,8 @@ export async function dimensionTags(
     "select child_id, parent_id from catalog_edge where edge_type = 'reads' and child_id = any($1::text[]) and parent_id like 'dbt_column:%' order by child_id, parent_id",
     [ids],
   );
+  const follows =
+    catalog.lineage.size > 0 && (await catalogFollowsServedRun(db));
   const result = new Map<string, DimensionTags>();
   for (const field of fields) {
     const key = fold(field);
@@ -1545,12 +1560,13 @@ export async function dimensionTags(
       listed && read.length > 0
         ? read.flatMap(([mart = "", column = ""]) =>
             (catalog.lineage.get(column) ?? []).filter(
-              // The edge says which model it reads. Where the runs in force
-              // did not record that column, the edge is another build's, and
+              // The edge says which model it reads, once the catalog follows
+              // the served run and that run recorded the column. Until then
               // the name alone counts.
               (flag) =>
-                fold(flag.column) === `${mart}.${column}` ||
-                catalog.recorded?.columns.get(mart)?.has(column) !== true,
+                !follows ||
+                catalog.recorded?.columns.get(mart)?.has(column) !== true ||
+                flagCounts(flag, `${mart}.${column}`),
             ),
           )
         : [...catalog.lineage.values()].flat();

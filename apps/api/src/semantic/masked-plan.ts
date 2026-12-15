@@ -2291,6 +2291,13 @@ export function bindPlan(tree: unknown, recorded: RecordedColumns): Binding {
     for (let at: BindScope | undefined = scope; at; at = at.parent) {
       const named = at.sources.find((source) => source.key === first);
       if (named) {
+        // DuckDB binds here, Postgres to a source called q further out.
+        if (at.duckdbOnly)
+          refuseBinding({
+            reason: "source",
+            relation: named.star ?? named.key,
+            column: second,
+          });
         if (passed)
           refuseBinding({
             reason: "source",

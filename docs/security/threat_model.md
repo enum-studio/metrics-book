@@ -3618,11 +3618,16 @@ from runtime resolution to the merge.
   no longer refuses another mart's column of the same name. Wherever that proof
   is missing the flag still counts by column name across marts: a star of a
   served relation, a plan the binder refuses or cannot read, a served run that
-  recorded no columns, and a dimension whose catalog edge names a column the
-  runs in force did not record. A name an aliased join offers counts for every
-  relation behind the join. Over-denial stays the safe failure.
-  Tests: `locked-reads_security_test.ts`, `query-masking_security_test.ts`. A disagreement with `mb check`
-  (another dialect, more warehouse columns) can only add flags.
+  recorded no columns or not which model a relation is, and a dimension whose
+  catalog was not synced since the served run or names a column that run did
+  not record. So does a flag on a column that lacks a tag declared below it
+  (`policy_tags.upstream_untagged`): nothing carries that tag down to another
+  model that reads the column, so only its name gives that model away, and a
+  renamed copy there is not caught. A name an aliased join offers counts for
+  every relation behind the join. Over-denial stays the safe failure. Tests:
+  `locked-reads_security_test.ts`, `query-masking_security_test.ts`. A
+  disagreement with `mb check` (another dialect, more warehouse columns) can
+  only add flags.
 - **Flags exist before a generation is served, 29 November 2026.** The check
   runs as its own step, `policy_tag_lineage`, so a run is load, transform,
   policy tag lineage, publish, catalog. The step reads this run's own

@@ -15,6 +15,25 @@ import { ServiceError } from "./service-error.js";
 
 export const LINEAGE_UNTAGGED = "policy_tags.lineage_untagged";
 
+/**
+ * Whether a flag counts for `column` (`model.column`, folded), when it is
+ * certain that a request reads exactly that column. The lineage step carries a
+ * missing tag down to every column below (`policy_tags.lineage_untagged`), each
+ * with a flag of its own, so such a flag counts for its own model alone. A
+ * column that lacks a tag declared below it (`policy_tags.upstream_untagged`)
+ * carries nothing down: another model that reads it may hold the value with no
+ * flag. That flag, and one of a code this does not know, counts for every
+ * column of its name.
+ */
+export const flagCounts = (flag: LineageFlag, column: string): boolean => {
+  const flagged = flag.column.toLowerCase();
+  const name = (of: string) => of.slice(of.indexOf(".") + 1);
+  return (
+    flagged === column ||
+    (flag.code !== LINEAGE_UNTAGGED && name(flagged) === name(column))
+  );
+};
+
 export type LineageFlag = {
   /** `mart.column`, or `raw_table.column` for a raw column. */
   column: string;
