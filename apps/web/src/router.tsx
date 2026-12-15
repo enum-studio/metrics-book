@@ -19,6 +19,7 @@ import {
 } from "./charts/morph";
 import {
   auditSearch,
+  peoplePageSearch,
   peopleSearch,
   usageReportSearch,
 } from "./admin/url-state";
@@ -356,7 +357,7 @@ const adminScreens = [
   createRoute({
     getParentRoute: () => adminRoute,
     path: "admin/people",
-    validateSearch: peopleSearch,
+    validateSearch: peoplePageSearch,
     component: lazyRouteComponent(() => import("./admin/people")),
   }),
   createRoute({
@@ -461,6 +462,11 @@ const notreeScreens = [
     path: "settings/quality",
     validateSearch: qualitySearch,
     component: lazyRouteComponent(() => import("./catalog/quality/page")),
+  }),
+  createRoute({
+    getParentRoute: () => notreeRoute,
+    path: "settings/secrets",
+    component: lazyRouteComponent(() => import("./settings/secrets")),
   }),
   createRoute({
     getParentRoute: () => notreeRoute,

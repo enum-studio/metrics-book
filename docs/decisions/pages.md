@@ -446,8 +446,14 @@ folder opens that page, as it does from a table's row. It needs a recent click,
 and a block opens one page at a time. It does not use up the click as `block.action` does: a browser counts a
 click as recent for some seconds and each new click extends that, so a person
 going quickly from one row to the next would be refused, and opening a declared
-page writes nothing. This stops being right when one drawing must open several
-kinds of page.
+page writes nothing.
+`links` declares more entity pages, and `Anfra.block.open(key, page)` names one
+of them, written exactly as declared: the frame sends the key and that text, and
+the host opens only a page the file declares, so a drawing of venues and the
+people who visit them opens each kind's own page. A page is compared whole,
+never built, trimmed or matched in part, and without one the key opens `link`.
+This stops being right when a drawing must open a page the file cannot name
+ahead of time.
 
 The catalog embeds each used script's text and SHA-256 in its block. Page and
 dataset decisions run before that block can enter an answer. The build stages

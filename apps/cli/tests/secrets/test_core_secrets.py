@@ -125,6 +125,7 @@ NOT_SECRETS = {
     "LAKE_URI": "the folder the lake's catalog and marts live in",
     "LAKE_CATALOG_MAX_BYTES": "the most bytes of the lake's catalog publish reads",
     "LOAD_SCRATCH_CEILING_BYTES": "maximum bytes one pipeline's working files take",
+    "MAP_TILES_MAX_BYTES": "the most bytes the stored street map tiles take",
     "SOURCES__SAMPLE_ECOMMERCE__SCALE": "how much sample data to make",
     "VICTORIAMETRICS_URL": "where metrics go using VICTORIAMETRICS_PASSWORD",
     "GATUS_URL": "where run reports go; GATUS_TOKEN is their credential",

@@ -60,17 +60,19 @@ it("renders fresh lineage, counts its reads and keeps the canvas corners visible
     const root = "dbt_model:stg_orders_base__sample_ecommerce_order_lines";
     await page.goto(`/catalog/lineage/${root}`);
     const views = page.getByRole("navigation", { name: "Model views" });
-    await expect(
-      views.getByRole("link", { name: "Documentation" }),
-    ).toHaveAttribute("aria-current", "page");
+    await expect(views.getByRole("link", { name: "Overview" })).toHaveAttribute(
+      "aria-current",
+      "page",
+    );
     await views.getByRole("link", { name: "Lineage" }).click();
     const cards = page.locator(".lineage-card");
     await cards.first().waitFor();
-    // Documentation reads the model alone; Lineage reads its graph once,
-    // whether pointing at the tab started it or the click did. A docked
-    // preview's column reads are counted apart, in previewReads.
+    // The overview reads the model alone, then its neighbours; Lineage reads
+    // its graph once, whether pointing at the tab started it or the click did.
+    // A docked preview's column reads are counted apart, in previewReads.
     expect(reads.map((read) => new URL(read).search)).toEqual([
       expect.stringContaining("up_depth=0&down_depth=0"),
+      expect.stringContaining("up_depth=1&down_depth=1"),
       expect.stringContaining("up_depth=1&down_depth=1"),
     ]);
     expect(previewReads).toEqual([]);
@@ -307,7 +309,8 @@ it("renders fresh lineage, counts its reads and keeps the canvas corners visible
       reads.filter(
         (read) => new URL(read).searchParams.get("include_metrics") === "true",
       ).length,
-    ).toBe(2);
+      // The overview's "Used by", then the two graphs opened with metrics.
+    ).toBe(3);
     many = await seedLineageGraph("ecommerce_sales", 10, 10);
     const beforeMany = reads.length;
     await page.goto(

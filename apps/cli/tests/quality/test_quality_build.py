@@ -308,7 +308,8 @@ def test_model_and_source_checks_read_the_manifest(
     assert check(model, "primary_key_named")["earned"] == 1.0
     assert check(model, "owning_team")["earned"] == 1.0
     assert check(model, "key_tested")["earned"] == 1.0
-    assert check(model, "foreign_keys_tested")["earned"] == 0.0
+    # No model of this project is keyed by customer_id.
+    assert check(model, "foreign_keys_tested")["earned"] == 1.0
     assert check(model, "tests_pass")["who"] == "measured"
     assert check(model, "grain")["file"] == "transform/models/m.yml"
     assert check(empty, "grain")["earned"] == 0.0

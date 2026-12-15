@@ -133,7 +133,9 @@ function usePeople(): Fact {
 function useTeams(): Fact {
   const { data } = useQuery(teamsQuery);
   if (data === undefined) return null;
-  return { text: `${count(data.length, "team")}.` };
+  return {
+    text: `${count(data.filter((team) => team.declared).length, "team")}.`,
+  };
 }
 
 function useServiceAccounts(): Fact {

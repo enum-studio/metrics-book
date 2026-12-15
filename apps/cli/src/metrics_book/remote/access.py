@@ -130,6 +130,14 @@ def read_access(
         parameters["cursor"] = next_cursor
 
 
+def list_roles(*, url: str | None) -> Result:
+    """The roles access can be given with, and what each opens by itself."""
+    reply = remote_client(url).call("list_access_roles")
+    return remote_result(
+        reply.data, status_code=reply.status_code, request_id=reply.request_id
+    )
+
+
 def test_address(email: str, *, url: str | None) -> Result:
     client = remote_client(url)
     reply = client.call("access_test", body={"email": email})

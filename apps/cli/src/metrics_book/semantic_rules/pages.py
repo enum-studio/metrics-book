@@ -31,6 +31,12 @@ from metrics_book.page_plan import (
 )
 from metrics_book.project import STACK_FILE, ProjectError, parse_yaml
 from metrics_book.project.inputs import definition_inputs, project_file_findings
+from metrics_book.project.map_places import (
+    MAX_TILES,
+    Bounds,
+    place_problems,
+    too_many_tiles,
+)
 from metrics_book.project.metric_values import (
     SCHEMA,
     breakdown_field,
@@ -278,6 +284,7 @@ def check_pages(
     found: list[Problem] = list(script_problems)
     where: tuple[str | int, ...]
     terms = {p.stem for p in (home / "terms").rglob("*.md")}
+    project_places_seen: set[Bounds] = set()
 
     def refuse_at(
         document: Document,
@@ -422,7 +429,8 @@ def check_pages(
         document: Document, where: tuple[str | int, ...], inputs: dict[str, object]
     ) -> None:
         """A map's fields are dimensions of its points' model, and one dataset
-        holds that model and every metric (pages.map_dataset)."""
+        holds that model and every metric (pages.map_dataset). Its places are
+        named once and sized as a place (pages.map_places)."""
         points = str(inputs["points"])
         model = points.split(".")[0]
         reference(
@@ -490,6 +498,33 @@ def check_pages(
                     "A map whose points and metrics several datasets hold "
                     "names its dataset",
                     "Set dataset to " + ", ".join(sorted(holders)),
+                )
+        places = inputs.get("places")
+        sized = True
+        for place in place_problems(places if isinstance(places, list) else ()):
+            sized = False
+            refuse_at(
+                document,
+                (*where, "places", place.index, *place.field),
+                codes.PAGES_MAP_PLACES,
+                place.value,
+                place.rule,
+                place.suggestion,
+            )
+        if sized and isinstance(places, list) and places:
+            # The job keeps one set for every page, so its cap is the project's.
+            before = too_many_tiles(sorted(project_places_seen))
+            project_places_seen.update(Bounds.read(p["bounds"]) for p in places)
+            over = too_many_tiles(sorted(project_places_seen))
+            if over is not None and before is None:
+                refuse_at(
+                    document,
+                    (*where, "places"),
+                    codes.PAGES_MAP_PLACES,
+                    over[0],
+                    f"The project's places together need at most {MAX_TILES} "
+                    f"map tiles; these need {over[0]}",
+                    over[1],
                 )
         if "link" in inputs:
             link = inputs["link"]
@@ -1463,6 +1498,15 @@ def check_pages(
                             [name for name in pages if page_parameter(name, pages)],
                             codes.PAGES_UNKNOWN_PAGE,
                             "A custom block's link is an entity page of the project",
+                        )
+                    for k, other in enumerate(inputs.get("links", [])):
+                        reference(
+                            document,
+                            (*where, "links", k),
+                            other,
+                            [name for name in pages if page_parameter(name, pages)],
+                            codes.PAGES_UNKNOWN_PAGE,
+                            "A custom block's links are entity pages of the project",
                         )
                 references = {
                     "metric": (metrics, codes.PAGES_UNKNOWN_METRIC),

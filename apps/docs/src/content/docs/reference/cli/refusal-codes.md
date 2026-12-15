@@ -238,6 +238,7 @@ and add a line under Changes. Do not delete the row.
 | `policy_tags.narrow_by_tagged` | current |
 | `policy_tags.new_locks_held` | current |
 | `policy_tags.package_hook` | current |
+| `policy_tags.query_name_capital` | current |
 | `policy_tags.rollback_unrecorded` | current |
 | `policy_tags.split_by_tagged` | current |
 | `policy_tags.target_untagged` | current |
@@ -359,6 +360,7 @@ and add a line under Changes. Do not delete the row.
 | `curation.invalid_home` | current |
 | `curation.item_replaced` | current |
 | `curation.target_unavailable` | current |
+| `curation.unknown_team` | current |
 | `currency_unknown` | current |
 | `data_source_environment_reference` | current |
 | `dev.chain_running` | current |
@@ -425,6 +427,11 @@ and add a line under Changes. Do not delete the row.
 | `lane.arguments_invalid` | current |
 | `local_uri_invalid` | current |
 | `locale_invalid` | current |
+| `map_tiles.archive_invalid` | current |
+| `map_tiles.fetch_refused` | current |
+| `map_tiles.places_invalid` | current |
+| `map_tiles.setting_invalid` | current |
+| `map_tiles.too_large` | current |
 | `mark_not_square` | current |
 | `brand.icon_wide_logo` | current |
 | `marts.build_failed` | current |
@@ -464,6 +471,7 @@ and add a line under Changes. Do not delete the row.
 | `pages.hint_too_long` | current |
 | `pages.link_parameter` | current |
 | `pages.map_dataset` | current |
+| `pages.map_places` | current |
 | `pages.notice_value` | current |
 | `pages.pivot_dataset` | current |
 | `pages.pivot_same_dimension` | current |
@@ -603,6 +611,7 @@ and add a line under Changes. Do not delete the row.
 | `secrets.provision_unsupported` | current |
 | `secrets.refused` | current |
 | `secrets.run_failed` | current |
+| `secrets.scope_required` | current |
 | `secrets.shared_split` | current |
 | `secrets.unknown_name` | current |
 | `secrets.value_on_command_line` | current |
@@ -889,6 +898,15 @@ target the run ledger no longer holds is refused in every project, because
 the switch cannot record its intent against it.
 Publish a new run with `mb run chain` instead.
 
+`policy_tags.query_name_capital`: field `<file>:<name>`, value the name. A
+query in a block, report or page gives a field a name with a capital letter, as
+in `hasAccess: dim_members.has_access`. In a project that declares a policy tag
+the api refuses that query for everyone, with `invalid_query`, because Postgres
+and DuckDB read a capital differently. Write the suggested name, such as
+`has_access`, wherever the query and its script use it. The check reads only AQL
+that is written out: a name a script puts together when it runs is refused by the
+api alone.
+
 `policy_tags.split_by_tagged`, a warning that never fails the check: field
 `records/<type>.yml:split_by.<metric>`, value the split key. A budget splits
 a metric by a breakdown that `metric_values.yml` binds to a dimension carrying
@@ -1069,6 +1087,12 @@ owner and decides access; a label never does (`docs/decisions/access.md`).
   page's `hint:`: at most 400 characters, and on a section only beside a title.
   `pages.prose_block` added. `mb check` refuses a `prose` block on a page that is
   not a guide when `conventions.yml` sets `pages: {prose_blocks: guides_only}`.
+- 2026-12-15: `secrets.scope_required` added. `mb secrets status` refuses
+  without a live `secrets:read` grant and names the login that gives one.
+- 2026-12-15: `curation.unknown_team` added. A home belongs to a team
+  `shell.yml` declares under `teams:` on a group. Use one of the names in
+  `suggestion`, or declare the team. `alert_editors.unknown_team` now follows
+  the same list.
 - 2026-12-15: `policy_tags.new_locks_held` added. A chain that would lock columns
   readers use today stops before publish, and the served run keeps serving.
 - 2026-12-15: `model_description.only_grain` added, a warning from `mb check` for a
@@ -1083,6 +1107,16 @@ owner and decides access; a label never does (`docs/decisions/access.md`).
   cannot compile the SQL a later run of an incremental model builds, so it judged
   only the first build's. `policy_tags.lineage_untagged` now also reads that SQL,
   and no longer refuses a model for reading its own table.
+- 2026-12-15: five `map_tiles.*` codes added, for the job that stores the
+  street map. `map_tiles.places_invalid` and `map_tiles.setting_invalid`: the
+  project's `places` or `MAP_TILES_MAX_BYTES` cannot be used.
+  `map_tiles.too_large`: the places need more than that setting allows, and
+  nothing was downloaded. `map_tiles.fetch_refused` and
+  `map_tiles.archive_invalid`: the tile host gave no usable answer. The stored
+  map stays as it was.
+- 2026-12-15: `pages.map_places` added. `mb check` refuses a `map` block whose
+  `places` name one place twice, or whose bounds are the wrong way round or
+  less than 0.01 or more than 5 degrees on a side.
 - 2026-12-14: `publish.served_tables` added. On a duckdb warehouse, publish
   could not write the run's marts as DuckDB tables, or the file it wrote does
   not hold exactly the marts. The last run stays served.

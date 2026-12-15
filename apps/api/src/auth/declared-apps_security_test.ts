@@ -410,7 +410,7 @@ describe("a declared app's audience", () => {
 });
 
 describe("a declared app's scopes", () => {
-  it("are refused beyond read at authorize: access:write, ops:write, an MCP write scope and an undeclared scope", async () => {
+  it("are refused beyond read at authorize: access:write, ops:write, secrets:read, an MCP write scope and an undeclared scope", async () => {
     const app = await declareApp({
       scopes: ["metrics:read", "offline_access"],
     });
@@ -419,6 +419,7 @@ describe("a declared app's scopes", () => {
     for (const scope of [
       "metrics:read access:write",
       "metrics:read ops:write",
+      "metrics:read secrets:read",
       ...MCP_WRITE_SCOPES.map((write) => `metrics:read ${write}`),
       "metrics:read profile",
     ]) {
@@ -438,6 +439,7 @@ describe("a declared app's scopes", () => {
     for (const scope of [
       "metrics:read access:write",
       "metrics:read ops:write",
+      "metrics:read secrets:read",
       ...MCP_WRITE_SCOPES.map((write) => `metrics:read ${write}`),
     ]) {
       const refreshed = await tokenRequest({
@@ -462,6 +464,7 @@ describe("a declared app's scopes", () => {
     for (const scope of [
       "metrics:read access:write",
       "metrics:read ops:write",
+      "metrics:read secrets:read",
       ...MCP_WRITE_SCOPES.map((write) => `metrics:read ${write}`),
       "metrics:read profile",
     ]) {

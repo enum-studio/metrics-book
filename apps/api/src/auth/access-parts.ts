@@ -16,6 +16,8 @@ const SCOPE_MEANING: Record<string, string> = {
     "Invite people, change their roles and suspend their access for one hour.",
   "ops:write":
     "Queue operational jobs, including rolling back what the stack serves.",
+  "secrets:read":
+    "Read the names and states of the secrets this stack uses, for one hour. It never sees a value or its last characters.",
   "alerts:write": "Create and remove personal alerts for your account.",
   "questions:write":
     "Ask questions about metrics, datasets, pages and reports in your name.",

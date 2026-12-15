@@ -382,7 +382,7 @@ it("write grants cannot be combined with offline access or refreshed", async () 
   expect(legacy.status).toBe(400);
   expect(await legacy.json()).toMatchObject({
     error: "invalid_grant",
-    error_description: "Write grants cannot be refreshed.",
+    error_description: "This grant cannot be refreshed.",
   });
 });
 it("the actual CLI default never asks for a write scope", async () => {

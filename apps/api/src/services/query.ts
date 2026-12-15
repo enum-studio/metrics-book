@@ -151,6 +151,8 @@ import {
   type RunsInForce,
 } from "./lineage-flags.js";
 import { describedMetricTexts, metricText } from "./metric-text.js";
+import { namesFor } from "./catalog-names.js";
+import { nameRefusal } from "./lineage-untagged.js";
 import { visibleDatasets } from "./visibility.js";
 import type { RateLimiter } from "./rate-limit.js";
 import {
@@ -2220,6 +2222,12 @@ export function createQueryService(deps: QueryDeps): QueryService {
     );
   }
 
+  /** A locked column's refusal, naming only the models this reader may see. */
+  const namedFor = (error: unknown, principal: Principal) =>
+    nameRefusal(error, () =>
+      namesFor({ pool, authorizer, catalog }, principal),
+    );
+
   /** Runs one engine call and records its result under the request's id, or records why it failed. */
   async function engineCall<T>(
     principal: Principal,
@@ -2243,7 +2251,8 @@ export function createQueryService(deps: QueryDeps): QueryService {
     let result: { value: T } | undefined;
     try {
       result = { value: await call() };
-    } catch (error) {
+    } catch (cause) {
+      const error = await namedFor(cause, principal);
       const answer = engineFailure(error, principal);
       await log.record({
         ...event,
@@ -2393,7 +2402,8 @@ export function createQueryService(deps: QueryDeps): QueryService {
         refusal: STORED_RESULT_REFUSAL,
         unavailable,
       });
-    } catch (error) {
+    } catch (cause) {
+      const error = await namedFor(cause, principal);
       const refused =
         error instanceof ServiceError ? error : unavailable(error);
       await audit.record({

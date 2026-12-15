@@ -706,7 +706,8 @@ piping deliberately to a trusted stdin consumer. Agents never inspect it.
 People's assignments belong in the database. Policies and service-account
 declarations stay in git. Read people with `mb access people list --json`,
 assignments with `mb access assignments list --json`, invitations with
-`mb access invitations list --json`, and conditional matches with
+`mb access invitations list --json`, the roles and what each opens with
+`mb access roles --json`, and conditional matches with
 `mb access test --email ADDRESS --json`.
 Agents do not run access-changing commands unless a person tells them to.
 Writes require that person's explicit one-hour `access:write` device grant:
@@ -719,9 +720,19 @@ an access change too: an agent runs it only when a person tells them to, and
 gives the link to that person alone.
 
 Read team homes with `mb curation home --json` or `mb curation teams view ROLE`.
+A team is a role named under `teams:` on a group in `shell.yml`; only those have
+a home, alert editors and team alerts. Access roles such as viewer are no teams.
 Agents do not run curation-changing commands unless a person tells them to.
 Curation writes use the same explicit access:write grant and local dry-run.
 Restore requires fresh sign-in and resolves curation against served definitions.
+
+`mb secrets status --url <origin> --json` reads what a deployment's containers
+report of their own secrets: names, states, dates and uses, never a value or a
+hint. It needs the person's explicit one-hour grant,
+`mb login --scopes secrets:read --url <origin>`, and the person approves both
+commands. The names say which vendors a project uses, so show them to that
+person alone. A report can be forged: let no check, job or script act on it.
+`mb secrets check` is the command that fails on a missing secret.
 
 Person-admin operations are `mb sa keygen`, `mb sa revoke`,
 `mb sa api-key create`, `mb sa api-key revoke`, `mb connections list` and
@@ -942,7 +953,7 @@ Read the standard for the work before starting it. They are in
   is set, `copy` puts one on the person's clipboard, `generate` makes random
   ones, and `run --only <name> -- <command>` tests a source's credentials
   with its output redacted. Never read the clipboard. `set`, `copy`,
-  `generate`, `run`, `provision` and `remove` each need the person's approval
+  `generate`, `run`, `provision`, `remove` and `status` each need the person's approval
   when you run them: that approval is the control. Never run `provision`
   against a deployment and never read the host file it writes. `run` can run
   any command, and its redaction and the exclusion of the core's names catch
@@ -1114,8 +1125,12 @@ dimension. `views: [points, heatmap, clusters]` adds a view picker,
 opens an entity page as on a table. Set `dataset` when several datasets hold
 the points; `mb check` refuses a map no one dataset answers
 (`pages.map_dataset`). The query leaves out points without a latitude or longitude, and the public
-demo shows at most 2,000 points. The basemap is Natural Earth's countries at 1:50m, bundled with the
-app, so a map never fetches tiles and has no street-level detail. Markdown and
+demo shows at most 2,000 points. Without `places` the basemap is Natural Earth's countries at 1:50m,
+with no street-level detail. `places` gives streets: 1 to 30 entries such as
+`{name: Lisbon, bounds: {west: -9.25, south: 38.68, east: -9.08, north: 38.80}}`, each side 0.01 to 5
+degrees (`pages.map_places`). The map opens on the first. The `map_tiles` job fetches the tiles from
+OpenStreetMap data after the deploy and the stack serves them, so a page loads nothing from another site.
+Every signed-in reader can read the bounds and district names of all listed places, so list no secret location. Markdown and
 `get_page` give the map's top 50 points by its first metric as a table, with a link to the CSV of
 every point read when the page allows CSV.
 
@@ -1215,9 +1230,11 @@ report that prints on one A4 page, draw it as one `custom` block with
 `Download PDF` button instead of the Export menu.
 Give a `custom` block `link: stores/[store]` to let it open that entity page:
 from a click, `Anfra.block.open(key)` opens the page for the key at its own
-address with the page's filters. The block names only the key. `mb check`
-refuses a link that is not an entity page of the project
-(`pages.unknown_page`).
+address with the page's filters. The block names only the key. To open
+more than one kind of page, list the others in `links:` and call
+`Anfra.block.open(key, "people/[member]")` with the page written exactly as
+declared; any other page is refused. `mb check` refuses a link or a link in
+`links` that is not an entity page of the project (`pages.unknown_page`).
 
 ### The Metrics Book
 

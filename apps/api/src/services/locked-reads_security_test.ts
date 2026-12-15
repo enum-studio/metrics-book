@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 import { dbtColumnFlags } from "./lineage-flags.js";
-import { lineageFlags } from "./lineage-untagged.js";
+import { lineageFlags, nameRefusal } from "./lineage-untagged.js";
 import { boundPlan } from "./query-masking.js";
 
 type Catalog = Parameters<typeof boundPlan>[0];
@@ -35,6 +35,7 @@ const recording = (
             code: "policy_tags.lineage_untagged",
             origin: "raw.id",
             suggestion: "Tag it.",
+            relations: [],
             carried,
           },
         ],
@@ -57,7 +58,14 @@ const recording = (
 const reads = (column: string, relation = "orders") =>
   `select "${relation}"."${column}" as c from marts.${relation} "${relation}"`;
 
-const bind = (catalog: Catalog, sql: string) => boundPlan(catalog, sql);
+// Refused as it answers a reader who sees every model, so each case below
+// checks which column refused it.
+const bind = (catalog: Catalog, sql: string) =>
+  boundPlan(catalog, sql).catch(async (error: unknown) => {
+    throw await nameRefusal(error, () =>
+      Promise.resolve({ shows: () => true, namesHidden: () => false }),
+    );
+  });
 
 // A lock is on one model's column. A plan whose every reference binds is
 // judged by the model each one reads, and any other by the column's name.

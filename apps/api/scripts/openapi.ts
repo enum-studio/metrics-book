@@ -118,6 +118,7 @@ export const openApiApp = createApp({
     failingTests: notCalled,
     resource: notCalled,
   },
+  mapTiles: { index: notCalled, tile: notCalled },
   modelPreviews: { get: notCalled },
   modelProfiles: { get: notCalled, request: notCalled },
   search: searchStub(notCalled),
@@ -257,6 +258,7 @@ export const openApiApp = createApp({
   adminPeople: {
     title: notCalled,
     people: notCalled,
+    accessRoles: notCalled,
     accessTest: notCalled,
     serviceAccounts: notCalled,
     policyTagPeople: notCalled,
@@ -318,6 +320,7 @@ export const contractDependencies = {
     failingTests: invalidInput,
     resource: invalidInput,
   },
+  mapTiles: { index: invalidInput, tile: invalidInput },
   modelPreviews: { get: invalidInput },
   modelProfiles: { get: invalidInput, request: invalidInput },
   search: searchStub(invalidInput),
@@ -469,6 +472,7 @@ export const contractDependencies = {
   adminPeople: {
     title: invalidInput,
     people: invalidInput,
+    accessRoles: invalidInput,
     accessTest: invalidInput,
     serviceAccounts: invalidInput,
     policyTagPeople: invalidInput,

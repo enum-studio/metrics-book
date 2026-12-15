@@ -789,6 +789,30 @@ def test_a_custom_blocks_link_names_an_entity_page(
     assert problem.suggestion == "partners/[partner]"
 
 
+def test_a_custom_blocks_links_name_entity_pages(page_project: Path) -> None:
+    (page_project / "blocks").mkdir(exist_ok=True)
+    (page_project / "blocks/step_chart.js").write_text("document.body.textContent = 1;")
+
+    def linked(*to: str) -> list[dict[str, object]]:
+        custom = {
+            "script": "step_chart",
+            "datasets": ["sales"],
+            "link": "partners/[partner]",
+            "links": list(to),
+        }
+        return [{"custom": custom}]
+
+    write_page(page_project, linked("partners/[partner]"))
+    assert findings(page_project) == []
+    # Each page is checked as `link` is: a typo and a page with no key both refuse.
+    for wrong in ("partners/[partnr]", "partners/overview"):
+        write_page(page_project, linked("partners/[partner]", wrong))
+        [problem] = findings(page_project)
+        assert problem.code == "pages.unknown_page"
+        assert problem.field.endswith(".custom.links.1") and problem.value == wrong
+        assert problem.suggestion == "partners/[partner]"
+
+
 def test_blocks_refuse_unshipped_file_types_without_reading(page_project: Path) -> None:
     (page_project / "blocks").mkdir(exist_ok=True)
     (page_project / "blocks/private.txt").write_text("not executable")

@@ -30,19 +30,22 @@ section and the Phase 8 catalog home when implemented.
 
 ## A team is an existing role with a home
 
-A home is keyed by one exact role name, such as `sales_viewer`. A person's
+A home is keyed by one exact role name, such as `sales`. A person's
 current effective roles, resolved by the access design on each request,
 determine their teams. Address, domain and provider-group assignments already
 produce those roles. Curation adds no group matcher and cannot assign a role.
-The editor offers role names from the access assignment reads. A role name
-without any current assignment is harmless, just as in the access design.
+The teams are the roles the project names under `teams:` on the groups of
+`shell.yml`, in that order (amended 15 December 2026; the editor offered every
+assigned role before). A team without any current assignment is harmless, just
+as in the access design. The database does not know the list, so the service
+refuses a home for another role with `curation.unknown_team`. A home saved for
+one before stays readable to its members, and an admin can only clear it.
 
-A person in two curated teams sees both sections, sorted by role name in
-byte order. Each section keeps its own item order. The same metric may appear
+A person in two curated teams sees both sections, in the project's team order. Each section keeps its own item order. The same metric may appear
 in both; there is no merge, team priority or saved personal team choice.
 An admin's editing permission does not make them a member of every team.
-For example, someone with `sales_viewer` and `finance_viewer` sees Finance's
-section first, then Sales', with each item filtered for that person.
+For example, someone in `finance` and `sales` sees the one `shell.yml` names
+first, then the other, with each item filtered for that person.
 
 No matching home, a cleared home, or no visible items after filtering means
 the project's pages for the person's team on the home. Omit empty team

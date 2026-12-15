@@ -336,6 +336,7 @@ const health = (url: URL | null = origin, startedAt?: Date) =>
       audit: createAuditLog(auditPool, pool),
       projectRoot: secretRoot,
       gitSha: SHA,
+      baseUrl: new URL("https://metrics.example.com"),
     }),
     externalCheckUrl: null,
     corePattern: () => Promise.resolve(corePattern),

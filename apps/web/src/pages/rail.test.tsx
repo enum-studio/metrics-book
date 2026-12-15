@@ -185,9 +185,26 @@ it("lists the person's teams and opens the chosen team's home", async () => {
           heading: "Finance",
           items: [],
           item_count: 0,
+          declared: true,
           revision: "1",
         },
-        { role: "ops", heading: null, items: [], item_count: 0, revision: "1" },
+        {
+          role: "ops",
+          heading: null,
+          items: [],
+          item_count: 0,
+          revision: "1",
+          declared: true,
+        },
+        // A home left for an access role is no team to switch to.
+        {
+          role: "viewer",
+          heading: "Everyone",
+          items: [],
+          item_count: 0,
+          declared: false,
+          revision: "1",
+        },
       ],
     });
   });
@@ -374,6 +391,7 @@ it("keeps a person's curated home available alongside page-only team choices", a
           heading: "Design",
           items: [],
           item_count: 0,
+          declared: true,
           revision: "1",
         },
         {
@@ -381,6 +399,7 @@ it("keeps a person's curated home available alongside page-only team choices", a
           heading: "Finance home",
           items: [],
           item_count: 0,
+          declared: true,
           revision: "1",
         },
       ],

@@ -43,6 +43,7 @@ from metrics_book.model_domains_catalog import (
 from metrics_book.page_catalog import page_catalog_json
 from metrics_book.project import load_project
 from metrics_book.report_catalog import report_catalog_json
+from metrics_book.secret_catalog import secret_catalog_json
 from metrics_book_runner import records
 from metrics_book_runner.catalog.embed import KEY_NAMES
 from metrics_book_runner.context import JobContext, secret_values
@@ -99,6 +100,9 @@ def stage(target: Path) -> None:
     (target / "catalog/datasets.json").write_text(catalog_json(target))
     (target / "catalog/pages.json").write_text(page_catalog_json(target))
     (target / "catalog/reports.json").write_text(report_catalog_json(target))
+    (target / "catalog/secrets.json").write_text(
+        secret_catalog_json(load_project(target))
+    )
     # The map of restricted domains the api refuses to start without, made as
     # the api build makes it, from a dbt manifest that the staged tree does not keep.
     from testkit.dbt import run_dbt
@@ -522,16 +526,16 @@ def seed(project_root: Path, cache: Path, client: str) -> None:
         owner.execute("delete from rate_limit")
         owner.execute("delete from oauth_client where name = %s", (client,))
         owner.execute("truncate run, catalog_node, catalog_sync cascade")
-        # One curated team with one metric, the dev admin's own role,
-        # so the switcher shows.
+        # One curated team with one metric.
         owner.execute("delete from team_home")
         owner.execute(
             "insert into team_home (role, heading, updated_by) "
-            "values ('admin', 'Admins', 'check:ui')"
+            "values ('finance', 'Finance', 'check:ui')"
         )
         owner.execute(
             "insert into team_home_item (home_role, position, kind, target_name) "
-            "values ('admin', 0, 'metric', 'ecommerce_sales.total_net_sales_excl_vat')"
+            "values ('finance', 0, 'metric', "
+            "'ecommerce_sales.total_net_sales_excl_vat')"
         )
         if saved.exists():
             for table in SEEDED:

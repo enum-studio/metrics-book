@@ -1,3 +1,4 @@
+import { type CatalogNames, flagNames } from "./catalog-names.js";
 import type { CatalogVisibility } from "./visibility.js";
 import type {
   LineageEdge,
@@ -299,16 +300,17 @@ async function columnNotes(
 
 /**
  * The tag notes and `masked` of one visible node, left out when it has no
- * tag; a node the lineage check flags still says so.
+ * tag; a node the lineage check flags still says so, naming only what the
+ * reader may see.
  */
-function nodeTags(attrsValue: unknown, notes: Notes) {
+function nodeTags(attrsValue: unknown, notes: Notes, names: CatalogNames) {
   const attrs = nodeAttrs.parse(attrsValue);
-  if (attrs.policy_tags.length === 0) return policyTagState(attrs);
+  if (attrs.policy_tags.length === 0) return policyTagState(attrs, names);
   const shown = notes(attrs.policy_tags, attrs.policy_tags_unfit);
   return {
     policy_tags: shown,
     masked: anyMasked(shown),
-    ...policyTagState(attrs),
+    ...policyTagState(attrs, names),
   };
 }
 
@@ -317,6 +319,7 @@ function rootDetails(
   columns: ColumnRow[],
   text: VisibleText,
   notes: Notes,
+  names: CatalogNames,
 ) {
   const raw = root.kind === "raw_table";
   const documented = root.kind === "dbt_model" || raw;
@@ -368,7 +371,7 @@ function rootDetails(
               ),
             }
           : {}),
-        ...policyTagState(attrs),
+        ...policyTagState(attrs, names),
       });
     }),
     columns_truncated: columns.length > COLUMN_LIMIT,
@@ -491,6 +494,7 @@ export async function walk(
       : undefined;
   const text = await metricText(db, allowed);
   const notes = await columnNotes(db, columns, caller, rows);
+  const names = await flagNames(db, allowed, [...rows, ...(columns ?? [])]);
   return {
     nodes: rows.map((row) => ({
       ...asNode(
@@ -504,9 +508,9 @@ export async function walk(
         row.depth,
       ),
       table: row.kind === "dataset" ? null : (tableOf.get(row.id) ?? null),
-      ...nodeTags(row.attrs, notes),
+      ...nodeTags(row.attrs, notes, names),
       ...(row.id === request.node && columns !== undefined
-        ? rootDetails(row, columns, text, notes)
+        ? rootDetails(row, columns, text, notes, names)
         : {}),
     })),
     edges: edges.rows,
@@ -682,8 +686,13 @@ async function projectedWalk(
   }>(LINEAGE_STATEMENTS.usage, [...allowed, ids]);
   const text = await metricText(db, allowed);
   const notes = await columnNotes(db, columns, caller, rows);
+  const names = await flagNames(db, allowed, [
+    row,
+    ...rows,
+    ...(columns ?? []),
+  ]);
   const nodeOf = (node: NodeRow, depth: number): LineageNode => ({
-    ...nodeTags(node.attrs, notes),
+    ...nodeTags(node.attrs, notes, names),
     ...asNode(
       {
         ...node,
@@ -711,7 +720,9 @@ async function projectedWalk(
   return {
     root: {
       ...nodeOf(row, 0),
-      ...(columns === undefined ? {} : rootDetails(row, columns, text, notes)),
+      ...(columns === undefined
+        ? {}
+        : rootDetails(row, columns, text, notes, names)),
     },
     nodes: rows.map((node) => nodeOf(node, node.depth)),
     edges: ids

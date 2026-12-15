@@ -12,15 +12,21 @@ afterEach(() => {
 // second key. Each answer goes to the console, so the test runs nothing in
 // the page first: Playwright's own calls carry a user gesture.
 const SCRIPT = `
-  const call = async (name, key) => {
+  const call = async (name, key, page) => {
     let answer = "opened";
-    try { await Anfra.block.open(key); } catch (error) { answer = error.message; }
+    try { await Anfra.block.open(key, page); } catch (error) { answer = error.message; }
     console.log("open " + name + ": " + answer);
   };
   const button = document.createElement("button");
   button.textContent = "Open full profile";
   button.onclick = () => { void call("object", {page: "admin"}); void call("key", "A/B 50%"); void call("second", "other"); };
-  document.body.append(button);
+  const member = document.createElement("button");
+  member.textContent = "Open member";
+  member.onclick = () => { void call("member", "M 1", "people/[member]"); };
+  const other = document.createElement("button");
+  other.textContent = "Open admin";
+  other.onclick = () => { void call("undeclared", "A", "admin"); };
+  document.body.append(button, member, other);
   void call("load", "A/B 50%");
 `;
 
@@ -41,7 +47,7 @@ it("opens the declared entity page at its own address from one click, keeping th
         import {createRootRoute, createRoute, createRouter, RouterProvider, useParams} from "@tanstack/react-router";
         import {CustomFrame} from "/src/pages/blocks/custom/index.tsx";
         import {PreviewFrame} from "/src/pages/preview-context.ts";
-        const fixed = {script: ${JSON.stringify(SCRIPT)}, data: [], datasets: {}, actions: [], brand: ${JSON.stringify(DEFAULT_NUMBER_BRAND)}, inputs: {link: "stores/[store]"}, filters: {input: {conditions: []}}, parameter: null, width: "full", theme: "light"};
+        const fixed = {script: ${JSON.stringify(SCRIPT)}, data: [], datasets: {}, actions: [], brand: ${JSON.stringify(DEFAULT_NUMBER_BRAND)}, inputs: {link: "stores/[store]", links: ["people/[member]"]}, filters: {input: {conditions: []}}, parameter: null, width: "full", theme: "light"};
         function Page() {
           const {_splat} = useParams({strict: false});
           return h("main", {"data-page": _splat}, _splat === "stores/list" ? h(CustomFrame, fixed) : "Profile");
@@ -77,6 +83,20 @@ it("opens the declared entity page at its own address from one click, keeping th
     ]);
     expect(page.url()).toBe(list);
 
+    // A page the file does not declare opens nothing, from a click.
+    const refused = page.waitForEvent("console", {
+      predicate: (message) => message.text().startsWith("open undeclared: "),
+    });
+    await page
+      .frameLocator("iframe")
+      .frameLocator("iframe")
+      .getByRole("button", { name: "Open admin" })
+      .click();
+    expect((await refused).text()).toBe(
+      "open undeclared: This page is not declared on the block",
+    );
+    expect(page.url()).toBe(list);
+
     await page
       .frameLocator("iframe")
       .frameLocator("iframe")
@@ -95,6 +115,23 @@ it("opens the declared entity page at its own address from one click, keeping th
     await page.goBack();
     await page.locator("main[data-page='stores/list']").waitFor();
     expect(page.url()).toBe(list);
+
+    // A second declared page opens the same way, from its own click.
+    const reloaded = page.waitForEvent("console", {
+      predicate: (message) => message.text().startsWith("open load: "),
+    });
+    await page.goto(list);
+    await reloaded;
+    await page
+      .frameLocator("iframe")
+      .frameLocator("iframe")
+      .getByRole("button", { name: "Open member" })
+      .click();
+    await page.locator("main:not([data-page='stores/list'])").waitFor();
+    expect(await page.locator("main").first().getAttribute("data-page")).toBe(
+      "people/M 1",
+    );
+    expect(new URL(page.url()).search).toBe("?country=DK");
   } finally {
     await browser?.close();
     await vite.close();
@@ -155,4 +192,82 @@ it("opens nothing without a declared link, a key that is text or a recent click,
     await opening;
   }
   expect(opened).toHaveLength(spelled.length);
+
+  // More pages: only a page the file declares, written exactly as declared.
+  // Nothing else is opened: not another folder, a host, a query or a type.
+  opened.length = 0;
+  const both = pageOpener("stores/[store]", open, ["people/[member]", 7, null]);
+  for (const page of [
+    "admin",
+    "people/[member]/usage",
+    "people/[Member]",
+    " people/[member]",
+    "people/[member]?x=1",
+    "https://attacker.example/[member]",
+    "//attacker.example",
+    "[member]",
+    "7",
+    7,
+    null,
+    {},
+    ["people/[member]"],
+    "",
+  ])
+    await expect(
+      both({ key: "A", page }),
+      JSON.stringify(page),
+    ).rejects.toThrow("not declared");
+  // Any other shape is a key, and a key that is no text is refused.
+  for (const request of [
+    { key: "A", page: "people/[member]", more: 1 },
+    { key: "A" },
+    { page: "people/[member]" },
+  ])
+    await expect(both(request)).rejects.toThrow("record's key");
+  expect(opened).toEqual([]);
+  // The key rules hold for a named page, and so does the click.
+  for (const key of [undefined, null, "", "..", "A\nB", "A".repeat(513), {}])
+    await expect(both({ key, page: "people/[member]" })).rejects.toThrow(
+      "record's key",
+    );
+  activation.isActive = false;
+  await expect(both({ key: "A", page: "people/[member]" })).rejects.toThrow(
+    "user activation",
+  );
+  activation.isActive = true;
+  expect(opened).toEqual([]);
+  const named = both({ key: "../admin", page: "people/[member]" });
+  expect(opened).toEqual(["people/..%2Fadmin"]);
+  await expect(both("other")).rejects.toThrow("already opening");
+  arrive();
+  await named;
+  // A bare key still opens link, and the declared link may be named too.
+  const bare = both("A");
+  expect(opened.at(-1)).toBe("stores/A");
+  arrive();
+  await bare;
+  const same = both({ key: "A", page: "stores/[store]" });
+  expect(opened.at(-1)).toBe("stores/A");
+  arrive();
+  await same;
+
+  // With no link, a bare key has no page to open; a named one still does.
+  const only = pageOpener(undefined, open, ["people/[member]"]);
+  await expect(only("A")).rejects.toThrow("Name which linked page");
+  const chosen = only({ key: "A", page: "people/[member]" });
+  expect(opened.at(-1)).toBe("people/A");
+  arrive();
+  await chosen;
+  // Pages that are not a list of text declare nothing.
+  for (const links of [
+    undefined,
+    null,
+    "people/[member]",
+    { 0: "people/[member]" },
+    [1],
+    [],
+  ])
+    await expect(
+      pageOpener(undefined, open, links)({ key: "A", page: "people/[member]" }),
+    ).rejects.toThrow("declares no link");
 });

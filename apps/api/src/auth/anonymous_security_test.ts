@@ -18,6 +18,7 @@ import { createReportPreviews } from "../services/report-previews.js";
 import { databaseRateLimitStorage } from "../http/rate-limit-storage.js";
 import { createAdminActions } from "../services/admin-action.js";
 import { createAdminPeople } from "../services/admin-people.js";
+import { noAccessRoles } from "../../test/no-access-roles.js";
 import { createConnections } from "../services/connections.js";
 import { createAuditRead } from "../services/audit-read.js";
 import { createOpsJobs } from "../services/ops-jobs.js";
@@ -64,6 +65,7 @@ import {
 } from "../../test/project-catalog.js";
 import { logger } from "../../test/log-sink.js";
 import { createApp } from "../app.js";
+import { createMapTiles } from "../services/map-tiles.js";
 import { loadConfig } from "../config.js";
 import { createAuthorizer } from "../access/authorize.js";
 import { createAuditLog } from "../audit/audit-log.js";
@@ -369,6 +371,7 @@ function start(
       pageService,
       book: createBookService({ pages, pageService, catalog, queries, audit }),
       quality: createQualityService({ ...common, pages: readPages }),
+      mapTiles: createMapTiles({ pool }),
       goals: createGoalsService({
         pages: goalsPages(fixture.ask.margin),
         catalog: createCatalogService({
@@ -446,6 +449,7 @@ function start(
       pins: createPins({ pool, audit, resolve: targets }),
       saved: createSaved({ pool, audit, resolve: targets }),
       adminPeople: createAdminPeople({
+        accessRoles: noAccessRoles,
         authorizer: createAuthorizer(cerbosUrl()),
         metricOwners: createMetricOwners({
           pool,
@@ -1391,6 +1395,7 @@ it("walks every registered route and refuses every non-allowlisted route before 
     const path = route.path
       .replace("/raw-tables/:name/", "/raw-tables/raw_sample_ecommerce.sample/")
       .replace("/quality/:kind/", "/quality/metric/")
+      .replace("/:version/:z/:x/:y", "/0123456789abcdef/0/0/0")
       .replace(/:path\{[^}]+\}/g, "folder/sample.html")
       .replace(/:[^/]+/g, "sample")
       .replace(/\*/g, "sample");
@@ -1444,6 +1449,8 @@ it("walks every registered route and refuses every non-allowlisted route before 
       "GET /api/v1/goals",
       "GET /api/v1/datasets/:name",
       "GET /api/v1/lineage/:node",
+      "GET /api/v1/map-tiles",
+      "GET /api/v1/map-tiles/:version/:z/:x/:y",
       "GET /api/v1/me",
       "GET /api/v1/metrics/:name",
       "GET /api/v1/metrics/:name/values",

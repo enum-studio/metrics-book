@@ -1,6 +1,7 @@
 [
   "scripts/migration-expression.test.ts",
   "src/access/declared-apps.test.ts",
+  "src/access/map-tile-path.test.ts",
   "src/access/metric-documentation.test.ts",
   "src/access/page-catalog.test.ts",
   "src/auth/page-export-render.test.ts",
@@ -31,6 +32,7 @@
   "src/services/goals-data.test.ts",
   "src/services/lineage-untagged.test.ts",
   "src/services/links.test.ts",
+  "src/services/map-tiles.test.ts",
   "src/services/masking.test.ts",
   "src/services/metric-explain.test.ts",
   "src/services/metric-recipients.test.ts",
