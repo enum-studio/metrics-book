@@ -390,7 +390,9 @@ def _git(root: Path, *arguments: str) -> str | None:
 
 
 def _merge_base(root: Path) -> str | None:
-    for branch in ("origin/HEAD", "main", "master"):
+    # A project made here and pushed has no origin/HEAD, and a local branch can
+    # be behind the one fetched from origin, so origin's is tried first.
+    for branch in ("origin/HEAD", "origin/main", "main", "origin/master", "master"):
         if base := (_git(root, "merge-base", "HEAD", branch) or "").strip():
             return base
     return None
