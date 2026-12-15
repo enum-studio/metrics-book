@@ -144,7 +144,7 @@ def test_a_dimension_without_a_definition_reads_the_column_of_its_name(
     semantic = tmp_path / "semantic"
     semantic.mkdir()
     (semantic / "sales.model.aml").write_text("""Model orders {
-      table_name: 'marts.fact'
+      type: 'table' table_name: 'marts.fact'
       dimension amount { type: 'number' }
       dimension Id { type: 'text' }
       dimension gone { type: 'text' }
@@ -175,7 +175,7 @@ def test_a_dimension_without_a_definition_reads_the_column_of_its_name(
     assert reads(read_semantic(tmp_path)) == set()
     fields = {f.name: f for b in read_repo(semantic) for f in b.fields}
     assert {name for name, each in fields.items() if each.bare} == {
-        "amount", "Id", "gone", "total",
+        "amount", "Id", "gone",
     }  # fmt: skip
 
 
@@ -186,6 +186,9 @@ def test_a_dimension_without_a_definition_reads_the_column_of_its_name(
         ("type: 'query' query: @sql select email as id from marts.fact ;;", ""),
         ("query: @sql select email as id from marts.fact ;;", ""),
         ("type: 'query'", ""),
+        # A model that does not say it reads its table, or says so some other way.
+        ("label: 'Orders'", ""),
+        ("type: table", ""),
         ("query { sql: @sql select 1 ;; }", ""),
         # Anything the parser does not know may be what the field reads.
         ("type: 'table'", "definition { x: @sql {{ #SOURCE.email }} ;; }"),
@@ -194,6 +197,9 @@ def test_a_dimension_without_a_definition_reads_the_column_of_its_name(
         ("type: 'table'", "sql: @sql {{ #SOURCE.email }} ;;"),
         ("type: 'table'", "dimension other { type: 'text' }"),
         ("type: 'table'", "definition: @sql ;;"),
+        # A comment ends at any line end anfra may end it at.
+        ("type: 'table'", "// note\r definition: @sql {{ #SOURCE.email }} ;;"),
+        ("type: 'table'", "// note\u2028 definition: @sql {{ #SOURCE.email }} ;;"),
     ],
 )
 def test_a_dimension_is_bare_only_where_nothing_else_says_what_it_reads(
@@ -205,16 +211,19 @@ def test_a_dimension_is_bare_only_where_nothing_else_says_what_it_reads(
         [
             Node("dbt_model:fact", "dbt_model", "mart", "fact"),
             Node("dbt_column:fact.id", "dbt_column", "mart", "id"),
+            Node("dbt_column:fact.email", "dbt_column", "mart", "email"),
         ]
     )
 
     def reads(model: str, body: str) -> bool:
-        (semantic / "sales.model.aml").write_text(f"""Model orders {{
+        text = f"""Model orders {{
           {model} table_name: 'marts.fact'
           dimension id {{ type: 'text' {body} }}
-        }}""")
+        }}"""
+        (semantic / "sales.model.aml").write_bytes(text.encode())
         edge = Edge("dimension:orders.id", "dbt_column:fact.id", "column", "reads")
-        (field,) = (f for b in read_repo(semantic) for f in b.fields)
+        _, blocks = read_semantic_source(semantic)
+        (field,) = (f for b in blocks for f in b.fields)
         linked = edge in read_semantic(tmp_path, upstream).edges
         assert linked is field.bare
         return linked

@@ -22,10 +22,12 @@ BRACKETS = {"{": "}", "[": "]", "(": ")"}
 # The only escapes a string may hold. anfra reads any other `\X` its own way, and a
 # reader that read it as X would call a tag restricted in anfra open (`\s`).
 ESCAPES = {"n": "\n", "t": "\t", "r": "\r", "\\": "\\", "'": "'", '"': '"', "$": "$"}
+# A comment ends at each line end JavaScript knows, as anfra's own reader may end
+# it, so nothing written after one is taken for part of the comment.
 # Every character matches something, so an unclosed string or heredoc is a lone
 # quote or @ and the parser refuses it at its line.
 TOKEN = re.compile(
-    r"""(?P<skip>\s+|//[^\n]*|/\*.*?\*/)
+    r"""(?P<skip>\s+|//[^\n\r\u2028\u2029]*|/\*.*?\*/)
     |(?P<triple>'''(?:\\.|[^\\])*?''')
     |(?P<string>'(?:\\.|[^\\'])*'|"(?:\\.|[^\\"])*")
     |(?P<heredoc>@(?:aql|sql|md)\b(?P<body>.*?);;)
@@ -65,8 +67,8 @@ class AmlField:
     start_line: int  # 1-based: its first @tag line, or its keyword line
     end_line: int  # 1-based: its closing brace
     model: str | None = None  # a dimension declared by a dataset
-    # A field of a plain table model that writes no `definition`, nor anything
-    # this parser does not know; an empty definition is None above, and not bare.
+    # A dimension of a `type: 'table'` model that writes no `definition`, nor
+    # anything this parser does not know; an empty one is None above, not bare.
     bare: bool = False
 
 
@@ -503,7 +505,7 @@ class Parser:
             start_line=first.line,
             end_line=close.line,
             model=self.scalar(properties, "model", "word"),
-            bare=not nested and set(properties) <= PLAIN_FIELD,
+            bare=kind == "dimension" and not nested and set(properties) <= PLAIN_FIELD,
         )
 
     def end(self, properties: dict[str, list[Token]], key: str) -> tuple[str, str]:
@@ -624,9 +626,11 @@ class Parser:
                         self.path, token.line, "models", token.text
                     )
             # A query model's fields read its query, whatever table it names too.
-            plain = set(properties) <= TABLE_MODEL and (
-                "type" not in properties
-                or self.scalar(properties, "type", "string") == "table"
+            plain = (
+                keyword.text == "Model"
+                and set(properties) <= TABLE_MODEL
+                and [(token.kind, token.text) for token in properties.get("type", [])]
+                == [("string", "table")]
             )
             block = AmlBlock(
                 kind=kind,
