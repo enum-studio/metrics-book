@@ -65,6 +65,8 @@ const TEAMS = [
   "deleted_session",
   "new_home",
   "extra_field",
+  "hidden_slots",
+  "over_cap",
 ];
 const apply = (body: unknown, principal = actor) =>
   service.change(principal, randomUUID(), body);
