@@ -990,6 +990,12 @@ A dimension filter in `shell.yml` may set `default: DK`, one value: each page th
 lists the filter opens on it, in the web app, page reads, exports and `get_page`.
 A page that leaves the filter out of its `filters` is not narrowed. To read every
 value, clear it: `--filter country=`, or `filters: {"country": []}` in a call.
+A page's `filters` entry may be a name or `{name: market, show: always}`, which
+keeps that dimension on the bar without a value, or `{name: customer, needed: one}`
+(or `several`), which the page reads nothing without. Show the one to three
+filters people use most; mark one needed only when the page means nothing
+without it. `mb page list --json` gives `needed_filters`: pass one on every
+read and export, such as `--filter customer=Acme`, or get `pages.filter_needed`.
 PDF and PowerPoint use `--pdf` and `--pptx`; the command queues the export,
 waits for it and saves the requested file. Both render as the signed-in person.
 A `statement` block sets `size: a4` or `size: letter`. Its optional `label`
@@ -1042,8 +1048,12 @@ from several datasets: the main one (`dataset`, else the first in column order
 that answers a metric and holds the rows, label, dimension columns and segments)
 decides the rows, and each other dataset is one more query joined on the row
 key, with an empty cell where nothing matches. `totals: true` adds a Total row:
-each metric over every row by its own query, one per dataset, never a sum of
-the rows; search does not change it. `mb check` refuses a dataset that lacks
+each metric over every row the page's filters select, by its own query, one
+per dataset, never a sum of the rows. `totals: rows` adds a Total of the rows
+the table shows instead, headed `Total of N rows`: each dataset's query is
+narrowed to those rows' keys, so a rate over the rows stays right. It covers at
+most 1,000 rows; past that, or when the row key is masked, empty or a date, the
+table says why it has no total. A `percent_of_total` metric reads 100% there. Search changes neither. `mb check` refuses a dataset that lacks
 the rows, a filter the page shows or the entity parameter
 (`pages.table_dataset`, naming the metric, dataset and field), `totals` with
 `segments` (`pages.table_totals`), a label outside the rows' model

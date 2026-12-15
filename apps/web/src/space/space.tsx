@@ -15,6 +15,7 @@ import { BLOCKS } from "../pages/blocks";
 import { PinnedBlock } from "../pages/content";
 import { pageQuery } from "../pages/data";
 import { PageReadContext, pageReadQuery } from "../pages/page-read";
+import { openFilters } from "../pages/filters";
 import { usePageFilters } from "../pages/use-filters";
 import { usePageViewer } from "../pages/viewer";
 import { Popover } from "../shell/popover";
@@ -27,6 +28,7 @@ import {
   type SavedItem,
   useSavedActions,
 } from "../saved/queries";
+import { readable } from "../shell/text";
 import { filterWords } from "./add-block";
 import { KINDS, foldersIn, itemsIn } from "./order";
 import { SPACE_TITLE } from "./title";
@@ -576,6 +578,8 @@ function SpaceBlock({
       ),
     [kept, page.data?.filters],
   );
+  // Added before the page came to need a filter, the block has no value for it.
+  const [open] = openFilters(page.data?.filter_definitions ?? [], own);
   const places = useMemo(() => [block.place], [block.place]);
   const read = pageReadQuery(
     block.page,
@@ -591,7 +595,8 @@ function SpaceBlock({
     ...(!(
       page.data !== undefined &&
       values !== undefined &&
-      viewer !== undefined
+      viewer !== undefined &&
+      open === undefined
     ) && { enabled: false }),
   });
   const refused =
@@ -622,6 +627,11 @@ function SpaceBlock({
       <div className="space-block-body">
         {page.data === undefined || values === undefined ? (
           <Loading what={item.label} />
+        ) : open !== undefined ? (
+          <p className="text-ink-secondary">
+            The page now needs a {readable(open.name).toLowerCase()}. Choose one
+            there and add this again.
+          </p>
         ) : (
           <PageReadContext.Provider value={read}>
             <PinnedBlock

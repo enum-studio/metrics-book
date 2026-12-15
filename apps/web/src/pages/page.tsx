@@ -20,7 +20,8 @@ import { useViewing } from "../shell/viewing";
 import { isGuidePage, pageQuery, shellQuery } from "./data";
 import { entityHead } from "./entity";
 import { ChooseEntity, EntitySwitcher } from "./entity-picker";
-import { FilterBar } from "./filter-bar";
+import { ChooseNeeded, FilterBar } from "./filter-bar";
+import { filtersOf, openFilters } from "./filters";
 import { FreshnessPill } from "./freshness";
 import { PageTabs } from "./page-tabs";
 import { QuestionsSection } from "../questions/questions-section";
@@ -72,6 +73,17 @@ export default function PageScreen() {
     sharing: format === undefined && !choosing,
   });
   const values = usePageFilters(shared.search);
+  // The page's filters as it offers them, and the needed ones still open:
+  // until there is none the page reads nothing and offers their values.
+  const declared = useMemo(
+    () =>
+      shell.data === undefined || page.data === undefined
+        ? []
+        : filtersOf(shell.data, page.data),
+    [shell.data, page.data],
+  );
+  const [open] = openFilters(declared, shared.search);
+  const waiting = open !== undefined;
   const theme = useShownTheme();
   const me = useQuery(meQuery);
   const navigate = route.useNavigate();
@@ -94,7 +106,8 @@ export default function PageScreen() {
   const reading =
     (format === undefined || format === "present") &&
     page.data !== undefined &&
-    !choosing;
+    !choosing &&
+    !waiting;
   // The read names who reads: another person, or viewing as one, never
   // shares a read. It waits for the account, so it starts once.
   const viewer = usePageViewer(true);
@@ -172,7 +185,7 @@ export default function PageScreen() {
     rememberEntity(entityHead(head), opened, person);
   }, [opened, head, person]);
   // A page refused, failed or left never stays under its last view.
-  const failed = error !== null || choosing;
+  const failed = error !== null || choosing || waiting;
   useEffect(() => {
     if (failed) endLastView();
   }, [failed]);
@@ -209,6 +222,8 @@ export default function PageScreen() {
         filters={ownFilters}
       />
     );
+  // The values this person last shared may still fill it.
+  if (waiting && !shared.settled) return <Loading what="the page" />;
   const leave = () => {
     if (document.fullscreenElement)
       void document.exitFullscreen().then(
@@ -232,7 +247,11 @@ export default function PageScreen() {
     guide?.business === true
       ? periodWords(figures.range, figures.comparison)
       : undefined;
-  if (search.export === "present" && page.data.exports.includes("present"))
+  if (
+    !waiting &&
+    search.export === "present" &&
+    page.data.exports.includes("present")
+  )
     return (
       <PageReadContext.Provider value={reading ? readOptions : undefined}>
         <Present
@@ -261,7 +280,7 @@ export default function PageScreen() {
   const bar = (
     <FilterBar
       compact={format === undefined}
-      filters={shell.data.filters}
+      filters={declared}
       page={page.data}
       values={values}
       clear={clear}
@@ -272,11 +291,19 @@ export default function PageScreen() {
       }
     />
   );
+  const needed = declared.flatMap((filter) =>
+    filter.needed === undefined ? [] : [filter.name],
+  );
   // Below 640 the saved views and the filter chips share one sideways strip.
   const controls = (
     <div className="page-controls edge-strip">
       {live && page.data.filters.length > 0 && (
-        <ViewTabs key={path} path={path} filters={page.data.filters} />
+        <ViewTabs
+          key={path}
+          path={path}
+          filters={page.data.filters}
+          needed={needed}
+        />
       )}
       {bar}
     </div>
@@ -291,7 +318,13 @@ export default function PageScreen() {
     viewingAs === null;
   const blockControls = addable
     ? (place: string, name: string) => (
-        <AddBlock page={path} place={place} name={name} filters={ownFilters} />
+        <AddBlock
+          page={path}
+          place={place}
+          name={name}
+          filters={ownFilters}
+          needs={needed.length > 0}
+        />
       )
     : undefined;
   const body = (
@@ -304,6 +337,7 @@ export default function PageScreen() {
             blocks={BLOCKS}
             exportFormat={format}
             controls={format === undefined ? controls : undefined}
+            waiting={open && <ChooseNeeded key={open.name} filter={open} />}
             tabs={
               format === undefined && page.data.family !== null ? (
                 // The opened address: an entity page's tab paths carry its key.
@@ -326,26 +360,28 @@ export default function PageScreen() {
                     {...pageAlertChoices(page.data)}
                   />
                 )}
-                <ExportMenu
-                  signedIn={me.data?.kind === "person"}
-                  page={page.data}
-                  filters={exportFilters}
-                  theme={theme}
-                  present={() => {
-                    if (document.fullscreenEnabled)
-                      void document.documentElement.requestFullscreen().then(
-                        () => true,
-                        () => false,
-                      );
-                    void navigate({
-                      search: (previous) => ({
-                        ...previous,
-                        export: "present",
-                        step: "1",
-                      }),
-                    });
-                  }}
-                />
+                {!waiting && (
+                  <ExportMenu
+                    signedIn={me.data?.kind === "person"}
+                    page={page.data}
+                    filters={exportFilters}
+                    theme={theme}
+                    present={() => {
+                      if (document.fullscreenEnabled)
+                        void document.documentElement.requestFullscreen().then(
+                          () => true,
+                          () => false,
+                        );
+                      void navigate({
+                        search: (previous) => ({
+                          ...previous,
+                          export: "present",
+                          step: "1",
+                        }),
+                      });
+                    }}
+                  />
+                )}
               </div>
             }
             entity={
@@ -378,7 +414,7 @@ export default function PageScreen() {
               },
             }}
           />
-          {resource && (
+          {resource && !waiting && (
             <div
               className={
                 page.data.kind === "guide" ? "guide-reading mt-12" : "mt-8"

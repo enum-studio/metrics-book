@@ -382,6 +382,12 @@ const pages: PageCatalog = {
       filters: ["period", "compare", "country"],
       exports: ["pdf"],
     },
+    // Reads nothing until one country is chosen.
+    {
+      ...page("sales/one-country", "everyone", [GROSS]),
+      filters: ["period", "compare", "country"],
+      filter_options: { country: { needed: "one", datasets: [GROSS.dataset] } },
+    },
     { ...page("countries/[market]", "everyone", [GROSS]), ...BY_MARKET },
     page("finance/costs", ["finance_viewer"], [COGS]),
     // Two datasets, the second's block after three of the first, so a read
@@ -3217,6 +3223,34 @@ describe("a comparison beside a masked key column", () => {
       "update catalog_node set attrs = attrs - 'policy_tags' - 'policy_tags_own' where id = $1",
       [`metric:${GROSS.dataset}.${GROSS.metric}`],
     );
+  });
+
+  it("refuses a page whose needed filter is open before any query, and reads it once one value is given", async () => {
+    const { app, sql } = services();
+    const cookie = await signIn(fixture.built, ["viewer"]);
+    const ask = (country?: string[]) =>
+      read(
+        app(),
+        "sales/one-country",
+        { cookie, origin: BASE },
+        country === undefined ? {} : { filters: { country } },
+      );
+    for (const country of [undefined, [], ["DK", "SE"]]) {
+      const refused = await ask(country);
+      expect(refused.status).toBe(400);
+      expect(await refused.json()).toMatchObject({
+        error: "pages.filter_needed",
+        field: "filters.country",
+        value: country?.length ?? 0,
+        suggestion: expect.stringContaining(
+          `query explore { dimensions { ${COUNTRY_FIELD} } } on ${GROSS.dataset}`,
+        ) as string,
+      });
+    }
+    expect(sql).toEqual([]);
+    const chosen = await ask(["DK"]);
+    expect(chosen.status).toBe(200);
+    expect((await ndjson(chosen)).length).toBeGreaterThan(1);
   });
 
   const denmark = { filters: { country: "DK" } };

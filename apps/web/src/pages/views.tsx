@@ -110,23 +110,26 @@ const UNDO_MS = 6000;
 export function ViewTabs({
   path,
   filters,
+  needed = [],
 }: {
   path: string;
   filters: readonly string[];
+  /** The filters the page reads nothing without: a tab that names none keeps them. */
+  needed?: readonly string[];
 }) {
   const me = useQuery(meQuery);
   const viewing = useViewing();
+  const row = { path, filters, needed };
   // Only a person has views of their own; anyone else would only collect a
   // 401. While viewing as someone else, each request would also be audited as
   // a refusal, so the list waits until the browser is on its own account.
   if (me.data?.kind !== "person")
-    return <TabRow path={path} filters={filters} views={[]} editable={false} />;
+    return <TabRow {...row} views={[]} editable={false} />;
   // If the context cannot be read, say so rather than show only Default.
   if (viewing.isError)
     return (
       <TabRow
-        path={path}
-        filters={filters}
+        {...row}
         views={[]}
         editable={false}
         failed
@@ -136,22 +139,21 @@ export function ViewTabs({
       />
     );
   if (viewing.data !== null)
-    return <TabRow path={path} filters={filters} views={[]} editable={false} />;
-  return <OwnViews path={path} filters={filters} />;
+    return <TabRow {...row} views={[]} editable={false} />;
+  return <OwnViews {...row} />;
 }
 
-function OwnViews({
-  path,
-  filters,
-}: {
+type RowProps = {
   path: string;
   filters: readonly string[];
-}) {
-  const views = useQuery(viewsQuery(path));
+  needed: readonly string[];
+};
+
+function OwnViews(row: RowProps) {
+  const views = useQuery(viewsQuery(row.path));
   return (
     <TabRow
-      path={path}
-      filters={filters}
+      {...row}
       views={views.data?.views ?? []}
       editable={views.data !== undefined}
       failed={
@@ -171,13 +173,12 @@ function OwnViews({
 function TabRow({
   path,
   filters,
+  needed,
   views,
   editable,
   failed = false,
   retry,
-}: {
-  path: string;
-  filters: readonly string[];
+}: RowProps & {
   views: readonly SavedView[];
   editable: boolean;
   failed?: boolean;
@@ -200,10 +201,16 @@ function TabRow({
     name: view.name,
     values: declaredFilters(view.search_params, filters),
   }));
-  const active =
+  // What the page needs is always chosen, so it alone is no view of its own,
+  // and a tab that names no value for it keeps the one on the page.
+  const held = declaredFilters(current, needed);
+  const bare = Object.keys(current).length === Object.keys(held).length;
+  const matched =
     Object.keys(current).length === 0
       ? ""
-      : tabs.find((tab) => sameFilters(tab.values, current))?.id;
+      : tabs.find((tab) => sameFilters({ ...held, ...tab.values }, current))
+          ?.id;
+  const active = matched ?? (bare ? "" : undefined);
 
   // A saved tab appears once the list updates; focus moves to it then.
   useEffect(() => {
@@ -223,6 +230,7 @@ function TabRow({
         ...Object.fromEntries(
           Object.entries(previous).filter(([name]) => !filters.includes(name)),
         ),
+        ...held,
         ...chosen,
       }),
     });
@@ -342,7 +350,7 @@ function TabRow({
             </button>
           </span>
         )}
-        {editable && active === undefined && (
+        {editable && matched === undefined && (
           <>
             <span className="view-sep" aria-hidden="true" />
             <button
@@ -400,7 +408,7 @@ function TabRow({
       </div>
       <Popover
         anchor={saveButton}
-        open={saving && editable && active === undefined}
+        open={saving && editable && matched === undefined}
         title="Save this view"
         onClose={() => {
           setSaving(false);

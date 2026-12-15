@@ -364,6 +364,8 @@ pages.export_not_yet
 pages.export_off
 pages.figure_label
 pages.figure_repeated
+pages.filter_conflict
+pages.filter_repeated
 pages.link_parameter
 pages.map_dataset
 pages.notice_value

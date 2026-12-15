@@ -1,5 +1,10 @@
 import { openedHere } from "../api/opened-here";
-import { pageFilters, type FilterSearch, type ShellFilter } from "./filters";
+import {
+  openFilters,
+  pageFilters,
+  type FilterSearch,
+  type ShellFilter,
+} from "./filters";
 
 /**
  * Filter values a person set on one page, offered to the next page that has
@@ -184,24 +189,34 @@ export function sharedValue(
   }
 }
 
-const shared = (state: SharedFilters, filter: ShellFilter) =>
-  Object.hasOwn(state, filter.name)
-    ? sharedValue(filter, state[filter.name])
-    : undefined;
+/** Whether the page needs this filter and the address leaves it open. */
+const unmet = (filter: ShellFilter, address: FilterSearch) =>
+  openFilters([filter], address).length > 0;
+
+/** The shared value this page takes: several are none where it needs one. */
+const shared = (state: SharedFilters, filter: ShellFilter) => {
+  if (!Object.hasOwn(state, filter.name)) return undefined;
+  const value = sharedValue(filter, state[filter.name]);
+  return value === undefined || unmet(filter, { [filter.name]: value })
+    ? undefined
+    : value;
+};
 
 /**
  * Arriving at a page: an address that already names one of the page's
- * filters wins as it is. Otherwise the address gains each of the page's
- * filters the shared state holds. Undefined when the address stays.
+ * filters wins as it is, but for a needed filter it leaves open, which the
+ * shared state may fill: the page reads nothing without it. Otherwise the
+ * address gains each of the page's filters the shared state holds. Undefined
+ * when the address stays.
  */
 export function arrivalSearch(
   address: FilterSearch,
   declared: readonly ShellFilter[],
   state: SharedFilters,
 ): FilterSearch | undefined {
-  if (declared.some((filter) => address[filter.name] !== undefined))
-    return undefined;
+  const named = declared.some((filter) => address[filter.name] !== undefined);
   const fill = declared.flatMap((filter) => {
+    if (named && !unmet(filter, address)) return [];
     const value = shared(state, filter);
     return value === undefined ? [] : [[filter.name, value] as const];
   });
@@ -213,41 +228,49 @@ export function arrivalSearch(
 /**
  * The shared state once the page's address is what the person sees: each of
  * the page's filters takes the address's value, or leaves when the address
- * has none. Filters the page does not have keep waiting.
+ * has none. Filters the page does not have keep waiting, and so does a needed
+ * one the address leaves open, which nobody has removed.
  */
 export function withAddress(
   state: SharedFilters,
   declared: readonly ShellFilter[],
   address: FilterSearch,
 ): SharedFilters {
-  const names = new Set(declared.map((filter) => filter.name));
+  const said = declared.filter((filter) => !unmet(filter, address));
+  const names = new Set(said.map((filter) => filter.name));
   return Object.fromEntries([
     ...Object.entries(state).filter(([name]) => !names.has(name)),
-    ...declared.flatMap((filter) => {
+    ...said.flatMap((filter) => {
       const value = sharedValue(filter, address[filter.name]);
       return value === undefined ? [] : [[filter.name, value] as const];
     }),
   ]);
 }
 
-/** The address without the page's own filters: what Clear filters opens. */
+/** The address without the page's own filters, but for those it needs: what Clear filters opens. */
 export function clearedSearch(
   address: FilterSearch,
   declared: readonly ShellFilter[],
 ): FilterSearch {
-  const names = new Set(declared.map((filter) => filter.name));
+  const names = new Set(
+    declared
+      .filter((filter) => filter.needed === undefined)
+      .map((filter) => filter.name),
+  );
   return Object.fromEntries(
     Object.entries(address).filter(([name]) => !names.has(name)),
   );
 }
 
-/** Whether any of the page's filters holds more than its default. */
+/** Whether any of the page's filters a reader may clear holds more than its default. */
 export const filtersSet = (
   address: FilterSearch,
   declared: readonly ShellFilter[],
 ) =>
   declared.some(
-    (filter) => sharedValue(filter, address[filter.name]) !== undefined,
+    (filter) =>
+      filter.needed === undefined &&
+      sharedValue(filter, address[filter.name]) !== undefined,
   );
 
 const ordered = (state: SharedFilters) =>

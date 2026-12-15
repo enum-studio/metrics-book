@@ -247,6 +247,30 @@ applies it, so the web app, the page read, exports and `get_page` agree.
 
 Revisit when a page needs a default of its own, or several values.
 
+## A page says which filters it shows and which it needs
+
+A page's `filters` entry is a name, or `{name, show: always}`, or `{name,
+needed: one | several}` (15 December 2026). The option sits on the page, not on
+the shell's filter, because the same filter is a detail on one page and the
+whole subject of another.
+
+- **A needed filter is not an entity page.** An entity page has an address per
+  key and its own place in the sidebar. A needed filter stays in the filter
+  bar, is shared with other pages and can take several values.
+- **One rule decides when it is open.** `openFilters`
+  (`packages/charts/src/page-filters.ts`) answers the screen, the page read,
+  exports and the inlined first read. The api refuses with
+  `pages.filter_needed` rather than answer an empty page, which would look like
+  a result.
+- **It is never removed.** Clear filters, a saved view without it and a link
+  that names only other filters all keep the value the reader chose last.
+- **Its list reads a dataset of the page first,** so it offers values the page
+  has data for. The screen, agents and the preview follow the same rule.
+- **A filter's default fills a needed filter too.** A page opens on it.
+
+Revisit when a page needs two filters that depend on each other, such as a
+customer within a chosen market.
+
 ## An entity's key is one segment of its page's path
 
 A path is split on slashes, so a slash in a key is written `%2F` in the path

@@ -290,7 +290,7 @@ it("reads keys and names in one governed query, and asks the warehouse for a nam
     records([
       ["P-1", "Alder Gym"],
       ["P-9", null],
-      ["..", "No address"],
+      ["", "No key"],
     ]);
   expect(await run()).toEqual(
     answer([
@@ -321,6 +321,26 @@ it("reads keys and names in one governed query, and asks the warehouse for a nam
       ],
     },
   });
+});
+
+it("lists a yes or no dimension's values", async () => {
+  reply = () => ({
+    ...records([]),
+    result: { fields: ["entity_key"], records: [[true], [false], [null]] },
+  });
+  expect((await run()).entities.map(({ key }) => key)).toEqual([
+    "true",
+    "false",
+  ]);
+});
+
+it("offers no entity whose key has no address", async () => {
+  await openAt(
+    "/pages/sales/[partner]",
+    seed(SEEDS, answer([...PARTNERS, { key: "..", name: "No address" }])),
+  );
+  expect(document.body.textContent).toContain(PARTNERS[0]?.name);
+  expect(document.body.textContent).not.toContain("No address");
 });
 
 it("shows the key for a masked name, and offers nothing where the key is masked", async () => {

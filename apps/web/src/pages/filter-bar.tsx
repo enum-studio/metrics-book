@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { Check, ChevronDown, ListFilter, Plus, X } from "lucide-react";
 import {
+  type KeyboardEvent,
   type ReactNode,
   type RefObject,
   useEffect,
@@ -10,16 +11,18 @@ import {
   useState,
 } from "react";
 import { ApiError } from "../api/client";
-import { Popover } from "../shell/popover";
+import { moveBetweenRows, Popover } from "../shell/popover";
 import { RefusalState } from "../shell/states";
 import { readable, sentence } from "../shell/text";
 import { treeQuery } from "../api/catalog";
 import { optionsQuery, type Page } from "./data";
 import { useEntityName } from "./entity";
+import { ChoiceList } from "./entity-picker";
 import {
   COMPARES,
   PERIODS,
   dimensionDefault,
+  openFilters,
   type FilterSearch,
   type PageFilters,
   type ShellFilter,
@@ -206,6 +209,137 @@ function ValueList({
   );
 }
 
+/**
+ * The values a needed filter takes: one, as a choice that replaces the last,
+ * or several. The last of several on the bar stays checked, since the page
+ * reads nothing without one.
+ */
+function NeededList({
+  filter,
+  chosen,
+  choose,
+  keepsOne = true,
+}: {
+  filter: ShellFilter;
+  chosen: readonly string[];
+  choose: (values: string[]) => void;
+  keepsOne?: boolean;
+}) {
+  const { name, dimension = name, choices } = filter;
+  return (
+    <ChoiceList
+      parameter={{
+        name,
+        dimension,
+        value: "",
+        ...(choices && { choices: { ...choices, label: null } }),
+      }}
+      placeholder="Search"
+      hidden={`The ${readable(name).toLowerCase()} values are hidden from you, so none can be chosen here.`}
+      chosen={chosen}
+      row={({ key }) => {
+        const held = chosen.includes(key);
+        const last = keepsOne && held && chosen.length === 1;
+        return filter.needed === "several" ? (
+          <label
+            key={key}
+            title={last ? "The page needs at least one" : key}
+            className="opt-row"
+          >
+            <input
+              type="checkbox"
+              checked={held}
+              // Not `disabled`: the keyboard still starts from it.
+              aria-disabled={last || undefined}
+              onChange={() => {
+                if (last) return;
+                choose(
+                  held
+                    ? chosen.filter((value) => value !== key)
+                    : [...chosen, key],
+                );
+              }}
+            />
+            <span className="min-w-0 truncate">{readable(key)}</span>
+          </label>
+        ) : (
+          <button
+            key={key}
+            type="button"
+            title={key}
+            className="opt-row"
+            aria-pressed={held}
+            onClick={() => {
+              choose([key]);
+            }}
+          >
+            <span className="min-w-0 truncate">{readable(key)}</span>
+            {held && (
+              <Check size={16} aria-hidden="true" className="opt-check" />
+            )}
+          </button>
+        );
+      }}
+    />
+  );
+}
+
+/**
+ * What stands in the page's place until its needed filter is chosen: the
+ * values themselves, to search and pick from. One opens the page at once;
+ * several are ticked first, then shown together.
+ */
+export function ChooseNeeded({ filter }: { filter: ShellFilter }) {
+  const set = useSetFilter();
+  const [ticked, setTicked] = useState<string[]>([]);
+  const several = filter.needed === "several";
+  const what = readable(filter.name).toLowerCase();
+  const show = (values: string[]) => {
+    // The list is about to leave: focus goes to the chip that changes it.
+    document
+      .querySelector<HTMLElement>(
+        `fieldset [data-filter="${CSS.escape(filter.name)}"] .dim-open`,
+      )
+      ?.focus({ preventScroll: true });
+    void set(filter, values);
+  };
+  return (
+    <section
+      aria-label={`Choose ${what}`}
+      className="panel flex max-h-[min(32rem,70dvh)] max-w-(--measure) flex-col"
+      data-choose-filter={filter.name}
+      onKeyDown={(event: KeyboardEvent<HTMLElement>) => {
+        moveBetweenRows(event);
+      }}
+    >
+      <h2 className="px-2.5 pt-2 pb-1 font-semibold text-ink">
+        Choose {several ? "" : "one "}
+        {what}
+      </h2>
+      <div className="flex min-h-0 flex-col gap-px overflow-y-auto">
+        <NeededList
+          filter={filter}
+          chosen={ticked}
+          choose={several ? setTicked : show}
+          keepsOne={false}
+        />
+      </div>
+      {several && (
+        <button
+          type="button"
+          className="mb-button primary mx-2.5 mt-3 mb-1 self-start"
+          disabled={ticked.length === 0}
+          onClick={() => {
+            show(ticked);
+          }}
+        >
+          {ticked.length > 1 ? `Show ${String(ticked.length)}` : "Show"}
+        </button>
+      )}
+    </section>
+  );
+}
+
 /** What a set dimension reads as on its chip. */
 function chosenText(chosen: readonly string[]): string {
   return chosen.length === 1
@@ -213,7 +347,11 @@ function chosenText(chosen: readonly string[]): string {
     : `${String(chosen.length)} chosen`;
 }
 
-/** A set dimension: the chip opens its values, the cross removes the filter. */
+/**
+ * A dimension on the bar: the chip opens its values. Set, its cross removes
+ * the filter, and one the page always shows then reads All. One the page needs
+ * has no cross, since it can only be changed.
+ */
 function DimensionChip({
   filter,
   chosen,
@@ -225,41 +363,65 @@ function DimensionChip({
   chosen: readonly string[];
   open: boolean;
   setOpen: (open: boolean) => void;
-  /** Where focus goes once the chip, and its cross, are gone. */
-  removed: RefObject<HTMLElement | null>;
+  /** Takes the focus once the chip, and its cross, are gone. */
+  removed: () => void;
 }) {
   const set = useSetFilter();
   const anchor = useRef<HTMLButtonElement>(null);
   const name = sentence(filter.name);
+  const needed = filter.needed !== undefined;
+  const unmet =
+    openFilters([filter], { [filter.name]: [...chosen] }).length > 0;
+  const on = chosen.length > 0 && !unmet;
+  const look = [
+    "chip dim-chip",
+    on ? "on" : "",
+    on && !needed ? "" : "dim-whole",
+    unmet ? "chip-needed" : "",
+  ];
   return (
-    <span className="chip on dim-chip" data-filter={filter.name}>
+    <span
+      className={look.filter(Boolean).join(" ")}
+      data-filter={filter.name}
+      data-needed={unmet ? "" : undefined}
+    >
       <button
         ref={anchor}
         type="button"
         className="dim-open"
         aria-haspopup="dialog"
         aria-expanded={open}
-        aria-label={`${name} is ${chosen.map(readable).join(" or ")}. Change`}
-        title={chosen.length === 1 ? chosen[0] : undefined}
+        aria-label={
+          on
+            ? `${name} is ${chosen.map(readable).join(" or ")}. Change`
+            : `${name}: ${unmet ? "Choose" : "All"}`
+        }
+        title={on && chosen.length === 1 ? chosen[0] : undefined}
         onClick={() => {
           setOpen(!open);
         }}
       >
         <span className="chip-k">{name}</span>
-        <span className="chip-v">{chosenText(chosen)}</span>
+        <span className="chip-v">
+          {on ? chosenText(chosen) : unmet ? "Choose" : "All"}
+        </span>
+        {(!on || needed) && <ChevronDown size={14} aria-hidden="true" />}
       </button>
-      <button
-        type="button"
-        className="dim-x"
-        aria-label={`Remove the ${name.toLowerCase()} filter`}
-        onClick={() => {
-          setOpen(false);
-          removed.current?.focus();
-          void set(filter, []);
-        }}
-      >
-        <X size={13} aria-hidden="true" />
-      </button>
+      {on && !needed && (
+        <button
+          type="button"
+          className="dim-x"
+          aria-label={`Remove the ${name.toLowerCase()} filter`}
+          onClick={() => {
+            setOpen(false);
+            if (filter.show === "always") anchor.current?.focus();
+            else removed();
+            void set(filter, []);
+          }}
+        >
+          <X size={13} aria-hidden="true" />
+        </button>
+      )}
       <Popover
         anchor={anchor}
         open={open}
@@ -268,25 +430,39 @@ function DimensionChip({
           setOpen(false);
         }}
       >
-        <ValueList filter={filter} chosen={chosen} />
+        {needed ? (
+          <NeededList
+            filter={filter}
+            chosen={chosen}
+            choose={(values) => {
+              if (filter.needed === "one") setOpen(false);
+              void set(filter, values);
+            }}
+          />
+        ) : (
+          <ValueList filter={filter} chosen={chosen} />
+        )}
       </Popover>
     </span>
   );
 }
 
-/** "+ Filter": the page's declared dimension filters that are not set, then the chosen one's values. */
+/** "+ Filter": the page's plain dimension filters that are not set, then the chosen one's values. */
 function AddFilter({
   anchor,
   dimensions,
   chosen,
   open,
   setOpen,
+  emptied,
 }: {
   anchor: RefObject<HTMLButtonElement | null>;
   dimensions: readonly ShellFilter[];
   chosen: Readonly<Record<string, readonly string[]>>;
   open: boolean;
   setOpen: (open: boolean) => void;
+  /** Closed with none left to add, so the button goes: the one set last. */
+  emptied: (name: string) => void;
 }) {
   const [picked, setPicked] = useState<ShellFilter | null>(null);
   // However the list closes (Escape, outside, a shortcut), it opens on the dimensions again.
@@ -295,6 +471,7 @@ function AddFilter({
     (filter) => (chosen[filter.name] ?? []).length === 0,
   );
   const close = () => {
+    if (picked !== null && free.length === 0) emptied(picked.name);
     setOpen(false);
   };
   return (
@@ -324,10 +501,6 @@ function AddFilter({
       >
         {picked !== null ? (
           <ValueList filter={picked} chosen={chosen[picked.name] ?? []} />
-        ) : free.length === 0 ? (
-          <p className="pop-note">
-            Every filter is already in use. Change one from its chip.
-          </p>
         ) : (
           free.map((filter) => (
             <button
@@ -461,7 +634,9 @@ function ClearFiltersButton({
  * list hides the rest, and an entity page's parameter is a chip no control
  * changes; under the title's switcher it shows only once the bar sticks.
  * Period and comparison are chips that open their choices; a declared dimension
- * shows as a chip once set, and "+ Filter" offers the ones that are not.
+ * shows as a chip once set, and "+ Filter" offers the ones that are not. One
+ * the page needs comes first, and one it always shows keeps its place unset;
+ * with none left to add there is no "+ Filter".
  * `clear` adds Clear filters after them while a filter is set, and `trailing`
  * ends the bar.
  */
@@ -489,21 +664,43 @@ export function FilterBar({
   const sentinel = useRef<HTMLDivElement>(null);
   const bar = useRef<HTMLFieldSetElement>(null);
   const stuck = useStuck(sentinel, bar);
-  const shown = filters.filter((filter) => page.filters.includes(filter.name));
+  const listed = filters.filter((filter) => page.filters.includes(filter.name));
+  const shown = [
+    ...listed.filter((filter) => filter.needed !== undefined),
+    ...listed.filter((filter) => filter.needed === undefined),
+  ];
   const dimensions = shown.filter((filter) => filter.kind === "dimension");
+  const always = dimensions.filter(
+    (filter) => filter.needed !== undefined || filter.show === "always",
+  );
+  const added = dimensions.filter((filter) => !always.includes(filter));
   const period = shown.find((filter) => filter.kind === "period");
   const compare = shown.find((filter) => filter.kind === "compare");
 
   const add = useRef<HTMLButtonElement>(null);
   // The command listener subscribes once and reads the latest values from here.
-  const latest = useRef({ compare, dimensions, period, set, values });
+  const addable = added.some(
+    (filter) => (values.dimensions[filter.name] ?? []).length === 0,
+  );
+  const first = addable ? "add" : dimensions[0]?.name;
+  const latest = useRef({ compare, first, period, set, values });
   useLayoutEffect(() => {
-    latest.current = { compare, dimensions, period, set, values };
+    latest.current = { compare, first, period, set, values };
+  });
+
+  // What takes the focus once its own control is gone and this one is there:
+  // "+ Filter" after a chip is taken off, the last chip after "+ Filter".
+  const refocus = useRef<(() => HTMLElement | null | undefined) | null>(null);
+  useLayoutEffect(() => {
+    const next = refocus.current?.();
+    if (!next) return;
+    refocus.current = null;
+    next.focus({ preventScroll: true });
   });
 
   useEffect(() => {
     const command = (event: Event) => {
-      const { compare, dimensions, period, set, values } = latest.current;
+      const { compare, first, period, set, values } = latest.current;
       const detail: unknown =
         event instanceof CustomEvent ? event.detail : undefined;
       const action: unknown =
@@ -512,7 +709,7 @@ export function FilterBar({
           : undefined;
       if (action === "open-period" && period !== undefined)
         setMenu(period.name);
-      else if (action === "add-filter" && dimensions.length > 0) setMenu("add");
+      else if (action === "add-filter" && first !== undefined) setMenu(first);
       else if (action === "toggle-compare" && compare !== undefined)
         void set(
           compare,
@@ -587,24 +784,33 @@ export function FilterBar({
               filter={filter}
               value={values.currency ?? ""}
             />
-          ) : (values.dimensions[filter.name] ?? []).length > 0 ? (
+          ) : always.includes(filter) ||
+            (values.dimensions[filter.name] ?? []).length > 0 ? (
             <DimensionChip
               key={filter.name}
               filter={filter}
               chosen={values.dimensions[filter.name] ?? []}
               open={menu === filter.name}
               setOpen={opener(filter.name)}
-              removed={add}
+              removed={() => {
+                refocus.current = () => add.current;
+              }}
             />
           ) : null,
         )}
-        {dimensions.length > 0 && (
+        {(addable || menu === "add") && (
           <AddFilter
             anchor={add}
-            dimensions={dimensions}
+            dimensions={added}
             chosen={values.dimensions}
             open={menu === "add"}
             setOpen={opener("add")}
+            emptied={(name) => {
+              refocus.current = () =>
+                bar.current?.querySelector<HTMLElement>(
+                  `[data-filter="${CSS.escape(name)}"] .dim-open`,
+                );
+            }}
           />
         )}
         {clear !== undefined && (

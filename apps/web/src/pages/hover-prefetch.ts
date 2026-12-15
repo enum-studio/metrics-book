@@ -8,7 +8,7 @@ import { pathOn, uiOf } from "../shell/ui";
 import { viewingQuery } from "../shell/viewing";
 import { pagesSearch } from "../url-state";
 import { pageQuery, shellQuery, type Shell } from "./data";
-import type { FilterSearch } from "./filters";
+import { filtersOf, openFilters, type FilterSearch } from "./filters";
 import { pageReadQuery } from "./page-read";
 import {
   holdRead,
@@ -184,11 +184,11 @@ function startRead(
   // An entity page at its own path, products/[product], has no entity to read.
   if (noEntity(page.parameter)) return;
   // The filters the page will arrive with (use-filters.ts).
-  const declared = shell.filters.filter(({ name }) =>
-    page.filters.includes(name),
-  );
+  const declared = filtersOf(shell, page);
   const search =
     arrivalSearch(address, declared, readShared(person)) ?? address;
+  // With a needed filter open the page offers its values and reads nothing.
+  if (openFilters(declared, search).length > 0) return;
   const filters = Object.fromEntries(
     Object.entries(search).filter(([name]) => page.filters.includes(name)),
   );

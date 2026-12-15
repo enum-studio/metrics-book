@@ -33,7 +33,10 @@ let cookie: string;
 const pages: PageCatalog = {
   shell: {
     groups: [],
-    filters: [{ name: "period", kind: "period", default: "last_30_days" }],
+    filters: [
+      { name: "period", kind: "period", default: "last_30_days" },
+      { name: "country", kind: "dimension", dimension: "orders.country" },
+    ],
     exports: ["present", "markdown", "pdf", "pptx"],
     csv: true,
   },
@@ -90,6 +93,25 @@ const pages: PageCatalog = {
       dimension: null,
       filters: [],
       exports: [],
+      csv: true,
+      sections: [{ blocks: [{ kpi_tiles: { metrics: [RULE.metric] } }] }],
+    },
+    {
+      path: "sales/one-country",
+      title: "One country",
+      subtitle: "",
+      parent: null,
+      subpages: [],
+      tab: "One country",
+      kind: "dashboard",
+      audience: "everyone",
+      parameter: null,
+      dimension: null,
+      filters: ["period", "country"],
+      filter_options: {
+        country: { needed: "one", datasets: [RULE.metric.dataset] },
+      },
+      exports: ["present", "markdown", "pdf"],
       csv: true,
       sections: [{ blocks: [{ kpi_tiles: { metrics: [RULE.metric] } }] }],
     },
@@ -368,6 +390,18 @@ it("refuses a switched-off format before any data read", async () => {
     field: "format",
     suggestion: "[]",
   });
+  expect(runtime.reads).toEqual([]);
+});
+it("refuses to export a page whose needed filter is open, before any data read or job", async () => {
+  const { app, runtime } = application();
+  for (const format of ["markdown", "pdf"]) {
+    const result = await post(app, "sales/one-country", cookie, format);
+    expect(result.status).toBe(400);
+    expect(await result.json()).toMatchObject({
+      error: "pages.filter_needed",
+      field: "filters.country",
+    });
+  }
   expect(runtime.reads).toEqual([]);
 });
 it("records the export decision before the first query", async () => {

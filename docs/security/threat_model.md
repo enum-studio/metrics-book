@@ -10025,7 +10025,15 @@ Entity previews query the first
 ascending value from the page's declared datasets as that account and role.
 No visible value records `preview_entity_empty`. A slash, backslash, control
 character, "." or ".." records `preview_entity_invalid`. Both skip the render
-and remove its PNG.
+and remove its PNG. A page with a needed filter is drawn with that filter's
+first value, read the same way and from the page's own datasets alone: the
+first that is not empty or overlong among the first five of each dataset. None
+records `preview_filter_empty` and skips it too, and so does a role that sees
+the dimension masked: a masked text is never taken as the value. The stored
+PNG may then show the figures of one named person or customer, as an entity
+page's does. Downloading it takes the same role, the page, and query access to
+every dataset the page declares. The value travels in the `/page-preview`
+address, which the request log keeps as a route pattern only.
 
 The internal `report_preview` network has exactly `api` and `jobs`. It adds
 no access to Cerbos or Postgres beyond jobs' existing `data` network.
