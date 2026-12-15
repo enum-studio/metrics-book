@@ -3646,10 +3646,14 @@ from runtime resolution to the merge.
   past the rebuild, a tag the project no longer knows. The records are run
   steps, which jobs_rw writes, so this trusts the runner as the lineage record
   itself does. They say nothing of rows written by hand, of a warehouse and
-  an app database restored from different times, of a tag first declared in the
-  change that also hashes and declassifies the column, or of an uncommitted edit
-  a local stack built and reverted: rebuild the model in each case. An incremental model that never
-  names its own table is judged by its present SQL alone.
+  an app database restored from different times, or of an uncommitted edit a
+  local stack built and reverted. Nor do they name a tag first declared after a
+  model's rows were built: if the same change hashes and declassifies the
+  column, or stops reading the tagged one, the old rows stay readable without a
+  mask. And a declassify counts on a model that took over another model's table,
+  even where that model's column of the same name carried the tag. Rebuild the
+  model in each case. An incremental model that never names its own table is
+  judged by its present SQL alone.
 - **Column traces are kept between runs, flags never are, 14 December 2026.**
   The check runs in full in front of every publish, partial runs too: hooks,
   package hooks, declared tags, declassifies, gaps and flags are worked out

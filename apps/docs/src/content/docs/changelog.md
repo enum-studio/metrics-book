@@ -21,9 +21,13 @@ A tag a column of such a model declared in an earlier run stays in force until
 the model is rebuilt, even if you take it off or declassify it, since the rows it
 kept may still hold the value. A model with no rebuild of its present table on
 record, such as one you renamed, may hold any tag until then. The refusal says so
-and names the command: `mbr run chain --args '{"full_refresh": true}'`. Run it
-yourself when you first tag a source and hash the column below it in one change:
-no earlier run recorded that tag.
+and names the command: `mbr run chain --args '{"full_refresh": true}'`.
+
+Run it yourself when you first tag a column that such a model reads or has read.
+No earlier run recorded the tag, so if the same change hashes and declassifies
+the model's column, or stops reading the tagged one, its old rows stay readable
+without a mask until the rebuild. Run it too after one such model takes over
+another's table.
 
 `mb check` also judges the SQL a later run of an incremental model builds, behind
 a `flags.WHICH != "compile"` guard too. It refuses a table only that SQL reads.
