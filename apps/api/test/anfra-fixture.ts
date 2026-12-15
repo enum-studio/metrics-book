@@ -394,9 +394,20 @@ export async function startAnfraFixture(
  * added inside the `dataset` definition, as a project's own definitions in
  * git would add it, over the template's DuckDB marts.
  */
-export async function startAnfraFixtureWithDefinitions(
+export const startAnfraFixtureWithDefinitions = (
   dataset: string,
   aml: string,
+): Promise<AnfraFixture> =>
+  startAnfraFixtureWithSemantics((root) => {
+    const file = join(root, "datasets", `${dataset}.dataset.aml`);
+    const text = readFileSync(file, "utf8").trimEnd();
+    if (!text.endsWith("}")) throw new Error(`${file} does not end in }`);
+    writeFileSync(file, `${text.slice(0, -1)}\n${aml}\n}\n`);
+  });
+
+/** The same over the template's semantic files as `change` leaves them in their folder. */
+export async function startAnfraFixtureWithSemantics(
+  change: (root: string) => void,
 ): Promise<AnfraFixture> {
   const root = mkdtempSync(
     join(CHECKOUT, ".metrics_book/state/anfra-definitions-"),
@@ -404,10 +415,7 @@ export async function startAnfraFixtureWithDefinitions(
   try {
     for (const part of ["models", "datasets"])
       cpSync(join(SEMANTIC, part), join(root, part), { recursive: true });
-    const file = join(root, "datasets", `${dataset}.dataset.aml`);
-    const text = readFileSync(file, "utf8").trimEnd();
-    if (!text.endsWith("}")) throw new Error(`${file} does not end in }`);
-    writeFileSync(file, `${text.slice(0, -1)}\n${aml}\n}\n`);
+    change(root);
     const fixture = await startAnfraFixture("engine", undefined, false, {
       semanticRoot: root,
     });
