@@ -6789,6 +6789,20 @@ guard in Phase 7.
   Each needs a change to the
   project's own dbt code, so its review is the guard.
   The API records its decision in the audit log. Backups keep the schema only.
+  On DuckDB the samples are read by several uid 1000 children at once, as many as
+  the container's CPUs and memory allow. The worker gives each its own pipe,
+  deadline and reply bound and kills a refused one at once. It stops and reaps
+  them all, and whatever they started, before it releases the child lock, so
+  nothing one of them leaves behind outlives the read, also when a stop ends it.
+  Accepted residual: the children are separated from the worker, not from each
+  other. They share uid 1000, so one that a crafted file compromised can signal
+  and inspect the ones beside it, and so reach the models they read and change
+  their answers. It could already open the same build file itself. DuckDB's
+  memory limit binds an honest child only; a compromised one is bound by the
+  container's limit.
+  The run's step holds model names, counts and times the worker measured, never
+  a value, a query or a child's text. Tests: `native_transport_security_test.py`,
+  `test_native_session.py` and `test_model_preview.py`.
 
 - Two volumes cross B5. `jobs` and `serve_init` write `marts` and
   `anfra_config`; anfra mounts both read-only. The ordinary disk-backed config
