@@ -1022,7 +1022,7 @@ file and grants no read or write operation.
   declared query's rows and column metadata. Level 3 declares datasets, checked
   again by the host bridge before query, suggestion or export calls. Every
   data read still reaches the query service, Cerbos and audit. The one new
-  crossing is `block.action`: the host checks the action against the visible
+  crossing to the api is `block.action`: the host checks the action against the visible
   page's declared actions and requires the host page's transient user activation
   (`navigator.userActivation.isActive`). A call at load receives a refusal
   without posting. A click anywhere on the host page counts as activation,
@@ -1030,7 +1030,20 @@ file and grants no read or write operation.
   until that activation clears. Pending calls and further calls within the same
   activation receive the same refusal, even after the first call finishes.
   The host posts to the existing authenticated actions endpoint, which decides
-  and audits as usual. The frame never gets a
+  and audits as usual.
+  `block.open` crosses the same way and changes only the address. The host
+  builds the path from the block's `link` in the page file and one key of at
+  most 512 characters, written as one path segment; a control character and a
+  key of one or two dots are refused. So a script chooses no other folder, host
+  or query, but a key that spells the name of a page in that folder opens it.
+  It requires the same transient activation, and a block refuses a second call
+  while a page opens. It does not use the click up, so a script can open pages
+  under its declared link for some seconds after any click in the app. Those
+  pages are the project's own, write nothing by opening and make their own
+  access decision. The key, which a script may take from a row it read, then
+  stands in the reader's browser history and in the page request
+  (`pages/blocks/custom/open_security_test.ts`).
+  The frame never gets a
   credential or an open connect-src. Page previews admit only the existing
   constant bearer-authenticated preview frame, and no action POST.
   Block builds refuse links and non-JavaScript entries, cap each script at

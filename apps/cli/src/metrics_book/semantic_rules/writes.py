@@ -2,6 +2,7 @@
 
 import json
 import re
+import sys
 from collections.abc import Iterable, Sequence
 from dataclasses import replace
 from difflib import get_close_matches
@@ -800,6 +801,48 @@ def check_writes(
                     "Alert breakdown dimensions belong to the metric's dataset",
                     nearest(dim, available, "Omit by to check the total."),
                 )
+        when = doc["when"]
+        # JSON has no NaN or infinity, and JavaScript reads a larger integer as one.
+        finite = True
+        for edge in ("above", "below", "at_most", "at_least"):
+            if edge in when and not (abs(when[edge]) <= sys.float_info.max):
+                finite = False
+                refuse(
+                    d,
+                    "invalid",
+                    f"when.{edge}",
+                    str(when[edge]),
+                    f"{edge} must be a finite number, which JSON can carry",
+                    "Use a number such as 100.",
+                )
+        for near, far, order in (("above", "at_most", ">"), ("below", "at_least", "<")):
+            if far not in when or not finite:
+                continue
+            # The schema keeps the far bound with its own near one; here it must
+            # lie past it. The API reads both as JavaScript numbers, so compare
+            # as floats: two values that read as one number are no range.
+            low, high = float(when[near]), float(when[far])
+            if (low >= high) if order == ">" else (low <= high):
+                refuse(
+                    d,
+                    "invalid",
+                    f"when.{far}",
+                    when[far],
+                    f"{far} must be {'greater' if order == '>' else 'less'} than "
+                    f"{near}: {near} leaves out its value and {far} keeps its own",
+                    f"Set {far} to a value {'above' if order == '>' else 'below'} "
+                    f"{when[near]}, or drop {far} for a single threshold.",
+                )
+        if doc.get("skip_empty") and not doc.get("by"):
+            refuse(
+                d,
+                "invalid",
+                "skip_empty",
+                True,
+                "skip_empty leaves out a group whose by values are all empty, so "
+                "it needs by",
+                "Add by: [<dimension>] or remove skip_empty.",
+            )
         if (
             dataset
             and doc["when"].get("outside") == "expected"

@@ -3,6 +3,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it } from "vitest";
 import {
+  alertCondition,
+  alertConditionError,
+  personalAlertConditionError,
   loadPageCatalog,
   recordType,
   pageResourceOf,
@@ -702,4 +705,38 @@ it("loads a figure limited by where on tiles, trends and table columns, and refu
     expect(() => withBlock(block), JSON.stringify(block)).toThrow(
       "rebuild the api image",
     );
+});
+
+it.each([
+  [{ above: 50, at_most: 100 }, true],
+  [{ below: 100, at_least: 50 }, true],
+  [{ above: 50 }, true],
+  [{ above: 50, at_most: 50 }, false],
+  [{ above: 50, at_most: 49.99 }, false],
+  [{ below: 50, at_least: 50 }, false],
+  [{ below: 50, at_least: 60 }, false],
+  [{ at_most: 100 }, false],
+  [{ at_least: 5 }, false],
+  [{ below: 5, at_most: 100 }, false],
+  [{ above: 5, at_least: 1 }, false],
+  [{ above: 50, below: 100 }, false],
+  [{ above: 50, at_most: "100" }, false],
+])("reads the alert condition %j as valid: %s", (when, valid) => {
+  expect(alertCondition.safeParse(when).success).toBe(valid);
+});
+
+it("names at_most when a range is written with above and below", () => {
+  const result = alertCondition.safeParse({ above: 50, below: 100 });
+  expect(result.success).toBe(false);
+  expect(result.error?.issues[0]?.message).toContain("at_most");
+});
+
+it("does not offer outside: expected in a personal alert's refusal", () => {
+  const issue = { input: { outside: "expected" } };
+  expect(personalAlertConditionError(issue)).not.toContain("outside");
+  expect(personalAlertConditionError(issue)).toContain("at_most");
+  expect(alertConditionError(issue)).toContain("outside: expected");
+  expect(personalAlertConditionError({ input: { above: 5, below: 9 } })).toBe(
+    alertConditionError({ input: { above: 5, below: 9 } }),
+  );
 });

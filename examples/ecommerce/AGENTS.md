@@ -1140,6 +1140,11 @@ A `custom` block is 320 px high unless it sets `height` (160 to 2000). For a
 report that prints on one A4 page, draw it as one `custom` block with
 `height: 1008` and set `exports: [pdf]` on the page: one format shows as a
 `Download PDF` button instead of the Export menu.
+Give a `custom` block `link: stores/[store]` to let it open that entity page:
+from a click, `Anfra.block.open(key)` opens the page for the key at its own
+address with the page's filters. The block names only the key. `mb check`
+refuses a link that is not an entity page of the project
+(`pages.unknown_page`).
 
 ### The Metrics Book
 
@@ -1616,6 +1621,25 @@ Use `next_cursor` with `mb inbox --cursor <cursor> --json` for another page.
 Mark one of your notifications read with `mb inbox read <id> --json`.
 Mark every unread notification read with `mb inbox read-all --json`.
 These commands use your own sign-in and the same visibility as the screen.
+
+An alert's `when` is `{above: N}`, `{below: N}`, `{change: "-10%", against:
+prior_period}` or `{outside: expected}`. `above` and `below` exclude N. A
+range adds an inclusive far bound: `{above: 50, at_most: 100}` or
+`{below: 50, at_least: 10}`. Two severities of one metric are two alerts with
+adjacent ranges, such as critical `{above: 100}` and warning `{above: 50,
+at_most: 100}`, which meet at 100 with no gap and no overlap. Never make a
+second metric that goes empty above a bound just to feed an alert. `mb check`,
+the CLI, the API and the database refuse `at_most` not above `above`,
+`at_least` not below `below`, a far bound without its near one, and `above`
+with `below`. Personal and team alerts take `--at-most` and `--at-least` on
+`mb alerts create` and `mb alerts set`. A condition given to `mb alerts set`
+replaces the whole old one, so repeat `--at-most` or `--at-least` to keep a
+range. A value that moves past the far bound
+(80 to 120) is not in that rule's range, so it raises nothing there and the
+other rule picks it up. A project alert with `by:` may say `skip_empty: true`
+to leave out a group whose `by` values are all empty, so a rating with no
+partner names nobody; the default is false. It leaves nothing out when a `by`
+field is masked for the reader, because a masked value reads as empty.
 
 `mb alerts test RULE --dry-run --json` asks the API to evaluate now as the
 rule's recipients. It requires admin permission and writes only audit rows.

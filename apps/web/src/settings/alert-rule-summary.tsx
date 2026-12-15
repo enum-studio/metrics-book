@@ -82,8 +82,10 @@ export function conditionSummary(
         : "last year";
     return `${direction} ${change} or more compared with ${comparison}`;
   }
-  if ("above" in condition) return `Above ${format(condition.above)}`;
-  if ("below" in condition) return `Below ${format(condition.below)}`;
+  if ("above" in condition)
+    return `Above ${format(condition.above)}${condition.at_most === undefined ? "" : ` and at most ${format(condition.at_most)}`}`;
+  if ("below" in condition)
+    return `Below ${format(condition.below)}${condition.at_least === undefined ? "" : ` and at least ${format(condition.at_least)}`}`;
   return "Outside the expected range";
 }
 

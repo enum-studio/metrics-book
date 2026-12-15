@@ -583,6 +583,7 @@ it("upgrades populated 0025 with flood and compact access while preserving peopl
     "0133_page_visit_once",
     "0134_compiled_sql_mac",
     "0135_page_prefetch",
+    "0136_alert_condition_range",
   ]);
   await upgrade(
     async (db) => {

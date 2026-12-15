@@ -1295,6 +1295,16 @@ def check_pages(
                             {b.name for b in blocks if b.kind == "dataset"},
                             codes.BLOCKS_UNKNOWN_DATASET,
                         )
+                    if "link" in inputs:
+                        reference(
+                            document,
+                            (*where, "link"),
+                            inputs["link"],
+                            # The script names a key, so the page must take one.
+                            [name for name in pages if page_parameter(name, pages)],
+                            codes.PAGES_UNKNOWN_PAGE,
+                            "A custom block's link is an entity page of the project",
+                        )
                 references = {
                     "metric": (metrics, codes.PAGES_UNKNOWN_METRIC),
                     "metrics": (metrics, codes.PAGES_UNKNOWN_METRIC),

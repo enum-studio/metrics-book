@@ -13,7 +13,7 @@ export function draftAlert(server: McpServer, context: ToolContext) {
     "draft_alert_rule",
     {
       description:
-        "Prepare a project YAML alert rule for a metric you can read. Use get_metric to identify the metric. Use when.change with a signed percentage and against for changes from the prior period or year, when.above or when.below for a threshold, or when.outside: expected for an expected range. Returns the draft path, YAML and steps to review and deploy it through Git. This tool prepares a draft without activating the rule.",
+        "Prepare a project YAML alert rule for a metric you can read. Use get_metric to identify the metric. Use when.change with a signed percentage and against for changes from the prior period or year, when.above or when.below for a threshold (add when.at_most to above, or when.at_least to below, for a range that stops at an inclusive bound, so one metric carries two severities as two rules, never a second metric that goes empty above a bound), or when.outside: expected for an expected range. Returns the draft path, YAML and steps to review and deploy it through Git. This tool prepares a draft without activating the rule.",
       inputSchema: alertRuleDraftInput,
       annotations: ANNOTATIONS,
     },

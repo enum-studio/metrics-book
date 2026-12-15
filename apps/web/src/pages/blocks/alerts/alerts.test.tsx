@@ -274,6 +274,20 @@ it("lists missing groups neutrally after triggered severity sections", async () 
 it.each([
   ["0.0%", "0.125", { below: 0.15 }, "12.5%", "below 15.0%"],
   ["[$€]#,##0", "6000.12", { above: 5000 }, "€6,000", "above €5,000"],
+  [
+    "[$€]#,##0",
+    "80",
+    { above: 50, at_most: 100 },
+    "€80",
+    "above €50 and at most €100",
+  ],
+  [
+    "0.0%",
+    "0.125",
+    { below: 0.15, at_least: 0.1 },
+    "12.5%",
+    "below 15.0% and at least 10.0%",
+  ],
 ] as const)(
   "formats the value using %s and states the exact threshold",
   async (format, value, when, formatted, condition) => {

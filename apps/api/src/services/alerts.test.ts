@@ -116,3 +116,36 @@ it("returns the declared condition and catalog number format for the block", asy
   );
   expect(result[0]).toMatchObject({ when: RULE.when, format: "[$€]#,##0.00" });
 });
+
+it("keeps the groups of a breakdown whose values are masked to null, skip_empty or not", async () => {
+  const asked = vi.spyOn(fixture.queries, "queryPageDataset");
+  const original = fixture.queries.queryPageDataset?.bind(fixture.queries);
+  asked.mockImplementation(async (...args) => {
+    const answer = await original?.(...args);
+    if (answer === undefined) throw new Error("No answer");
+    const column = answer.result.fields.indexOf("group_0");
+    return {
+      ...answer,
+      result: {
+        ...answer.result,
+        records: answer.result.records.map((row) =>
+          row.map((cell, index) => (index === column ? null : cell)),
+        ),
+      },
+      masked_fields: [{ field: "group_0", tag: "pii", mask: "null" as const }],
+    };
+  });
+  try {
+    const groups = async (skip_empty: boolean) =>
+      (
+        await fixture
+          .withAuthorizer(undefined, [{ ...RULE, skip_empty }])
+          .service.evaluate(person(["viewer"]), [RULE.name], NOW)
+      )[0]?.groups ?? [];
+    const kept = await groups(false);
+    expect(kept.length).toBeGreaterThan(0);
+    expect(await groups(true)).toEqual(kept);
+  } finally {
+    asked.mockRestore();
+  }
+});

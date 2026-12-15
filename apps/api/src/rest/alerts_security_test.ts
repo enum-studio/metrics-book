@@ -244,3 +244,29 @@ it("refuses an outside rule before querying another visible rule", async () => {
   });
   expect(expected.reads).toEqual([]);
 });
+
+it("evaluates a range with the query's access, one audited read and an inclusive far bound", async () => {
+  const evaluated = async (when: { above: number; at_most?: number }) => {
+    const principal = person(["viewer"]);
+    const ranged = fixture.withAuthorizer(createAuthorizer(cerbosUrl()), [
+      { ...RULE, when },
+    ]);
+    const [answer] = await ranged.service.evaluate(principal, [RULE.name]);
+    const queries = await migrator.query<{ count: string }>(
+      "select count(*) from audit_event where principal_id = $1 and action = 'query' and status = 'ok'",
+      [principal.id],
+    );
+    expect(ranged.reads).toHaveLength(1);
+    expect(queries.rows[0]).toEqual({ count: "1" });
+    return answer?.groups.find(({ value }) => value !== null);
+  };
+  const whole = await evaluated({ above: -1 });
+  // The next whole number at or above the value, and one past it.
+  const top = Math.ceil(Number(whole?.value));
+  expect(whole?.triggered).toBe(true);
+  expect((await evaluated({ above: -1, at_most: top }))?.triggered).toBe(true);
+  expect((await evaluated({ above: top, at_most: top + 1 }))?.triggered).toBe(
+    false,
+  );
+  expect((await evaluated({ above: -2, at_most: -1 }))?.triggered).toBe(false);
+});

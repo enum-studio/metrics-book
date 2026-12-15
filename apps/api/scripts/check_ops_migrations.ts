@@ -231,6 +231,7 @@ const tags = [
   "0133_page_visit_once",
   "0134_compiled_sql_mac",
   "0135_page_prefetch",
+  "0136_alert_condition_range",
 ];
 const lastIndex = journal.entries.length - 1;
 const journalTags = journal.entries.slice(17).map((entry) => entry.tag);

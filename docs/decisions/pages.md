@@ -406,6 +406,17 @@ Its `height` is the project's number in pixels, 320 without one. The frame never
 asks for its own height: an untrusted drawing that could resize itself could push
 the page around, and an export would have to wait for it to stop. This stops
 being right when a drawing's height depends on how many rows it reads.
+Its `link` names the one entity page it may open. `Anfra.block.open(key)` gives
+the host a key, and the host builds the page's path and navigates, as a table's
+row does, so the address is the page's own. A frame cannot change the address
+itself, and the host takes no path from it: an untrusted drawing could otherwise
+send a person to any screen. A key that spells the name of a page in the same
+folder opens that page, as it does from a table's row. It needs a recent click,
+and a block opens one page at a time. It does not use up the click as `block.action` does: a browser counts a
+click as recent for some seconds and each new click extends that, so a person
+going quickly from one row to the next would be refused, and opening a declared
+page writes nothing. This stops being right when one drawing must open several
+kinds of page.
 
 The catalog embeds each used script's text and SHA-256 in its block. Page and
 dataset decisions run before that block can enter an answer. The build stages
