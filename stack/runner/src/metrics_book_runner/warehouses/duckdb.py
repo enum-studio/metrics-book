@@ -846,6 +846,9 @@ def resolved_credentials(
 ) -> "DuckDbCredentials":
     # dlt fills fields left out from DESTINATION__DUCKDB__CREDENTIALS__* unless the
     # credentials arrive resolved, so a project value could reach the load.
+    import metrics_book.dlt_json  # noqa: F401
+
+    # isort: split
     from dlt.destinations.impl.duckdb.configuration import DuckDbCredentials
 
     credentials = DuckDbCredentials.from_init_value(

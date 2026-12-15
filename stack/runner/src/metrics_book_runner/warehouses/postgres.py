@@ -221,6 +221,9 @@ def image_data_source(config: WarehouseConfig) -> dict[str, object]:
 def resolved_credentials(url: str) -> "PostgresCredentials":
     # dlt fills fields the URL leaves out from DESTINATION__POSTGRES__CREDENTIALS__*
     # unless the credentials arrive resolved, so a project value could reach the load.
+    import metrics_book.dlt_json  # noqa: F401
+
+    # isort: split
     from dlt.destinations.impl.postgres.configuration import PostgresCredentials
 
     credentials = PostgresCredentials.from_init_value(url)

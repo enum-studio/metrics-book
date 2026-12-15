@@ -107,6 +107,7 @@ from datetime import date
 from uuid import UUID
 
 import dlt
+import pyarrow as pa
 
 NAN = float("nan")
 KEY = UUID(int=5)
@@ -122,9 +123,20 @@ def readings():
     ]
 
 
+@dlt.resource(name="columnar", write_disposition="replace")
+def columnar():
+    nested = [[{"a": NAN, "b": 1.5}], [{"a": 2.5, "b": float("inf")}]]
+    yield pa.table({"id": [1, 2], "body": nested})
+
+
+@dlt.resource(name="events", columns={"body": {"data_type": "json"}})
+def events():
+    yield [{"id": 1, "body": '{"n":1e999}'}, {"id": 2, "body": '{"n":1.5}'}]
+
+
 @dlt.source(name="values", max_table_nesting=0)
 def source():
-    return [readings]
+    return [readings, columnar, events]
 """
 
 
@@ -419,6 +431,15 @@ def test_values_json_cannot_hold_load_as_null_and_text(
         (f"{key}7", None),
     ]
     assert json.loads(str(rows[0][2])) == body
+    nested = target.query(
+        "select cast(body as varchar) from raw_values.columnar order by id"
+    )
+    assert [json.loads(str(row[0])) for row in nested] == [
+        [{"a": None, "b": 1.5}],
+        [{"a": 2.5, "b": None}],
+    ]
+    texts = "select body is null, body__v_text from raw_values.events order by id"
+    assert target.query(texts) == [(True, '{"n":1e999}'), (False, None)]
 
 
 def test_a_refused_login_leaves_no_password_in_the_record(
