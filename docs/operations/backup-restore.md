@@ -632,7 +632,17 @@ reconciliation must not discard valid work.
    The old Postgres service and its volume remain stopped. The API makes
    a new issuer key before listening. The connection probe runs inside that API
    container using its configured connection, and compares all three counts
-   before any verification writes. The next block compares the migration hash.
+   before any verification writes. The API records each pass in which it
+   compiles its pages ahead: `pages:closed_trends` once after a start,
+   `pages:boot` once too when it reaches anfra, and `pages:midnight` once in the
+   last 15 minutes before 00:00 UTC. The probe leaves those three out, at most
+   one of each, recognised by every field that says who wrote them and by a time
+   after this container started. Any other new row fails the comparison, a second
+   one of the same pass included. One failure does not mean a bad restore: a
+   backup taken while an alert check was pending. The recovered API finishes that
+   check and writes an `alert_check_recipient` row for each recipient. Read the
+   new `audit_event` rows before you discard a restore.
+   The next block compares the migration hash.
    A healthy empty database cannot pass these checks.
 
 ```bash create-recovery-network
@@ -675,7 +685,9 @@ for attempt in {1..60}; do
   if docker exec "$RECOVERY_API" node -e 'fetch("http://127.0.0.1:3000/health").then(r=>process.exit(r.ok?0:1),()=>process.exit(1))'; then break; fi
   sleep 1
 done
-docker exec -i "$RECOVERY_API" node --input-type=module -e '
+RECOVERY_API_STARTED=$(docker inspect --format '{{.State.StartedAt}}' "$RECOVERY_API")
+export RECOVERY_API_STARTED
+docker exec -i --env RECOVERY_API_STARTED "$RECOVERY_API" node --input-type=module -e '
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import pg from "pg";
@@ -683,7 +695,9 @@ import { readDatabaseUrl } from "./dist/config.js";
 const expected = JSON.parse(readFileSync(0, "utf8"));
 const pool = new pg.Pool({connectionString: readDatabaseUrl(process.env, "DATABASE_URL")});
 try {
-  const {rows} = await pool.query(`select (select count(*) from public.run)::text as "public.run", (select count(*) from public.audit_event)::text as "public.audit_event", (select count(*) from public.catalog_node)::text as "public.catalog_node"`);
+  // The rows this API wrote about its own start, each pass counted once.
+  const own = [process.env.RECOVERY_API_STARTED, "service_account", "compile_ahead", "api", "compiled_sql", "allow", ["pages:boot", "pages:closed_trends", "pages:midnight"], []];
+  const {rows} = await pool.query(`select (select count(*) from public.run)::text as "public.run", (select count(*) - count(distinct resource_id) filter (where at >= $1 and principal_kind = $2 and principal_id = $3 and via = $4 and client_id is null and session_id is null and action = $3 and resource_kind = $5 and decision = $6 and resource_id = any($7) and roles = $8::text[]) from public.audit_event)::text as "public.audit_event", (select count(*) from public.catalog_node)::text as "public.catalog_node"`, own);
   assert.deepEqual(Object.fromEntries(Object.entries(rows[0]).map(([k,v])=>[k,Number(v)])), expected.sentinels, "API connection sentinel counts differ");
   const identity = await pool.query("select current_database() as database, current_user as role");
   assert.deepEqual(identity.rows, [{database: "metrics_book", role: "api_rw"}]);
