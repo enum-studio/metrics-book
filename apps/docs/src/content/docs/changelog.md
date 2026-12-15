@@ -7,6 +7,12 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 ## Unreleased
 
+Nothing yet.
+
+## 0.5.13 (2026-12-15)
+
+Project format 4. To upgrade: `mb upgrade 0.5.13`.
+
 A tile, a trend line or a table column can show one value of a field, so a
 project no longer needs a metric per value:
 `{metric: number_of_orders, where: {channel: web}, label: Web orders}`. `where`
@@ -62,6 +68,31 @@ column are still refused.
 
 A figure a query computes from a metric, such as a share or a sum of two, now
 follows the policy tags of each metric it names, as the metric alone does.
+
+- Refuse a secret the Infisical CLI never read ([#574](https://github.com/enum-studio/metrics-book/pull/574))
+- Mask a computed field by every metric it names ([#573](https://github.com/enum-studio/metrics-book/pull/573))
+- Let a custom block open its entity page at the page's own address ([#572](https://github.com/enum-studio/metrics-book/pull/572))
+- Draw a project's own fonts inside reports and custom blocks ([#571](https://github.com/enum-studio/metrics-book/pull/571))
+- Give running checks one CPU budget that counts image builds ([#570](https://github.com/enum-studio/metrics-book/pull/570))
+- Compile a trend's other tabs before a reader picks them ([#569](https://github.com/enum-studio/metrics-book/pull/569))
+- Read plans and definitions before the api takes readers ([#568](https://github.com/enum-studio/metrics-book/pull/568))
+- Alert when one of several anfra processes is down ([#567](https://github.com/enum-studio/metrics-book/pull/567))
+- Show a metric for one value of a field in a tile, trend or table ([#566](https://github.com/enum-studio/metrics-book/pull/566))
+- Serve marts from native DuckDB tables, and spill large queries to disk ([#564](https://github.com/enum-studio/metrics-book/pull/564))
+- Set a metric's targets on its page, by day too ([#563](https://github.com/enum-studio/metrics-book/pull/563))
+- Answer comparisons for readers who see a column masked ([#562](https://github.com/enum-studio/metrics-book/pull/562))
+- Fix the page visit test, and keep stack tests out of --no-docker ([#561](https://github.com/enum-studio/metrics-book/pull/561))
+- Let an alert take a range ([#560](https://github.com/enum-studio/metrics-book/pull/560))
+- Say which report interaction fits which question ([#559](https://github.com/enum-studio/metrics-book/pull/559))
+- Leave generic tests out of a partial run's docs compile ([#558](https://github.com/enum-studio/metrics-book/pull/558))
+- Let a chain build without loading its sources ([#557](https://github.com/enum-studio/metrics-book/pull/557))
+- Ask what question, decision and action each report block serves ([#556](https://github.com/enum-studio/metrics-book/pull/556))
+- Let a project with an incremental model pass mb check and mb build ([#555](https://github.com/enum-studio/metrics-book/pull/555))
+- Trace a model's columns again only when something it reads changed ([#554](https://github.com/enum-studio/metrics-book/pull/554))
+- Refuse a symlinked AML file in mb check, not first in the image build ([#551](https://github.com/enum-studio/metrics-book/pull/551))
+- Start loading a page while the pointer rests on its link ([#550](https://github.com/enum-studio/metrics-book/pull/550))
+- Join datasets in one table, and open entity pages from the sidebar ([#549](https://github.com/enum-studio/metrics-book/pull/549))
+- Open a dimension filter on its default, and link an entity by its whole key ([#541](https://github.com/enum-studio/metrics-book/pull/541))
 
 ## 0.5.12 (2026-12-14)
 
