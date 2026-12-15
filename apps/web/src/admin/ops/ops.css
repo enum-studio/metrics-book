@@ -31,19 +31,33 @@
   border-block-start: 1px solid var(--mb-border);
 }
 
-/* A failing check: an amber-tinted row with its warning icon. The load token
-   keeps it amber in a project palette whose warning role is grey. */
-.ops-fail {
+.ops-group {
+  padding: var(--space-3) var(--space-4) var(--space-2);
+  font-size: var(--text-meta);
+  font-weight: 600;
+}
+
+/* One row per cause: its icon, what is wrong, then the next step. */
+.ops-row {
   display: flex;
   align-items: flex-start;
   gap: var(--space-2);
   padding: var(--space-3) var(--space-4);
-  border-block-end: 1px solid var(--mb-border);
+  border-block: 1px solid var(--mb-border);
+}
+.ops-row + .ops-row {
+  border-block-start: 0;
+}
+.ops-row > svg {
+  flex: none;
+  margin-block-start: 0.125rem;
+  color: var(--mb-ink-muted);
+}
+/* The load token keeps it amber in a project palette whose warning role is grey. */
+.ops-fail {
   background: color-mix(in srgb, var(--load-warning) 8%, var(--mb-surface));
 }
 .ops-fail > svg {
-  flex: none;
-  margin-block-start: 0.125rem;
   color: var(--load-warning);
 }
 

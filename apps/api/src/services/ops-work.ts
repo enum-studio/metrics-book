@@ -139,7 +139,7 @@ cross join lateral (
     and history_run.started_at >= run.started_at - interval '7 days' and history_run.started_at <= run.started_at
     and history.name=run_step.name and history.kind=run_step.kind
 ) baseline
-where run.id=$1 and run_step.kind in ('dlt_resource','dbt_model') and run_step.name not like 'source_proof:%'
+where run.id=$1 and run_step.kind in ('dlt_resource','dbt_model','publish','prepare_serving','lineage') and run_step.name not like 'source_proof:%'
 order by run_step.wall_ms desc,run_step.kind,run_step.name,run_step.id limit 30`;
 // A chain asked to load no source records the load as a skipped step.
 const SKIPPED_LOAD = `select 'load' as kind,name,jsonb_build_object('status',status) as values

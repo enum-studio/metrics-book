@@ -7,7 +7,7 @@ import {
   type MonitoringClient,
 } from "../ops/monitoring-client.js";
 import type { OpsAction, OpsContext, OpsQuery } from "./ops-contracts.js";
-import type { OpsHealth } from "./ops-health.js";
+import { MONITORING_DOWN, type OpsHealth } from "./ops-health.js";
 import { ServiceError, unavailable } from "./query.js";
 
 export const usageInput = z.strictObject({
@@ -138,7 +138,19 @@ export function createOpsUsage(deps: {
                     cause: error,
                   },
                 )
-              : unavailable(error);
+              : new ServiceError(
+                  503,
+                  "unavailable",
+                  "Monitoring did not answer, so server load cannot be shown.",
+                  undefined,
+                  {
+                    field: "monitoring",
+                    value: "unavailable",
+                    rule: "Server load is read from the stack's monitoring service.",
+                    suggestion: MONITORING_DOWN,
+                    cause: error,
+                  },
+                );
           }
           const { data } = answer.parse(response);
           const matrix = matrixKinds.includes(kind);
