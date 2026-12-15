@@ -109,7 +109,7 @@ Some changes count without a model's own file changing:
 Some changes neither dbt nor the chain can see. Run a full chain after you change:
 
 - an environment variable a model reads
-- a `+tags` setting that a macro reads through a name it puts together, such as `config.get(key)`
+- a `+tags` setting that a macro reads through a name it puts together, such as `config.get(key)`, or through a variable that holds `config`
 - a column of a model that a macro finds through `graph` and the changed model does not `ref`
 - an `on-run-end` hook that rewrites a table
 

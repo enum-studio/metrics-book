@@ -2377,8 +2377,9 @@ Crossing: authorization questions, the api's reads and writes.
   `mb build` writes into the api image from the project's `semantic/` datasets
   and `access/domains.yml` (anfra 0.14.2's `show` does not give tags). The
   declared domains and their flags come from `catalog/model_domains.json`,
-  which the project's jobs image writes in its build stage and the api image
-  copies. Both files are root's and mode 0644, so the api cannot change them;
+  which the api build's `model_domains` stage writes, run in the project's jobs
+  image, and the api image copies. Both files are root's and mode 0644, so the
+  api cannot change them;
   the api reads both once at start and does not start with either missing or
   malformed, with a dataset naming a domain the map does not declare, or with
   a dataset flag that differs from the declared one. Cerbos reads
@@ -2425,11 +2426,11 @@ policies sync` writes the core's copy, all or none, and refuses to replace a
   dataset still carrying one. Syncing the policies with `mb check` skipped
   cannot then open such a dataset to `viewer` silently.
 - **A restricted model stays out of other domains' datasets through a build
-  gate.** The api build's `model_domains` stage, run in the project's jobs
-  image, compiles the project's own models offline (`dbt compile
---no-introspect` on a stand-in profile, every warehouse route closed) and
-  runs `project.domain_exposure`, the module `mb check` runs. Its inputs are
-  the compiled manifest, `access/domains.yml`, `access/policies` and
+  gate.** The project's jobs image compiles the project's own models offline
+  (`dbt compile --no-introspect` on a stand-in profile, every warehouse route
+  closed). The api build's `model_domains` stage, run in that image, runs
+  `project.domain_exposure` on the result, the module `mb check` runs. Its
+  inputs are the compiled manifest, `access/domains.yml`, `access/policies` and
   `semantic/`. A node's restricted domains travel along dbt's `depends_on`
   and every relation its compiled SQL reads, so a relation name built in
   Jinja, a macro that returns one, `var()` and `source()` inside
@@ -2442,6 +2443,41 @@ policies sync` writes the core's copy, all or none, and refuses to replace a
   text, a string included, is `domains.restricted_exposed`.
   The build stops on any refusal, so a dataset never serves a restricted
   model's data to another domain's readers even with `mb check` skipped.
+- **A kept compile cannot answer for another commit.** The compile is slow and
+  decides nothing, so Docker's layer cache keeps it (`compiled_models` in
+  `stack/project/jobs.Dockerfile`, `metrics_book.image_dbt`). Its stage gets the
+  core image, `transform/` with its packages, and two answers: is a domain
+  restricted, and on which warehouse. It writes the SHA-256 of every file it was
+  given beside the manifest. The deciding stage is keyed by the whole jobs image,
+  so it runs again on any change to the project. It hashes the `transform/` the
+  jobs image copied from this commit, and refuses a compile that is missing, was
+  made for another warehouse or differs in one file
+  (`domains.compiled_outdated`). It never compiles there or falls back to the
+  parse's manifest, which has no compiled SQL. What the compile's stage cannot see
+  could go stale unnoticed, so a `*-paths` key or a link that leads out of
+  `transform/` stops the build (`build.dbt_path_outside`), in a package too, and
+  so does a `packages-install-path` other than `dbt_packages`. A path with Jinja,
+  a comment included, or with `..` is refused as it stands, since dbt opens
+  another path than the text shows. The image build holds the document dbt's own
+  loader returns, for the project and for each installed package, so a file that
+  another YAML reader sees otherwise cannot hide a path, and an error from that
+  loader stops the build. A top-level key that is not plain printable ASCII is
+  refused too. So are `v2_parser` and `use_v2_parser` in the project's `flags`: dbt
+  runs `v2_parser` as a command, which could read any file at run time. dbt ignores
+  a package's `flags`. `mb check` and the start of `mb build` refuse the same from
+  the text of `dbt_project.yml` with the same code (`metrics_book.dbt_paths`); only
+  the image build checks the links and asks dbt. The clock is an input the checksums do not
+  hold. A model whose relation names depend on the date is decided as it compiled
+  on the day of the kept compile, and that answer lasts until a file in
+  `transform/`, a package, the warehouse type or the core image changes, or
+  Docker's build cache is cleared. Before the compile was kept, the next build of
+  any commit compiled again and refused such a model once its date had come.
+  In between, only an `mb check` of the domains refuses it now, as that compiles on
+  the day it runs, so a model that names relations by date is for the pull
+  request's reviewer to see.
+  `compiled_models_security_test.py` proves the refusals, and
+  `model_domains_image_security_test.py` proves on a warm cache that a changed
+  model, source, dataset or restricted flag gives a new answer.
 - **One resolver decides what SQL reads.** `project/sql_reads.py`, which the
   domains check, the build stage and the runner's model authority import,
   walks sqlglot scopes. It refuses, as `domains.unresolved_relation`:
@@ -2479,9 +2515,10 @@ policies sync` writes the core's copy, all or none, and refuses to replace a
     a function the resolver has never heard of that reads a relation from a
     scalar position (not a table function, not on the refused names) is not
     seen; the build compiles on a stand-in target (`compile`, a nil
-    `MB_RUN_ID`, the build's environment and clock), so any Jinja whose value
-    differs between that compile and the run can compile to a harmless read and
-    run a restricted one: `target.name`, `flags.WHICH`, the run time
+    `MB_RUN_ID`, the build's environment, and the clock of the day Docker's cache
+    first kept that compile, which can be many commits ago), so any Jinja whose
+    value differs between that compile and the run can compile to a harmless read
+    and run a restricted one: `target.name`, `flags.WHICH`, the run time
     (`run_started_at`, `modules.datetime`), `invocation_id`, `--vars` passed
     only at run, an `env_var()` whose value differs between the jobs image's
     build environment and the runner's, and a `ref()` in a branch not taken at
@@ -7128,7 +7165,7 @@ guard in Phase 7.
   its code calls to mask a column is overridden, or when that override is gone,
   also after a run that was never published or was rolled back. dbt lists only the
   macros a macro calls by name, so each word of a project's or a package's code that
-  names a macro counts too, and code that can put a name together (`context`, `render`, a
+  names a macro counts too, and code that can put a name together (`context`, `render`, `builtins`, a
   package's name used as a value, a dispatch of anything but one name in quotes, as
   in `adapter['dispatch']`) counts as calling
   all of their macros. No code names the

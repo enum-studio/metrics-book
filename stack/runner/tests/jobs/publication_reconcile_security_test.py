@@ -29,20 +29,24 @@ from metrics_book_runner.warehouses.snowflake import staged_schema
 
 
 @pytest.fixture
+def no_policy_tags(context: JobContext, database: Database) -> None:
+    """The project declares no policy tag. A tag node another test on this worker
+    left behind would make every rollback here refuse as unrecorded."""
+    with psycopg.connect(database.url("migrator"), autocommit=True) as owner:
+        owner.execute("delete from catalog_node where kind = 'policy_tag'")
+
+
+@pytest.fixture
 def cloud_runs(
     project: Project,
     serving: PublishingWarehouse,
     context: JobContext,
-    database: Database,
+    no_policy_tags: None,
     monkeypatch: pytest.MonkeyPatch,
 ) -> Runs:
     monkeypatch.setattr(
         "metrics_book_runner.context.load_warehouse", lambda config: serving
     )
-    # The project declares no policy tag. A tag node another test on this
-    # worker left behind would make every rollback here refuse as unrecorded.
-    with psycopg.connect(database.url("migrator"), autocommit=True) as owner:
-        owner.execute("delete from catalog_node where kind = 'policy_tag'")
     return Runs(context.connection, project, serving)
 
 
@@ -129,6 +133,7 @@ def test_forged_old_marker_can_truncate_history(
         )
 
 
+@pytest.mark.usefixtures("no_policy_tags")
 @pytest.mark.parametrize("failure", [False, True])
 def test_recorded_rollback_cleans_only_its_stage(
     serving: PublishingWarehouse,

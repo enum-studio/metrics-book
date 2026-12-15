@@ -301,18 +301,21 @@ def test_the_command_a_refused_state_chain_prints_builds_everything(
     def ran(arguments: Mapping[str, object]) -> Outcome:
         return execute(chained, "chain", trigger="manual", arguments=arguments)
 
-    def printed() -> list[str]:
-        outcome = ran({"select": "state:modified+"})
+    def printed(step: str = "dbt compare", **more: object) -> list[str]:
+        outcome = ran({"select": "state:modified+", **more})
         refused = outcome.error
         assert refused is not None
         assert "state_baseline_project_changed" in refused
-        assert {step.name for step in steps(outcome.run_id)} <= {"dbt compare"}
+        assert {each.name for each in steps(outcome.run_id)} <= {step, "load"}
         return shlex.split(refused.rpartition("Build everything once: ")[2])
 
     first = ran({})
     assert first.status == "passed", first.error
     hook.write_text("{% macro started() %}select 2{% endmacro %}\n")
-    *command, arguments = printed()
+    # It was going to load, and a pipeline may have changed too.
+    assert printed() == ["mbr", "run", "chain"]
+    # This one asked for the rows already loaded.
+    *command, arguments = printed("dbt select", skip_load=True)
     assert command == ["mbr", "run", "chain", "--args"]
     whole = ran(json.loads(arguments))
     assert whole.status == "passed", whole.error

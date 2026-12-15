@@ -27,8 +27,8 @@ the next Cerbos bump; the policy tests and `apps/cli/tests/check/test_cerbos_che
 domain (Martin, 29 November 2026), Cerbos reads three attributes the build
 baked into the api image, never a tag. `mb build` writes each dataset's one
 `domain:` tag into `catalog/datasets.json` with its domain's `restricted` flag
-from `access/domains.yml`, and the project's jobs image writes
-`catalog/model_domains.json`, the declared domains and their flags. The api
+from `access/domains.yml`, and the api build, run in the project's jobs image,
+writes `catalog/model_domains.json`, the declared domains and their flags. The api
 reads both once at start and sends:
 
 - `R.attr.domain`, the dataset's domain, a string;

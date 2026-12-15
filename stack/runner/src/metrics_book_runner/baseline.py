@@ -65,6 +65,7 @@ from metrics_book_runner.dbt_select import (
     section_of,
 )
 from metrics_book_runner.jobs import load as load_job
+from metrics_book_runner.report import LOAD_STEP
 from metrics_book_runner.warehouses import WarehouseError, manifest_mart_nodes
 
 # The step that asks dbt what a build will run. Its `building` detail, written
@@ -210,6 +211,7 @@ def validate(manifest: Mapping[str, Any]) -> None:
             optional(node, "raw_code", str)
             optional(node, "config", dict)
             optional(node, "relation_name", str)
+            optional(node, "tags", list)
             columns = optional(node, "columns", dict) or {}
             fields(columns, dict.fromkeys(columns, dict))
             links = optional(node, "depends_on", dict) or {}
@@ -267,9 +269,12 @@ def whole_command(context: JobContext) -> str:
     already loaded: a run that was going to load may have new pipeline code."""
     if context.warehouse.current_run() is None:
         return "mbr run chain"
+    # A chain takes skip_load out of its transform's arguments, and records it as a
+    # load it skipped.
     loaded = context.connection.execute(
-        "select 1 from run_step where run_id = %s and kind = 'ops' and name = %s",
-        (context.run_id, load_job.LOAD_STARTED),
+        "select 1 from run_step where run_id = %s and kind = 'ops' "
+        "and (name = %s or name = %s and status = 'skipped') limit 1",
+        (context.run_id, load_job.LOAD_STARTED, LOAD_STEP),
     ).fetchone()
     if context.args.get("skip_load") is not True and loaded is None:
         return "mbr run chain"

@@ -51,9 +51,13 @@ if TYPE_CHECKING:
     from dbt.cli.main import dbtRunner
 
 # var("x") and var.has_var("x"), in SQL, a macro or a config.
-# A bare `var` too, held in a variable, and `render` and `context`, which can
-# reach it by a name put together. relation.render() only writes a table's name.
-VAR_CALL = re.compile(r"\bvar\b|(?<![\w.])render\b|\bcontext\b")
+# A bare `var` too, held in a variable, and what can reach it by a name put
+# together: `render`, `context` and dbt's `builtins`, which holds every function of
+# the context. relation.render() only writes a table's name.
+BY_NAME = (
+    r"\bcontext\b|(?<![\w.])render\b|\bbuiltins\b(?!\s*\.\s*(?:ref|source|config)\b)"
+)
+VAR_CALL = re.compile(rf"\bvar\b|{BY_NAME}")
 # dbt records a macro called only while it executes, as under `if execute`, in the
 # manifest of a run that built the node and in no other, so the names in the code
 # count beside the ones dbt recorded.
@@ -61,8 +65,8 @@ WORD = re.compile(r"\w+")
 # A lookup that can find a macro by a name the code puts together: in dbt's
 # context, or a dispatch of anything but one name in quotes.
 LOOKUP = (
-    r"\bcontext\b|(?<![\w.])render\b"
-    r"|\bdispatch\b(?!\s*\(\s*(?:macro_name\s*=\s*)?(?P<quote>['\"])\w+(?P=quote)\s*[,)])"
+    BY_NAME + r"|\bdispatch\b(?!\s*\(\s*(?:macro_name\s*=\s*)?"
+    r"(?P<quote>['\"])\w+(?P=quote)\s*[,)])"
 )
 # What dbt looks up by a name it makes from a node's configuration.
 LOOKED_UP = re.compile(
@@ -76,7 +80,8 @@ NAMING = re.compile(r"generate_(?:alias|schema|database)_name")
 # tags: dbt's own macros read the rest of it in every node.
 COLUMNS_READ = re.compile(
     r"\bgraph\b"
-    r"|\bconfig\s*(?:\.\s*(?:get|require|meta_get)\s*\(|\[)\s*['\"]tags['\"]"
+    r"|\bconfig\s*(?:\.\s*(?:get|require|meta_get)\s*\(|\[)"
+    r"\s*(?:name\s*=\s*)?['\"]tags['\"]"
     r"|\bmodel\b(?!\s*\.\s*(?:unique_id|name|resource_type|package_name)\b"
     r"|\s+(?!(?:and|else|for|if|in|is|not|or|recursive)\b)\w)"
 )

@@ -496,6 +496,20 @@ def test_a_model_built_without_its_downstream_leaves_it_for_the_next_state_run(
 
 
 @on_duckdb
+@pytest.mark.parametrize(
+    "flags", ["{warn_error: true}", "{warn_error_options: {error: all}}"]
+)
+def test_a_run_that_changes_nothing_passes_where_warnings_are_errors(
+    runs: Runs, flags: str
+) -> None:
+    published(runs, {})
+    with (runs.project.root / "transform/dbt_project.yml").open("a") as file:
+        file.write(f"\nflags: {flags}\n")
+
+    assert models_built(published(runs, CHANGED)) == set()
+
+
+@on_duckdb
 def test_an_intermediate_that_failed_with_new_code_is_built_again_after_a_revert(
     runs: Runs,
 ) -> None:

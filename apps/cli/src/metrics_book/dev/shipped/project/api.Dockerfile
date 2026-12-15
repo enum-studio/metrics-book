@@ -38,13 +38,19 @@ RUN mkdir /tmp/sync_catalog && \
 
 # Every node's restricted domains, from the same dbt parse and the project's
 # access/domains.yml. The build stops when a dataset exposes a model built on
-# another domain's restricted one (domains.restricted_exposed), and, for a
-# project with a restricted domain, compiles its models offline so a relation
-# dbt records no edge for travels or is refused (domains.unresolved_relation).
-# It refuses outdated policies and the retired sensitivity tag as mb check does.
+# another domain's restricted one (domains.restricted_exposed). It refuses outdated
+# policies and the retired sensitivity tag as mb check does. For a project with a
+# restricted domain it reads the models the jobs image compiled offline, so a
+# relation dbt records no edge for travels or is refused
+# (domains.unresolved_relation). Docker may have kept that compile from an earlier
+# build, so this stage first proves it was made from exactly this commit's
+# transform/ files and warehouse (domains.compiled_outdated), and it never falls
+# back to a manifest without compiled SQL. It decides on this commit's files, and
+# runs again whenever the jobs image changed.
 FROM jobs AS model_domains
 RUN mkdir /tmp/model_domains && \
-  python -m metrics_book.model_domains_catalog /project --output /tmp/model_domains --compile
+  python -m metrics_book.model_domains_catalog /project --output /tmp/model_domains \
+    --compiled /project/catalog/compiled_manifest.json
 
 # The Infisical CLI, pinned by version and SHA-256 per architecture. BuildKit
 # builds a stage only when the image needs it, so a project on sops or env
@@ -76,11 +82,6 @@ FROM ${BASE_IMAGE} AS project
 # The user compose runs this image as, stated here too so a layer cannot make it
 # root and a scan sees a non-root image.
 USER 10001:10001
-ARG GIT_SHA
-ARG SYNC_ENABLED=0
-ARG SYNC_DEFINITION_DIGEST
-ENV MB_SYNC_ENABLED=${SYNC_ENABLED} \
-  SYNC_DEFINITION_DIGEST=${SYNC_DEFINITION_DIGEST}
 COPY --from=sync_catalog --chown=0:0 --chmod=u=rwX,go=rX /tmp/sync_catalog/ /project/catalog/
 # Root's, mode 0644: the api reads it once at start and refuses to start without it.
 COPY --from=model_domains --chown=0:0 --chmod=0644 /tmp/model_domains/model_domains.json /project/catalog/model_domains.json
@@ -103,11 +104,6 @@ ENV MB_SECRETS_PROVIDER=${SECRETS_PROVIDER} \
   MB_INFISICAL_PROJECT_ID=${INFISICAL_PROJECT_ID} \
   MB_INFISICAL_ENV=${INFISICAL_ENV} \
   MB_INFISICAL_DOMAIN=${INFISICAL_DOMAIN}
-# The project's commit, not the core's: it is what a deploy and mb verify compare.
-# PROJECT_ROOT is the project: the api reads service_accounts.yml, apps.yml and
-# anonymous policy there, once at start.
-ENV GIT_SHA=${GIT_SHA} \
-  PROJECT_ROOT=/project
 ARG SEARCH_PROVIDER
 ARG SEARCH_MODEL
 ENV MB_SEARCH_PROVIDER=${SEARCH_PROVIDER} \
@@ -181,6 +177,17 @@ COPY stack.yml /project/stack.yml
 # the file, so a mode 0600 one is still readable to it. A project with no
 # secrets for the api yet has an empty folder here.
 COPY --chown=10001:10001 secrets /project/secrets
+# Last, as they change with each commit: no step above runs again for them.
+ARG GIT_SHA
+ARG SYNC_ENABLED=0
+ARG SYNC_DEFINITION_DIGEST
+ENV MB_SYNC_ENABLED=${SYNC_ENABLED} \
+  SYNC_DEFINITION_DIGEST=${SYNC_DEFINITION_DIGEST}
+# The project's commit, not the core's: it is what a deploy and mb verify compare.
+# PROJECT_ROOT is the project: the api reads service_accounts.yml, apps.yml and
+# anonymous policy there, once at start.
+ENV GIT_SHA=${GIT_SHA} \
+  PROJECT_ROOT=/project
 # The base image's command (migrate as the migrator, then serve as api_rw) runs
 # inside the entrypoint, so MIGRATOR_DATABASE_URL and DATABASE_URL are in its
 # environment, and the server loses the first (env -u). Setting an entrypoint

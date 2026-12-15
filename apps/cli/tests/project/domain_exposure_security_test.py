@@ -25,7 +25,9 @@ from metrics_book.checks.domains import (
     check_root,
     dbt_manifest,
 )
+from metrics_book.image_dbt import compile_inputs, compiled_models
 from metrics_book.model_domains_catalog import (
+    COMPILED_FILE,
     MANIFEST,
     ExposedError,
     model_domains_catalog,
@@ -52,6 +54,14 @@ def _copy(target: Path) -> Path:
     shutil.copytree(FIXTURE, target)
     shutil.copytree(ASSETS / "project/access/policies", target / "access/policies")
     return target
+
+
+def _compile_and_decide(root: Path, state: Path) -> dict[str, object]:
+    """The two builds: the jobs image compiles the models, the api image decides."""
+    record = compiled_models(root, compile_inputs(root))
+    compiled = state / COMPILED_FILE
+    compiled.write_text(json.dumps(record))
+    return model_domains_catalog(root, compiled=compiled)
 
 
 def _codes(findings: list[dict[str, object]]) -> set[tuple[object, object, object]]:
@@ -212,7 +222,7 @@ def probed(tmp_path_factory: pytest.TempPathFactory) -> tuple[Path, dict[str, An
 
 
 def test_every_probe_model_is_refused_by_check_and_build(
-    probed: tuple[Path, dict[str, Any]],
+    probed: tuple[Path, dict[str, Any]], tmp_path: Path
 ) -> None:
     root, manifest = probed
 
@@ -231,7 +241,7 @@ def test_every_probe_model_is_refused_by_check_and_build(
     ]
     # The build compiles the project itself and refuses exactly the same.
     with pytest.raises(ExposedError) as raised:
-        model_domains_catalog(root, compile=True)
+        _compile_and_decide(root, tmp_path)
     assert sorted((each.code, each.field) for each in raised.value.problems) == sorted(
         (each["code"], each["field"]) for each in found
     )

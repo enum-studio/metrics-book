@@ -82,26 +82,42 @@ def test_a_project_can_turn_each_check_off(
 
 
 @pytest.mark.parametrize(
-    "folder",
+    "folder, code, suggestion",
     [
-        "",
-        "other",
-        "transform/lib",
-        "access/node_modules",
-        "access/.venv",
-        "access/.metrics_book",
-        "access/dbt_packages",
-        "model-paths: [../outside]",
-        "seed-paths: [/tmp]",
-        "macro-paths: [models/nested]",
-        "model-paths: [macros/nested]",
+        *(
+            (folder, "project.unusable", "remove")
+            for folder in (
+                "",
+                "other",
+                "transform/lib",
+                "access/node_modules",
+                "access/.venv",
+                "access/.metrics_book",
+                "access/dbt_packages",
+                "macro-paths: [models/nested]",
+                "model-paths: [macros/nested]",
+            )
+        ),
+        *(
+            (line, "build.dbt_path_outside", suggestion)
+            for line, suggestion in (
+                ("model-paths: [../outside]", "into transform/"),
+                ("seed-paths: [/tmp]", "into transform/"),
+                ('macro-paths: ["{# shared #}../jobs"]', "without Jinja"),
+                ("packages-install-path: lib", "packages-install-path: dbt_packages"),
+            )
+        ),
     ],
 )
-def test_extra_dbt_projects_are_refused(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, folder: str
+def test_extra_dbt_projects_and_outside_paths_are_refused(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    folder: str,
+    code: str,
+    suggestion: str,
 ) -> None:
     root = testkit.project(tmp_path / "acme", "acme")
-    if "-paths:" in folder:
+    if ": " in folder:
         with (root / "transform/dbt_project.yml").open("a") as output:
             output.write(folder + "\n")
     else:
@@ -115,8 +131,12 @@ def test_extra_dbt_projects_are_refused(
     ]
     (result,) = run_checks(planned, subprocess_runner, root)
     assert not result.passed
-    assert result.findings[0]["code"] == "project.unusable"
-    assert "remove" in str(result.findings[0]["suggestion"])
+    (finding,) = result.findings
+    assert finding["code"] == code
+    assert suggestion in str(finding["suggestion"])
+    if code == "build.dbt_path_outside":
+        assert finding["field"] == "transform/dbt_project.yml:" + folder.split(":")[0]
+        assert finding["file"] == "transform/dbt_project.yml"
 
 
 def test_every_harness_check_orders_shared_packages() -> None:
