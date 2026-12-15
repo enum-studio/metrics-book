@@ -10,14 +10,24 @@ Each release gets an entry here, newest first, with what it adds, what it change
 A trend's table and a `table` block are tables on every screen but a phone. In
 half a page they used to turn into a card per row. Now a narrow block keeps its
 rows and hides the last columns that do not fit, and a `table` block says how
-many it shows, such as `6 rows · 5 of 8 columns`. The first column
-always stays, and the column the table is sorted by goes last. On a phone each row is a card with
+many it shows, such as `6 rows · 5 of 8 columns`. The first column always
+stays, and the column the table is sorted by goes last. On a phone, and where a
+table has no room on a slide or in an exported picture, each row is a card with
 every value.
 
 `trend`, `table`, `pivot` and `profit_and_loss` blocks have a View large button.
 It opens the same chart or table over the page with every column, from the
 numbers the block already read. In a trend you can switch between chart and
 table there too.
+
+A number you may not see no longer takes the rest of its block with it. When a
+policy tag with `aggregates: deny` is masked for a reader, an open Page leaves
+that metric out of its queries and answers everything else. A tile, a trend tab,
+a guide figure and a statement line show as not visible on their own. A table
+keeps the column with empty, marked cells, and a pivot opens on its next
+metric. Readers who may see the number notice no change, and the check that
+refuses masked numbers is the same. The Markdown export (`get_page`) still
+leaves such a block out whole.
 
 ## 0.5.15 (2026-12-15)
 

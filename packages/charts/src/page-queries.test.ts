@@ -378,7 +378,15 @@ describe("pivot queries", () => {
     expect(pivotOf(inputs)?.heat).toBe(true);
     expect(pivotOf({ ...inputs, heat: false })?.heat).toBe(false);
     expect(pivotParts({ totals: false })).toEqual(["cells"]);
-    expect([0, 1, 5].map(pivotMetricPlanned)).toEqual([true, false, false]);
+    const planned = (withheld?: number[]) =>
+      [0, 1, 2].filter((index) =>
+        pivotMetricPlanned(index, withheld && new Set(withheld)),
+      );
+    expect(planned()).toEqual([0]);
+    expect(planned([0])).toEqual([1]);
+    expect(planned([1])).toEqual([0]);
+    expect(planned([0, 1])).toEqual([2]);
+    expect(planned([0, 1, 2])).toEqual([]);
   });
 
   it("reads one dataset, never the first of several", () => {

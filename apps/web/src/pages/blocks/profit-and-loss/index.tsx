@@ -67,7 +67,10 @@ export default function ProfitAndLoss(props: BlockProps) {
   const statement = (whole: boolean) => {
     if (error) return <BlockFailure error={error} />;
     if (!data || !numbers) return <Loading what="the statement" />;
-    if (data.current.every((value) => value === null))
+    if (
+      data.withheld.length === 0 &&
+      data.current.every((value) => value === null)
+    )
       return <BlockEmpty filtered>No values in this period.</BlockEmpty>;
     return (
       <Statement
@@ -148,6 +151,9 @@ function Amount({
   return <span title={text === exact ? undefined : exact}>{text}</span>;
 }
 
+const LINE_WITHHELD = "You may not see this number.";
+const GROUP_WITHHELD = "This total includes a number you may not see.";
+
 const percent = (value: number, brand: NumberBrand) =>
   minus(formatValue(value, "0.0%", brand));
 
@@ -171,15 +177,18 @@ export function Statement({
   const { lines } = data;
   const groups = groupsOf(data);
   const shown = useMemo(() => {
-    const current = statementValues(lines, (i) => data.current[i] ?? null);
+    const withheld = new Set(data.withheld);
+    const values = (raw: (index: number) => number | null) =>
+      statementValues(lines, raw, withheld);
+    const current = values((i) => data.current[i] ?? null);
     const comparison =
       data.comparison === null
         ? null
-        : statementValues(lines, (i) => data.comparison?.[i] ?? null);
+        : values((i) => data.comparison?.[i] ?? null);
     const steps = data.steps.map((_, column) =>
-      statementValues(lines, (i) => data.cells[i]?.[column] ?? null),
+      values((i) => data.cells[i]?.[column] ?? null),
     );
-    return { current, comparison, steps };
+    return { current, comparison, steps, withheld };
   }, [data, lines]);
   const base = lines.find((line) => line.base);
   const bottom = bottomLine(lines);
@@ -285,6 +294,7 @@ export function Statement({
                     (base === undefined ? 0 : 1) +
                     (shown.comparison === null ? 0 : 1)
                   }
+                  withheld={shown.withheld.has(line.index)}
                   open={!folded.has(line.index)}
                   toggle={() => {
                     toggle(line.index);
@@ -321,6 +331,7 @@ function Row({
   lines,
   kind,
   width,
+  withheld,
   open,
   toggle,
   steps,
@@ -337,6 +348,8 @@ function Row({
   kind: "line" | "group" | "total" | "bottom" | "ratio" | "section";
   /** How many columns the table has, for a band across all of them. */
   width: number;
+  /** The line, or one it sums, is withheld from this reader. */
+  withheld: boolean;
   open: boolean;
   toggle: () => void;
   steps: (number | null)[];
@@ -423,6 +436,15 @@ function Row({
             <span className="mb-pl-fold-space" aria-hidden />
           )}
           {name}
+          {withheld && (
+            <span
+              className="badge"
+              data-line-withheld
+              title={line.ref === null ? GROUP_WITHHELD : LINE_WITHHELD}
+            >
+              Not visible to you
+            </span>
+          )}
         </span>
       </th>
       {steps.map((value, column) => (

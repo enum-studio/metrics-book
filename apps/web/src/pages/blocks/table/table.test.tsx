@@ -589,6 +589,51 @@ it("heads a total of the shown rows with their count, and says why when there is
   ).toBe(missing);
 });
 
+it("marks a withheld column's empty cells, and never sorts by it", async () => {
+  const table: Inputs = {
+    rows: "shop.name",
+    columns: [
+      { metric: "cost", dataset: "shop" },
+      { metric: "sales", dataset: "shop" },
+    ],
+    sort: "cost",
+  };
+  const rows = [
+    { "shop.name": "Amber", sales: 20 },
+    { "shop.name": "Birch", sales: 40 },
+  ];
+  await showTables([table], () => ({
+    ...answerOf(rows),
+    dataset: "shop",
+    withheld: [
+      {
+        dataset: "shop",
+        name: "cost",
+        error: {
+          status: 403,
+          code: "masked_field_use",
+          message: "Masked.",
+          value: "supplier_terms",
+        },
+      },
+    ],
+  }));
+  const title = "Hidden: you can't unmask supplier_terms";
+  const marks = [...document.querySelectorAll("[data-masked-value]")];
+  expect(marks.map((mark) => mark.getAttribute("title"))).toEqual([
+    title,
+    title,
+  ]);
+  expect(marks[0]?.getAttribute("data-masked-value")).toBe("supplier_terms");
+  // The first metric the reader has decides the order, not the named one.
+  expect(titles()).toEqual(["Birch", "Amber"]);
+  expect(
+    [...document.querySelectorAll("thead button")].map(
+      (each) => each.textContent,
+    ),
+  ).toEqual(["Name", "Sales"]);
+});
+
 it("opens on the declared sort and direction, and keeps each table's sort its own", async () => {
   const rows = [
     { "shop.name": "Amber", sales: 20 },

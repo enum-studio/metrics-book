@@ -16,6 +16,7 @@ import {
   StoredMaskingChanged,
   type StoredMasking,
   type TagPolicies,
+  withheldMetric,
 } from "./query-masking.js";
 import {
   publishedRowPolicies,
@@ -101,6 +102,7 @@ import {
   batchedAuditLog,
   type QueryLog,
   withLeading,
+  recordEach,
 } from "../audit/audit-log.js";
 import type { EngineDetail } from "../semantic/engine-errors.js";
 import {
@@ -352,6 +354,22 @@ export interface QueryService {
    * failed, so a keeper backs off; that dataset's next reader reads it.
    */
   warmTagCatalogs?(datasets?: readonly string[]): Promise<number>;
+  /**
+   * Which metrics a page read leaves out for this reader before it plans
+   * (`withheldMetric`): `withheld` answers a metric's refusal, or null. Its
+   * tag decisions are made once for the read; `adopt` hands them to the
+   * read's queries once its receipt is open, so Cerbos decides each tag once.
+   */
+  metricWithholding?(principal: Principal): {
+    withheld(dataset: string, metric: string): Promise<ServiceError | null>;
+    /**
+     * Writes one audit row per dataset and tag for the metrics `withheld`
+     * refused so far, as a query refused for its masking writes one: the read
+     * asks for none of them, so no query would. A failed audit throws.
+     */
+    record(requestId: string): Promise<void>;
+    adopt(prepaid: PrepaidRead): void;
+  };
   /**
    * Reads the definitions of `datasets` from anfra, as each one's first query
    * would, unless they are kept for the latest passed catalog sync. Without
@@ -2498,6 +2516,122 @@ export function createQueryService(deps: QueryDeps): QueryService {
       governedKept.clear();
       // A read in flight answers those who wait for it and is not kept.
       governedReads.clear();
+    },
+    metricWithholding(principal) {
+      const tags = readTagDecisions(authorizer, principal, tagPolicies);
+      const runs = readRunsInForceOnce(pool);
+      // The read's withheld lookups share one validated catalog per dataset.
+      const request = {};
+      const refused: {
+        dataset: string;
+        metric: string;
+        error: ServiceError;
+      }[] = [];
+      // Not withheld: the query is decided like every other.
+      const failed = (error: unknown) => {
+        logger.warn("A page read could not look up a withheld metric", {
+          error: error instanceof Error ? error.name : typeof error,
+          ...(error instanceof ServiceError && { code: error.code }),
+        });
+      };
+      // A dataset the reader may not query, or whose row policy is not the
+      // published one, is the query's own to refuse, so a withheld metric's
+      // audit row says allow only where that query's would.
+      const decided = new Map<string, Promise<boolean>>();
+      const matches = rowPolicyOnce();
+      const mayQuery = (dataset: string) => {
+        let allowed = decided.get(dataset);
+        if (allowed === undefined) {
+          allowed = (async () => {
+            const attr = await catalog.attributes(dataset);
+            if (attr === null) return false;
+            const [answer] = await authorizer.authorize(principal, "query", [
+              { kind: "dataset", id: dataset, attr },
+            ]);
+            return answer === true && (await matches(dataset));
+          })().catch((error: unknown) => {
+            failed(error);
+            return false;
+          });
+          decided.set(dataset, allowed);
+        }
+        return allowed;
+      };
+      return {
+        async withheld(dataset, metric) {
+          let runsInForce: RunsInForce;
+          try {
+            runsInForce = await runs.before();
+          } catch (error) {
+            failed(error);
+            return null;
+          }
+          const error = await withheldMetric(
+            {
+              placements,
+              db: pool,
+              authorizer,
+              ...(tagPolicies !== undefined && { policies: tagPolicies }),
+              principal,
+              runsInForce,
+              request,
+              decisions: tags,
+            },
+            dataset,
+            metric,
+            failed,
+          );
+          if (error === null || !(await mayQuery(dataset))) return null;
+          refused.push({ dataset, metric, error });
+          return error;
+        },
+        async record(requestId) {
+          const rows = Map.groupBy(refused.splice(0), ({ dataset, error }) =>
+            JSON.stringify([dataset, error.code, error.value]),
+          );
+          if (rows.size === 0) return;
+          await guardAudit(() =>
+            recordEach(
+              audit,
+              [...rows.values()].flatMap(([first, ...rest]) =>
+                first === undefined
+                  ? []
+                  : [
+                      {
+                        principal,
+                        requestId,
+                        action: "query",
+                        resource: { kind: "dataset", id: first.dataset },
+                        dataset: first.dataset,
+                        metrics: [first, ...rest].map(({ metric }) => metric),
+                        decision: "allow" as const,
+                        status: first.error.code,
+                        masking: {
+                          unmasked: [],
+                          masked: [String(first.error.value)],
+                        },
+                      },
+                    ],
+              ),
+            ),
+          );
+        },
+        adopt(prepaid) {
+          // Only the read's own receipt, for its own reader, before any of
+          // its queries made a share of their own.
+          if (
+            prepaidReads.get(prepaid)?.principal !== principal ||
+            readShares.has(prepaid)
+          )
+            return;
+          readShares.set(prepaid, {
+            runs: readRunsInForceOnce(pool),
+            tags,
+            sync: latestSyncOnce(),
+            rowPolicy: rowPolicyOnce(),
+          });
+        },
+      };
     },
     async warmTagCatalogs(datasets = placements.kept()) {
       if (datasets.length === 0) return 0;

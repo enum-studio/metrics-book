@@ -68,6 +68,7 @@ const data: StatementData = {
     [190, 130],
     [0.3167, 0.325],
   ],
+  withheld: [],
 };
 
 const GROUPS = data.lines

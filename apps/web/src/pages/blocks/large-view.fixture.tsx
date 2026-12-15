@@ -318,6 +318,7 @@ function seed(client: QueryClient) {
       .queryKey,
     {
       lines,
+      withheld: [],
       grain: "month",
       steps: [7, 8, 9, 10, 11, 12].map(
         (month) => `2026-${String(month).padStart(2, "0")}-01`,
