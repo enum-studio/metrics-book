@@ -14,6 +14,7 @@ from metrics_book.output.dry_run import applied, atomic_applied, preview
 from metrics_book.output.refusal import Refusal, RefusalError, refuse
 from metrics_book.output.result import Result, emit, refusing
 from metrics_book.project import ProjectError, load_project
+from metrics_book.project.domains import FILE as DOMAINS_FILE
 from metrics_book.project.warehouse_drops import FILE as DROPS_FILE
 from metrics_book.project.warehouse_drops import DropsError
 from metrics_book.templates import TemplateError
@@ -421,10 +422,11 @@ def copy(
     file lands in terms/, a report in semantic/apps/ with its _meta.yaml entry,
     and its datasets are printed. mb never overwrites a file, and writes nothing
     when any item cannot be copied. Copied items keep their template:<id>@<v>
-    tag, are the project's own, and are not in templates.lock.yml. With --dry-run
-    the copy runs on a copy of the project, and the result holds the diff.
-    With conventions.yml, would_fail lists house style findings and suggested
-    names. Rename the key, the label and the links, or add an exception.
+    tag, are the project's own, and are not in templates.lock.yml. A term's
+    domain the project does not declare is left out and named in left_out_domains.
+    With --dry-run the copy runs on a copy of the project, and the result holds
+    the diff. With conventions.yml, would_fail lists house style findings and
+    suggested names. Rename the key, the label and the links, or add an exception.
 
     Example: mb templates copy ecommerce net_sales --dry-run --json
     """
@@ -504,6 +506,11 @@ def _copied_text(copied: Copied) -> str:
     if copied.datasets:
         lines.append(f"Its queries name: {', '.join(copied.datasets)}.")
     lines += [f"Wrote {path}." for path in copied.written]
+    lines += [
+        f"Left out the domain {domain}, which {DOMAINS_FILE} does not declare. "
+        "Give the term a declared domain to list it in a folder of the catalog."
+        for domain in copied.left_out_domains
+    ]
     return "\n".join(lines)
 
 
