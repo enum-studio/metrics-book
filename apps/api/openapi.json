@@ -10630,6 +10630,9 @@
                                 "properties": {
                                   "above": {
                                     "type": "number"
+                                  },
+                                  "at_most": {
+                                    "type": "number"
                                   }
                                 },
                                 "required": ["above"],
@@ -10638,6 +10641,9 @@
                               {
                                 "additionalProperties": false,
                                 "properties": {
+                                  "at_least": {
+                                    "type": "number"
+                                  },
                                   "below": {
                                     "type": "number"
                                   }
@@ -23123,6 +23129,9 @@
                                 "properties": {
                                   "above": {
                                     "type": "number"
+                                  },
+                                  "at_most": {
+                                    "type": "number"
                                   }
                                 },
                                 "required": ["above"],
@@ -23131,6 +23140,9 @@
                               {
                                 "additionalProperties": false,
                                 "properties": {
+                                  "at_least": {
+                                    "type": "number"
+                                  },
                                   "below": {
                                     "type": "number"
                                   }
@@ -23266,6 +23278,9 @@
                                                     "properties": {
                                                       "above": {
                                                         "type": "number"
+                                                      },
+                                                      "at_most": {
+                                                        "type": "number"
                                                       }
                                                     },
                                                     "required": ["above"],
@@ -23274,6 +23289,9 @@
                                                   {
                                                     "additionalProperties": false,
                                                     "properties": {
+                                                      "at_least": {
+                                                        "type": "number"
+                                                      },
                                                       "below": {
                                                         "type": "number"
                                                       }
@@ -23376,6 +23394,9 @@
                                                     "properties": {
                                                       "above": {
                                                         "type": "number"
+                                                      },
+                                                      "at_most": {
+                                                        "type": "number"
                                                       }
                                                     },
                                                     "required": ["above"],
@@ -23384,6 +23405,9 @@
                                                   {
                                                     "additionalProperties": false,
                                                     "properties": {
+                                                      "at_least": {
+                                                        "type": "number"
+                                                      },
                                                       "below": {
                                                         "type": "number"
                                                       }
@@ -23514,6 +23538,9 @@
                                     "properties": {
                                       "above": {
                                         "type": "number"
+                                      },
+                                      "at_most": {
+                                        "type": "number"
                                       }
                                     },
                                     "required": ["above"],
@@ -23522,6 +23549,9 @@
                                   {
                                     "additionalProperties": false,
                                     "properties": {
+                                      "at_least": {
+                                        "type": "number"
+                                      },
                                       "below": {
                                         "type": "number"
                                       }
@@ -23801,6 +23831,9 @@
                         "properties": {
                           "above": {
                             "type": "number"
+                          },
+                          "at_most": {
+                            "type": "number"
                           }
                         },
                         "required": ["above"],
@@ -23809,6 +23842,9 @@
                       {
                         "additionalProperties": false,
                         "properties": {
+                          "at_least": {
+                            "type": "number"
+                          },
                           "below": {
                             "type": "number"
                           }
@@ -23899,6 +23935,9 @@
                           "properties": {
                             "above": {
                               "type": "number"
+                            },
+                            "at_most": {
+                              "type": "number"
                             }
                           },
                           "required": ["above"],
@@ -23907,6 +23946,9 @@
                         {
                           "additionalProperties": false,
                           "properties": {
+                            "at_least": {
+                              "type": "number"
+                            },
                             "below": {
                               "type": "number"
                             }
@@ -25883,6 +25925,9 @@
                                     "properties": {
                                       "above": {
                                         "type": "number"
+                                      },
+                                      "at_most": {
+                                        "type": "number"
                                       }
                                     },
                                     "required": ["above"],
@@ -25891,6 +25936,9 @@
                                   {
                                     "additionalProperties": false,
                                     "properties": {
+                                      "at_least": {
+                                        "type": "number"
+                                      },
                                       "below": {
                                         "type": "number"
                                       }
@@ -26248,6 +26296,9 @@
                                     "properties": {
                                       "above": {
                                         "type": "number"
+                                      },
+                                      "at_most": {
+                                        "type": "number"
                                       }
                                     },
                                     "required": ["above"],
@@ -26256,6 +26307,9 @@
                                   {
                                     "additionalProperties": false,
                                     "properties": {
+                                      "at_least": {
+                                        "type": "number"
+                                      },
                                       "below": {
                                         "type": "number"
                                       }
@@ -48704,6 +48758,9 @@
                         "properties": {
                           "above": {
                             "type": "number"
+                          },
+                          "at_most": {
+                            "type": "number"
                           }
                         },
                         "required": ["above"],
@@ -48712,6 +48769,9 @@
                       {
                         "additionalProperties": false,
                         "properties": {
+                          "at_least": {
+                            "type": "number"
+                          },
                           "below": {
                             "type": "number"
                           }
@@ -48856,6 +48916,9 @@
                                                   "properties": {
                                                     "above": {
                                                       "type": "number"
+                                                    },
+                                                    "at_most": {
+                                                      "type": "number"
                                                     }
                                                   },
                                                   "required": ["above"],
@@ -48864,6 +48927,9 @@
                                                 {
                                                   "additionalProperties": false,
                                                   "properties": {
+                                                    "at_least": {
+                                                      "type": "number"
+                                                    },
                                                     "below": {
                                                       "type": "number"
                                                     }
@@ -48966,6 +49032,9 @@
                                                   "properties": {
                                                     "above": {
                                                       "type": "number"
+                                                    },
+                                                    "at_most": {
+                                                      "type": "number"
                                                     }
                                                   },
                                                   "required": ["above"],
@@ -48974,6 +49043,9 @@
                                                 {
                                                   "additionalProperties": false,
                                                   "properties": {
+                                                    "at_least": {
+                                                      "type": "number"
+                                                    },
                                                     "below": {
                                                       "type": "number"
                                                     }
@@ -49104,6 +49176,9 @@
                                   "properties": {
                                     "above": {
                                       "type": "number"
+                                    },
+                                    "at_most": {
+                                      "type": "number"
                                     }
                                   },
                                   "required": ["above"],
@@ -49112,6 +49187,9 @@
                                 {
                                   "additionalProperties": false,
                                   "properties": {
+                                    "at_least": {
+                                      "type": "number"
+                                    },
                                     "below": {
                                       "type": "number"
                                     }
@@ -49621,6 +49699,9 @@
                         "properties": {
                           "above": {
                             "type": "number"
+                          },
+                          "at_most": {
+                            "type": "number"
                           }
                         },
                         "required": ["above"],
@@ -49629,6 +49710,9 @@
                       {
                         "additionalProperties": false,
                         "properties": {
+                          "at_least": {
+                            "type": "number"
+                          },
                           "below": {
                             "type": "number"
                           }
@@ -49773,6 +49857,9 @@
                                                   "properties": {
                                                     "above": {
                                                       "type": "number"
+                                                    },
+                                                    "at_most": {
+                                                      "type": "number"
                                                     }
                                                   },
                                                   "required": ["above"],
@@ -49781,6 +49868,9 @@
                                                 {
                                                   "additionalProperties": false,
                                                   "properties": {
+                                                    "at_least": {
+                                                      "type": "number"
+                                                    },
                                                     "below": {
                                                       "type": "number"
                                                     }
@@ -49883,6 +49973,9 @@
                                                   "properties": {
                                                     "above": {
                                                       "type": "number"
+                                                    },
+                                                    "at_most": {
+                                                      "type": "number"
                                                     }
                                                   },
                                                   "required": ["above"],
@@ -49891,6 +49984,9 @@
                                                 {
                                                   "additionalProperties": false,
                                                   "properties": {
+                                                    "at_least": {
+                                                      "type": "number"
+                                                    },
                                                     "below": {
                                                       "type": "number"
                                                     }
@@ -50021,6 +50117,9 @@
                                   "properties": {
                                     "above": {
                                       "type": "number"
+                                    },
+                                    "at_most": {
+                                      "type": "number"
                                     }
                                   },
                                   "required": ["above"],
@@ -50029,6 +50128,9 @@
                                 {
                                   "additionalProperties": false,
                                   "properties": {
+                                    "at_least": {
+                                      "type": "number"
+                                    },
                                     "below": {
                                       "type": "number"
                                     }
@@ -50336,6 +50438,9 @@
                                             "properties": {
                                               "above": {
                                                 "type": "number"
+                                              },
+                                              "at_most": {
+                                                "type": "number"
                                               }
                                             },
                                             "required": ["above"],
@@ -50344,6 +50449,9 @@
                                           {
                                             "additionalProperties": false,
                                             "properties": {
+                                              "at_least": {
+                                                "type": "number"
+                                              },
                                               "below": {
                                                 "type": "number"
                                               }
@@ -50439,6 +50547,9 @@
                                             "properties": {
                                               "above": {
                                                 "type": "number"
+                                              },
+                                              "at_most": {
+                                                "type": "number"
                                               }
                                             },
                                             "required": ["above"],
@@ -50447,6 +50558,9 @@
                                           {
                                             "additionalProperties": false,
                                             "properties": {
+                                              "at_least": {
+                                                "type": "number"
+                                              },
                                               "below": {
                                                 "type": "number"
                                               }

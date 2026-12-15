@@ -77,7 +77,20 @@ export function alertGroups(
   current: AlertValue[],
   previous: AlertValue[],
   expected?: ExpectedRange,
+  /** A group whose by values are all empty (null or "") is left out. */
+  skipEmpty = false,
 ): AlertGroup[] {
+  const kept = (groups: AlertValue[]) =>
+    skipEmpty
+      ? groups.filter((group) => {
+          const values = Object.values(group.by);
+          return (
+            values.length === 0 || values.some((v) => v !== null && v !== "")
+          );
+        })
+      : groups;
+  current = kept(current);
+  previous = kept(previous);
   const key = (group: AlertValue) =>
     JSON.stringify(
       Object.entries(group.by).sort(([left], [right]) =>
@@ -95,10 +108,19 @@ export function alertGroups(
       let change: number | null = null;
       let triggered = false;
       if (group.value !== null) {
+        // above and below exclude their value; at_most and at_least include
+        // theirs, so a value that moves past the far bound is in no band of
+        // this rule and does not trigger it.
         if ("above" in when)
-          triggered = align(group.value, String(when.above))[0] > 0n;
+          triggered =
+            align(group.value, String(when.above))[0] > 0n &&
+            (when.at_most === undefined ||
+              align(group.value, String(when.at_most))[0] <= 0n);
         if ("below" in when)
-          triggered = align(group.value, String(when.below))[0] < 0n;
+          triggered =
+            align(group.value, String(when.below))[0] < 0n &&
+            (when.at_least === undefined ||
+              align(group.value, String(when.at_least))[0] >= 0n);
         if ("outside" in when && expected)
           triggered =
             align(group.value, expected.min)[0] < 0n ||

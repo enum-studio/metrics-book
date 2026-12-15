@@ -44,9 +44,15 @@ export function changeSentence(
           newCondition.change.replace(/^[+\-±]/u, ""),
         ];
       else if ("above" in oldCondition && "above" in newCondition)
-        thresholds = [format(oldCondition.above), format(newCondition.above)];
+        thresholds = [
+          `${format(oldCondition.above)}${oldCondition.at_most === undefined ? "" : ` and at most ${format(oldCondition.at_most)}`}`,
+          `${format(newCondition.above)}${newCondition.at_most === undefined ? "" : ` and at most ${format(newCondition.at_most)}`}`,
+        ];
       else if ("below" in oldCondition && "below" in newCondition)
-        thresholds = [format(oldCondition.below), format(newCondition.below)];
+        thresholds = [
+          `${format(oldCondition.below)}${oldCondition.at_least === undefined ? "" : ` and at least ${format(oldCondition.at_least)}`}`,
+          `${format(newCondition.below)}${newCondition.at_least === undefined ? "" : ` and at least ${format(newCondition.at_least)}`}`,
+        ];
       if (thresholds)
         verb = `changed the threshold from ${String(thresholds[0])} to ${String(thresholds[1])}`;
     }

@@ -26,8 +26,10 @@ function condition({ when, format, expected }: Alert, brand: NumberBrand) {
       ...(Number.isInteger(value) ? { minimumFractionDigits: 0 } : {}),
       maximumFractionDigits: 20,
     });
-  if ("above" in when) return `above ${bound(when.above)}`;
-  if ("below" in when) return `below ${bound(when.below)}`;
+  if ("above" in when)
+    return `above ${bound(when.above)}${when.at_most === undefined ? "" : ` and at most ${bound(when.at_most)}`}`;
+  if ("below" in when)
+    return `below ${bound(when.below)}${when.at_least === undefined ? "" : ` and at least ${bound(when.at_least)}`}`;
   if ("outside" in when)
     return expected
       ? `outside expected range (${expected.min} to ${expected.max})`

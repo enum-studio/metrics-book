@@ -405,6 +405,13 @@ export function createAlertService({
                   current,
                   previous,
                   rule.expected,
+                  // A masked breakdown shows null for every value, which cannot
+                  // be told from an empty one, so nothing is skipped then.
+                  rule.skip_empty === true &&
+                    (rule.by?.length ?? 0) > 0 &&
+                    ![...masked.values()].some((entry) =>
+                      (rule.by ?? []).includes(entry.field),
+                    ),
                 ),
                 ...(masked.size > 0 && {
                   masked_fields: [...masked.values()].sort(

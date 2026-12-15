@@ -17,6 +17,7 @@
     },
     "metric": { "type": "string", "minLength": 1 },
     "when": {
+      "suggestion": "Use change with against, above, below or outside: expected. For a range write above: N with at_most: M (M greater than N, M included) or below: N with at_least: M, such as when: {above: 50, at_most: 100}. above and below never go together.",
       "oneOf": [
         {
           "type": "object",
@@ -33,13 +34,19 @@
         {
           "type": "object",
           "additionalProperties": false,
-          "properties": { "above": { "type": "number" } },
+          "properties": {
+            "above": { "type": "number" },
+            "at_most": { "type": "number" }
+          },
           "required": ["above"]
         },
         {
           "type": "object",
           "additionalProperties": false,
-          "properties": { "below": { "type": "number" } },
+          "properties": {
+            "below": { "type": "number" },
+            "at_least": { "type": "number" }
+          },
           "required": ["below"]
         },
         {
@@ -54,6 +61,10 @@
       "type": "array",
       "uniqueItems": true,
       "items": { "type": "string", "minLength": 1 }
+    },
+    "skip_empty": {
+      "description": "With by: leave out a group whose by values are all empty, so a rating with no partner names nobody. Default false.",
+      "type": "boolean"
     },
     "grain": { "enum": ["day", "week", "month"] },
     "severity": { "enum": ["info", "warning", "critical"] },

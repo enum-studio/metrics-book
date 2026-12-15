@@ -36,6 +36,8 @@ const DEFAULT_DRAFT = {
   metric: "",
   condition: "decrease",
   threshold: "10",
+  /** The far bound of a range: at most for above, at least for below. */
+  limit: "",
   comparison: "prior_period",
   grain: "week",
   severity: "warning",
@@ -78,9 +80,28 @@ function condition(draft: Draft): Condition | null {
   }
   if (!DECIMAL.test(threshold) || !Number.isFinite(Number(threshold)))
     return null;
-  return draft.condition === "above"
-    ? { above: Number(threshold) }
+  const limit = draft.limit.trim();
+  if (limit && (!DECIMAL.test(limit) || !Number.isFinite(Number(limit))))
+    return null;
+  if (draft.condition === "above") {
+    if (limit && Number(limit) <= Number(threshold)) return null;
+    return limit
+      ? { above: Number(threshold), at_most: Number(limit) }
+      : { above: Number(threshold) };
+  }
+  if (limit && Number(limit) >= Number(threshold)) return null;
+  return limit
+    ? { below: Number(threshold), at_least: Number(limit) }
     : { below: Number(threshold) };
+}
+
+/** A far bound on the wrong side of the threshold: the range would be empty. */
+function limitWrongSide({ condition, threshold, limit }: Draft) {
+  if (!DECIMAL.test(threshold.trim()) || !DECIMAL.test(limit.trim()))
+    return false;
+  return condition === "above"
+    ? Number(limit) <= Number(threshold)
+    : Number(limit) >= Number(threshold);
 }
 
 function yaml(draft: Draft, trigger: Condition | null, notify: string[]) {
@@ -102,7 +123,9 @@ function yaml(draft: Draft, trigger: Condition | null, notify: string[]) {
       ? `  change: "${trigger.change}"\n  against: ${trigger.against}`
       : "outside" in trigger
         ? "  outside: expected"
-        : `  ${"above" in trigger ? "above" : "below"}: ${draft.threshold.trim()}`;
+        : "above" in trigger
+          ? `  above: ${draft.threshold.trim()}${draft.limit.trim() ? `\n  at_most: ${draft.limit.trim()}` : ""}`
+          : `  below: ${draft.threshold.trim()}${draft.limit.trim() ? `\n  at_least: ${draft.limit.trim()}` : ""}`;
   return [
     `metric: ${JSON.stringify(metric)}`,
     "when:",
@@ -200,6 +223,13 @@ export function AlertRuleBuilder({
                       ? initial.when.below
                       : "",
                 ),
+          limit: String(
+            ("at_most" in initial.when ? initial.when.at_most : undefined) ??
+              ("at_least" in initial.when
+                ? initial.when.at_least
+                : undefined) ??
+              "",
+          ),
           comparison:
             "change" in initial.when ? initial.when.against : "prior_period",
         }
@@ -414,7 +444,12 @@ export function AlertRuleBuilder({
               name="condition"
               value={conditionName}
               onChange={(event) => {
-                edit("condition", event.target.value);
+                // A far bound belongs to one side, so it does not carry over.
+                setDraft((previous) => ({
+                  ...previous,
+                  condition: event.target.value,
+                  limit: "",
+                }));
               }}
             >
               <option value="decrease">Decreases by at least</option>
@@ -439,6 +474,29 @@ export function AlertRuleBuilder({
                   edit("threshold", event.target.value);
                 }}
               />
+            </label>
+          )}
+          {(conditionName === "above" || conditionName === "below") && (
+            <label>
+              {conditionName === "above"
+                ? "And at most (optional)"
+                : "And at least (optional)"}
+              <input
+                className="field"
+                name="limit"
+                inputMode="decimal"
+                value={draft.limit}
+                onChange={(event) => {
+                  edit("limit", event.target.value);
+                }}
+              />
+              {limitWrongSide(draft) && (
+                <span className="text-worse" role="alert">
+                  {conditionName === "above"
+                    ? `Use a number above ${draft.threshold.trim()}.`
+                    : `Use a number below ${draft.threshold.trim()}.`}
+                </span>
+              )}
             </label>
           )}
           {comparison && (

@@ -42,7 +42,7 @@ export function personalAlertTools(server: McpServer, context: ToolContext) {
     "create_personal_alert",
     {
       description:
-        "Activate an alert for your own account. Use get_metric to resolve the qualified metric name. Requires explicit alerts:write consent. Set channels to null to use your defaults or [] to mute this alert.",
+        "Activate an alert for your own account. Use get_metric to resolve the qualified metric name. A threshold is when.above or when.below; add when.at_most to above, or when.at_least to below, for a range, such as above 50 and at most 100. Requires explicit alerts:write consent. Set channels to null to use your defaults or [] to mute this alert.",
       inputSchema: personalAlertInput,
       annotations: {
         readOnlyHint: false,

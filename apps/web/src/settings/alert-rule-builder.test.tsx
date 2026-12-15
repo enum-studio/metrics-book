@@ -4,7 +4,7 @@ import { expect, it, vi } from "vitest";
 import { DEMO_RECIPIENTS } from "./alert-recipients";
 import { AlertRuleBuilder } from "./alert-rule-builder";
 import type { PersonalAlertInput } from "./personal-alert-data";
-import type { AlertTeam } from "./team-alert-data";
+import type { AlertTeam, TeamInput } from "./team-alert-data";
 
 const PROJECT_CHOICE = "Everyone the project names (a reviewed file)";
 
@@ -366,5 +366,126 @@ it("closes with Cancel", () => {
     expect(cancel).toHaveBeenCalledTimes(1);
   } finally {
     builder.close();
+  }
+});
+
+it("sets a range on a personal alert and refuses one that points the wrong way", () => {
+  const save = vi.fn<(value: PersonalAlertInput) => void>();
+  const builder = renderBuilder(false, "sales.net_revenue", save);
+  try {
+    builder.input("label", "Visitors");
+    builder.select("condition", "above");
+    builder.input("threshold", "50");
+    builder.input("limit", "100");
+    builder.submit();
+    expect(save).toHaveBeenLastCalledWith({
+      label: "Visitors",
+      metric: "sales.net_revenue",
+      when: { above: 50, at_most: 100 },
+      grain: "week",
+      severity: "warning",
+    });
+    builder.input("limit", "50");
+    expect(builder.container.querySelector("button[disabled]")).not.toBeNull();
+    expect(builder.container.textContent).toContain("Use a number above 50.");
+    builder.submit();
+    expect(save).toHaveBeenCalledTimes(1);
+    builder.select("condition", "below");
+    expect(builder.container.textContent).not.toContain("Use a number");
+    expect(
+      builder.container.querySelector<HTMLInputElement>('input[name="limit"]')
+        ?.value,
+    ).toBe("");
+    builder.input("threshold", "100");
+    builder.input("limit", "50");
+    builder.submit();
+    expect(save).toHaveBeenLastCalledWith(
+      expect.objectContaining({ when: { below: 100, at_least: 50 } }),
+    );
+  } finally {
+    builder.close();
+  }
+});
+
+it("writes a range into a shared rule's file", () => {
+  const builder = renderBuilder(false, "sales.net_revenue");
+  try {
+    builder.clickChoice(PROJECT_CHOICE);
+    builder.input("name", "visitors_warning");
+    builder.select("condition", "above");
+    builder.input("threshold", "50");
+    builder.input("limit", "100");
+    expect(builder.container.querySelector("pre")?.textContent).toContain(
+      "when:\n  above: 50\n  at_most: 100\n",
+    );
+  } finally {
+    builder.close();
+  }
+});
+
+// Saving an edit sends the whole condition, so a range must survive a change
+// that does not touch it.
+it.each([
+  { above: 50, at_most: 100 },
+  { below: 50, at_least: 10 },
+])("keeps the range %j when only the label changes", (when) => {
+  const save = vi.fn<(team: string, input: TeamInput) => void>();
+  const container = document.createElement("div");
+  const root = createRoot(container);
+  act(() => {
+    root.render(
+      <AlertRuleBuilder
+        demo={false}
+        teams={[TEAM]}
+        saveTeam={save}
+        initial={{
+          id: "rule",
+          name: "team_rule",
+          team: "finance",
+          label: "Watch margin",
+          metric: "shop.sales",
+          when,
+          grain: "week",
+          severity: "warning",
+          enabled: true,
+          revision: "current-revision",
+          muted: false,
+          can_edit: true,
+          created_by: { id: "ana", name: "Ana" },
+          latest_change: null,
+          last_fired_at: null,
+          recipient_count: 12,
+          withheld: false,
+        }}
+      />,
+    );
+  });
+  try {
+    const label = container.querySelector<HTMLInputElement>(
+      'input[name="label"]',
+    );
+    if (!label) throw new Error("Missing label");
+    act(() => {
+      Object.getOwnPropertyDescriptor(
+        HTMLInputElement.prototype,
+        "value",
+      )?.set?.call(label, "Watch margin closely");
+      label.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    act(() => {
+      container
+        .querySelector("form")
+        ?.dispatchEvent(
+          new Event("submit", { bubbles: true, cancelable: true }),
+        );
+    });
+    expect(save).toHaveBeenCalledWith(
+      "finance",
+      expect.objectContaining({ label: "Watch margin closely", when }),
+    );
+  } finally {
+    act(() => {
+      root.unmount();
+    });
   }
 });

@@ -7,6 +7,16 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 ## Unreleased
 
+An alert can take a range. `above` may carry `at_most` and `below` may carry
+`at_least`, so one metric has two severities as two rules: critical
+`{above: 100}` and warning `{above: 50, at_most: 100}`, with no second metric
+that goes empty above a bound. The near value is excluded and the far value is
+included, so bands meet at 100 with no gap and no overlap. It works in project,
+personal and team alerts, in `mb alerts create` and `mb alerts set`
+(`--at-most`, `--at-least`), the API, MCP and Settings. A project alert with
+`by:` may add `skip_empty: true` to leave out a group whose `by` values are
+all empty. Existing conditions keep their form and meaning.
+
 A `table` shows metric columns from several datasets. Its main dataset decides
 the rows, each other dataset is one more query, and the answers join on the
 row key with an empty cell where nothing matches. `totals: true` adds a Total

@@ -822,3 +822,115 @@ it("lists team channels and redacts the metric metadata a member cannot describe
     await migrator.query("delete from team_alert_rule where id=$1", [id]);
   }
 });
+
+it("takes a range on a personal alert and refuses a bad one without storing it", async () => {
+  const owner = await signIn(built, ["viewer"]);
+  const route = "/api/v1/me/alerts";
+  const rule = {
+    label: "Orders band",
+    metric: "notification_visible.orders",
+    grain: "day",
+  };
+  const post = (when: object) =>
+    from(app, route, {
+      method: "POST",
+      headers: {
+        cookie: owner,
+        origin: BASE,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({ ...rule, when }),
+    });
+  const list = async () =>
+    z
+      .object({ alerts: z.array(z.object({ when: z.unknown() })) })
+      .parse(
+        await (await from(app, route, { headers: { cookie: owner } })).json(),
+      ).alerts;
+  for (const when of [
+    { above: 50, below: 100 },
+    { above: 50, at_most: 50 },
+    { above: 50, at_most: 10 },
+    { below: 50, at_least: 50 },
+    { below: 50, at_least: 90 },
+    { at_most: 100 },
+    { at_least: 1 },
+    { below: 5, at_most: 100 },
+    { above: 5, at_most: "100" },
+    { above: 5, at_most: 100, extra: 1 },
+  ]) {
+    const response = await post(when);
+    const body: unknown = await response.json();
+    expect(response.status, JSON.stringify(when)).toBe(400);
+    expect(body).toMatchObject({ error: "invalid_input" });
+    // Nothing of the stored rule or another person's data comes back.
+    expect(
+      Object.keys(z.record(z.string(), z.unknown()).parse(body)).sort(),
+    ).toEqual(["error", "field", "message", "rule", "suggestion", "value"]);
+  }
+  expect(await list()).toEqual([]);
+  const both = await post({ above: 50, below: 100 });
+  expect(JSON.stringify(await both.json())).toContain("at_most");
+
+  for (const when of [
+    { above: 50, at_most: 100 },
+    { below: 100, at_least: 50 },
+  ]) {
+    const created = await post(when);
+    expect(created.status, await created.clone().text()).toBe(200);
+    expect(await created.json()).toMatchObject({ when });
+  }
+  // The list's order is not part of this.
+  const stored = (await list()).map((entry) => entry.when);
+  expect(stored).toHaveLength(2);
+  expect(stored).toEqual(
+    expect.arrayContaining([
+      { above: 50, at_most: 100 },
+      { below: 100, at_least: 50 },
+    ]),
+  );
+});
+
+it("refuses a malformed range in the database itself and keeps older forms", async () => {
+  const insert = (condition: string) =>
+    migrator.query(
+      `insert into team_alert_rule(role,label,metric,condition,grain,severity,created_by,updated_by) values('viewer','Band','notification_visible.orders',$1::jsonb,'day','warning','test','test') returning id`,
+      [condition],
+    );
+  for (const bad of [
+    '{"above":50,"at_most":50}',
+    '{"above":50,"at_most":10}',
+    '{"above":50,"at_most":"100"}',
+    '{"below":50,"at_least":50}',
+    '{"below":50,"at_least":70}',
+    '{"at_most":100}',
+    '{"at_least":1}',
+    '{"above":50,"below":100}',
+    '{"above":50,"at_most":100,"x":1}',
+    '{"below":5,"at_most":100}',
+  ])
+    await expect(insert(bad), bad).rejects.toMatchObject({
+      code: "23514",
+      constraint: "team_alert_rule_condition",
+    });
+  const ids: string[] = [];
+  try {
+    for (const good of [
+      '{"above":50}',
+      '{"below":50}',
+      '{"above":50,"at_most":100}',
+      '{"below":50,"at_least":10}',
+      '{"above":-5.5,"at_most":-5.25}',
+      '{"change":"-10%","against":"prior_period"}',
+    ])
+      ids.push(
+        z.object({ id: z.uuid() }).parse((await insert(good)).rows[0]).id,
+      );
+  } finally {
+    await migrator.query(
+      "delete from team_alert_rule where id=any($1::uuid[])",
+      [ids],
+    );
+  }
+  expect(ids).toHaveLength(6);
+});
