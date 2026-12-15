@@ -418,6 +418,11 @@ and add a line under Changes. Do not delete the row.
 | `lane.arguments_invalid` | current |
 | `local_uri_invalid` | current |
 | `locale_invalid` | current |
+| `map_tiles.archive_invalid` | current |
+| `map_tiles.fetch_refused` | current |
+| `map_tiles.places_invalid` | current |
+| `map_tiles.setting_invalid` | current |
+| `map_tiles.too_large` | current |
 | `mark_not_square` | current |
 | `brand.icon_wide_logo` | current |
 | `marts.build_failed` | current |
@@ -455,6 +460,7 @@ and add a line under Changes. Do not delete the row.
 | `pages.figure_repeated` | current |
 | `pages.link_parameter` | current |
 | `pages.map_dataset` | current |
+| `pages.map_places` | current |
 | `pages.notice_value` | current |
 | `pages.pivot_dataset` | current |
 | `pages.pivot_same_dimension` | current |
@@ -1011,6 +1017,16 @@ owner and decides access; a label never does (`docs/decisions/access.md`).
 
 ## Changes
 
+- 2026-12-15: five `map_tiles.*` codes added, for the job that stores the
+  street map. `map_tiles.places_invalid` and `map_tiles.setting_invalid`: the
+  project's `places` or `MAP_TILES_MAX_BYTES` cannot be used.
+  `map_tiles.too_large`: the places need more than that setting allows, and
+  nothing was downloaded. `map_tiles.fetch_refused` and
+  `map_tiles.archive_invalid`: the tile host gave no usable answer. The stored
+  map stays as it was.
+- 2026-12-15: `pages.map_places` added. `mb check` refuses a `map` block whose
+  `places` name one place twice, or whose bounds are the wrong way round or
+  less than 0.01 or more than 5 degrees on a side.
 - 2026-12-14: `publish.served_tables` added. On a duckdb warehouse, publish
   could not write the run's marts as DuckDB tables, or the file it wrote does
   not hold exactly the marts. The last run stays served.

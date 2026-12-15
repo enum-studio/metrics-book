@@ -86,6 +86,7 @@ def page_catalog_json(project_root: Path) -> str:
             codes.PAGES_COLUMN_LABEL_EMPTY,
             codes.PAGES_COLUMN_LABEL_LONG,
             codes.PAGES_MAP_DATASET,
+            codes.PAGES_MAP_PLACES,
             codes.PAGES_PIVOT_DATASET,
             codes.PAGES_PIVOT_SAME_DIMENSION,
             codes.PAGES_BOOK_GROUP_REPEATED,
