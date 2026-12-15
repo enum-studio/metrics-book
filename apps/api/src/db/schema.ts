@@ -1827,6 +1827,59 @@ export const keptAnswer = pgTable(
   ],
 );
 
+// What each container said of its own secrets: their names, whether they are
+// set, four characters where a reviewer allowed them, and dates. Never a value.
+// Written only by secret_report_write (migration 0138), which takes the
+// container from the login. api_rw reads all but the two marks; out of backups.
+export const secretReport = pgTable(
+  "secret_report",
+  {
+    container: text("container").primaryKey(),
+    commit: text("commit").notNull(),
+    /** A keyed 16-bit mark of the key behind every change mark. */
+    keyMark: text("key_mark").notNull(),
+    reportedAt: timestamp("reported_at", { withTimezone: true }).notNull(),
+  },
+  (table) => [
+    check(
+      "secret_report_shape_check",
+      sql`${table.container} in ('api', 'jobs') and ${table.commit} ~ '^([0-9a-f]{40}|[0-9a-f]{64})$' and ${table.keyMark} ~ '^[0-9a-f]{4}$'`,
+    ),
+  ],
+);
+
+export const secretReportItem = pgTable(
+  "secret_report_item",
+  {
+    container: text("container")
+      .notNull()
+      .references(() => secretReport.container),
+    name: text("name").notNull(),
+    state: text("state").notNull(),
+    hint: text("hint"),
+    /** A keyed 16-bit mark of the value: it says only that a value changed.
+     * A missing secret's is cleared when the key changes. */
+    changeMark: text("change_mark"),
+    /** When a report first carried this value; null for a value never seen. */
+    since: timestamp("since", { withTimezone: true }),
+    /** Whether a report saw the change; else the value may be older. */
+    sinceExact: boolean("since_exact").notNull(),
+    /** When the marks' key changed, so a change could not be seen. */
+    maybeSince: timestamp("maybe_since", { withTimezone: true }),
+  },
+  (table) => [
+    primaryKey({ columns: [table.container, table.name] }),
+    check(
+      "secret_report_item_shape_check",
+      sql`${table.name} ~ '^[A-Z][A-Z0-9_]*$' and char_length(${table.name}) <= 200 and ${table.state} in ('set', 'missing') and (${table.hint} is null or (${table.state} = 'set' and ${table.hint} ~ '^[A-Za-z0-9_-]{4}$')) and (${table.changeMark} is null or ${table.changeMark} ~ '^[0-9a-f]{4}$')`,
+    ),
+    check(
+      "secret_report_item_dates_check",
+      sql`(${table.changeMark} is null or ${table.since} is not null) and (${table.state} = 'missing' or ${table.changeMark} is not null or ${table.since} is null) and (${table.since} is not null or (not ${table.sinceExact} and ${table.maybeSince} is null))`,
+    ),
+  ],
+);
+
 export const syncVerification = pgTable(
   "sync_verification",
   {
