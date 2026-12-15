@@ -11,7 +11,15 @@ import {
   tableColumnsQuery,
   tableTotalQuery,
 } from "@metrics-book/charts/page-queries";
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+} from "vitest";
 import { alertFixture } from "../../test/alerts-fixture.js";
 import {
   catalogColumn,
@@ -2677,6 +2685,14 @@ describe("a column the served run's lineage step flags (policy tags safety net)"
           },
         },
       );
+    // The refusals below name that column, which the reader sees.
+    const visits = await catalogColumn(
+      migrator,
+      "dbt",
+      "other_visits.shipping_country_code",
+      [dataset],
+    );
+    onTestFinished(() => visits.drop());
     const served = await serve("other_visits", "down");
     try {
       for (const principal of [viewer(), admin()])

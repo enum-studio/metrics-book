@@ -360,7 +360,11 @@ describe("the column behind a withheld one", () => {
           code: "policy_tags.lineage_untagged",
           origin: null,
         });
-      expect(JSON.stringify(answer), name).not.toContain("customers");
+      expect(JSON.stringify(answer.withheld_fields), name).not.toContain(
+        "customers",
+      );
+      // Elsewhere a model of that name is one every reader sees.
+      expect(JSON.stringify(answer), name).not.toContain("shop.customers");
     }
     for (const [name, answer] of Object.entries(
       await answers([fixture.sales, fixture.eu, fixture.finance]),
