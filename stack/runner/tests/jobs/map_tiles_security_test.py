@@ -30,6 +30,7 @@ from map_tiles_support import (
 )
 from pmtiles.tile import Compression, Entry, TileType, tileid_to_zxy, zxy_to_tileid
 
+from metrics_book.project import map_places
 from metrics_book.project.map_places import Bounds
 from metrics_book_runner.jobs import map_tiles
 from metrics_book_runner.map_tiles import archive, areas
@@ -68,7 +69,7 @@ def test_ranges_are_exactly_the_tiles_that_meet_the_areas() -> None:
         west, south, east, north = area.bounds
         for z in range(area.minzoom, area.maxzoom + 1):
             n = 1 << z
-            for x in range(n) if z < 9 else range(areas._tile_x(west, z), n):
+            for x in range(n) if z < 9 else range(areas.tile_x(west, z), n):
                 left, right = x / n * 360 - 180, (x + 1) / n * 360 - 180
                 if right <= west or left > east:
                     continue
@@ -83,6 +84,25 @@ def test_ranges_are_exactly_the_tiles_that_meet_the_areas() -> None:
     assert all(a[1] < b[0] for a, b in pairwise(ranges))
     assert {i for start, end in ranges for i in range(start, end)} == expected
     assert [area.document()["minzoom"] for area in wanted] == [0, 6, 11, 6, 11]
+
+
+@pytest.mark.parametrize(
+    "places",
+    [
+        (LISBON,),
+        (Bounds(-9.25, 38.68, -9.08, 38.80), Bounds(-9.2, 38.7, -9.0, 38.9)),
+        (Bounds(10, 57.5, 15, 62.5),),
+        (Bounds(175, -2, 179.99, 3), Bounds(-179.99, -3, -176, 1)),
+        (Bounds(0, 84, 4, 85), Bounds(2, -85, 6, -84), Bounds(100, 20, 103, 23)),
+    ],
+)
+def test_mb_check_counts_the_tiles_the_job_would_ask_for(
+    places: tuple[Bounds, ...],
+) -> None:
+    wanted = areas.areas_of(places)
+    ranges = areas.tile_ranges(wanted)
+    assert map_places.tile_count(wanted) == sum(end - start for start, end in ranges)
+    assert map_places.MAX_TILES == map_tiles.MAX_TILES
 
 
 def test_a_digest_follows_the_bounds_and_a_version_the_build() -> None:

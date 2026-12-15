@@ -2,58 +2,26 @@
 
 import hashlib
 import json
-import math
 from collections.abc import Iterable, Iterator, Sequence
-from dataclasses import asdict, dataclass
+from dataclasses import asdict
 
 from pmtiles.tile import zxy_to_tileid
 
-from metrics_book.project.map_places import Bounds
+from metrics_book.project.map_places import (
+    STREET_ZOOMS,
+    WORLD,
+    Area,
+    Bounds,
+    areas_of,
+    tile_x,
+    tile_y,
+)
+
+__all__ = ["STREET_ZOOMS", "WORLD", "Area", "areas_of", "tile_x", "tile_y"]
 
 # Part of every digest: raise it when the same places would be cut, named or
 # stored differently, and every deployment fetches its set again.
 FORMAT = 1
-# Web Mercator's own edge: a tile grid has nothing beyond it.
-MAX_LATITUDE = 85.0511
-AROUND_DEGREES = 2.0
-STREET_MARGIN = 0.25
-
-
-@dataclass(frozen=True)
-class Area:
-    """Every tile of these zooms that meets the bounds is stored."""
-
-    minzoom: int
-    maxzoom: int
-    bounds: tuple[float, float, float, float]
-
-    def document(self) -> dict[str, object]:
-        """As the api sends it."""
-        return {**asdict(self), "bounds": list(self.bounds)}
-
-
-WORLD = Area(0, 5, (-180.0, -MAX_LATITUDE, 180.0, MAX_LATITUDE))
-# The zooms places are drawn at in street detail, with names of their own.
-STREET_ZOOMS = (11, 15)
-
-
-def _padded(bounds: Bounds, degrees: float) -> tuple[float, float, float, float]:
-    return (
-        round(max(-180.0, bounds.west - degrees), 6),
-        round(max(-MAX_LATITUDE, bounds.south - degrees), 6),
-        round(min(180.0, bounds.east + degrees), 6),
-        round(min(MAX_LATITUDE, bounds.north + degrees), 6),
-    )
-
-
-def areas_of(places: Sequence[Bounds]) -> tuple[Area, ...]:
-    """The world far out, each place's surroundings closer in and its streets."""
-    areas = [WORLD]
-    for place in places:
-        side = max(place.east - place.west, place.north - place.south)
-        areas.append(Area(6, 10, _padded(place, AROUND_DEGREES)))
-        areas.append(Area(*STREET_ZOOMS, _padded(place, side * STREET_MARGIN)))
-    return tuple(areas)
 
 
 def _digest(document: object) -> str:
@@ -68,17 +36,6 @@ def places_digest(places: Iterable[Bounds]) -> str:
 
 def set_version(build: str, areas: Sequence[Area]) -> str:
     return _digest([FORMAT, build, [asdict(area) for area in areas]])
-
-
-def _tile_x(longitude: float, zoom: int) -> int:
-    n = 1 << zoom
-    return min(n - 1, max(0, math.floor((longitude + 180) / 360 * n)))
-
-
-def _tile_y(latitude: float, zoom: int) -> int:
-    n = 1 << zoom
-    turn = math.asinh(math.tan(math.radians(latitude)))
-    return min(n - 1, max(0, math.floor((1 - turn / math.pi) / 2 * n)))
 
 
 def _first_id(zoom: int) -> int:
@@ -120,10 +77,10 @@ def tile_ranges(areas: Iterable[Area]) -> list[tuple[int, int]]:
             found.extend(
                 _rectangle(
                     zoom,
-                    _tile_x(west, zoom),
-                    _tile_y(north, zoom),
-                    _tile_x(east, zoom),
-                    _tile_y(south, zoom),
+                    tile_x(west, zoom),
+                    tile_y(north, zoom),
+                    tile_x(east, zoom),
+                    tile_y(south, zoom),
                 )
             )
     merged: list[tuple[int, int]] = []

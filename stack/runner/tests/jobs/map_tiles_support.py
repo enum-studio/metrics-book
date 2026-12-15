@@ -78,7 +78,7 @@ def tiles_of(place: Bounds = LISBON) -> dict[int, bytes]:
         for start, end in areas.tile_ranges(areas.areas_of((place,)))
         for tile_id in range(start, end)
     }
-    west, north = areas._tile_x(place.west, 12), areas._tile_y(place.north, 12)
+    west, north = areas.tile_x(place.west, 12), areas.tile_y(place.north, 12)
     found[zxy_to_tileid(12, west, north)] = zipped(
         places_tile(
             {"kind": "neighbourhood", "kind_detail": "suburb", "name": "Alfama"}

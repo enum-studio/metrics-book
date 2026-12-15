@@ -17,7 +17,7 @@ from psycopg.types.json import Jsonb
 
 from metrics_book.output import codes
 from metrics_book.project import ProjectError
-from metrics_book.project.map_places import Bounds, project_places
+from metrics_book.project.map_places import MAX_TILES, Bounds, project_places
 from metrics_book_runner import records
 from metrics_book_runner.context import JobContext
 from metrics_book_runner.map_tiles import archive, areas
@@ -28,8 +28,6 @@ MAX_BYTES_SETTING = "MAP_TILES_MAX_BYTES"
 DEFAULT_MAX_BYTES = 1024**3
 # The most a fetch can read within its deadline.
 MAX_BYTES_RANGE = (64 * 1024**2, 4 * 1024**3)
-# Ids and offsets are held in memory until the download is planned.
-MAX_TILES = 1_000_000
 # The largest real tile opens to well under 4 MiB; a browser opens each one.
 TILE_PLAIN_BYTES = 16 * 1024**2
 NAMES_ZOOM = 12
