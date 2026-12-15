@@ -442,7 +442,8 @@ it("says whom the reader can impersonate by the start's own rules, and nothing t
   });
   expect(
     asked.mock.calls.filter(
-      ([{ roles }]) => roles.length === 1 && roles[0] === "viewer",
+      ([{ roles, attributes }]) =>
+        roles.join() === "viewer" && Object.keys(attributes).length === 0,
     ),
   ).toHaveLength(1);
   // Reading the list is not the permission to impersonate, which a token has
