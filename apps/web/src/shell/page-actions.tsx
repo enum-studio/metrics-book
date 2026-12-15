@@ -96,7 +96,7 @@ export function PageActions({
           const Icon = action.icon;
           return (
             <Link key={action.label} {...action.link} className="mb-button">
-              <Icon size={15} strokeWidth={1.75} aria-hidden="true" />
+              <Icon size={16} strokeWidth={1.75} aria-hidden="true" />
               {action.label}
             </Link>
           );
@@ -118,7 +118,7 @@ export function PageActions({
               action.onSelect(event.currentTarget);
             }}
           >
-            <Icon size={15} strokeWidth={1.75} aria-hidden="true" />
+            <Icon size={16} strokeWidth={1.75} aria-hidden="true" />
             {action.label}
           </button>
         );

@@ -284,7 +284,13 @@ One test file:
 
 Each clones the commit to `/srv/checkouts/$SHA` with `main` and no other
 ref, since `/srv/mb.git` may hold history `gitleaks_history` must not scan.
-It runs `setup.sh` and the command in the container, and exits with the command's exit code. Ctrl-C
+It runs `setup.sh` and the command in the container, and exits with the command's exit code. A proof stops after 10 minutes,
+counted from when it gets its slot, not while it waits. `proof --minutes N SHA -- CMD`
+sets another limit, a whole number from 1 to 60. On the limit the run stops as a
+killed run does, its clone, containers and results cleaned and kept as usual, and
+exits 124 with a message naming the limit and `--minutes`; `summary.json` has
+`timed_out` and `limit_minutes`. `--exclusive` proofs obey it too. `full` and
+`release` have no limit. Ctrl-C
 stops the run in the container too. Two runs of one commit do not overlap:
 the second refuses while `/srv/checkouts/$SHA.lock` is held.
 

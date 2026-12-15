@@ -79,6 +79,7 @@ An omitted setting keeps its default.
 | `semantic.look_alike_links` | On | Off only | Yes |
 | `semantic.label_folds` | None | Lowercase non-ASCII letter to 1-3 lowercase ASCII letters | No |
 | `semantic.label_stop_words` | None | Extra ASCII words ignored in label comparisons | No |
+| `pages.prose_blocks` | `anywhere` | `anywhere`, or `guides_only` to refuse a `prose` block on any page but a guide | No |
 
 Prefixes, suffixes, words and tag keys are at most 16 characters.
 Model and boolean prefixes are a lowercase letter followed by lowercase letters
@@ -148,6 +149,7 @@ and one exact target; wildcards are refused.
 | `metrics.*`, `semantic.look_alike_links` | `name: <dataset>.<metric>` |
 | `semantic.label_matches_name` | `name: <model>.<dimension>` or `<dataset>.<metric>` |
 | `sql.*` except `sql.line_length` | `path: <source-file>` |
+| `pages.prose_blocks` | `path: pages/<page>.yml` |
 
 A model prefix exception waives the name shape, including `__`, but keeps layer
 folders, unit tests and mart contracts.
@@ -203,10 +205,10 @@ See [Standards](/docs/reference/standards/) for the core rules.
 `documentation:` sets what each resource type must document, and so how the
 [quality score](/docs/reference/cli/commands/) counts its documentation points.
 Omitted, each type uses the core standard: a metric's description sections
-(`docs/standards/naming.md`), a model's grain-first description, described
-columns and named primary key, a source's description, described columns and
-named loader and schedule, and a dataset's description, described dimensions
-and audience. Its schema is `documentation.schema.json`.
+(`docs/standards/naming.md`), a model's description, described columns and named
+primary key (`docs/standards/sql.md`), a source's description, described columns and
+named loader and schedule, a dataset's description, described dimensions and
+audience, and a page's question, decision and action. Its schema is `documentation.schema.json`.
 
 ```yaml
 documentation:
@@ -217,15 +219,28 @@ documentation:
         applies_to: "unit:money"
 ```
 
-- One template per type: `metric`, `dataset`, `model`, `source`.
+- One template per type: `metric`, `dataset`, `model`, `source`, `page`.
 - `sections` adds a section, or tightens a core one with `required: true` or
-  `applies_to`, a tag such as `unit:money`. Names are plain text of at most 60
-  characters. There are no expressions and no plugins.
+  `applies_to`, a tag such as `unit:money` or a list of tags where one is enough.
+  Names are plain text of at most 60 characters. There are no expressions and no plugins.
 - `off` leaves a core section out of the score. Turning off a required section
   is refused with `conventions.required_section_off`; `mb check` already
   requires it.
 - A metric section a project adds is also allowed in metric descriptions, as
   `**Accounting treatment:**` after the core optional sections, in the listed order.
+- A `page` section is a key in the page's `about:` rows: `Agenda item` is
+  answered as `agenda_item:`. Each question row answers the core sections, and a
+  section you add is answered once per page. Its `applies_to` reads the page's
+  labels, such as `label:finance`. `mb check` warns with `pages.about_missing`
+  where a page leaves a section out, and refuses when the section is `required`.
+- A `model` section reads the model's layer as a tag: `layer:mart`,
+  `layer:intermediate` or `layer:staging`. Every model says what one row is. A mart
+  and an intermediate model also answer `Purpose` and `How it is worked out`, and a
+  mart `Leaves out` and `Known limits`. A purpose that only says the grain again
+  earns nothing, and `mb check` warns with `model_description.only_grain` about a
+  mart or an intermediate model that stops at its grain. To ask for limits
+  everywhere, list `{name: Known limits, applies_to: [layer:mart,
+  layer:intermediate, layer:staging]}`.
 - The documentation points split evenly, in whole points, across the sections
   that apply to a resource. The remainder goes one point each to the first
   sections, so required sections take it.

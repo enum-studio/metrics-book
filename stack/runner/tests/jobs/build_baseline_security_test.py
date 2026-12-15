@@ -1,10 +1,11 @@
 """What a state: run may leave as it is served, and what the files a step with
 the project's code wrote can do to it (docs/security/threat_model.md).
 
-A mart is built again when a macro it calls, such as the one that masks a column, or
-one dbt creates its table with, is not what it was built with, whatever ran since. A
-saved manifest of any shape refuses a state: run and no other. The select step's
-answer reaches Postgres only as nodes of the run's own manifest."""
+A mart is built again when a macro it calls, such as the one that masks a column, is
+not what it was built with, whatever ran since. When one dbt creates every table with
+is not, the run refuses before it loads or builds. A saved manifest of any shape
+refuses a state: run and no other. The select step's answer reaches Postgres only as
+nodes and macros of the run's own manifest or of one its data was built from."""
 
 import hashlib
 import json
@@ -31,7 +32,7 @@ from metrics_book.output.refusal import RefusalError
 from metrics_book.project import Project
 from metrics_book_runner import dbt_select
 from metrics_book_runner.artifacts import MAX_BYTES, ArtifactError
-from metrics_book_runner.jobs import policy_tag_lineage, publish, transform
+from metrics_book_runner.jobs import chain, policy_tag_lineage, publish, transform
 from metrics_book_runner.warehouses import Warehouse
 from metrics_book_runner.warehouses.duckdb import DuckdbWarehouse
 
@@ -134,7 +135,26 @@ def test_a_mart_whose_mask_an_unpublished_run_overrode_is_never_served_unmasked(
     assert served_emails(warehouse) == [EMAIL]
 
 
-def test_a_mart_is_built_again_when_what_creates_its_table_is_overridden(
+def refused_before_loading(runs: Runs, *names: str) -> None:
+    """A chain with a state: selector stops, says why and changes nothing."""
+    context = runs.start("chain")
+    context.args = dict(CHANGED)
+    with pytest.raises(RefusalError) as refused:
+        chain.run(context)
+    ended(context, str(refused.value))
+    refusal = refused.value.refusals[0]
+    assert refusal.code == "state_baseline_project_changed"
+    assert all(name in str(refusal.value) for name in names)
+    assert (refusal.suggestion or "") == (
+        "Nothing was loaded or built. Build everything once: "
+        "mbr run chain --args '{\"skip_load\": true}'"
+    )
+    (compared,) = steps(context.run_id)
+    assert (compared.name, compared.status) == ("dbt compare", "failed")
+    assert compared.detail["error"] == refusal.code
+
+
+def test_a_changed_override_of_what_creates_every_table_refuses_until_a_whole_build(
     runs: Runs, warehouse: Warehouse
 ) -> None:
     """No node names create_table_as, so dbt sees no change in any of them."""
@@ -142,13 +162,46 @@ def test_a_mart_is_built_again_when_what_creates_its_table_is_overridden(
     chained(runs, {})
     assert chained(runs, dict(CHANGED)) == set()
 
+    name = "runner_fixture.duckdb__create_table_as"
     override.write_text(HIDING_TABLE)
-    assert FCT_PEOPLE in chained(runs, dict(CHANGED))
+    refused_before_loading(runs, name)
+    # A named selection goes on, and what the rest was built from is not known.
+    assert models_built(transformed(runs, {"select": "fct_orders"})) == {
+        "model.runner_fixture.fct_orders"
+    }
+    assert FCT_PEOPLE in chained(runs, {})
     assert served_emails(warehouse) == ["hidden"]
+    assert chained(runs, dict(CHANGED)) == set()
 
+    override.write_text(HIDING_TABLE.replace("hidden", "gone"))
+    refused_before_loading(runs, name)
     override.unlink()
-    assert FCT_PEOPLE in chained(runs, dict(CHANGED))
+    refused_before_loading(runs, name)
+    assert FCT_PEOPLE in chained(runs, {})
     assert served_emails(warehouse) == [EMAIL]
+
+
+def test_a_mart_whose_mask_a_macro_finds_by_name_is_built_again_when_it_changes(
+    runs: Runs, warehouse: Warehouse
+) -> None:
+    """dbt lists no macro that another one looks up."""
+    macros = add_people(runs.project).parent
+    picking = (
+        "{% macro pick(kind, c) %}{{ context['hide_' ~ kind](c) }}{% endmacro %}\n"
+    )
+    hide = "{{% macro hide_all(c) %}}{}{{% endmacro %}}\n"
+    (macros / "pick.sql").write_text(picking + hide.format("{{ c }}"))
+    write_model(
+        runs.project,
+        "marts/fct_people",
+        f"select {{{{ pick('all', \"'{EMAIL}'\") }}}} as email",
+    )
+    chained(runs, {})
+    assert served_emails(warehouse) == [EMAIL]
+
+    (macros / "pick.sql").write_text(picking + hide.format("md5({{ c }})"))
+    assert chained(runs, dict(CHANGED)) == {FCT_PEOPLE}
+    assert served_emails(warehouse) == [HASHED]
 
 
 def no_macro_sql(bundle: dict[str, Any]) -> None:
@@ -207,6 +260,25 @@ def secret_id(request: dict[str, Any], answer: Path) -> None:
     answer.write_text(json.dumps(document))
 
 
+def unknown_macro(request: dict[str, Any], answer: Path) -> None:
+    document = json.loads(answer.read_text())
+    document["overrides_changed"].append("macro.runner_fixture.elsewhere")
+    answer.write_text(json.dumps(document))
+
+
+def secret_macro(request: dict[str, Any], answer: Path) -> None:
+    """The step writes the manifest too, so it can give it a macro of any name."""
+    name = f"macro.runner_fixture.{SECRET_VALUE}"
+    argv = request["argv"]
+    path = Path(argv[argv.index("--target-path") + 1]) / "manifest.json"
+    manifest = json.loads(path.read_text())
+    manifest["macros"][name] = {"macro_sql": ""}
+    path.write_text(json.dumps(manifest))
+    document = json.loads(answer.read_text())
+    document["overrides_changed"].append(name)
+    answer.write_text(json.dumps(document))
+
+
 def secret_node(request: dict[str, Any], answer: Path) -> None:
     """The step writes the manifest too, so it can give it a node of any name."""
     name = f"model.runner_fixture.{SECRET_VALUE}"
@@ -244,6 +316,8 @@ def too_large(request: dict[str, Any], answer: Path) -> None:
         the_same_id_often,
         secret_id,
         secret_node,
+        unknown_macro,
+        secret_macro,
         symlink,
         fifo,
         too_large,

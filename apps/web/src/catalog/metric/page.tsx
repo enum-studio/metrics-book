@@ -2,7 +2,7 @@ import { parseFormat } from "@metrics-book/charts";
 import { KindLink } from "../../shell/ui";
 import { useQuery } from "@tanstack/react-query";
 import { getRouteApi, Link } from "@tanstack/react-router";
-import { lazy, Suspense, useState, type ReactNode } from "react";
+import { lazy, Suspense, useState } from "react";
 import { ApiError } from "../../api/client";
 import {
   Breadcrumbs,
@@ -38,6 +38,7 @@ import { OwnerFact, useHasBusinessOwner } from "./owner-fact";
 import { Completeness, MetricSection, MovesWith, ReadItBy } from "./sections";
 import { linked, metricQuery, operands, type Metric } from "./queries";
 import { utcDateTime } from "../../shell/dates";
+import { Fact, SideGroup } from "../../shell/facts";
 import { NotVisible } from "../../pages/blocks/guide/value";
 import { PolicyTags, PolicyTagsNotes } from "../../shell/policy-tags";
 import { BudgetOwner, ExplainedIn, TestsFact } from "./side-facts";
@@ -72,39 +73,6 @@ export function formatName(format: string | null) {
   if (format.includes("%")) return "Percentage";
   if (/[$€£]/u.test(format)) return "Currency";
   return "Number";
-}
-
-function SideGroup({
-  title,
-  children,
-}: {
-  title: string;
-  children: ReactNode;
-}) {
-  return (
-    <section aria-label={title}>
-      <h2 className="mb-2 text-meta font-medium text-ink-secondary">{title}</h2>
-      <dl className="facts">{children}</dl>
-    </section>
-  );
-}
-
-/** Where a fact comes from shows on hover or focus; see `.fact-src` in definition.css. */
-function Fact({
-  name,
-  source,
-  children,
-}: {
-  name: string;
-  source: "git" | "app" | "measured";
-  children: ReactNode;
-}) {
-  return (
-    <div data-source={source}>
-      <dt>{name}</dt>
-      <dd>{children}</dd>
-    </div>
-  );
 }
 
 /** Made from, Used in and Mentioned in; a metric that is used is not listed again as mentioned. */

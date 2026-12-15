@@ -27,11 +27,13 @@ All REST paths below are relative to `/api/v1`. The connector is `/api/mcp`.
 | `get_report`    | `path`                                                  | `GET /reports/{path}`                |
 | `list_labels` | none | `GET /labels` |
 | `get_label` | `name` | `GET /labels/{name}` |
+| `list_policy_tags` | none | `GET /catalog/policy-tags` |
+| `get_policy_tag` | `name` | `GET /catalog/policy-tags/{name}` |
 | `get_page` | optional `path`, `filters`, `parameter` | `GET /shell` for visible Pages in `groups[].pages[]`; `POST /pages/{path}/export` with `format: markdown` to read |
 | `my_metrics` | optional `compare`, `limit`, `cursor` | `GET /me/metrics` |
 | `ask_question` | `resource_kind`, `resource_key`, `title`, optional `body` | `POST /questions` |
 
-`get_page` without a path lists visible Pages, each entity page with the dataset and dimensions that hold its keys and names under `parameter`; with a path it reads authorized Markdown under the page's export permissions. `my_metrics` reads the signed-in person's owned and followed metrics, with at most 25 metrics per page. Neither tool writes records or runs actions.
+`get_page` without a path lists visible Pages, each with the questions it answers under `purpose`, each entity page with the dataset and dimensions that hold its keys and names under `parameter`, and each page that reads nothing without a filter with that filter, its dimension and dataset under `needed_filters`; with a path it reads authorized Markdown under the page's export permissions, and the page's question, decision and action under `about`. `my_metrics` reads the signed-in person's owned and followed metrics, with at most 25 metrics per page. Neither tool writes records or runs actions.
 
 Personal alerts become active when you create them. Pass a qualified metric,
 a condition using `change`, `above` or `below`, and a metric period of
@@ -53,9 +55,11 @@ as an administrator to preview the deployed rule. In the web app, open
 declaration. Choose **Metric business owner** to notify the person currently
 assigned on the metric. Reassigning the metric updates who receives future alerts.
 
-Search returns small anchors with names, summaries, aliases, scores and template provenance. It defaults to 10 hits, with a maximum of 50. REST takes comma-separated `kinds` and textual booleans; MCP uses arrays and booleans.
+Search returns small anchors with names, summaries, aliases, scores and template provenance. It defaults to 10 hits, with a maximum of 50. REST takes comma-separated `kinds` and textual booleans; MCP uses arrays and booleans. The kind `page` finds reports by title and by the question, decision and action of their `about:`; only Pages you may open are searched, by words alone.
 
 Labels organize resources and never decide access. `list_labels` returns each label the project declares in `labels.yml`, with when to use it and how many resources you may see carry it, by kind. `get_label` lists those resources: catalog nodes, and the pages, syncs, alerts, actions and record types, each decided by the rule that already shows it to you. A resource you may not see is neither counted nor named, and an undeclared label answers like a missing one. Pass `labels` to `search` (REST: `labels=shopify,sales`) to keep hits carrying any of the given labels; each anchor returns its `labels`. Catalog, page, sync, alert, action and record type answers carry `labels` too.
+
+Policy tags mark the columns that not everyone may read. `list_policy_tags` returns each tag the project declares in `access/policy_tags.yml`, with its mask, whether totals still work, whether it is masked for you, and how many columns, fields and metrics you may see carry it. It also lists the columns the catalog flagged, each with a `suggestion`. `get_policy_tag` adds when the tag applies, everything you may see that carries it, the columns that were declassified with their reasons, and the roles whose policy sees the real values. Carriers you may not see are neither counted nor named, and a `suggestion` or reason that names one is replaced. A caller who is not signed in gets no roles and no owner. An owner's email address goes only to a person's own browser session and the CLI; a team name goes to everyone signed in. An admin reads the people and service accounts who see a tag's real values at `GET /admin/policy-tags/{tag}/people`, with a browser session or the CLI.
 
 Use detail tools before a query. A metric answer includes its definition, guidance, dataset, format, terms, reports, lineage summary and freshness. Dataset detail gives models, relationships and available fields. Lineage accepts `direction` of `up`, `down` or `both`, and `level` of `table` or `column`; depth defaults to 3, at most 10.
 
@@ -170,7 +174,7 @@ For a shared alert, select any combination of the metric business owner, yoursel
 | DELETE | `/api/v1/teams/{role}/alerts/{id}` | Query parameter `revision` (UUID); no body | `{applied, removed, id}` |
 | GET | `/api/v1/teams/{role}/alerts/{id}/history` | None | `{history: [{actor: {id, name}, action, at, before, after, withheld}]}`; newest 100 |
 | PUT | `/api/v1/me/team-alerts/{id}/mute` | `{muted: boolean}` | `{applied, id, muted}` |
-| GET | `/api/v1/curation/alert-editors` | None | `{teams: [{role, revision, editors: [{id, name, email}], member_count, team_alert_count}]}` |
+| GET | `/api/v1/curation/alert-editors` | None | `{teams: [{role, declared, revision, editors: [{id, name, email}], member_count, team_alert_count}]}` |
 | POST | `/api/v1/curation/alert-editors` | `{role, revision, people: [id_or_email]}` | `{applied, actor, revision, diff: {before, after}}`; snapshots contain `role`, `revision`, `people` |
 
 Team alert writes accept `?dry_run=true`, validate without saving and return
@@ -198,6 +202,13 @@ records pause or resume; other changes record update. An unchanged body returns
 `alerts.no_change`. Every edit rechecks the editor's metric permission and date
 metadata, returning hidden `metric_not_found` when unavailable. Editor curation
 returns `alert_editors.unknown_team` for a new set with no active team member.
+
+A team is a role named under `teams:` on a group in `shell.yml`. Adding a team
+alert or an editor for another role returns `alert_editors.unknown_team`, and
+saving a home for one returns `curation.unknown_team`. Alerts, editors and homes
+such a role has from before are returned with `declared: false`. They can be
+removed, and its alerts can still be changed. While it has alerts, an admin can
+appoint one of its members as editor, since only an editor removes an alert.
 
 Notification settings include team rules with `source: "team"`, `team`,
 `withheld`, and nullable `label`, `metric` and `when`. Their names can be used in

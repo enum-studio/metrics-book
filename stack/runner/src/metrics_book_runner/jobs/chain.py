@@ -5,8 +5,10 @@ it before the failure ends the run.
 
 A job that fails raises, which ends the chain and fails the run, so a run
 whose load, dbt build or policy tag lineage step failed never reaches
-publish. The lineage step writes the run's flags before publish, so no
-generation is served before every data exit can read them.
+publish. A failed dbt build is judged once more, for the rows it left
+(policy_tag_lineage.record_failed_build). The lineage step writes the run's
+flags before publish, so no generation is served before every data exit can
+read them.
 
 A chain's arguments are transform's: its selection, {"select": ...,
 "exclude": ...} in dbt's selector syntax, and {"full_refresh": true}, which
@@ -29,7 +31,13 @@ from datetime import UTC, datetime
 from metrics_book.output.codes import CHAIN_ARGUMENT_UNKNOWN, CHAIN_SKIP_LOAD_INVALID
 from metrics_book.output.refusal import Refusal, RefusalError
 from metrics_book_runner.context import JobContext
-from metrics_book_runner.jobs import find_job, load, quality_score, transform
+from metrics_book_runner.jobs import (
+    find_job,
+    load,
+    policy_tag_lineage,
+    quality_score,
+    transform,
+)
 from metrics_book_runner.report import LOAD_STEP, Outcome, report
 
 JOBS = ("load", "transform", "policy_tag_lineage", "publish", "catalog", "prune")
@@ -61,13 +69,16 @@ def run(context: JobContext) -> None:
     transform.full_refresh(arguments)
     if transform.selection(arguments):
         context.warehouse.refuse_partial_build()
-    transform.refuse_without_baseline(context, arguments)
+    start = transform.refuse_without_baseline(context, arguments)
     # So is the served generation the build will start from: a refusal at
     # prepare_lake would otherwise come after every source has loaded.
     context.warehouse.refuse_unreadable_served_generation()
     if without_load:
         refuse_scheduled(context)
         load.refuse_unless_complete(context)
+    elif start is not None:
+        # Without a load the build's own select step is early enough.
+        transform.refuse_changed_project(context, start)
     catalog_ran = False
     try:
         for name in JOBS:
@@ -91,6 +102,10 @@ def run(context: JobContext) -> None:
             if name == "publish":
                 record_orphans(context)
     except Exception:
+        # dbt writes a model before it tests it: a later run builds on the rows
+        # a failed build left, so what they may hold is kept with this run.
+        if name == "transform":
+            policy_tag_lineage.record_failed_build(context)
         # A failed chain still moves the quality score: its failing tests and
         # unbuilt models show at once. A passed chain scored after catalog.
         # The catalog job scored already when only prune failed: not twice.

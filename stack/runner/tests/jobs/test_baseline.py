@@ -63,6 +63,8 @@ class Shop:
     def __init__(self, root: Path, transform: Path | None = None) -> None:
         self.root = root
         self.asked = 0
+        # What the last answer said of the macros dbt can build any node with.
+        self.overrides: list[str] = []
         self.transform = transform or root / "transform"
         if transform is not None:
             return
@@ -120,12 +122,14 @@ class Shop:
         )
         assert ran.returncode == 0, ran.stderr
         document = json.loads((self.root / "answer.json").read_text())
+        self.overrides = document["overrides_changed"]
         return document["nodes"]["asked"], document["hooks_changed"]
 
     def changed(self, start: Baseline) -> set[str]:
         nodes, hooks = self.answer(start)
         assert nodes is not None
         assert hooks is False
+        assert self.overrides == []
         return set(nodes)
 
 
@@ -193,30 +197,12 @@ def macro(name: str, body: str = "md5({{ text }})") -> str:
     return f"{{% macro {name}(text) %}}{body}{{% endmacro %}}\n"
 
 
-OVERRIDES = {
-    "a package's macro": (macro("default__mask"), {STG_PEOPLE, FCT_PEOPLE}),
-    "for the adapter": (macro("duckdb__mask"), {STG_PEOPLE, FCT_PEOPLE}),
-    # In place of one of dbt's own, or beside it for one adapter. dbt builds
-    # every node with these, and no node names one.
-    "dbt's macro": (macro("hash"), EVERY),
-    "create_table_as": (macro("create_table_as"), EVERY),
-    "duckdb__create_table_as": (macro("duckdb__create_table_as"), EVERY),
-    "default__create_table_as": (macro("default__create_table_as"), EVERY),
-    "duckdb__create_schema": (macro("duckdb__create_schema"), EVERY),
-    "a strategy": (macro("get_incremental_shop_sql"), EVERY),
-    "a materialization": (
-        "{% materialization table, adapter='duckdb' %}select 1{% endmaterialization %}",
-        EVERY,
-    ),
-}
-
-
-@pytest.mark.parametrize("name", OVERRIDES)
+@pytest.mark.parametrize("name", ["default__mask", "duckdb__mask"])
 def test_a_macro_override_counts_against_the_run_that_built_each_node(
     shop: Shop, parsed: Manifest, name: str
 ) -> None:
-    text, expected = OVERRIDES[name]
-    shop.write("macros/override.sql", text)
+    expected = {STG_PEOPLE, FCT_PEOPLE}
+    shop.write("macros/override.sql", macro(name))
     assert shop.changed(after(parsed)) == expected
     overridden = shop.manifest()
 
@@ -234,14 +220,64 @@ def test_a_macro_override_counts_against_the_run_that_built_each_node(
 
 def left_out(start: Baseline, manifest: Manifest) -> set[str]:
     """What one half was built from and this run's manifest says otherwise."""
-    state, hooks = dbt_select.state_manifest(
-        json.loads(json.dumps(baseline.state_request(start, Path("state")))), manifest
-    )
-    assert hooks is False
+    state, hooks, overrides = compared(start, manifest)
+    assert (hooks, overrides) == (False, [])
     return set(start.kept) - set(state["nodes"])
 
 
-def test_what_an_override_of_dbts_macro_calls_and_reads_counts_for_every_node(
+def compared(start: Baseline, manifest: Manifest) -> tuple[Manifest, bool, list[str]]:
+    request = json.loads(json.dumps(baseline.state_request(start, Path("state"))))
+    return dbt_select.state_manifest(request, manifest)
+
+
+# In place of one of dbt's own, or beside it for one adapter. dbt can build every
+# node with these, and no node names one.
+OVERRIDES = {
+    name: macro(name)
+    for name in (
+        *("hash", "create_table_as", "duckdb__create_table_as"),
+        *("default__create_table_as", "duckdb__create_schema"),
+        "get_incremental_shop_sql",
+    )
+} | {
+    "materialization_table_duckdb": (
+        "{% materialization table, adapter='duckdb' %}select 1{% endmaterialization %}"
+    )
+}
+
+
+@pytest.mark.parametrize(
+    ("name", "owner"),
+    [*((name, "shop") for name in OVERRIDES), ("duckdb__create_table_as", "tools")],
+)
+def test_a_changed_override_of_dbts_own_macro_is_named_and_selects_nothing(
+    shop: Shop, parsed: Manifest, name: str, owner: str
+) -> None:
+    folder = "macros" if owner == "shop" else "dbt_packages/tools/macros"
+    shop.write(f"{folder}/override.sql", OVERRIDES[name])
+    start = after(parsed)
+    # fct_hashed calls hash itself.
+    assert shop.answer(start) == ([FCT_HASHED] if name == "hash" else [], False)
+    expected = [f"macro.{owner}.{name}"]
+    assert shop.overrides == expected
+    overridden = shop.manifest()
+    edited = copy.deepcopy(overridden)
+    edited["macros"][expected[0]]["macro_sql"] += " "
+
+    # Edited, and removed after it was published.
+    for now in (edited, parsed):
+        assert compared(after(overridden), now)[2] == expected
+    assert compared(after(overridden), overridden)[2] == []
+    # Added by a run that was never published: one of the two halves differs
+    # whether it stays or is gone.
+    unpublished = baseline.compose(
+        saved("first", parsed), saved("second", overridden), [], "v1"
+    )
+    for now in (overridden, parsed):
+        assert compared(unpublished, now)[2] == expected
+
+
+def test_what_an_override_of_dbts_macro_calls_and_reads_is_named_instead(
     shop: Shop,
 ) -> None:
     """The override itself stays as it is."""
@@ -251,14 +287,105 @@ def test_what_an_override_of_dbts_macro_calls_and_reads_counts_for_every_node(
     before = shop.manifest()
     assert shop.changed(after(before)) == set()
     shop.write("macros/override.sql", override + macro("shown", "{{ text }}"))
-    assert shop.changed(after(before)) == EVERY
+    assert shop.answer(after(before)) == ([], False)
+    assert shop.overrides == ["macro.shop.shown"]
 
     shop.write(
         "macros/override.sql", override + macro("shown", "{{ var('rate') }}{{ text }}")
     )
     shop.answer()
     run = saved("first", shop.manifest())
-    assert left_out(baseline.compose(run, run, [], "v2"), shop.manifest()) == EVERY
+    other_vars = baseline.compose(run, run, [], "v2")
+    # inner_rate too: shown holds the word rate, which is a macro's name.
+    assert compared(other_vars, shop.manifest())[2] == [
+        "macro.shop.inner_rate",
+        "macro.shop.shown",
+    ]
+
+
+EXECUTING = "{% if execute %}{{ CALL }}{% else %}1{% endif %}"
+LOOKUPS = {
+    "a name put together": "{{ context['mask_' ~ kind](c) }}",
+    "context.get": "{{ context.get('mask_' ~ kind)(c) }}",
+    "a variable": "{% set f = mask_x %}{{ f(c) }}",
+    "an argument": "{{ apply(mask_x, c) }}",
+    "a package": "{{ shop['mask_' ~ kind](c) }}",
+    "a package held in a variable": "{% set ns = shop %}{{ ns['mask_' ~ kind](c) }}",
+    "a dispatch": EXECUTING.replace("CALL", "adapter.dispatch('mask_x', 'shop')(c)"),
+}
+
+
+@pytest.mark.parametrize("lookup", LOOKUPS)
+def test_a_macro_another_macro_finds_without_naming_a_call_counts(
+    shop: Shop, lookup: str
+) -> None:
+    """dbt lists none of these as a macro the first one calls."""
+    helpers = (
+        f"{{% macro pick(kind, c) %}}{LOOKUPS[lookup]}{{% endmacro %}}\n"
+        "{% macro apply(f, c) %}{{ f(c) }}{% endmacro %}\n"
+    )
+    name = "default__mask_x" if lookup == "a dispatch" else "mask_x"
+    mask = "{{% macro {}(c) %}}{}{{% endmacro %}}\n"
+    shop.write(
+        "models/marts/fct_items.sql",
+        "select {{ pick('x', 'item_id') }} as item_id from {{ ref('stg_items') }}",
+    )
+    shop.write("macros/masks.sql", helpers + mask.format(name, "{{ c }}"))
+    shop.answer()
+    start = after(shop.manifest())
+    assert shop.changed(start) == set()
+    shop.write("macros/masks.sql", helpers + mask.format(name, "md5({{ c }})"))
+    assert shop.changed(start) == {FCT_ITEMS}
+
+
+@pytest.mark.parametrize(
+    "call",
+    [
+        "context['mask_' ~ 'x']('item_id')",
+        "context.get('mask_' ~ 'x')('item_id')",
+        "shop['mask_' ~ 'x']('item_id')",
+        "adapter.dispatch('mask_' ~ 'x', 'shop')('item_id')",
+        "[mask_x][0]('item_id')",
+    ],
+)
+def test_a_macro_a_model_finds_only_while_dbt_executes_counts(
+    shop: Shop, call: str
+) -> None:
+    name = "default__mask_x" if "dispatch" in call else "mask_x"
+    mask = "{{% macro {}(c) %}}{}{{% endmacro %}}\n"
+    shop.write(
+        "models/marts/fct_items.sql",
+        "select " + EXECUTING.replace("CALL", call) + " from {{ ref('stg_items') }}",
+    )
+    shop.write("macros/masks.sql", mask.format(name, "{{ c }}"))
+    shop.answer()
+    start = after(shop.manifest())
+    shop.write("macros/masks.sql", mask.format(name, "md5({{ c }})"))
+    assert shop.changed(start) == {FCT_ITEMS}
+
+
+@pytest.mark.parametrize(
+    ("code", "every"),
+    [
+        ("{{ context['x'] }}", True),
+        ("{{ tools['x'] }}", True),
+        ("{{ apply(tools, 'x') }}", True),
+        ("{{ tools.get('x') }}", True),
+        ("{{ adapter.dispatch(name, 'tools') }}", True),
+        ("{{ adapter.dispatch(macro_name='mask' ~ x) }}", True),
+        ("{{ tools.mask(x) }} {{ adapter.dispatch('mask', 'tools')(x) }}", False),
+        ("{{ adapter.dispatch(macro_name='mask', macro_namespace='tools') }}", False),
+        ("select shops, my_context, raw.tools from {{ ref('x') }}", False),
+    ],
+)
+def test_only_code_that_can_put_a_name_together_may_call_any_macro(
+    parsed: Manifest, code: str, every: bool
+) -> None:
+    request = baseline.state_request(after(parsed), Path("state"))
+    comparison = dbt_select.Comparison(request["halves"][0], parsed)  # type: ignore[index]
+    mentioned = comparison.mentioned(code)
+    assert ("macro.shop.rate" in mentioned) is every
+    assert not any(name.startswith("macro.dbt.create_table") for name in mentioned)
 
 
 @pytest.mark.parametrize("name", ["alias", "schema", "database"])
@@ -412,7 +539,8 @@ def test_an_unchanged_template_project_has_nothing_to_build(
     assert staging in tagged
     assert mart not in tagged
     now["macros"][f"macro.{name}.get_incremental_changed_rows_sql"]["macro_sql"] += " "
-    assert left_out(start, now) == set(start.kept)
+    strategy = f"macro.{name}.get_incremental_changed_rows_sql"
+    assert compared(start, now)[2] == [strategy]
 
 
 def test_a_macro_called_only_while_dbt_executes_counts(shop: Shop) -> None:
@@ -478,8 +606,7 @@ def test_a_changed_hook_is_reported(shop: Shop, parsed: Manifest, edit: str) -> 
         manifest = copy.deepcopy(parsed)
     run = saved("first", manifest)
     start = baseline.compose(run, run, [], variables)
-    request = baseline.state_request(start, Path("state"))
-    assert dbt_select.state_manifest(request, parsed)[1] is True
+    assert compared(start, parsed)[1] is True
 
 
 def test_an_edit_to_a_seed_over_dbts_limit_is_seen(shop: Shop) -> None:

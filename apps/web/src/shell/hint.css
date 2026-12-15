@@ -1,0 +1,79 @@
+/* The explanation behind a small (?) beside a title (hint.tsx). */
+.hint {
+  display: inline-flex;
+  flex: none;
+}
+
+.hint-button {
+  display: inline-grid;
+  place-items: center;
+  inline-size: var(--space-6);
+  block-size: var(--space-6);
+  border-radius: var(--radius-control);
+  color: var(--mb-ink-muted);
+  cursor: pointer;
+}
+
+.hint-button:hover,
+.hint-button[aria-expanded="true"] {
+  color: var(--mb-ink);
+}
+
+/* On touch the button is a full target, and the line it stands on keeps
+   its height: the margin takes back what the target adds. */
+@media (pointer: coarse), (width < 640px) {
+  .hint-button {
+    inline-size: var(--tap);
+    block-size: var(--tap);
+    margin: calc((var(--space-6) - var(--tap)) / 2);
+  }
+}
+
+/* In the top layer, so no scrolling or clipping ancestor cuts it. The
+   browser centres a popover; this one stands under its button. */
+.hint-panel {
+  position: fixed;
+  inset: var(--pop-top, 0) auto auto var(--pop-left, 0);
+  z-index: 40;
+  inline-size: max-content;
+  max-inline-size: min(20rem, calc(100vw - 2 * var(--space-3)));
+  max-block-size: 60vh;
+  margin: 0;
+  overflow-y: auto;
+  outline: none;
+  font-size: var(--type-ui);
+  line-height: 1.5;
+  font-weight: 400;
+  letter-spacing: var(--label-tracking);
+  text-align: start;
+  text-transform: none;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+/* The tooltip's ground is its own in each theme, so a link keeps its ink. */
+.hint-panel a {
+  color: inherit;
+  text-decoration-line: underline;
+  text-underline-offset: 2px;
+}
+
+/* A title and its (?) on one line. */
+.hinted {
+  display: flex;
+  min-inline-size: 0;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+@media (pointer: coarse), (width < 640px) {
+  .hinted {
+    gap: var(--space-3);
+  }
+}
+
+@media print {
+  .hint {
+    display: none;
+  }
+}

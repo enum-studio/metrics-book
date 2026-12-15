@@ -19,26 +19,27 @@ anchors:
 models:
   - name: fct_orders_base__orders
     description: |
-      ### Description
-      One row per order placed, online and in store, with where and when it was placed, how the customer found the shop, whether it went ahead, and how it shipped. The one place orders are counted.
+      One row per order placed, from every sales channel, with when it was placed, who ordered, how they found the shop and how it shipped.
 
-      ### Business purpose and context
-      - **Primary domain**: Sales
-      - **Key stakeholders**: The commercial team for orders and conversion; marketing for new and returning customers and ad orders; operations for shipping speed and delivery
-      - **Business need addressed**: How many orders, from whom, from which channel, and how well they were delivered
+      **Purpose:** Order counts, new and returning customers, marketing channels and delivery performance, for deciding where to spend and how well orders are served.
 
-      ### Data overview
-      - **Data grain**: One row per order
-      - **Coverage and scope**: Denmark, Sweden, Germany and the Netherlands; web, app, marketplace and store orders; the full history. Test orders are left out
+      **How it is worked out:**
 
-      ### Key business rules
-      - **Rules and calculations**: The first order is the customer's first that went ahead. Its customer is new until then and returning after; an order with no customer is unidentified. An order is early when it went ahead within 12 months of that first order. A customer is a repeat customer when their second order came within 90 days of the first. An order is delivered when every parcel is, and on time when every parcel arrived by its promised day
-      - **Edge cases**: Cancelled orders stay in, marked by is_cancelled_order, because the cancellation rate counts them. A customer whose orders were all cancelled has no first order day. Marketplace orders and many store orders have no customer, so they are neither first nor repeat orders. Store and marketplace orders have the channel no_tracked_visit, and store orders no parcel, so shipping columns are empty or false
+      1. A customer's first order is the first that went ahead. Their orders before it are new, later ones returning, and an order with no customer is unidentified.
+      2. An order is early when it went ahead within 12 months of the first order. A customer is a repeat customer when the second order came within 90 days of the first.
+      3. Marketing channel comes from the medium of the visit. Paid search and paid social orders are ad orders.
+      4. An order is delivered when every parcel is, and on time when every parcel arrived by its promised day.
+      5. Shipping revenue is the shipping price less shipping refunds, without VAT.
 
-      ### Usage
-      - **Primary use cases**: Order counts, new and returning customers, conversion, delivery performance
-      - **Join to**: fct_orders_base__order_lines and fct_orders_base__order_costs on order_id; the customers mart on customer_id
-      - **Caveats**: Amounts are in EUR and never rounded. Sales amounts are on the order lines, not here
+      **Leaves out:** Test orders. Cancelled orders stay, marked `is_cancelled_order`.
+
+      **Known limits:**
+
+      - Sales amounts are on the order lines, not here.
+      - Marketplace orders and many store orders have no customer, so they are neither first nor repeat orders.
+      - An order with no parcel has empty times and false delivery flags.
+      - Shipping VAT uses the highest rate on the order's lines; an order with no lines has no shipping amounts.
+      - Amounts are in EUR, kept to four decimals.
     config:
       <<: *layer
       sorted_by: order_created_date
@@ -209,26 +210,24 @@ models:
 
   - name: fct_orders_base__order_lines
     description: |
-      ### Description
-      One row per order line: every item a customer ordered, online and in store, with the amounts the sales and return metrics add up.
+      One row per order line: every item a customer ordered, from every sales channel.
 
-      ### Business purpose and context
-      - **Primary domain**: Sales
-      - **Key stakeholders**: The commercial team for sales and discount tracking; finance for refunds; buying for category performance and returns
-      - **Business need addressed**: The one place sales, discounts and returns are counted per item, so every sales metric agrees
+      **Purpose:** Sales, discounts, refunds and returns by product, channel and country, for pricing and buying.
 
-      ### Data overview
-      - **Data grain**: One row per order line, the smallest unit of an order
-      - **Coverage and scope**: Denmark, Sweden, Germany and the Netherlands; web, app, marketplace and store orders; the full history; test orders left out
+      **How it is worked out:**
 
-      ### Key business rules
-      - **Rules and calculations**: Net sales is what the customer paid for the item after sale prices (markdowns) and discount codes (promotional discounts), with VAT removed at the line's own rate. A sold item is an item that is not a gift card on an order that was not cancelled. Refunds are the money paid back for the line, whenever it was paid
-      - **Edge cases**: Cancelled orders and gift cards stay in, marked by is_sold_item, and every sales metric leaves them out. Net sales is before refunds. Lines with no refund or return have zeros, not nulls
+      1. Gross sales is the list price of the units, without VAT at the line's own rate.
+      2. Net sales takes away the sale price reduction (a markdown) and the line's discount (a promotional discount), also without VAT.
+      3. A sold item is an item that is not a gift card, on an order that was not cancelled.
+      4. Units and money paid back, and units received back, are added from the line's refunds and returns. Returned gross sales is the list price share of the returned units.
 
-      ### Usage
-      - **Primary use cases**: Sales, discount, refund and return reporting by day, product, channel and country
-      - **Join to**: fct_orders_base__orders on order_id; dim_customers_base__customers on customer_id; dim_products_base__variants on variant_id
-      - **Caveats**: Amounts are in EUR and never rounded. Net sales less refunds is the sales figure; refunds are not subtracted on these rows
+      **Leaves out:** Test orders. Cancelled orders and gift cards stay, marked `is_cancelled_order` and `is_gift_card`. Sales metrics leave them out through `is_sold_item`.
+
+      **Known limits:**
+
+      - Net sales is before refunds. Take away `refunds_excl_vat_eur` for sales after refunds.
+      - Refund lines are already counted here, so adding the refund lines table counts them twice.
+      - Amounts are in EUR, kept to four decimals. Round only what you show.
     config:
       <<: *layer
       sorted_by: order_created_date
@@ -337,26 +336,22 @@ models:
 
   - name: fct_orders_base__order_costs
     description: |
-      ### Description
-      One row per order and kind of cost: shipping out, packaging and payment fees. The costs of getting an order to the customer and being paid for it.
+      One row per order and kind of cost: shipping out, packaging and payment fees.
 
-      ### Business purpose and context
-      - **Primary domain**: Sales and operations
-      - **Key stakeholders**: Finance for contribution profit; operations for shipping and packaging cost
-      - **Business need addressed**: What an order costs besides the goods, so profit is counted after those costs
+      **Purpose:** What an order costs besides the goods, so profit is counted after delivering it and being paid, and the cost per order can be followed by day.
 
-      ### Data overview
-      - **Data grain**: One row per order and cost type
-      - **Coverage and scope**: The full history; test orders left out. Only orders with a parcel have shipping and packaging rows; every order has a payment fee row
+      **How it is worked out:**
 
-      ### Key business rules
-      - **Rules and calculations**: Shipping and packaging are what the carriers and the packaging cost for all of the order's parcels. The payment fee is the payment provider's fee
-      - **Edge cases**: The sample source records no cost for handling returns, so there is no such cost type. Cancelled orders stay in, marked by is_cancelled_order
+      1. Shipping and packaging are what the carriers and packaging cost for all of the order's parcels, without VAT.
+      2. The payment fee is the payment provider's fee on the order, without VAT.
+      3. An order has shipping and packaging rows only when it has a parcel. Every order has a payment fee row.
 
-      ### Usage
-      - **Primary use cases**: Order costs by type, day and country; the average cost per order
-      - **Join to**: fct_orders_base__orders on order_id
-      - **Caveats**: Amounts are excl VAT, in EUR. Store orders have only a payment fee
+      **Leaves out:** Test orders. Cancelled orders stay, marked `is_cancelled_order`.
+
+      **Known limits:**
+
+      - Return costs are not here. They are in the returns table.
+      - A cost the source leaves empty stays empty.
     config:
       <<: *layer
       sorted_by: order_created_date
@@ -399,26 +394,23 @@ models:
 
   - name: fct_orders_base__refund_lines
     description: |
-      ### Description
-      One row per order line paid back in a refund, with the money excl VAT and the day and reason of the refund. The one place refunds are counted.
+      One row per order line paid back in a refund, with the money without VAT and the day and reason of the refund.
 
-      ### Business purpose and context
-      - **Primary domain**: Sales and finance
-      - **Key stakeholders**: Finance for money paid back; the commercial team for refunds by reason and month
-      - **Business need addressed**: How much was paid back, when, and why
+      **Purpose:** How much was paid back, when and why, for finance and for work on refund reasons.
 
-      ### Data overview
-      - **Data grain**: One row per refund line
-      - **Coverage and scope**: The full history; refunds of test orders left out
+      **How it is worked out:**
 
-      ### Key business rules
-      - **Rules and calculations**: The refunded amount is excl VAT as the source states the VAT. A refund counts against the order it belongs to, so it carries the order's day
-      - **Edge cases**: A refund can be paid long after the order. Shipping paid back is not here; it is on the order
+      1. The amount is what was paid back for the units less the VAT, as the source states it.
+      2. A refund counts against the order it belongs to, so a row carries the day of the order and the day of the refund.
+      3. The reason `cancellation` marks a line that could not be sent. The reason `return` marks money for a returned item.
 
-      ### Usage
-      - **Primary use cases**: Refunds by reason, by the month paid and by the month of the order
-      - **Join to**: fct_orders_base__orders on order_id; fct_orders_base__order_lines on order_line_id
-      - **Caveats**: Amounts are in EUR. Refunds are already in the order lines mart as refunds_excl_vat_eur; do not add them twice
+      **Leaves out:** Refunds of test orders. Shipping paid back is not here; it is on the orders table.
+
+      **Known limits:**
+
+      - A refund can be paid long after the order, so choose the order day or the refund day to fit the question.
+      - Refunds are also on the order lines as `refunds_excl_vat_eur`. Do not add them twice.
+      - Amounts are in EUR, kept to four decimals.
     config:
       <<: *layer
       sorted_by: refund_created_date
@@ -491,26 +483,25 @@ models:
 
   - name: fct_orders_base__returns
     description: |
-      ### Description
-      One row per return: an order line a customer sent back, with the units, the reason, how far the return has got and the value of the units at list price.
+      One row per return of an order line, from the request until it is settled.
 
-      ### Business purpose and context
-      - **Primary domain**: Sales and operations
-      - **Key stakeholders**: Buying for why products come back; operations for returns in progress; finance for the value of returns
-      - **Business need addressed**: How many items come back, why, and what they were worth
+      **Purpose:** How many items come back, why, what they cost and how fast the money goes back, for buying, operations and finance.
 
-      ### Data overview
-      - **Data grain**: One row per return
-      - **Coverage and scope**: The full history; returns of test orders left out
+      **How it is worked out:**
 
-      ### Key business rules
-      - **Rules and calculations**: A returned item is one that was received and accepted. The value is the line's list price excl VAT per unit times the units returned. A return counts against the order it came from
-      - **Edge cases**: Returns still on their way, and rejected ones, are kept but are not returned items. Returns of gift cards and cancelled orders are marked by is_sold_item, so return metrics filter them like sales
+      1. A returned item is a return that was received. Requested, in transit and rejected returns stay but are not returned items.
+      2. Returned value is the line's list price without VAT per unit times the returned units.
+      3. Return costs are the return shipping plus handling, without VAT.
+      4. Only a received return the customer chose a refund for is paid back. The line's refunds with the reason `return` are shared over such returns by returned units.
+      5. Time to refund is the days from receiving the return to the line's first refund for a return.
 
-      ### Usage
-      - **Primary use cases**: Return rate and returns by reason, product and month
-      - **Join to**: fct_orders_base__order_lines on order_line_id; dim_products_base__variants on variant_id
-      - **Caveats**: The value is at list price, not what the customer paid, and not the money refunded
+      **Leaves out:** Returns of test orders. Returns of gift cards and cancelled orders stay, marked by `is_sold_item`.
+
+      **Known limits:**
+
+      - Returned value is at list price, not what the customer paid or got back. Use `refunded_excl_vat_eur` for money.
+      - A refund names order lines, not returns, so with several returns on a line the split is an estimate by units.
+      - Time to refund is empty until a refund is paid.
     config:
       <<: *layer
       sorted_by: order_created_date
@@ -616,26 +607,21 @@ models:
 
   - name: fct_orders_base__customer_months
     description: |
-      ### Description
-      One row per customer and calendar month, from the month of their first order to the last month with an order, with whether they ordered that month and whether they count as an active customer.
+      One row per customer and calendar month, from the month of their first order to the last month with an order in the data.
 
-      ### Business purpose and context
-      - **Primary domain**: Marketing and customers
-      - **Key stakeholders**: Marketing for active customers and retention; finance for customer lifetime value
-      - **Business need addressed**: How many customers are active at the end of a month, and how many come back month after month
+      **Purpose:** How many customers are active at the end of each month and how many keep coming back, for retention and customer value.
 
-      ### Data overview
-      - **Data grain**: One row per customer and month
-      - **Coverage and scope**: Customers with at least one order that went ahead; every month from the first to the last in the data, months without an order included
+      **How it is worked out:**
 
-      ### Key business rules
-      - **Rules and calculations**: A recent customer ordered within the 365 days up to the month's last day. Months since first order count whole calendar months from the first order's month
-      - **Edge cases**: A cancelled order counts for neither the order in the month nor recency. A customer whose orders were all cancelled has no rows
+      1. A customer's first order is the first that went ahead. Months since first order count whole calendar months from that month.
+      2. A customer has an order in a month when an order that went ahead was placed in it. Months without one stay.
+      3. A customer is active when their latest order that went ahead was less than 365 days before the month's last day.
 
-      ### Usage
-      - **Primary use cases**: Active customers at a month end, cohort retention by months since first order
-      - **Join to**: dim_customers_base__customers on customer_id
-      - **Caveats**: Count active customers in the latest month of the period; adding months together counts the same customer many times
+      **Leaves out:** Test orders, orders with no customer and customers whose orders were all cancelled. A cancelled order counts for neither the month's order nor recency.
+
+      **Known limits:**
+
+      - Count active customers in a single month. Adding months counts the same customer many times.
     config:
       <<: *layer
       sorted_by: month_start_date

@@ -1,5 +1,9 @@
 import { DEFAULT_NUMBER_BRAND } from "@metrics-book/charts";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import {
+  onlineManager,
+  QueryClient,
+  QueryClientProvider,
+} from "@tanstack/react-query";
 import {
   createMemoryHistory,
   createRouter,
@@ -11,6 +15,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { api, ApiError } from "../api/client";
 import { viewingQuery } from "../shell/viewing";
 import {
+  accessRolesQuery,
   assignmentsQuery,
   changeAccess,
   testAccess,
@@ -26,6 +31,7 @@ import { finishSignOut } from "../settings/connections";
 import { SHARED_FILTERS_KEY, writeShared } from "../pages/shared-filters";
 import { readTeam, teamsQuery } from "../api/curation";
 import { treeQuery } from "../api/catalog";
+import { useDialogs } from "../shell/dialog-test";
 import { reportsQuery } from "../reports/data";
 
 vi.mock("../api/curation", async (importOriginal) => {
@@ -44,6 +50,7 @@ vi.mock("./access", async (importOriginal) => {
 });
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 vi.stubGlobal("matchMedia", () => ({ matches: false }));
+useDialogs();
 let root: Root | undefined;
 let client: QueryClient;
 afterEach(() => {
@@ -78,7 +85,13 @@ it.each([{ key: treeQuery.queryKey }, { key: reportsQuery.queryKey }])(
         ["curation", "team", "admin"],
         {
           sections: [
-            { role: "admin", heading: null, revision: "0", items: [] },
+            {
+              role: "admin",
+              heading: null,
+              revision: "0",
+              items: [],
+              declared: true,
+            },
           ],
         },
       ],
@@ -100,7 +113,14 @@ it("drops an unavailable slot that disappeared when the person reloads", async (
   vi.mocked(readTeam).mockResolvedValue({
     fallback: false,
     sections: [
-      { role: "admin", heading: null, revision: "1", item_count: 0, items: [] },
+      {
+        role: "admin",
+        heading: null,
+        revision: "1",
+        item_count: 0,
+        items: [],
+        declared: true,
+      },
     ],
     next_cursor: null,
   });
@@ -126,6 +146,7 @@ it("drops an unavailable slot that disappeared when the person reloads", async (
             heading: null,
             revision: "0",
             item_count: 1,
+            declared: true,
             items: [unavailable],
           },
         ],
@@ -145,6 +166,60 @@ it("drops an unavailable slot that disappeared when the person reloads", async (
   expect(document.querySelector("tbody")).toBeNull();
   expect(document.querySelector("main")?.textContent).toContain("No items yet");
 });
+const ROLE = {
+  team: false,
+  heading: null,
+  admin_actions: [],
+  ops_actions: [],
+  datasets: 0,
+  restricted_datasets: 0,
+  restricted_domains: [],
+  pages: [],
+  reports: [],
+  actions: [],
+  record_types: [],
+  policy_tags: [],
+};
+const ROLES = {
+  datasets: 4,
+  restricted_datasets: 1,
+  truncated: false,
+  roles: [
+    {
+      ...ROLE,
+      role: "admin",
+      admin_actions: [
+        "manage_access" as const,
+        "impersonate" as const,
+        "manage_credentials" as const,
+        "revoke_connection" as const,
+        "read_access" as const,
+        "read_audit" as const,
+        "test_alerts" as const,
+      ],
+      ops_actions: [
+        "read" as const,
+        "queue" as const,
+        "rollback" as const,
+        "discard" as const,
+      ],
+      datasets: 4,
+      restricted_datasets: 1,
+      restricted_domains: ["finance"],
+    },
+    { ...ROLE, role: "viewer", datasets: 3 },
+    {
+      ...ROLE,
+      role: "ops_reader",
+      ops_actions: ["read" as const, "queue" as const],
+    },
+    { ...ROLE, role: "leads", team: true, heading: "Team leads" },
+    { ...ROLE, role: "support", team: true },
+  ],
+};
+const ID = (n: number) =>
+  `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+
 async function open(
   path: string,
   key: readonly unknown[],
@@ -179,6 +254,7 @@ async function open(
     assignments: [],
     complete: true,
   });
+  client.setQueryData(accessRolesQuery.queryKey, ROLES);
   for (const [other, value] of more) client.setQueryData(other, value);
   if (state === "success") client.setQueryData(key, data);
   else if (state !== "pending")
@@ -240,114 +316,319 @@ it.each(screens)(
     }
   },
 );
-it("marks unverified and unknown denials as unproven rather than a person's own attempt", async () => {
-  await open("/admin/people", ["people"], {
-    people: [false, null, true].map((verified) => ({
-      email: `${String(verified)}@example.test`,
-      id: null,
-      roles: [],
-      rules: [],
-      rule_matches: [],
-      verified,
-      decision: "deny",
-      access_now: null,
-      last_sign_in: "2026-11-02T19:54:28Z",
-    })),
-    complete: true,
-  });
-  const rows = document.querySelectorAll('table[aria-label="People"] tbody tr');
-  const cells = (row: number) => rows[row]?.querySelectorAll("th, td") ?? [];
-  expect(cells(0)[3]?.textContent).toContain("Refused at sign-in, unverified");
-  expect(cells(1)[3]?.textContent).toContain("Refused at sign-in, unverified");
-  expect(cells(0)[3]?.textContent).toContain(
-    "this may not have been this person",
+/** A person as the api lists one; a test names only what it is about. */
+const person = (email: string, over: Record<string, unknown> = {}) => ({
+  id: email,
+  email,
+  title: null,
+  verified: true,
+  suspended: false,
+  impersonate: "allowed",
+  roles: ["viewer"],
+  rules: [],
+  rule_matches: [],
+  assignments: [],
+  decision: "allow",
+  access_now: "allow",
+  last_sign_in: "2026-11-02T19:54:28Z",
+  ...over,
+});
+type Given = readonly (readonly [readonly unknown[], unknown])[];
+const openPeople = (
+  people: readonly unknown[],
+  rules: readonly Assignment[] = [],
+  path = "/admin/people",
+  more: Given = [],
+) =>
+  open(path, ["people"], { people, complete: true }, "success", [
+    [assignmentsQuery.queryKey, { assignments: rules, complete: true }],
+    ...more,
+  ]);
+const button = (name: string, within: ParentNode = document) =>
+  [...within.querySelectorAll("button")].find(
+    (each) => (each.getAttribute("aria-label") ?? each.textContent) === name,
   );
-  expect(cells(2)[3]?.textContent).toContain("Refused at sign-in");
-  expect(cells(2)[3]?.textContent).not.toContain("unverified");
-  // A past sign-in's decision is history; Status says only what holds now.
-  for (const row of [0, 1, 2])
-    expect(cells(row)[4]?.textContent).toContain("No account yet");
+const press = (name: string, within?: ParentNode) => {
+  const found = button(name, within);
+  if (found === undefined) throw new Error(`No button says ${name}.`);
+  act(() => {
+    found.click();
+  });
+};
+/** The panel or the modal in front: the last one that opened. */
+const front = () => {
+  const dialog = [...document.querySelectorAll("dialog[open]")].at(-1);
+  if (dialog === undefined) throw new Error("Nothing is open.");
+  return dialog;
+};
+const type = (input: Element | null | undefined, value: string) => {
+  if (!(input instanceof HTMLInputElement))
+    throw new Error("The field is missing.");
+  act(() => {
+    Object.getOwnPropertyDescriptor(
+      HTMLInputElement.prototype,
+      "value",
+    )?.set?.call(input, value);
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  return input;
+};
+const submit = () => {
+  act(() => {
+    front().querySelector("form")?.requestSubmit();
+  });
+};
+const sent = () =>
+  client
+    .getMutationCache()
+    .getAll()
+    .map((mutation) => mutation.state.variables);
+/** Lets what was answered draw, however busy the machine is. */
+const until = async (ready: () => boolean) => {
+  for (let turn = 0; turn < 100 && !ready(); turn += 1)
+    await act(() => new Promise((settle) => setTimeout(settle, 10)));
+};
+const rowOf = (email: string) =>
+  [...document.querySelectorAll("tr.data-row")].find((row) =>
+    row.querySelector("th")?.textContent.includes(email),
+  );
+
+it("marks an unverified or unknown denial as unproven rather than a person's own attempt", async () => {
+  await openPeople(
+    [false, null, true].map((verified) =>
+      person(`${String(verified)}@example.test`, {
+        id: null,
+        roles: [],
+        verified,
+        decision: "deny",
+        access_now: null,
+      }),
+    ),
+    [],
+    "/admin/people?view=no-access",
+  );
+  for (const [verified, unproven] of [
+    ["false", true],
+    ["null", true],
+    ["true", false],
+  ] as const) {
+    const email = `${verified}@example.test`;
+    // A past sign-in's decision is history; Status says only what holds now.
+    expect(rowOf(email)?.textContent).toContain("Refused");
+    press(email);
+    const text = front().textContent;
+    expect(text).toContain("2 Nov 2026, 19:54, refused");
+    expect(text.includes("refused, unverified")).toBe(unproven);
+    expect(text.includes("this may not have been this person")).toBe(unproven);
+    press("Close", front());
+  }
 });
 
-it("shows what holds now in Status and a past sign-in's decision only as history", async () => {
-  const person = (
-    email: string,
-    decision: string,
-    access_now: string | null,
-    suspended = false,
-  ) => ({
-    id: email,
-    email,
-    verified: true,
-    suspended,
-    roles: [],
-    rules: [],
-    rule_matches: [],
-    decision,
-    access_now,
-    last_sign_in: "2026-11-02T19:54:28Z",
-  });
-  await open("/admin/people", ["people"], {
-    people: [
-      person("granted@example.test", "deny", "allow"),
-      person("revoked@example.test", "allow", "deny"),
-      person("held@example.test", "allow", "deny", true),
-    ],
-    complete: true,
-  });
-  const rows = document.querySelectorAll('table[aria-label="People"] tbody tr');
-  const cell = (row: number, column: number) =>
-    rows[row]?.querySelectorAll("th, td")[column]?.textContent;
-  expect(cell(0, 3)).toContain("Refused at sign-in");
-  expect(cell(0, 4)).toBe("Allowed now");
-  expect(cell(1, 3)).toContain("Allowed at sign-in");
-  expect(cell(1, 4)).toBe("Refused now");
-  expect(cell(2, 4)).toContain("Suspended");
-  expect(cell(2, 4)).not.toContain("Refused now");
+it("keeps people without access apart, and says what holds now rather than what a sign-in was given", async () => {
+  const people = [
+    person("granted@example.test", { decision: "deny" }),
+    person("revoked@example.test", { roles: [], access_now: "deny" }),
+    person("held@example.test", { access_now: "deny", suspended: true }),
+  ];
+  await openPeople(people);
+  const status = (email: string) =>
+    rowOf(email)?.querySelector('[data-label="Status"]')?.textContent;
+  expect(status("granted@example.test")).toBe("Active");
+  expect(status("held@example.test")).toBe("Suspended");
+  expect(rowOf("revoked@example.test")).toBeUndefined();
+  press("granted@example.test");
+  expect(front().textContent).toContain("2 Nov 2026, 19:54, refused");
+  act(() => root?.unmount());
+  await openPeople(people, [], "/admin/people?view=no-access");
+  expect(status("revoked@example.test")).toBe("No access");
+  expect(document.querySelectorAll("tr.data-row")).toHaveLength(1);
 });
 
-it("searches people by email address and role, in the address", async () => {
-  const person = (email: string, roles: string[]) => ({
-    email,
-    verified: true,
-    roles,
-    rules: [],
-    rule_matches: [],
-    decision: "allow",
-    last_sign_in: null,
-  });
+it("searches people by address, title, role and status, in the address", async () => {
   const router = await open("/admin/people?q=ADMIN%20ann", ["people"], {
     people: [
-      person("ann@example.test", ["admin"]),
-      person("ann@other.test", ["viewer"]),
-      person("bo@example.test", ["admin"]),
+      person("ann@example.test", { roles: ["admin"] }),
+      person("ann@other.test"),
+      person("bo@example.test", { roles: ["admin"], title: "Head of finance" }),
     ],
     complete: false,
   });
-  const table = () =>
-    document.querySelector('table[aria-label="People"]')?.textContent;
-  expect(table()).toContain("ann@example.test");
-  expect(table()).not.toContain("ann@other.test");
-  expect(table()).not.toContain("bo@example.test");
-  expect(
-    [...document.querySelectorAll("button")].filter(
-      (button) => button.textContent === "Check access",
-    ),
-  ).toHaveLength(1);
+  const shown = () =>
+    [...document.querySelectorAll("tr.data-row th button")].map(
+      (each) => each.textContent,
+    );
+  expect(shown()).toEqual(["ann@example.test"]);
   expect(document.body.textContent).toContain(
     "Only the first 2,000 people, by email address, are listed and searched.",
   );
-  await act(async () => {
-    await router.navigate({ to: "/admin/people", search: { q: "nobody" } });
-  });
-  expect(table()).toBeUndefined();
-  expect(document.body.textContent).toContain("Nobody matches this search");
+  const search = async (q: string) => {
+    await act(async () => {
+      await router.navigate({ to: "/admin/people", search: { q } });
+    });
+  };
+  await search("head active");
+  expect(shown()).toEqual(["bo@example.test"]);
+  await search("nobody");
+  expect(shown()).toEqual([]);
+  expect(document.body.textContent).toContain("Nothing matches this search");
   expect(
     document.querySelector<HTMLInputElement>('input[type="search"]')?.value,
   ).toBe("nobody");
 });
-const TESTED = {
-  first_sign_in_requires: ["email_verified" as const],
+
+it("lists an invited person among the people, and lets the invitation be changed", async () => {
+  const pending = {
+    email: "new@example.com",
+    state: "pending",
+    expires_at: "2099-01-01T00:00:00Z",
+  } as const;
+  await openPeople(
+    [],
+    [
+      rule({ domain: "example.com", attributes: { region: ["eu", "us"] } }),
+      rule({ id: ID(2), ...pending }),
+      rule({
+        id: ID(3),
+        ...pending,
+        email: "late@example.com",
+        expires_at: "2026-01-01T00:00:00Z",
+      }),
+      rule({ id: ID(4), email: "gone@example.com", state: "revoked" }),
+    ],
+  );
+  expect(rowOf("new@example.com")?.textContent).toContain("Invited");
+  expect(rowOf("late@example.com")?.textContent).toContain(
+    "Invitation expired",
+  );
+  expect(document.body.textContent).not.toContain("gone@example.com");
+  // A rule for a whole domain is not a person.
+  expect(rowOf("Everyone at example.com")).toBeUndefined();
+
+  press("new@example.com");
+  expect(front().textContent).toContain("/sign-in");
+  press("Change roles", front());
+  const admin = front().querySelector<HTMLInputElement>(
+    'label:has([title="admin"]) input',
+  );
+  act(() => {
+    admin?.click();
+  });
+  submit();
+  expect(sent()).toEqual([
+    {
+      kind: "update",
+      id: ID(2),
+      revision: "1",
+      roles: ["viewer", "admin"],
+      attributes: {},
+    },
+  ]);
+});
+
+it("sends a rule's own attributes back with a change of its roles, and never a rule without a role", async () => {
+  await openPeople(
+    [],
+    [rule({ domain: "example.com", attributes: { region: ["eu", "us"] } })],
+    "/admin/people?view=automatic",
+  );
+  press("Everyone at example.com");
+  expect(front().querySelector("textarea")?.value).toBe("region: eu, us");
+  const tick = (role: string) => {
+    act(() => {
+      front()
+        .querySelector<HTMLInputElement>(`label:has([title="${role}"]) input`)
+        ?.click();
+    });
+  };
+  tick("viewer");
+  expect(button("Save", front())?.disabled).toBe(true);
+  submit();
+  expect(sent()).toEqual([]);
+  tick("ops_reader");
+  submit();
+  expect(sent()).toEqual([
+    {
+      kind: "update",
+      id: ID(1),
+      revision: "1",
+      roles: ["ops_reader"],
+      attributes: { region: ["eu", "us"] },
+    },
+  ]);
+});
+
+it("keeps the revision that was on screen when the form opened", async () => {
+  await openPeople(
+    [],
+    [rule({ domain: "example.com" })],
+    "/admin/people?view=automatic",
+  );
+  press("Everyone at example.com");
+  act(() => {
+    client.setQueryData(assignmentsQuery.queryKey, {
+      assignments: [rule({ domain: "example.com", revision: "2" })],
+      complete: true,
+    });
+  });
+  submit();
+  expect(sent()).toEqual([expect.objectContaining({ revision: "1" })]);
+});
+
+it("invites a person with the roles ticked, says no email was sent and hands over the link", async () => {
+  vi.mocked(changeAccess).mockResolvedValueOnce({
+    applied: true,
+    actor: "dev-person",
+    affected_count: 1,
+    changes: [],
+    diff: { before: null, after: {}, related: [] },
+    sign_in_url: "https://metrics.example.com/sign-in",
+    assignment: rule({
+      email: "new@example.com",
+      state: "pending",
+      expires_at: "2099-01-01T00:00:00Z",
+    }),
+  });
+  await openPeople([], [rule({ domain: "example.com" })]);
+  press("Add person");
+  expect(button("Add person", front())?.disabled).toBe(true);
+  type(front().querySelector('input[type="email"]'), "new@example.com");
+  act(() => {
+    front()
+      .querySelector<HTMLInputElement>('label:has([title="viewer"]) input')
+      ?.click();
+  });
+  submit();
+  expect(sent()).toEqual([
+    {
+      kind: "create",
+      email: "new@example.com",
+      provider: "google",
+      roles: ["viewer"],
+      attributes: {},
+    },
+  ]);
+  await until(() => front().querySelector("code") !== null);
+  expect(front().textContent).toContain("No email was sent");
+  expect(front().querySelector("code")?.textContent).toBe(
+    "https://metrics.example.com/sign-in",
+  );
+});
+
+it("gives a role that is not in the list, typed by name", async () => {
+  await openPeople([], [rule({ domain: "example.com" })]);
+  press("Add person");
+  type(front().querySelector('input[type="email"]'), "new@example.com");
+  press("Use a role that is not listed", front());
+  type(front().querySelector('input[aria-label="Role name"]'), " board ");
+  press("Add role", front());
+  submit();
+  expect(sent()).toEqual([
+    expect.objectContaining({ kind: "create", roles: ["board"] }),
+  ]);
+});
+
+const TESTED: Awaited<ReturnType<typeof testAccess>> = {
+  first_sign_in_requires: ["email_verified"],
   definite: false,
   summary:
     "With verified email/domain, possible roles: viewer. Provider and group requirements still apply as listed.",
@@ -355,15 +636,15 @@ const TESTED = {
     {
       rule: 1,
       assignment_id: "00000000-0000-4000-8000-0000000000a1",
-      outcome: "conditional" as const,
+      outcome: "conditional",
       matcher: { domain: "example.test" },
       roles: ["viewer"],
       attributes: {},
-      requires: ["verified_email"],
+      requires: ["provider:google", "domain_verified"],
     },
     {
       rule: 2,
-      outcome: "no_match" as const,
+      outcome: "no_match",
       matcher: { email: "other@example.test" },
       roles: ["admin"],
       attributes: {},
@@ -371,21 +652,12 @@ const TESTED = {
     },
   ],
 };
+/** An address that is not in the list is tested beside the rules that would let it in. */
+const RULES_TAB = "/admin/people?view=automatic";
 const askAddress = (address: string) => {
-  const input = document.querySelector<HTMLInputElement>(
-    'section[aria-labelledby="would-get-in-title"] input',
-  );
-  expect(input).not.toBeNull();
-  act(() => {
-    Object.getOwnPropertyDescriptor(
-      HTMLInputElement.prototype,
-      "value",
-    )?.set?.call(input, address);
-    input?.dispatchEvent(new Event("input", { bubbles: true }));
-  });
-  act(() => {
-    input?.form?.requestSubmit();
-  });
+  press("Test an address");
+  const input = type(front().querySelector("input"), address);
+  submit();
   return input;
 };
 const testedKeys = () =>
@@ -394,62 +666,47 @@ const testedKeys = () =>
     .getAll()
     .filter((query) => query.queryKey[1] === "test")
     .map((query) => query.queryKey);
-const section = () =>
-  document.querySelector('section[aria-labelledby="would-get-in-title"]');
+const live = () => front().querySelector("[aria-live=polite]");
 
-it("asks nothing for Who would get in until an address is sent", async () => {
-  await open("/admin/people", ["people"], { people: [], complete: true });
-  expect(section()?.querySelector("h2")?.textContent).toBe("Who would get in");
-  expect(section()?.querySelector("label")?.textContent).toContain(
-    "Email address",
-  );
-  expect(section()?.querySelector("[aria-live]")?.textContent).toBe("");
+it("asks nothing about an address until it is sent", async () => {
+  await openPeople([person("new@example.test")]);
+  // Opening a person spends no access test either: each writes an audit row.
+  press("new@example.test");
+  press("Close", front());
+  expect(button("Test an address")).toBeUndefined();
+  act(() => {
+    document
+      .querySelector<HTMLElement>('nav a[href*="view=automatic"]')
+      ?.click();
+  });
+  await until(() => button("Test an address") !== undefined);
+  press("Test an address");
+  type(front().querySelector("input"), "new@example.test");
+  expect(live()?.childNodes).toHaveLength(0);
+  expect(live()?.classList.contains("empty:sr-only")).toBe(true);
   expect(testedKeys()).toEqual([]);
 });
 
 it("refuses an invalid address in the field and does not ask the api", async () => {
-  await open("/admin/people", ["people"], { people: [], complete: true });
-  const input = askAddress("not-an-address");
-  expect(input?.validity.valid).toBe(false);
+  await openPeople([], [], RULES_TAB);
+  expect(askAddress("not-an-address").validity.valid).toBe(false);
   expect(testedKeys()).toEqual([]);
 });
 
-it("shows what an address that is not a person would get, announced politely", async () => {
-  await open(
-    "/admin/people",
-    ["people"],
-    { people: [], complete: true },
-    "success",
-    [[["access", "test", "new@example.test"], TESTED]],
-  );
+it("shows what any address would get, announced politely and asked once", async () => {
+  await openPeople([], [], RULES_TAB, [
+    [["access", "test", "new@example.test"], TESTED],
+  ]);
   askAddress("new@example.test");
   expect(testedKeys()).toEqual([["access", "test", "new@example.test"]]);
-  const live = section()?.querySelector("[aria-live=polite]");
-  expect(live?.textContent).toContain(
+  expect(live()?.textContent).toContain(
     "With verified email/domain, possible roles: viewer.",
   );
-  expect(live?.textContent).toContain(
-    "Domain: example.test: Viewer (if verified email)",
+  expect(live()?.textContent).toContain(
+    "Everyone at example.testViewer, needs sign-in with Google and a verified domain",
   );
-  expect(live?.textContent).not.toContain("other@example.test");
-});
-
-it("keeps the live region out of the section's gaps while it is empty", async () => {
-  await open("/admin/people", ["people"], { people: [], complete: true });
-  const live = section()?.querySelector("[aria-live=polite]");
-  expect(live?.childNodes).toHaveLength(0);
-  expect(live?.classList.contains("empty:sr-only")).toBe(true);
-});
-
-it("never asks the api again for a tested address on focus or reconnect", async () => {
-  await open(
-    "/admin/people",
-    ["people"],
-    { people: [], complete: true },
-    "success",
-    [[["access", "test", "new@example.test"], TESTED]],
-  );
-  askAddress("new@example.test");
+  expect(live()?.textContent).not.toContain("other@example.test");
+  // A focus or a reconnect never asks the api again.
   const options = client
     .getQueryCache()
     .find({ queryKey: ["access", "test", "new@example.test"] })
@@ -459,52 +716,47 @@ it("never asks the api again for a tested address on focus or reconnect", async 
   expect(options?.staleTime).toBeGreaterThan(0);
 });
 
-it("shows an existing person typed by address as picking them does", async () => {
-  await open(
-    "/admin/people",
-    ["people"],
-    {
-      people: [
-        {
-          id: "p1",
-          email: "new@example.test",
-          verified: true,
-          roles: ["viewer"],
-          rules: [],
-          rule_matches: [],
-          decision: "allow",
-          access_now: "allow",
-          last_sign_in: null,
-        },
-      ],
-      complete: true,
-    },
-    "success",
+it("checks a person's access from their panel as the typed address does", async () => {
+  await openPeople(
+    [
+      person("new@example.test", {
+        access_now: "deny",
+        roles: [],
+        impersonate: "no_access",
+      }),
+    ],
+    [],
+    "/admin/people?view=no-access",
     [[["access", "test", "new@example.test"], TESTED]],
   );
-  askAddress("new@example.test");
-  expect(section()?.textContent).toContain("possible roles: viewer.");
-  const check = [...document.querySelectorAll("button")].find(
-    (button) =>
-      button.textContent === "Check access" &&
-      !button.closest("section[aria-labelledby]"),
-  );
-  act(() => check?.click());
-  const row = document.querySelector('table[aria-label="People"] tbody');
-  expect(row?.textContent).toContain("possible roles: viewer.");
+  press("new@example.test");
+  press("Check access", front());
+  expect(front().textContent).toContain("Check access");
+  expect(live()?.textContent).toContain("possible roles: viewer.");
   expect(testedKeys()).toEqual([["access", "test", "new@example.test"]]);
 });
 
-it("says checking while the api has not answered", async () => {
-  await open("/admin/people", ["people"], { people: [], complete: true });
-  askAddress("slow@example.test");
-  expect(section()?.querySelector("[aria-live]")?.textContent).toBe(
-    "Checking access.",
+it("offers Check access only where the panel cannot explain the person's access", async () => {
+  await openPeople(
+    [person("shown@example.com"), person("other@example.com")],
+    [rule({ id: ID(1), email: "shown@example.com" })],
   );
+  press("shown@example.com");
+  expect(button("Check access", front())).toBeUndefined();
+  press("Close", front());
+  // A role no rule on screen gives them: the test says where it comes from.
+  press("other@example.com");
+  expect(button("Check access", front())).toBeDefined();
+});
+
+it("says checking while the api has not answered", async () => {
+  await openPeople([], [], RULES_TAB);
+  askAddress("slow@example.test");
+  expect(live()?.textContent).toBe("Checking access.");
 });
 
 it("shows the api's refusal of an address as other refusals are shown", async () => {
-  await open("/admin/people", ["people"], { people: [], complete: true });
+  await openPeople([], [], RULES_TAB);
   client
     .getQueryCache()
     .build(client, { queryKey: ["access", "test", "bad@example.test"] })
@@ -515,8 +767,255 @@ it("shows the api's refusal of an address as other refusals are shown", async ()
       errorUpdatedAt: Date.now(),
     });
   askAddress("bad@example.test");
-  const alert = section()?.querySelector('[role="alert"]');
-  expect(alert?.textContent).toContain("Not an email address.");
+  expect(live()?.querySelector('[role="alert"]')?.textContent).toContain(
+    "Not an email address.",
+  );
+});
+
+it("says which other rules still let a person in before their access is removed", async () => {
+  const own = rule({ id: ID(9), email: "new@example.test", revision: "3" });
+  let answer: (tested: Awaited<ReturnType<typeof testAccess>>) => void = () =>
+    undefined;
+  vi.mocked(testAccess).mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        answer = resolve;
+      }),
+  );
+  // An answer from a test some minutes ago says nothing about now.
+  await openPeople([person("new@example.test")], [own], "/admin/people", [
+    [["access", "test", "new@example.test"], { ...TESTED, rules: [] }],
+  ]);
+  press("new@example.test");
+  press("Remove access", front());
+  expect(front().textContent).not.toContain("No other rule");
+  // Not before the api has said what the person keeps.
+  expect(button("Remove access", front())?.disabled).toBe(true);
+  submit();
+  expect(sent()).toEqual([]);
+  answer(TESTED);
+  await until(() => button("Remove access", front())?.disabled === false);
+  expect(front().textContent).toContain(
+    "These rules may still let them in, if what each one needs is met",
+  );
+  expect(front().textContent).toContain("Everyone at example.test");
+  submit();
+  expect(sent()).toEqual([{ kind: "revoke", id: ID(9), revision: "3" }]);
+});
+
+it("never removes access while the browser is offline and the other rules are unread", async () => {
+  const own = rule({ id: ID(9), email: "new@example.test" });
+  await openPeople([person("new@example.test")], [own]);
+  onlineManager.setOnline(false);
+  try {
+    press("new@example.test");
+    press("Remove access", front());
+    expect(button("Remove access", front())?.disabled).toBe(true);
+    submit();
+    expect(sent()).toEqual([]);
+  } finally {
+    onlineManager.setOnline(true);
+  }
+});
+
+it("shows why a removal was refused, also when the question before it failed", async () => {
+  vi.mocked(testAccess).mockRejectedValueOnce(
+    new ApiError(429, "rate_limited", "Too many tests."),
+  );
+  vi.mocked(changeAccess).mockRejectedValueOnce(
+    new ApiError(409, "access.last_admin", "Nobody else could manage access."),
+  );
+  const own = rule({
+    id: ID(9),
+    email: "new@example.test",
+    provider: "okta",
+  });
+  await openPeople([person("new@example.test")], [own]);
+  press("new@example.test");
+  press("Remove access", front());
+  expect(front().textContent).toContain("Signs in with Okta");
+  await until(() => front().textContent.includes("Too many tests."));
+  submit();
+  await until(() => front().textContent.includes("Nobody else"));
+  expect(front().textContent).toContain("Nobody else could manage access.");
+});
+
+it("keeps what an invitation adds, the provider and stored attributes in sight and intact", async () => {
+  const invited = rule({
+    id: ID(5),
+    email: "ann@example.com",
+    provider: "okta",
+    state: "pending",
+    expires_at: "2099-01-01T00:00:00Z",
+    roles: ["ops_reader"],
+    attributes: { region: ["a, b"] },
+  });
+  await openPeople([person("ann@example.com")], [invited]);
+  press("ann@example.com");
+  // The invitation gives nothing yet, so it explains no role they hold.
+  expect(
+    [...front().querySelectorAll("h4")].map((each) => each.textContent),
+  ).toContain("Through another rule");
+  expect(rowOf("ann@example.com")?.textContent).toContain("Ops reader");
+  press("Change roles", front());
+  expect(front().textContent).toContain("Signs in with Okta");
+  act(() => box("viewer")?.click());
+  submit();
+  // A value with a comma in it stays one value.
+  expect(sent()).toEqual([
+    expect.objectContaining({
+      roles: ["ops_reader", "viewer"],
+      attributes: { region: ["a, b"] },
+    }),
+  ]);
+});
+
+it("holds the form until a typed role is added or cleared", async () => {
+  await openPeople([]);
+  press("Add person");
+  type(front().querySelector("input[type=email]"), "new@example.com");
+  act(() => box("viewer")?.click());
+  press("Use a role that is not listed", front());
+  const typed = [...front().querySelectorAll("input")].find(
+    (each) => each === document.activeElement,
+  );
+  type(typed, "fin");
+  // Leaving the field neither gives the half-typed role nor moves the form.
+  act(() => typed?.blur());
+  expect(typed?.isConnected).toBe(true);
+  expect(typed?.checkValidity()).toBe(false);
+  submit();
+  expect(sent()).toEqual([]);
+  type(typed, "");
+  expect(typed?.checkValidity()).toBe(true);
+});
+
+const box = (role: string) =>
+  front().querySelector<HTMLInputElement>(`label:has([title="${role}"]) input`);
+
+it("shows a person's teams apart from their access, by the names the sidebar uses", async () => {
+  const roles = ["leads", "viewer"];
+  const own = rule({ id: ID(1), email: "ann@example.test", roles });
+  await openPeople([person("ann@example.test", { roles })], [own]);
+  const cell = (label: string) =>
+    rowOf("ann@example.test")?.querySelector(`[data-label="${label}"]`)
+      ?.textContent;
+  expect(cell("Access")).toBe("Viewer");
+  expect(cell("Team")).toBe("Team leads");
+  press("ann@example.test");
+  expect(front().textContent).toContain(
+    "ViewerReads all open data.Team: Team leads",
+  );
+  press("Change roles", front());
+  const choices = [...front().querySelectorAll("fieldset")].map((group) => [
+    group.querySelector("legend")?.textContent,
+    ...[...group.querySelectorAll("label [title]")].map((each) =>
+      each.getAttribute("title"),
+    ),
+  ]);
+  expect(choices).toEqual([
+    ["Access", "admin", "viewer", "ops_reader"],
+    ["Team", "leads", "support"],
+  ]);
+  // One list to the api, in which each picker changes only its own.
+  act(() => box("support")?.click());
+  act(() => box("ops_reader")?.click());
+  submit();
+  expect(sent()).toEqual([
+    expect.objectContaining({
+      roles: ["leads", "viewer", "support", "ops_reader"],
+    }),
+  ]);
+});
+
+it("shows no teams where the project declares none", async () => {
+  await openPeople([person("ann@example.test")], [], "/admin/people", [
+    [
+      accessRolesQuery.queryKey,
+      { ...ROLES, roles: ROLES.roles.filter(({ team }) => !team) },
+    ],
+  ]);
+  expect(
+    rowOf("ann@example.test")?.querySelector('[data-label="Team"]'),
+  ).toBeNull();
+  press("Add person");
+  expect(front().querySelectorAll("fieldset")).toHaveLength(1);
+});
+
+it("invites again with what the invitation that ran out offered", async () => {
+  await openPeople(
+    [],
+    [
+      rule({
+        id: ID(3),
+        email: "late@example.com",
+        provider: "okta",
+        state: "pending",
+        expires_at: "2026-01-01T00:00:00Z",
+        roles: ["ops_reader"],
+        attributes: { region: ["eu"] },
+      }),
+      rule({ id: ID(4), domain: "example.com" }),
+    ],
+  );
+  press("late@example.com");
+  press("Invite again", front());
+  submit();
+  expect(sent()).toEqual([
+    {
+      kind: "create",
+      email: "late@example.com",
+      provider: "okta",
+      roles: ["ops_reader"],
+      attributes: { region: ["eu"] },
+    },
+  ]);
+});
+
+it("says nothing about an address past the last person read", async () => {
+  await open(
+    "/admin/people",
+    ["people"],
+    { people: [], complete: false },
+    "success",
+    [
+      [
+        assignmentsQuery.queryKey,
+        {
+          assignments: [rule({ id: ID(1), email: "zoe@example.com" })],
+          complete: true,
+        },
+      ],
+    ],
+  );
+  expect(
+    rowOf("zoe@example.com")?.querySelector('[data-label="Status"]')
+      ?.textContent,
+  ).toBe("Not read");
+  press("zoe@example.com");
+  expect(front().textContent).toContain("Last sign-inNot read");
+});
+
+it("closes the panel of an invitation that is gone", async () => {
+  const invited = rule({
+    id: ID(2),
+    email: "new@example.com",
+    state: "pending",
+    expires_at: "2099-01-01T00:00:00Z",
+  });
+  await openPeople([], [invited]);
+  press("new@example.com");
+  const set = (assignments: Assignment[]) =>
+    act(async () => {
+      client.setQueryData(assignmentsQuery.queryKey, {
+        assignments,
+        complete: true,
+      });
+      await new Promise((settle) => setTimeout(settle, 0));
+    });
+  await set([]);
+  await set([invited]);
+  expect(document.querySelector("dialog[open]")).toBeNull();
 });
 
 it("clears cached data, mutations and shared filter values before sign-out navigation", () => {
@@ -576,43 +1075,21 @@ it("shows key ages, rotation deadlines and generation commands", async () => {
 });
 
 it("shows a suspended person as suspended and unsuspends them only when asked", async () => {
-  const suspended = {
+  const suspended = person("sus@example.com", {
     id: "sus",
-    email: "sus@example.com",
-    verified: true,
     suspended: true,
-    roles: ["viewer"],
-    rules: [],
-    rule_matches: [],
-    decision: "allow",
     access_now: "deny",
-    last_sign_in: null,
-  };
-  await open("/admin/people", ["people"], {
-    people: [suspended],
-    complete: true,
   });
-  const row = () =>
-    document.querySelector('table[aria-label="People"] tbody tr');
-  expect(row()?.textContent).toContain("Suspended");
-  expect(row()?.textContent).toContain("Cannot sign in");
-  expect(row()?.textContent).not.toContain("Allowed");
-  // The api refuses viewing as a suspended person, so the screen offers none.
-  expect(row()?.textContent).not.toContain("View as");
-  const button = (name: string) =>
-    [...document.querySelectorAll("button")].find(
-      (each) => (each.getAttribute("aria-label") ?? each.textContent) === name,
-    );
-  const sent = () =>
-    client
-      .getMutationCache()
-      .getAll()
-      .map((mutation) => mutation.state.variables);
-  act(() => button("Unsuspend sus@example.com")?.click());
+  await openPeople([suspended]);
+  const status = () =>
+    rowOf("sus@example.com")?.querySelector('[data-label="Status"]')
+      ?.textContent;
+  expect(status()).toBe("Suspended");
+  press("sus@example.com");
+  press("Unsuspend", front());
   expect(sent()).toEqual([]);
-  expect(document.body.textContent).toContain(
-    "Unsuspend sus@example.com? They can sign in again at once",
-  );
+  expect(front().textContent).toContain("Unsuspend sus@example.com?");
+  expect(front().textContent).toContain("They can sign in again at once");
   vi.mocked(changeAccess).mockImplementationOnce(() => {
     // The people list as the api answers it after the change.
     client.setQueryData(["people"], {
@@ -632,151 +1109,163 @@ it("shows a suspended person as suspended and unsuspends them only when asked", 
       person: { id: "sus", banned: false },
     });
   });
-  act(() => button("Unsuspend")?.click());
+  submit();
   expect(sent()).toEqual([{ kind: "unsuspend", person_id: "sus" }]);
-  await act(() => new Promise((settle) => setTimeout(settle, 50)));
+  await until(() => status() === "Active");
   // The people list says what holds now; no access test is spent on it.
   expect(changeAccess).toHaveBeenCalledTimes(1);
   expect(testAccess).not.toHaveBeenCalled();
-  expect(row()?.querySelectorAll("th, td")[4]?.textContent).toBe("Allowed now");
+  expect(status()).toBe("Active");
 });
 
-it("gives a phone's card the person's status under the address, each other cell's heading, and the expanded row after it", async () => {
-  await open("/admin/people", ["people"], {
-    people: [
-      {
-        id: "held",
-        email: "held@example.com",
-        verified: true,
-        suspended: false,
-        roles: ["viewer"],
-        rules: [],
-        rule_matches: [],
-        decision: "allow",
-        access_now: "allow",
-        last_sign_in: "2026-11-02T19:54:28Z",
-      },
-    ],
-    complete: true,
-  });
-  const row = document.querySelector('table[aria-label="People"] tr.data-row');
-  if (row === null) throw new Error("The person's row is missing.");
-  expect(row.querySelector(".data-title")?.textContent).toBe(
+it("gives a phone's card the address as its title and each other cell's heading", async () => {
+  await openPeople([person("held@example.com")]);
+  const row = rowOf("held@example.com");
+  expect(row?.querySelector(".data-title")?.textContent).toBe(
     "held@example.com",
   );
-  const lead = row.querySelector(".data-lead");
-  expect(lead?.textContent).toBe("Allowed now");
-  expect(lead?.hasAttribute("data-label")).toBe(false);
   expect(
-    [...row.querySelectorAll("[data-label]")].map((cell) =>
+    [...(row?.querySelectorAll("[data-label]") ?? [])].map((cell) =>
       cell.getAttribute("data-label"),
     ),
-  ).toEqual(["Roles", "Given by", "Last sign-in"]);
-  act(() =>
-    row
-      .querySelector<HTMLButtonElement>(
-        'button[aria-label="Suspend held@example.com"]',
-      )
-      ?.click(),
-  );
-  const detail = row.nextElementSibling;
-  expect(detail?.classList.contains("data-detail")).toBe(true);
-  expect(detail?.textContent).toContain(
-    "Suspend held@example.com? They are signed out at once",
-  );
-  expect(detail?.querySelector("input[required]")).not.toBeNull();
+  ).toEqual(["Access", "Team", "Status", "Last sign-in"]);
 });
 
-it("suspends a person only with a reason and when asked, and never offers it on one's own row", async () => {
-  const person = (id: string, email: string) => ({
-    id,
-    email,
-    verified: true,
-    suspended: false,
-    roles: ["viewer"],
-    rules: [],
-    rule_matches: [],
-    decision: "allow",
-    last_sign_in: null,
-  });
-  await open("/admin/people", ["people"], {
-    people: [
-      person("dev-person", "dev@metrics-book.test"),
-      person("act", "act@example.com"),
-    ],
-    complete: true,
-  });
-  const button = (name: string) =>
-    [...document.querySelectorAll("button")].find(
-      (each) => (each.getAttribute("aria-label") ?? each.textContent) === name,
-    );
-  const sent = () =>
-    client
-      .getMutationCache()
-      .getAll()
-      .map((mutation) => mutation.state.variables);
-  expect(button("Suspend dev@metrics-book.test")).toBeUndefined();
-  act(() => button("Suspend act@example.com")?.click());
+it("suspends a person only with a reason and when asked, and never offers it to oneself", async () => {
+  await openPeople([
+    person("dev@metrics-book.test", { id: "dev-person" }),
+    person("act@example.com", { id: "act" }),
+  ]);
+  press("dev@metrics-book.test");
+  expect(button("Suspend", front())).toBeUndefined();
+  press("Close", front());
+  press("act@example.com");
+  press("Suspend", front());
   expect(sent()).toEqual([]);
-  expect(document.body.textContent).toContain(
-    "Suspend act@example.com? They are signed out at once and cannot sign in until someone unsuspends them",
+  expect(front().textContent).toContain("Suspend act@example.com?");
+  expect(front().textContent).toContain(
+    "They are signed out at once and cannot sign in until someone unsuspends them",
   );
-  const confirm = button("Suspend");
-  expect(confirm?.disabled).toBe(true);
-  const reason = document.querySelector<HTMLInputElement>(
-    'table[aria-label="People"] input',
-  );
-  if (reason === null) throw new Error("The reason field is missing.");
+  expect(button("Suspend", front())?.disabled).toBe(true);
+  const reason = type(front().querySelector("input"), "  Left the company ");
   expect(reason.required).toBe(true);
-  act(() => {
-    Object.getOwnPropertyDescriptor(
-      HTMLInputElement.prototype,
-      "value",
-    )?.set?.call(reason, "  Left the company ");
-    reason.dispatchEvent(new Event("input", { bubbles: true }));
-  });
   expect(sent()).toEqual([]);
-  act(() => button("Suspend")?.click());
+  submit();
   expect(sent()).toEqual([
     { kind: "suspend", person_id: "act", reason: "Left the company" },
   ]);
 });
 
-it("shows email, domain and group matchers, refusals and changed rules", async () => {
-  await open("/admin/people", ["people"], {
-    people: [
-      {
-        email: "person@example.com",
-        roles: ["viewer"],
-        rules: [0, 1, 2, 3],
-        rule_matches: [
-          { rule: 0, matcher: { email: "person@example.com" } },
-          { rule: 1, matcher: { domain: "example.com" } },
-          { rule: 2, matcher: { idp_group: "finance", provider: "okta" } },
-          { rule: 3, matcher: null },
-        ],
-        last_sign_in: null,
-        decision: "allow",
-      },
-      {
-        email: "refused@example.com",
-        roles: [],
-        rules: [],
-        rule_matches: [],
-        last_sign_in: null,
-        decision: "deny",
-      },
+it("impersonates from the row in one click, without opening the person", async () => {
+  const started: unknown[] = [];
+  const answer = {
+    async onRequest({ request }: { request: Request }) {
+      if (!request.url.endsWith("/api/auth/impersonation/start")) return;
+      started.push(await request.json());
+      return Response.json(
+        { error: "not_found", message: "Person not found." },
+        { status: 404 },
+      );
+    },
+  };
+  api.use(answer);
+  try {
+    // Undecided by the list is the start's to decide, so the button works.
+    await openPeople([
+      person("act@example.com", { id: "act", impersonate: "undecided" }),
+    ]);
+    press("Impersonate act@example.com");
+    const refusal = () => document.querySelector("main [role=alert]");
+    await until(() => refusal() !== null);
+    expect(started).toEqual([{ person_id: "act" }]);
+    // The list is as old as its read: a refusal of the start is shown.
+    expect(refusal()?.textContent).toContain("Person not found.");
+    expect(document.querySelector("dialog[open]")).toBeNull();
+  } finally {
+    api.eject(answer);
+  }
+});
+
+it("greys out Impersonate with the api's reason, and starts nothing", async () => {
+  await openPeople(
+    [
+      person("dev@metrics-book.test", { impersonate: "yourself" }),
+      person("boss@example.com", { impersonate: "admin" }),
+      person("sus@example.com", { impersonate: "suspended", suspended: true }),
     ],
-    complete: true,
+    [
+      rule({
+        id: ID(1),
+        email: "new@example.com",
+        state: "pending",
+        expires_at: "2099-01-01T00:00:00Z",
+      }),
+    ],
+  );
+  for (const [email, reason] of [
+    ["dev@metrics-book.test", "This is you."],
+    ["boss@example.com", "An admin cannot be impersonated."],
+    ["sus@example.com", "A suspended person cannot be impersonated."],
+    ["new@example.com", "They have no account until they sign in."],
+  ] as const) {
+    const greyed = button(`Impersonate ${email}`, rowOf(email));
+    expect(greyed?.getAttribute("aria-disabled")).toBe("true");
+    expect(greyed?.textContent).toBe("Impersonate");
+    const words = greyed?.getAttribute("aria-describedby") ?? "";
+    expect(document.getElementById(words)?.textContent).toBe(reason);
+    press(`Impersonate ${email}`);
+    expect(document.querySelector("[data-hint-text]")?.textContent).toBe(
+      reason,
+    );
+  }
+  expect(sent()).toEqual([]);
+  expect(document.querySelector("dialog[open]")).toBeNull();
+});
+
+it("shows no Impersonate to a reader who may impersonate nobody", async () => {
+  await openPeople([
+    person("act@example.com", { impersonate: "not_permitted" }),
+  ]);
+  expect(document.querySelector("main")?.textContent).not.toContain(
+    "Impersonate",
+  );
+  press("act@example.com");
+  expect(front().textContent).not.toContain("Impersonate");
+});
+
+it("shows where each role comes from and what it opens, by the rules that hold now", async () => {
+  const own = rule({ id: ID(1), email: "person@example.com" });
+  const domain = rule({ id: ID(2), domain: "example.com", roles: ["viewer"] });
+  const group = rule({
+    id: ID(3),
+    idp_group: "finance",
+    provider: "okta",
+    roles: ["finance_viewer"],
   });
-  const rows = document.querySelectorAll('table[aria-label="People"] tbody tr');
-  expect(rows[0]?.textContent).toContain("Email: person@example.com");
-  expect(rows[0]?.textContent).toContain("Domain: example.com");
-  expect(rows[0]?.textContent).toContain("Group: finance (okta)");
-  expect(rows[0]?.textContent).toContain("Rule has changed");
-  expect(rows[0]?.querySelectorAll("td:nth-child(3) li")).toHaveLength(4);
-  expect(rows[1]?.textContent).toContain("No matching rule");
-  expect(document.body.textContent).not.toContain("zero-based");
+  await openPeople(
+    [
+      person("person@example.com", {
+        roles: ["finance_viewer", "ops_reader", "viewer"],
+        // The last sign-in was let in by a rule that has since gone, too.
+        assignments: [own, domain, group, { ...domain, id: ID(8) }],
+      }),
+    ],
+    [own, domain, group],
+  );
+  press("person@example.com");
+  const sources = [...front().querySelectorAll("h4")].map(
+    (each) => each.textContent,
+  );
+  expect(sources).toEqual([
+    "Given to this person",
+    "Everyone at example.com",
+    "Group finance",
+    "Through another rule",
+  ]);
+  expect(front().textContent).toContain("ViewerReads all open data.");
+  expect(front().textContent).toContain(
+    "Ops readerSees runs and system health and starts runs.",
+  );
 });
 
 it("formats admin timestamps in UTC and labels pages that show times", async () => {
@@ -977,56 +1466,6 @@ const rule = (overrides: Partial<Assignment>): Assignment => ({
   ...overrides,
 });
 
-it("lists waiting and expired invitations apart from the live rules, and leaves revoked ones out", async () => {
-  await open(
-    "/admin/people",
-    ["people"],
-    { people: [], complete: true },
-    "success",
-    [
-      [
-        assignmentsQuery.queryKey,
-        {
-          complete: true,
-          assignments: [
-            rule({
-              domain: "example.com",
-              attributes: { region: ["eu", "us"] },
-            }),
-            rule({
-              id: "00000000-0000-4000-8000-000000000002",
-              email: "new@example.com",
-              state: "pending",
-              expires_at: "2099-01-01T00:00:00Z",
-            }),
-            rule({
-              id: "00000000-0000-4000-8000-000000000003",
-              email: "late@example.com",
-              state: "pending",
-              expires_at: "2026-01-01T00:00:00Z",
-            }),
-            rule({
-              id: "00000000-0000-4000-8000-000000000004",
-              email: "gone@example.com",
-              state: "revoked",
-            }),
-          ],
-        },
-      ],
-    ],
-  );
-  const text = (label: string) =>
-    document.querySelector(`table[aria-label="${label}"]`)?.textContent ?? "";
-  expect(text("Invitations")).toContain("new@example.com");
-  expect(text("Invitations")).toContain("Expired");
-  expect(text("Access rules")).toContain("Domain: example.com");
-  expect(text("Access rules")).toContain("Region: eu, us");
-  expect(document.body.textContent).not.toContain("gone@example.com");
-  expect(
-    document.querySelector('[aria-label="Edit the rule for example.com"]'),
-  ).not.toBeNull();
-});
-
 it("shows a refused change with the api's code and the suggestion that would pass", () => {
   client = new QueryClient();
   act(() => {
@@ -1061,7 +1500,7 @@ it("shows a refused change with the api's code and the suggestion that would pas
   );
 });
 
-it("names whom an admin views as, that it is read only, the time left and the way back", async () => {
+it("names whom an admin impersonates, that it is read only, the time left and the way back", async () => {
   await open("/catalog", viewingQuery.queryKey, {
     actor: { id: "dev-person", email: "dev@metrics-book.test" },
     target: { id: "guest", email: "guest@example.com" },
@@ -1069,13 +1508,11 @@ it("names whom an admin views as, that it is read only, the time left and the wa
   });
   const banner = document.querySelector('[role="status"]');
   expect(banner?.textContent).toContain(
-    "Viewing as guest@example.com. Read only.",
+    "Impersonating guest@example.com. Read only.",
   );
   expect(banner?.textContent).toContain("10 minutes left");
   expect(banner?.textContent).toContain("signed in as dev@metrics-book.test");
-  expect(banner?.querySelector("button")?.textContent).toBe(
-    "Return to your account",
-  );
+  expect(banner?.querySelector("button")?.textContent).toBe("Exit");
   expect(document.documentElement.classList.contains("viewing-as")).toBe(true);
   // Settings is refused while viewing, so the account is no link to it.
   expect(document.querySelector('a[href="/settings/connections"]')).toBeNull();
@@ -1089,22 +1526,20 @@ it("names whom an admin views as, that it is read only, the time left and the wa
   expect(document.documentElement.classList.contains("viewing-as")).toBe(false);
   await open("/catalog", viewingQuery.queryKey, "ended");
   expect(document.querySelector('[role="status"]')?.textContent).toContain(
-    "Your view as another person has ended.",
+    "Impersonation has ended.",
   );
   close();
   await open("/catalog", viewingQuery.queryKey, null);
-  expect(document.body.textContent).not.toContain("Return to your account");
+  expect(button("Exit impersonation")).toBeUndefined();
   expect(document.documentElement.classList.contains("viewing-as")).toBe(false);
   close();
   // The server may still hold a view the browser could not ask about.
   await open("/catalog", viewingQuery.queryKey, null, "503");
   const unchecked = document.querySelector('[role="status"]');
   expect(unchecked?.textContent).toContain(
-    "Your view as another person could not be checked. Return if you started one.",
+    "Impersonation could not be checked. Exit if you started it.",
   );
-  expect(unchecked?.querySelector("button")?.textContent).toBe(
-    "Return to your account",
-  );
+  expect(unchecked?.querySelector("button")?.textContent).toBe("Exit");
   expect(document.documentElement.classList.contains("viewing-as")).toBe(true);
 });
 
@@ -1125,7 +1560,7 @@ it("asks whether the browser views as someone even when reading the person faile
     await act(() => new Promise((settle) => setTimeout(settle, 50)));
     expect(asked).toContain("/api/auth/impersonation/context");
     expect(document.querySelector('[role="status"]')?.textContent).toContain(
-      "Your view as another person has ended.",
+      "Impersonation has ended.",
     );
   } finally {
     api.eject(answer);

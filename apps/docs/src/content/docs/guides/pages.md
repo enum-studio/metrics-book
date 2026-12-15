@@ -10,8 +10,14 @@ A Page is a YAML file under `pages/`. Use it for a dashboard, a reading guide, o
 These examples use the metrics and actions installed by the [ecommerce template](/docs/guides/templates/). Run the commands at your project root.
 
 ```sh
-mb page add sales/overview --title "Sales overview" --dry-run --json
-mb page add sales/overview --title "Sales overview"
+mb page add sales/overview --title "Sales overview" \
+  --question "Are sales on track this month?" \
+  --decision "Which market needs a closer look." \
+  --action "The market owner explains the gap at the weekly meeting." --dry-run
+mb page add sales/overview --title "Sales overview" \
+  --question "Are sales on track this month?" \
+  --decision "Which market needs a closer look." \
+  --action "The market owner explains the gap at the weekly meeting."
 mb blocks list --json
 ```
 
@@ -20,6 +26,10 @@ The first command shows the proposed file. The second writes `pages/sales/overvi
 ```yaml
 page: Sales overview
 subtitle: Net sales and order volume for the selected period.
+about:
+  - question: Are sales on track this month?
+    decision: Which market needs a closer look.
+    action: The market owner explains the gap at the weekly meeting.
 filters: [period, compare]
 sections:
   - title: Sales and orders
@@ -35,11 +45,21 @@ sections:
 
 The page path is `sales/overview`. A signed-in reader can open it at `/pages/sales/overview` after deploying it. Run `mb page list --json` to list your local page paths, kinds, entity parameters and export formats. Run `mb check` to validate definitions and references.
 
+## Say what the report is for
+
+`about:` holds one row per question the page answers, at most four. Each row has a `question`, a `decision` and an `action`, each one line of plain text of at most 500 characters. `mb page add` asks for them and refuses without them. `mb check` warns with `pages.about_missing` about a page that leaves one out, and the [quality score](/docs/guides/conventions/#documentation-templates-for-the-quality-score) counts it. Anyone who may open the page may read its `about:`, so keep restricted figures out of it.
+
+The page itself shows none of this text. The (?) beside its title opens a panel with the answers, the page's own `hint:`, the metrics on the page with one line each, and the day the data runs through. Search finds a report by its question, decision or action as well as by its title, also one that `shell.yml` does not list, for everyone who may open it. An agent reads the same: `get_page` lists each page's questions under `purpose` and returns all its answers under `about`. An exported file, a print, a preview and Present leave them out.
+
+A guide has no `about:`. A sub page without one takes its parent's. To ask for something else, such as the meeting a report belongs to, add a section to the `page` template in [`conventions.yml`](/docs/guides/conventions/#documentation-templates-for-the-quality-score) and answer it with `mb page add --answer agenda_item="Monday meeting"`.
+
 ## Arrange sections, filters and exports
 
 Sections and blocks appear in file order. A section has a `blocks` list and can have a `title`. Blocks can specify `width: full`, `half` or `third`. Full is the default. Below 1024 px the layout stacks into one column.
 
-- For a dashboard, use `kpi_tiles`, `trend`, `table`, `map`, `alerts` or `notice`. Trend blocks can show day, week or month grain. A trend with `grain` and `window: 13` draws the 13 steps that end where the page's period ends, so a monthly trend has a line under month to date. A month trend compares with the same months last year. Table rows can link to an entity Page, expose actions and include the latest record or a record count. A table can show a display `label` such as a customer's name in its first column while the stable key still links the row, open sorted with `sort` and `direction`, and read from a named `dataset` when several hold its rows. Text and date metrics show as text, and each table keeps its own search, sort and page. A table can also [join columns from several datasets and end with a Total row](#join-datasets-in-a-table).
+- For a dashboard, use `kpi_tiles`, `trend`, `table`, `map`, `alerts` or `notice`. Trend blocks can show day, week or month grain. A trend with `grain` and `window: 13` draws the 13 steps that end where the page's period ends, so a monthly trend has a line under month to date. A month trend compares with the same months last year. Table rows can link to an entity Page, expose actions and include the latest record or a record count. A table can show a display `label` such as a customer's name in its first column while the stable key still links the row, open sorted with `sort` and `direction`, and read from a named `dataset` when several hold its rows. Text and date metrics show as text, and each table keeps its own search, sort and page. A narrow block hides columns that do not fit, the last ones first, so put the ones that matter most first; on a phone each row is a card with every value. A table can also [join columns from several datasets and end with a Total row](#join-datasets-in-a-table).
+- A reader can open a `trend`, `table`, `pivot` or `profit_and_loss` block over the page with View large. It shows all the block's columns, opens with the numbers already on the page and needs no setting.
+- The last step of a trend or a tile's line is often not over, so its number is lower than a whole day, week or month would be. The line draws the piece that leads to it dashed, and its tooltip and table row say `to date`, or the last day counted, such as `to 30 Nov 2026`, where the period is over. This needs no setting either.
 - To let a reader split key numbers without leaving the page, add `breakdown` to `kpi_tiles`. The section then shows one Show breakdowns button, and every tile unfolds into its number per value. Name a breakdown the metric offers in `semantic/metric_values.yml`, the same one its own page splits by: the field is named there once, and `mb check` refuses a tile whose metric does not offer it. Counts and amounts that add up show as one bar with each part's share, a rate as a meter with a mark at 100%, and anything else, such as a cost per visit or a rate that stays under 20%, as dots on one line. A value keeps its place and colour on every tile of a block. `value_order` in `metric_values.yml` sets the first ones for every page; the rest follow A to Z, and after eight the tile says how many more there are. The order is sent with the page as written, so `mb check` refuses one over a field that carries a policy tag, and a tile over a dataset with row rules comes without it, for every reader. Nothing is read until a reader presses the button, so a page opens as fast as without it. A metric can name a breakdown of its own, or `none` to stay as it is, and a block's `title` is a small heading above its tiles. The Markdown export and `get_page` write each breakdown as a table; PDF and PowerPoint show the tiles folded.
 
   ```yaml
@@ -116,10 +136,34 @@ Sections and blocks appear in file order. A section has a `blocks` list and can 
       totals: true
   ```
 
+- To explain a number, write a `hint:` on the Page (on a report with `about:` it opens in the panel at the title), on a section with a title, or on a `kpi_tiles`, `trend`, `table`, `pivot`, `map`, `profit_and_loss` or `custom` block. The reader sees a small (?) beside the title, and the text opens on hover, focus or a tap. It takes the same Markdown as `prose`, with `[[metric]]` and term links, and at most 400 characters. An agent reads every hint: `get_page` and the Markdown export print it as a quote under what it explains. A PDF, a PowerPoint, a preview and Present leave it out, since nobody can open it there. A reader who may not see a metric the hint links gets the Page without that hint.
+
+  ```yaml
+  sections:
+    - title: Retention by months since the first order
+      hint: Each row compares customers who have had time to reach that month.
+      blocks:
+        - table: {rows: cohorts.months_since_first_order, columns: [cohort_retention_rate]}
+  ```
+
+  To keep paragraphs off every Page that is not a guide, set `pages: {prose_blocks: guides_only}` in `conventions.yml`. `mb check` then refuses a `prose` block there and suggests a `hint:`.
+
 - For a guide, set `kind: guide` and combine `prose`, `areas`, `metrics`, `metric_card`, `metric_list`, `equation`, `naming` or `glossary`. The default kind is `dashboard`.
 - For entity details, use `statement` to show a display label and `records` to show attached notes and their history.
 - For a custom chart, add `draw: step_chart` to a supported built-in block and create `blocks/step_chart.js`. The script draws the data supplied by that block. For SDK queries, use a `custom` block with `script` and an explicit `datasets` list. The frame receives `Anfra.block` and `Anfra.theme`. The host checks reads and only bridges actions declared on that Page.
-- To let a `custom` block open an entity Page, such as a row's full profile, give it `link: stores/[store]`. When a person clicks, the script calls `Anfra.block.open(key)`, and the app opens that Page for the key at its own address, with the current filters, so the address can be copied and Back returns. The script chooses the key and never the Page or an address. A `table` or `map` with a `link` and `draw` has the same call.
+- To let a `custom` block open an entity Page, such as a row's full profile, give it `link: stores/[store]`. When a person clicks, the script calls `Anfra.block.open(key)`, and the app opens that Page for the key at its own address, with the current filters, so the address can be copied and Back returns. The script chooses the key and never the Page or an address. To open more than one kind of Page, list the others in `links:` and call `Anfra.block.open(key, "people/[member]")`, the Page written exactly as declared; any other Page is refused. A `table` or `map` with a `link` and `draw` has the same call.
+- To draw several `custom` blocks with one script, give each block its own `settings`: up to 16 plain values the script reads as data in `Anfra.block.inputs.settings`. A value is text, a number, true or false, or a list of up to 12 of them. Text written as a model or dataset, a dot and a name must name a field or metric it has, or `mb check` refuses it with `blocks.unknown_field`. Everyone who may see the block can read its settings, so write no secret there. A dataset the script queries still goes in `datasets`. A program that reads the Page from the API gets the settings as a list of `name` and `value`.
+
+  ```yaml
+  - custom:
+      script: split_change
+      datasets: [sales]
+      settings: {rows: dim_stores.region, metric: number_of_orders, floor: 30}
+  ```
+
+  ```js
+  const { rows, metric, floor } = Anfra.block.inputs.settings;
+  ```
 - For a report drawn as one sheet, give the `custom` block a `height` in pixels (160 to 2000, 320 without one) and set `exports: [pdf]` on the Page. Its header then shows a `Download PDF` button in place of the Export menu. The PDF is A4 with 24 px around the Page, so under a one-line Page title a block of 1008 px fills the first page and nothing runs over.
 
   ```yaml
@@ -135,7 +179,25 @@ Use `mb blocks list --json` for each block's inputs and examples. The ecommerce 
 
 Pages inherit all the filters declared in `shell.yml`. Set `filters: [period, compare]` to select two, or `filters: []` to give a guide no filter controls. A fresh project defaults to `month_to_date` and `prior_period`. The ecommerce example sets `year_to_date` and `prior_year` and adds a channel dimension filter. Add shared dimension filters with their fully qualified semantic dimension, for example `{name: channel, dimension: fct_orders_base__orders.channel}`.
 
+A Page shows a set dimension filter on its bar, and the others under **+ Filter**. Two options change that for one Page, each in an entry with the filter's `name`:
+
+```yaml
+page: Customer report
+filters:
+  - period                              # a plain name, as before
+  - {name: country, show: always}       # on the bar at "All" too
+  - {name: customer, needed: one}       # chosen before the Page reads anything
+  - channel                             # under + Filter
+```
+
+- `show: always` keeps a dimension on the bar without a value, so one click opens its values. Give it to the one to three filters people use most on that Page. A reader can put it away with its cross; it then waits under **+ Filter**, and the **Default** tab brings it back. **+ Filter** goes away when it has nothing left to add.
+- `needed: one` is for a Page that means nothing without a choice, such as a report about one customer. Until a reader picks one, the Page shows the values to search and pick from, and sends no query. The choice can be changed but not removed, and Clear filters keeps it. `needed: several` takes one or more.
+
+A read, an export or a `get_page` call without the needed filter is refused with `pages.filter_needed`, which names the filter and where its values are. `mb page list --json` and `get_page` without a path list each Page's `needed_filters`. The Page's preview shows the first value. `mb check` refuses `show` and `needed` together, either one on a period, comparison or currency, and a filter listed twice (`pages.filter_conflict`, `pages.filter_repeated`).
+
 A dimension filter can open on one value: `{name: country, dimension: customers.country, default: DK}`. Each Page that lists the filter opens on it, in the web app, page reads, exports and the MCP tool `get_page` alike. A Page that leaves the filter out of its `filters` is not narrowed. A reader clears the default with the cross on its chip, which keeps `country=` in the address, so a copied link opens what they saw. Reset filters brings the default back. An agent reads every value with `--filter country=`, or with `"filters": {"country": []}` in a call.
+
+One block that cannot be shown never hides the rest of its Page. On screen the block says so in its own place: a column the policy tag check has locked reads "Locked until your data team confirms who may see this data.", with the column and the fix under Details for an admin. Details keeps the screen plain and is no access control: a query on the metric names both to anyone who may run it. In the Markdown export and `get_page`, a line such as `_Not shown: trend._` with the reason stands where the block would be. A limit or an outage still ends the whole read, so retry it.
 
 ## Print a statement as a document
 
@@ -175,7 +237,7 @@ groups:
 
 Groups without `teams` appear under every team selection. The team switcher filters groups using their `teams` names. Its choices include team names attached to visible groups and curated homes available to the reader. Use `{page: sales/overview, badge: number_of_orders}` as a group entry to show a metric count when the reader can query it. The Page's `audience` controls who can open it under the default Page policy. It defaults to `everyone`. Set `audience: [sales_viewer]` to restrict it to that role and admins. Dataset and row permissions still apply to each read. See [access policies](/docs/guides/access-policies/).
 
-Name the icon in front of a page with `icon`, as in `{page: sales/overview, icon: circle-dollar-sign, badge: number_of_orders}`. The value is a [lucide](https://lucide.dev/icons) icon name in kebab-case. The sidebar and the home draw only the curated set in `apps/cli/src/metrics_book/assets/shell_icons.json`, and `mb check` refuses another name with `pages.unknown_icon` and the nearest allowed names. A page without `icon` keeps the icon guessed from its path. Sub pages and guides keep theirs.
+Name the icon in front of a page with `icon`, as in `{page: sales/overview, icon: circle-dollar-sign, badge: number_of_orders}`. The value is a [lucide](https://lucide.dev/icons) icon name in kebab-case. The sidebar and the home draw only the curated set in `apps/cli/src/metrics_book/assets/shell_icons.json`, and `mb check` refuses another name with `pages.unknown_icon` and the nearest allowed names. A page without `icon` keeps the icon guessed from its path. Sub pages and guides keep theirs. A badge whose number cannot be read shows a small dash, and the page still opens.
 
 An entity page, such as `pages/products/[product].yml`, sits in a group like any page. Quote its path, because of the brackets:
 
@@ -204,7 +266,7 @@ home:
     - ecommerce_profit.total_expected_contribution_profit_excl_vat
 ```
 
-A reader sees only the metrics their access lets them see, and a person who has pinned a metric sees their pins instead. Without `home`, the home shows the project's `tier:north_star` metrics. `mb check` refuses a metric the catalog does not list, a repeat and more than 8, and suggests the nearest metric name.
+A reader sees only the metrics their access lets them see, and a person who has chosen key numbers of their own sees those instead. Without `home`, the home shows the project's `tier:north_star` metrics. `mb check` refuses a metric the catalog does not list, a repeat and more than 8, and suggests the nearest metric name.
 
 ## Choose what the web app serves
 
@@ -224,9 +286,9 @@ Link kinds are `metric` ({dataset}, {name}), `dataset`, `term` and `model` ({nam
 
 ## Curate a team's home
 
-An admin can add a Page to a team's shortcuts as soon as it is deployed. Open **Team homes** in **Settings** or from **People**, select the team role and enter a **Heading**. Choose **Page** under **Item kind**, enter `sales/overview` in **Target**, then select **Add item**. Use **Up** and **Down** to order links and **Save** to apply the change. You can also pin areas, metrics and HTML reports. Link to an entity Page from its table using the row's key. If another admin saves first, use **Reload team** before saving.
+The teams are the names under `teams:` on the groups in `shell.yml`, in that order. Each is also a role: give it to the team's people in **People**. A role that no group names as a team gives access only, so it has no home and no alert editors. An admin can add a Page to a team's shortcuts as soon as it is deployed. Open **Teams** in **Settings**, select the team and enter a **Heading**. Choose **Page** under **Item kind**, enter `sales/overview` in **Target**, then select **Add item**. Use **Up** and **Down** to order links and **Save** to apply the change. You can also pin areas, metrics and HTML reports. Link to an entity Page from its table using the row's key. If another admin saves first, use **Reload team** before saving.
 
-A curated home can hold up to 50 items. It resolves links using the current reader's access. Use **View as** in **People** to check what the team member sees under Your team on their home and in the sidebar. The CLI can also read a resolved home with `mb curation home --json`. See the [team curation commands](/docs/reference/cli/commands/#curation).
+A curated home can hold up to 50 items. It resolves links using the current reader's access. Use **Impersonate** beside their name in **People** to check what the team member sees under Your team on their home and in the sidebar. The CLI can also read a resolved home with `mb curation home --json`. See the [team curation commands](/docs/reference/cli/commands/#curation).
 
 ## Join datasets in a table
 
@@ -255,7 +317,7 @@ A table shows one row per entity, with metric columns from more than one dataset
 
 `totals: rows` adds a Total of the rows the table shows instead. Use it when the table's rows are fewer than its filters select, such as the partners that signed this month: the total then covers those partners, not every partner. Each metric is worked out again over the rows, by one query per dataset narrowed to the rows' keys, so a rate or a distinct count over the rows is right. A share of the grand total (`percent_of_total`) reads 100% there, since its whole is narrowed to the same rows. The row is headed `Total of 16 rows`, and the CSV and the Markdown export head it the same way. The queries go out once the rows are read, so they do not count toward the Page's limit of 40. It covers at most 1,000 rows. Past that, or when the row key is masked for the reader, is a date or is missing on a row, or when the keys are too long or too large to send exactly, the table shows no Total row and says why. A total the server refuses does the same, and the rows stay. Search does not change it, and `mb check` refuses it with `segments` as it does `totals: true`.
 
-When a policy tag denies a reader every aggregate of a column's metric, the table keeps its other columns and shows that column with empty, marked cells. The same holds for the Page's other blocks: only the withheld tile, trend tab or statement line is not visible, and a pivot opens on its next metric.
+When a policy tag denies a reader every aggregate of a column's metric, the table keeps its other columns and shows that column with empty, marked cells. The same holds for the Page's other blocks: only the withheld tile, trend tab or statement line is not visible, a pivot opens on its next metric, and a street map leaves the metric out of its picker and filters.
 
 The CSV, the Markdown export, `get_page`, PDF and PowerPoint hold the joined columns and the Total row. The Page's CSV is one file, written from the rows on the screen. Markdown links the stored CSV of each dataset instead, since the server stores one result per query.
 
@@ -280,7 +342,44 @@ The reader picks a metric, or the category to colour points by it, and a view. P
 
 Set `dataset` when several datasets hold the points and metrics. `mb check` refuses a map that no one dataset can answer with `pages.map_dataset`, and suggests the dataset to use. Markdown exports and the MCP tool `get_page` show the map as a table of its top 50 points by its first metric, with a link to the CSV of every point the query read when the page allows CSV.
 
-The basemap is Natural Earth's world countries at 1:50m, bundled with the web app. The app's content policy allows no outside tile server, so a map never fetches anything from another site. The basemap has no streets or city detail, so zoom stops where it has no more: two pixels to each step of its grid, so the limit depends on the map's width: a narrow map of Europe stops near zoom 40, a wider one sooner. Street-level detail would need a self-hosted vector tile file, which Metrics Book does not ship today.
+Without `places`, the basemap is Natural Earth's world countries at 1:50m, bundled with the web app. It has no streets or city detail, so zoom stops where it has no more: two pixels to each step of its grid, so the limit depends on the map's width: a narrow map of Europe stops near zoom 40, a wider one sooner.
+
+### Show streets
+
+List the places the map is about in `places`, and the map shows their streets, water, parks and district names:
+
+```yaml
+- map:
+    points: stores.location_id
+    latitude: stores.latitude
+    longitude: stores.longitude
+    metrics: [number_of_store_visits]
+    places:
+      - name: Lisbon
+        bounds: {west: -9.25, south: 38.68, east: -9.08, north: 38.80}
+      - name: Porto
+        bounds: {west: -8.70, south: 41.12, east: -8.55, north: 41.19}
+```
+
+The map opens on the first place, and a picker flies to the others. When the page's filters leave the open place empty, the map moves to where the points are. The chosen place is kept in the page's address, and a PDF or PowerPoint opens on it.
+
+Beside the map, or in a sheet over it on a phone, a list shows the points in the area on screen and changes as the reader pans and zooms. The reader can search it by name, choose a category, sort it by any of the block's metrics, and set a lowest and highest value for each. Opening a point shows its numbers and, with `link`, the linked page's own blocks in the same panel. The button in its top right corner opens the map in full screen; the same button or Escape brings the page back. A browser without WebGL 2 shows the plain map instead.
+
+Set `image` to show a small photo of each point in the list:
+
+```yaml
+    image: store_photos.thumbnail_image
+```
+
+It names a dimension of the map's dataset whose value is the picture itself as text: `data:image/webp;base64,` and the image, or the same with `png` or `jpeg`. A thumbnail of 120 by 90 pixels takes a few thousand characters; the map ignores anything past 200,000. The photo may sit in a model of its own with one row per point, so other queries never read it. The browser reads photos only for the points the list shows. A point without one shows an icon for its category.
+
+Give 1 to 30 places, each with its own name of at most 60 characters and bounds of 0.01 to 5 degrees on a side. `mb check` refuses a name used twice, bounds that are turned around and a side outside those limits with `pages.map_places`.
+
+The tiles are cut from OpenStreetMap by the `map_tiles` job and served by your own stack, so opening a page never loads anything from another site. After a deploy that adds or moves a place, the running worker fetches them when it is next idle, which takes seconds for a city. Until then, the map shows no streets. The job keeps the set for 90 days and then fetches a newer one. All the pages' places share one set, up to `MAP_TILES_MAX_BYTES` ([settings](/docs/deploy/vm/)) and 1,000,000 tiles; `mb check` counts the tiles and refuses places that need more with `pages.map_places`.
+
+Every street map shows "Protomaps © OpenStreetMap" in a corner, with a link to each, in PDF and PowerPoint exports too. The credit cannot be turned off: OpenStreetMap's contributors made the map and its license requires the credit, and Protomaps builds the tiles.
+
+Anyone who can sign in, and any visitor where you allow anonymous access, can read the tiles and district names of every place you list, whether or not they can open the page. They hold only public map data, but do not list a place whose location is secret. Protomaps, whose server the tiles come from, can also see which areas your project downloads.
 
 ## Let a reader act on a row
 

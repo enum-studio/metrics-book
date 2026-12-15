@@ -69,8 +69,11 @@ function catalogStub(call: () => Promise<never>): CatalogService {
     getTerm: call,
     listLabels: call,
     getLabel: call,
+    listPolicyTags: call,
+    getPolicyTag: call,
     traceLineage: call,
     catalogTree: call,
+    modelPages: call,
     modelFolder: call,
     listModels: call,
     catalogSources: call,
@@ -116,6 +119,7 @@ export const openApiApp = createApp({
     failingTests: notCalled,
     resource: notCalled,
   },
+  mapTiles: { index: notCalled, tile: notCalled },
   modelPreviews: { get: notCalled },
   modelProfiles: { get: notCalled, request: notCalled },
   search: searchStub(notCalled),
@@ -128,6 +132,7 @@ export const openApiApp = createApp({
     stop: notCalled,
   },
   warehouseResources: { get: notCalled, set: notCalled, reset: notCalled },
+  secrets: { list: notCalled, hints: notCalled },
   notificationSettings: { get: notCalled, set: notCalled },
   savedViews: { list: notCalled, create: notCalled, remove: notCalled },
   resourceUsage: { one: notCalled, list: notCalled },
@@ -198,6 +203,8 @@ export const openApiApp = createApp({
   pageService: {
     resolvePage: notCalled,
     entityOf: () => null,
+    purposeOf: () => null,
+    neededFiltersOf: () => [],
     allows: notCalled,
     mayViewPage: notCalled,
     linkPages: notCalled,
@@ -253,8 +260,10 @@ export const openApiApp = createApp({
   adminPeople: {
     title: notCalled,
     people: notCalled,
+    accessRoles: notCalled,
     accessTest: notCalled,
     serviceAccounts: notCalled,
+    policyTagPeople: notCalled,
     own: () => ({ list: notCalled, revoke: notCalled, signOut: notCalled }),
   },
   preferences: Object.assign(notCalled, {
@@ -313,6 +322,7 @@ export const contractDependencies = {
     failingTests: invalidInput,
     resource: invalidInput,
   },
+  mapTiles: { index: invalidInput, tile: invalidInput },
   modelPreviews: { get: invalidInput },
   modelProfiles: { get: invalidInput, request: invalidInput },
   search: searchStub(invalidInput),
@@ -329,6 +339,7 @@ export const contractDependencies = {
     set: invalidInput,
     reset: invalidInput,
   },
+  secrets: { list: invalidInput, hints: invalidInput },
   notificationSettings: { get: invalidInput, set: invalidInput },
   savedViews: {
     list: invalidInput,
@@ -403,6 +414,8 @@ export const contractDependencies = {
   pageService: {
     resolvePage: invalidInput,
     entityOf: () => null,
+    purposeOf: () => null,
+    neededFiltersOf: () => [],
     allows: invalidInput,
     mayViewPage: invalidInput,
     linkPages: invalidInput,
@@ -462,8 +475,10 @@ export const contractDependencies = {
   adminPeople: {
     title: invalidInput,
     people: invalidInput,
+    accessRoles: invalidInput,
     accessTest: invalidInput,
     serviceAccounts: invalidInput,
+    policyTagPeople: invalidInput,
     own: () => ({
       list: invalidInput,
       revoke: invalidInput,

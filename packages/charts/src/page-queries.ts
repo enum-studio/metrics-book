@@ -1379,6 +1379,12 @@ export function readPlansTable(
 export const MAP_VIEWS = ["points", "heatmap", "clusters"] as const;
 export type MapView = (typeof MAP_VIEWS)[number];
 
+/** A place a map shows in street detail (`places`); the map opens on the first. */
+export type MapPlace = {
+  name: string;
+  bounds: { west: number; south: number; east: number; north: number };
+};
+
 /** A map block's views, in its own order, `points` alone when it names none. */
 export function mapViews(inputs: Readonly<Record<string, unknown>>): MapView[] {
   const listed: unknown[] = Array.isArray(inputs.views) ? inputs.views : [];
@@ -1476,6 +1482,24 @@ export function mapQuery(
     fields,
     limit: mapPointLimit(options.anonymous === true) + 1,
     page_size: 1000,
+  };
+}
+
+/**
+ * A map's photos: each point's key beside its `image` dimension, in the map's
+ * own dataset. The caller narrows it to the points its list shows, so a photo
+ * is read only once someone looks at it. Null when the block names no image.
+ */
+export function mapPhotosQuery(
+  inputs: Readonly<Record<string, unknown>>,
+): { aql: string; key: string; image: string; field: string } | null {
+  const { points, image } = inputs;
+  if (typeof points !== "string" || typeof image !== "string") return null;
+  return {
+    aql: `explore { dimensions { point: ${points}, photo: ${image} } }`,
+    key: "point",
+    image: "photo",
+    field: points,
   };
 }
 

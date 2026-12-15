@@ -33,7 +33,8 @@ def _root() -> Path:
 
 def named_metrics(value: object) -> set[str]:
     """Metric names a block's inputs give, as a `metric` or `metrics` entry, and
-    the ones a prose text links as [[name]]. A dataset prefix is dropped."""
+    the ones a prose text links as [[name]]. A dataset prefix is dropped, and a
+    custom block's settings are its script's own words."""
     found: set[str] = set()
     if isinstance(value, dict):
         for key, item in value.items():
@@ -44,6 +45,8 @@ def named_metrics(value: object) -> set[str]:
             elif key in ("metrics", "columns") and isinstance(item, list):
                 found |= {name for name in item if isinstance(name, str)}
                 found |= named_metrics(item)
+            elif key == "settings":
+                continue
             else:
                 found |= named_metrics(item)
     elif isinstance(value, list):

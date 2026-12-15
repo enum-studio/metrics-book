@@ -30,6 +30,7 @@ const paths = [
 const anyString: unknown = expect.any(String);
 const service = createTeamCuration({
   ui: DEFAULT_UI,
+  teams: ["sales_viewer", "rest_test", "replaced_item"],
   pool,
   authorizer: createAuthorizer(cerbosUrl()),
   baseUrl: new URL(BASE),
@@ -282,8 +283,8 @@ it("reads as the impersonated target with both identities and refuses management
     if (path === "/curation/teams?manage=true")
       expect(body).toMatchObject({
         error: "access.impersonation_read_only",
-        message: "Curation is read only while viewing as another person.",
-        suggestion: "Return to your own account.",
+        message: "Curation is read only while impersonating.",
+        suggestion: "Exit impersonation first.",
       });
     else
       expect(body).toEqual({

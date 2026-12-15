@@ -11,22 +11,7 @@ anchors:
 models:
   - name: stg_customers_base__customers
     description: |
-      ### Description
-      One row per registered customer ID, with account creation dates, current country
-      and marketing consent.
-
-      ### Transformation purpose
-      - **Pipeline layer**: Staging contract
-      - **Transformation objectives**: Give the downstream models a shared set of fields and types
-      - **Pipeline position**: Takes rows from registered source fillers. Read by `dim_customers_base__customers` for customer attributes.
-
-      ### Key business logic
-      - **Main transformations**: Keep the declared fields from every registered filler and append their rows
-      - **Business rules implemented**: No filtering or deduplication here
-      - **Edge cases**: With no registered filler, the contract has no rows. An anonymous order does not create a customer record. Current consent does not show what a customer had agreed to on a past order date.
-
-      ### Context
-      - **Key stakeholders**: Analysts and engineers mapping new source data or tracing a record into the marts
+      One row per customer, with when the record was created, the country and whether the customer accepts marketing. Rows from every registered data source are stacked as they come, and with none registered it is empty.
     config:
       <<: *layer
       contract: { enforced: true }

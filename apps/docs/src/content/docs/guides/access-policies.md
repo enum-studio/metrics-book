@@ -28,6 +28,21 @@ For an address without an existing person, creating an assignment stages an invi
 
 `access/assignments.yml` is retired. A leftover file is refused with `project.assignments_retired`; remove it and manage people's access through People or `mb access`.
 
+To see whether a domain or group rule would let an address in before you add it, open **Domains and groups** in People and select **Test an address**. It shows each rule that could match, its roles and what the sign-in must prove.
+
+## Impersonate a person
+
+Select **Impersonate** beside a person in People to open the app as they see it. Use it to check what a role, a team or a row rule gives someone. A bar at the top of every screen names the person, says how many minutes are left and has **Exit**, which returns you to your own account.
+
+Impersonation reads only, works only in the browser and ends after 15 minutes at the latest. The [audit log](/docs/features/audit-log/) names both people for everything read meanwhile. It needs the `impersonate` action, which the shipped policy gives to admins.
+
+The button is greyed out, with the reason on hover, focus or tap, for:
+
+- yourself;
+- an admin: anyone whose roles allow any action on the `admin` resource;
+- a suspended person;
+- someone who was invited and has not signed in yet, since they have no account.
+
 ## Decide what roles may do
 
 Policies live in `access/policies/`. The defaults from `mb init` cover these resource kinds:
@@ -38,10 +53,36 @@ Policies live in `access/policies/`. The defaults from `mb init` cover these res
 | `report` | `view` | Audience, owner and datasets used by the report |
 | `admin` | `manage_credentials`, `revoke_connection`, `read_audit`, `read_access`, `manage_access`, `impersonate` | The person's administrative permission |
 | `ops` | `read`, `queue`, `rollback`, `discard` | Operational read permission and person-only job permissions; `rollback` and `discard` are admin only |
+| `secret` | `open`, `list`, `hint` | The secret's `area`, `origin` and `containers`, never its name. People only |
 
 In the default dataset policy, `viewer` reads tagged, unrestricted datasets. A role such as `finance_viewer` reads datasets tagged exactly `domain:finance`, including restricted ones. A dataset with missing or malformed tags is refused by these reader rules. `admin` has its own allow rule. CSV reads require `query`; there is no separate `export` action.
 
 Change policies in git with tests, then deploy the reviewed images. People's assignments take effect without redeployment. The required `access_admin_guard` check keeps `manage_access` reserved for `admin`, consistent with the database's last-admin guard. Ops commands and stored-result downloads use their existing authorization checks; see [Operating the stack](/docs/guides/operating/).
+
+## Let someone other than an admin see secrets
+
+The API can say which of the stack's secrets are set, missing or due for rotation. It never gives a value. `open` gives the counts, `list` the names with what uses each, and `hint` the last four characters of a secret marked `hint: last4`. Each level needs the one before it. Only admins have them by default.
+
+To widen a level, edit its role in `access/policies/secret_readers.yaml`. This lets a marketing lead open the section and list the pipelines' secrets, and nothing else:
+
+```yaml
+    - name: secret_section_reader
+      parentRoles: [admin, marketing_lead]
+    - name: secret_name_reader
+      parentRoles: [marketing_lead]
+      condition:
+        match:
+          all:
+            of:
+              - expr: has(R.attr.area) && type(R.attr.area) == string
+              - expr: R.attr.area == "pipelines"
+```
+
+Admins keep their access, because `secret.yaml` names them beside each role. Check that an attribute is there and has the right type before you compare it: a condition that fails with an error refuses the action to admins too. The areas of a project's own secrets are `pipelines`, `syncs`, `connections`, `dbt`, `notifications` and `warehouse`.
+
+Someone who may list a secret also reads its description and the names of the pipelines, syncs or connections that use it. Service accounts, API keys, connectors, apps and an ordinary CLI login get nothing here, whatever the policy says. A person can grant `mb` one hour to [read the names they may list](/docs/guides/workspace-settings/#read-the-same-list-with-mb), and never the last four characters. Each read is in the audit log.
+
+To close Secrets to everyone, admins included, keep `secret.yaml` and change each effect in it to `EFFECT_DENY`. Change what `access/tests/secret_test.yaml` expects for an admin to `EFFECT_DENY` too. Deleting the files closes it too, and `mb upgrade` leaves it closed, but `mb access policies sync` writes every missing file back.
 
 ## Test both allowed and refused requests
 

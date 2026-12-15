@@ -19,7 +19,10 @@ them (apps/docs guides/operating.md, Build only what changed).
 A selector that uses state: compares each model with what its data was built
 from (baseline.py), whatever ran since. Where that is not known the run refuses
 before it loads or builds anything, and names the command that builds
-everything: a state: run never turns into a full one.
+everything: a state: run never turns into a full one. It refuses too when
+something that can change every model did, an on-run-start hook or an override of
+one of dbt's own macros. Only a parse shows that, so a chain that loads parses the
+project once before it does, in the `dbt compare` step.
 
 Before every build on a warehouse that takes partial ones, the `dbt select` step
 asks dbt which nodes the build will run and which differ from the baseline. The
@@ -105,6 +108,9 @@ FIXED_MESSAGE = re.compile(
 )
 # Postgres text refuses NUL, and UTF-8 has no lone surrogate.
 UNSTORABLE = re.compile("[\x00\ud800-\udfff]")
+# The comparison a chain makes before it loads. It is no dbt_build step: the runs
+# after it take one for a build, and `dbt select` for a load that came to its end.
+COMPARE_STEP = "dbt compare"
 # The job arguments transform reads; a chain hands them to transform alone.
 SELECTION_ARGUMENTS = ("select", "exclude")
 # The manifest sections `dbt ls` lists nodes of.
@@ -244,10 +250,25 @@ def find_baseline(context: JobContext, chosen: Mapping[str, str]) -> Baseline | 
 
 def refuse_without_baseline(
     context: JobContext, arguments: Mapping[str, object]
-) -> None:
-    """A chain asks this before it loads anything."""
+) -> Baseline | None:
+    """A chain asks this before it loads anything. Returns what a state: selector
+    compares with, or None without one."""
     if uses_state(chosen := selection(arguments)):
-        find_baseline(context, chosen)
+        return find_baseline(context, chosen)
+    return None
+
+
+def refuse_changed_project(context: JobContext, start: Baseline) -> None:
+    """A chain asks this last before it loads: whether something that can change
+    every model did. The build's own select step asks again."""
+    with workspace(context) as (run_dir, shared, environment):
+        # The step's kind, dbt docs generate's, has no profiles folder of its own.
+        del environment["MB_RUN_PROFILES_DIR"]
+        answered = ask_dbt(
+            context, COMPARE_STEP, "lineage", {}, start, run_dir, shared, environment
+        )
+        if refused := everything_changed(context, start, answered, run_dir):
+            raise refuse_step(context, COMPARE_STEP, refused)
 
 
 @dataclass(frozen=True)
@@ -257,7 +278,7 @@ class Plan:
 
     flags: tuple[str, ...]
     selected: dict[str, object]
-    # The baseline, unless the select step found that a hook changed.
+    # The baseline, unless something that can change every model did.
     start: Baseline | None = None
     building: tuple[str, ...] | None = None
     changed: tuple[str, ...] | None = None
@@ -271,6 +292,84 @@ def rebuild_command(unique_id: str) -> str:
         "skip_load": True,
     }
     return f"mbr run chain --args '{json.dumps(arguments)}'"
+
+
+def ask_dbt(
+    context: JobContext,
+    step: str,
+    kind: str,
+    queries: Mapping[str, Sequence[str]],
+    start: Baseline | None,
+    run_dir: Path,
+    shared: Sequence[str],
+    environment: Mapping[str, str],
+) -> dict[str, Any]:
+    """What dbt_select.py answers, in a step of its own."""
+    answer = run_dir / "selected.json"
+    request = run_dir / "select.json"
+    request.write_text(
+        json.dumps(
+            {
+                "argv": list(shared),
+                "queries": queries,
+                "answer": str(answer),
+                "state": None
+                if start is None
+                else baseline.state_request(start, run_dir / "state"),
+            }
+        )
+    )
+    context.run_step(
+        step,
+        kind,
+        [sys.executable, "-I", str(dbt_select.__file__), str(request)],
+        environment,
+    )
+    return fields(
+        read_json(answer),
+        {"nodes": dict, "hooks_changed": bool, "overrides_changed": list},
+    )
+
+
+def everything_changed(
+    context: JobContext,
+    start: Baseline | None,
+    answered: Mapping[str, Any],
+    run_dir: Path,
+    **nothing: str,
+) -> RefusalError | None:
+    """The refusal of a state: run when something that can change every model did."""
+    if answered["hooks_changed"]:
+        return baseline.hooks_changed(context, **nothing)
+    macros = answered["overrides_changed"]
+    if not macros or start is None:
+        return None
+    # The step runs the project's code, and these names go to Postgres: each must
+    # be a macro of this run or of one that built the data, and no secret value.
+    manifest = read_json(run_dir / "target" / "manifest.json")
+    baseline.validate(manifest)
+    known = {
+        name
+        for each in (manifest, start.marts.manifest, start.latest.manifest)
+        for name in each["macros"]
+    }
+    if (
+        len(macros) > len(known)
+        or not all(isinstance(name, str) for name in macros)
+        or not known.issuperset(macros)
+    ):
+        raise ArtifactError(f"{SELECT_STEP} named a macro no manifest has")
+    if any(secret and secret in "\n".join(macros) for secret in context.secret_values):
+        raise ArtifactError(f"{SELECT_STEP} named a secret value")
+    return baseline.overrides_changed(context, macros, **nothing)
+
+
+def refuse_step(context: JobContext, step: str, refused: RefusalError) -> RefusalError:
+    """Marks the step that found what refuses the run as failed. A run without a
+    build step or a failed one counts as a build nothing is known of
+    (policy_tag_lineage.KEPT_BUILDS)."""
+    record_detail(context, step, {"error": refused.refusals[0].code}, status="failed")
+    return refused
 
 
 def plan(
@@ -314,30 +413,22 @@ def plan(
     queries = {"asked": asked, "building": final}
     if start is not None:
         queries["changed"] = [*excluded, *state, "--select", "state:modified+"]
-    answer = run_dir / "selected.json"
-    request = run_dir / "select.json"
-    request.write_text(
-        json.dumps(
-            {
-                "argv": list(shared),
-                "queries": queries,
-                "answer": str(answer),
-                "state": None
-                if start is None
-                else baseline.state_request(start, run_dir / "state"),
-            }
-        )
-    )
-    context.run_step(
+    answered = ask_dbt(
+        context,
         SELECT_STEP,
         "dbt_build",
-        [sys.executable, "-I", str(dbt_select.__file__), str(request)],
+        queries,
+        start,
+        run_dir,
+        shared,
         environment,
     )
-    answered = fields(read_json(answer), {"nodes": dict, "hooks_changed": bool})
-    if answered["hooks_changed"]:
+    before = start
+    if refused := everything_changed(
+        context, start, answered, run_dir, nothing="Nothing was built."
+    ):
         if uses_state(chosen):
-            raise baseline.hooks_changed(context)
+            raise refuse_step(context, SELECT_STEP, refused)
         start = None
     if any(answered["nodes"].get(name) is None for name in ("asked", "building")):
         # The build reads the same flags and reports dbt's error as its own.
@@ -348,7 +439,8 @@ def plan(
         name: node_ids(context, manifest, answered["nodes"].get(name))
         for name in queries
     }
-    building, changed = found["building"], found.get("changed")
+    building = found["building"]
+    changed = None if start is None else found.get("changed")
     assert building is not None
     known = set(synced) & manifest_mart_nodes(manifest).keys()
     if chosen:
@@ -357,9 +449,9 @@ def plan(
         record["synced_marts_added"] = added
         print(f"transform: also building what a sync sends: {', '.join(added)}")
     old_rows: list[str] = []
-    if start is not None and not context.args.get(FULL_REFRESH_ARGUMENT):
-        old_rows = baseline.old_rows(start, manifest, building, changed)
-    print(summary(manifest, building, changed if start else None), flush=True)
+    if before is not None and not context.args.get(FULL_REFRESH_ARGUMENT):
+        old_rows = baseline.old_rows(before, manifest, building, changed)
+    print(summary(manifest, building, changed), flush=True)
     for unique_id in old_rows:
         print(
             f"transform: incremental model {unique_id.split('.', 2)[2]}, or something "
@@ -436,14 +528,10 @@ def stored_message(
     return kept if fixed is not None and fixed.group(1) == status else None
 
 
-def run(context: JobContext) -> None:
-    chosen = selection(context.args)
-    from_scratch = full_refresh(context.args)
-    if chosen:
-        # Before dbt spends anything: only a warehouse that can serve the
-        # marts a build skipped takes part of the project.
-        context.warehouse.refuse_partial_build()
-    start = find_baseline(context, chosen)
+@contextmanager
+def workspace(context: JobContext) -> Iterator[tuple[Path, list[str], dict[str, str]]]:
+    """The run's own folder for dbt, the flags every dbt command shares, and their
+    environment."""
     with tempfile.TemporaryDirectory(prefix=f"mbr_{context.run_id}_") as directory:
         run_dir = Path(directory).resolve()
         share_directory(run_dir)
@@ -466,6 +554,18 @@ def run(context: JobContext) -> None:
         ]
         environment = dbt_environment(context, run_dir)
         context.warehouse.refuse_unsafe_build_file()
+        yield run_dir, shared, environment
+
+
+def run(context: JobContext) -> None:
+    chosen = selection(context.args)
+    from_scratch = full_refresh(context.args)
+    if chosen:
+        # Before dbt spends anything: only a warehouse that can serve the
+        # marts a build skipped takes part of the project.
+        context.warehouse.refuse_partial_build()
+    start = find_baseline(context, chosen)
+    with workspace(context) as (run_dir, shared, environment):
         # The generation this build's skipped marts come from.
         served = context.warehouse.current_run()
         carried_from = served if chosen else None
@@ -581,15 +681,21 @@ def evidence(what: str) -> Iterator[None]:
         )
 
 
-def record_detail(context: JobContext, step: str, detail: Mapping[str, object]) -> None:
+def record_detail(
+    context: JobContext,
+    step: str,
+    detail: Mapping[str, object],
+    status: str | None = None,
+) -> None:
     """Adds to this run's dbt step what it read and selected, which baseline.py
     reads. Nothing happens for a step the run did not take."""
     context._confirm_locks(f"record {step}")
     context.connection.execute(
-        "update run_step set detail = detail || %s::jsonb where id = (select id "
-        "from run_step where run_id = %s and kind = 'dbt_build' and name = %s "
-        "order by id desc limit 1)",
-        (json.dumps(dict(detail)), context.run_id, step),
+        "update run_step set detail = detail || %s::jsonb, "
+        "status = coalesce(%s, status) where id = (select id "
+        "from run_step where run_id = %s and kind in ('dbt_build', 'lineage') "
+        "and name = %s order by id desc limit 1)",
+        (json.dumps(dict(detail)), status, context.run_id, step),
     )
 
 

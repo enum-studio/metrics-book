@@ -92,7 +92,7 @@ export function describeAdmin<Path extends string>(
     body?: z.ZodType;
     parameters?: Parameters<typeof describeRoute>[0]["parameters"];
     session?: boolean;
-    /** The write scope the service checks, besides the resource's own. */
+    /** The restricted scope the service checks, besides the resource's own. */
     scope?: string;
     description?: string;
     /** The route answers 501 for a target it does not send to yet. */

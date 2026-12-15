@@ -21,6 +21,16 @@ export const rootOnly = (state: LineageState): LineageState => ({
   compare: undefined,
 });
 
+/** The query state of a model's neighbours: what it reads and what reads it. */
+export const nextTo = (state: LineageState): LineageState => ({
+  ...state,
+  up: 1,
+  down: 1,
+  metrics: true,
+  level: "models",
+  compare: undefined,
+});
+
 export function lineageQuery(node: string, state: LineageState, client = api) {
   return queryOptions({
     queryKey: [

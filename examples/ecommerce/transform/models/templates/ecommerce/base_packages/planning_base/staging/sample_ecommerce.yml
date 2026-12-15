@@ -11,21 +11,7 @@ anchors:
 models:
   - name: stg_planning_base__sample_ecommerce_budget
     description: |
-      ### Description
-      One row per month and planned metric from the sample_ecommerce source: the shop's budget, with the planned value. The first stop for targets, before any business rule is applied.
-
-      ### Transformation purpose
-      - **Pipeline layer**: Raw to clean
-      - **Transformation objectives**: Business names for every column, the plan named as the budget series, and a key for the metric, series and month, so a later forecast can sit beside the budget
-      - **Pipeline position**: raw_sample_ecommerce.budget, then this model, then fct_planning_base__targets
-
-      ### Key business logic
-      - **Main transformations**: Renaming, every row marked as the budget series and a key made from the metric, series and month
-      - **Business rules implemented**: None beyond the series; no row is left out here
-      - **Edge cases**: The planned value is an amount in EUR excl VAT for the money metrics and a count for the others
-
-      ### Context
-      - **Key stakeholders**: The targets mart, and through it the plan lines of the reports
+      One row per planned metric and month in the sample shop's budget, with the planned value. Every row is marked as the budget series.
     config:
       <<: *layer
       contract: { enforced: true }

@@ -56,7 +56,7 @@ one-hour `access:write` grant; a renewable read login never changes access.
   anchor and never turns off the guard.
 - Restrict impersonation to the browser, non-admin targets and reads for at
   most 15 minutes. Check both people on every request. Show a banner on every
-  screen and a Return control. Audit both people, start and every end reason.
+  screen and an Exit. Audit both people, start and every end reason.
   Prevent mutation, token issuance and bearer-link escape through every route.
   Refuse targets holding any Cerbos admin action, regardless of role name.
   Block list-sessions and all revoke-session variants. Expiry ends on the next

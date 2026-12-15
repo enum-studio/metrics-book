@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useNavigate } from "@tanstack/react-router";
 import { Plus, X } from "lucide-react";
 import { useId, useRef, useState } from "react";
 import { ApiError } from "../api/client";
@@ -20,6 +21,7 @@ import {
 
 function EditorForm({ initial }: { initial: EditorSet }) {
   const client = useQueryClient();
+  const navigate = useNavigate();
   const people = useQuery(peopleQuery);
   const list = useId();
   const anchor = useRef<HTMLButtonElement>(null);
@@ -28,6 +30,8 @@ function EditorForm({ initial }: { initial: EditorSet }) {
   const [selected, select] = useState(
     initial.editors.map((editor) => editor.email),
   );
+  // A role that is no team gets new editors only to remove its alerts.
+  const adds = initial.declared || initial.team_alert_count > 0;
   const save = useMutation({
     mutationFn: () =>
       setAlertEditors({
@@ -36,6 +40,9 @@ function EditorForm({ initial }: { initial: EditorSet }) {
         people: selected,
       }),
     onSuccess: async () => {
+      // The last editor of a role that is no team: nothing of it is left here.
+      if (!adds && selected.length === 0)
+        await navigate({ to: "/admin/curation" });
       await client.invalidateQueries({ queryKey: alertEditorsQuery.queryKey });
     },
     onError: async (error: Error) => {
@@ -72,7 +79,7 @@ function EditorForm({ initial }: { initial: EditorSet }) {
         save.mutate();
       }}
     >
-      {!members.length && (
+      {adds && !members.length && (
         <EmptyState title="No team members">
           Give a person this role in People first.
         </EmptyState>
@@ -105,75 +112,77 @@ function EditorForm({ initial }: { initial: EditorSet }) {
           <p className="text-ink-secondary">None yet</p>
         )}
       </div>
-      <div className="grid min-w-0 justify-items-start gap-1">
-        <button
-          ref={anchor}
-          type="button"
-          className="mb-button"
-          aria-haspopup="dialog"
-          aria-expanded={open}
-          disabled={save.isPending || !members.length}
-          onClick={() => {
-            setTyped("");
-            setOpen(!open);
-          }}
-        >
-          <Plus size={14} aria-hidden="true" />
-          Add an editor
-        </button>
-        <Popover
-          anchor={anchor}
-          open={open}
-          title="Add an editor"
-          onClose={() => {
-            setOpen(false);
-          }}
-        >
-          {candidates.length === 0 ? (
-            <p className="pop-note">
-              Everyone in {sentence(initial.role)} is already an editor
-            </p>
-          ) : (
-            <>
-              <input
-                className="field pop-search"
-                type="search"
-                autoComplete="off"
-                aria-label="Search team members"
-                placeholder="Name or email"
-                value={typed}
-                onChange={(event) => {
-                  setTyped(event.target.value);
-                }}
-                onKeyDown={(event) => {
-                  if (event.key !== "Enter") return;
-                  event.preventDefault();
-                  const first = matches[0];
-                  if (first) add(first.email);
-                }}
-              />
-              {matches.length === 0 && (
-                <p className="pop-note">No one matches</p>
-              )}
-              {matches.map((person) => (
-                <button
-                  key={person.email}
-                  type="button"
-                  className="opt-row"
-                  onClick={() => {
-                    add(person.email);
+      {adds && (
+        <div className="grid min-w-0 justify-items-start gap-1">
+          <button
+            ref={anchor}
+            type="button"
+            className="mb-button"
+            aria-haspopup="dialog"
+            aria-expanded={open}
+            disabled={save.isPending || !members.length}
+            onClick={() => {
+              setTyped("");
+              setOpen(!open);
+            }}
+          >
+            <Plus size={14} aria-hidden="true" />
+            Add an editor
+          </button>
+          <Popover
+            anchor={anchor}
+            open={open}
+            title="Add an editor"
+            onClose={() => {
+              setOpen(false);
+            }}
+          >
+            {candidates.length === 0 ? (
+              <p className="pop-note">
+                Everyone in {sentence(initial.role)} is already an editor
+              </p>
+            ) : (
+              <>
+                <input
+                  className="field pop-search"
+                  type="search"
+                  autoComplete="off"
+                  aria-label="Search team members"
+                  placeholder="Name or email"
+                  value={typed}
+                  onChange={(event) => {
+                    setTyped(event.target.value);
                   }}
-                >
-                  <span className="min-w-0 truncate">{person.email}</span>
-                  {person.title && (
-                    <span className="opt-meta truncate">{person.title}</span>
-                  )}
-                </button>
-              ))}
-            </>
-          )}
-        </Popover>
-      </div>
+                  onKeyDown={(event) => {
+                    if (event.key !== "Enter") return;
+                    event.preventDefault();
+                    const first = matches[0];
+                    if (first) add(first.email);
+                  }}
+                />
+                {matches.length === 0 && (
+                  <p className="pop-note">No one matches</p>
+                )}
+                {matches.map((person) => (
+                  <button
+                    key={person.email}
+                    type="button"
+                    className="opt-row"
+                    onClick={() => {
+                      add(person.email);
+                    }}
+                  >
+                    <span className="min-w-0 truncate">{person.email}</span>
+                    {person.title && (
+                      <span className="opt-meta truncate">{person.title}</span>
+                    )}
+                  </button>
+                ))}
+              </>
+            )}
+          </Popover>
+        </div>
+      )}
       {!people.data.complete && (
         <p className="text-ink-secondary">
           Only the first {people.data.people.length} people are available.

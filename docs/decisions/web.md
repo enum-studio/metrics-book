@@ -17,6 +17,31 @@ cannot be built with ECharts, or measured bundle or rendering costs exceed the
 project's budgets.
 Compare an alternative against the screen, exports and reports together.
 
+## MapLibre for a map with streets, 15 December 2026
+
+A `map` block that names its `places` is drawn by
+[MapLibre GL JS](https://maplibre.org) 6.22.0 (BSD-3-Clause). ECharts draws
+country outlines and has no vector tiles, so it cannot show a street. A block
+without `places`, a deployment without stored tiles and a browser without
+WebGL 2 keep the ECharts map.
+
+- **Nothing comes from another site.** MapLibre's worker is a file of the
+  app, not a `blob:`, so the content policy is unchanged. The tiles come from
+  `GET /api/v1/map-tiles` ([map tiles](map_tiles.md)).
+- **The look is ours.** The style is a function of the brand's palette and the
+  theme (`apps/web/src/charts/city/`). Names use the brand's font, so no glyph
+  files are shipped. Pictograms are Lucide's (ISC), drawn on a canvas.
+- **The credit stays.** Every street map shows "Protomaps © OpenStreetMap" with
+  both links, prints included ([map tiles](map_tiles.md)).
+- **Only a page with such a map loads it.** The library is its own chunk,
+  306 KB compressed, and its worker is 151 KB.
+- **Photos are drawn, not linked.** A list's photo is a small `data:` text from
+  the warehouse. The app decodes PNG, JPEG or WebP onto a canvas and refuses
+  anything else, so the content policy need not allow `data:` images.
+
+This stops being right when ECharts draws vector tiles, or when the library
+needs a content policy the app does not give.
+
 ## Render a preview for each audience role
 
 A preview contains warehouse numbers. The renderer signs in as

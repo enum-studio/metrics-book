@@ -8,6 +8,7 @@ import { appOfClient } from "../auth/client-ids.js";
 import { inputEcho } from "./input-echo.js";
 import { guarded } from "./admin-action.js";
 import { notFound, ServiceError, unavailable } from "./query.js";
+import { SECRET_SECTION, secretsRefusal } from "./secrets.js";
 
 export const themeChoice = z.enum(["system", "light", "dark"]);
 export const profile = z.object({
@@ -18,6 +19,11 @@ export const profile = z.object({
   theme: themeChoice,
   may_admin: z.boolean(),
   /**
+   * Whether the Secrets section opens for this caller. Always sent; optional
+   * because an api from before it sends none, which reads as no.
+   */
+  may_open_secrets: z.boolean().optional(),
+  /**
    * The version of the reader's access: a digest of its roles and the
    * attributes row rules and masking read. A browser drops the screens and
    * answers it kept when it changes.
@@ -27,7 +33,7 @@ export const profile = z.object({
 });
 type Person = Omit<
   z.infer<typeof profile>,
-  "may_admin" | "kind" | "access_version"
+  "may_admin" | "may_open_secrets" | "kind" | "access_version"
 >;
 
 export function requireSession(
@@ -125,17 +131,24 @@ export function createPreferences({
           status,
           ...(reason !== undefined && { reason }),
         });
-      let may_admin: boolean | undefined;
+      let may_admin: boolean;
+      let may_open_secrets: boolean;
       try {
-        const decisions = await authorizer.authorize(
+        const [admin, ops, open = false] = await authorizer.authorize(
           principal,
-          { admin: ADMIN_ACTIONS, ops: ["read"] },
+          { admin: ADMIN_ACTIONS, ops: ["read"], secret: ["open"] },
           [
             { kind: "admin", id: "preferences", attr: {} },
             { kind: "ops", id: "stack", attr: {} },
+            // Asked here, so the app never tries the route, which records a refusal.
+            // It is the page's entry, so only a browser session gets it, as for hints.
+            ...(secretsRefusal(principal, "hints") === null
+              ? [SECRET_SECTION]
+              : []),
           ],
         );
-        may_admin = decisions.some((allowed) => allowed);
+        may_admin = admin === true || ops === true;
+        may_open_secrets = open;
       } catch (cause) {
         await record("deny", "unavailable", "authorizer_unavailable");
         throw unavailable(cause);
@@ -192,6 +205,7 @@ export function createPreferences({
         ...profile,
         theme: theme_chosen ? profile.theme : defaultTheme,
         may_admin,
+        may_open_secrets,
         access_version: accessVersion(principal),
       };
     });

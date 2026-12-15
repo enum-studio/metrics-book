@@ -649,7 +649,8 @@ def test_a_changed_macro_of_a_hook_refuses_a_state_run_and_no_other(
     refusal = refused.value.refusals[0]
     assert refusal.code == "state_baseline_project_changed"
     assert (refusal.suggestion or "").startswith("Nothing was built. Build everything")
-    assert [step.name for step in steps(context.run_id)] == ["dbt select"]
+    (selected,) = steps(context.run_id)
+    assert (selected.name, selected.status) == ("dbt select", "failed")
     # Any other run goes on, and a whole one starts over.
     assert models_built(transformed(runs, {"select": "fct_orders"})) == {FCT_ORDERS}
     published(runs, {})

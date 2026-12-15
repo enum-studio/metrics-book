@@ -451,3 +451,31 @@ it.each([403, 503])("shows the api's refusal or error (%s)", async (status) => {
     "Search is unavailable.",
   );
 });
+
+it("lists a report found by its purpose under Reports and opens its page", async () => {
+  await open({
+    ...answer,
+    truncated: false,
+    anchors: [
+      {
+        kind: "page",
+        id: "page:partners/gaps",
+        name: "Partner gaps in EU",
+        score: 0.016,
+        summary: "Where are we short of partners?",
+        aliases: [],
+        from_template: false,
+      },
+      ...hits.filter(({ kind }) => kind === "report"),
+    ],
+  });
+  await tick();
+  expect(groups()).toEqual(["Reports2"]);
+  const link = [...document.querySelectorAll("main a")].find((each) =>
+    each.textContent.includes("Partner gaps in EU"),
+  );
+  expect(link?.getAttribute("href")).toBe("/pages/partners/gaps");
+  expect(link?.textContent).toContain("Where are we short of partners?");
+  // A question never matches a title exactly; its report is still an answer.
+  expect(text()).not.toContain("No strong match");
+});

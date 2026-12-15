@@ -15,26 +15,23 @@ anchors:
 models:
   - name: fct_web_analytics_base__daily_sessions
     description: |
-      ### Description
-      One row per day, marketing channel and device: how many visits the web shop had, and how many of them added to cart, started checkout, bought and stayed engaged. It is the one place web visits are counted, so every traffic and conversion metric agrees.
+      One row per day, marketing channel and device: web shop visits, and how many added to cart, started checkout, bought and stayed engaged.
 
-      ### Business purpose and context
-      - **Primary domain**: Web analytics
-      - **Key stakeholders**: Marketing for traffic by channel; the commercial team for conversion through the shop's funnel; product for behaviour by device
-      - **Business need addressed**: How many people visit the shop, from where and on what, and how far they get before they buy
+      **Purpose:** Shows traffic by channel and device and how far visits get before they buy, for marketing and the shop's conversion work.
 
-      ### Data overview
-      - **Data grain**: One row per day, channel and device
-      - **Coverage and scope**: The web shop, every channel and the three device types, every day the data holds; store visits are not tracked
+      **How it is worked out:**
 
-      ### Key business rules
-      - **Rules and calculations**: One session is one tracked visit. The channel is the one orders and ad spend carry, so the three break down alike
-      - **Edge cases**: Store visits have no rows, so sessions are compared only with the orders placed online. Sessions that added to cart, started checkout, bought or were engaged are counted within the day's sessions, not added to them. A purchase is counted on the day of the order, and a test order or one cancelled later still counts as one
+      1. One session is one tracked visit, however many pages it viewed.
+      2. Sessions that added to cart, started checkout, bought or were engaged are counted within the day's sessions, not added to them.
+      3. In the sample data the channel is the one orders and ad spend carry, so the three break down alike.
 
-      ### Usage
-      - **Primary use cases**: Sessions by day, channel and device; add to cart rate; conversion rate, checkout completion rate and engagement rate
-      - **Join to**: orders and ad spend on channel and day, through the date model in the high-level package
-      - **Caveats**: Counts of sessions can be added across rows, but a person who visits twice is two sessions, so they are visits, not visitors
+      **Leaves out:** Store visits, which are not tracked here.
+
+      **Known limits:**
+
+      - Sessions are visits, not visitors. A person who visits twice is two sessions.
+      - A purchase is counted on the day of the order. In the sample data a test order or one cancelled later still counts.
+      - Compare sessions only with orders placed online.
     config:
       <<: *layer
       sorted_by: session_date

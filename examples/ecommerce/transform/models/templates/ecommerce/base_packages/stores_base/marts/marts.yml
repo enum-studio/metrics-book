@@ -15,26 +15,21 @@ anchors:
 models:
   - name: fct_stores_base__daily_store_visits
     description: |
-      ### Description
-      One row per day and store: how many people came in, counted at the door. It is the one place store visits are counted, so every store traffic metric agrees.
+      One row per day and store: the people counted at the store's door.
 
-      ### Business purpose and context
-      - **Primary domain**: Stores
-      - **Key stakeholders**: Store operations for footfall by store and weekday; the commercial team for how many visits turn into orders
-      - **Business need addressed**: How many people visit each store, so the store's orders can be set against its traffic
+      **Purpose:** Shows store traffic, so each store's orders can be set against its visits to get a store conversion rate.
 
-      ### Data overview
-      - **Data grain**: One row per day and store
-      - **Coverage and scope**: Every physical store, every day the data holds. Visits to the web shop are web sessions and are not here
+      **How it is worked out:**
 
-      ### Key business rules
-      - **Rules and calculations**: A visit is one person counted at the door, so the same person coming back is another visit
-      - **Edge cases**: A day with no row has no count, which is not the same as zero visits. A store's orders can be taken with no visit counted if the door counter missed them
+      1. A visit is one person counted at the door, so the same person coming back is another visit.
+      2. The counts are passed on as recorded. Nothing is adjusted.
 
-      ### Usage
-      - **Primary use cases**: Visits by day and store; store conversion rate when set against the store's orders
-      - **Join to**: orders on location_id and the day, through the date model in the high-level package
-      - **Caveats**: Visits are people counted, not buyers. A store's order count and its visits are both needed for a conversion rate
+      **Leaves out:** Visits to the web shop, which are web sessions.
+
+      **Known limits:**
+
+      - A day with no row has no count, which is not the same as zero visits.
+      - Visits are people counted, not buyers. A conversion rate needs the store's orders for the same `location_id` and day.
     config:
       <<: *layer
       sorted_by: store_visit_date

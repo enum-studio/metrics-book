@@ -23,6 +23,7 @@ type Catalog = Parameters<typeof boundPlan>[0];
 /** A catalog whose served run recorded `columns` for each relation. */
 const recording = (columns: Record<string, string[]>): Catalog =>
   ({
+    lineage: new Map(),
     recorded: {
       run: "run_1",
       relations: new Set(Object.keys(columns)),
@@ -124,6 +125,63 @@ it("never keeps a binding above BIND_MAX_BYTES", async () => {
   expect(planBinds().values).toBe(kept);
   // 1,500 outputs at 64 bytes a slot at least are above the limit.
   expect(1500 * 64).toBeGreaterThan(BIND_MAX_BYTES);
+});
+
+// A name the two warehouses read differently is the query's fault and fails on
+// every retry, so the answer is a 400 that names it. It stays refused.
+it.each([
+  ["tenureMonths", "tenure_months"],
+  ["hasAccess", "has_access"],
+  ["ARPUByMonth", "arpu_by_month"],
+  ["Phone", "phone"],
+])("refuses an output named %s as the query's fault", async (name, lower) => {
+  const catalog = recording({ orders: ["customer"] });
+  const plan = `select "orders"."customer" as "${name}" from marts.orders "orders"`;
+  for (let asked = 0; asked < 2; asked++)
+    await expect(bind(catalog, plan)).rejects.toMatchObject({
+      status: 400,
+      code: "invalid_query",
+      retryAfter: undefined,
+      message: `The query names a column ${name}. Write it in lower case with underscores: ${lower}.`,
+      field: name,
+      value: name,
+      suggestion: expect.stringContaining(lower) as string,
+    });
+  expect(await bind(catalog, plan.replace(name, lower))).toBeDefined();
+});
+
+it("refuses every other name the warehouses read differently, without inventing a spelling", async () => {
+  const catalog = recording({ orders: ["customer"] });
+  for (const [plan, name] of [
+    ['select o.customer as "ſid" from marts.orders o', "ſid"],
+    ['select o.customer as "Kr. Total" from marts.orders o', "Kr. Total"],
+    ['select "O".customer as x from marts.orders "O"', "O"],
+    ['select o.customer as x from marts."ORDERS" o', "ORDERS"],
+  ] as const)
+    await expect(bind(catalog, plan)).rejects.toMatchObject({
+      status: 400,
+      field: name,
+    });
+  await expect(
+    bind(catalog, 'select o.customer as "Kr. Total" from marts.orders o'),
+  ).rejects.toMatchObject({
+    message:
+      "The query names a column Kr. Total. Write it in lower case with underscores.",
+  });
+  await expect(
+    bind(catalog, 'select o.customer as "X\n# Heading" from marts.orders o'),
+  ).rejects.toMatchObject({ status: 400, value: "X # Heading" });
+});
+
+it("keeps the answer of a column the record does not list and of another shape", async () => {
+  const catalog = recording({ orders: ["customer"] });
+  await expect(bind(catalog, reads("secret"))).rejects.toMatchObject({
+    status: 503,
+    field: "orders.secret",
+  });
+  await expect(
+    bind(catalog, "select o.customer as x from marts.orders o for update"),
+  ).rejects.toMatchObject({ status: 503, field: "aql" });
 });
 
 const db = new pg.Pool({ connectionString: roleUrl("migrator") });

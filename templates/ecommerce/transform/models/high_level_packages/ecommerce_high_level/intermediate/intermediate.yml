@@ -11,21 +11,20 @@ anchors:
 models:
   - name: int_ecommerce_high_level__find_line_unit_costs
     description: |
-      ### Description
-      One row per order line, with what one unit of the item cost to buy in at the time of the order, and the line's own columns the order line profit mart reads. Sits between the order line, variant and stock count marts and the order line profit mart.
+      One row per order line, with what one unit of its item cost to buy in at the time of the order.
 
-      ### Transformation purpose
-      - **Pipeline layer**: Business rules
-      - **Transformation objectives**: Give every order line the unit cost of its day, not today's cost, so cost of goods follows the prices paid when the stock came in
-      - **Pipeline position**: fct_orders_base__order_lines, fct_orders_base__orders, dim_products_base__variants and fct_inventory_base__stock_snapshots, then this model, then fct_ecommerce_high_level__order_line_profits
+      **Purpose:** Lets profit follow the cost paid when the stock came in, not today's cost, so the cost of goods on a past sale does not move when costs change.
 
-      ### Key business logic
-      - **Main transformations**: The cost of a variant from the stock count of the Monday of the order's week. The line's ids, day, country, customer type, flags, quantities, sales and refunds, its order's first-order flag and its variant's category come along unchanged
-      - **Business rules implemented**: A variant costs the same in both warehouses. A gift card costs nothing, since it is paid for and not bought in
-      - **Edge cases**: If the order week has no usable cost, the model takes the cost on the variant's earliest stock count, including for a gap later in the series. A non-gift-card variant without either cost has a null cost
+      **How it is worked out:**
 
-      ### Context
-      - **Key stakeholders**: The order line profit mart, and through it cost of goods and contribution
+      1. A variant's cost is the one on the stock count of the Monday of the order's week.
+      2. When that week has no count with a cost, the cost on the variant's first count is used, also for a later gap.
+      3. A variant costs the same in both warehouses. If the counts differ, the higher cost is used.
+      4. A gift card costs nothing.
+
+      **Known limits:**
+
+      - A variant never counted has no cost, unless it is a gift card.
     config:
       <<: *layer
       meta:
@@ -73,21 +72,23 @@ models:
 
   - name: int_ecommerce_high_level__calculate_return_rates
     description: |
-      ### Description
-      One row per product category, shipping country and month, with the share of sales that customers have sent back in the year before. Sits between the order line and variant marts and the order line profit mart.
+      One row per product category, shipping country and month, with the share of sales that customers sent back in the year before.
 
-      ### Transformation purpose
-      - **Pipeline layer**: Business rules
-      - **Transformation objectives**: Expect returns for orders that are too recent to have had theirs yet
-      - **Pipeline position**: fct_orders_base__order_lines and dim_products_base__variants, then this model, then fct_ecommerce_high_level__order_line_profits
+      **Purpose:** Gives profit a return rate to expect on orders whose returns are still coming in, so recent profit is not overstated.
 
-      ### Key business logic
-      - **Main transformations**: Net sales and the net sales of received returns, totalled per category, country and month, then summed over the 12 months that ended two months before each month
-      - **Business rules implemented**: Only sold items count. The two month gap lets recent returns come in. The first two months of the history have no such past, so they use the history's first 12 months
-      - **Edge cases**: A category with sales and no returns gets 0. A category and country with no sales in the 12 months have no rate, which is null
+      **How it is worked out:**
 
-      ### Context
-      - **Key stakeholders**: The order line profit mart, for expected returns and the cost of the goods expected to be kept
+      1. A month's rate is the net sales that came back with returned units, over all net sales, in the 12 months that ended two months before it, since returns arrive late.
+      2. A line's returned net sales are its net sales times the share of its units returned.
+      3. Every category and country that sold has a row for each month from the first to the last month with sales.
+      4. The first two months have no past and use the first 12 months of history.
+
+      **Leaves out:** Cancelled orders, gift cards and lines whose variant is unknown.
+
+      **Known limits:**
+
+      - The rate is empty when the past had no sales.
+      - The first two months use a rate that includes their own returns.
     config:
       <<: *layer
       meta:
@@ -109,21 +110,22 @@ models:
 
   - name: int_ecommerce_high_level__calculate_daily_movements
     description: |
-      ### Description
-      One row per variant, warehouse and day with a sale, a return or a delivery, with the units of each. Sits between the order line and stock delivery marts and the daily stock grid.
+      One row per variant, warehouse and day with a sale, a return or a delivery, with the units of each.
 
-      ### Transformation purpose
-      - **Pipeline layer**: Business rules
-      - **Transformation objectives**: Count the units that move in and out of each warehouse once per day, from orders and from deliveries
-      - **Pipeline position**: fct_orders_base__order_lines and fct_inventory_base__stock_receipts, then this model, then int_ecommerce_high_level__create_variant_days
+      **Purpose:** Shows how much of a variant each warehouse sold, had returned and received on a day, so stock can be set against demand.
 
-      ### Key business logic
-      - **Main transformations**: Units sold, full-price units sold, units returned and net sales totalled on the order's day, units received on the delivery's day, then both side by side
-      - **Business rules implemented**: Only sold items sell: a cancelled order or a gift card sells nothing. Store orders sell from the stores' warehouse and every other order from the online warehouse
-      - **Edge cases**: A day with a sale and a delivery is one row. A column with nothing that day is 0
+      **How it is worked out:**
 
-      ### Context
-      - **Key stakeholders**: The daily stock grid, and through it sell-through and units sold per week
+      1. A store order sells from the stores' warehouse, any other order from the online warehouse.
+      2. Units sold, units returned and net sales after refunds are counted on the day of the order.
+      3. Full price units are the units sold without a sale price. A discount code does not change that.
+      4. Units received are counted on the day the stock came in.
+
+      **Leaves out:** Cancelled orders, gift cards and lines without a variant.
+
+      **Known limits:**
+
+      - A return or refund sits on the day of its order, not the day it came back.
     config:
       <<: *layer
       meta:
@@ -153,21 +155,20 @@ models:
 
   - name: int_ecommerce_high_level__create_variant_days
     description: |
-      ### Description
-      One row per variant, warehouse and day, from the first day on or after the first stock count of all on which the variant sold, came in or was counted there, to the last day of the data. Each day carries the latest stock count and the day's movements. Sits between the stock count and movement models and the variant day mart.
+      One row per variant, warehouse and day, from the first day the variant sold, came in or was counted there to the last order day.
 
-      ### Transformation purpose
-      - **Pipeline layer**: Business rules
-      - **Transformation objectives**: Make a day for every day a variant could sell from the first stock count on, so no sold unit drops out of the grid and stock can be read for any day in it
-      - **Pipeline position**: int_ecommerce_high_level__calculate_daily_movements, fct_inventory_base__stock_snapshots and dim_ecommerce_high_level__dates, then this model, then fct_ecommerce_high_level__variant_days
+      **Purpose:** Puts stock on hand, its value and the day's sales on one row for every day a variant could sell, so stock cover, stock-outs and slow stock can be judged by day.
 
-      ### Key business logic
-      - **Main transformations**: Every day of the dates mart from a variant's first day on, which is never before the first stock count of all, each given the latest stock count on or before it, then the day's movements
-      - **Business rules implemented**: Units on hand do not move between counts, so a Wednesday shows the Monday's count even after the Tuesday's sales
-      - **Edge cases**: Sales and deliveries before the first stock count of all get no row, since stock is unknown then. A day before the variant's own first count takes that first count. A missed count is carried on from the one before. A day without movements has zeros
+      **How it is worked out:**
 
-      ### Context
-      - **Key stakeholders**: The variant day mart, for stock value, sell-through and dead stock
+      1. The days start at the first stock count of all. Earlier sales are left out because stock is unknown then.
+      2. A day takes the latest weekly count on or before it. Days before a variant's own first count take that count.
+      3. Units sold, returned and received are the day's own, zero when there are none.
+
+      **Known limits:**
+
+      - Stock is not moved between counts.
+      - Counts are expected on Mondays. A count on another day is passed over.
     config:
       <<: *layer
       meta:
@@ -207,21 +208,16 @@ models:
 
   - name: int_ecommerce_high_level__calculate_abc_grades
     description: |
-      ### Description
-      One row per variant, with its ABC grade: how much of the shop's net sales it made in the 365 days up to the last day of the data. Sits between the order line, variant and dates marts and the variant grade mart.
+      One row per variant, with its ABC grade: how much of the shop's net sales it made in the 365 days up to the last order day.
 
-      ### Transformation purpose
-      - **Pipeline layer**: Business rules
-      - **Transformation objectives**: Tell the few variants that make most of the sales from the long tail, so buying can keep the first in stock and clear the rest
-      - **Pipeline position**: fct_orders_base__order_lines, dim_products_base__variants and dim_ecommerce_high_level__dates, then this model, then dim_ecommerce_high_level__variant_grades
+      **Purpose:** Separates the few variants that earn most of the sales from the long tail, so buying knows what to keep in stock and what to clear.
 
-      ### Key business logic
-      - **Main transformations**: Net sales per variant over the 365 days up to and including the last day of the dates mart, ranked from the highest, each with the share of all net sales made by the variants up to and including it
-      - **Business rules implemented**: Grade a while that share is at most 0.80, b while it is at most 0.95, c for the rest. Net sales are of sold items, after refunds. The last day is the last order day, not today, so a build on the same data always grades the same
-      - **Edge cases**: A variant with no sales in the 365 days is c. Variants with equal sales are ranked by variant_id, so the grade does not change between builds
+      **How it is worked out:**
 
-      ### Context
-      - **Key stakeholders**: Buying and merchandising, through the variant grade mart
+      1. Net sales are of sold items, after refunds, for the last order day and the 364 before it, not today, so a rebuild gives the same grades.
+      2. Variants are ranked from the highest net sales, equal sales by variant id.
+      3. Going down, a variant is a while the sales so far are at most 80% of the total, b up to 95%, c after that.
+      4. A variant with no sales is c.
     config:
       <<: *layer
       meta:
@@ -241,21 +237,22 @@ models:
 
   - name: int_ecommerce_high_level__calculate_order_profits
     description: |
-      ### Description
-      One row per order with a sold item, with its net sales after refunds and its gross profit. Sits between the order line profit mart and the customer lifetime and cohort month marts.
+      One row per order with a sold item, with its net sales after refunds and its gross profit.
 
-      ### Transformation purpose
-      - **Pipeline layer**: Business rules
-      - **Transformation objectives**: Work out an order's gross profit once, the way the profit dataset counts it, for every mart that follows customers over time
-      - **Pipeline position**: fct_ecommerce_high_level__order_line_profits, then this model, then fct_ecommerce_high_level__customer_lifetimes and fct_ecommerce_high_level__cohort_months
+      **Purpose:** Gives customer value and cohort payback a profit for each order, so retention and marketing can see which customers earn back what they cost.
 
-      ### Key business logic
-      - **Main transformations**: The order's sold items summed: net sales less refunds, and that less the cost of goods sold
-      - **Business rules implemented**: Gross profit is net sales after refunds less the cost of the goods the customer kept, as total gross profit in the profit dataset
-      - **Edge cases**: A line without a unit cost adds no cost. An order with no sold item, such as a cancelled order or a gift card alone, has no row
+      **How it is worked out:**
 
-      ### Context
-      - **Key stakeholders**: The customer lifetime and cohort month marts, and through them retention, marketing and finance
+      1. Only sold items count. Cancelled orders and gift cards add nothing.
+      2. Net sales are the lines' net sales less their refunds.
+      3. Gross profit is those net sales less the cost of the goods the customer kept.
+
+      **Leaves out:** Orders with no sold item.
+
+      **Known limits:**
+
+      - A line without a unit cost adds no cost, so its profit is its whole net sales.
+      - Expected returns are not taken off.
     config:
       <<: *layer
       meta:

@@ -187,6 +187,45 @@ except ProcessLookupError:
     results['descendant_reaped'] = True
 else:
     results['descendant_reaped'] = False
+# Sessions side by side: each is refused alone, and nothing outlives them.
+from metrics_book_runner.descendants import descendant_ids
+asked = ['identity', 'crash', 'descendant', 'fifo']
+beside = {}
+def work(child):
+    operation = asked.pop()
+    beside[operation] = child.call(operation)
+refused = native.side_by_side([], 4, work, timeout=10)
+try:
+    os.kill(beside['descendant'], 0)
+except ProcessLookupError:
+    reaped = True
+else:
+    reaped = False
+results['side_by_side'] = {
+    'refused': refused, 'answered': sorted(beside), 'reaped': reaped,
+    'uid': beside['identity']['uid'], 'left': sorted(descendant_ids(set()))}
+# A stop during a read ends as the stop, not as a failed cleanup, which would
+# refuse every later child of this process.
+import signal
+from metrics_book_runner.cli import stop
+def stopped(count):
+    entered = []
+    def work(child):
+        entered.append(child.process.pid)
+        if entered.index(child.process.pid) == count - 1:
+            os.kill(os.getpid(), signal.SIGTERM)
+        child.call('no answer')
+    previous = signal.signal(signal.SIGTERM, stop)
+    try:
+        native.side_by_side([], count, work, timeout=60)
+    except BaseException as error:
+        ended = type(error).__name__
+    else:
+        ended = None
+    finally:
+        signal.signal(signal.SIGTERM, previous)
+    return [len(entered), ended, sorted(descendant_ids(set()))]
+results['stopped'] = [stopped(1), stopped(3)]
 # A child that never says it is ready is stopped at the session's start bound.
 from metrics_book_runner.context import BENCHMARK_DEADLINE
 token = BENCHMARK_DEADLINE.set(time.monotonic() + 2)
@@ -282,6 +321,14 @@ def test_compromised_native_child_has_only_the_steps_authority(
             "suggestion",
         }
     assert report["descendant_reaped"]
+    assert report["side_by_side"] == {
+        "refused": 2,
+        "answered": ["descendant", "identity"],
+        "reaped": True,
+        "uid": 1000,
+        "left": [],
+    }
+    assert report["stopped"] == [[1, "Stopped", []], [3, "Stopped", []]]
     assert report["record"].startswith("rollback_no_nonempty_run:")
     assert not report["columns_asked"]
     assert report["served"] == []

@@ -316,6 +316,60 @@ it("lists only the pages a person may view and drops an emptied group", async ()
   ]);
 });
 
+it("names a team by its home's heading, to its members and admins only", async () => {
+  const names = async (roles: string[]) => {
+    const built = build([]);
+    const app = application(built.auth, real);
+    return (await body(await get(app, "/shell", await signIn(built, roles))))
+      .team_names;
+  };
+  await migrator.query(
+    `insert into team_home (role, heading, updated_by) values
+      ('finance_viewer', 'Money team', 'test'), ('other_lens', 'Other lens', 'test'),
+      ('viewer', 'Everyone', 'test')`,
+  );
+  try {
+    expect(await names(["admin"])).toEqual({
+      finance_viewer: "Money team",
+      other_lens: "Other lens",
+    });
+    expect(await names(["finance_viewer", "viewer"])).toEqual({
+      finance_viewer: "Money team",
+    });
+    expect(await names(["viewer"])).toBeUndefined();
+    // Only people have a home, so nobody else learns its heading.
+    const service = createPageService({
+      pages: catalog,
+      pool,
+      authorizer: real,
+      catalog: datasets,
+      catalogService: createCatalogService({
+        commit: "0000000000000000000000000000000000000000",
+        catalog: datasets,
+        pool,
+        authorizer: real,
+        audit,
+      }),
+      audit,
+    });
+    for (const kind of ["service_account", "anonymous"] as const)
+      expect(
+        await service.getShell({
+          kind,
+          id: kind,
+          roles: ["admin", "finance_viewer"],
+          attributes: {},
+          via: "api",
+          client_id: null,
+        }),
+      ).not.toHaveProperty("team_names");
+  } finally {
+    await migrator.query(
+      "delete from team_home where role in ('finance_viewer','other_lens','viewer')",
+    );
+  }
+});
+
 it("lists only the key numbers whose dataset the reader may describe, the demo's visitor included", async () => {
   const built = build([]);
   // One sales metric (orders) and one finance metric (margins, restricted).
@@ -697,6 +751,51 @@ it("hides a built-in dimension-only table whose inferred dataset cannot be descr
   ).toEqual([
     { blocks: [{ table: { rows: "orders.id", dataset: "orders" } }] },
   ]);
+});
+
+it("drops a hint that links a metric the reader may not describe, and keeps what it explains", async () => {
+  const built = build([]);
+  const secret = (where: string) => ({
+    hint: `${where} leaves out [[margins.margin]].`,
+    hint_metrics: [hiddenMetric],
+  });
+  const plain = { hint: "Counts [[orders]].", hint_metrics: [metric] };
+  const hinted = {
+    ...page("hinted", "Hinted", "everyone"),
+    ...secret("The page"),
+  };
+  hinted.sections = [
+    {
+      title: "Orders",
+      ...secret("The section"),
+      blocks: [
+        { kpi_tiles: { metrics: [metric], ...secret("The block") } },
+        { trend: { metrics: [metric], ...plain } },
+      ],
+    },
+  ];
+  const app = application(built.auth, real, { ...catalog, pages: [hinted] });
+  const viewer = await signIn(built, ["viewer"]);
+  const answer = await body(await get(app, "/pages/hinted", viewer));
+  expect(answer.hint).toBeUndefined();
+  expect(answer.sections).toEqual([
+    {
+      title: "Orders",
+      blocks: [
+        { kpi_tiles: { metrics: [metric] } },
+        { trend: { metrics: [metric], hint: plain.hint } },
+      ],
+    },
+  ]);
+  expect(JSON.stringify(answer)).not.toContain("margin");
+  const admin = await body(
+    await get(app, "/pages/hinted", await signIn(built, ["admin"])),
+  );
+  expect(admin.hint).toBe(secret("The page").hint);
+  expect(JSON.stringify(admin)).toContain(secret("The section").hint);
+  expect(JSON.stringify(admin)).toContain(secret("The block").hint);
+  // The list of linked metrics is the API's own working, never an answer.
+  expect(JSON.stringify(admin)).not.toContain("hint_metrics");
 });
 
 it("drops a table that joins a dataset the reader may not describe, and names none of its metrics", async () => {
@@ -2047,4 +2146,34 @@ it("lists a project guide in the Guides tree and in get_page(guides) only to the
     [`guides\\_${tag}%`],
   );
   expect(audited.rows).toEqual([{ decision: "allow" }, { decision: "allow" }]);
+});
+
+it("says what a report is for only to a reader who may open it", async () => {
+  const built = build([]);
+  const secret = "Which partner do we drop?";
+  const about = [
+    [
+      {
+        section: "question",
+        name: "Question",
+        origin: "core" as const,
+        text: secret,
+      },
+    ],
+  ];
+  const app = application(built.auth, real, {
+    ...catalog,
+    pages: catalog.pages.map((each) =>
+      each.path === "finance/margins" ? { ...each, about } : each,
+    ),
+  });
+  const viewer = await signIn(built, ["viewer"]);
+  for (const path of ["/pages/finance/margins", "/shell", "/pages/overview"])
+    expect(await (await get(app, path, viewer)).text(), path).not.toContain(
+      secret,
+    );
+  const finance = await signIn(built, ["finance_viewer"]);
+  expect(
+    (await body(await get(app, "/pages/finance/margins", finance))).about,
+  ).toEqual(about);
 });

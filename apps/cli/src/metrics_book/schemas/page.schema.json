@@ -24,16 +24,71 @@
       "type": "string",
       "minLength": 1
     },
+    "about": {
+      "description": "What the report is for, one row per question it answers. The keys are the sections of the page documentation template: question, decision and action unless conventions.yml changes them. Every row that has one of the core sections answers all of them; a project's own section is answered once per report. A sub page without it takes its parent's. `mb quality` scores it.",
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "minProperties": 1,
+        "propertyNames": {
+          "pattern": "^[a-z][a-z0-9_]*$",
+          "patternErrorMessage": "a section is named in snake_case, like how_often"
+        },
+        "additionalProperties": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 500,
+          "pattern": "^[^\\s\\x00-\\x1f\\x7f-\\x9f](?:[^\\x00-\\x1f\\x7f-\\x9f\\u2028\\u2029]*[^\\s\\x00-\\x1f\\x7f-\\x9f])?$(?!\\n)",
+          "patternErrorMessage": "an answer is plain text on one line, with no space at either end"
+        }
+      },
+      "examples": [
+        [
+          {
+            "question": "Which orders are late?",
+            "decision": "Which orders to chase today.",
+            "action": "The operations lead calls the carrier."
+          }
+        ]
+      ]
+    },
+    "hint": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "\\S",
+      "patternErrorMessage": "a hint holds text",
+      "description": "A short explanation, at most 400 characters, that a reader opens from a small (?) beside the title: what a filter does not apply to, what a category means, why a recent month reads low. Markdown as in prose, with [[metric]] links and /catalog/terms/<name> links. An agent reads it with the page; a PDF or PowerPoint leaves it out.",
+      "examples": [
+        "The latest month reads low until every [[number_of_orders]] has synced."
+      ]
+    },
     "kind": {
       "enum": ["dashboard", "guide"],
       "default": "dashboard"
     },
     "filters": {
+      "description": "The shell.yml filters this page offers. A plain name is a filter a reader finds under + Filter. {name: market, show: always} keeps a dimension filter on the bar, even with no value. {name: customer, needed: one} is a filter the page reads nothing without: the reader chooses one value first, or one or more with needed: several.",
       "type": "array",
       "items": {
-        "type": "string",
-        "minLength": 1
-      }
+        "oneOf": [
+          { "type": "string", "minLength": 1 },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["name"],
+            "properties": {
+              "name": { "type": "string", "minLength": 1 },
+              "show": { "const": "always" },
+              "needed": { "enum": ["one", "several"] }
+            }
+          }
+        ]
+      },
+      "suggestion": "Use a filter's name, {name: market, show: always} or {name: customer, needed: one}.",
+      "examples": [
+        ["period", { "name": "market", "show": "always" }, "channel"]
+      ]
     },
     "exports": {
       "type": "array",
@@ -89,6 +144,7 @@
             "type": "string",
             "minLength": 1
           },
+          "hint": { "$ref": "#/properties/hint" },
           "blocks": {
             "type": "array",
             "items": {
@@ -176,6 +232,7 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
+        "hint": { "$ref": "#/properties/hint" },
         "draw": {
           "type": "string",
           "pattern": "^[a-z][a-z0-9_]*$",
@@ -310,6 +367,7 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
+        "hint": { "$ref": "#/properties/hint" },
         "draw": {
           "type": "string",
           "pattern": "^[a-z][a-z0-9_]*$",
@@ -421,6 +479,7 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
+        "hint": { "$ref": "#/properties/hint" },
         "draw": {
           "type": "string",
           "pattern": "^[a-z][a-z0-9_]*$",
@@ -1074,6 +1133,7 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
+        "hint": { "$ref": "#/properties/hint" },
         "draw": {
           "type": "string",
           "pattern": "^[a-z][a-z0-9_]*$",
@@ -1126,6 +1186,12 @@
           "description": "A dimension of the points' model the reader may also pick, to colour the points by it.",
           "examples": ["stores.store_type"]
         },
+        "image": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_]*\\.[a-z][a-z0-9_]*$",
+          "description": "A dimension of the map's dataset holding a small photo of each point, shown in the list of a map with places. Its value is the picture itself as text: data:image/webp;base64, data:image/png;base64 or data:image/jpeg;base64, up to 200,000 characters; 10,000 is plenty for a thumbnail. Another model's dimension is fine when it has one value per point.",
+          "examples": ["store_photos.thumbnail_image"]
+        },
         "views": {
           "type": "array",
           "items": {
@@ -1145,6 +1211,61 @@
           "type": "string",
           "minLength": 1,
           "description": "The dataset holding the points and every metric; required when several datasets hold them."
+        },
+        "places": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "name": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 60,
+                "pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f]*$",
+                "patternErrorMessage": "must hold no control characters",
+                "description": "The place as a reader knows it."
+              },
+              "bounds": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "west": { "type": "number", "minimum": -180, "maximum": 180 },
+                  "south": { "type": "number", "minimum": -85, "maximum": 85 },
+                  "east": { "type": "number", "minimum": -180, "maximum": 180 },
+                  "north": { "type": "number", "minimum": -85, "maximum": 85 }
+                },
+                "required": ["west", "south", "east", "north"],
+                "description": "The place's edges in degrees, west less than east and south less than north, each side 0.01 to 5 degrees."
+              }
+            },
+            "required": ["name", "bounds"]
+          },
+          "minItems": 1,
+          "maxItems": 30,
+          "description": "The places this map shows in street detail, each name once; the map opens on the first. The map_tiles job fetches their OpenStreetMap tiles and the app serves them.",
+          "examples": [
+            [
+              {
+                "name": "Lisbon",
+                "bounds": {
+                  "west": -9.25,
+                  "south": 38.68,
+                  "east": -9.08,
+                  "north": 38.8
+                }
+              },
+              {
+                "name": "Porto",
+                "bounds": {
+                  "west": -8.7,
+                  "south": 41.12,
+                  "east": -8.55,
+                  "north": 41.19
+                }
+              }
+            ]
+          ]
         },
         "link": {
           "type": "string",
@@ -1192,6 +1313,7 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
+        "hint": { "$ref": "#/properties/hint" },
         "draw": {
           "type": "string",
           "pattern": "^[a-z][a-z0-9_]*$",
@@ -1271,6 +1393,7 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
+        "hint": { "$ref": "#/properties/hint" },
         "draw": {
           "type": "string",
           "pattern": "^[a-z][a-z0-9_]*$",
@@ -1561,6 +1684,7 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
+        "hint": { "$ref": "#/properties/hint" },
         "script": {
           "type": "string",
           "pattern": "^[a-z][a-z0-9_]*$"
@@ -1586,6 +1710,50 @@
           "minLength": 1,
           "description": "The entity page the block may open, such as stores/[store]. From a click, the script calls Anfra.block.open(key) and the app opens that page for the key, keeping the page's filters.",
           "examples": ["stores/[store]"]
+        },
+        "links": {
+          "type": "array",
+          "uniqueItems": true,
+          "minItems": 1,
+          "maxItems": 8,
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": "More entity pages the block may open, beside link. The script names one of them with Anfra.block.open(key, page), page being the declared page exactly as written here, such as people/[member]; any other page is refused. Anfra.block.open(key) opens link.",
+          "examples": [["people/[member]", "venues/[venue]"]]
+        },
+        "settings": {
+          "type": "object",
+          "minProperties": 1,
+          "maxProperties": 16,
+          "propertyNames": {
+            "pattern": "^[a-z][a-z0-9_]{0,39}$"
+          },
+          "additionalProperties": {
+            "type": ["string", "number", "boolean", "array"],
+            "minLength": 1,
+            "maxLength": 200,
+            "minimum": -1000000000000000,
+            "maximum": 1000000000000000,
+            "minItems": 1,
+            "maxItems": 12,
+            "items": {
+              "type": ["string", "number", "boolean"],
+              "minLength": 1,
+              "maxLength": 200,
+              "minimum": -1000000000000000,
+              "maximum": 1000000000000000
+            }
+          },
+          "description": "Plain values for the script, so one script draws many blocks. It reads them as data in Anfra.block.inputs.settings. A value is text, a number, true, false or a short list of them. Text written as a model or dataset of the project, a dot and a name, such as dim_stores.region, must name a field or metric it has. Everyone who may see the block can read them, so write no secret here.",
+          "examples": [
+            {
+              "rows": "dim_stores.region",
+              "metric": "sales.number_of_orders",
+              "floor": 30
+            }
+          ]
         },
         "width": {
           "enum": ["full", "half", "third"],

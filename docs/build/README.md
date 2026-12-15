@@ -143,7 +143,7 @@ The guard does not stop Docker or affect other stacks on the machine.
 Rotate only cases that share one mechanism and retain a cheap decision-level
 proof for every case on every run. Never rotate containment or access decisions.
 Pass unique case names, a positive window and repository-relative Git input pathspecs, including the test and helper.
-Changes since the merge base with `main`, including uncommitted files, force the whole family. Missing history fails.
+Changes since the merge base with `main` or `origin/main`, whichever is closer, including uncommitted files, force the whole family. Missing history fails.
 A checkout whose `refs/worktree/changes-base` is set compares with that commit; the merge gate points it at the last main SHA whose gate run passed, so every landing since forces its families.
 Without it, a detached checkout at a commit `main` or `origin/main` holds compares with the merge base of that commit's parents, which misses earlier commits of the same push. A shallow one fails.
 `MB_TEST_ROTATION_BASE=<ref>` compares inputs with that ref instead, including uncommitted and untracked files.

@@ -1,0 +1,22 @@
+# Two tags the order lines carry, and one nothing here holds. A run that locks a
+# column with every tag of the project shows only by the third: the models say of
+# the other two, column by column, who carries them.
+tags:
+  pii:
+    description: Identifies a person.
+    applies_when: A column holds a person's contact details.
+    examples: [email]
+    mask: sha256
+    aggregates: count_only
+  cost:
+    description: What the shop pays for a product.
+    applies_when: A column holds a purchase price or a sum of them.
+    examples: [unit_cost]
+    mask: deny
+    aggregates: deny
+  salary:
+    description: What the shop pays a person.
+    applies_when: A column holds a wage or a sum of them.
+    examples: [monthly_wage]
+    mask: deny
+    aggregates: deny

@@ -305,11 +305,12 @@ def field(
     owner: str = "customers",
     model: str | None = None,
     type: str | None = None,
+    bare: bool = False,
 ) -> AmlField:
     path = Path("semantic/x.aml")
     return AmlField(
         kind, name, owner, None, type, None, False, False, (), definition, None,
-        path, 1, 1, model,
+        path, 1, 1, model, bare,
     )  # fmt: skip
 
 
@@ -773,6 +774,116 @@ def test_a_metric_names_what_its_selects_group_and_relationships_read() -> None:
     ):  # fmt: skip
         assert tags_of(graph, f"metric:shop.{name}") == [SECRET], name
         assert fallback(name) is True, name
+
+
+def bare_fields() -> tuple[AmlField, ...]:
+    """Dimensions that write no definition, over a mart of `email`, which
+    carries a tag, and `id`, which does not; and what reads each of them."""
+    return (
+        field("dimension", "email", None, bare=True),
+        field("dimension", "id", None, bare=True),
+        # No such column.
+        field("dimension", "gone", None, bare=True),
+        # An empty definition is not a missing one, and a measure has no column.
+        field("dimension", "blank", None),
+        field("measure", "total", None, bare=True),
+        field("measure", "mailed", "count_distinct(customers.email)"),
+        field("dimension", "label", "{{ #SOURCE.id }} || {{ email }}"),
+    )
+
+
+def test_a_dimension_without_a_definition_takes_the_tags_of_its_own_column() -> None:
+    graph, found = linked_mart()
+    model = block("model", "customers", bare_fields(), table="marts.mart")
+    dataset = block(
+        "dataset",
+        "shop",
+        (
+            field("metric", "people", "count_distinct(customers.id)", owner="shop"),
+            field("metric", "mails", "count_distinct(customers.email)", owner="shop"),
+            field("metric", "lost", "count_distinct(customers.gone)", owner="shop"),
+        ),
+        models=("customers",),
+    )
+    semantic_nodes(graph, (model, dataset))
+    linked(graph)
+
+    apply_policy_tags(graph, found, POLICIES, (model, dataset))
+
+    def fallback(id: str) -> object:
+        return attr(graph, id, "policy_tags_fallback")
+
+    # The tagged column's tag reaches the dimension and what reads it.
+    for id in (
+        "dimension:customers.email",
+        "dimension:customers.label",
+        "metric:shop.mails",
+    ):
+        assert tags_of(graph, id) == [SECRET], id
+        assert fallback(id) is None, id
+    # Its untagged sibling takes none.
+    assert tags_of(graph, "metric:shop.people") is None
+    assert fallback("metric:shop.people") is None
+    for id in ("dimension:customers.gone", "dimension:customers.blank"):
+        assert tags_of(graph, id) == [SECRET], id
+        assert fallback(id) is True, id
+    assert tags_of(graph, "metric:shop.lost") == [SECRET]
+    assert attr(graph, "model:customers", "measure_policy_tags") == {
+        "total": [SECRET],
+        "mailed": [SECRET],
+    }
+
+
+@pytest.mark.parametrize(
+    ("name", "table", "mart", "owner"),
+    [
+        # A name that differs from the column's only by case.
+        ("ID", "marts.mart", True, "customers"),
+        # A mart the catalog does not link, a table it does not know, a query.
+        ("id", "marts.mart", False, "customers"),
+        ("id", "elsewhere.things", False, "customers"),
+        ("id", None, False, "customers"),
+        # A dimension a dataset declares on the model is not the model's own.
+        ("id", "marts.mart", True, "shop"),
+    ],
+)
+def test_a_dimension_without_a_definition_falls_back_where_its_column_is_not_plain(
+    name: str, table: str | None, mart: bool, owner: str
+) -> None:
+    graph, found = linked_mart()
+    one = field("dimension", name, None, owner=owner, model="customers", bare=True)
+    own = owner == "customers"
+    model = block("model", "customers", (one,) if own else (), table=table)
+    dataset = block("dataset", "shop", () if own else (one,), models=("customers",))
+    semantic_nodes(graph, (model, dataset))
+    if mart:
+        linked(graph)
+
+    apply_policy_tags(graph, found, POLICIES, (model, dataset))
+
+    assert SECRET in (tags_of(graph, f"dimension:customers.{name}") or [])
+    assert attr(graph, f"dimension:customers.{name}", "policy_tags_fallback") is True
+
+
+def test_a_dimension_without_a_definition_falls_back_beside_a_column_like_it() -> None:
+    # A warehouse that folds case could read either column.
+    graph, found = linked_mart()
+    dbt = Node("dbt_column:mart.Id", "dbt_column", "mart", "Id")
+    graph.add_node(dbt)
+    graph.add_edge(Edge(dbt.id, "dbt_model:mart", "column", "contains"))
+    model = block(
+        "model",
+        "customers",
+        (field("dimension", "id", None, bare=True),),
+        table="marts.mart",
+    )
+    semantic_nodes(graph, (model,))
+    linked(graph)
+
+    apply_policy_tags(graph, found, POLICIES, (model,))
+
+    assert tags_of(graph, "dimension:customers.id") == [SECRET]
+    assert attr(graph, "dimension:customers.id", "policy_tags_fallback") is True
 
 
 @pytest.mark.parametrize("mart", [True, False])

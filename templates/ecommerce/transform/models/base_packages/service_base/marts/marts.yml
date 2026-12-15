@@ -16,29 +16,23 @@ anchors:
 models:
   - name: fct_service_base__complaints
     description: |
-      ### Description
-      One row per customer service case: what the customer complained about on
-      an order, how they got in touch, when the shop first replied and when the
-      case was opened and resolved. It is the record of every case the service
-      team has handled.
+      One row per customer service case, raised on one order.
 
-      ### Business purpose and context
-      - **Primary domain**: Customer service
-      - **Key stakeholders**: The service team for open cases and handling time; operations for late, damaged and wrong deliveries; the commercial team for product quality
-      - **Business need addressed**: How often customers complain, about what, through which channel, and how fast cases are closed
+      **Purpose:** Shows how often customers complain, about what and through which channel, and how fast cases are answered and closed, for service quality and for spotting order problems.
 
-      ### Data overview
-      - **Data grain**: One row per case
-      - **Coverage and scope**: Every case on any order, of any country and sales channel; the full history
+      **How it is worked out:**
 
-      ### Key business rules
-      - **Rules and calculations**: The cases are as the service team recorded them. Time to first response and time to resolve are the hours from the case being opened to the shop's first reply and to its resolution, never rounded
-      - **Edge cases**: A case is open until it has a resolution time, so that column and the time to resolve are empty for open cases. A case nobody has answered has no first reply and no time to first response. An order can have several cases, and most orders have none, so a join to orders repeats an order once per case. Cases on test orders stay in, because the service team counts every case
+      1. `time_to_first_response_in_hours` is the hours from opening the case to the shop's first reply.
+      2. `time_to_resolve_in_hours` is the hours from opening the case to its resolution. Both keep fractions of an hour.
+      3. A case is open until it has a resolution time.
 
-      ### Usage
-      - **Primary use cases**: Complaint rate against orders, complaints by category and by contact channel, time to first response and time to resolve a case
-      - **Join to**: fct_orders_base__orders on order_id
-      - **Caveats**: Count cases per order before joining to orders, so no order is counted twice. The rate of complaints needs the number of orders from the orders mart
+      **Leaves out:** Nothing. Cases on test orders stay in.
+
+      **Known limits:**
+
+      - Each time is empty until its event happens, so an average covers answered or closed cases only.
+      - An order can have several cases and most have none. Linking to orders repeats an order once per case, so count cases per order first.
+      - A complaint rate needs the number of orders from the orders mart.
     config:
       <<: *layer
       sorted_by: complaint_created_date

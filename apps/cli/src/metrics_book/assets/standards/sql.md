@@ -605,6 +605,36 @@ unit_tests:
         - {order_line_id: oli_00000042, net_sales_excl_vat_eur: 170.00}
 ```
 
+dbt refuses a unit test of a model whose SQL calls `is_incremental()` unless the
+test says which run it means. Set `is_incremental: false` in the test you have.
+Such a model builds something else on every later run, so add a second test that
+sets it to `true` and says what the stored table holds:
+
+```yaml
+unit_tests:
+  - name: a_late_line_brings_its_whole_day_back
+    description: A later run builds each day a new line belongs to, and no other.
+    model: fct_orders_base__customer_days
+    overrides:
+      macros: {is_incremental: true}
+    given:
+      - input: this
+        format: sql
+        rows: select timestamp '2026-10-02 01:00:00' as last_loaded_timestamp
+      - input: ref('int_orders_base__order_lines')
+        rows:
+          - {order_date: 2026-10-01, customer_id: cus_1, net_sales_eur: 5.00, loaded_timestamp: 2026-10-02 01:00:00}
+          - {order_date: 2026-10-01, customer_id: cus_1, net_sales_eur: 2.00, loaded_timestamp: 2026-10-03 01:00:00}
+          - {order_date: 2026-09-30, customer_id: cus_1, net_sales_eur: 9.00, loaded_timestamp: 2026-10-01 01:00:00}
+    expect:
+      rows:
+        - {order_date: 2026-10-01, customer_id: cus_1, net_sales_eur: 7.00}
+```
+
+- `expect` is what the run writes, not the table after it.
+- Give `this` with `format: sql`. With plain rows dbt reads the column types
+  from the model's table, so the test fails wherever the table is not built yet.
+
 Mark a selection-and-renaming model like this:
 
 ```yaml
@@ -707,7 +737,7 @@ sources or row permissions may offer documentation and lineage only.
 
 ### Column profiles in the catalog
 
-Open **Columns** to see the latest successful profile and when it was measured.
+Open **Data** to see the latest successful profile and when it was measured.
 An authorized signed-in user can choose **Profile** to request a measurement.
 Null, non-null and distinct counts describe the measured rows. The screen
 identifies sampled results. The previous successful measurement stays visible
@@ -741,159 +771,111 @@ The interval accepts whole hours from 1 to 720. From the CLI, use
 3. **Help analysts choose and use the data.** Prioritize the grain,
    caveats and when this model should not be used.
 
-### Mart template (`fct_`, `dim_`)
+### The model description template
 
-Make mart descriptions self-contained: readers cannot consult upstream
-descriptions.
+A description answers five questions, always in this order. Its first words
+say what one row is. The other four are labels, each on a line of its own:
 
 ```
-### Description
-[Use 2 to 3 plain sentences. Begin with the grain, "One row per X". Explain
-what the table contains and its main business use. Mention history only
-when it affects use, such as the date from which store orders are covered.]
+One row per [thing], [what marks it off from a neighbouring thing].
 
-### Business purpose and context
-- **Primary domain**: [the business area, for example Inventory or Sales]
-- **Key stakeholders**: [name the users and their tasks, for example buying for replenishment and finance for stock valuation]
-- **Business need addressed**: [state the questions this table answers in 1 to 2 sentences]
+**Purpose:** [The questions this model helps answer and what is decided with
+the answer. One or two sentences.]
 
-### Data overview
-- **Data grain**: [identify what one row represents]
-- **Coverage and scope**: [describe countries, channels, dates, inclusions and exclusions in everyday words]
+**How it is worked out:**
 
-### Key business rules
-- **Rules and calculations**: [explain the main amount calculations and status decisions]
-- **Edge cases**: [identify nulls, missing periods, sparsely populated fields and relationships that multiply rows]
+1. [The rules that decide the numbers, one plain sentence a step.]
 
-### Usage
-- **Primary use cases**: [say which analyses this enables]
-- **Join to**: [give the main keys and the marts they reference]
-- **Caveats**: [state time limits, exclusions and unexpected behavior]
+**Leaves out:** [The rows and cases that are not in it, or "Nothing."]
+
+**Known limits:** [What a reader can get wrong, or "None known."]
 ```
 
-- **Open with the grain.** Use "One row per X" to help readers avoid
-  multiplying rows when they join.
-- **Explain the result even for a pass-through mart.** If an intermediate
-  model supplies the result, describe that result here too.
-  - Avoid: "Reads int_orders_base__find_first_orders."
-  - Use: "Reads int_orders_base__find_first_orders, which identifies each
-    customer's earliest order for comparing new and returning customers."
-- **Identify actual stakeholders.** Say finance, buying or marketing
-  rather than an unnamed group of users.
-- **List edge cases individually.** Call out each null, gap and sparse
-  field instead of using a general warning.
-- **Retain the template's five sections.** Use one short sentence when
-  a section has little to say.
+How much to write depends on the layer:
+
+| Layer | Writes | Length |
+|---|---|---|
+| staging | the first words; the rest only when it decides something | one or two sentences |
+| intermediate | Purpose and How it is worked out too | under 150 words |
+| mart | all five | under 250 words |
+
+The catalog shows each answer in its own place on the model's page, and an
+agent gets the same text. The quality score counts each section its layer
+asks for, and gives a Purpose that only says the grain again nothing.
+`mb check` warns with `model_description.only_grain` about a mart or an
+intermediate model that stops at its grain. `mb quality --local` lists what
+else is missing.
+
+- **Say what one row is in words a reader would count.** "One row per order
+  line" lets them avoid multiplying rows in a join.
+- **Purpose is not the grain again.** Name the question and the decision.
+  - Avoid: "Order lines with their amounts."
+  - Use: "Sales, discounts and returns by product, channel and country, for
+    pricing and buying."
+- **Give the rules, not the SQL.** Say what is counted, what decides a status
+  and which of two sources wins. Leave out joins, CTEs and function names.
+- **Explain the result of a pass-through mart here too.** A reader cannot
+  look up the step before it.
+- **List each limit on its own.** A null, a gap, an estimate and a
+  relationship that multiplies rows are four limits.
+- **Say "Nothing." or "None known." when that is the answer.** A missing
+  section reads as a question nobody asked.
+- **Leave out what the page already shows**: the layer, what the model reads
+  and what reads it, its columns, its tests and when it was built.
+- **Leave out how the text came to be**: ticket numbers, names of people and
+  open questions. Keep those in the pull request.
+
+A project adds a section, or asks for one in more layers, under
+`documentation:` in `conventions.yml`.
 
 For an order line mart, the description could be:
 
 ```
-### Description
-One row per order line, covering items bought through the online and store
-channels, with amounts used to measure sales and profit.
+One row per order line: every item a customer ordered, from every sales channel.
 
-### Business purpose and context
-- **Primary domain**: Sales
-- **Key stakeholders**: Commercial teams monitor sales and discounts; finance calculates gross profit; buying compares categories
-- **Business need addressed**: Consistent item-level sales, discounts and goods costs for all sales metrics
+**Purpose:** Sales, discounts, refunds and returns by product, channel and
+country, for pricing and buying.
 
-### Data overview
-- **Data grain**: One item line within an order
-- **Coverage and scope**: All available history for Denmark, Sweden, Germany and the Netherlands, across web, app, marketplace and store; excludes test purchases
+**How it is worked out:**
 
-### Key business rules
-- **Rules and calculations**: Net sales removes sale-price reductions and discounts, then VAT at the individual line's rate; goods costs use the unit cost when the order was placed
-- **Edge cases**: Cancelled orders are retained with is_cancelled_order for cancellation rates, while sales metrics exclude them; order-wide discounts have already been allocated to lines
+1. Gross sales is the list price, without VAT at the line's own rate.
+2. Net sales takes away the sale price reduction and the line's discount,
+   also without VAT.
+3. A sold item is one that is not a gift card, on an order that was not
+   cancelled.
 
-### Usage
-- **Primary use cases**: Daily sales, discounts and margins split by product, channel or country
-- **Join to**: customer_id references dim_customers_base__customers; variant_id references dim_products_base__variants
-- **Caveats**: EUR amounts retain their full precision; later refunds are recorded separately
-```
+**Leaves out:** Test orders. Cancelled orders and gift cards stay, marked
+`is_cancelled_order` and `is_gift_card`.
 
-Check the description before publishing:
+**Known limits:**
 
-- Supply all context here; an upstream description cannot fill gaps.
-- Explain business concepts; leave SQL operations and changing details
-  such as exact filter values and thresholds in SQL.
-- Use at most 6 to 8 sentences across all sections.
-  Describe the table as a whole rather than listing its columns.
-
-### Transformation template (`stg_`, `int_`)
-
-Write these for analysts and engineers. They may rely on upstream
-descriptions, but must explain the step's inputs, result and position,
-along with the business rules and special cases handled here.
-
-```
-### Description
-[In 2 to 3 plain sentences, explain the input, output and place in the
-pipeline for an analyst who has not read the SQL.]
-
-### Transformation purpose
-- **Pipeline layer**: [Raw to clean, Standardisation, Business rules, Enrichment]
-- **Transformation objectives**: [identify the problems solved: cleaning, duplicates, type conversion, combining sources or business calculations]
-- **Pipeline position**: [upstream], then this model, then [downstream]
-
-### Key business logic
-- **Main transformations**: [describe the work in ordinary language without CTE names]
-- **Business rules implemented**: [state exclusions, status mappings, allocation rules or other decisions]
-- **Edge cases**: [explain null handling, country differences and unusual historical data]
-
-### Context
-- **Key stakeholders**: [identify the downstream marts or teams]
-- **Historical context**: [include only history a new analyst needs to understand the model; otherwise omit it]
-```
-
-- **Use ordinary language.** Leave out SQL and CTE names.
-- **Always state the pipeline position.** Identify upstream sources and
-  the principal downstream models.
-- **Record every assumption and exception.** These steps hold the
-  business logic, so their edge cases need particular care.
-- **Include history only when it helps understanding.** Omit filler.
-
-For a staging model:
-
-```
-### Description
-Stock receipts from sample_ecommerce, with one row for each delivery into
-a warehouse and columns named for the business. This prepares receipt data
-before business calculations begin.
-
-### Transformation purpose
-- **Pipeline layer**: Raw to clean
-- **Transformation objectives**: Readable column names, text ids and explicit VAT and currency on the unit cost
-- **Pipeline position**: raw_sample_ecommerce.stock_receipts, then this model, then fct_inventory_base__stock_receipts
-
-### Key business logic
-- **Main transformations**: Rename source fields and express receipt times in UTC
-- **Business rules implemented**: No receipt rows are excluded
-- **Edge cases**: A receipt records stock arriving, rather than a measurement of the stock already held
-
-### Context
-- **Key stakeholders**: Inventory reporting models
+- Net sales is before refunds. Take away `refunds_excl_vat_eur` for sales
+  after refunds.
+- Refunds are already on the line, so adding the refund lines mart counts
+  them twice.
 ```
 
 For an intermediate model:
 
 ```
-### Description
-One row per order line with sales and discount amounts excluding VAT,
-using the VAT rate recorded on that line. Supplies calculated line amounts
-to the order line mart from staged order lines.
+One row per order line, with its sales and discounts without VAT.
 
-### Transformation purpose
-- **Pipeline layer**: Business rules
-- **Transformation objectives**: Convert VAT-inclusive source prices into the VAT-exclusive amounts used by sales metrics
-- **Pipeline position**: stg_orders_base__order_lines, then this model, then fct_orders_base__order_lines
+**Purpose:** Turns the shop's prices, which include VAT, into the amounts
+every sales metric adds up.
 
-### Key business logic
-- **Main transformations**: Calculate gross sales from list prices, combine markdowns and code discounts, and subtract discounts for net sales, removing VAT from each amount
-- **Business rules implemented**: Use each line's recorded VAT rate, determined by the destination country
-- **Edge cases**: Include both discounts when a sale-priced item also has a discount code
+**How it is worked out:**
 
-### Context
-- **Key stakeholders**: Sales and profit marts and the metrics they supply
+1. VAT comes off at the rate recorded on the line, which follows the country
+   the order ships to.
+2. A line with both a sale price and a discount code counts the first as a
+   markdown and the second as a promotion.
+```
+
+For a staging model:
+
+```
+One row per delivery of stock into a warehouse, as the warehouse system
+records it. It is stock arriving, not a count of what is held.
 ```
 
 ### Column descriptions
@@ -982,6 +964,29 @@ rather than the entire project:
 - Invoke dbt with `uv run`. For the template,
   `scripts/dev_build.sh --warehouse duckdb "<selector>"` runs the complete
   sample-data loop.
+
+## Proving an incremental model
+
+A first build always looks right. Prove a later run before you merge a model
+that became `incremental`, or that is and whose SQL, `unique_key` or strategy
+changed:
+
+1. Give it the unit test above, if its SQL calls `is_incremental()`.
+2. Run `mb check`. It compiles the SQL of a first build and of a later run, and
+   judges both against the policy tags.
+3. Build it twice on the local stack, with data in its sources:
+   `mb dev run chain --wait`, then the same again. Between the two, let the
+   source bring new rows, a late row and a changed one. Two runs over the same
+   rows prove only that nothing breaks.
+4. Ask the local stack for its totals by day, with `mb query` or on its page,
+   as a test person who lacks the tags' roles. Change nobody's roles for this.
+   Right rows in a column that a run has locked still show nobody a number.
+5. Build it from nothing on the local stack, never on a deployment: set
+   `materialized` to `table`, run the chain, ask again and set it back. Every
+   answer is the same. A difference is a row the later run missed, one an older
+   version of the SQL built, or one the source no longer has.
+
+Until step 5 agrees, the model stays a `table`.
 
 ## Checks
 

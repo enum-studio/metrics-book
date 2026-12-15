@@ -3,26 +3,34 @@ import {
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
-import { ResourceMeta } from "../../shell/resource-meta";
+import { ResourceChips, ResourceMeta } from "../../shell/resource-meta";
 import { useRecordVisit } from "../../home/record-visit";
 import { Link, getRouteApi } from "@tanstack/react-router";
 import { Copy, TriangleAlert } from "lucide-react";
 import { api, read } from "../../api/client";
 import { utcDateTime } from "../../shell/dates";
 import { announce, copyText } from "../../shell/command-menu";
-import { Breadcrumbs, catalogCrumb, ReadableName } from "../../shell/page";
+import {
+  Breadcrumbs,
+  catalogCrumb,
+  ReadableName,
+  TechnicalName,
+} from "../../shell/page";
 import { MODEL_VIEWS, type LineageState } from "../../url-state";
 import { lineageQuery, nodeId, rootOnly } from "./queries";
 import { Explorer } from "./explorer";
+import { ModelOverview } from "./overview";
 import { RawTablePreview } from "../models/material";
 import { DataFreshnessDetails } from "../data-freshness";
 import { ModelColumns } from "../models/columns";
-import { ModelTestsBadge } from "../models/tests";
 import { pipelineAnchor } from "../pipelines/anchors";
 import { sourcesQuery } from "../pipelines/queries";
-import { readable } from "../../shell/text";
+import { readable, sentence } from "../../shell/text";
 import { EmptyState, ErrorState, Loading } from "../../shell/states";
 import { QualityTab } from "../quality";
+
+/** A model's tabs; its columns stand on the overview and their values under Data. */
+const MODEL_TABS = MODEL_VIEWS.filter((view) => view !== "columns");
 
 const route = getRouteApi("/shell/tree/catalog/lineage/$node");
 export default function Lineage() {
@@ -37,13 +45,16 @@ export default function Lineage() {
     ? (qualifiedName.split(".").at(-1) ?? qualifiedName)
     : qualifiedName;
   const views = model
-    ? MODEL_VIEWS
+    ? MODEL_TABS
     : rawTable
       ? (["columns", "preview", "lineage"] as const)
       : [];
   const quality = (model || rawTable) && state.tab === "quality";
+  // The columns stand on the overview, so an older link to them opens it.
   const currentView = model
-    ? (state.view ?? "documentation")
+    ? state.view === undefined || state.view === "columns"
+      ? "documentation"
+      : state.view
     : state.view === "preview" || state.view === "columns"
       ? state.view
       : "lineage";
@@ -83,21 +94,23 @@ export default function Lineage() {
           </h1>
           {model ? (
             <>
-              <code className="text-meta text-ink-muted break-all">
-                {qualifiedName}
-              </code>
-              <ResourceMeta
-                kind="model"
-                target={qualifiedName}
-                label={tableName}
-              />
-              <ResourceFacts
-                node={node}
-                state={shown}
-                id={catalogId}
-                qualifiedName={qualifiedName}
-                tableName={tableName}
-              />
+              <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-2">
+                <ModelLayer node={node} state={shown} />
+                <CopyName value={qualifiedName} />
+                <ResourceChips
+                  kind="model"
+                  target={qualifiedName}
+                  label={tableName}
+                />
+                <div className="ml-auto">
+                  <ResourceMeta
+                    kind="model"
+                    target={qualifiedName}
+                    label={tableName}
+                    chips={false}
+                  />
+                </div>
+              </div>
               <RecordModelVisit
                 node={node}
                 state={shown}
@@ -121,7 +134,7 @@ export default function Lineage() {
       {(model || rawTable) && (
         <nav
           aria-label={rawTable ? "Raw table views" : "Model views"}
-          className="tabs mt-3"
+          className={model ? "tabs mt-6 gap-x-2.5 sm:gap-x-5" : "tabs mt-3"}
         >
           {views.map((view) => {
             const current =
@@ -143,11 +156,11 @@ export default function Lineage() {
               >
                 {
                   {
-                    documentation: "Documentation",
+                    documentation: "Overview",
                     columns: "Columns",
                     tests: "Tests",
                     sql: "SQL",
-                    preview: "Preview",
+                    preview: model ? "Data" : "Preview",
                     lineage: "Lineage",
                   }[view]
                 }
@@ -178,6 +191,8 @@ export default function Lineage() {
           qualifiedName={qualifiedName}
           preview={currentView === "preview"}
         />
+      ) : model && currentView === "documentation" ? (
+        <ModelOverview node={node} state={state} />
       ) : (
         <Explorer
           node={node}
@@ -203,84 +218,36 @@ export default function Lineage() {
   );
 }
 
-const profileQuery = (raw: boolean, name: string) => ({
-  queryKey: ["catalog", raw ? "raw-table-profile" : "model-profile", name],
-  queryFn: ({ signal }: { signal?: AbortSignal }) => {
-    const options = { params: { path: { name } }, signal };
-    return raw
-      ? read(api.GET("/api/v1/catalog/raw-tables/{name}/profile", options))
-      : read(api.GET("/api/v1/catalog/models/{name}/profile", options));
-  },
-  retry: false,
-});
-
-/** What a reader asks first: the layer, how it is built, how big, how fresh, and whether its tests pass. Each fact shows only when the page already holds it: it reads the explorer's own lineage query and any profile already cached, and sends no request. */
-function ResourceFacts({
-  node,
-  state,
-  id,
-  qualifiedName,
-  tableName,
-}: {
-  node: string;
-  state: LineageState;
-  id: string;
-  qualifiedName: string;
-  tableName: string;
-}) {
-  const raw = id.startsWith("raw_table:");
-  const inventory = useQuery({
+/** The layer a model belongs to, from the read the open view makes anyway. */
+function ModelLayer({ node, state }: { node: string; state: LineageState }) {
+  const { data, isError } = useQuery({
     ...lineageQuery(node, state),
     placeholderData: keepPreviousData,
   });
-  const profile = useQuery({
-    ...profileQuery(raw, raw ? id.slice("raw_table:".length) : tableName),
-    enabled: false,
-  });
-  const root = inventory.data?.root;
-  const freshness = root?.data_freshness;
-  const loaded =
-    freshness?.inputs.find((input) => input.node_id === id)?.loaded_at ??
-    freshness?.inputs.reduce<string | null>(
-      (oldest, input) =>
-        input.loaded_at &&
-        (!oldest || Date.parse(input.loaded_at) < Date.parse(oldest))
-          ? input.loaded_at
-          : oldest,
-      null,
-    ) ??
-    null;
-  const stamp = raw ? loaded : freshness?.transformed_at;
-  const rows = profile.data?.profile?.row_count;
+  const layer = data?.root?.layer;
+  if (isError) return null;
+  // It keeps its place while the read is on its way, so the name stays put.
   return (
-    <div className="resource-facts">
-      {root?.layer && (
-        <span className="resource-fact resource-layer">{root.layer}</span>
-      )}
-      {root?.materialization && (
-        <span className="resource-fact">{root.materialization}</span>
-      )}
-      {rows !== undefined && (
-        <span className="resource-fact">
-          {rows.toLocaleString("en-GB")}{" "}
-          {profile.data?.profile?.sampled ? "sampled rows" : "rows"}
-        </span>
-      )}
-      {stamp && (
-        <span className="resource-fact">
-          {raw ? "Loaded" : "Rebuilt"}{" "}
-          <time dateTime={stamp} title={utcDateTime(new Date(stamp))}>
-            {utcDateTime(new Date(stamp))}
-          </time>
-        </span>
-      )}
-      {!raw && <ModelTestsBadge name={tableName} />}
+    <span
+      className={`rounded-full border border-border px-2 text-meta leading-5 text-ink-secondary ${layer === undefined ? "invisible" : ""}`}
+    >
+      {sentence(layer ?? "staging")}
+    </span>
+  );
+}
+
+/** The name in code, with one small button that copies it. */
+function CopyName({ value }: { value: string }) {
+  return (
+    <span className="inline-flex min-w-0 items-center gap-1">
+      <TechnicalName value={value} className="min-w-0 text-ink-secondary" />
       <button
         type="button"
-        className="mb-button resource-copy"
-        title={qualifiedName}
+        className="icon-button"
+        aria-label="Copy name"
+        title="Copy name"
         onClick={() => {
-          copyText(qualifiedName).then(
+          copyText(value).then(
             () => {
               announce("Copied the name");
             },
@@ -290,9 +257,73 @@ function ResourceFacts({
           );
         }}
       >
-        <Copy aria-hidden="true" size={14} strokeWidth={2} />
-        Copy name
+        <Copy aria-hidden="true" size={14} strokeWidth={1.5} />
       </button>
+    </span>
+  );
+}
+
+/** What a reader asks first of a raw table: how big it is and when it was loaded. Each fact shows only when the page already holds it: it reads the page's own lineage query and any profile already cached, and sends no request. */
+function RawTableFacts({
+  node,
+  state,
+  id,
+  qualifiedName,
+}: {
+  node: string;
+  state: LineageState;
+  id: string;
+  qualifiedName: string;
+}) {
+  const inventory = useQuery({
+    ...lineageQuery(node, state),
+    placeholderData: keepPreviousData,
+  });
+  const profile = useQuery({
+    queryKey: ["catalog", "raw-table-profile", qualifiedName],
+    queryFn: ({ signal }) =>
+      read(
+        api.GET("/api/v1/catalog/raw-tables/{name}/profile", {
+          params: { path: { name: qualifiedName } },
+          signal,
+        }),
+      ),
+    retry: false,
+    enabled: false,
+  });
+  const root = inventory.data?.root;
+  const inputs = root?.data_freshness?.inputs ?? [];
+  const loaded =
+    inputs.find((input) => input.node_id === id)?.loaded_at ??
+    inputs.reduce<string | null>(
+      (oldest, input) =>
+        input.loaded_at &&
+        (!oldest || Date.parse(input.loaded_at) < Date.parse(oldest))
+          ? input.loaded_at
+          : oldest,
+      null,
+    );
+  const rows = profile.data?.profile?.row_count;
+  return (
+    <div className="resource-facts">
+      {root?.layer && (
+        <span className="resource-fact resource-layer">{root.layer}</span>
+      )}
+      {rows !== undefined && (
+        <span className="resource-fact">
+          {rows.toLocaleString("en-GB")}{" "}
+          {profile.data?.profile?.sampled ? "sampled rows" : "rows"}
+        </span>
+      )}
+      {loaded && (
+        <span className="resource-fact">
+          Loaded{" "}
+          <time dateTime={loaded} title={utcDateTime(new Date(loaded))}>
+            {utcDateTime(new Date(loaded))}
+          </time>
+        </span>
+      )}
+      <CopyName value={qualifiedName} />
     </div>
   );
 }
@@ -342,22 +373,14 @@ function RawTableHeader({
       <h1 className="page-title">
         {table?.label ?? <ReadableName value={tableName} />}
       </h1>
-      <code className="text-meta text-ink-muted break-all">
-        {qualifiedName}
-      </code>
       {table?.description && (
-        <p className="page-note mt-1">
-          <strong>Grain</strong>
-          {" · "}
-          {table.description}
-        </p>
+        <p className="page-note mt-1">{table.description}</p>
       )}
-      <ResourceFacts
+      <RawTableFacts
         node={node}
         state={state}
         id={id}
         qualifiedName={qualifiedName}
-        tableName={tableName}
       />
       {source?.execution?.latest_status === "failed" && (
         <div className="resource-behind" role="note">

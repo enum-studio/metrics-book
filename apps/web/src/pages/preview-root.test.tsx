@@ -166,6 +166,14 @@ it.each([
   },
 );
 
+it("opens the page's map on the place its export named", async () => {
+  const preview = previewRoot(new QueryClient(), () => null, "Porto & Gaia");
+  await preview.router.load();
+  expect(preview.router.state.location.search).toEqual({
+    map_place: "Porto & Gaia",
+  });
+});
+
 it("numbers a page's section titles once it reads a brand that was not cached", async () => {
   const brand = {
     name: "Acme",

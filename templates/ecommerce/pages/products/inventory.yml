@@ -1,5 +1,9 @@
 # template: ecommerce@1
 page: Inventory
+about:
+  - question: Is money tied up in stock that does not sell, while other products run out?
+    decision: What to reorder and what to clear.
+    action: The buyer reorders what runs out and marks down dead stock.
 filters:
   - period
   - compare

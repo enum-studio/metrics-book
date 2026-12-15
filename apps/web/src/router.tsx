@@ -19,6 +19,7 @@ import {
 } from "./charts/morph";
 import {
   auditSearch,
+  peoplePageSearch,
   peopleSearch,
   usageReportSearch,
 } from "./admin/url-state";
@@ -268,6 +269,16 @@ const treeScreens = [
     path: "catalog/terms/$name",
     component: lazyRouteComponent(() => import("./catalog/terms/term")),
   }),
+  createRoute({
+    getParentRoute: () => treeRoute,
+    path: "catalog/policy-tags",
+    component: lazyRouteComponent(() => import("./catalog/policy-tags/list")),
+  }),
+  createRoute({
+    getParentRoute: () => treeRoute,
+    path: "catalog/policy-tags/$name",
+    component: lazyRouteComponent(() => import("./catalog/policy-tags/tag")),
+  }),
 ];
 
 /** One report: the frame across the whole page, with no sheet around it. */
@@ -346,7 +357,7 @@ const adminScreens = [
   createRoute({
     getParentRoute: () => adminRoute,
     path: "admin/people",
-    validateSearch: peopleSearch,
+    validateSearch: peoplePageSearch,
     component: lazyRouteComponent(() => import("./admin/people")),
   }),
   createRoute({
@@ -451,6 +462,11 @@ const notreeScreens = [
     path: "settings/quality",
     validateSearch: qualitySearch,
     component: lazyRouteComponent(() => import("./catalog/quality/page")),
+  }),
+  createRoute({
+    getParentRoute: () => notreeRoute,
+    path: "settings/secrets",
+    component: lazyRouteComponent(() => import("./settings/secrets")),
   }),
   createRoute({
     getParentRoute: () => notreeRoute,

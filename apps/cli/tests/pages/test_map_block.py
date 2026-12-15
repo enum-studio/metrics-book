@@ -3,12 +3,15 @@ dataset holds that model and every metric (pages.map_dataset)."""
 
 import json
 from pathlib import Path
+from typing import Any
 
 import pytest
 import yaml
 
 from metrics_book.output.refusal import RefusalError
 from metrics_book.page_catalog import page_catalog_json
+from metrics_book.project import ProjectError
+from metrics_book.project.map_places import Bounds, project_places
 from metrics_book.project.pages import load_pages
 from metrics_book.semantic_rules.aml import read_repo
 from metrics_book.semantic_rules.pages import check_pages
@@ -65,6 +68,28 @@ def test_map_fields_are_dimensions_of_its_points_model(
     assert problem.value == value
     assert "points' model" in problem.rule
     assert problem.suggestion == suggestion
+
+
+@pytest.mark.parametrize(
+    ("image", "held"), [("photos.thumbnail", True), ("visits.picture", False)]
+)
+def test_map_image_is_a_dimension_of_the_maps_dataset(
+    page_project: Path, image: str, held: bool
+) -> None:
+    (page_project / "semantic/models/photos.aml").write_text(
+        "Model photos { dimension thumbnail { type: 'text' } }\n"
+        "Model visits { dimension picture { type: 'text' } }\n"
+        "Dataset profit { models: [partners, photos] metric number_of_photos "
+        "{ type: 'number' } }"
+    )
+    write_map(page_project, {**MAP, "metrics": ["number_of_photos"], "image": image})
+    problems = findings(page_project, "pages.unknown_dimension")
+    if held:
+        assert problems == []
+        return
+    [problem] = problems
+    assert problem.field.endswith(".map.image")
+    assert "map's dataset" in problem.rule
 
 
 def test_map_refuses_an_unknown_metric(page_project: Path) -> None:
@@ -154,3 +179,116 @@ def test_catalog_refuses_a_map_no_one_dataset_answers(page_project: Path) -> Non
     with pytest.raises(RefusalError) as refused:
         page_catalog_json(page_project)
     assert [r.code for r in refused.value.refusals] == ["pages.map_dataset"]
+
+
+LISBON: dict[str, Any] = {
+    "name": "Lisbon",
+    "bounds": {"west": -9.25, "south": 38.68, "east": -9.08, "north": 38.80},
+}
+PORTO: dict[str, Any] = {
+    "name": "Porto",
+    "bounds": {"west": -8.70, "south": 41.12, "east": -8.55, "north": 41.19},
+}
+
+
+def test_map_places_pass_and_reach_the_catalog_and_the_job(page_project: Path) -> None:
+    write_map(page_project, {**MAP, "places": [PORTO, LISBON]})
+    assert findings(page_project) == []
+    catalog = json.loads(page_catalog_json(page_project))
+    page = next(p for p in catalog["pages"] if p["path"] == "partners/overview")
+    assert page["sections"][0]["blocks"][0]["map"]["places"] == [PORTO, LISBON]
+    assert project_places(page_project) == (
+        Bounds(-9.25, 38.68, -9.08, 38.80),
+        Bounds(-8.70, 41.12, -8.55, 41.19),
+    )
+
+
+@pytest.mark.parametrize(
+    ("second", "field", "value", "suggestion"),
+    [
+        (LISBON, "name", "Lisbon", "Rename the place"),
+        (
+            {"name": "Swap", "bounds": {**LISBON["bounds"], "west": -9.0}},
+            "bounds.west",
+            -9.0,
+            "west: -9.08, east: -9",
+        ),
+        (
+            {"name": "Wide", "bounds": {**LISBON["bounds"], "north": 44.0}},
+            "bounds.north",
+            44.0,
+            "one city",
+        ),
+        (
+            {"name": "Dot", "bounds": {**LISBON["bounds"], "east": -9.249}},
+            "bounds.east",
+            -9.249,
+            "one city",
+        ),
+    ],
+)
+def test_map_refuses_places_the_schema_cannot_judge(
+    page_project: Path,
+    second: dict[str, object],
+    field: str,
+    value: object,
+    suggestion: str,
+) -> None:
+    write_map(page_project, {**MAP, "places": [LISBON, second]})
+    load_pages(page_project)
+    [problem] = findings(page_project, "pages.map_places")
+    assert problem.field.endswith(f".map.places.1.{field}")
+    assert problem.value == value
+    assert suggestion in problem.suggestion
+    with pytest.raises(ValueError, match=f"places.1.{field}"):
+        project_places(page_project)
+    with pytest.raises(RefusalError):
+        page_catalog_json(page_project)
+
+
+@pytest.mark.parametrize(
+    "places",
+    [
+        [],
+        [{"name": f"Place {n}", "bounds": LISBON["bounds"]} for n in range(31)],
+        [{"name": "", "bounds": LISBON["bounds"]}],
+        [{"name": "a" * 61, "bounds": LISBON["bounds"]}],
+        [{"name": "Lis\x07bon", "bounds": LISBON["bounds"]}],
+        [{"name": "Pole", "bounds": {**LISBON["bounds"], "north": 86}}],
+        [{**LISBON, "zoom": 12}],
+    ],
+)
+def test_the_format_refuses_places_outside_it(
+    page_project: Path, places: list[dict[str, object]]
+) -> None:
+    write_map(page_project, {**MAP, "places": places})
+    with pytest.raises(ProjectError, match="places"):
+        load_pages(page_project)
+
+
+def place(name: str, west: float, south: float, side: float) -> dict[str, Any]:
+    bounds = {"west": west, "south": south, "east": west + side, "north": south + side}
+    return {"name": name, "bounds": bounds}
+
+
+def test_map_refuses_one_place_whose_tiles_pass_the_jobs_cap(
+    page_project: Path,
+) -> None:
+    write_map(page_project, {**MAP, "places": [place("North", 10, 57.5, 5)]})
+    [problem] = findings(page_project, "pages.map_places")
+    assert problem.field.endswith(".map.places")
+    assert problem.value == 1_254_957
+    assert "at most 1000000 map tiles; these need 1254957" in problem.rule
+    assert "at most 2.5 degrees" in problem.suggestion
+    write_map(page_project, {**MAP, "places": [place("North", 10, 58.75, 2.5)]})
+    assert findings(page_project, "pages.map_places") == []
+
+
+def test_map_refuses_places_that_pass_the_cap_together(page_project: Path) -> None:
+    places = [place(f"Place {n}", n * 10, 43.5, 3) for n in range(4)]
+    write_map(page_project, {**MAP, "places": places})
+    [problem] = findings(page_project, "pages.map_places")
+    assert problem.value == 1_278_626
+    assert "Name at most 3 of these places" in problem.suggestion
+    write_map(page_project, {**MAP, "places": places[:3]})
+    assert findings(page_project, "pages.map_places") == []

@@ -141,7 +141,11 @@ class DbtRead:
 
 
 def generate_artifacts(
-    context: JobContext, out_dir: Path, *, run_id: str | None = None
+    context: JobContext,
+    out_dir: Path,
+    *,
+    run_id: str | None = None,
+    failed: bool = False,
 ) -> None:
     """Has dbt write manifest.json and catalog.json into out_dir, as a step of
     kind `lineage`.
@@ -152,7 +156,9 @@ def generate_artifacts(
     its build compiled and ran the ones it selected. The profile is transform's
     prod target and holds no password.
     With `run_id`, dbt reads that run's own build, published or not; without
-    it, the served generation.
+    it, the served generation. `failed` describes this run's failed build, and
+    only with the SQL that build ran: compiled again, a model finds the table
+    it just wrote and may take another branch.
     """
     environment = {
         "DBT_SEND_ANONYMOUS_USAGE_STATS": "false",
@@ -186,9 +192,9 @@ def generate_artifacts(
     built = context.connection.execute(
         "select r.git_sha, s.detail ? 'selection' from run r "
         "join run_step s on s.run_id = r.id where r.id = %s and r.trigger <> 'bench' "
-        "and s.kind = 'dbt_build' and s.name = 'dbt build' and s.status = 'passed' "
+        "and s.kind = 'dbt_build' and s.name = 'dbt build' and s.status = %s "
         "order by s.id desc limit 1",
-        (context.run_id,),
+        (context.run_id, "failed" if failed else "passed"),
     ).fetchone()
     partial = built is not None and built[1]
     if partial and not (context.project.root / "access/anonymous.yml").is_file():
@@ -201,7 +207,11 @@ def generate_artifacts(
     ):
         try:
             manifest = read_run_manifest(
-                context, context.run_id, current=True, target=TARGET_NAME
+                context,
+                context.run_id,
+                current=True,
+                failed=failed,
+                target=TARGET_NAME,
             )
         except ArtifactTargetMismatchError:
             manifest = None
@@ -209,11 +219,29 @@ def generate_artifacts(
             metadata = manifest["metadata"]
             assert isinstance(metadata, dict)
             if metadata.get("adapter_type") == context.warehouse.dbt_target()["type"]:
+                if failed:
+                    # dbt leaves the key out of a model it skipped. One it
+                    # wrote must have its SQL: read_dbt refuses it without.
+                    nodes = manifest["nodes"]
+                    assert isinstance(nodes, dict)
+                    written = {
+                        id
+                        for (id,) in context.connection.execute(
+                            "select name from run_step where run_id = %s "
+                            "and kind = 'dbt_model' and status = 'passed'",
+                            (context.run_id,),
+                        ).fetchall()
+                    }
+                    for id, node in nodes.items():
+                        if id not in written:
+                            node.setdefault("compiled_code", None)
                 # Only the worker's digest-bound bundle supplies compiled SQL.
                 # Existing or step-written manifests are never reused.
                 with (out_dir / MANIFEST).open("x") as output:
                     json.dump(manifest, output, allow_nan=False)
                 argv.append("--no-compile")
+    if failed and "--no-compile" not in argv:
+        raise ArtifactError("the SQL the failed build ran is unavailable")
     context.warehouse.refuse_unsafe_build_file()
     context.run_step(DOCS_STEP, "lineage", argv, environment)
 

@@ -4,6 +4,11 @@ import {
   DuplicateResource,
 } from "../access/authorize.js";
 import type { ReportVisibility } from "./reports.js";
+import {
+  type CatalogPage,
+  type PageCatalog,
+  pageResourcesOf,
+} from "../access/page-catalog.js";
 import type { Principal } from "../access/principal.js";
 import { type DatasetCatalog, unavailable } from "./query.js";
 
@@ -112,6 +117,31 @@ export async function visibleDatasets(
   } catch (error) {
     // As decide does: whatever stopped the answer, the dataset is not visible.
     throw unavailable(error);
+  }
+}
+
+/**
+ * The pages the caller may open, a sub page only with its parent: the same
+ * decision as opening each. A print or preview lists none, as it lists no
+ * report. Cerbos failing answers 503 and never a list.
+ */
+export async function visiblePages(
+  authorizer: Authorizer,
+  catalog: Pick<PageCatalog, "shell" | "pages">,
+  principal: Principal,
+): Promise<CatalogPage[]> {
+  if (principal.page_export || principal.observePreviewCatalog) return [];
+  try {
+    const decisions = await authorizeEach(
+      authorizer,
+      principal,
+      "view",
+      catalog.pages.map(pageResourcesOf(catalog)),
+    );
+    return catalog.pages.filter((_, index) => decisions[index] === true);
+  } catch (cause) {
+    // Whatever stopped the answer, no page is visible.
+    throw unavailable(cause);
   }
 }
 

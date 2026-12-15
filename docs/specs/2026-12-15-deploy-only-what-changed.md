@@ -86,16 +86,32 @@ These things differ from the rules above:
   misses an override that is gone again, and one that a run added and never published: the
   mart that run left behind stayed served with its column unmasked. One process parses,
   compares and lists, so nothing is parsed twice.
-- **Three more things are compared**, since dbt sees none of them. An override of one of
-  dbt's own macros, a materialization or a strategy, which no node names, leaves out every
-  node of the run that was built without it or with another. A node whose name in the
+- **A word that names a macro counts as a call.** dbt lists only the macros another macro
+  calls by name. It misses one held in a variable, passed as an argument or looked up. In
+  the code of a model, and of every macro outside dbt's own packages, each word that is a
+  macro's name is therefore followed. Code that can put a name together counts as calling
+  every macro of the project and its packages: the word `context`, a package's name used as
+  a value, or a `dispatch` of anything but one quoted name. This can build a model once
+  more than needed.
+- **A changed override of one of dbt's own macros stops the run** (D2). No node names such a
+  macro, a materialization or a strategy, and dbt can build every node with it. The
+  comparison names each one that was added, changed or removed since the run that built the
+  data, what it calls included, and each one that reads a `var` when one changed.
+- **Two more things are compared**, since dbt sees neither. A node whose name in the
   warehouse differs is left out, which covers the three `generate_*_name` macros, so an
   edit to one builds only what it names anew. A node whose code or macros read `model` or
   `graph` is compared on its declared columns and its parents'.
 - **A macro called under `if execute`** is in the manifest of a build and not in that of a
   parse. The names a node's code calls therefore count beside the ones dbt recorded.
-- **A hook's own text refuses before the load.** The macros and vars it reads are known once
-  dbt has parsed, so a change there refuses after a chain's load and before the build.
+- **A chain that loads parses the project first**, in a step named `dbt compare`. A hook's
+  macros and the overrides are known only once dbt has parsed, and the run must stop before
+  it loads. This costs such a chain one more parse. With `skip_load` the `dbt select` step
+  is early enough.
+- **A run that refuses there marks its step failed**, so the policy tag check does not take
+  it for a build that left no record.
+- **A run that built nothing leaves every row's tags as they were.** Its `dbt select` step
+  recorded an empty `building` and its build passed, so the tag check needs no other record
+  of it. One that failed, was stopped or never said what it would build still locks.
 - **Seeds have no size limit** in a run's dbt steps. dbt compares one over 1 MiB by its path
   alone.
 - **The select step runs before every build** on a warehouse that takes partial builds, a
@@ -105,9 +121,9 @@ These things differ from the rules above:
 
 ## D2. The run never chooses a full rebuild
 
-When there is no baseline, or it cannot be read, or D1 rule 5 applies, a `state:` run
-stops before it loads or builds anything. It says why in one line and prints the command
-that builds everything. The fallback that built everything instead is removed.
+When there is no baseline, or it cannot be read, or D1 rule 5 applies, or an override of one
+of dbt's own macros changed, a `state:` run stops before it loads or builds anything. It
+says why in one line, with the macro's name, and prints the command that builds everything. The fallback that built everything instead is removed.
 
 A project's first run after upgrading to this version has no per-node baseline. The last
 full or `state:modified+` run counts as one, as it does today, so a project whose last

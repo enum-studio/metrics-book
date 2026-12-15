@@ -25,6 +25,7 @@ import {
   Sigma,
   Database,
   Send,
+  Tags,
   UserRound,
   X,
 } from "lucide-react";
@@ -58,6 +59,7 @@ import { HelpLink } from "../guides/help-link";
 import { GUIDES_TITLE, useGuidesPlace } from "../guides/place";
 import { ShellPages, TeamMenu, useRailPreference } from "../pages/rail";
 import { CatalogTree, NAV_HEADING, ReportsTree } from "./tree";
+import { PolicyTagsNav } from "../catalog/policy-tags/nav";
 import { DataSourcesNav, ReverseEtlNav } from "./pipeline-navigation";
 import { ModelFoldersNav } from "../catalog/models/folder-tree";
 import { useViewing } from "./viewing";
@@ -314,7 +316,7 @@ function NavItem({
         />
         {!compact && <span className="min-w-0 flex-1 truncate">{label}</span>}
         {!compact && shortcut !== undefined && (
-          <kbd className="kbd pointer-coarse:hidden">{shortcut}</kbd>
+          <kbd className="kbd nav-key pointer-coarse:hidden">{shortcut}</kbd>
         )}
       </>
     ),
@@ -329,6 +331,7 @@ const SECTION_ICONS = {
   "/catalog/data-sources": Database,
   "/catalog/reverse-etl": Send,
   "/catalog/terms": BookMarked,
+  "/catalog/policy-tags": Tags,
 } satisfies Record<ResourceSection["to"], LucideIcon>;
 
 const workspaceLinks = RESOURCE_SECTIONS.map((section) => ({
@@ -407,7 +410,7 @@ function PrimaryLinks({ compact }: { compact: boolean }) {
         >
           <span className="min-w-0 truncate">Resources</span>
           <ChevronRight
-            size={14}
+            size={16}
             strokeWidth={1.75}
             aria-hidden="true"
             className={open ? "shrink-0 rotate-90" : "shrink-0"}
@@ -468,6 +471,8 @@ function SectionNav() {
       return <DataSourcesNav node={sourceLineageNode(node) ?? source} />;
     case "/catalog/reverse-etl":
       return <ReverseEtlNav />;
+    case "/catalog/policy-tags":
+      return <PolicyTagsNav />;
   }
   if (path === "/reports" || path.startsWith("/reports/"))
     return <ReportsTree />;
@@ -485,6 +490,7 @@ function useSettingsLinks() {
     groups: settingsGroups(
       me?.may_admin === true || me?.kind === "anonymous",
       me?.kind === "anonymous",
+      me?.may_open_secrets === true,
     )
       .map((group) => ({
         ...group,
@@ -591,7 +597,7 @@ function PhoneSettingsNav() {
 export function useThemeChoice({
   onError,
 }: { onError?: (error: Error) => void } = {}) {
-  const { data: me, error: loadError } = useQuery(meQuery);
+  const { data: me } = useQuery(meQuery);
   const queryClient = useQueryClient();
   const save = useMutation({
     mutationFn: (theme: ThemeChoice) =>
@@ -613,7 +619,7 @@ export function useThemeChoice({
     else if (viewingOther) chooseTheme(theme);
     else save.mutate(theme);
   };
-  return { me, loadError, save, viewingOther, choose };
+  return { me, save, viewingOther, choose };
 }
 
 /**
@@ -632,17 +638,17 @@ function Account({
   /** From 1024 px "Help for this page" sits here; below, the top bar has it. */
   desktop: boolean;
 }) {
-  const { me, loadError, save, choose } = useThemeChoice();
+  const { me, save, choose } = useThemeChoice();
   const settingsOn = useSectionOn("settings");
   const dark = useShownTheme() === "dark";
-  const failure = save.error ?? loadError;
   const person = me !== undefined && me.kind !== "anonymous";
   const name = person ? me.name || me.email : "Settings";
   return (
     <>
-      {failure !== null && !compact && (
+      {/* Only a theme that was not saved: the person just asked for it. */}
+      {save.error !== null && !compact && (
         <p role="alert" className="px-2 pb-1 text-meta text-worse">
-          {failure.message}
+          {save.error.message}
         </p>
       )}
       <div
@@ -681,7 +687,7 @@ function Account({
             )}
             {!compact && (
               <Settings
-                size={15}
+                size={16}
                 strokeWidth={1.75}
                 aria-hidden="true"
                 className="shrink-0 text-ink-muted"

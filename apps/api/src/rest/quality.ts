@@ -12,6 +12,7 @@ import {
   qualityResourceKey,
   qualityResourceAnswer,
   type QualityService,
+  validQualityKey,
 } from "../services/quality.js";
 import {
   describe,
@@ -54,10 +55,15 @@ const qualityQuery = z.strictObject({
     })
     .optional(),
 });
-const resourceInput = z.object({
-  kind: z.enum(QUALITY_KINDS),
-  key: qualityResourceKey,
-});
+const resourceInput = z
+  .object({
+    kind: z.enum(QUALITY_KINDS),
+    key: qualityResourceKey,
+  })
+  .refine(validQualityKey, {
+    path: ["key"],
+    message: "Use the resource's catalog name.",
+  });
 
 /** The quality score: thin adapters over services/quality.ts, each checking its own credential. */
 export function qualityRoutes(
@@ -87,7 +93,8 @@ export function qualityRoutes(
       ),
   );
   routes.get(
-    "/quality/:kind/:key",
+    // A page's key is its path, so the key takes the rest of the address.
+    "/quality/:kind/:key{.+}",
     credential,
     describe(
       "get_resource_quality",

@@ -11,21 +11,23 @@ anchors:
 models:
   - name: int_conversion_rates_base__fill_every_date
     description: |
-      ### Description
-      One row per day and currency the project converts, with the rate in force that day: the last one published on or before it. Sits between the staged rates and the exchange rate dimension.
+      One row per day and currency, with the rate in force that day, from the first published rate to 180 days after the newest.
 
-      ### Transformation purpose
-      - **Pipeline layer**: Business rules
-      - **Transformation objectives**: Give every day a rate, so an amount dated on a weekend or a bank holiday converts like any other
-      - **Pipeline position**: stg_conversion_rates_base__rates, then this model, then dim_conversion_rates_base__exchange_rates
+      **Purpose:** Gives every day a rate, so an amount dated on a weekend or a bank holiday converts like any other.
 
-      ### Key business logic
-      - **Main transformations**: A day spine from the first published rate to 180 days past the last (the dbt var conversion_rates_days_ahead). Each published rate holds until the currency's next one, and each day takes the rate whose span it falls in. The base currency gets a rate of 1 on every day
-      - **Business rules implemented**: A day takes the last rate published on or before it, never a later one, so a past number never moves to a rate nobody knew then. Only the currencies in the dbt var accepted_currencies are kept
-      - **Edge cases**: A day before a currency's first published rate has no row for that currency, so an amount from then fails its conversion test instead of taking a later rate. Days after the last published rate carry it forward; they are not a forecast
+      **How it is worked out:**
 
-      ### Context
-      - **Key stakeholders**: The exchange rate dimension, and through it every int_<package>__<objects>_convert_to_<currency> model
+      1. A day takes the last rate published on or before it. A later rate never fills an earlier day.
+      2. Only the currencies the project accepts are kept.
+      3. The base currency is at 1 on every day.
+      4. Days run to 180 days after the newest published rate of any currency. `conversion_rates_days_ahead` sets the 180.
+
+      **Leaves out:** Days before a currency's first published rate.
+
+      **Known limits:**
+
+      - Days after the last published rate repeat it. They are not a forecast.
+      - A currency whose rates stop keeps its last rate while another currency still publishes.
     config:
       <<: *layer
       meta:

@@ -273,6 +273,46 @@ metric average_order_value_excl_vat {
   `definition:` only points at a dbt column, because then the words are the
   only place the calculation is visible.
 
+## What a report is for
+
+Each report says what it is for in its page file, under `about:`: one row per
+question, at most four.
+
+```yaml
+about:
+  - question: Which channels bring customers who come back?
+    decision: Which channels get more budget.
+    action: The marketing lead moves budget at the monthly review.
+```
+
+- **Question:** what a reader asks when they open the report, as a question.
+- **Decision:** what the answer helps someone choose between.
+- **Action:** who does what next.
+
+Write one plain sentence each, of at most 500 characters on one line. A report
+that answers none of the three, or a question with no decision behind it, is a
+reason to change or drop the report. A guide needs no `about:`, and a sub page
+without one takes its parent's. `conventions.yml` may add sections of the
+project's own, such as the meeting a report is for (`documentation.page`).
+
+## Text on pages
+
+A page explains itself through its titles, its labels and the definitions its
+metrics already carry. What is left to say goes in a `hint:`, which a reader
+opens from a small (?) beside the title and which an agent reads with the page.
+
+- Put it on the thing it explains: the page, a section with a title, or a
+  `kpi_tiles`, `trend`, `table`, `pivot`, `map`, `profit_and_loss` or `custom`
+  block.
+- Write one to three sentences, at most 400 characters. `mb check` refuses a
+  longer one with `pages.hint_too_long`.
+- Say what the numbers cannot: that a recent month reads low until its orders
+  have synced, that a filter does not reach this table, what a category holds.
+- Leave out what the page already shows and what a metric's `Definition` says.
+  Link the metric as `[[name]]` instead.
+- `prose` belongs on a page of `kind: guide`. `pages: {prose_blocks:
+  guides_only}` in `conventions.yml` makes `mb check` hold a project to that.
+
 ## Dimension names
 
 A dimension is named like the mart column it reads, so the column rules in

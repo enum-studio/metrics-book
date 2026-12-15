@@ -18,11 +18,13 @@ what a field reads:
   it as a comment. A double-quoted identifier is read as the name inside it. A
   name a `select(name: ...)` gives is read where the steps after that select
   use it, since its expression is read there too, and a date literal
-  (`@2026-06-01`) names nothing. A model that reads no mart the catalog links
-  takes every tag the columns of the relation whose whole name, schema
-  included, it names declare, plus every tag above a seed, snapshot or package
-  model, which `mb check` does not guard; when there is none, every tag in the
-  project. A field in a reference cycle takes every tag in the project.
+  (`@2026-06-01`) names nothing. A model's dimension that writes no definition
+  reads the column of its own name, as anfra compiles it, where the mart holds
+  exactly that one. A model that reads no mart the catalog links takes every
+  tag the columns of the relation whose whole name, schema included, it names
+  declare, plus every tag above a seed, snapshot or package model, which `mb
+  check` does not guard; when there is none, every tag in the project. A field
+  in a reference cycle takes every tag in the project.
 That last resort over-masks on purpose: masking too much is the safe failure.
 
 Masking does not depend on `mb check` alone. The policy_tag_lineage step runs
@@ -30,10 +32,11 @@ the same lineage check (metrics_book.project.column_tags.trace_lineage)
 between transform and publish, with every column the warehouse reports added
 to its model, and writes each column it refuses to `policy_tag_lineage_flag`
 for the run. The catalog sync copies those flags, for display only, under
-`policy_tags_lineage_untagged` with the code, the upstream column and the
-suggestion under `policy_tags_lineage`. It never adds those tags as
-declared: the API denies such a column for every caller, admins included. A
-check that disagrees with `mb check` can only flag more columns, never fewer.
+`policy_tags_lineage_untagged` with the code, the upstream column, the
+suggestion and the relations it names under `policy_tags_lineage`. It never
+adds those tags as declared: the API denies such a column for every caller,
+admins included. A check that disagrees with `mb check` can only flag more
+columns, never fewer.
 Each node whose tags came from such a fallback carries `policy_tags_fallback`,
 and each node with a tag whose mask cannot apply to its type carries
 `policy_tags_unfit`, which phase 3 denies. An array fits only a mask that
@@ -52,12 +55,15 @@ from metrics_book.project.column_tags import (
     EVERY_COLUMN,
     Earlier,
     Gap,
+    Upward,
     column_key,
     declared_columns,
     declassify_unchanged_text,
     every_manifest_tag,
     gap_text,
     own_tags,
+    project_models,
+    suggestion_relations,
     trace_lineage,
     upward_text,
 )
@@ -90,7 +96,8 @@ MEASURES_UNFIT: Final = "measure_policy_tags_unfit"
 MEASURES_OWN: Final = "measure_policy_tags_own"
 OWN: Final = "policy_tags_own"
 # The tags the lineage check says a column must carry and does not declare,
-# and for each the refusal code, the upstream column and the suggestion.
+# and for each the refusal code, the upstream column, the suggestion and the
+# relations the suggestion names.
 LINEAGE_UNTAGGED: Final = "policy_tags_lineage_untagged"
 LINEAGE: Final = "policy_tags_lineage"
 WARNING: Final = "policy_tags"
@@ -304,7 +311,7 @@ def column_tags(graph: Graph) -> ColumnTags:
     }
 
 
-Flags = dict[str, dict[str, dict[str, str]]]
+Flags = dict[str, dict[str, dict[str, str | list[str]]]]
 
 
 def lineage_flags(
@@ -319,7 +326,10 @@ def lineage_flags(
 ) -> Flags:
     """Each raw and dbt column the lineage check of `mb check` refuses, by
     graph id: each tag it must carry, with the refusal code, the upstream
-    column (`origin`) and the suggestion `mb check` gives.
+    column (`origin`), the suggestion `mb check` gives and the relations that
+    suggestion names (`relations`). The API shows the suggestion only to who
+    may see each of them, so one with no catalog node, such as a snapshot, is
+    listed by its unique id, which no reader sees.
 
     `packages` names each package's locked revision (locked_revisions). A
     package hook the core's allowlist does not name at that revision, as
@@ -331,14 +341,16 @@ def lineage_flags(
     tags the stored rows of a model may hold from earlier runs
     (jobs/policy_tag_lineage.earlier_tags).
 
-    It runs only when some column declares a tag, as `mb check` does. A model
-    whose output columns it cannot name flags every column the warehouse
-    reports for it, and a tagged column it cannot trace to an upstream column
-    flags every column of each model or source it reads.
+    It runs only when some column declares a tag, as `mb check` does, or the
+    stored rows of a model may hold one. A model whose output columns it cannot
+    name flags every column the warehouse reports for it, and a tagged column it
+    cannot trace to an upstream column flags every column of each model or source
+    it reads.
     """
     sources: Mapping[str, Artifact] = manifest.get("sources", {})
     nodes: Mapping[str, Artifact] = manifest["nodes"]
-    if not any(
+    models = project_models(manifest)
+    if not earlier and not any(
         own_tags(owner, policies) for owner in (*sources.values(), *nodes.values())
     ):
         return {}
@@ -376,12 +388,31 @@ def lineage_flags(
         model = nodes.get(owner)
         return by_owner.get(dbt_model_id(model["name"]), {}) if model else {}
 
+    def relation_of(owner: str) -> str:
+        """An owner as the catalog names it, or its unique id without a node."""
+        node = ""
+        if owner in sources:
+            item = sources[owner]
+            node = raw_table_id(item["schema"], item["identifier"])
+        elif owner in models:
+            node = dbt_model_id(models[owner]["name"])
+        return node.partition(":")[2] if node in graph.nodes else owner
+
     flags: Flags = {}
 
     def flag(
-        ids: Any, tag: str, code: str, origin: str, suggestion: str, **more: str
+        ids: Any, finding: Gap | Upward, code: str, suggestion: str, **more: str
     ) -> None:
-        detail = {"code": code, "origin": origin, "suggestion": suggestion, **more}
+        tag = finding.tag
+        detail: dict[str, str | list[str]] = {
+            "code": code,
+            "origin": (
+                finding.origin if isinstance(finding, Gap) else finding.column.address
+            ),
+            "suggestion": suggestion,
+            "relations": [relation_of(id) for id in suggestion_relations(finding)],
+            **more,
+        }
         for id in ids:
             if id is not None:
                 flags.setdefault(id, {}).setdefault(tag, dict(detail))
@@ -396,7 +427,13 @@ def lineage_flags(
             continue
         for tag in sorted(every):
             extra.append(Gap(column, tag, column.file_owner))
-    for gap in [*lineage.gaps, *extra]:
+    # A gap on one named column is written first: the check gives its tag to
+    # every column that reads it, so each has its own tag, declassify or flag
+    # (`carried`, read by lineage-untagged.ts). A gap on a model whose columns
+    # have no names, or an extra one, says nothing of the columns below.
+    exact = [gap for gap in lineage.gaps if gap.column.name != EVERY_COLUMN]
+    whole = [gap for gap in lineage.gaps if gap.column.name == EVERY_COLUMN]
+    for at, gap in enumerate([*exact, *whole, *extra]):
         _, suggestion = gap_text(gap)
         code = codes.POLICY_TAGS_LINEAGE_UNTAGGED
         through = lineage.declassify_unchanged.get(
@@ -413,8 +450,10 @@ def lineage_flags(
         )
         # Says that kept rows may hold the tag, not that this column did
         # (jobs/policy_tag_lineage.KEPT_TAGS).
-        rows = {"rows": "kept"} if gap.earlier else {}
-        flag(ids, gap.tag, code, gap.origin, suggestion, **rows)
+        more = {"rows": "kept"} if gap.earlier else {}
+        if at < len(exact):
+            more["carried"] = "down"
+        flag(ids, gap, code, suggestion, **more)
     for upward in lineage.upward:
         _, suggestion = upward_text(upward)
         above = upward.parent_column
@@ -426,13 +465,11 @@ def lineage_flags(
                 for parent in lineage.depends.get(upward.column.owner, ())
                 for id in columns_of(parent).values()
             ]
-        flag(
-            ids,
-            upward.tag,
-            codes.POLICY_TAGS_UPSTREAM_UNTAGGED,
-            upward.column.address,
-            suggestion,
-        )
+        flag(ids, upward, codes.POLICY_TAGS_UPSTREAM_UNTAGGED, suggestion)
+        # A tag found below is carried to no other column that reads this one.
+        for id in ids:
+            if id is not None:
+                flags[id][upward.tag].pop("carried", None)
     return flags
 
 
@@ -592,6 +629,8 @@ def _semantic_tags(
         folded.setdefault(key.lower(), []).append(key)
     marts: dict[str, str] = {}
     contained: dict[str, dict[str, str]] = {}
+    # Every column name of each mart as the warehouse writes it.
+    written: dict[str, list[str]] = {}
     for edge in graph.edges:
         child = graph.nodes[edge.child_id]
         if edge.edge_type == "reads" and child.kind == "model":
@@ -599,6 +638,7 @@ def _semantic_tags(
         elif edge.edge_type == "contains" and child.kind == "dbt_column":
             named = contained.setdefault(edge.parent_id, {})
             named.setdefault(child.name.lower(), child.id)
+            written.setdefault(edge.parent_id, []).append(child.name)
 
     def mart_columns(model: str) -> dict[str, str]:
         """The columns of a model's mart by name without case; {} when the
@@ -635,7 +675,8 @@ def _semantic_tags(
         own: set[str] = set(result)
         model = one.model or (block.name if block.kind == "model" else None)
         text = one.definition or ""
-        unresolved = not text.strip()
+        own_column = _own_column(one, block, written.get(_mart_id(marts, model), []))
+        unresolved = not text.strip() and own_column is None
         cycle = False
 
         def field_reference(owner: str, name: str) -> bool:
@@ -678,6 +719,8 @@ def _semantic_tags(
             # A model named whole (`count(orders)`) reads rows, not a column.
             return named or word.lower() in KEYWORDS or word.lower() in model_names
 
+        if own_column is not None:
+            unresolved = not column_reference(model, own_column)
         for template in TEMPLATE.finditer(text):
             inner = template[1].strip()
             if source := SOURCE_COLUMN.fullmatch(inner):
@@ -776,6 +819,26 @@ def _semantic_tags(
             if model in unfit:
                 attrs[MEASURES_UNFIT] = dict(sorted(unfit[model].items()))
             graph.nodes[id] = replace(node, attrs=attrs)
+
+
+def _mart_id(marts: Mapping[str, str], model: str | None) -> str:
+    """The graph id of the mart a model reads; "" for a model that reads none."""
+    mart = marts.get(model) if model is not None else None
+    return dbt_model_id(mart) if mart is not None else ""
+
+
+def _own_column(one: AmlField, block: AmlBlock, columns: list[str]) -> str | None:
+    """The one column a model's dimension without a definition reads: anfra
+    compiles it to the column of exactly its name on the model's table
+    (apps/api/src/semantic/bare-dimension_security_test.ts holds it to that).
+    None where that is not one plain column of the mart: a name the mart does
+    not hold, or holds in another case or twice without case, a model that
+    reads no linked mart, an empty definition, a measure and a dimension of a
+    dataset. Each of those takes every tag, as a field with no known source."""
+    if not one.bare or one.kind != "dimension" or block.kind != "model":
+        return None
+    same = [name for name in columns if name.lower() == one.name.lower()]
+    return one.name if same == [one.name] else None
 
 
 def _select_names(tokens: list[re.Match[str]]) -> tuple[set[int], set[int]]:

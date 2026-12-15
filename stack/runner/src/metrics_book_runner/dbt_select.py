@@ -17,18 +17,24 @@ is judged against the manifest of the run that built it. dbt itself looks only a
 macros the node calls now, and only for a change since one manifest, so it misses
 an override that is gone again and one added by a run that was never published.
 
+dbt does not record every macro a macro calls. One held in a variable, passed as an
+argument or looked up by name is in no list, so each word of a project's or a
+package's code that is a macro's name counts as a call. Code that puts a name
+together while it runs may call any of their macros (Comparison.calls_any).
+
 Two things change a node that names neither:
 
 - A macro dbt builds every node with, such as create_table_as. One that a project
-  or a package overrides differently than before leaves out every node.
+  or a package overrides differently than before changes every node. Those are in
+  the answer, and the worker refuses instead of building everything.
 - The columns a yml file declares, which code reads through `model` or `graph`.
   Such a node is compared on its own columns and its parents'.
 
-The answer is {"nodes": {name: [unique_id] or null}, "hooks_changed": bool}:
-null when dbt could not answer, with dbt's own output printed. The exit code
-stays 0 then, because the build that follows runs on the same flags and reports
-the error as its own. The worker imports this module too, so it imports dbt
-only where the child runs it.
+The answer is {"nodes": {name: [unique_id] or null}, "hooks_changed": bool,
+"overrides_changed": [unique_id of a macro]}: null when dbt could not answer, with
+dbt's own output printed. The exit code stays 0 then, because the build that
+follows runs on the same flags and reports the error as its own. The worker
+imports this module too, so it imports dbt only where the child runs it.
 """
 
 import contextlib
@@ -46,10 +52,16 @@ if TYPE_CHECKING:
 
 # var("x") and var.has_var("x"), in SQL, a macro or a config.
 VAR_CALL = re.compile(r"\bvar\s*[(.]")
-# A name something calls. dbt records a macro called only while it executes,
-# as under `if execute`, in the manifest of a run that built the node and in no
-# other, so the names in the code count beside the ones dbt recorded.
-CALL = re.compile(r"\b(\w+)\s*\(")
+# dbt records a macro called only while it executes, as under `if execute`, in the
+# manifest of a run that built the node and in no other, so the names in the code
+# count beside the ones dbt recorded.
+WORD = re.compile(r"\w+")
+# A lookup that can find a macro by a name the code puts together: in dbt's
+# context, or a dispatch of anything but one name in quotes.
+LOOKUP = (
+    r"\bcontext\b"
+    r"|\bdispatch\s*\(\s*(?!(?:macro_name\s*=\s*)?(?P<quote>['\"])\w+(?P=quote)\s*[,)])"
+)
 # What dbt looks up by a name it makes from a node's configuration.
 LOOKED_UP = re.compile(
     r"materialization_\w+|get_incremental_\w+_sql|snapshot_\w+_strategy"
@@ -94,20 +106,6 @@ def columns_of(manifest: Mapping[str, Any]) -> dict[str, list[Any]]:
     }
 
 
-def reached(manifest: Mapping[str, Any], names: Iterable[str]) -> dict[str, str]:
-    """The SQL of each of these macros the manifest has, and of every macro
-    they call."""
-    found: dict[str, str] = {}
-    pending = list(names)
-    while pending:
-        name = pending.pop()
-        macro = manifest["macros"].get(name)
-        if macro is not None and name not in found:
-            found[name] = macro["macro_sql"]
-            pending += depends_on(macro, "macros")
-    return found
-
-
 def names_in(code: Iterable[str], pattern: re.Pattern[str]) -> bool:
     return any(pattern.search(text) for text in code)
 
@@ -120,7 +118,10 @@ class Comparison:
         self.columns = columns_of(parsed)
         self.named: dict[str, set[str]] = {}
         for unique_id in built["macros"].keys() | parsed["macros"].keys():
-            self.named.setdefault(unique_id.rsplit(".", 1)[-1], set()).add(unique_id)
+            name = unique_id.rsplit(".", 1)[-1]
+            # A dispatch of mask calls default__mask or one for the adapter.
+            for known in {name, name.partition("__")[2]} - {""}:
+                self.named.setdefault(known, set()).add(unique_id)
         # dbt's own macros, then the rest by the name dbt would know each by.
         adapter = parsed["metadata"]["adapter_type"]
         own: set[str] = set()
@@ -132,6 +133,19 @@ class Comparison:
                 own.add(name)
             else:
                 others[unique_id] = name
+        self.others = frozenset(others)
+        # A package's name holds its macros too: shop['mask_' ~ kind]. It counts
+        # wherever it is not the start of shop.mask, nor in quotes or a path.
+        packages = "|".join(
+            sorted({re.escape(unique_id.split(".")[1]) for unique_id in others})
+        )
+        self.calls_any = re.compile(
+            LOOKUP + rf"|(?<![\w.'\"])(?:{packages})\b"
+            r"(?!\s*\.\s*(?!(?:get|items|values)\b)\w)"
+            if packages
+            else LOOKUP
+        )
+        self.mentions: dict[str, set[str]] = {}
         # What dbt can build any node with: a macro named as one of dbt's, and
         # every materialization and strategy.
         overriding = [
@@ -139,15 +153,63 @@ class Comparison:
             for unique_id, name in others.items()
             if (name in own or LOOKED_UP.fullmatch(name)) and not NAMING.fullmatch(name)
         ]
-        macros = reached(built, overriding)
-        self.same_overrides = macros == reached(parsed, overriding)
+        macros = self.reached(built, overriding)
         self.overrides = [sql for name, sql in macros.items() if name in others]
+        self.overrides_changed = self.changed_between(
+            macros, self.reached(parsed, overriding)
+        )
 
-    def same_build(
-        self, unique_id: str, node: Mapping[str, Any], now: Mapping[str, Any] | None
-    ) -> bool:
-        """Whether dbt would build the node now as it was built."""
-        return self.same_overrides and self.same(unique_id, node, now, self.overrides)
+    def mentioned(self, text: str) -> set[str]:
+        """The macros a project's or a package's code may call: each one a word of
+        it names, and all of theirs where it can put a name together."""
+        if text not in self.mentions:
+            found = set().union(
+                *(self.named.get(word, ()) for word in set(WORD.findall(text)))
+            )
+            if self.calls_any.search(text):
+                found |= self.others
+            self.mentions[text] = found
+        return self.mentions[text]
+
+    def reached(
+        self, manifest: Mapping[str, Any], names: Iterable[str]
+    ) -> dict[str, str]:
+        """The SQL of each of these macros the manifest has, and of every macro
+        they may call."""
+        found: dict[str, str] = {}
+        pending = list(names)
+        while pending:
+            name = pending.pop()
+            macro = manifest["macros"].get(name)
+            if macro is not None and name not in found:
+                found[name] = macro["macro_sql"]
+                pending += depends_on(macro, "macros")
+                if name in self.others:
+                    pending += self.mentioned(macro["macro_sql"])
+        return found
+
+    def changed_between(
+        self, before: Mapping[str, str], now: Mapping[str, str]
+    ) -> list[str]:
+        """The macros that differ, by what dbt can build any node with before and
+        now, or that read a var when one changed."""
+
+        def text(manifest: Mapping[str, Any], name: str) -> object:
+            return manifest["macros"].get(name, {}).get("macro_sql")
+
+        differ = {
+            name
+            for name in before.keys() | now.keys()
+            if before.get(name) != now.get(name)
+        }
+        # A macro another one began to call has not changed itself.
+        edited = {n for n in differ if text(self.built, n) != text(self.parsed, n)}
+        read = (
+            {name for name, sql in now.items() if VAR_CALL.search(sql)}
+            if self.built["vars_changed"]
+            else set()
+        )
+        return sorted((edited or differ) | read)
 
     def same(
         self,
@@ -157,24 +219,21 @@ class Comparison:
         overrides: Iterable[str] = (),
     ) -> bool:
         """Whether the node calls and reads now what it was built from, and has the
-        name it had. The overrides are read with the node's own code."""
+        name it had. The overrides' code can read its columns as its own can."""
         if now is None or depends_on(node, "nodes") != depends_on(now, "nodes"):
             return False
         before, calls = depends_on(node, "macros"), depends_on(now, "macros")
-        names = before | calls
-        for name in CALL.findall(node.get("raw_code") or ""):
-            names |= self.named.get(name, set())
-        macros = reached(self.built, names)
-        code = [
+        own = [
             node.get("raw_code") or "",
             json.dumps([node.get("unrendered_config"), node.get("test_metadata")]),
-            *macros.values(),
-            *overrides,
         ]
+        names = (before | calls).union(*(self.mentioned(text) for text in own))
+        macros = self.reached(self.built, names)
+        code = [*own, *macros.values(), *overrides]
         return (
             calls <= before
             and node.get("relation_name") == now.get("relation_name")
-            and macros == reached(self.parsed, names)
+            and macros == self.reached(self.parsed, names)
             and self.same_sources(node)
             and (self.same_columns(unique_id, node) or not names_in(code, COLUMNS_READ))
             and not (self.built["vars_changed"] and self.reads_var(node, code))
@@ -232,20 +291,24 @@ def section_of(unique_id: str) -> str:
 
 def state_manifest(
     state: Mapping[str, Any], parsed: Mapping[str, Any]
-) -> tuple[dict[str, Any], bool]:
-    """The manifest dbt compares with, and whether a hook changed. Its macros
-    are this run's, since the rule above has compared them node by node."""
+) -> tuple[dict[str, Any], bool, list[str]]:
+    """The manifest dbt compares with, whether a hook changed, and the changed
+    macros dbt can build any node with. Its macros are this run's, since the rule
+    above has compared them node by node."""
     manifest = {**state["base"], "macros": parsed["macros"]}
     hooks_changed = False
+    overrides_changed: set[str] = set()
     for built in state["halves"]:
         comparison = Comparison(built, parsed)
         hooks_changed = hooks_changed or not comparison.same_hooks()
+        if built["nodes"]:
+            overrides_changed |= set(comparison.overrides_changed)
         for unique_id, node in built["nodes"].items():
             section = section_of(unique_id)
             now = parsed.get(section, {}).get(unique_id)
-            if comparison.same_build(unique_id, node, now):
+            if comparison.same(unique_id, node, now, comparison.overrides):
                 manifest[section][unique_id] = node
-    return manifest, hooks_changed
+    return manifest, hooks_changed, sorted(overrides_changed)
 
 
 def ask(runner: "dbtRunner", argv: list[str]) -> list[str] | None:
@@ -281,13 +344,14 @@ def main() -> None:
     shared: list[str] = request["argv"]
     nodes: dict[str, list[str] | None] = dict.fromkeys(request["queries"])
     hooks_changed = False
+    overrides_changed: list[str] = []
     output = io.StringIO()
     with contextlib.redirect_stdout(output):
         parsed = dbtRunner().invoke(["parse", *shared])
     if parsed.success and isinstance(parsed.result, Manifest):
         target = Path(shared[shared.index("--target-path") + 1])
         if request["state"] is not None:
-            manifest, hooks_changed = state_manifest(
+            manifest, hooks_changed, overrides_changed = state_manifest(
                 request["state"], json.loads((target / "manifest.json").read_text())
             )
             folder = Path(request["state"]["folder"])
@@ -307,7 +371,13 @@ def main() -> None:
     else:
         print(output.getvalue(), flush=True)
     Path(request["answer"]).write_text(
-        json.dumps({"nodes": nodes, "hooks_changed": hooks_changed})
+        json.dumps(
+            {
+                "nodes": nodes,
+                "hooks_changed": hooks_changed,
+                "overrides_changed": overrides_changed,
+            }
+        )
     )
 
 

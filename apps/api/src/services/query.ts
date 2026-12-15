@@ -16,6 +16,8 @@ import {
   StoredMaskingChanged,
   type StoredMasking,
   type TagPolicies,
+  metricReading,
+  type MetricReading,
   withheldMetric,
 } from "./query-masking.js";
 import {
@@ -149,9 +151,13 @@ import {
   type RunsInForce,
 } from "./lineage-flags.js";
 import { describedMetricTexts, metricText } from "./metric-text.js";
+import { namesFor } from "./catalog-names.js";
+import { nameRefusal } from "./lineage-untagged.js";
 import { visibleDatasets } from "./visibility.js";
 import type { RateLimiter } from "./rate-limit.js";
 import {
+  boundedCache,
+  COMPILED_SQL_TTL_MS,
   compileDigest,
   compiledHere,
   compiledSqlCache,
@@ -370,6 +376,16 @@ export interface QueryService {
     record(requestId: string): Promise<void>;
     adopt(prepaid: PrepaidRead): void;
   };
+  /**
+   * Whether this reader may see a dataset metric's own value, decided as a
+   * query of the metric is, without running one (`metricReading`). The caller
+   * has already decided that the reader may query the dataset.
+   */
+  metricReading?(
+    principal: Principal,
+    dataset: string,
+    metric: string,
+  ): Promise<MetricReading>;
   /**
    * Reads the definitions of `datasets` from anfra, as each one's first query
    * would, unless they are kept for the latest passed catalog sync. Without
@@ -1622,6 +1638,71 @@ export function createQueryService(deps: QueryDeps): QueryService {
     definition?: ShowDataset;
   };
   const governedKept = new Map<string, Governed & { sync: string | null }>();
+  // The SQL of one metric alone, which metricReading proves and never runs.
+  const metricSql = boundedCache<string>({
+    entries: 1000,
+    ttlMs: COMPILED_SQL_TTL_MS,
+    bytes: 4 * 1024 * 1024,
+    charge: (sql) => sql.length * 2,
+  });
+  /**
+   * Decides a metric's own value as a query of it is, without running one. A
+   * query that shows the metric's targets passes what it holds already: its
+   * runs in force, its read's tag decisions, its deadline and its gate.
+   */
+  const readMetricValue = async (
+    principal: Principal,
+    dataset: string,
+    metric: string,
+    within: {
+      runs?: RunsInForce;
+      decisions?: ReturnType<typeof readTagDecisions>;
+      request?: PrepaidRead;
+      deadline?: AbortSignal;
+      gate?: AnfraGate;
+    } = {},
+  ): Promise<MetricReading> => {
+    const runsInForce = within.runs ?? (await readRunsInForce(pool));
+    const deadline = within.deadline ?? AbortSignal.timeout(engine.timeoutMs);
+    let fresh: { key: string; sql: string } | undefined;
+    const compile = async (aql: string) => {
+      const digest = compileDigest(catalog, dataset);
+      const key = JSON.stringify([
+        digest ?? null,
+        runsInForce.stamp,
+        dataset,
+        aql,
+      ]);
+      const kept = digest === undefined ? undefined : metricSql.get(key);
+      if (kept !== undefined) return kept;
+      const run = () => engine.compile({ dataset, aql, signal: deadline });
+      const { sql } = await (within.gate ? within.gate(run, deadline) : run());
+      if (digest !== undefined) fresh = { key, sql };
+      return sql;
+    };
+    const reading = await metricReading(
+      {
+        placements,
+        db: pool,
+        authorizer,
+        ...(tagPolicies !== undefined && { policies: tagPolicies }),
+        ...(within.decisions && { decisions: within.decisions }),
+        ...(within.request && { request: within.request }),
+        principal,
+        runsInForce,
+        key: maskingKey,
+        unavailable,
+        compile,
+      },
+      dataset,
+      metric,
+    );
+    // A publish or rollback in between serves other tags than these, and
+    // compiled other SQL than is kept for them.
+    await confirmRunsInForce(pool, runsInForce);
+    if (fresh !== undefined) metricSql.set(fresh.key, fresh.sql);
+    return reading;
+  };
   // The read in flight of a dataset, which every query under its sync shares.
   const governedReads = new Map<
     string,
@@ -2141,6 +2222,12 @@ export function createQueryService(deps: QueryDeps): QueryService {
     );
   }
 
+  /** A locked column's refusal, naming only the models this reader may see. */
+  const namedFor = (error: unknown, principal: Principal) =>
+    nameRefusal(error, () =>
+      namesFor({ pool, authorizer, catalog }, principal),
+    );
+
   /** Runs one engine call and records its result under the request's id, or records why it failed. */
   async function engineCall<T>(
     principal: Principal,
@@ -2164,7 +2251,8 @@ export function createQueryService(deps: QueryDeps): QueryService {
     let result: { value: T } | undefined;
     try {
       result = { value: await call() };
-    } catch (error) {
+    } catch (cause) {
+      const error = await namedFor(cause, principal);
       const answer = engineFailure(error, principal);
       await log.record({
         ...event,
@@ -2314,7 +2402,8 @@ export function createQueryService(deps: QueryDeps): QueryService {
         refusal: STORED_RESULT_REFUSAL,
         unavailable,
       });
-    } catch (error) {
+    } catch (cause) {
+      const error = await namedFor(cause, principal);
       const refused =
         error instanceof ServiceError ? error : unavailable(error);
       await audit.record({
@@ -2633,6 +2722,8 @@ export function createQueryService(deps: QueryDeps): QueryService {
         },
       };
     },
+    metricReading: (principal, dataset, metric) =>
+      readMetricValue(principal, dataset, metric),
     async warmTagCatalogs(datasets = placements.kept()) {
       if (datasets.length === 0) return 0;
       const runs = await readRunsInForce(pool);
@@ -3270,6 +3361,17 @@ export function createQueryService(deps: QueryDeps): QueryService {
               // Caller AQL calling a SQL passthrough function while a tag is
               // masked is refused before anfra sees a compile request.
               await masking?.passthrough(aql, callerInput);
+              // So is one of a metric's targets where the metric's own value
+              // is withheld, whatever the plan's columns carry.
+              await masking?.targets(aql, callerInput, (held, metric) =>
+                readMetricValue(principal, held, metric, {
+                  deadline,
+                  ...(inForce !== undefined && { runs: inForce }),
+                  ...(share !== undefined && { decisions: share.tags }),
+                  ...(prepaid !== undefined && { request: prepaid }),
+                  ...(anfraGate !== undefined && { gate: anfraGate }),
+                }),
+              );
               // Under row rules too: native SQL may run on rows the rules
               // exclude, before they are excluded (threat model, B3).
               const native = rules.length

@@ -1,5 +1,9 @@
 # template: ecommerce@1
 page: Product details
+about:
+  - question: How does this product sell?
+    decision: Whether to reorder, mark down or stop the product.
+    action: The buyer leaves a note with the decision and its date.
 filters:
   - period
   - compare

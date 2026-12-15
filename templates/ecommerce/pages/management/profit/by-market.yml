@@ -2,14 +2,17 @@
 page: Profit by market
 tab: By market
 subtitle: What each shipping country earns before marketing.
+about:
+  - question: Which countries earn money before marketing?
+    decision: Where to grow, and where to change prices or shipping terms.
+    action: The market owner reviews shipping and returns in the country with the lowest margin.
+hint: Marketing spend has no shipping country, so this page stops at contribution before marketing. Read contribution profit on the Overview tab.
 filters:
   - period
   - compare
   - channel
 sections:
   - blocks:
-      - prose:
-          text: Marketing spend has no shipping country, so this page stops at contribution before marketing. Read contribution profit on the Overview tab.
       - table:
           rows: fct_orders_base__orders.shipping_country_code
           columns:

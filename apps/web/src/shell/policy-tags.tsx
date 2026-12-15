@@ -1,4 +1,5 @@
-import { Fragment, useId, useState } from "react";
+import { Link } from "@tanstack/react-router";
+import { Fragment, type ReactNode, useId } from "react";
 import type { operations } from "../api/schema";
 
 /** A policy tag as catalog answers carry it. */
@@ -48,9 +49,46 @@ export function maskedValueTitle(
 export const MASKED_VALUE =
   "inline-block max-w-full rounded border border-dashed border-border bg-sunken px-1 font-mono text-ink-secondary";
 
+/** The column a lock comes from, in words: the API names only one the reader may see. */
+export const lockOrigin = (origin: string | null) =>
+  origin ?? "a column you can't see";
+
 /** What a lock means, in words, without the command that fixes it. */
 export function lockSentence(lock: LineageLock): string {
-  return `Locked for everyone: derived from ${lock.origin}, which carries ${lock.tag}, without declaring it.`;
+  return `Locked for everyone: derived from ${lockOrigin(lock.origin)}, which carries ${lock.tag}, without declaring it.`;
+}
+
+/**
+ * How to clear a lock: the commands as code, or the API's own words where it
+ * names no command because the column behind the lock is hidden from the reader.
+ */
+export function LockFix({
+  lock,
+  fixes = [lock.suggestion],
+}: {
+  lock: Pick<LineageLock, "code" | "origin" | "suggestion">;
+  fixes?: readonly string[];
+}) {
+  return (
+    <details className="mt-0.5">
+      <summary className="cursor-pointer text-ink">How to fix</summary>
+      <span className="mt-1 block">
+        The lineage check refuses it ({lock.code}).
+        {lock.origin === null ? "" : " Run:"}
+      </span>
+      {fixes.map((fix) =>
+        lock.origin === null ? (
+          <span key={fix} className="mt-1 block">
+            {fix}
+          </span>
+        ) : (
+          <code key={fix} className="mt-1 block whitespace-pre-wrap">
+            {fix}
+          </code>
+        ),
+      )}
+    </details>
+  );
 }
 
 function LockIcon() {
@@ -83,7 +121,6 @@ export function LockNote({
   fixes?: readonly string[];
   className?: string;
 }) {
-  const commands = fixes ?? [lock.suggestion];
   return (
     <span
       className={`block font-sans text-meta text-ink-secondary [overflow-wrap:anywhere] ${className}`}
@@ -93,17 +130,7 @@ export function LockNote({
     >
       <LockIcon />
       {lockSentence(lock)}
-      <details className="mt-0.5">
-        <summary className="cursor-pointer text-ink">How to fix</summary>
-        <span className="mt-1 block">
-          The lineage check refuses it ({lock.code}). Run:
-        </span>
-        {commands.map((command) => (
-          <code key={command} className="mt-1 block whitespace-pre-wrap">
-            {command}
-          </code>
-        ))}
-      </details>
+      <LockFix lock={lock} {...(fixes && { fixes })} />
     </span>
   );
 }
@@ -139,14 +166,43 @@ export function PolicyTagsNotes({
   );
 }
 
+/** A tag's name as a chip that opens the tag's own page. */
+export function PolicyTagChip({
+  name,
+  describedBy,
+  focusable = true,
+  unfit = false,
+  children,
+}: {
+  name: string;
+  describedBy?: string;
+  focusable?: boolean;
+  unfit?: boolean;
+  children?: ReactNode;
+}) {
+  return (
+    <Link
+      to="/catalog/policy-tags/$name"
+      params={{ name }}
+      className="badge max-w-full text-left [overflow-wrap:anywhere]"
+      data-policy-tag={name}
+      data-policy-tag-unfit={unfit ? "true" : undefined}
+      tabIndex={focusable ? undefined : -1}
+      aria-describedby={describedBy}
+    >
+      {name}
+      {children}
+    </Link>
+  );
+}
+
 /**
  * One chip per column policy tag a field or column carries. A tag the caller
  * may not unmask also says what they get instead ("hashed for you"); one they
  * may unmask shows only its name. The tag name stays
  * as written: it is what a person types in `mb tags`. Each chip describes
  * itself with the tag's description from access/policy_tags.yml through
- * aria-describedby, and a tap or click shows that note, so it is reachable
- * without hover. A long tag name wraps instead of widening the row.
+ * aria-describedby and opens the tag's page, which shows it. A long tag name wraps instead of widening the row.
  *
  * Beside the chips it says when the catalog gave the tags by its fallback for
  * unknown lineage, and which tags' masks cannot apply to the column's type,
@@ -178,7 +234,7 @@ export function PolicyTags({
   compact?: boolean;
   /**
    * False for a copy of the chips hidden from assistive technology, such as
-   * a phone card's label: the chips stay tappable, out of the tab order.
+   * a phone card's label: the chips stay links, out of the tab order.
    */
   focusable?: boolean;
   /** False when the page shows the fallback and unfit warnings elsewhere; the chips stay marked. */
@@ -186,7 +242,6 @@ export function PolicyTags({
   className?: string;
 }) {
   const id = useId();
-  const [open, setOpen] = useState<string | null>(null);
   const locks = lineage ?? [];
   if (!tags?.length && locks.length === 0) return null;
   const locked = new Set(locks.map((lock) => lock.tag));
@@ -200,22 +255,14 @@ export function PolicyTags({
     >
       {chipped.map((tag, index) => {
         const note = `${id}-${String(index)}`;
-        const shown = open === tag.name;
         return (
           <Fragment key={tag.name}>
-            <button
-              type="button"
-              className="badge max-w-full text-left [overflow-wrap:anywhere]"
-              data-policy-tag={tag.name}
-              tabIndex={focusable ? undefined : -1}
-              data-policy-tag-unfit={denied.has(tag.name) ? "true" : undefined}
-              aria-describedby={note}
-              aria-expanded={shown}
-              onClick={() => {
-                setOpen(shown ? null : tag.name);
-              }}
+            <PolicyTagChip
+              name={tag.name}
+              describedBy={note}
+              focusable={focusable}
+              unfit={denied.has(tag.name)}
             >
-              {tag.name}
               {tag.masked && locks.length === 0 ? (
                 <span
                   className="ml-1 opacity-80"
@@ -224,14 +271,8 @@ export function PolicyTags({
                   {maskPhrase(tag.mask)}
                 </span>
               ) : null}
-            </button>
-            <span
-              id={note}
-              role="note"
-              className={
-                shown ? "basis-full text-meta text-ink-secondary" : "sr-only"
-              }
-            >
+            </PolicyTagChip>
+            <span id={note} className="sr-only">
               {tag.description ?? `Policy tag ${tag.name}`}
             </span>
           </Fragment>

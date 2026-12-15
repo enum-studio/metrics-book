@@ -18,26 +18,27 @@ anchors:
 models:
   - name: fct_ecommerce_high_level__order_line_profits
     description: |
-      ### Description
-      One row per order line, with its unit cost, the cost of the goods the customer kept, and the returns and goods cost expected from it. The one place profit is worked out per item, joining what was sold with what the stock cost.
+      One row per order line, with its unit cost and profit figures. Cancelled orders and gift cards stay in, marked by flags.
 
-      ### Business purpose and context
-      - **Primary domain**: Profit
-      - **Key stakeholders**: Finance for gross profit and contribution; the commercial team for margin by category; marketing for the profit of customers and campaigns
-      - **Business need addressed**: How much is left of a sale after the goods, the returns still to come and the order costs
+      **Purpose:** Shows what is left of each sale after the goods and the returns still to come, so finance, buying and marketing can judge margin by product and category.
 
-      ### Data overview
-      - **Data grain**: One row per order line, the grain of fct_orders_base__order_lines
-      - **Coverage and scope**: Denmark, Sweden, Germany and the Netherlands; web, app, marketplace and store orders; the full history. Test orders are left out
+      **How it is worked out:**
 
-      ### Key business rules
-      - **Rules and calculations**: Cost of goods uses the unit cost at the time of the order and only the units the customer kept. While the return window is open, which is for orders placed in the 60 days up to and including the last order day of the data, expected returns apply the return rate of the line's category, country and month to what is left of net sales after refunds. Once it has closed, the expected amounts are what happened: no returns are still expected and the goods kept are the goods sold. Expected return losses are the expected returns less the cost of the goods coming back with them
-      - **Edge cases**: Cancelled orders and gift cards stay in, marked by is_cancelled_order and is_sold_item, and every profit metric leaves them out. A gift card costs nothing. A line in an open window whose category and country had no sales in the year before has no expected return rate, so its expected amounts are null. A variant never counted has no unit cost, so its cost amounts are null and has_cost_recorded is false. The last day comes from the data, not the clock, so a build on the same data gives the same numbers
+      1. Cost of goods is the unit cost at the time of the order times the units kept: ordered, less not sent, less returned.
+      2. An order's return window is open when it was placed in the 60 days up to and including the last order day of the data, not today, so a rebuild gives the same numbers.
+      3. In an open window, expected returns are net sales after refunds times the expected return rate of the line's category, country and month.
+      4. In an open window, the expected cost of goods kept is the cost of goods less the share expected back.
+      5. Expected return losses are the expected returns less the cost of the goods coming back, which go back on the shelf.
+      6. Once the window closes, nothing more is expected back and these amounts are 0.
 
-      ### Usage
-      - **Primary use cases**: Gross profit, contribution, customer lifetime value and expected returns by day, product, category, channel and country
-      - **Join to**: fct_orders_base__order_lines on order_line_id; dim_products_base__variants on variant_id; dim_customers_base__customers on customer_id
-      - **Caveats**: Amounts are in EUR and never rounded. Expected amounts in an open window are estimates from past returns, not what customers will send back, so the last 60 days move as returns come in and a closed month does not
+      **Leaves out:** Test orders.
+
+      **Known limits:**
+
+      - Keep only sold items (`is_sold_item`) before adding up profit.
+      - Expected amounts in an open window are estimates and move until it closes.
+      - A line with no expected return rate has empty expected amounts in an open window.
+      - A variant never counted has no unit cost, so its cost amounts are empty and `has_cost_recorded` is false.
     config:
       <<: *layer
       sorted_by: order_created_date
@@ -154,26 +155,24 @@ models:
 
   - name: fct_ecommerce_high_level__daily_campaign_results
     description: |
-      ### Description
-      One row per reporting day, platform and campaign recorded in the marketing spend mart. Compare what a campaign cost, what its platform reported and what the shop attributes to that campaign on the order date.
+      One row per day, platform and campaign with advertising spend recorded, paid or not.
 
-      ### Business purpose and context
-      - **Primary domain**: Marketing
-      - **Key stakeholders**: Marketing for return and profit on ad spend; finance for what each channel earns after its cost
-      - **Business need addressed**: What each campaign cost, and what it brought back in sales and in profit
+      **Purpose:** Sets what a campaign cost and what its platform reports beside the orders and contribution the shop attributes to it, so marketing can move budget to the campaigns that earn most.
 
-      ### Data overview
-      - **Data grain**: One row per day, platform and campaign, the grain of fct_marketing_base__ad_spend
-      - **Coverage and scope**: Every campaign with spend that day, paid or not; the full history
+      **How it is worked out:**
 
-      ### Key business rules
-      - **Rules and calculations**: An order belongs to the campaign its visit came from, on the day it was placed. Sales are net of refunds. Contribution is sales less expected returns, the expected cost of goods kept and the order's costs, before the marketing spend
-      - **Edge cases**: Cancelled orders are not attributed. Only sold items count in sales and contribution. Orders that name a campaign with no spend that day have no row here. A day without orders has zeros
+      1. An order belongs to the campaign named by the visit it came from, on the day the order was placed.
+      2. Net sales are of sold items, after refunds.
+      3. Contribution before marketing is net sales less expected returns, the expected cost of goods kept and the order's own costs, such as shipping, packaging and payment fees. The marketing spend is not taken off.
+      4. A day with spend and no attributed orders shows zeros.
 
-      ### Usage
-      - **Primary use cases**: Return on ad spend and profit on ad spend by campaign, platform and channel
-      - **Join to**: dim_ecommerce_high_level__dates on ad_spend_date
-      - **Caveats**: The shop matches landing campaign ID and order date. Keep campaign IDs distinct across platforms so a reused ID cannot repeat attributed orders on several spend rows. Platform conversions use each platform's own attribution and may count the same order more than once. Amounts are in EUR
+      **Leaves out:** Cancelled orders, orders with no campaign, and orders that name a campaign with no spend on their day.
+
+      **Known limits:**
+
+      - Orders match on campaign id and day only. Two platforms sharing a campaign id each show the same orders.
+      - Platform conversions are each platform's own count and can count one order more than once.
+      - A line with no expected return rate or no unit cost adds nothing for expected returns or goods cost, so contribution is then too high.
     config:
       <<: *layer
       sorted_by: ad_spend_date
@@ -256,26 +255,25 @@ models:
 
   - name: fct_ecommerce_high_level__variant_days
     description: |
-      ### Description
-      One row per variant, warehouse and day, with the stock counted, its value and the units sold, returned and received that day. Every day a variant could sell from a warehouse, from the first stock count on, has a row, so every unit sold from then on is on one.
+      One row per variant, warehouse and day, for every day the variant could sell from that warehouse since the first stock count of all.
 
-      ### Business purpose and context
-      - **Primary domain**: Inventory
-      - **Key stakeholders**: Buying for sell-through, stock cover and out-of-stock variants; finance for the value of stock and dead stock
-      - **Business need addressed**: How much stock there is, what it is worth, how fast it sells and what has stopped moving
+      **Purpose:** Shows how much stock there is, what it is worth, how fast it sells and what is out of stock or has stopped moving, so buying and finance can act on stock cover and dead stock.
 
-      ### Data overview
-      - **Data grain**: One row per variant, warehouse and day
-      - **Coverage and scope**: Both warehouses, the online one and the stores'. From the first day on or after the first stock count of all on which a variant sold, came in or was counted in a warehouse, to the last day of the data. Sales before that first count are in the order marts, not here, because stock is unknown then
+      **How it is worked out:**
 
-      ### Key business rules
-      - **Rules and calculations**: A day carries the units on hand and unit cost of the latest weekly count on or before it. Units sold, returned and received are totalled on their own day. Dead stock is judged for the whole product and is true only when positive stock is recorded. A day out of stock estimates the net sales it lost: the variant's average daily units in the warehouse over the days it was in stock in the 28 days before the stock-out began, times its average net price after refunds over them.
-      - **Edge cases**: A product none of whose variants was ever counted has unknown stock and is never dead stock. Stock does not move between counts, so a Wednesday shows the Monday's count even after Tuesday's sales. A day before the variant's own first count carries that first count. Oversold stock counts as out of stock. A stock-out with no in-stock day or no sales in the 28 days before it estimates no lost sales, and a variant launched less than 28 days before is averaged over the days it had
+      1. A day shows the units on hand and unit cost of the latest weekly count on or before it. Stock value is units times cost.
+      2. Units sold, returned and received are totalled on their own day. Returns sit on the day of the order.
+      3. A variant is out of stock when its count shows no units or fewer. One never counted is not.
+      4. Dead stock is judged for the whole product: stock on hand, and no unit sold or received in the 91 days up to the day, with at least 91 days of history.
+      5. A day out of stock loses the demand of the day the stock-out began: average daily units over its in-stock days in the 28 days before, times their average net price after refunds.
 
-      ### Usage
-      - **Primary use cases**: Stock value, stock cover, sell-through, out of stock and dead stock by day, product, category and warehouse
-      - **Join to**: dim_products_base__variants on variant_id, for whether it is for sale; dim_ecommerce_high_level__variant_grades on variant_id, for its ABC grade; dim_ecommerce_high_level__dates on calendar_date
-      - **Caveats**: Never sum units on hand over days. Pick one day, such as the latest. Amounts are in EUR and never rounded. On DuckDB a run writes only the rows that changed since the last one, and the table equals a full rebuild however late the data arrived; on Postgres it is rebuilt every run
+      **Leaves out:** Days before the first stock count of all, and the sales on them.
+
+      **Known limits:**
+
+      - Never add up units on hand over days. Pick one day.
+      - Lost sales are estimates, empty when those 28 days had no in-stock day or no sale.
+      - A product never counted is never dead stock.
     config:
       <<: *layer
       # Each run builds the whole grid, because dead stock and lost sales look
@@ -388,26 +386,22 @@ models:
 
   - name: dim_ecommerce_high_level__variant_grades
     description: |
-      ### Description
-      One row per variant, with its ABC grade today: how much of the shop's net sales it made in the 365 days up to the last order day of the data. Used to split stock into the few variants that sell and the long tail.
+      One row per variant, with its ABC grade: how much of the shop's net sales it made in the 365 days up to the last order day of the data.
 
-      ### Business purpose and context
-      - **Primary domain**: Inventory
-      - **Key stakeholders**: Buying and merchandising
-      - **Business need addressed**: Which variants to keep in stock and which to clear
+      **Purpose:** Splits stock into the few variants that sell and the long tail, so buying knows what to keep in stock and what to clear.
 
-      ### Data overview
-      - **Data grain**: One row per variant
-      - **Coverage and scope**: Every variant, whether or not it sold
+      **How it is worked out:**
 
-      ### Key business rules
-      - **Rules and calculations**: The variants making the top 80% of net sales after refunds are a, the next 15% b, the rest c
-      - **Edge cases**: A variant with no sales in the 365 days is c
+      1. Net sales are of sold items, after refunds, for the last order day and the 364 days before it.
+      2. Variants are ranked from the highest net sales, equal sales by variant id.
+      3. Going down the ranking, a variant is a while the sales so far are at most 80% of the total, b up to 95%, and c after that.
+      4. A variant with no sales is c.
 
-      ### Usage
-      - **Primary use cases**: Stock value and sell-through by grade
-      - **Join to**: dim_products_base__variants and fct_ecommerce_high_level__variant_days on variant_id
-      - **Caveats**: The grade is today's. It is not what the variant was graded on an earlier day
+      **Leaves out:** Nothing. Every variant is graded, sold or not.
+
+      **Known limits:**
+
+      - The grade is today's. It does not show what the variant was graded earlier.
     config:
       <<: *layer
       tags: ["template:ecommerce", "no_logic"]
@@ -440,26 +434,21 @@ models:
 
   - name: dim_ecommerce_high_level__dates
     description: |
-      ### Description
-      One row per day spanning orders and target periods. Every fact relates its dates to this one, so numbers from two marts share a day.
+      One row per calendar day, from the first to the last day of any order or target period, days without orders included.
 
-      ### Business purpose and context
-      - **Primary domain**: Reporting
-      - **Key stakeholders**: Anyone who divides numbers from two marts, such as marketing for spend against sales and the commercial team for sessions against orders
-      - **Business need addressed**: One shared calendar, so a metric built from two marts lines up by day
+      **Purpose:** Gives every mart one shared calendar, so numbers from two marts, such as spend against sales or sales against targets, line up by day.
 
-      ### Data overview
-      - **Data grain**: One row per day
-      - **Coverage and scope**: Every UTC day from the first order or target start to the last order or target end, including days without orders
+      **How it is worked out:**
 
-      ### Key business rules
-      - **Rules and calculations**: The days span every order and target period, with no gap
-      - **Edge cases**: A target extends the calendar before the first order or after the last, so its full period can be queried
+      1. The days run without a gap from the earliest order day or target start to the latest order day or target end.
+      2. `is_within_order_history` is true from the first order day to the last, and false for days with only a plan.
 
-      ### Usage
-      - **Primary use cases**: Relating facts by day
-      - **Join to**: Any mart's date column on calendar_date
-      - **Caveats**: Days are UTC days
+      **Leaves out:** Nothing.
+
+      **Known limits:**
+
+      - Days are UTC days.
+      - A target can reach past the last order, so those days have a row and no actuals.
     config:
       <<: *layer
       contract:
@@ -478,26 +467,24 @@ models:
 
   - name: fct_ecommerce_high_level__customer_lifetimes
     description: |
-      ### Description
-      One row per identified customer, with their first and second order, what they bought and earned in the 90 and 365 days from the first order, and where they stand on the last order day of the data: lifecycle stage and RFM segment.
+      One row per identified customer with at least one order that went ahead.
 
-      ### Business purpose and context
-      - **Primary domain**: Customers
-      - **Key stakeholders**: Retention and CRM for who to win back; marketing for what a new customer is worth by channel; finance for lifetime value against acquisition cost
-      - **Business need addressed**: What a new customer brings in over their first quarter and year, and which customers are drifting away
+      **Purpose:** Shows what a new customer brings in over the first 90 days and year, who orders again and how fast, and who is drifting away, so retention, marketing and finance can weigh lifetime value against acquisition cost.
 
-      ### Data overview
-      - **Data grain**: One row per customer with at least one order that went ahead
-      - **Coverage and scope**: Every identified customer; orders with no known customer and customers whose orders were all cancelled are not here
+      **How it is worked out:**
 
-      ### Key business rules
-      - **Rules and calculations**: Only orders that went ahead count. Within N days of the first order includes day N. Net sales are after refunds, of sold items. Gross profit is those net sales less the cost of goods sold, as the profit dataset counts it. Stages and scores are as of the last order day, never today
-      - **Edge cases**: A window is finished for orders once the last order day is N days after the first order; refunds can lower its values for 60 days after an order. An order with no sold item adds an order and no sales
+      1. Only orders that went ahead count. The first order is the earliest, the second the earliest after it.
+      2. Within 90 or 365 days of the first order includes that last day. Net sales are of sold items, after refunds. Gross profit is those net sales less the cost of goods kept.
+      3. A window is finished when the first order is at least that many days before the last order day of the data. Everything is as of that day, not today.
+      4. Lifecycle stage is the first that holds: new, first order within 90 days; active, last order within 180; at risk, within 365; else lapsed.
+      5. Recency and value scores 1 to 3 split customers in thirds. Frequency is 1, 2 or 3 or more orders. Segments come from recency and frequency.
 
-      ### Usage
-      - **Primary use cases**: Repeat rate and value within 90 and 365 days, median days to a second order, customers by lifecycle stage and RFM segment
-      - **Join to**: dim_customers_base__customers on customer_id
-      - **Caveats**: Count windowed values only over customers whose window has finished. Amounts are in EUR and never rounded
+      **Leaves out:** Orders with no known customer, and customers whose orders were all cancelled.
+
+      **Known limits:**
+
+      - Count 90 and 365 day values only over customers whose window has finished.
+      - Refunds can still lower the sales and profit of recent orders.
     config:
       <<: *layer
       sorted_by: customer_first_order_date
@@ -627,26 +614,22 @@ models:
 
   - name: fct_ecommerce_high_level__cohort_months
     description: |
-      ### Description
-      One row per acquisition cohort and month since its first orders, with how many of the cohort ordered, their net sales, and the cohort's gross profit per customer so far. A cohort is the customers whose first order fell in one month.
+      One row per acquisition cohort and calendar month since its first orders, month 0 being the cohort's own. A cohort is the customers whose first order fell in one month.
 
-      ### Business purpose and context
-      - **Primary domain**: Customers
-      - **Key stakeholders**: Retention for how each month's new customers keep buying; finance for when acquisition pays back
-      - **Business need addressed**: The cohort grid of customers and of net sales, and the running profit payback is measured against
+      **Purpose:** Shows how many of each month's new customers keep buying, what they spend, and the running gross profit per customer, so retention and payback of acquisition can be judged.
 
-      ### Data overview
-      - **Data grain**: One row per cohort month and calendar month since it, 0 in the cohort's own month
-      - **Coverage and scope**: Every cohort, from its own month to the last month with an order
+      **How it is worked out:**
 
-      ### Key business rules
-      - **Rules and calculations**: Months are calendar months from the first order's month. Net sales are after refunds, of sold items. Cumulative gross profit per customer adds the cohort's gross profit from month 0 to this one and divides by the cohort size
-      - **Edge cases**: A month in which no customer of the cohort ordered has a row with zeros. The month still running is not finished
+      1. A cohort is set by the month of each customer's first order that went ahead.
+      2. A cohort has a row for every month through the last month with orders, so a month where nobody ordered shows zeros.
+      3. Net sales are of sold items, after refunds.
+      4. Cumulative gross profit per customer adds the cohort's gross profit from month 0 to this month, over the number of customers in the cohort.
 
-      ### Usage
-      - **Primary use cases**: Cohort retention and net sales retention by month since the first order; payback
-      - **Join to**: fct_ecommerce_high_level__acquisition_cohorts on cohort_month_start_date
-      - **Caveats**: Compare cohorts only over months they have finished. Amounts are in EUR and never rounded
+      **Leaves out:** Orders with no known customer, and customers whose orders were all cancelled.
+
+      **Known limits:**
+
+      - The month still running has not been reached in full (`has_finished_month`). Compare cohorts only over months they have finished.
     config:
       <<: *layer
       sorted_by: cohort_month_start_date
@@ -688,26 +671,24 @@ models:
 
   - name: fct_ecommerce_high_level__acquisition_cohorts
     description: |
-      ### Description
-      One row per acquisition cohort, the customers whose first order fell in one month, with that month's marketing spend, what acquiring each customer cost, their value per customer within 90 and 365 days, and the months it took to earn the cost back.
+      One row per month with marketing spend or new customers, the new customers being that month's cohort.
 
-      ### Business purpose and context
-      - **Primary domain**: Marketing
-      - **Key stakeholders**: Marketing and finance for acquisition cost against lifetime value, and payback
-      - **Business need addressed**: Whether the customers a month's marketing bought earn back what they cost, and how fast
+      **Purpose:** Shows whether the customers a month's marketing brought earn back what they cost, and how fast, so marketing and finance can set acquisition cost against value.
 
-      ### Data overview
-      - **Data grain**: One row per month with marketing spend or a new customer, so the cohorts' spend adds up to all marketing spend
-      - **Coverage and scope**: Every month from the first order to the last
+      **How it is worked out:**
 
-      ### Key business rules
-      - **Rules and calculations**: Acquisition cost is the month's marketing spend over its new customers. Values per customer are the cohort's net sales after refunds or gross profit within 90 or 365 days of each customer's first order, over its new customers. Payback is the first month since acquisition whose cumulative gross profit per customer reaches the acquisition cost
-      - **Edge cases**: A month without ad spend spent nothing. A month with spend and no new customers has 0 of them and no acquisition cost, values per customer, payback or finished flags. A cohort that has not paid back has no months to payback. A window is finished once the cohort's last customer has finished it
+      1. Acquisition cost is the month's marketing spend over its new customers.
+      2. Values per customer are the cohort's average net sales after refunds or gross profit within 90 or 365 days of each customer's first order.
+      3. Payback is the first month since acquisition whose cumulative gross profit per customer reaches the acquisition cost.
+      4. A window is finished once the cohort's last customer has finished it.
 
-      ### Usage
-      - **Primary use cases**: Customer acquisition cost, lifetime value to acquisition cost ratio and payback by cohort
-      - **Join to**: fct_ecommerce_high_level__cohort_months on cohort_month_start_date
-      - **Caveats**: Compare 90 and 365-day values only over cohorts that finished them. Amounts are in EUR and never rounded
+      **Leaves out:** Nothing. A month with spend and no new customers has 0 customers and no cost, values or payback.
+
+      **Known limits:**
+
+      - Spend is the whole month's, whichever channel the customers came from, and is divided over customers with a known id only.
+      - Payback counts the month still running with its profit so far.
+      - Compare 90 and 365 day values only over cohorts that finished them.
     config:
       <<: *layer
       sorted_by: cohort_month_start_date
@@ -758,16 +739,17 @@ models:
 
   - name: dim_ecommerce_high_level__countries
     description: |
-      ### Description
-      One row per shipping country code found in actuals or budgets.
-      ### Business purpose and context
-      Compare actuals and plans by the same member, including a member only in a budget.
-      ### Data overview
-      The distinct non-null members of the facts and period targets.
-      ### Key business rules
-      A total or another split dimension has no member. Its null foreign key keeps the amount in the unallocated group.
-      ### Usage
-      Relate facts many to one with one-way filtering. Never allocate a total over these members.
+      One row per shipping country code found in orders or targets.
+
+      **Purpose:** Gives actuals and plans one list of countries to be compared on, including a country that only a target mentions.
+
+      **How it is worked out:**
+
+      1. Each shipping country code named by an order or a target split by country is listed once.
+
+      **Leaves out:** Orders with no country, and targets that are a total or split by something else.
+
+      **Known limits:** None known.
     config:
       <<: *layer
       contract: { enforced: true }
@@ -780,16 +762,17 @@ models:
 
   - name: dim_ecommerce_high_level__channels
     description: |
-      ### Description
-      One row per channel found in actuals or budgets.
-      ### Business purpose and context
-      Compare actuals and plans by the same member, including a member only in a budget.
-      ### Data overview
-      The distinct non-null members of the facts and period targets.
-      ### Key business rules
-      A total or another split dimension has no member. Its null foreign key keeps the amount in the unallocated group.
-      ### Usage
-      Relate facts many to one with one-way filtering. Never allocate a total over these members.
+      One row per channel found in orders, advertising spend or targets.
+
+      **Purpose:** Gives actuals, marketing spend and plans one list of channels to be compared on, including a channel that only a target mentions.
+
+      **How it is worked out:**
+
+      1. Each channel named by an order, a spend row or a target split by channel is listed once.
+
+      **Leaves out:** Orders and spend with no channel, and targets that are a total or split by something else.
+
+      **Known limits:** None known.
     config:
       <<: *layer
       contract: { enforced: true }

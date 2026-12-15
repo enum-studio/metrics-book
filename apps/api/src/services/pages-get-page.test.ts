@@ -20,6 +20,7 @@ const person = {
 
 // Only the fields getPage reads; the schema is proved in page-catalog.test.ts.
 const overview = {
+  filters: [] as string[],
   path: "overview",
   title: "Overview",
   kind: "dashboard",
@@ -28,6 +29,25 @@ const overview = {
   subpages: [],
   audience: "everyone",
   sections: [],
+  about: [
+    [
+      {
+        section: "question",
+        name: "Question",
+        origin: "core",
+        text: "Who buys again?",
+      },
+    ],
+    // A section the project added stands in a row of its own.
+    [
+      {
+        section: "agenda_item",
+        name: "Agenda item",
+        origin: "project",
+        text: "Monday meeting",
+      },
+    ],
+  ],
 };
 
 const product = {
@@ -57,6 +77,22 @@ const usage = {
   parent: "stores/[store]",
 };
 
+// Three filters: one shown, one needed, one plain.
+const customers = {
+  ...overview,
+  path: "customers",
+  filters: ["market", "customer", "channel"],
+  filter_options: {
+    market: { show: "always" },
+    customer: { needed: "one", datasets: ["profit", "sales"] },
+  },
+};
+const FILTERS = ["market", "customer", "channel", "tier"].map((name) => ({
+  name,
+  kind: "dimension",
+  dimension: `orders.${name}`,
+}));
+
 let ticking = false;
 afterEach(() => {
   ticking = false;
@@ -69,6 +105,8 @@ function service(
     { name: "close", entity: "order", roles: ["viewer"], target: {} },
   ],
   sections: unknown[] = [],
+  customerSections: unknown[] = [],
+  customerDefault?: string,
 ) {
   const warned: string[] = [];
   let turn = 0;
@@ -91,15 +129,35 @@ function service(
         setImmediate(() => {
           if (resources.some(({ kind }) => failing.has(kind)))
             reject(new Error("Cerbos could not answer"));
-          else resolve(resources.map(({ id }) => !refused.has(id)));
+          else
+            resolve(
+              resources.map(
+                ({ id }) => !refused.has(id) && !refused.has(`${action} ${id}`),
+              ),
+            );
         }),
       );
     },
   } as unknown as Authorizer;
   const audit: AuditLog = { record: () => Promise.resolve() };
   const pages = {
-    shell: { groups: [], filters: [], exports: [], csv: true },
-    pages: [{ ...overview, sections }, product, store, usage],
+    shell: {
+      groups: [],
+      filters: FILTERS.map((filter) =>
+        customerDefault !== undefined && filter.name === "customer"
+          ? { ...filter, default: customerDefault }
+          : filter,
+      ),
+      exports: [],
+      csv: true,
+    },
+    pages: [
+      { ...overview, sections },
+      product,
+      store,
+      usage,
+      { ...customers, sections: customerSections },
+    ],
     actions,
     record_types: [],
     goals: [],
@@ -268,4 +326,94 @@ it("reads an entity page for a key that holds a colon, a slash and a space", asy
   await expect(
     pageService.resolvePage(person, "stores/AE:12/3 b"),
   ).rejects.toMatchObject({ status: 404 });
+});
+
+it("says which of a page's filters are shown or needed, and where a needed one's values are", async () => {
+  const answer = async (refused: string[]) => {
+    const { pageService } = service(new Set(refused));
+    const page = await pageService.getPage(person, "customers");
+    // The catalog's own key stays inside; the definitions say it all.
+    expect(page).not.toHaveProperty("filter_options");
+    return page.filter_definitions;
+  };
+  const [market, customer, channel] = FILTERS;
+  const needed = { ...customer, needed: "one" };
+  expect(await answer([])).toEqual([
+    { ...market, show: "always" },
+    { ...needed, choices: { dataset: "profit" } },
+    channel,
+  ]);
+  expect((await answer(["profit"]))?.[1]).toEqual({
+    ...needed,
+    choices: { dataset: "sales" },
+  });
+  // One the page reads comes before another that holds the values.
+  const { pageService: reading } = service(
+    new Set(),
+    new Set(),
+    [],
+    [],
+    [{ blocks: [{ kpi_tiles: { metrics: [{ dataset: "sales" }] } }] }],
+  );
+  expect(
+    (await reading.getPage(person, "customers")).filter_definitions?.[1],
+  ).toMatchObject({ choices: { dataset: "sales" } });
+  // No dataset the reader may not query is named, also where nothing else on
+  // the page asks what they may query.
+  expect((await answer(["profit", "sales"]))?.[1]).toEqual(needed);
+  const { pageService: describing } = service(
+    new Set(["query profit", "query sales"]),
+    new Set(),
+    [],
+  );
+  expect(
+    (await describing.getPage(person, "customers")).filter_definitions?.[1],
+  ).toEqual(needed);
+
+  const { pageService } = service();
+  const queryable = new Set(["sales"]);
+  expect(pageService.neededFiltersOf("customers", queryable)).toEqual([
+    { ...needed, choices: { dataset: "sales" } },
+  ]);
+  // One with a default is never open, so a read need not name it.
+  const { pageService: opening } = service(
+    new Set(),
+    new Set(),
+    [],
+    [],
+    [],
+    "Acme",
+  );
+  expect(opening.neededFiltersOf("customers", queryable)).toEqual([]);
+  expect(pageService.neededFiltersOf("overview", queryable)).toEqual([]);
+  expect(pageService.neededFiltersOf("missing", queryable)).toEqual([]);
+});
+
+it("says what a page is for to its reader, and to no print or preview of it", async () => {
+  const { pageService } = service();
+  const print = {
+    catalog_datasets: [],
+    query_datasets: [],
+    row_scopes: {},
+    alert_sources: {},
+    record_sources: {},
+    alert_rules: [],
+    conditions: [],
+    filters: [],
+    format: "pdf",
+  };
+  const read = async (session: object) =>
+    (await pageService.getPage({ ...person, ...session }, "overview")).about;
+  expect(await read({})).toEqual(overview.about);
+  expect(await read({ page_export: print })).toBeUndefined();
+  expect(
+    await read({ observePreviewCatalog: () => Promise.resolve() }),
+  ).toBeUndefined();
+});
+
+it("lists the questions a page answers, not a project's own rows", () => {
+  const { pageService } = service();
+  expect(pageService.purposeOf("overview")).toEqual(["Who buys again?"]);
+  expect(pageService.purposeOf("customers")).toEqual(["Who buys again?"]);
+  expect(pageService.purposeOf("missing")).toBeNull();
 });

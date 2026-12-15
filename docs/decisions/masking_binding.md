@@ -150,7 +150,10 @@ enclosing select outward, the way SQL resolves it.
   exactly and DuckDB without case. So a quoted name with a capital refuses,
   as does a name whose letters case folding changes, such as `ſ`, a name
   not in Unicode NFC, and two names that fold alike. Every name left reads
-  the same on both, and the binder compares names exactly. libpg-query and
+  the same on both, and the binder compares names exactly. The api answers
+  these with 400 `invalid_query` and the name, since a retry never helps, and
+  `mb check` refuses a capital in a name a block's, page's or report's own AQL
+  gives (`policy_tags.query_name_capital`). libpg-query and
   Postgres truncate a name over 63 bytes, and DuckDB reads it whole, so a
   name over 63 bytes refuses, measured on the plan's own tokens. One
   exception: a label of an output of the outermost select, as a metric
@@ -176,8 +179,11 @@ enclosing select outward, the way SQL resolves it.
   refuses: both warehouses read it as schema, relation and column before an
   alias and a field, and anfra emits two. DuckDB reads `q.name` as a field of
   a column `q` before an enclosing source called `q`, so a select passed on
-  the way whose source may hold a column `q` refuses. A first part that names
-  no source is read as a column and checked as an unqualified name.
+  the way whose source may hold a column `q` refuses. A `q` among the FROM
+  items only DuckDB reads there (Scopes, below) refuses too where an enclosing
+  select has a source called `q`, which Postgres reads instead; where none has,
+  Postgres refuses the plan. A first part that names no source is read as a
+  column and checked as an unqualified name.
 - **Scopes.** ON reads the join's own inputs, then the enclosing selects.
   A table function's arguments and a LATERAL subquery read the FROM items
   before them. DuckDB also gives a subquery that is not LATERAL, and ON, the

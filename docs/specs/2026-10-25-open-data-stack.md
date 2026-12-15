@@ -193,9 +193,9 @@ supported until at least October 2027.
 
 Parquet is the contract between dbt and anfra (Data path), so dbt's DuckDB
 can move without anfra's, with one exception. anfra's query runner (DuckDB
-1.4.2) opens the views-only file the runner writes in storage version 64.
-DuckDB 2 writes a newer storage version by default, which 1.4.2 cannot open.
-The move keeps that file at storage version 64, or waits for an anfra release
+1.5.6) opens the files the runner writes: the views in storage version 64, the
+tables in DuckDB's 1.5 format. DuckDB 2 writes a newer storage version by default,
+which 1.5.6 cannot open. The move keeps both versions, or waits for an anfra release
 on DuckDB 2.
 
 ## Architecture
@@ -1151,7 +1151,7 @@ asks Cerbos inside that transaction.
 
 `access_impersonation` records actor, target, both sessions, expiry and end
 reason. Browser-only impersonation permits reads as a non-admin target for
-at most 15 minutes, with a fixed banner and Return control. It cannot mint
+at most 15 minutes, with a fixed banner and Exit. It cannot mint
 tokens, bearer download links or mutations. Every data audit records both
 people. Expiry is recorded on the next authenticated request.
 
@@ -1551,7 +1551,7 @@ The SPA's and CLI's types come from that file.
 | Reports | `GET /reports`, `GET /reports/{path}`, `GET /reports/{path}/definition`, `GET /reports/{path}/preview` |
 | Profile and personal connections | `GET /me`, `PUT /me/preferences`, `GET /me/connections`, `DELETE /me/connections/{id}`, `POST /me/sign-out-everywhere` |
 | Team homes | `GET /me/home`, `GET /curation/teams`, `GET /curation/teams/{role}`, `POST /curation/changes` |
-| People and access | `GET /admin/people`, `POST /admin/access-test`, `GET /admin/access/assignments`, `GET /admin/access/invitations`, `POST /admin/access/changes` |
+| People and access | `GET /admin/people`, `POST /admin/access-test`, `GET /admin/access/roles`, `GET /admin/access/assignments`, `GET /admin/access/invitations`, `POST /admin/access/changes` |
 | Administrative connections and audit | `GET /admin/connections`, `DELETE /admin/connections/{id}`, `GET /admin/audit` |
 | Service accounts and keys | `GET /admin/service-accounts`, `POST /admin/service-accounts/{name}/keys`, `DELETE /admin/service-accounts/{name}/keys/{kid}`, `POST /admin/service-accounts/{name}/api-keys`, `DELETE /admin/service-accounts/{name}/api-keys/{id}` |
 | Operations evidence | `GET /ops/whoami`, `GET /ops/top`, `GET /ops/runs/{id}`, `GET /ops/queries`, `GET /ops/diff/{sha}`, `GET /ops/check`, `GET /ops/doctor`, `GET /ops/disk/{request_id}`, `GET /ops/usage`, `GET /ops/metrics` |

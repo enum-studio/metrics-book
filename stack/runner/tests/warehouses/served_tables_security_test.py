@@ -321,6 +321,87 @@ def test_matching_tables_are_served_again_after_a_start_and_a_rollback(
     assert served_path(warehouse) == path
 
 
+def unread(warehouse: DuckdbWarehouse, monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """Counts the times the warehouse reads a whole table file for its digest."""
+    reads: list[str] = []
+    copy = warehouse._copy
+
+    def counted(operation: str, *args: Any, **kwargs: Any) -> Any:
+        if operation == "hash":
+            reads.append(operation)
+        return copy(operation, *args, **kwargs)
+
+    monkeypatch.setattr(warehouse, "_copy", counted)
+    return reads
+
+
+def test_a_start_and_a_rollback_do_not_read_untouched_tables_again(
+    duckdb_warehouse: DuckdbWarehouse, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    warehouse = duckdb_warehouse
+    first = publish(warehouse, 7)
+    second = publish(warehouse, 11)
+    reads = unread(warehouse, monkeypatch)
+    start(warehouse, tmp_path)
+    assert served_path(warehouse) == tables_path(warehouse, second)
+    assert warehouse.rollback() == first
+    assert served_path(warehouse) == tables_path(warehouse, first)
+    assert served_rows(warehouse, QUERY) == [(7,)]
+    assert reads == []
+
+
+@pytest.mark.parametrize(
+    "state",
+    [None, "x", [], [1, 2, 3, 4, 5], [True] * 5, "as_restored"],
+    ids=["absent", "text", "short", "other", "booleans", "restored"],
+)
+def test_tables_without_their_sealed_state_are_read_whole(
+    duckdb_warehouse: DuckdbWarehouse,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    state: object,
+) -> None:
+    warehouse = duckdb_warehouse
+    run = publish(warehouse, 7)
+    path = tables_path(warehouse, run)
+    record = warehouse.marts / run / ".publication.json"
+    document = json.loads(record.read_text())
+    assert document["served_tables_state"] == list(serve_tables.inode_state(path))
+    if state == "as_restored":
+        # The same bytes, mode and times under another inode, as a restore leaves.
+        copy = path.parent.with_name("copy")
+        shutil.copy2(path, copy)
+        os.replace(copy, path)
+    else:
+        document["served_tables_state"] = state
+        if state is None:
+            del document["served_tables_state"]
+        record.write_text(json.dumps(document))
+    reads = unread(warehouse, monkeypatch)
+    start(warehouse, tmp_path)
+    assert reads == ["hash"]
+    assert served_path(warehouse) == path
+    flip(path)
+    start(warehouse, tmp_path)
+    assert served_path(warehouse) == views_path(warehouse, run)
+
+
+def test_tables_changed_between_their_digest_and_the_switch_are_not_trusted(
+    duckdb_warehouse: DuckdbWarehouse, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    warehouse = duckdb_warehouse
+    compare = serve_tables.refuse_other_contents
+
+    def changed(marts: Any, path: Path, resources: Any) -> None:
+        compare(marts, path, resources)
+        flip(path)
+
+    monkeypatch.setattr(serve_tables, "refuse_other_contents", changed)
+    run = publish(warehouse, 7)
+    start(warehouse, tmp_path)
+    assert served_path(warehouse) == views_path(warehouse, run)
+
+
 def test_tables_replaced_after_the_check_are_not_served(
     duckdb_warehouse: DuckdbWarehouse, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -405,7 +486,10 @@ def test_a_mart_the_writer_cannot_read_refuses_the_publish(
 
 
 def extra(statement: str) -> Callable[[dict[str, Any]], None]:
-    return lambda request: request["statements"].append(statement)
+    def change(request: dict[str, Any]) -> None:
+        request["tables"][-1] += f"; {statement}"
+
+    return change
 
 
 CHANGED = {
@@ -484,12 +568,166 @@ def test_the_writer_reaches_no_file_but_the_generation_and_its_own(
 
     def reaching(request: dict[str, Any], *limits: Any) -> dict[str, Any]:
         if request["operation"] == "build":
-            request["statements"].insert(1, statement.format(outside=outside))
+            request["tables"].append(statement.format(outside=outside))
         return converse(request, *limits)
 
     monkeypatch.setattr(serve_tables, "converse", reaching)
     refuse_second(warehouse, PUBLISH_SERVED_TABLES, manifest=PUBLISH_MANIFEST)
     assert outside.read_text() == "not the writer's"
+
+
+def publish_both(warehouse: DuckdbWarehouse, marts: Mapping[str, str]) -> str:
+    """A run that rebuilt only these marts of fct_orders and fct_daily."""
+    run = str(uuid4())
+    built_lake(warehouse, marts)
+    warehouse.publish(run, export_models=(), manifest=MANIFEST)
+    return run
+
+
+def test_one_thread_writes_one_table_in_the_memory_it_needs() -> None:
+    shares = serve_tables_child.shares
+    # Threads first, then tables, and never more than the memory goes round.
+    assert shares(1536, 2) == (2, 3)
+    assert shares(1536, 4) == (4, 1)
+    assert shares(1536, 12) == (6, 1)
+    assert shares(100, 12) == (1, 1)
+    assert shares(6144, 12) == (12, 2)
+    assert shares(13 * 1024, 12) == (12, 4)
+    assert shares(64 * 1024, 4) == (4, 4)
+
+
+def child_request(
+    folder: Path, tables: list[str], memory: str, *, alone: bool
+) -> dict[str, object]:
+    return {
+        "operation": "build",
+        "folder": str(folder),
+        "work": f"{serve_tables_child.PREFIX}{uuid4()}",
+        "memory_limit": memory,
+        "alone": alone,
+        "setup": [],
+        "schema": "create schema marts",
+        "tables": tables,
+    }
+
+
+def test_wide_marts_are_written_alone_in_very_little_memory(tmp_path: Path) -> None:
+    # 90 such columns need 1 GB, so 30 need a third of that, two marts at once more.
+    columns = ", ".join(f"md5((i * {n})::varchar) as c{n}" for n in range(1, 31))
+    source = tmp_path / "wide.parquet"
+    with duckdb.connect() as connection:
+        connection.execute(
+            f"copy (select {columns} from range(130000) t(i)) to '{source}'"
+        )
+    tables = [
+        f"create table marts.m{n} as select * from read_parquet('{source}')"
+        for n in range(2)
+    ]
+    answer = serve_tables.converse(
+        child_request(tmp_path, tables, "384MiB", alone=True), lambda: None, 300
+    )
+    assert answer["built"] > 0
+
+
+def test_a_second_attempt_uses_one_thread(tmp_path: Path) -> None:
+    threads = []
+    for alone in (False, True):
+        request = child_request(
+            tmp_path,
+            ["create table marts.t as select current_setting('threads') as threads"],
+            "65536MiB",
+            alone=alone,
+        )
+        serve_tables.converse(request, lambda: None, 60)
+        file = tmp_path / str(request["work"]) / serve_tables.FILE
+        with duckdb.connect(str(file), read_only=True) as connection:
+            threads += connection.execute("from marts.t").fetchall()
+    with duckdb.connect() as connection:
+        cpus = connection.execute("select current_setting('threads')").fetchall()
+    assert threads == [*cpus, (1,)]
+
+
+def test_the_writer_gets_the_images_allocator_setting_and_no_other(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    launch, seen = serve_tables.launch_child, []
+
+    def launched(argv: Any, environment: Any, **options: Any) -> Any:
+        seen.append(dict(environment))
+        return launch(argv, environment, **options)
+
+    monkeypatch.setattr(serve_tables, "launch_child", launched)
+    monkeypatch.setenv("DUCKDB_JE_MALLOC_CONF", "dirty_decay_ms:0,muzzy_decay_ms:0")
+    monkeypatch.setenv("WAREHOUSE_PASSWORD", "synthetic")
+    serve_tables.converse(
+        {"operation": "clean", "folder": str(tmp_path)}, lambda: None, 60
+    )
+    assert seen == [
+        {
+            "PATH": os.defpath,
+            "DUCKDB_JE_MALLOC_CONF": "dirty_decay_ms:0,muzzy_decay_ms:0",
+        }
+    ]
+
+
+@pytest.mark.parametrize("ending", ["duckdb", "kernel"])
+def test_a_writer_out_of_memory_writes_again_one_table_at_a_time(
+    duckdb_warehouse: DuckdbWarehouse, monkeypatch: pytest.MonkeyPatch, ending: str
+) -> None:
+    converse, asked, deadlines = serve_tables.converse, [], []
+
+    def first_runs_out(
+        request: Any, watch: Callable[[], None], seconds: float
+    ) -> dict[str, Any]:
+        if request["operation"] != "build":
+            return converse(request, watch, seconds)
+        asked.append(request["alone"])
+        deadlines.append(seconds)
+        if request["alone"]:
+            return converse(request, watch, seconds)
+        # A list is held whole, so this one fits in no such limit.
+        endless = "create table marts.one as select list(i) from range(100000000) t(i)"
+        request = {
+            **request,
+            "memory_limit": "64MiB",
+            "tables": [*request["tables"], endless],
+        }
+        with pytest.raises(WarehouseRefusal) as ran_out:
+            converse(request, watch, seconds)
+        assert ran_out.value.value == "OutOfMemoryException"
+        # The kernel kills a process that outgrows the container, so it says nothing.
+        raise (
+            ran_out.value
+            if ending == "duckdb"
+            else serve_tables.refused(
+                "crashed", "The table writer answers when it is done."
+            )
+        )
+
+    monkeypatch.setattr(serve_tables, "converse", first_runs_out)
+    run = publish_both(
+        duckdb_warehouse,
+        {"fct_orders": ORDERS.format(net_sales=7), "fct_daily": DAILY},
+    )
+    assert asked == [False, True]
+    assert deadlines[1] < deadlines[0]
+    assert served_path(duckdb_warehouse) == tables_path(duckdb_warehouse, run)
+    assert served_rows(duckdb_warehouse, QUERY) == [(7,)]
+
+
+def test_a_table_that_fails_ends_the_ones_still_being_written(tmp_path: Path) -> None:
+    tables = [
+        "create table marts.endless as select sum(hash(i)) from range(1000000000000) "
+        "t(i)",
+        "create table marts.broken as select * from marts.missing",
+    ]
+    with pytest.raises(WarehouseRefusal) as refused:
+        serve_tables.converse(
+            child_request(tmp_path, tables, "65536MiB", alone=False),
+            lambda: None,
+            60,
+        )
+    assert refused.value.value == "CatalogException"
 
 
 def test_a_disk_without_room_refuses_before_a_byte_is_written(
@@ -645,7 +883,7 @@ def test_a_child_that_never_reads_its_request_is_stopped(
     monkeypatch.setattr(serve_tables, "STALL_SECONDS", 1)
     with pytest.raises(WarehouseRefusal) as refused:
         # More than a pipe holds.
-        serve_tables.converse({"statements": ["x" * 2**20]}, lambda: None, 60)
+        serve_tables.converse({"tables": ["x" * 2**20]}, lambda: None, 60)
     assert refused.value.value == "stalled"
 
 
@@ -666,6 +904,11 @@ def test_a_writer_that_stops_or_dies_is_stopped_and_refused(
             "deadline",
         ),
         ("import os; os.kill(os.getpid(), 9)", "crashed"),
+        # Killed after it reported its progress.
+        (
+            "import os; print('{\"bytes\": 9}', flush=True); os.kill(os.getpid(), 9)",
+            "crashed",
+        ),
         ("print('{')", "malformed"),
         ("print('{\"built\": -1}')", "malformed"),
     ):
@@ -894,6 +1137,24 @@ def test_a_size_nobody_can_read_is_refused_by_name(
     assert name in str(refused.value)
     # The manifest anfra reads is still the one it had.
     assert duckdb_warehouse.current_run() == run
+
+
+def test_anfras_duckdb_reads_the_format_the_tables_are_written_in() -> None:
+    """anfra's probe records the DuckDB it runs. An older one than the format cannot
+    open the file, and publish has no way to see that."""
+    probe = json.loads(
+        (Path(__file__).parents[4] / "docs/decisions/anfra/probe.json").read_text()
+    )
+    (version,) = [
+        answer["evidence"]["version"]
+        for answer in probe["answers"]
+        if answer["key"] == "duckdb_version"
+    ]
+
+    def parts(text: str) -> list[int]:
+        return [int(part) for part in text.removeprefix("v").split(".")]
+
+    assert parts(serve_tables_child.STORAGE_VERSION) <= parts(version)
 
 
 def test_the_sealed_parquet_stays_the_source_of_truth(

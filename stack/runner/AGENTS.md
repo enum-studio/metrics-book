@@ -61,6 +61,11 @@ Standards: `docs/standards/python.md`; `docs/standards/pipelines.md` and
   credentials; hidden syncs look missing with identical counts and errors.
   Postgres uses `warehouse_export_reader`, never an owner-login fallback.
   DuckDB uses read-only published-input ACLs for uid 1003, never build-group access.
+- **Map tiles come only through `map_tiles/archive.py`**: ranged GETs to one
+  fixed host, with every size checked before the download
+  (`docs/decisions/map_tiles.md`). The host's bytes are read only in the child
+  `map_tiles/child.py`, which holds no credential; `map_tiles/fetch.py` checks
+  its every message and kills it at the job's deadline.
 - **Sync HTTP uses only `sync_sender.py`.** Reviewed core descriptors fix
   idempotent PUT/PATCH, origin and paths. Declared connection actions additionally
   bind their deployed allow entry for one POST/PUT/PATCH send under a single-use
@@ -85,7 +90,8 @@ Standards: `docs/standards/python.md`; `docs/standards/pipelines.md` and
   (`warehouses/serve_tables.py`, `docs/decisions/serve_storage.md`).
   A uid 1000 child writes the file, the worker copies, hashes and checks it, and
   no uid 1001 process opens it with DuckDB. The manifest names it only after its
-  digest matched the record; otherwise the run's views over the sealed Parquet
+  digest matched the record, or while its inode state is the one publish sealed;
+  otherwise the run's views over the sealed Parquet
   answer.
 - **On duckdb the marts are a DuckLake** (`warehouses/lake*.py`,
   `docs/specs/2026-12-09-ducklake-marts.md`). A build is `lake_prepare`, `dbt

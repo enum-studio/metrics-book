@@ -885,10 +885,32 @@ Browser impersonation uses Better Auth's internal adapter and signed cookies,
 ends within 15 minutes, and records both people. All raw admin plugin routes
 stay closed. Policy plans exclude targets with any admin permission. Request
 admission checks both live sessions, grants and suspension; no token or bearer
-link can escape the context. Return revokes the target session; sign-out revokes
+link can escape the context. Exit revokes the target session; sign-out revokes
 both. Restore clears sessions, OAuth tokens, device codes and impersonation
 contexts before traffic resumes. Service-account public keys and key digests
 remain part of the restored access state.
+
+## Restricted scopes
+
+`RESTRICTED_SCOPES` in `apps/api/src/auth/oauth.ts` holds `ops:write`,
+`access:write` and `secrets:read`. The last one writes nothing. It is there
+because the names of a stack's secrets say which vendors a project uses, and no
+connector, app or service account may read them. The one list gives all three
+the same rules: the fixed `mb-cli` client alone, the device flow alone, at most
+one hour, no `offline_access` and no refresh. The authorize, device and token
+endpoints refuse a request that breaks one, and `authenticate.ts` refuses a
+signed token that names one for another client. None is in `OAUTH_SCOPES` or
+`APP_SCOPE_CEILING`, so no client can register one and no metadata names one.
+
+A grant holds what the person approved and nothing it might imply. `access:write`
+does not bring `secrets:read`, nor the reverse. The device flow adds only
+`metrics:read` to either, because the api refuses a token without it. `mb` keeps
+each grant in a file of its own, `secrets-read.json` for this one, and asks for
+them one at a time. The service checks the hour again: `secretsRefusal` refuses
+an expired grant and one issued for longer.
+
+Stops being right when a connector needs a restricted scope. Then that scope
+gets rules of its own and leaves the list.
 
 ## The database stops api bugs, not a compromised api
 

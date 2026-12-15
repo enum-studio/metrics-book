@@ -29,6 +29,15 @@ export const assignmentsQuery = queryOptions({
   },
 });
 
+export type AccessRoles =
+  operations["list_access_roles"]["responses"][200]["content"]["application/json"];
+/** The project's roles and what each opens; it changes with a deploy or a grant. */
+export const accessRolesQuery = queryOptions({
+  queryKey: ["access", "roles"],
+  queryFn: () => read(api.GET("/api/v1/admin/access/roles")),
+  staleTime: 5 * 60_000,
+});
+
 export const changeAccess = (change: AccessChange) =>
   read(api.POST("/api/v1/admin/access/changes", { body: change }));
 
@@ -57,10 +66,6 @@ export function fieldOf(form: FormData, name: string): string {
   const value = form.get(name);
   return typeof value === "string" ? value.trim() : "";
 }
-
-/** Roles typed as a list: commas or spaces between them. */
-export const rolesOf = (typed: string) =>
-  typed.split(/[\s,]+/u).filter((role) => role !== "");
 
 /** Attributes as lines of "name: value, value"; the database refuses a bad shape. */
 export function attributesOf(typed: string): Record<string, string[]> {

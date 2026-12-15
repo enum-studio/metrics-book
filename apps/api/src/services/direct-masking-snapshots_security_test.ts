@@ -6,6 +6,7 @@ import { createAuthorizer, type Authorizer } from "../access/authorize.js";
 import type { Principal } from "../access/principal.js";
 import {
   catalogTagPolicies,
+  dimensionTags,
   recheckStoredMasking,
   STORED_RESULT_REFUSAL,
   StoredMaskingChanged,
@@ -159,3 +160,59 @@ it.each(["stored", "narrow"])(
     }
   },
 );
+
+// The catalog links a dimension without a definition to the column of its own
+// name (stack/runner catalog/semantic.py), as it links one that names it.
+it("locks a dimension by the column its edge names, and one without an edge by any lock", async () => {
+  const id = (name: string) => `direct_lock.${name}`;
+  const { drop } = await serveFlaggedRun(
+    owner,
+    {
+      [`dbt_column:${id("locked")}`]: {
+        pii: { code: "untraced", origin: "raw.people.email", suggestion: "-" },
+      },
+    },
+    {
+      catalogColumns: false,
+      columns: Object.fromEntries(
+        ["locked", "open", "tagged"].map((name) => [
+          `dbt_column:${id(name)}`,
+          { tags: name === "tagged" ? ["pii"] : [], relation: "direct_lock" },
+        ]),
+      ),
+    },
+  );
+  const names = ["locked", "open", "tagged", "unlinked"];
+  const nodes = names.flatMap((name) => [
+    { id: `dimension:${id(name)}`, kind: "dimension", layer: "semantic" },
+    ...(name === "unlinked"
+      ? []
+      : [{ id: `dbt_column:${id(name)}`, kind: "dbt_column", layer: "mart" }]),
+  ]);
+  try {
+    for (const node of nodes)
+      await owner.query(
+        "insert into catalog_node(id,kind,layer,name,attrs) values ($1,$2,$3,$1,'{}')",
+        [node.id, node.kind, node.layer],
+      );
+    for (const name of names.slice(0, 3))
+      await owner.query(
+        "insert into catalog_edge(child_id,parent_id,level,edge_type) values ($1,$2,'column','reads')",
+        [`dimension:${id(name)}`, `dbt_column:${id(name)}`],
+      );
+    const read = await dimensionTags(api, names.map(id));
+    const of = (name: string) => read?.get(id(name));
+    expect(of("locked")?.lineage).toMatchObject({ tag: "pii" });
+    expect(of("open")).toMatchObject({ tags: [] });
+    expect(of("open")).not.toHaveProperty("lineage");
+    // A tag only the served run declares reaches the dimension too.
+    expect(of("tagged")).toMatchObject({ tags: ["pii"] });
+    expect(of("tagged")).not.toHaveProperty("lineage");
+    expect(of("unlinked")?.lineage).toMatchObject({ tag: "pii" });
+  } finally {
+    await owner.query("delete from catalog_node where id=any($1::text[])", [
+      nodes.map((node) => node.id),
+    ]);
+    await drop();
+  }
+});

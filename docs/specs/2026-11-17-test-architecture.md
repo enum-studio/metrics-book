@@ -210,7 +210,7 @@ It does not add scanners unless combined with `--all`.
 | `mb check --area` | checks and every test of each changed area | an agent whose change reaches across its area, or a maintainer before merging a phase |
 | `mb check --all` | every file, area suites and security scanners; agent evals only with `MB_TEST_ROTATION=all` | a maintainer; add `--e2e` for the merge to `main`; releases set full rotation |
 
-Changes are relative to the merge base with `main`, including uncommitted and untracked files.
+Changes are relative to the merge base with `main` or `origin/main`, whichever is closer to `HEAD`, including uncommitted and untracked files. Nothing is fetched.
 The merge gate points its checkout's `refs/worktree/changes-base` at the last main SHA whose gate run passed, and changes are relative to that commit, because one push can land several merges. The ref is per worktree, so the temporary repositories tests make never see it.
 Without it, a detached checkout at a commit `main` or `origin/main` already holds compares with the merge base of that commit's parents, which counts both sides because Git does not record which parent was `main`, but misses earlier commits of the same push. A root commit compares with the empty tree; a shallow checkout fails.
 `--staged` selects staged files instead; it cannot be combined with `--all`.
@@ -218,7 +218,8 @@ A task branch's diff can therefore include inherited phase changes.
 Read `mb check --dry-run --json` before execution.
 If inherited phase changes widen the selection, run the changed local test files and the fast suite directly.
 
-Light Python selection includes changed tests, tests beside changed source, and the tests in the same folder as a changed `conftest.py` or `*_support.py`.
+Light Python selection includes changed tests, tests beside changed source, and the tests in the same folder as a changed `conftest.py`.
+A changed `*_support.py` selects the tests in or below its folder that name it, directly or through another support module there, and the whole folder when a `conftest.py` in it or above it names it (15 December 2026: one new helper that three test files import had selected all 57 of its folder).
 A mirrored Python `tests/` path also counts as beside source.
 In that mirrored folder a test named with the package folder in front also counts: `tests/remote/test_remote_device.py` for `remote/device.py`.
 A command module `commands/<name>.py` selects every test in `tests/<name>/`, since those tests run the command through the CLI.

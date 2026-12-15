@@ -3,6 +3,7 @@
 import hashlib
 import json
 import os
+import sys
 import tempfile
 import time
 from dataclasses import asdict, replace
@@ -166,6 +167,11 @@ def hash_inputs(
         # 12: rule 10, the adapter's validated unquoted database target and
         # a dollar sign in unquoted relation parts where its dialect allows it.
         "model_test_scope": b"12",
+        # Bumped on each change of what a semantic field's policy tags are read
+        # from (policy_tags.py _semantic_tags), so an unchanged project gets them
+        # rewritten, above all when a change takes more tags than before. 1: the
+        # names a select gives, and a dimension without a definition.
+        "semantic_tag_rule": b"1",
         "freshness_evidence": b"1",
         # Bumped when every dataset node started naming its uncatalogued_joins,
         # [] for none, so an unchanged project gets the marker the API's
@@ -258,17 +264,69 @@ def hash_inputs(
     return input_hash(parts)
 
 
+class Stretches:
+    """The job's own work as recorded steps, one after the other. What records a
+    step of its own, such as dbt, the embeddings and the quality score, runs
+    between two of them or after the last, so the run's steps account for its
+    time. One thing is in no step: in a catalog job on its own, the profile and
+    the few lookups generate_artifacts makes before it starts dbt."""
+
+    def __init__(self, context: JobContext) -> None:
+        self.context = context
+        self.name: str | None = None
+
+    def start(self, name: str) -> None:
+        self.finish()
+        self.name = name
+        self.detail: dict[str, object] = {}
+        self.started_at, self.tick = datetime.now(UTC), time.monotonic()
+
+    def finish(self, status: str = "passed") -> None:
+        if self.name is None:
+            return
+        name, self.name = self.name, None
+        self.context.record_step(
+            name,
+            "lineage",
+            started_at=self.started_at,
+            wall_ms=round((time.monotonic() - self.tick) * 1000),
+            status=status,
+            detail=self.detail,
+        )
+
+    def drop(self) -> None:
+        self.name = None
+
+    def fail(self, error: Exception) -> None:
+        """Records the step the error ended, never in place of the error."""
+        if self.name is None:
+            return
+        # The class alone: a database error can quote a value.
+        self.detail = {**self.detail, "cause": type(error).__name__}
+        try:
+            self.finish("failed")
+        except (Exception, LockLost):
+            # The caller raises the error, so the job ends all the same. Fixed
+            # text only: a database exception can contain credentials.
+            print("mbr: catalog_step_not_recorded", file=sys.stderr)
+
+
 def run(context: JobContext) -> None:
     digest = ""
     embedder: Embedder | None = None
+    stretches = Stretches(context)
     try:
+        stretches.start("read catalog graph")
         # A chain's lineage step already had dbt describe the build now served.
         artifacts = take_artifacts(context)
         if artifacts is None:
             with tempfile.TemporaryDirectory(prefix="mb_catalog_") as directory:
                 root = Path(directory).resolve()
                 share_directory(root)
+                # dbt records a step of its own.
+                stretches.drop()
                 generate_artifacts(context, root)
+                stretches.start("read catalog graph")
                 artifacts = read_artifacts(root)
         manifest, catalog = artifacts
         sources = read_sources(
@@ -340,8 +398,15 @@ def run(context: JobContext) -> None:
         )
         if not holds_run_locks(context.connection, context.run_id, build_only=True):
             raise LockLost("capture model previews")
+        stretches.start("read model samples")
         model_previews = collect_model_previews(
-            context, manifest, catalog, graph, model_scopes, synthetic=public_demo
+            context,
+            manifest,
+            catalog,
+            graph,
+            model_scopes,
+            synthetic=public_demo,
+            detail=stretches.detail,
         )
         demo_profile_bindings = (
             collect_demo_profile_bindings(
@@ -350,6 +415,10 @@ def run(context: JobContext) -> None:
             if public_demo
             else {}
         )
+        # A refused read leaves the samples out and the catalog goes on. It is no
+        # failed step: the api names a failed run's first one as why it failed.
+        stretches.finish("skipped" if "cause" in stretches.detail else "passed")
+        stretches.start("prepare catalog")
         model_sql = model_sql_publication(
             manifest,
             model_scopes,
@@ -442,9 +511,10 @@ def run(context: JobContext) -> None:
         if not holds_run_locks(context.connection, context.run_id, build_only=True):
             raise LockLost("embed catalog")
         if embedder is not None:
-            embed_changed(context, graph, searches, embedder)
+            embed_changed(context, graph, searches, embedder, stretches)
         if not holds_run_locks(context.connection, context.run_id, build_only=True):
             raise LockLost("replace catalog")
+        stretches.start("replace catalog")
         replace_graph(
             context.connection,
             graph,
@@ -468,9 +538,12 @@ def run(context: JobContext) -> None:
             labels=tuple(declared_labels.values()),
             folder_readmes=folder_readmes,
         )
-        # The quality score reads the load times this catalog just recorded.
+        stretches.finish()
+        # The quality score reads the load times this catalog just recorded, and
+        # records its own step whenever the image has a project to score.
         quality_score.after_run(context)
     except Exception as error:
+        stretches.fail(error)
         # replace_graph records its own failures. Earlier failures also need a sync
         # record, without replacing the graph that is still being served.
         try:
@@ -509,6 +582,7 @@ def embed_changed(
     graph: Graph,
     searches: dict[str, NodeSearch],
     embedder: Embedder,
+    stretches: Stretches,
 ) -> None:
     existing = existing_embeddings(context.connection)
     changed: list[tuple[str, str]] = []
@@ -528,6 +602,7 @@ def embed_changed(
             changed.append((id, digest))
     if not changed:
         return
+    stretches.finish()
     started_at, start = datetime.now(UTC), time.monotonic()
     status = "failed"
     try:

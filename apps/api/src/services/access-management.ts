@@ -437,13 +437,13 @@ export function createPersonAccess(deps: {
         throw new ServiceError(
           403,
           "access.impersonation_read_only",
-          "Curation is read only while viewing as another person.",
+          "Curation is read only while impersonating.",
           undefined,
           {
             field: "credential",
             value: "impersonation",
             rule: "impersonation only reads resolved homes",
-            suggestion: "Return to your own account.",
+            suggestion: "Exit impersonation first.",
           },
         );
       if (

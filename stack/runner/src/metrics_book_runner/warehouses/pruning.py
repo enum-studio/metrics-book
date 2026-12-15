@@ -165,7 +165,9 @@ class PruningWarehouse(ABC):
         return self.dbt_target()
 
     def read_model_previews(
-        self, relations: Mapping[str, ModelPreviewRelation]
+        self,
+        relations: Mapping[str, ModelPreviewRelation],
+        milliseconds: dict[str, int] | None = None,
     ) -> dict[str, PreviewRows]:
         return {}
 

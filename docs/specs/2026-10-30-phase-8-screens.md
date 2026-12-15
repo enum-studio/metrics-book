@@ -87,6 +87,7 @@ doing. A company puts its own name, logo and colours on all of it with
 | `/catalog/reverse-etl/{sync}` | A sync’s published model, trigger, field mapping, and run history |
 | `/catalog/lineage/{node}` | Full lineage |
 | `/catalog/terms`, `/catalog/terms/{name}` | Terms |
+| `/catalog/policy-tags`, `/catalog/policy-tags/{name}` | Policy tags: what each hides, what carries it and who sees the real values |
 | `/search?q=` | Search |
 | `/reports`, `/reports/{path}` | Reports overview, one report |
 | `/settings` | Settings links and browser-local appearance for demo visitors |
@@ -271,15 +272,21 @@ belong to the accounts.
 
 ### Admin
 
-- **People and roles**: everyone who signed in, the rule that matched, their
-  roles and last sign-in, refusals included. "Who would get in" takes an
-  address and shows the rule and roles it would get. Roles come from
+- **People and roles**: one list of everyone who has access, invited people
+  included, with their roles, status and last sign-in. A person opens in a
+  panel that shows each rule that gives them a role, what each role opens,
+  and what can be done; every change opens a modal. Two tabs beside it hold
+  the people no rule lets in, refusals included, and the rules for a domain or
+  a group, where "Test an address" takes an address and shows the rules and
+  roles it would get. Roles come from
   Postgres and change through People or `mb access`, with the person's own
   sign-in, Cerbos and transactional audit. Admins invite with manual delivery,
   create/edit/revoke provider-bound assignments and suspend/unsuspend people.
   CLI changes need an explicit one-hour `access:write` grant with no refresh.
-  Browser-only "View as" permits reads as a non-admin target for at most
-  15 minutes, with a fixed banner and Return control on every screen.
+  Each person's row ends in Impersonate. It is browser only and permits reads
+  as a non-admin target for at most 15 minutes, with a fixed bar and Exit on
+  every screen. Someone who cannot be impersonated has the button greyed out
+  with the reason, which the api decides by the rules the start asks.
   The [threat model](../security/threat_model.md#approved-access-boundary-7-november-2026) records the access boundary these screens use.
 - **Service accounts**: each account from `access/service_accounts.yml`
   with its owner and roles, its keys (fingerprint, age against the maximum,
@@ -414,6 +421,7 @@ OpenAPI file and the authorization matrix test.
 | `POST /api/v1/me/sign-out-everywhere` | end every own grant and browser session, including this session | own person session, audited |
 | `GET /api/v1/admin/people?limit=&cursor=` | people and refused sign-ins, matched rule indexes, roles, nullable `verified` evidence and last sign-in; default 50, maximum 200 | admin person, `read_audit` |
 | `POST /api/v1/admin/access-test` | address-only rule evidence for `{ "email": "..." }`, conditional requirements, `first_sign_in_requires`, definite roles and a verified-case summary; 20 tests per person per rolling minute | admin person, `read_audit` |
+| `GET /api/v1/admin/access/roles` | the roles the project names or somebody holds, and what each opens by itself: datasets, restricted domains, pages, reports, actions, record types, policy tags, operations and admin rights; which of them are teams; at most 100 | admin person, `read_access` |
 | `GET /api/v1/admin/service-accounts` | declarations, owners, roles, key ages, fingerprints and rotation deadlines | admin person, `read_audit` |
 | `GET /api/v1/admin/connections` | all grants, including nullable refresh-grant expiry | admin person, `revoke_connection` |
 | `GET /api/v1/admin/audit?via=` | audit events filtered by channel, in addition to the existing filters | admin person, `read_audit` |

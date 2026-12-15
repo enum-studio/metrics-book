@@ -14,13 +14,20 @@ import pytest
 from metrics_book.column_lineage import CompiledModel, KeptTraces, trace_model
 from metrics_book.dbt_packages import PINS
 from metrics_book.project.column_tags import (
+    EVERY_COLUMN,
+    Column,
     Earlier,
+    Gap,
     Lineage,
+    Upward,
+    declassify_unchanged_text,
     downstream,
     gap_text,
     shipped_profiling_macro,
+    suggestion_relations,
     trace_lineage,
     upstream,
+    upward_text,
 )
 
 SOURCE = "source.t.raw.customers"
@@ -1611,3 +1618,163 @@ def test_a_declassify_of_a_value_passed_through_still_does_not_count() -> None:
     found["nodes"]["model.t.stg"]["columns"]["kind"] = column("kind", "pii")
 
     assert event_gaps(found) == {("events.kind", "pii")}
+
+
+# A model a run did not build: its table or view is as an earlier run left it,
+# and the SQL and YAML beside it say nothing of those rows.
+
+
+def unbuilt(
+    *, stored: bool = False, **columns: Mapping[str, str]
+) -> Mapping[str, Earlier]:
+    rows = {name.replace("every", "*"): tags for name, tags in columns.items()}
+    return {"model.t.stg": Earlier({}, {}, rows, stored)}
+
+
+def stg_and_mart(*mart: dict[str, object]) -> dict[str, Any]:
+    """stg hashes the email now, and the mart reads both its columns."""
+    return manifest(
+        {
+            "model.t.stg": model(
+                "stg",
+                [SOURCE],
+                f"select id, md5(email) as email from {SRC}",
+                column("id"),
+                column("email", declassify={"pii": "hashed"}),
+            ),
+            "model.t.mart": model(
+                "mart", ["model.t.stg"], "select id, email from {{ ref('stg') }}", *mart
+            ),
+        }
+    )
+
+
+def test_a_model_no_run_built_keeps_the_tags_of_its_rows() -> None:
+    found = stg_and_mart(column("id"), column("email"))
+    assert event_gaps(found) == set()
+    earlier = unbuilt(email={"pii": "stg.email in an earlier run"})
+    lineage = trace_lineage(found, {"pii", "salary"}, "duckdb", earlier=earlier)
+    assert {(gap.column.address, gap.tag) for gap in lineage.gaps} == {
+        ("stg.email", "pii"),
+        ("mart.email", "pii"),
+    }
+    for gap in lineage.gaps:
+        what, suggestion = gap_text(gap)
+        assert "did not build stg" in what
+        assert '{"select": "stg+"}' in suggestion
+        # The mart's fix names stg, which its reader may not see.
+        assert "model.t.stg" in suggestion_relations(gap)
+
+
+def test_rows_nothing_explains_hold_every_tag_whatever_is_declassified() -> None:
+    every = {"pii": "no record", "salary": "no record"}
+    found = stg_and_mart(column("id"), column("email", "pii"))
+    assert event_gaps(found, unbuilt(every=every)) == {
+        ("stg.id", "pii"),
+        ("stg.id", "salary"),
+        ("stg.email", "pii"),
+        ("stg.email", "salary"),
+        ("mart.id", "pii"),
+        ("mart.id", "salary"),
+        ("mart.email", "salary"),
+    }
+
+
+@pytest.mark.parametrize("stored", [True, False], ids=["table", "view"])
+def test_a_table_no_run_built_takes_nothing_from_another_models_old_rows(
+    stored: bool,
+) -> None:
+    """Its own record says what its rows hold. A view reads them each time."""
+    found = stg_and_mart(column("id"), column("email"))
+    earlier = {
+        **unbuilt(email={"pii": "stg.email in an earlier run"}),
+        "model.t.mart": Earlier({}, {}, {}, stored),
+    }
+    below = set() if stored else {("mart.email", "pii")}
+    assert event_gaps(found, earlier) == {("stg.email", "pii")} | below
+    # A tag its SQL of now reaches counts as it does without any record.
+    found["nodes"]["model.t.stg"]["columns"]["email"] = column("email", "pii")
+    assert event_gaps(found, earlier) == {("mart.email", "pii")}
+
+
+def test_a_suggestion_names_only_its_origin_and_the_relations_it_lists() -> None:
+    """The API shows a suggestion to a reader who sees the listed relations, so
+    a name outside the list would reach someone who may not see it."""
+    names = {
+        "model.t.own_model": "own_model",
+        "model.t.unbuilt_model": "unbuilt_model",
+        "snapshot.t.read_snapshot": "read_snapshot",
+        "seed.t.read_seed": "read_seed",
+        # Named in what a finding says, which no reader of the API gets.
+        "snapshot.t.via_snapshot": "via_snapshot",
+        "model.t.through_model": "through_model",
+        "model.t.reason_model": "reason_model",
+    }
+
+    def of(owner: str, name: str = "email", **more: Any) -> Column:
+        named = names[owner]
+        return Column(owner, name, f"{named}.{name}", named, **more)
+
+    own = "model.t.own_model"
+    untraced = {"untraced": "it reads reason_model"}
+    origin = "origin_model.email"
+    via = "via_snapshot"
+    traced = Gap(of(own), "pii", origin)
+    findings: list[tuple[Gap | Upward, str]] = [
+        (gap, gap_text(gap)[1])
+        for gap in (
+            traced,
+            Gap(of(own), "pii", origin, via),
+            Gap(of(own), "pii", origin, via, earlier=True),
+            Gap(
+                of(own),
+                "pii",
+                origin,
+                unbuilt="unbuilt_model",
+                unbuilt_id="model.t.unbuilt_model",
+            ),
+            Gap(of(own, EVERY_COLUMN, declared=False, **untraced), "pii", origin),
+            Gap(of(own, declared=False), "pii", origin, via),
+            Gap(of(own, **untraced), "pii", origin, via),
+        )
+    ]
+    findings.append(
+        (traced, declassify_unchanged_text(traced, "through_model.email")[2])
+    )
+    parents = ("snapshot.t.read_snapshot", "seed.t.read_seed")
+    above = of(parents[0])
+    findings += [
+        (upward, upward_text(upward)[1])
+        for upward in (
+            Upward(of(own), "pii", above.address, above, parents[:1]),
+            Upward(of(own, **untraced), "pii", above.address, above, parents[:1]),
+            Upward(
+                of(own, **untraced), "pii", "read_snapshot, read_seed", None, parents
+            ),
+        )
+    ]
+
+    for finding, suggestion in findings:
+        listed = suggestion_relations(finding)
+        for id, name in names.items():
+            assert name not in suggestion or id in listed, suggestion
+
+
+def test_an_untraced_column_lists_every_parent_its_suggestion_names() -> None:
+    id, node = middle("snapshot", [], f"select id from {REL}")
+    found = manifest(
+        {
+            id: node,
+            "model.t.dim": model(
+                "dim",
+                [SOURCE, id],
+                f"select my_udf(id) as contact from {SRC}",
+                column("contact", "pii"),
+            ),
+        }
+    )
+    found["sources"][SOURCE]["columns"] = {"id": column("id")}  # type: ignore[index]
+
+    (upward,) = trace_lineage(found, {"pii"}, "duckdb").upward
+    assert "in raw.customers, snap, with" in upward_text(upward)[1]
+    assert suggestion_relations(upward) == ("model.t.dim", SOURCE, id)

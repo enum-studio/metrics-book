@@ -11,7 +11,7 @@ import { close, openAt } from "../../pages/test-open";
 import { routeTree } from "../../router";
 import { sourcesQuery } from "../pipelines/queries";
 import { FullPageLink } from "./inspect";
-import { lineageQuery, rootOnly } from "./queries";
+import { lineageQuery, nextTo, rootOnly } from "./queries";
 
 const originalScrollTo = Object.getOwnPropertyDescriptor(
   Element.prototype,
@@ -26,8 +26,9 @@ afterEach(() => {
   else Object.defineProperty(Element.prototype, "scrollTo", originalScrollTo);
 });
 it.each([
-  ["", "Documentation", "One row per invoice"],
-  ["columns", "Columns", "invoice_id"],
+  ["", "Overview", "One row per invoice"],
+  // An older link to the columns opens the page that now holds them.
+  ["columns", "Overview", "invoice_id"],
   ["sql", "SQL", "Invoice source"],
 ])("opens the model view from its URL (%s)", async (view, title, content) => {
   const id = "dbt_model:invoices";
@@ -75,13 +76,10 @@ it.each([
       ?.textContent,
   ).toBe(title);
   expect(document.querySelector("main")?.textContent).toContain(content);
-  expect(Boolean(document.querySelector("main table"))).toBe(
-    view === "columns",
-  );
+  expect(Boolean(document.querySelector("main table"))).toBe(view !== "sql");
   expect(document.querySelector(".react-flow")).toBeNull();
 });
 
-/** The explorer's own default state: the header's facts read this one query. */
 // A model's own views read the node alone, under one shared key.
 const inventory = rootOnly({
   up: 1,
@@ -90,7 +88,7 @@ const inventory = rootOnly({
   level: "models",
 });
 
-it("shows a model's facts under its name and copies the qualified name", async () => {
+it("shows how fresh and large a model is and copies its name", async () => {
   const id = "dbt_model:invoices";
   const written: string[] = [];
   Object.defineProperty(navigator, "clipboard", {
@@ -128,21 +126,32 @@ it("shows a model's facts under its name and copies the qualified name", async (
     });
     client.setQueryData(["catalog", "model-profile", "invoices"], {
       pending: false,
-      profile: { row_count: 12345, sampled: false, columns: [] },
+      profile: {
+        measured_at: "2026-11-24T04:05:00Z",
+        row_count: 12345,
+        sampled: false,
+        columns: [],
+      },
     });
   });
-  const facts = document.querySelector(".resource-facts");
-  expect(facts?.textContent).toContain("mart");
-  expect(facts?.textContent).toContain("table");
-  expect(facts?.textContent).toContain("12,345 rows");
-  expect(facts?.textContent).toContain("Rebuilt");
+  const header = document.querySelector("main h1")?.nextElementSibling;
+  expect(header?.textContent).toContain("Mart");
+  expect(header?.textContent).toContain("invoices");
+  const facts = document.querySelector('[aria-label="Right now"]');
+  expect(facts?.textContent).toContain("Last built24 Nov, 04:00 UTC");
+  expect(facts?.textContent).toContain("Rows12,345Counted 24 Nov 2026");
+  expect(
+    document.querySelector('[aria-label="Model manifest"]')?.textContent,
+  ).toBe("Stored asTable");
   expect(document.querySelector(".resource-behind")).toBeNull();
   expect(
     document.querySelector(".lineage-full-page"),
     "a node on its own page has no link to itself",
   ).toBeNull();
   await act(async () => {
-    document.querySelector<HTMLButtonElement>(".resource-copy")?.click();
+    document
+      .querySelector<HTMLButtonElement>('[aria-label="Copy name"]')
+      ?.click();
     await Promise.resolve();
   });
   expect(written).toEqual(["invoices"]);
@@ -264,7 +273,7 @@ const seedRoot =
 
 it("hides the full-page link on the node's own page, even from a short address", async () => {
   await openAt(
-    "/catalog/lineage/orders",
+    "/catalog/lineage/orders?view=sql",
     seedRoot("orders", node("dbt_model:orders", "dbt_model", "orders")),
   );
   expect(document.querySelector(".lineage-inspect")).not.toBeNull();
@@ -302,19 +311,22 @@ it("shows the full-page link for a dataset or report opened in the lineage route
   ).toBe("/catalog/reports/q3");
 });
 
-it("sends no request of its own for the header's facts", async () => {
+it("reads only the node for a view that needs no more", async () => {
   const id = "dbt_model:invoices";
   const requests: string[] = [];
   vi.stubGlobal("fetch", (request: Request) => {
     requests.push(new URL(request.url).pathname);
     return Promise.resolve(new Response("{}", { status: 500 }));
   });
-  const { client } = await openAt("/catalog/lineage/" + id, (client) => {
-    client.setDefaultOptions({
-      queries: { staleTime: Number.POSITIVE_INFINITY, retry: false },
-    });
-    seedRoot(id, node(id, "dbt_model", "invoices"))(client);
-  });
+  const { client } = await openAt(
+    "/catalog/lineage/" + id + "?view=tests",
+    (client) => {
+      client.setDefaultOptions({
+        queries: { staleTime: Number.POSITIVE_INFINITY, retry: false },
+      });
+      seedRoot(id, node(id, "dbt_model", "invoices"))(client);
+    },
+  );
   vi.unstubAllGlobals();
   expect(
     requests.filter(
@@ -326,7 +338,7 @@ it("sends no request of its own for the header's facts", async () => {
   ).toHaveLength(1);
 });
 
-it("reads a model alone on its own views and its graph only for Lineage", async () => {
+it("reads a model, then its neighbours, and its graph only for Lineage", async () => {
   const id = "dbt_model:invoices";
   const { client } = await openAt("/catalog/lineage/" + id, (client) => {
     client.setDefaultOptions({
@@ -339,8 +351,13 @@ it("reads a model alone on its own views and its graph only for Lineage", async 
       .getQueryCache()
       .findAll({ queryKey: ["lineage"] })
       .map((query) => query.queryKey);
-  // Documentation, the header's facts and every other view share the root-only answer.
-  expect(lineageKeys()).toEqual([lineageQuery(id, inventory).queryKey]);
+  // The header and every view but Lineage share the first answer; the
+  // overview's "Comes from" and "Used by" are the second.
+  const overview = [
+    lineageQuery(id, inventory).queryKey,
+    lineageQuery(id, nextTo(inventory)).queryKey,
+  ];
+  expect(lineageKeys()).toEqual(overview);
   const tab = document.querySelector<HTMLElement>(
     "nav[aria-label='Model views'] a[href*='view=lineage']",
   );
@@ -350,7 +367,7 @@ it("reads a model alone on its own views and its graph only for Lineage", async 
   });
   // Pointing at Lineage asks for the graph its default depths draw.
   expect(lineageKeys()).toEqual([
-    lineageQuery(id, inventory).queryKey,
+    ...overview,
     lineageQuery(id, { up: 1, down: 1, metrics: false, level: "models" })
       .queryKey,
   ]);

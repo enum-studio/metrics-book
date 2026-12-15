@@ -11,22 +11,7 @@ anchors:
 models:
   - name: stg_orders_base__orders
     description: |
-      ### Description
-      One row per order, with customer, sales channel, status and order-level amounts.
-      This contract is the starting point for orders from every connected sales source.
-
-      ### Transformation purpose
-      - **Pipeline layer**: Staging contract
-      - **Transformation objectives**: Give the downstream models a shared set of fields and types
-      - **Pipeline position**: Takes rows from registered source fillers. Read by `fct_orders_base__orders` and the steps for line amounts, first orders, refunds and delivery.
-
-      ### Key business logic
-      - **Main transformations**: Keep the declared fields from every registered filler and append their rows
-      - **Business rules implemented**: No filtering or deduplication here
-      - **Edge cases**: With no registered filler, the contract has no rows. Test and cancelled orders arrive here. Downstream models decide when to drop test orders and when to count cancelled orders.
-
-      ### Context
-      - **Key stakeholders**: Analysts and engineers mapping new source data or tracing a record into the marts
+      One row per order, with its customer, sales channel, status and order-level amounts. Every connected order source fills in this shape.
     config:
       <<: *layer
       contract: { enforced: true }
@@ -130,22 +115,7 @@ models:
 
   - name: stg_orders_base__order_discount_codes
     description: |
-      ### Description
-      One row per discount code applied to an order, with the code, its type and the
-      amount including VAT.
-
-      ### Transformation purpose
-      - **Pipeline layer**: Staging contract
-      - **Transformation objectives**: Give the downstream models a shared set of fields and types
-      - **Pipeline position**: Takes rows from registered source fillers. Read by `fct_orders_base__orders` to flag orders using a code.
-
-      ### Key business logic
-      - **Main transformations**: Keep the declared fields from every registered filler and append their rows
-      - **Business rules implemented**: No filtering or deduplication here
-      - **Edge cases**: With no registered filler, the contract has no rows. An order can have several codes. Use `order_id` to link to the staged order and reduce to one row per order before counting orders.
-
-      ### Context
-      - **Key stakeholders**: Analysts and engineers mapping new source data or tracing a record into the marts
+      One row per discount code applied to an order, with the code, its type and the amount including VAT. An order with several codes has several rows.
     config:
       <<: *layer
       contract: { enforced: true }
@@ -176,22 +146,7 @@ models:
 
   - name: stg_orders_base__order_lines
     description: |
-      ### Description
-      One row per item line on an order, with the quantity, VAT-inclusive prices,
-      discount and line VAT rate.
-
-      ### Transformation purpose
-      - **Pipeline layer**: Staging contract
-      - **Transformation objectives**: Give the downstream models a shared set of fields and types
-      - **Pipeline position**: Takes rows from registered source fillers. Read by `int_orders_base__calculate_order_line_amounts` and `fct_orders_base__orders`.
-
-      ### Key business logic
-      - **Main transformations**: Keep the declared fields from every registered filler and append their rows
-      - **Business rules implemented**: No filtering or deduplication here
-      - **Edge cases**: With no registered filler, the contract has no rows. A line can contain several units. Use the order line mart for amounts excluding VAT and the order mart for the number of orders.
-
-      ### Context
-      - **Key stakeholders**: Analysts and engineers mapping new source data or tracing a record into the marts
+      One row per order line, with the quantity, prices including VAT, discount and the line's VAT rate. A line can hold several units.
     config:
       <<: *layer
       contract: { enforced: true }
@@ -239,22 +194,7 @@ models:
 
   - name: stg_orders_base__refunds
     description: |
-      ### Description
-      One row per refund transaction, with its order, refund date, reason and the
-      shipping amount paid back.
-
-      ### Transformation purpose
-      - **Pipeline layer**: Staging contract
-      - **Transformation objectives**: Give the downstream models a shared set of fields and types
-      - **Pipeline position**: Takes rows from registered source fillers. Read by `int_orders_base__calculate_refund_line_amounts` and the order mart.
-
-      ### Key business logic
-      - **Main transformations**: Keep the declared fields from every registered filler and append their rows
-      - **Business rules implemented**: No filtering or deduplication here
-      - **Edge cases**: With no registered filler, the contract has no rows. One order can have several refunds. Shipping is recorded here and refunded item amounts are recorded separately in the refund line contract.
-
-      ### Context
-      - **Key stakeholders**: Analysts and engineers mapping new source data or tracing a record into the marts
+      One row per refund paid to a customer, with its order, day, reason and any shipping paid back. The items paid back are in the refund lines.
     config:
       <<: *layer
       contract: { enforced: true }
@@ -288,22 +228,7 @@ models:
 
   - name: stg_orders_base__refund_lines
     description: |
-      ### Description
-      One row per item line paid back within a refund, with the original order line,
-      refunded quantity, amount and VAT.
-
-      ### Transformation purpose
-      - **Pipeline layer**: Staging contract
-      - **Transformation objectives**: Give the downstream models a shared set of fields and types
-      - **Pipeline position**: Takes rows from registered source fillers. Read by `int_orders_base__calculate_refund_line_amounts` for refund amounts excluding VAT.
-
-      ### Key business logic
-      - **Main transformations**: Keep the declared fields from every registered filler and append their rows
-      - **Business rules implemented**: No filtering or deduplication here
-      - **Edge cases**: With no registered filler, the contract has no rows. Link the refund header using `refund_id`. An order line can be refunded more than once, so do not treat the original line ID as unique here.
-
-      ### Context
-      - **Key stakeholders**: Analysts and engineers mapping new source data or tracing a record into the marts
+      One row per order line paid back in a refund, with the units, the amount and the VAT paid back. The same order line can be paid back in more than one refund.
     config:
       <<: *layer
       contract: { enforced: true }
@@ -337,22 +262,7 @@ models:
 
   - name: stg_orders_base__returns
     description: |
-      ### Description
-      One row per requested item return, with its original order line, the quantity,
-      status, resolution and handling costs.
-
-      ### Transformation purpose
-      - **Pipeline layer**: Staging contract
-      - **Transformation objectives**: Give the downstream models a shared set of fields and types
-      - **Pipeline position**: Takes rows from registered source fillers. Read by `fct_orders_base__returns` and the step that totals refunds and returns by order line.
-
-      ### Key business logic
-      - **Main transformations**: Keep the declared fields from every registered filler and append their rows
-      - **Business rules implemented**: No filtering or deduplication here
-      - **Edge cases**: With no registered filler, the contract has no rows. The request date and receipt date answer different questions. Pending and rejected returns are present, and a physical return is distinct from a refund.
-
-      ### Context
-      - **Key stakeholders**: Analysts and engineers mapping new source data or tracing a record into the marts
+      One row per return of an order line, with the units, reason, status, resolution and costs. Requested and rejected returns are here as well as received ones.
     config:
       <<: *layer
       contract: { enforced: true }
@@ -404,22 +314,7 @@ models:
 
   - name: stg_orders_base__fulfillments
     description: |
-      ### Description
-      One row per parcel, with the order it belongs to, the delivery promise, the actual
-      delivery time and its costs.
-
-      ### Transformation purpose
-      - **Pipeline layer**: Staging contract
-      - **Transformation objectives**: Give the downstream models a shared set of fields and types
-      - **Pipeline position**: Takes rows from registered source fillers. Read by `int_orders_base__calculate_order_deliveries` for order-level timing and costs.
-
-      ### Key business logic
-      - **Main transformations**: Keep the declared fields from every registered filler and append their rows
-      - **Business rules implemented**: No filtering or deduplication here
-      - **Edge cases**: With no registered filler, the contract has no rows. One order can have several parcels. Use the delivery transformation for performance per order, where all of its parcels must arrive.
-
-      ### Context
-      - **Key stakeholders**: Analysts and engineers mapping new source data or tracing a record into the marts
+      One row per parcel, with its order, the delivery promised and made, and what shipping and packaging cost. An order can have several parcels.
     config:
       <<: *layer
       contract: { enforced: true }

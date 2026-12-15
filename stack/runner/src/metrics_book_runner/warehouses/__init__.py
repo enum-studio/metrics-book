@@ -263,8 +263,15 @@ class Warehouse(Protocol):
         batch_rows: int = 128,
     ) -> AbstractContextManager["PublishedReader"]: ...
     def read_model_previews(
-        self, relations: Mapping[str, "ModelPreviewRelation"]
-    ) -> dict[str, "PreviewRows"]: ...
+        self,
+        relations: Mapping[str, "ModelPreviewRelation"],
+        milliseconds: dict[str, int] | None = None,
+    ) -> dict[str, "PreviewRows"]:
+        """The rows of each relation that gave a sample. milliseconds receives
+        the time of each one that was read, sample or not, as this process
+        measured it."""
+        ...
+
     def defined_functions(self) -> frozenset[str] | None: ...
     def profile_model(
         self, relation: "ModelPreviewRelation"

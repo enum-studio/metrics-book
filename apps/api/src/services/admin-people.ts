@@ -15,8 +15,17 @@ import {
   createOwnActions,
   type AdminActions,
 } from "./admin-action.js";
+import type { AccessRoles } from "./access-roles.js";
 import { createConnections } from "./connections.js";
-import { ServiceError } from "./query.js";
+import { notFound, ServiceError } from "./query.js";
+import type { Authorizer } from "../access/authorize.js";
+import { shapeKey } from "../access/reader-shape.js";
+import {
+  adminTarget,
+  mayImpersonate,
+  type ImpersonationRules,
+} from "../auth/impersonation-target.js";
+import { unmasks, validPolicyTag } from "./policy-tag-catalog.js";
 
 // Old audit rows include plain reasons. Unknown evidence must remain visibly unproven.
 function signInEvidence(reason: string | null) {
@@ -67,6 +76,18 @@ export const peopleQuery = z.strictObject({
     )
     .optional(),
 });
+/** Why the reader can or cannot impersonate someone in the people list. */
+const IMPERSONATE = [
+  "allowed",
+  "yourself",
+  "admin",
+  "suspended",
+  "no_account",
+  "no_access",
+  "undecided",
+  "not_permitted",
+] as const;
+type Impersonate = (typeof IMPERSONATE)[number];
 export const peoplePage = z.object({
   people: z.array(
     z.object({
@@ -75,6 +96,11 @@ export const peoplePage = z.object({
       title: z.string().nullable(),
       verified: z.boolean().nullable(),
       suspended: z.boolean(),
+      impersonate: z
+        .enum(IMPERSONATE)
+        .describe(
+          "Whether the reader can impersonate this person now, or why not: yourself, admin (holds any admin action), suspended, no_account (never let in), no_access (no role now), undecided (the list could not ask, so only the start can tell), not_permitted (the reader may impersonate nobody, or is not signed in through the browser). The start decides again.",
+        ),
       access_now: z.enum(["allow", "deny"]).nullable(),
       roles: z.array(z.string()),
       rules: z.array(z.number()),
@@ -135,13 +161,137 @@ export const serviceAccountsResult = z.object({
   ),
 });
 
+/** Most people and service accounts one policy tag's answer lists, each. */
+export const TAG_READER_LIMIT = 200;
+/** Most different grants one answer asks Cerbos about, a few at a time. */
+const TAG_GRANT_LIMIT = 400;
+const GRANT_BATCH = 4;
+/**
+ * Most different grants one page of the people list asks about. Each takes a
+ * plan per admin action, and the plans share their slots with every data
+ * request, so whoever is past it is `undecided`.
+ */
+const IMPERSONATE_GRANT_LIMIT = 50;
+export const policyTagPeople = z.object({
+  /** People who can sign in and see the tag's real values. */
+  people: z.array(
+    z.object({
+      id: z.string(),
+      email: z.string(),
+      title: z.string().nullable(),
+      roles: z.array(z.string()),
+    }),
+  ),
+  service_accounts: z.array(
+    z.object({
+      name: z.string(),
+      owner: z.string(),
+      roles: z.array(z.string()),
+    }),
+  ),
+  /** True when someone who sees the real values may be missing from the lists. */
+  truncated: z.boolean(),
+});
+
+/**
+ * The roles people and service accounts hold now: every active access
+ * assignment's and every declared service account's. Role names alone, with
+ * nobody's name beside them. An assignment's expires_at is the invitation's,
+ * and access_person ignores it once the assignment is active.
+ */
+export const heldRoles =
+  (pool: Pick<Pool, "query">, access: Pick<ProjectAccess, "serviceAccounts">) =>
+  async (): Promise<string[]> => {
+    const { rows } = await pool.query<{ role: string }>(
+      `select distinct role from access_assignment, unnest(roles) as role
+        where state = 'active'
+        order by role`,
+    );
+    return [
+      ...new Set([
+        ...rows.map(({ role }) => role),
+        ...[...access.serviceAccounts.values()].flatMap(({ roles }) => roles),
+      ]),
+    ];
+  };
+
+/**
+ * Whether the reader can impersonate each person, by the rules the start
+ * itself asks (auth/impersonation-target.ts). People who hold the same roles
+ * and attributes are asked about once, a few grants at a time, so a policy
+ * that names one person by id shows only at the start, which asks about that
+ * person alone. A plan Cerbos cannot give, or a policy file nobody can read,
+ * leaves the rest undecided: an admin still needs the list, to suspend someone.
+ */
+async function impersonateAnswers(
+  rules: ImpersonationRules,
+  reader: Principal,
+  people: readonly {
+    id: string | null;
+    suspended: boolean;
+    grant: z.infer<typeof grantShape>;
+  }[],
+  undecided: (cause: unknown) => void,
+): Promise<Impersonate[]> {
+  if (
+    reader.kind !== "person" ||
+    reader.via !== "browser" ||
+    !(await mayImpersonate(rules, reader))
+  )
+    return people.map(() => "not_permitted");
+  const known = people.map(({ id, suspended, grant }): Impersonate | null =>
+    id === null
+      ? "no_account"
+      : id === reader.id
+        ? "yourself"
+        : suspended
+          ? "suspended"
+          : grant.roles.length === 0
+            ? "no_access"
+            : null,
+  );
+  const asked = new Map<string, Principal>();
+  people.forEach(({ id, grant }, position) => {
+    if (id !== null && known[position] === null)
+      asked.set(shapeKey(grant), {
+        kind: "person",
+        id,
+        ...grant,
+        via: "browser",
+        client_id: null,
+      });
+  });
+  const answers = new Map<string, Impersonate>();
+  const grants = [...asked].slice(0, IMPERSONATE_GRANT_LIMIT);
+  try {
+    const isAdmin = adminTarget(rules);
+    for (let start = 0; start < grants.length; start += GRANT_BATCH)
+      await Promise.all(
+        grants.slice(start, start + GRANT_BATCH).map(async ([key, target]) => {
+          answers.set(key, (await isAdmin(target)) ? "admin" : "allowed");
+        }),
+      );
+  } catch (cause) {
+    // Whoever has no answer yet is undecided, and the start decides.
+    undecided(cause);
+  }
+  return people.map(
+    ({ grant }, position) =>
+      known[position] ?? answers.get(shapeKey(grant)) ?? "undecided",
+  );
+}
+
 export function createAdminPeople(deps: {
+  authorizer: Authorizer;
+  /** Admin actions the project's policies add; the start reads them too. */
+  adminActions?: () => readonly string[];
   pool: Pool;
   access: ProjectAccess;
   act: AdminActions;
   logger: Logger;
   audit: AuditLog;
   metricOwners: MetricOwners;
+  accessRoles: () => Promise<AccessRoles>;
 }) {
   const { pool, access, act } = deps;
   const rate = databaseRateLimitStorage(pool, deps.logger);
@@ -150,17 +300,21 @@ export function createAdminPeople(deps: {
     requestId: string,
     action: string,
     work: () => Promise<T>,
+    {
+      permission = "read_audit",
+      detail,
+    }: { permission?: "read_audit" | "read_access"; detail?: string } = {},
   ) =>
     guarded(() =>
       act({
         principal,
         requestId,
         action,
-        permission: "read_audit",
+        permission,
         resourceId: action,
         forbidden:
           "This operation needs a person with the admin role. Ask an admin.",
-        detail: () => Promise.resolve(undefined),
+        detail: () => Promise.resolve(detail),
         work,
         reasonOf: () => "completed",
       }),
@@ -225,8 +379,24 @@ export function createAdminPeople(deps: {
             )
           ).rows,
         );
+        const listed = rows.slice(0, limit);
+        const impersonate = await impersonateAnswers(
+          deps,
+          principal,
+          listed.map((row) => ({
+            id: row.id,
+            suspended: row.facts?.banned === true,
+            grant: grantShape.parse(row.current_access),
+          })),
+          (cause) => {
+            deps.logger.error("Impersonation answers failed", {
+              request_id: requestId,
+              error: cause instanceof Error ? cause.name : typeof cause,
+            });
+          },
+        );
         return {
-          people: rows.slice(0, limit).map((row) => {
+          people: listed.map((row, position) => {
             const evidence = signInEvidence(row.reason);
             const current = z
               .object({ assignments: z.array(assignmentEvidence) })
@@ -237,6 +407,7 @@ export function createAdminPeople(deps: {
               email: row.email,
               title: row.title,
               suspended: row.facts?.banned === true,
+              impersonate: impersonate[position] ?? "not_permitted",
               access_now:
                 row.id === null ? null : roles.length > 0 ? "allow" : "deny",
               assignments: evidence?.assignments ?? [],
@@ -292,6 +463,28 @@ export function createAdminPeople(deps: {
               : null,
         };
       }),
+    accessRoles: (principal: Principal, requestId: string) =>
+      run(
+        principal,
+        requestId,
+        "list_access_roles",
+        async () => {
+          const counted = await rate.consume(`access_roles:${principal.id}`, {
+            window: 60,
+            max: 20,
+          });
+          if (!counted.allowed)
+            throw new ServiceError(
+              429,
+              "rate_limited",
+              "Wait before reading the roles again.",
+              counted.retryAfter ?? 1,
+            );
+          return await deps.accessRoles();
+        },
+        // Like every other read of who has what, not the audit log's.
+        { permission: "read_access" },
+      ),
     accessTest: (principal: Principal, requestId: string, body: unknown) =>
       run(principal, requestId, "test_access", async () => {
         const counted = await rate.consume(`access_test:${principal.id}`, {
@@ -379,6 +572,96 @@ export function createAdminPeople(deps: {
           ),
         };
       }),
+    /**
+     * The people and service accounts who see a policy tag's real values now.
+     * Each person's roles and attributes are what access_person gives their
+     * next request, and Cerbos decides every different grant once, so an
+     * attribute rule counts here as it does when they read data.
+     */
+    policyTagPeople: (principal: Principal, requestId: string, tag: string) =>
+      run(
+        principal,
+        requestId,
+        "list_policy_tag_people",
+        async () => {
+          if (!validPolicyTag(tag)) throw notFound("policy_tag_not_found");
+          const declared = await pool.query(
+            "select 1 from catalog_node where kind = 'policy_tag' and name = $1",
+            [tag],
+          );
+          if (declared.rowCount === 0) throw notFound("policy_tag_not_found");
+          const { rows } = await pool.query<{
+            id: string;
+            email: string;
+            title: string | null;
+            grant: unknown;
+          }>(
+            `select u.id, u.email, t.title, access_person(u.id) - 'assignments' as grant
+             from "user" u left join person_title t on t.email = access_fold(u.email)
+            where u.banned is distinct from true
+            order by u.email`,
+          );
+          const holders = [
+            ...rows.map((row) => ({
+              kind: "person" as const,
+              row,
+              grant: grantShape.parse(row.grant),
+            })),
+            ...[...access.serviceAccounts.values()].map((row) => ({
+              kind: "service_account" as const,
+              row,
+              grant: { roles: [...row.roles], attributes: row.attributes },
+            })),
+          ].filter(({ grant }) => grant.roles.length > 0);
+          const keyOf = ({ kind, grant }: (typeof holders)[number]) =>
+            `${kind}:${shapeKey(grant)}`;
+          const grants = new Map(holders.map((each) => [keyOf(each), each]));
+          const asked = [...grants].slice(0, TAG_GRANT_LIMIT);
+          const unmasked = new Set<string>();
+          for (let start = 0; start < asked.length; start += GRANT_BATCH)
+            await Promise.all(
+              asked
+                .slice(start, start + GRANT_BATCH)
+                .map(async ([key, { kind, grant }]) => {
+                  if (await unmasks(deps.authorizer, tag, { kind, ...grant }))
+                    unmasked.add(key);
+                }),
+            );
+          const seeing = holders.filter((each) => unmasked.has(keyOf(each)));
+          const people = seeing.flatMap((each) =>
+            each.kind === "person"
+              ? [
+                  {
+                    id: each.row.id,
+                    email: each.row.email,
+                    title: each.row.title,
+                    roles: each.grant.roles,
+                  },
+                ]
+              : [],
+          );
+          const accounts = seeing.flatMap((each) =>
+            each.kind === "service_account"
+              ? [
+                  {
+                    name: each.row.name,
+                    owner: each.row.owner,
+                    roles: each.grant.roles,
+                  },
+                ]
+              : [],
+          );
+          return {
+            people: people.slice(0, TAG_READER_LIMIT),
+            service_accounts: accounts.slice(0, TAG_READER_LIMIT),
+            truncated:
+              grants.size > TAG_GRANT_LIMIT ||
+              people.length > TAG_READER_LIMIT ||
+              accounts.length > TAG_READER_LIMIT,
+          };
+        },
+        { ...(validPolicyTag(tag) && { detail: `policy_tag:${tag}` }) },
+      ),
     own: (principal: Principal) =>
       createConnections({
         pool,

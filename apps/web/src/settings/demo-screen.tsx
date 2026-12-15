@@ -22,28 +22,12 @@ import { AlertSetupLink, NotificationForm } from "./notifications";
 
 const DemoOperations = lazy(() => import("./demo-operations"));
 
+/** As the People page lists them: address, roles, status, last sign-in. */
 const PEOPLE_ROWS = [
-  [
-    DEMO_ADMIN.email,
-    "Workspace admin",
-    "Email access rule",
-    "26 Nov 2026, 09:00",
-    "Active",
-  ],
-  [
-    "maya.chen@example.com",
-    "Finance",
-    "Finance group",
-    "26 Nov 2026, 09:12",
-    "Active",
-  ],
-  [
-    "sam.rivera@example.com",
-    "Marketing",
-    "Marketing group",
-    "25 Nov 2026, 14:30",
-    "Active",
-  ],
+  [DEMO_ADMIN.email, "Workspace admin", "Active", "26 Nov"],
+  ["jordan.lee@example.com", "Marketing", "Invited", "Never"],
+  ["maya.chen@example.com", "Finance", "Active", "26 Nov"],
+  ["sam.rivera@example.com", "Marketing", "Active", "25 Nov"],
 ] as const;
 
 const TEAM_HOMES = [
@@ -193,61 +177,42 @@ function People() {
   const { q } = route.useSearch();
   const navigate = route.useNavigate();
   const words = (q ?? "").trim().toLowerCase().split(/\s+/u);
-  const people = PEOPLE_ROWS.filter(([email, role]) =>
-    words.every((word) => `${email} ${role}`.toLowerCase().includes(word)),
+  const people = PEOPLE_ROWS.filter((row) =>
+    words.every((word) => row.join(" ").toLowerCase().includes(word)),
   );
   return (
     <>
       <Section title="Members">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <AdminSearch
-            label="Search people"
-            placeholder="Search by email address or role"
-            value={q ?? ""}
-            onChange={(value) => {
-              void navigate({
-                search: { q: value || undefined },
-                replace: true,
-              });
-            }}
-          />
-          <p className="text-meta text-ink-secondary" role="status">
-            {people.length} of {PEOPLE_ROWS.length} shown
-          </p>
-        </div>
+        <AdminSearch
+          label="Search people"
+          placeholder="Search"
+          value={q ?? ""}
+          onChange={(value) => {
+            void navigate({
+              search: { q: value || undefined },
+              replace: true,
+            });
+          }}
+        />
         {people.length > 0 ? (
           <Table
             label="People"
-            head={[
-              "Email",
-              "Roles",
-              "Given by",
-              "Last sign-in (UTC)",
-              "Status",
-            ]}
+            head={["Person", "Roles", "Status", "Last sign-in"]}
             rows={people}
           />
         ) : (
-          <EmptyState title="Nobody matches this search">
-            Try another email address or role.
+          <EmptyState title="Nothing matches this search">
+            Try another address, role or status.
           </EmptyState>
         )}
       </Section>
-      <Section title="Invitations">
+      <Section title="Domains and groups">
         <Table
-          label="Invitations"
-          head={["Email", "Roles", "Provider", "Status"]}
-          rows={[["jordan.lee@example.com", "Marketing", "Google", "Pending"]]}
-        />
-      </Section>
-      <Section title="Access rules">
-        <Table
-          label="Access rules"
-          head={["Rule", "Provider", "Roles", "Status"]}
+          label="Domains and groups"
+          head={["Who gets in", "Roles", "Signs in with"]}
           rows={[
-            [DEMO_ADMIN.email, "Google", "Workspace admin", "Active"],
-            ["Finance group", "Google", "Finance", "Active"],
-            ["Marketing group", "Google", "Marketing", "Active"],
+            ["Group finance", "Finance", "Google"],
+            ["Group marketing", "Marketing", "Google"],
           ]}
         />
       </Section>

@@ -92,15 +92,16 @@ A `state:` run never turns into a full one. It refuses before it loads or builds
 | --- | --- |
 | `state_baseline_missing` | Nothing has been published yet, or the last run by an older version built only part of the project. |
 | `state_baseline_unreadable` | The saved manifest of the served run or of the latest build cannot be read. |
-| `state_baseline_project_changed` | `dispatch`, `quoting` or an `on-run-start` hook changed in `dbt_project.yml`, or a macro or `var` such a hook reads. Each can change what any model returns. |
+| `state_baseline_project_changed` | `dispatch`, `quoting` or an `on-run-start` hook changed in `dbt_project.yml`, or a macro or `var` such a hook reads. Or an override of one of dbt's own macros changed, and the refusal names the macro. Each can change what any model returns. |
 
-A change to a macro or `var` that a hook reads is found when dbt has parsed the project. A chain has loaded its sources by then, and builds nothing.
+An override of one of dbt's own macros is a macro of your project or a package with the same name, such as `create_table_as`, also with an adapter's prefix, or any materialization or incremental strategy. dbt can build any model with it. So after you add, change or remove one, or a macro or `var` it reads, a `state:` run stops and prints the command that builds everything. It never starts that build by itself. Run the printed command once, and `state:modified+` works again. If an incremental model must not keep rows the old macro wrote, add `"full_refresh": true` to it.
 
-A macro counts for every model that calls it, directly or through another macro. That includes an override of a package's macro, added or removed.
+A chain parses the project before it loads to find such a change, in its `dbt compare` step. With `"skip_load": true` the build's own `dbt select` step finds it.
+
+A macro counts for every model that calls it, directly or through another macro. That includes an override of a package's macro, added or removed. It also counts when a macro is held in a variable, passed as an argument, or only named. Code that looks a macro up by a name it puts together, such as `context['mask_' ~ kind]`, counts as calling every macro of the project and its packages, so a change to any of them builds the models that use it.
 
 Some changes count without a model's own file changing:
 
-- An override of one of dbt's own macros, such as `create_table_as`, a materialization or an incremental strategy. dbt can build any model with it, so adding, changing or removing one builds every model.
 - `generate_alias_name`, `generate_schema_name` and `generate_database_name`. A change builds the models whose name in the warehouse it changes.
 - The columns a `.yml` file declares, for a model whose code or macros read `model` or `graph`. Its own columns and those of the models and sources it reads count: their names, order, types, `meta` and tags, but not a description.
 
@@ -114,6 +115,8 @@ Some changes neither dbt nor the chain can see. Run a full chain after you chang
 When an incremental model changed, or something it reads did, new rows use the new code and the rows it already has stay as they are. The run names each such model and prints the command that rebuilds it, also under `detail.incremental_code_changed`. It does not rebuild by itself.
 
 A mart dbt skips is served as the served generation has it, so its data is only as fresh as its last build, and the catalog shows that build's time. A mart that reads another mart through `ref` reads the copy served now. A test that ran on a skipped mart keeps its last result unless a model it reads was rebuilt.
+
+A skipped model also keeps its policy tags. Its rows are from its last build, so each column keeps the tags it had then, and a `declassify` or a removed tag counts only once a run builds the model. If you change a model so that a column no longer needs its tag, build it in the same run, for example with `{"select": "fct_orders+"}`. An incremental model keeps its old rows, so add `"full_refresh": true` for one. A chain that leaves it out, and would lock a column that readers use, stops before publish with `policy_tags.new_locks_held`, and its error names the model to build. After a run that was stopped, a build that dbt could not start because the project did not compile, a selection whose build failed, or a run that failed at its policy tag check, run a chain without `select` or `exclude` first: no later run can tell what that run left in the models that are not marts.
 
 Some marts cannot be skipped:
 
@@ -180,7 +183,7 @@ Run `mb fmt --json` to generate `.metrics_book/stack/monitoring/rules.yml` from 
 
 The monitoring profile ships VictoriaMetrics, vmalert, Alertmanager, Gatus, node_exporter and postgres_exporter. VictoriaMetrics keeps 31 days of samples. vmalert evaluates generated budget rules and disk projections. Alertmanager sends through native receivers configured by the operator. Gatus checks the public API health projection and scheduled job heartbeats. The runner pushes job duration, last-success time and exit code.
 
-No monitoring port is public. Usage reads reach the fixed internal monitoring services through the API with ops/read permission. Missing monitoring refuses instead of inventing zeros. **Admin > Ops** gives each cause one row: "Needs attention" for a fault, "Not set up" for a part this server never had, with the checks that could not run named in it. A check that did not run never counts as passed. The slowest steps and queries there cover the latest passed run. The selected profile has no cAdvisor or container-mounted Docker socket. A trusted host timer supplies bounded inventory, image sizes, service labels, start times, CPU and memory through node_exporter textfiles. Stale inventory over 120 seconds fails; container restarts alert over a 15-minute window. Installing the trusted host collector (`host_metrics.service` and `host_metrics.timer`) and proving CPU and memory collection on Linux are operator work. An external uptime check is required because the VM cannot report its own death.
+No monitoring port is public. Usage reads reach the fixed internal monitoring services through the API with ops/read permission. Missing monitoring refuses instead of inventing zeros. **Admin > Ops** gives each cause one row: "Needs attention" for a fault, "Not set up" for a part this server never had, with the checks that could not run named in it. A check that did not run never counts as passed. After a deploy, the checks that wait for the new version's first jobs share one row under "In progress", with the job that is queued or running and since when. The row becomes a warning when a job fails, when its runner is gone, when it runs for 6 hours, or when no job starts within 5 minutes. It goes away once a chain or transform has passed on the version. The slowest steps and queries there cover the latest passed run. The selected profile has no cAdvisor or container-mounted Docker socket. A trusted host timer supplies bounded inventory, image sizes, service labels, start times, CPU and memory through node_exporter textfiles. Stale inventory over 120 seconds fails; container restarts alert over a 15-minute window. Installing the trusted host collector (`host_metrics.service` and `host_metrics.timer`) and proving CPU and memory collection on Linux are operator work. An external uptime check is required because the VM cannot report its own death.
 
 `metrics_book_anfra_process_down` alerts when one of several anfra processes
 has not answered for two minutes. Pages still load from the others, only

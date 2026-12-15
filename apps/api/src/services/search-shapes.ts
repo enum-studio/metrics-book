@@ -2,8 +2,11 @@ import { z } from "zod";
 import { NODE_KINDS } from "./catalog-shapes.js";
 import { verifiedAnswer } from "./question-shapes.js";
 
+/** The catalog's kinds, and `page`: a report, which is no catalog node. */
+const SEARCH_KINDS = [...NODE_KINDS, "page"] as const;
+
 export const searchAnchor = z.object({
-  kind: z.enum(NODE_KINDS),
+  kind: z.enum(SEARCH_KINDS),
   id: z.string(),
   name: z.string(),
   summary: z.string().max(240),

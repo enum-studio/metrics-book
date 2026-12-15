@@ -85,11 +85,11 @@ export function DataSourcesNav({ node }: { node: string | undefined }) {
                   className={`${ROW} cursor-pointer list-none marker:hidden [&::-webkit-details-marker]:hidden`}
                 >
                   <ChevronRight
-                    size={14}
+                    size={16}
                     aria-hidden="true"
                     className="shrink-0 group-open:rotate-90"
                   />
-                  <Database size={15} aria-hidden="true" className="shrink-0" />
+                  <Database size={16} aria-hidden="true" className="shrink-0" />
                   <span className="truncate font-medium">
                     {source.label ?? readable(source.name)}
                   </span>
@@ -152,7 +152,7 @@ export function DataSourcesNav({ node }: { node: string | undefined }) {
                             className={`${ROW} ml-2`}
                           >
                             <Table2
-                              size={14}
+                              size={16}
                               aria-hidden="true"
                               className="shrink-0"
                             />
@@ -190,7 +190,7 @@ export function ReverseEtlNav() {
           <li key={sync.name}>
             {current === sync.name ? (
               <div className={ROW + " font-medium text-ink"}>
-                <Send size={15} aria-hidden="true" className="shrink-0" />
+                <Send size={16} aria-hidden="true" className="shrink-0" />
                 <span className="truncate" title={sync.name}>
                   {readable(sync.name)}
                 </span>
@@ -202,7 +202,7 @@ export function ReverseEtlNav() {
                 title={sync.name}
                 className={ROW}
               >
-                <Send size={15} aria-hidden="true" className="shrink-0" />
+                <Send size={16} aria-hidden="true" className="shrink-0" />
                 <span className="truncate">{readable(sync.name)}</span>
               </Link>
             )}

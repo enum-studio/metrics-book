@@ -6,7 +6,7 @@
 // the decision is written before anfra is called and the result after, under
 // one request_id (docs/concepts/security.md, "Audit"); a request that cannot
 // be decided or recorded is refused (docs/guides/access-policies.md); access
-// changes and their audit row are one transaction and View as records both
+// changes and their audit row are one transaction and Impersonate records both
 // people (docs/decisions/people_access.md); masking decisions are kept per
 // request (column policy tags spec, decision 3); a CSV download is a row of
 // its own; the admin screen's filters (apps/web/src/admin/audit.tsx) and mb ops

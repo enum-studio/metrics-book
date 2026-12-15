@@ -102,6 +102,27 @@ compiled SQL means removing this exclusion.
 Stops being right when catalog must describe definitions from a different
 target than the published build, or dbt changes its no-compile artifact contract.
 
+## Judge a model a run did not build by its last build
+
+A partial run publishes marts it did not build, while the project's files
+describe the next build of those marts. So a mart that was not rebuilt keeps its
+earlier tags: what the lineage step of its last build recorded for each column,
+plus what a later run declared or locked (`earlier_tags` in
+`jobs/policy_tag_lineage.py`). A declassify starts to count when a run builds the
+model, from nothing where the model reads its own table.
+
+The last build is enough. Asking for a rebuild from nothing, as for a model that
+reads its own table, would lock every column of a project that upgrades and then
+runs a selection, and it would prove nothing more: the last build's step judged
+all the rows. A core before this rule did not judge what a selection read, so its
+tables also take the tags of what they read, until that is built again. Refusing
+a selection that leaves a changed model out was rejected too, since it would stop
+runs whose tags did not change.
+
+Stops being right when something other than a recorded dbt build writes a model's
+rows, or when the runner keeps the SQL each relation was built from and can judge
+that instead.
+
 ## Trace a model's columns again only when something it reads changed
 
 A partial run builds a few models, yet the check in front of publish covers
@@ -218,6 +239,14 @@ frozen and shared, and a warm request sends no catalog statement to
 Postgres, only the change check. After a change, readers that arrive while
 another loads the graph share that load under the same rule a kept graph is
 served by.
+
+The model list is answered the same way: which models the caller sees, which
+columns' tests count for them and how many metrics read each model come from
+the kept rows and graph, per visibility. Builds and test results are not part
+of the catalog and change with every run, so `MODEL_BUILDS_STATEMENT` reads
+them on each request. A model counts as not built when the last run tried it
+and it failed or was skipped, or when no run ever built it. A run builds only
+what changed, so a model it left alone is not a failure.
 
 A person's request rarely reads the graph whole. The api reads it at start
 and asks every 2 s whether the catalog changed (`keepCatalogGraphWarm`), so
@@ -626,9 +655,24 @@ slash.
 Stops being right: if access has to differ below a domain, a metric's tag cannot
 carry that. Split the dataset, one for each group that needs its own readers.
 
+### A model's page answers its reader first
+
+A dbt model opens on its overview: what one row is, what the model is for, what
+it reads, which metrics, datasets and models read it, whether it is fresh and
+its tests pass, how many rows it has, then its columns. How it is worked out
+and its known limits follow. Storage, contract and access sit folded in
+Details. An older link with `view=columns` opens the overview; the measured
+values of the columns are on the Data tab.
+
+The overview takes its parts from the description (`docs/standards/sql.md`).
+A description in the older template is read under its own names, and what
+repeats the page, such as the grain said again, is left out.
+
+Stops being right: if most readers of a model page turn out to be engineers.
+
 ### Category frequencies in column profiles
 
-In a dbt model's Columns tab, open a categorical column's distribution to see
+On a dbt model's Data tab, open a categorical column's distribution to see
 row counts and shares. The denominator includes nulls. DuckDB and PostgreSQL
 use the same bounded sample for the histogram and the column totals. Opening
 the dialog reads the saved observation. Older observations without a histogram
@@ -652,7 +696,7 @@ Counts that could reveal a small group follow the profile's disclosure rules.
 
 ### Typed column profiles
 
-The Columns tab reads the saved sample. Numeric profiles show observed minimum,
+The Data tab reads the saved sample. Numeric profiles show observed minimum,
 quartiles and maximum, non-overlapping quantile buckets, and sign counts.
 Decimal boundaries preserve the warehouse's precision. Non-finite measurements
 stay outside the finite distribution. Temporal profiles show the range,
@@ -708,6 +752,63 @@ Policy tags are then the review. It is off by default.
 
 This stops being right when someone who does not review the project's dbt code
 can change it, or when those three cases need to be refused too.
+
+### Model samples are read side by side
+
+Decided 15 December 2026. `limit 50` on a view still computes every window
+function, join and group by under it, so the samples of a few hundred models
+took minutes after publish, and no step recorded them.
+
+On an invented DuckDB project of 266 relations (181 of them views or tables over
+5 and 12 million rows, 85 marts) in a jobs container with 8 CPUs and 12 GiB,
+reading one after another took 61 seconds and left 23 models without a sample,
+because the slow views shared one batch's 30 seconds. 87% of that time was the
+queries and 13% opening, attaching and closing a connection per model. Tracing
+the models' columns and proving their SQL, in Python, took 2 seconds.
+
+- **As many sessions as fit.** One for each CPU, as DuckDB counts the
+  container's, while 1,792 MiB for each (DuckDB's 1,536 and 256 for Python) fits
+  in the memory a build's DuckDB may use: the container's limit less
+  `DUCKDB_HEADROOM_BYTES`. That is six at 12 GiB and one at the default 2,560
+  MiB, which reads as before. The build lock keeps a build from running beside
+  them. The same project took 14 to 17 seconds with six sessions, 21 with four,
+  and every model got its sample.
+- **What bounds a session has not changed.** Each is its own child, with its own
+  30 seconds and memory limit. Sessions take models from one shared round of
+  batches. A refused session, such as one whose 30 seconds ran out, loses only
+  the sample it was reading, which is not tried again. Its child is killed at
+  once and the round's other sessions read on. What a round leaves unread goes to
+  the end of the list.
+- **The read stops after four rounds with a refused session.** A round's sessions
+  share the same 30 seconds, so refusals still cost at most about two minutes,
+  however many sessions a round has. Counting sessions instead let one slow round
+  of four or more end the read: on a simulated project 15 of 266 models got a
+  sample where 214 had before.
+- **Cleanup takes all the children.** They start under one hold of the child lock,
+  and a process left behind cannot be told from another child's. Only the thread
+  that cleans up reaps a child. A reader thread that reaped one made a stop during
+  the read look like a process that survived it, which refuses every later child.
+- **A sample does not spill to disk.** DuckDB's default is `.tmp` in the working
+  directory, which side by side sessions would share, and two that spill there
+  fail. In the jobs container that folder is on the read-only root, so a view that
+  needed more than its 1,536 MiB never gave a sample there. Outside a container it
+  could, and no longer does.
+- **One thread per query.** Eight threads in one session took 20 seconds, and
+  the rows of an unordered view then differed from run to run, so an unchanged
+  catalog would look changed.
+- **No sample of an earlier run is reused.** It could hold a value that a new
+  tag masks.
+
+The job's own time is recorded in four steps of kind `lineage`: `read catalog
+graph`, `read model samples`, `prepare catalog` and `replace catalog`. dbt, the
+embeddings and the quality score record steps of their own. The
+samples step's `detail` says how many models were to be read, how many were, how
+many gave no sample, and the slowest five by name in milliseconds, which the
+worker measures itself. It is `skipped`, with the error's class, when the read
+failed and the catalog went on without samples.
+
+This stops being right when a sample no longer runs its model's view, such as
+when the build stores it.
 
 ### Policy tags decide preview, profile and test details per reader
 

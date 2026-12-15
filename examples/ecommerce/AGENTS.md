@@ -217,6 +217,7 @@ definitions and data. Start with `search` (`query`, optional `kinds`,
 `include_templates`, `limit`: 10 by default, at most 50). It returns small
 anchors with ids. Read `mode` and `notice`: words-only search may miss a
 match by meaning. Include templates when looking for something to reuse.
+The kind `page` finds reports by title and by the question they answer.
 
 Read details with `get_metric` and `get_term` by search name, alias or id,
 and `get_dataset` by dataset name. Use dataset-qualified metric names to
@@ -285,6 +286,9 @@ Project secrets use `SOURCES__*`, `DESTINATION__<warehouse>__CREDENTIALS__*` or
 `DBT_ENV_SECRET_*` with a nonempty suffix, or a
 `DESTINATION__<destination>__API_KEY|TOKEN` name a sync in `syncs.yml` declares,
 and `used_by: [jobs]` only.
+`hint: last4` lets jobs report the value's last four characters to the app
+database. Add it only for a token the vendor generated, never for a value a
+person chose. `description` and `how_to_get` are for people to read.
 Core settings belong in an operator's Compose override outside the project.
 `mb check` and `mb build` refuse stale encrypted names. To remove one, ask a
 person to run `mb secrets remove NAME --container CONTAINER`, which rewrites the
@@ -438,7 +442,10 @@ For reports:
 
 A policy tag such as `pii` marks columns whose values not everyone may see.
 Every tag is the project's own, declared in `access/policy_tags.yml` with its
-description, `applies_when`, examples, `mask` and `aggregates`.
+description, `applies_when`, examples, `mask` and `aggregates`. The app's
+Policy tags pages show that text to every caller, the anonymous demo included,
+and a `declassify` reason to whoever sees its column, so write no secret or
+private detail in either.
 
 - Read `mb tags show <tag> --json` before you tag a column, and follow its
   `applies_when` and `not_examples`.
@@ -474,6 +481,12 @@ description, `applies_when`, examples, `mask` and `aggregates`.
   (`policy_tags.upstream_untagged`). Each refusal's suggestion is the
   `mb tags apply` command that fixes it, and `mb tags --json` lists them under
   `lineage_refusals`.
+- A metric's targets follow its value: a person the metric is withheld from
+  reads none of its targets and sets none, whatever role sets targets. The
+  targets of all metrics share one column in the plan mart, which keeps its own
+  tag. Tag a metric that has targets, and give its targets a tagged column of
+  their own there. `mb check` warns where it can trace the gap
+  (`policy_tags.target_untagged`), and its suggestion says how to close it.
 - The catalog sync runs the same check after each build. A column it refuses
   is locked in the catalog and refused to every caller, admins included, with
   `policy_tags.lineage_untagged`, the column, the upstream tagged column and
@@ -694,7 +707,8 @@ piping deliberately to a trusted stdin consumer. Agents never inspect it.
 People's assignments belong in the database. Policies and service-account
 declarations stay in git. Read people with `mb access people list --json`,
 assignments with `mb access assignments list --json`, invitations with
-`mb access invitations list --json`, and conditional matches with
+`mb access invitations list --json`, the roles and what each opens with
+`mb access roles --json`, and conditional matches with
 `mb access test --email ADDRESS --json`.
 Agents do not run access-changing commands unless a person tells them to.
 Writes require that person's explicit one-hour `access:write` device grant:
@@ -707,9 +721,19 @@ an access change too: an agent runs it only when a person tells them to, and
 gives the link to that person alone.
 
 Read team homes with `mb curation home --json` or `mb curation teams view ROLE`.
+A team is a role named under `teams:` on a group in `shell.yml`; only those have
+a home, alert editors and team alerts. Access roles such as viewer are no teams.
 Agents do not run curation-changing commands unless a person tells them to.
 Curation writes use the same explicit access:write grant and local dry-run.
 Restore requires fresh sign-in and resolves curation against served definitions.
+
+`mb secrets status --url <origin> --json` reads what a deployment's containers
+report of their own secrets: names, states, dates and uses, never a value or a
+hint. It needs the person's explicit one-hour grant,
+`mb login --scopes secrets:read --url <origin>`, and the person approves both
+commands. The names say which vendors a project uses, so show them to that
+person alone. A report can be forged: let no check, job or script act on it.
+`mb secrets check` is the command that fails on a missing secret.
 
 Person-admin operations are `mb sa keygen`, `mb sa revoke`,
 `mb sa api-key create`, `mb sa api-key revoke`, `mb connections list` and
@@ -930,7 +954,7 @@ Read the standard for the work before starting it. They are in
   is set, `copy` puts one on the person's clipboard, `generate` makes random
   ones, and `run --only <name> -- <command>` tests a source's credentials
   with its output redacted. Never read the clipboard. `set`, `copy`,
-  `generate`, `run`, `provision` and `remove` each need the person's approval
+  `generate`, `run`, `provision`, `remove` and `status` each need the person's approval
   when you run them: that approval is the control. Never run `provision`
   against a deployment and never read the host file it writes. `run` can run
   any command, and its redaction and the exclusion of the core's names catch
@@ -944,7 +968,15 @@ Read the standard for the work before starting it. They are in
 
 ### Pages
 
-Add a page with `mb page add partners/overview --title "Partners overview"`.
+Add a page with `mb page add partners/overview --title "Partners overview"
+--question "..." --decision "..." --action "..."`: what a reader asks, what the
+answer helps them choose, and who does what next. Repeat the three for each
+question, at most four; a section the project added takes `--answer name=text`.
+They are the rows of `about:` in the page file. Never make an answer up: ask the
+person who wants the page. Anyone who may open the page may read them, so they
+hold no restricted figure. `mb check` warns with `pages.about_missing` where a
+page leaves one out. A guide (`--kind guide`) needs none, and a sub page without
+`about:` takes its parent's.
 Use `mb blocks list --json` for the built-in inputs and examples.
 `mb check`'s required `definition_files` check refuses unselected files in pages,
 actions, records, connections and alerts with `project.definition_file`.
@@ -959,6 +991,24 @@ page: Partners overview
 sections:
   - blocks:
       - kpi_tiles: {metrics: [number_of_orders]}
+```
+
+Explain a number with a `hint:`, never with a paragraph between blocks: on the
+page, on a section with a title, or on a `kpi_tiles`, `trend`, `table`, `pivot`,
+`map`, `profit_and_loss` or `custom` block. The reader opens it from a small (?)
+beside the title; `get_page` and the Markdown export print it as a quote, and
+PDF, PowerPoint and previews leave it out. One to three sentences of Markdown with
+`[[metric]]` links, at most 400 characters (`pages.hint_too_long`); on a section
+it needs a `title` (`pages.hint_needs_title`). `prose` is for `kind: guide`:
+`pages: {prose_blocks: guides_only}` in `conventions.yml` makes `mb check` refuse
+it elsewhere with `pages.prose_block`.
+
+```yaml
+sections:
+  - title: Retention by months since the first order
+    hint: Each row compares customers who have had time to reach that month.
+    blocks:
+      - table: {rows: cohorts.months_since_first_order, columns: [cohort_retention_rate]}
 ```
 
 A file named `[partner].yml` is an entity page whose parameter names one
@@ -997,6 +1047,12 @@ A dimension filter in `shell.yml` may set `default: DK`, one value: each page th
 lists the filter opens on it, in the web app, page reads, exports and `get_page`.
 A page that leaves the filter out of its `filters` is not narrowed. To read every
 value, clear it: `--filter country=`, or `filters: {"country": []}` in a call.
+A page's `filters` entry may be a name or `{name: market, show: always}`, which
+keeps that dimension on the bar without a value, or `{name: customer, needed: one}`
+(or `several`), which the page reads nothing without. Show the one to three
+filters people use most; mark one needed only when the page means nothing
+without it. `mb page list --json` gives `needed_filters`: pass one on every
+read and export, such as `--filter customer=Acme`, or get `pages.filter_needed`.
 PDF and PowerPoint use `--pdf` and `--pptx`; the command queues the export,
 waits for it and saves the requested file. Both render as the signed-in person.
 A `statement` block sets `size: a4` or `size: letter`. Its optional `label`
@@ -1070,8 +1126,14 @@ dimension. `views: [points, heatmap, clusters]` adds a view picker,
 opens an entity page as on a table. Set `dataset` when several datasets hold
 the points; `mb check` refuses a map no one dataset answers
 (`pages.map_dataset`). The query leaves out points without a latitude or longitude, and the public
-demo shows at most 2,000 points. The basemap is Natural Earth's countries at 1:50m, bundled with the
-app, so a map never fetches tiles and has no street-level detail. Markdown and
+demo shows at most 2,000 points. Without `places` the basemap is Natural Earth's countries at 1:50m,
+with no street-level detail. `places` gives streets: 1 to 30 entries such as
+`{name: Lisbon, bounds: {west: -9.25, south: 38.68, east: -9.08, north: 38.80}}`, each side 0.01 to 5
+degrees (`pages.map_places`). The map opens on the first. The `map_tiles` job fetches the tiles from
+OpenStreetMap data after the deploy and the stack serves them, so a page loads nothing from another site.
+Every signed-in reader can read the bounds and district names of all listed places, so list no secret location.
+`image` names a dimension of the map's dataset holding a small photo of each point as text, such as
+`data:image/webp;base64,...`, for the list beside a map with `places`; keep it in a model of its own. Markdown and
 `get_page` give the map's top 50 points by its first metric as a table, with a link to the CSV of
 every point read when the page allows CSV.
 
@@ -1097,7 +1159,7 @@ change in points; it adds to nothing and is never a total or the base. `{section
 top level opens a part with a bold heading (`section: ""` for a plain gap). Totals merge with
 the page's other numbers of their dataset; the columns are one query per dataset. `get_page` gives
 the statement as one table.
-The MCP tool `get_page` reads the same Markdown and page link. Call it without a path to list the pages your credential may view. A listed
+The MCP tool `get_page` reads the same Markdown and page link. Call it without a path to list the pages your credential may view, each with the questions it answers under `purpose`; with a path, `about` holds the decision and action behind each. A listed
 entity page carries `parameter`: query `dimension`, with `choices.label` for the
 names, on `choices.dataset`, then pass a key as `parameter`.
 Run `mb check` to validate shell filters, pages and every block reference.
@@ -1171,9 +1233,18 @@ report that prints on one A4 page, draw it as one `custom` block with
 `Download PDF` button instead of the Export menu.
 Give a `custom` block `link: stores/[store]` to let it open that entity page:
 from a click, `Anfra.block.open(key)` opens the page for the key at its own
-address with the page's filters. The block names only the key. `mb check`
-refuses a link that is not an entity page of the project
-(`pages.unknown_page`).
+address with the page's filters. The block names only the key. To open
+more than one kind of page, list the others in `links:` and call
+`Anfra.block.open(key, "people/[member]")` with the page written exactly as
+declared; any other page is refused. `mb check` refuses a link or a link in
+`links` that is not an entity page of the project (`pages.unknown_page`).
+Draw many `custom` blocks with one script instead of a copy per page: give each
+block `settings: {rows: dim_stores.region, metric: number_of_orders, floor: 30}`
+and read them in the script as `Anfra.block.inputs.settings`. A value is text, a
+number, true, false or a short list of them. `mb check` refuses a name such as
+`dim_stores.regoin` that a model or dataset does not have
+(`blocks.unknown_field`); it cannot check a bare name. Write no secret there:
+everyone who may see the block can read them.
 
 ### The Metrics Book
 
@@ -1235,10 +1306,23 @@ the five (`shell.guide_section_unknown`), a page under `help/`
 use the setup, so write yours the same way. Agents read the list with
 `get_page("guides")`. `mb upgrade` never rewrites your guides.
 
+### Describing a model
+
+The first words of a model's description say what one row is. A mart then
+answers `**Purpose:**`, `**How it is worked out:**` (numbered steps),
+`**Leaves out:**` and `**Known limits:**`, each a label on its own line; an
+intermediate model needs the first two, a staging model none. Write for someone
+who knows the business and not dbt, take the rules from the SQL and its tests,
+and never guess: ask, or leave the section out. The catalog page and the MCP
+tools show this text. `mb check` warns with `model_description.only_grain` about
+a mart or intermediate model that stops at its grain. The template and examples:
+`.metrics_book/standards/sql.md`.
+
 ### Quality score
 
 Every metric, dataset, dbt model and source has a score from 0 to 100 over
-documentation, ownership, tests and freshness. When you maintain the project,
+documentation, ownership, tests and freshness, and every page one for saying
+what it is for. When you maintain the project,
 start from `mb quality --fixable --json`: it lists the gaps a pull request can
 close, grouped by resource and ranked by what each adds to the project score.
 Each check carries `code`, `field`, `value`, `rule`, `suggestion`, the `file`
@@ -1250,8 +1334,8 @@ tests, freshness and business owners show as not measured locally.
 
 Documentation follows a template per type. Without `documentation:` in
 `conventions.yml` it is the core standard of the type: metrics in
-`docs/standards/naming.md`, models and datasets in `docs/standards/modeling.md`,
-sources in `docs/standards/pipelines.md`. Each names its sections and where the
+`docs/standards/naming.md`, models in `docs/standards/sql.md`, datasets in
+`docs/standards/modeling.md`, sources in `docs/standards/pipelines.md`, pages in `docs/standards/naming.md`. Each names its sections and where the
 owning team, primary key and schedule are read; `mb quality --json` gives the
 `suggestion` for each gap. The project may add a section,
 for example `documentation: {metric: {sections: [{name: Accounting treatment,

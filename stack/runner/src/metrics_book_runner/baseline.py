@@ -36,7 +36,7 @@ loaded.
 
 import hashlib
 import re
-from collections.abc import Collection, Iterator, Mapping
+from collections.abc import Collection, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -306,14 +306,31 @@ def project_changed(
     return refusal(context, STATE_BASELINE_PROJECT_CHANGED, value, rule, **nothing)
 
 
-def hooks_changed(context: JobContext) -> RefusalError:
-    """Known only once dbt has parsed the project, so after a chain's loads."""
+def hooks_changed(context: JobContext, **nothing: str) -> RefusalError:
     return project_changed(
         context,
         "A macro or var that an on-run-start hook reads changed.",
         "An on-run-start hook can change what any model returns, and dbt's "
         "comparison does not see it.",
-        nothing="Nothing was built.",
+        **nothing,
+    )
+
+
+def overrides_changed(
+    context: JobContext, macros: Sequence[str], **nothing: str
+) -> RefusalError:
+    """macros are unique ids, which no message shows more than three of."""
+    names = [unique_id.removeprefix("macro.") for unique_id in macros]
+    shown = ", ".join(names[:3])
+    if len(names) > 3:
+        shown += f" and {len(names) - 3} more"
+    return project_changed(
+        context,
+        f"Changed, or reads a var that did: macro {shown}.",
+        "dbt can build any model with a project's or a package's override of one of "
+        "its own macros, a materialization or an incremental strategy, and with "
+        "what that calls. So a change to one changes every model.",
+        **nothing,
     )
 
 

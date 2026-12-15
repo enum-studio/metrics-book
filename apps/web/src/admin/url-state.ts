@@ -7,6 +7,19 @@ export function peopleSearch(search: { q?: unknown } & SearchSchemaInput): {
   return typeof search.q === "string" && search.q !== "" ? { q: search.q } : {};
 }
 
+export type PeopleView = "no-access" | "automatic";
+/** The People page: what is searched for and which list is open; its first list needs no name. */
+export function peoplePageSearch(
+  search: { q?: unknown; view?: unknown } & SearchSchemaInput,
+): { q?: string; view?: PeopleView } {
+  return {
+    ...peopleSearch(search),
+    ...((search.view === "no-access" || search.view === "automatic") && {
+      view: search.view,
+    }),
+  };
+}
+
 export const AUDIT_FIELDS = [
   "principal",
   "decision",

@@ -11,22 +11,7 @@ anchors:
 models:
   - name: stg_web_analytics_base__web_sessions
     description: |
-      ### Description
-      One row per day, marketing channel and device, with total sessions and counts
-      reaching key shop steps.
-
-      ### Transformation purpose
-      - **Pipeline layer**: Staging contract
-      - **Transformation objectives**: Give the downstream models a shared set of fields and types
-      - **Pipeline position**: Takes rows from registered source fillers. Read by `fct_web_analytics_base__daily_sessions` for traffic and the online buying funnel.
-
-      ### Key business logic
-      - **Main transformations**: Keep the declared fields from every registered filler and append their rows
-      - **Business rules implemented**: No filtering or deduplication here
-      - **Edge cases**: With no registered filler, the contract has no rows. Session counts are already grouped, and purchase sessions are not order counts. Use the order mart to count orders and the store visits mart for footfall.
-
-      ### Context
-      - **Key stakeholders**: Analysts and engineers mapping new source data or tracing a record into the marts
+      One row per day, marketing channel and device, with the web shop sessions and how many of them reached each step of buying. Rows from every registered data source are stacked as they come, and with none registered it is empty.
     config:
       <<: *layer
       contract: { enforced: true }

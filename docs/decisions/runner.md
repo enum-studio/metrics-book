@@ -770,7 +770,8 @@ DuckDB's own allocator settings (`allocator_flush_threshold`,
 stayed. `DUCKDB_JE_MALLOC_CONF` is DuckDB's documented way to set jemalloc's
 options, and DuckDB 2 already sets `muzzy_decay_ms:0` by default. It reaches
 every process that opens DuckDB: the lanes pass it through (`PUBLIC` in
-`lane_environment.py`) and step children keep it (`BASE_STEP_ENVIRONMENT`).
+`lane_environment.py`), step children keep it (`BASE_STEP_ENVIRONMENT`) and publish
+hands it to the table writer (`warehouses/serve_tables.py`).
 
 `DUCKDB_HEADROOM_BYTES` is the jobs memory a build leaves outside DuckDB: dbt's
 Python process, DuckDB's untracked allocations and the worker beside it, about
@@ -830,7 +831,9 @@ leaves no room for an override.
 
 Model previews and profiles open their own DuckDB sessions with one thread and
 keep 1,536 MiB, or their profile budget: they read one relation, may run beside
-a build in the same container, and do not grow with it.
+a build in the same container, and do not grow with it. How many preview
+sessions run side by side does grow with the container
+(`docs/decisions/catalog.md`, "Model samples are read side by side").
 
 ## Found by the end-to-end test
 

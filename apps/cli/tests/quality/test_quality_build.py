@@ -264,9 +264,37 @@ def test_a_project_section_applies_only_to_the_tagged_metrics(
             == 55
         )
     assert money["template_file"] == "conventions.yml"
-    assert (
-        found["dbt_model:fct_orders"]["template_file"] == "docs/standards/modeling.md"
+    assert found["dbt_model:fct_orders"]["template_file"] == "docs/standards/sql.md"
+
+
+def test_a_mart_that_only_says_its_grain_loses_documentation_points(
+    project: Path, manifest: dict[str, Any]
+) -> None:
+    def scored(description: str, layer: str) -> dict[str, float]:
+        manifest["nodes"]["model.p.fct_orders"] |= {
+            "description": description,
+            "fqn": ["p", "orders_base", layer, "fct_orders"],
+        }
+        model = by_key(quality_document(project, manifest))["dbt_model:fct_orders"]
+        checks = [c for c in model["checks"] if c["dimension"] == "documentation"]
+        assert sum(c["points"] for c in checks) == 45
+        return {c["check"]: c["earned"] for c in checks}
+
+    grain = "One row per order."
+    sections = ("purpose", "how_it_is_worked_out", "leaves_out", "known_limits")
+    thin = scored(grain, "marts")
+    assert [thin[s] for s in sections] == [0.0] * 4
+    assert thin["grain"] == 1.0
+    said_twice = scored(f"{grain}\n\n**Purpose:** The orders, per order.", "marts")
+    assert said_twice["purpose"] == 0.0
+    full = scored(
+        f"{grain}\n\n**Purpose:** Daily sales, for the commercial team.\n\n"
+        "**How it is worked out:**\n1. Amounts are added up.\n\n"
+        "**Leaves out:** Test orders.\n\n**Known limits:** None known.",
+        "marts",
     )
+    assert [full[s] for s in sections] == [1.0] * 4
+    assert set(sections).isdisjoint(scored(grain, "staging"))
 
 
 def test_model_and_source_checks_read_the_manifest(
@@ -280,7 +308,8 @@ def test_model_and_source_checks_read_the_manifest(
     assert check(model, "primary_key_named")["earned"] == 1.0
     assert check(model, "owning_team")["earned"] == 1.0
     assert check(model, "key_tested")["earned"] == 1.0
-    assert check(model, "foreign_keys_tested")["earned"] == 0.0
+    # No model of this project is keyed by customer_id.
+    assert check(model, "foreign_keys_tested")["earned"] == 1.0
     assert check(model, "tests_pass")["who"] == "measured"
     assert check(model, "grain")["file"] == "transform/models/m.yml"
     assert check(empty, "grain")["earned"] == 0.0
@@ -328,11 +357,12 @@ def test_scores_roll_up_by_type_share_and_gaps_rank_by_gain(
     gaps = score.gaps(document, scored)
     assert [g["gain"] for g in gaps] == sorted((g["gain"] for g in gaps), reverse=True)
     # The shop is the only dataset and its audience section is missing: 16 of
-    # its 50 points, weight 2 of 2, share 0.2.
+    # its 50 points, weight 2 of 2, share 0.2
+    # of the five types' 1.15.
     dataset = next(g for g in gaps if g["resource"]["key"] == "shop")
     audience = next(c for c in dataset["checks"] if c["check"] == "audience")
     assert audience["missing_points"] == 16
-    assert audience["gain"] == 3.2
+    assert audience["gain"] == 2.78
     assert audience["who"] == "git"
     assert audience["code"] == "quality.documentation_missing"
     assert audience["rule"] and audience["suggestion"] and audience["value"]
