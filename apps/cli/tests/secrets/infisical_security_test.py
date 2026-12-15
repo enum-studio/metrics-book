@@ -16,6 +16,7 @@ from secrets_support import Mb, Start, Terminal, stack_yml
 from metrics_book.project import ProjectError, load_project, parse_stack
 from metrics_book.secrets import CONTAINERS, SecretsError, load_manifest, provider_for
 from metrics_book.secrets.manifest import RESERVED_NAMES
+from metrics_book.secrets.providers import value_pipe
 
 NAME = "SOURCES__SHOPIFY__ACCESS_TOKEN"
 # Made up, with no account behind them.
@@ -493,6 +494,20 @@ def test_a_pipe_the_cli_closes_unread_fails_without_quoting_the_error(
 
     assert result.exit_code == 1
     assert result.output == "The value could not be written to the infisical CLI.\n"
+
+
+@pytest.mark.parametrize("value", ["short", "v" * 1_000_000], ids=["short", "long"])
+def test_a_value_left_in_the_pipe_is_refused(value: str) -> None:
+    # The CLI answers success without opening the pipe, so only what is left in
+    # it says the value never arrived.
+    with pytest.raises(SecretsError, match="could not be written"), value_pipe(value):
+        pass
+
+
+def test_a_value_read_to_its_end_is_not_refused() -> None:
+    for _ in range(200):
+        with value_pipe("short") as pipe:
+            assert pipe.read_text() == "short"
 
 
 def test_the_entrypoint_traces_nothing_when_shellopts_asks_for_it(
