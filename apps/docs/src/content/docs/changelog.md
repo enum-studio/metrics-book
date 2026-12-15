@@ -94,6 +94,10 @@ model a query reads, or the check cannot say that it locked every column below
 the one at fault, the query is still refused by the name. The lineage step
 records which is which, so this starts with the first chain after the upgrade.
 
+A question about a metric or dataset that a team owns reaches that team again when its
+people joined by invitation. It went to the admins instead once the invitations' dates
+had passed, unless the team had a curated home.
+
 ## 0.5.15 (2026-12-15)
 
 Project format 4. To upgrade: `mb upgrade 0.5.15`.

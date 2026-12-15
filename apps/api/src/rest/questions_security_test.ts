@@ -1318,6 +1318,41 @@ it("sends a question to the admins when the owner tag names no team anyone holds
   }
 });
 
+it("sends a question to a team whose people all joined by an invitation past its date", async () => {
+  const team = `qlate${tag}`;
+  const metric = `${open}.late`;
+  const member = await person(["viewer", team]);
+  // Accepting an invitation keeps its date, at most 7 days after it was made.
+  const { rowCount } = await migrator.query(
+    "update access_assignment set created_at=now()-interval '8 days', expires_at=now()-interval '1 day' where state='active' and accepted_user_id=$1 and $2=any(roles)",
+    [member.principal.id, team],
+  );
+  expect(rowCount).toBe(1);
+  await migrator.query(
+    "insert into catalog_node(id,kind,layer,name,label,dataset,datasets,attrs) values($1,'metric','semantic','late','Late',$2,array[$2],$3::jsonb)",
+    [`metric:${metric}`, open, JSON.stringify({ tags: [`owner:${team}`] })],
+  );
+  try {
+    const asked = await ask(viewer, "metric", metric);
+    expect(asked.routed_to).toEqual({ kind: "team", label: team });
+    const listed = z
+      .object({ questions: z.array(z.object({ id: z.string() })) })
+      .parse(
+        await (
+          await send("/questions?view=for_me", "GET", member.cookie)
+        ).json(),
+      );
+    expect(listed.questions.map(({ id }) => id)).toContain(asked.id);
+  } finally {
+    await migrator.query("delete from question where resource_key=$1", [
+      metric,
+    ]);
+    await migrator.query("delete from catalog_node where id=$1", [
+      `metric:${metric}`,
+    ]);
+  }
+});
+
 it("lists a resource's verified answers only to whoever may see it", async () => {
   const path = (key: string) =>
     `/questions/answers?resource_kind=metric&resource_key=${key}`;
