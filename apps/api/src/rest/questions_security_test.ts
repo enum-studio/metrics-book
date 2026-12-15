@@ -1333,7 +1333,7 @@ it("sends a question to a team whose people all joined by an invitation past its
     [`metric:${metric}`, open, JSON.stringify({ tags: [`owner:${team}`] })],
   );
   try {
-    const asked = await ask(viewer, "metric", metric);
+    const asked = await ask(await person(["viewer"]), "metric", metric);
     expect(asked.routed_to).toEqual({ kind: "team", label: team });
     const listed = z
       .object({ questions: z.array(z.object({ id: z.string() })) })
