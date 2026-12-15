@@ -29,6 +29,13 @@ A linked folder in `terms/` is refused by the domains check and by
 `mb templates remove`, with what to do about it. Both ended with a traceback, as
 the domains check did on a broken link there.
 
+A column the policy tag check locks no longer takes other models down with it. A
+query is refused only when it reads the locked column of that model, and not when
+it reads another model's column of the same name. Where the api cannot tell which
+model a query reads, or the check cannot say that it locked every column below
+the one at fault, the query is still refused by the name. The lineage step
+records which is which, so this starts with the first chain after the upgrade.
+
 ## 0.5.15 (2026-12-15)
 
 Project format 4. To upgrade: `mb upgrade 0.5.15`.

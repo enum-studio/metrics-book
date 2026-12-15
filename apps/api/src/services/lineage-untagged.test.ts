@@ -22,7 +22,23 @@ describe("lineageFlags", () => {
         code: "policy_tags.lineage_untagged",
         origin: "shop.customers.email",
         suggestion: "mb tags apply pii shop.customers.email --downstream",
+        carried: false,
       },
+    ]);
+  });
+
+  it("is carried down only where the lineage step says so", () => {
+    for (const [written, carried] of [
+      ["down", true],
+      [undefined, false],
+      [true, false],
+      ["up", false],
+    ] as const)
+      expect(
+        lineageFlags("orders.email", ["pii"], { pii: { carried: written } }),
+      ).toMatchObject([{ carried }]);
+    expect(lineageFlags("orders.email", ["pii"], null)).toMatchObject([
+      { carried: false },
     ]);
   });
 

@@ -3617,10 +3617,24 @@ from runtime resolution to the merge.
   runner's session could still set the setting. A compromised runner
   session holding those locks can still write a false record for the run it
   is building; the catalog_node tags it already writes carry the same trust.
-  A query matches flags
-  by column name across marts, so it may deny a same-named column of another
-  mart: over-denial is the safe failure. A disagreement with `mb check`
-  (another dialect, more warehouse columns) can only add flags.
+  A query matches a flag to its own model and column where the plan binds in
+  full (`refuseLockedReads`, 15 December 2026): `bindPlan` proves which recorded
+  relation each reference reads, as DuckDB and Postgres both bind it, so a flag
+  no longer refuses another mart's column of the same name. Wherever that proof
+  is missing the flag still counts by column name across marts: a star of a
+  served relation, a plan the binder refuses or cannot read, a served run that
+  recorded no columns or not which model a relation is, and a dimension whose
+  catalog was not synced since the served run or names a column that run did
+  not record. So does a flag the lineage step does not mark `carried`, such as
+  one on a column that lacks a tag declared below it
+  (`policy_tags.upstream_untagged`), one on a model whose columns it cannot
+  name, or any an older core wrote: another model that reads the column may hold
+  the value with no flag, so only the name gives that model away, and a renamed
+  copy there is not caught. A name an aliased join offers counts for
+  every relation behind the join. Over-denial stays the safe failure. Tests:
+  `locked-reads_security_test.ts`, `query-masking_security_test.ts`. A
+  disagreement with `mb check` (another dialect, more warehouse columns) can
+  only add flags.
 - **Flags exist before a generation is served, 29 November 2026.** The check
   runs as its own step, `policy_tag_lineage`, so a run is load, transform,
   policy tag lineage, publish, catalog. The step reads this run's own
