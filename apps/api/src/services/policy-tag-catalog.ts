@@ -14,7 +14,7 @@ import {
   NODE_KINDS,
 } from "./catalog-shapes.js";
 import { catalogSync, type Queryable } from "./freshness.js";
-import { lineageFlags } from "./lineage-untagged.js";
+import { flagShownTo, lineageFlags } from "./lineage-untagged.js";
 import { AGGREGATES, MASKS, tagPolicy, type TagPolicy } from "./masking.js";
 import { catalogNames, type CatalogNames } from "./catalog-names.js";
 import { technicalOwnerFor } from "./metric-facts.js";
@@ -224,10 +224,7 @@ const FALLBACK_SUGGESTION =
   "Write the field's definition so that every reference names a column of its model or a field, then run mb check. Until then it carries every tag of its model.";
 const unfitSuggestion = (tags: readonly string[]) =>
   `Give ${tags.join(", ")} a mask that fits any type (sha256, null, constant or deny), or change the column's type. Until then the value is blocked for anyone who does not see it in the clear.`;
-/** Given in place of a suggestion that would name something the caller may not see. */
-const hiddenOrigin = (tag: string) =>
-  `This column is built from one that carries ${tag} and is not shown to you here. The project's own check names it: declare the tag on this column, or declassify it with a reason.`;
-/** Given in place of a reason that would. */
+/** Given in place of a reason that would name something the caller may not see. */
 const HIDDEN_REASON =
   "The reason names something you may not see, so it is left out.";
 
@@ -251,18 +248,13 @@ function problemsOf(
     attrs.policy_tags_lineage_untagged,
     attrs.policy_tags_lineage,
   ).map((flag) => {
-    // A column may be visible while what it reads is not, or is a relation the
-    // catalog does not know: the flag then keeps its tag and drops the names.
-    const origin = names.shows(flag.origin) ? flag.origin : null;
-    const suggestion =
-      (origin !== null || !flag.suggestion.includes(flag.origin)) &&
-      !names.namesHidden(flag.suggestion);
+    const { origin, suggestion } = flagShownTo(flag, names);
     return {
       ...at,
       code: "policy_tags.lineage_untagged",
       tags: [flag.tag],
       origin,
-      suggestion: suggestion ? flag.suggestion : hiddenOrigin(flag.tag),
+      suggestion,
     };
   });
   if (attrs.policy_tags_fallback && attrs.policy_tags.length > 0)

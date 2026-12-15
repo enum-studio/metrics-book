@@ -23,7 +23,7 @@ const NAMES: Record<string, string> = {
   "monitoring.external_check_url": "Outside check",
   "monitoring.images": "Server details",
   "monitoring.job_deadlines": "Job deadlines",
-  secret_manifest: "Secret names",
+  secret_manifest: "Required secrets",
 };
 const name = (check: Check) =>
   NAMES[check.field] ?? sentence(check.field.replaceAll(".", " "));
@@ -128,6 +128,16 @@ const lastScheduled = (check: Check) =>
   nothing(check)
     ? "It has never run on its schedule."
     : `Its last scheduled run ended on ${current(check)}. Either that run failed, or the next one is late.`;
+
+/** How many secrets a check counted, in words; nothing where it counted none. */
+function secretCount(check: Check) {
+  const count = "value" in check ? Number(check.value ?? 0) : 0;
+  if (count === 0) return "";
+  const one = count === 1;
+  return check.field === "secret_manifest"
+    ? `${String(count)} required ${one ? "secret is" : "secrets are"} not set.`
+    : `${String(count)} ${one ? "secret is" : "secrets are"} due for rotation within 14 days, or past the date.`;
+}
 
 /** Without a value these found no fault, so their meaning would claim one. */
 const UNREAD_SAYS_NOTHING = new Set(["crash_dumps", "containers"]);
@@ -336,14 +346,25 @@ function read(
   const secrets = take((check) =>
     ["secret_rotation", "secret_manifest"].includes(check.field),
   );
-  if (secrets.length > 0)
+  const [report] = secrets;
+  if (report)
     off.push({
       field: "secret_rotation",
-      title: "Secret rotation",
-      text: "This page cannot see when a secret was last changed, so it cannot say which are due.",
-      fix: withCode(
-        "Run `mb secrets check` in the project: it lists those past their date, where the secrets provider keeps one",
-      ),
+      title: "Secrets",
+      text: [
+        ...secrets.map(secretCount),
+        report.evidence === "missing"
+          ? "A container has not reported on its secrets yet, so nothing says which are missing or due."
+          : report.evidence === "stale"
+            ? "A container's last report is over 3 hours old or from another version, so the counts may have changed."
+            : "",
+      ]
+        .filter(Boolean)
+        .join(" "),
+      fix:
+        report.evidence === "measured"
+          ? "Whoever runs the server sets and replaces them in the secrets provider."
+          : withCode(report.suggestion),
     });
   const outside = checks.find(
     (check) =>

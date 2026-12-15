@@ -58,7 +58,15 @@ function expectNoValue(text: string): void {
 const root = mkdtempSync(join(tmpdir(), "secret-report-"));
 const CATALOG = join(root, "catalog/secrets.json");
 const listed = (name: string, containers: string[], held_by = "") => ({
+  position: 1,
   name,
+  description: "Made up.",
+  how_to_get: "",
+  required: true,
+  rotate_days: 90,
+  origin: "core",
+  area: "sign_in",
+  used_by: containers,
   containers,
   held_by,
   hint_allowed: HINTS.includes(name),

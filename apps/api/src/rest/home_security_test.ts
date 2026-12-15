@@ -116,6 +116,7 @@ const app = createApp({
   gitSha: "home",
   teamCuration: createTeamCuration({
     ui: DEFAULT_UI,
+    teams: [],
     pool,
     authorizer: cerbos,
     baseUrl: new URL(BASE),

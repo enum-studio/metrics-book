@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { shownFlag } from "./lineage-untagged.js";
 import { MASKS } from "./masking.js";
 import { metricNotes } from "./record-shapes.js";
 
@@ -142,19 +143,7 @@ export const policyTagState = {
   policy_tags_fallback: z.literal(true).optional(),
   policy_tags_unfit: z.array(z.string()).optional(),
   /** Locked for everyone until the project declares the tag in git. */
-  policy_tags_lineage_untagged: z
-    .array(
-      z.object({
-        tag: z.string(),
-        /** policy_tags.lineage_untagged or policy_tags.upstream_untagged. */
-        code: z.string(),
-        /** The upstream column carrying the tag. */
-        origin: z.string(),
-        /** The mb tags apply command that fixes it. */
-        suggestion: z.string(),
-      }),
-    )
-    .optional(),
+  policy_tags_lineage_untagged: z.array(shownFlag).optional(),
 };
 
 /** Dimensions may keep glossary prose in values; only metrics carry this block. */

@@ -351,11 +351,17 @@ export function useTeamChoice() {
     me?.kind === "person" && !home.data?.fallback
       ? (home.data?.sections ?? [])
       : [];
+  const headings = new Map(Object.entries(shell.data?.team_names ?? {}));
+  for (const team of curated)
+    if (team.heading !== null) headings.set(team.role, team.heading);
+  // In the order the project declares them, as on the Teams page. A team whose
+  // pages the person cannot see still has its home.
   const choices = new Map(
-    curated.map((team) => [team.role, team.heading ?? sentence(team.role)]),
+    [
+      ...pageTeams,
+      ...curated.filter((team) => team.declared).map((team) => team.role),
+    ].map((team) => [team, headings.get(team) ?? sentence(team)]),
   );
-  for (const team of pageTeams)
-    if (!choices.has(team)) choices.set(team, sentence(team));
   const selected =
     typeof homeTeam === "string" && choices.has(homeTeam)
       ? homeTeam

@@ -64,6 +64,7 @@ import {
 } from "../../test/project-catalog.js";
 import { logger } from "../../test/log-sink.js";
 import { createApp } from "../app.js";
+import { createMapTiles } from "../services/map-tiles.js";
 import { loadConfig } from "../config.js";
 import { createAuthorizer } from "../access/authorize.js";
 import { createAuditLog } from "../audit/audit-log.js";
@@ -369,6 +370,7 @@ function start(
       pageService,
       book: createBookService({ pages, pageService, catalog, queries, audit }),
       quality: createQualityService({ ...common, pages: readPages }),
+      mapTiles: createMapTiles({ pool }),
       goals: createGoalsService({
         pages: goalsPages(fixture.ask.margin),
         catalog: createCatalogService({
@@ -697,6 +699,8 @@ it("opens demo screens and me without granting access to settings data", async (
     "/api/v1/admin/policy-tags/pii/people",
     "/api/v1/admin/connections",
     "/api/v1/admin/audit",
+    "/api/v1/admin/secrets",
+    "/api/v1/admin/secrets/hints",
     "/api/v1/ops/top",
   ]) {
     expect((await app.request(privatePath)).status, privatePath).toBe(401);
@@ -738,6 +742,7 @@ it("opens demo screens and me without granting access to settings data", async (
     kind: "anonymous",
     id: "anonymous",
     may_admin: false,
+    may_open_secrets: false,
   });
   expect(Reflect.get(profile as object, "access_version")).toMatch(
     /^[0-9a-f]{16}$/,
@@ -841,6 +846,7 @@ it("checks the inner authentication and screen lists without the app gate", asyn
   );
   for (const path of [
     "/api/v1/admin/audit",
+    "/api/v1/admin/secrets",
     "/api/v1/ops/metrics",
     "/api/v1/new-read",
   ])
@@ -1387,6 +1393,7 @@ it("walks every registered route and refuses every non-allowlisted route before 
     const path = route.path
       .replace("/raw-tables/:name/", "/raw-tables/raw_sample_ecommerce.sample/")
       .replace("/quality/:kind/", "/quality/metric/")
+      .replace("/:version/:z/:x/:y", "/0123456789abcdef/0/0/0")
       .replace(/:path\{[^}]+\}/g, "folder/sample.html")
       .replace(/:[^/]+/g, "sample")
       .replace(/\*/g, "sample");
@@ -1440,6 +1447,8 @@ it("walks every registered route and refuses every non-allowlisted route before 
       "GET /api/v1/goals",
       "GET /api/v1/datasets/:name",
       "GET /api/v1/lineage/:node",
+      "GET /api/v1/map-tiles",
+      "GET /api/v1/map-tiles/:version/:z/:x/:y",
       "GET /api/v1/me",
       "GET /api/v1/metrics/:name",
       "GET /api/v1/metrics/:name/values",

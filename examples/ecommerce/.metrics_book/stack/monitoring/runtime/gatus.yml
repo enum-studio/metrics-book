@@ -42,6 +42,9 @@ external-endpoints:
   - name: load
     group: jobs
     token: ${GATUS_TOKEN}
+  - name: map_tiles
+    group: jobs
+    token: ${GATUS_TOKEN}
   - name: model_profiles
     group: jobs
     token: ${GATUS_TOKEN}

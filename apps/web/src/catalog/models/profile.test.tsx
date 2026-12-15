@@ -65,7 +65,7 @@ const published = {
 };
 
 async function openColumns(demo = false) {
-  await openAt("/catalog/lineage/" + id + "?view=columns", (client) => {
+  await openAt("/catalog/lineage/" + id + "?view=preview", (client) => {
     client.setQueryData(
       lineageQuery(
         id,
@@ -132,14 +132,16 @@ it("requests profiling once and keeps the previous profile visible while the job
   });
   await vi.waitFor(async () => {
     await act(async () => {});
-    expect(document.querySelector("main [role=status]")?.textContent).toBe(
-      "Profiling in progress…",
-    );
+    expect(
+      document.querySelector('[aria-label="Model columns"] [role=status]')
+        ?.textContent,
+    ).toBe("Profiling in progress…");
   });
   expect(request).toHaveBeenCalledTimes(1);
-  expect(document.querySelector<HTMLTimeElement>("main time")?.dateTime).toBe(
-    measured,
-  );
+  expect(
+    document.querySelector<HTMLTimeElement>('[aria-label="Model columns"] time')
+      ?.dateTime,
+  ).toBe(measured);
 });
 
 it("shows why Run profiler is disabled in the read-only demo", async () => {
@@ -150,9 +152,10 @@ it("shows why Run profiler is disabled in the read-only demo", async () => {
   expect(description && document.getElementById(description)?.textContent).toBe(
     "The demo is read-only.",
   );
-  expect(document.querySelector<HTMLTimeElement>("main time")?.dateTime).toBe(
-    measured,
-  );
+  expect(
+    document.querySelector<HTMLTimeElement>('[aria-label="Model columns"] time')
+      ?.dateTime,
+  ).toBe(measured);
 });
 
 it("lays the profiled columns out as one card per row, each cell labelled by its column", async () => {
@@ -183,7 +186,7 @@ it("lays the profiled columns out as one card per row, each cell labelled by its
 
 it("marks a column the profile shows at counts only with its policy tag chip", async () => {
   vi.stubGlobal("fetch", () => Promise.resolve(Response.json(null)));
-  await openAt("/catalog/lineage/" + id + "?view=columns", (client) => {
+  await openAt("/catalog/lineage/" + id + "?view=preview", (client) => {
     client.setQueryData(
       lineageQuery(
         id,

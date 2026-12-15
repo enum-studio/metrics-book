@@ -263,15 +263,19 @@ export function TechnicalName({
   value: string;
   className?: string;
 }) {
-  const parts = value.split(/(?<=[./]|_)/u);
   return (
     <code className={`font-mono text-meta ${className}`}>
-      {parts.map((part, index) => (
-        <Fragment key={index}>
-          {part}
-          <wbr />
-        </Fragment>
-      ))}
+      <BreakableName value={value} />
     </code>
   );
+}
+
+/** The name alone, for a place that sets its own type. */
+export function BreakableName({ value }: { value: string }) {
+  return value.split(/(?<=[./]|_)/u).map((part, index) => (
+    <Fragment key={index}>
+      {part}
+      <wbr />
+    </Fragment>
+  ));
 }

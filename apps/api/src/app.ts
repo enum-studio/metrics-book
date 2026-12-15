@@ -6,6 +6,8 @@ import type { TeamAlerts } from "./services/team-alerts.js";
 import type { AlertEditors } from "./services/alert-editors.js";
 import { warehouseResourceRoutes } from "./rest/warehouse-resources.js";
 import type { WarehouseResources } from "./services/warehouse-resources.js";
+import { secretRoutes } from "./rest/secrets.js";
+import type { Secrets } from "./services/secrets.js";
 import { modelSqlRoutes } from "./rest/model-sql.js";
 import { modelTestsRoutes } from "./rest/model-tests.js";
 import type { createModelSqlService } from "./services/model-sql.js";
@@ -210,6 +212,10 @@ import { reportFrameRoutes, reportFramePolicy } from "./spa/report-frame.js";
 import { reportPreviewHostRoutes } from "./spa/report-preview.js";
 import { metricsRoutes } from "./ops/metrics-routes.js";
 import type { OpsMetrics } from "./services/ops-metrics.js";
+import { mapTileRoutes } from "./rest/map-tiles.js";
+import type { MapTiles } from "./services/map-tiles.js";
+import { isMapTileRequest } from "./access/map-tile-path.js";
+import { createTileAnswers } from "./http/anonymous-tiles.js";
 import { modelPreviewRoutes } from "./rest/model-previews.js";
 import { bookRoutes, metricExplainRoutes } from "./rest/book.js";
 import type { BookService } from "./services/book.js";
@@ -234,6 +240,8 @@ export type AppDeps = {
   queries?: QueryService;
   preferences?: ReturnType<typeof createPreferences>;
   warehouseResources?: WarehouseResources;
+  /** What the containers report of their secrets; main.ts builds it. */
+  secrets?: Pick<Secrets, "list" | "hints">;
   notificationSettings?: ReturnType<typeof createNotificationSettings>;
   teamAlerts?: TeamAlerts;
   alertEditors?: AlertEditors;
@@ -255,6 +263,7 @@ export type AppDeps = {
   modelTests?: ReturnType<typeof createModelTestsService>;
   /** Reads the quality score the runner wrote; main.ts builds it. */
   quality?: QualityService;
+  mapTiles?: MapTiles;
   modelPreviews?: ReturnType<typeof createModelPreviews>;
   modelProfiles?: ReturnType<typeof createModelProfiles>;
   search?: ReturnType<typeof createSearchService>;
@@ -609,11 +618,15 @@ export function createApp(
           const limits = deps.auth.anonymousLimits;
           if (limits === null)
             throw new Error("Anonymous access needs its admission limits");
-          // The build's hashed files have their own allowance, so a rich
-          // page's assets leave the request allowance to screens and data.
+          // The build's hashed files and the map's tiles have their own
+          // allowance, so a rich page's assets leave the request allowance to
+          // screens and data.
           limits.take(
             failureBucket(clientAddress(c, (await deps.auth.$context).options)),
-            isAssetRequest(c.req.method, c.req.path) ? "assets" : "requests",
+            isAssetRequest(c.req.method, c.req.path) ||
+              isMapTileRequest(c.req.method, c.req.path)
+              ? "assets"
+              : "requests",
           );
           if (!hasCredential && anonymousMayReach(c.req.method, c.req.path))
             c.set("principal", anonymousPrincipal(anonymous, "api"));
@@ -623,6 +636,7 @@ export function createApp(
       });
     });
   app.use(MCP_PATH, refuseForeignOrigin(new URL(resources.mcp.url).origin));
+  const tileAnswers = createTileAnswers();
   app.use(async (c, next) => {
     const variables: Partial<AppEnv["Variables"]> = c.var;
     const principal = variables.principal;
@@ -638,8 +652,16 @@ export function createApp(
       const address = failureBucket(
         clientAddress(c, (await deps.auth.$context).options),
       );
+      // A map view's burst of tiles would fill the admission queue. Each is
+      // one key read, held to two at once by its own service, and its answer
+      // is held by tileAnswers until it has been sent.
+      const tile =
+        principal?.kind === "anonymous" &&
+        isMapTileRequest(c.req.method, c.req.path);
       const data =
-        (principal?.kind === "anonymous" && c.req.path.startsWith("/api/")) ||
+        (principal?.kind === "anonymous" &&
+          c.req.path.startsWith("/api/") &&
+          !tile) ||
         c.req.path.startsWith(`${AUTH_BASE_PATH}/`);
       const query =
         c.req.path === "/api/v1/query" ||
@@ -660,6 +682,7 @@ export function createApp(
         await next();
         return c.res;
       };
+      if (tile) return tileAnswers.send(c.env, address, c.req.raw.signal, work);
       return data ? limits.run(address, query, c.req.raw.signal, work) : work();
     });
   });
@@ -898,6 +921,11 @@ export function createApp(
         crossSite,
       ),
     );
+  if (deps.secrets)
+    app.route(
+      "/api/v1/admin",
+      secretRoutes(authenticate, resources.api, deps.secrets, crossSite),
+    );
   if (deps.notificationSettings)
     app.route(
       "/api/v1",
@@ -1003,6 +1031,11 @@ export function createApp(
     );
   if (deps.goals !== undefined)
     app.route("/api/v1", goalsRoutes(authenticate, resources.api, deps.goals));
+  if (deps.mapTiles !== undefined)
+    app.route(
+      "/api/v1",
+      mapTileRoutes(authenticate, resources.api, deps.mapTiles),
+    );
   if (deps.modelPreviews !== undefined)
     app.route(
       "/api/v1",
@@ -1228,11 +1261,12 @@ export function createApp(
     const context = await deps.auth.$context;
     const error = c.req.query("error");
     const devSignIn = servedAuthRoutes(context).has("POST /dev/sign-in");
+    // An accepted claim keeps its expires_at, which no longer ends anything.
     const devEmail = devSignIn
       ? (
           await deps.pool.query<{ email: string }>(
             `select email from access_assignment where provider='dev' and email='dev@metrics-book.test'
-          and state in ('active','pending') and (expires_at is null or expires_at>now())
+          and (state='active' or (state='pending' and expires_at>now()))
           order by created_at,id limit 1`,
           )
         ).rows[0]?.email

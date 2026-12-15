@@ -298,6 +298,7 @@ const root = {
   depth: 0,
   from_template: false,
   table: null,
+  documentation: "One row per order.",
   columns: [
     {
       id: "dbt_column:fct_orders.customer_id",
@@ -340,10 +341,19 @@ const toggle = (test: string) =>
 const details = (test: string) =>
   main()?.querySelector(`[role="group"][aria-label="Details of ${test}"]`);
 
-it("shows the badge in the model header and nothing without tests", async () => {
+it("counts the tests on the overview and names the builds on the Tests view", async () => {
   await open("documentation", parsed());
-  const badge = document.querySelector('main [aria-label="Test results"]');
-  expect(badge?.textContent).toBe(
+  const fact = () =>
+    Array.from(
+      document.querySelectorAll('[aria-label="Right now"] dl > div'),
+      (each) => each.textContent,
+    ).find((each) => each.startsWith("Tests"));
+  expect(fact()).toBe(
+    "Tests2 of 4 passing1 failing1 with a warningLast run 28 Nov 2026",
+  );
+  close();
+  await open("tests", parsed());
+  expect(text()).toContain(
     "41 passing · 2 warn · 1 failing in the latest build · served build passed",
   );
   const lines = Array.from(
@@ -356,7 +366,7 @@ it("shows the badge in the model header and nothing without tests", async () => 
   ]);
   close();
   await open("documentation", parsed({ tests: [], latest_build: null }));
-  expect(document.querySelector('[aria-label="Test results"]')).toBeNull();
+  expect(fact()).toBe("TestsNo tests");
 });
 
 it("links each build's run report only when the answer gives one", async () => {
@@ -369,7 +379,7 @@ it("links each build's run report only when the answer gives one", async () => {
       (a) => [a.textContent, a.getAttribute("href")],
     );
   const base = parsed();
-  await open("documentation", {
+  await open("tests", {
     ...base,
     latest_build: base.latest_build && {
       ...base.latest_build,
@@ -388,11 +398,7 @@ it("links each build's run report only when the answer gives one", async () => {
       report_url: link(served),
     },
   });
-  // The header and the Tests tab each link it.
-  expect(links()).toEqual([
-    ["Run report", link(served)],
-    ["Run report", link(served)],
-  ]);
+  expect(links()).toEqual([["Run report", link(served)]]);
 });
 
 it("lists model-level tests first, then a group per column in the order given", async () => {
@@ -621,7 +627,7 @@ it("keeps the documentation list style off the history strip and the chips", asy
   close();
   await open("documentation", parsed());
   expect(
-    document.querySelector('[aria-label="Model documentation"] .lineage-prose'),
+    document.querySelector('[aria-label="What one row is"] .lineage-prose'),
   ).not.toBeNull();
 });
 
@@ -647,13 +653,11 @@ it("says when the latest and the served build ran none of the model's tests", as
   );
   expect(latest).toEqual(base.tests.map(() => "No result"));
   close();
-  await open("documentation", {
+  await open("tests", {
     ...quiet,
     latest_build: base.latest_build,
   });
-  expect(
-    document.querySelector('main [aria-label="Test results"]')?.textContent,
-  ).toBe(
+  expect(text()).toContain(
     "41 passing · 2 warn · 1 failing in the latest build · served build ran no tests of this model",
   );
 });
@@ -711,7 +715,7 @@ it("draws each chip neutral, in ink on surface, and colours only its glyph", asy
   expect(failing?.querySelector("[data-glyph]")?.className).toBe("text-worse");
 });
 
-it("fetches the tests once for the badge, the Columns view and the Tests view", async () => {
+it("fetches the tests once for the overview and the Tests view", async () => {
   const endpoint = "/api/v1/catalog/models/" + name + "/tests";
   const requests: string[] = [];
   vi.stubGlobal("fetch", (input: Request) => {
@@ -741,9 +745,7 @@ it("fetches the tests once for the badge, the Columns view and the Tests view", 
   );
   await vi.waitFor(async () => {
     await act(async () => {});
-    expect(
-      document.querySelector('main [aria-label="Test results"]')?.textContent,
-    ).toContain("in the latest build");
+    expect(text()).toContain("2 of 4 passing");
     expect(text()).toContain("relationships ✗");
   });
   const tab = Array.from(

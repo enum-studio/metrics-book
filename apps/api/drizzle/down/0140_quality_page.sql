@@ -1,4 +1,4 @@
--- Reverses 0139: pages have no quality score. Their rows and their share of each day's
+-- Reverses 0140: pages have no quality score. Their rows and their share of each day's
 -- type scores have no older form, so they go; every other row stays. The project's own
 -- score of those days keeps what it counted.
 DELETE FROM public.quality_score WHERE resource_kind = 'page';

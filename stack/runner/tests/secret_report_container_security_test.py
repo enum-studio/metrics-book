@@ -139,6 +139,12 @@ def test_a_refused_report_leaves_no_hint_in_the_postgres_log(
             "select public.secret_report_write(%s, %s, %s::jsonb)",
             ("a" * 40, "0001", json.dumps(items)),
         )
+    # Docker collects the log a moment later; without the refusal's own line the
+    # rest would prove nothing.
+    wait_until(
+        lambda: "secret_report.refused" in logs(planted_server.container),
+        timeout_seconds=TEST_WAIT_SECONDS,
+    )
     for said in (str(refused.value), logs(planted_server.container)):
         assert "Qz7Vx" not in said
         assert "REFUSED_NAME" not in said

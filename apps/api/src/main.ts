@@ -12,6 +12,7 @@ import {
 } from "./services/model-tests.js";
 import { loadReverseEtlCatalog } from "./services/pipeline-catalog.js";
 import { projectSourceSettings } from "./access/project-source.js";
+import { createMapTiles } from "./services/map-tiles.js";
 import { createModelPreviews } from "./services/model-previews.js";
 import { createModelProfiles } from "./services/model-profiles.js";
 import { deliveryConfiguration } from "./db/delivery-configuration.js";
@@ -45,6 +46,7 @@ import {
 } from "./services/metric-owners.js";
 import {
   catalogUi,
+  declaredTeams,
   loadPageCatalog,
   type PageCatalog,
 } from "./access/page-catalog.js";
@@ -58,6 +60,7 @@ import { createAdminPeople, heldRoles } from "./services/admin-people.js";
 import { monitoringEverRead } from "./services/ops-health.js";
 import { createOpsUsage } from "./services/ops-usage.js";
 import { createPreferences } from "./services/preferences.js";
+import { createSecrets } from "./services/secrets.js";
 import { serve } from "@hono/node-server";
 import { createApp } from "./app.js";
 import { createOpsRuntime } from "./services/ops-runtime.js";
@@ -283,6 +286,7 @@ try {
 }
 // What the web app serves, as mb build compiled it; every link follows it.
 const ui = catalogUi(pages);
+const teams = declaredTeams(pages);
 // The brand mb build baked is read once too, and a file that is not what the
 // build made stops the start rather than being served.
 let brand: Brand;
@@ -342,6 +346,13 @@ const monitoring = createMonitoringClient(
   () => monitoringEverRead(pool),
 );
 const warehouse = resourceWarehouse(config.projectRoot);
+const secrets = createSecrets({
+  pool: limiterPool,
+  authorizer,
+  audit,
+  projectRoot: config.projectRoot,
+  gitSha: config.gitSha,
+});
 const ops = createOpsRuntime({
   maskingKey: maskingKey(config.authSecret),
   admitWarehouseQuery: cloudQueryAdmission(warehouse, pool),
@@ -353,6 +364,7 @@ const ops = createOpsRuntime({
   gitSha: config.gitSha,
   monitoring,
   externalCheckUrl: config.externalCheckUrl,
+  secrets,
   authorizer,
   audit,
   limiter,
@@ -544,6 +556,7 @@ const deliveryReconciliation = createDeliveryReconciliation(
 await deliveryReconciliation.start().catch(refuseToStart);
 const enabledNotifications = notificationChannels(config.projectRoot);
 const questions = createQuestions({
+  teams,
   pool: limiterPool,
   audit,
   authorizer,
@@ -587,6 +600,7 @@ const alertChecks = createAlertChecks({
 });
 await alertChecks.start().catch(refuseToStart);
 const teamCuration = createTeamCuration({
+  teams,
   pool: limiterPool,
   authorizer,
   baseUrl: config.publicBaseUrl,
@@ -830,6 +844,7 @@ const app = createApp({
   reportPreview: loadReportPreview(join(readSpaDir(process.env), "preview")),
   queries,
   teamAlerts: createTeamAlerts({
+    teams,
     pool: limiterPool,
     audit,
     catalog: catalogService,
@@ -838,6 +853,7 @@ const app = createApp({
     authorizer,
   }),
   alertEditors: createAlertEditors({
+    teams,
     pool: limiterPool,
     authorizer,
     baseUrl: config.publicBaseUrl,
@@ -853,11 +869,13 @@ const app = createApp({
   }),
   savedViews: createSavedViews({ pool: limiterPool, audit }),
   resourceUsage: createResourceUsage({
+    teams,
     pool: limiterPool,
     audit,
     visibility: usageVisibility,
   }),
   usageReport: createUsageReport({
+    teams,
     pool: limiterPool,
     act,
     audit,
@@ -891,6 +909,7 @@ const app = createApp({
     audit,
     baseUrl: config.publicBaseUrl,
   }),
+  secrets,
   notificationSettings: createNotificationSettings(
     limiterPool,
     audit,
@@ -924,6 +943,7 @@ const app = createApp({
   search,
   reports: reportService,
   pageService,
+  mapTiles: createMapTiles({ pool }),
   modelPreviews: createModelPreviews({
     ...services,
     gitSha: config.gitSha,

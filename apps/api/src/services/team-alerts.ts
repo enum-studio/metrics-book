@@ -4,6 +4,7 @@ import { session, type Principal } from "../access/principal.js";
 import { needsConsent } from "../auth/client-ids.js";
 import { grantShape } from "../access/database-access.js";
 import {
+  teamSuggestion,
   alertCondition,
   type CatalogAlertRule,
 } from "../access/page-catalog.js";
@@ -71,6 +72,11 @@ export const teamShape = z.object({
   member_count: z.number(),
   editors: z.array(person),
   can_edit: z.boolean(),
+  declared: z
+    .boolean()
+    .describe(
+      "False for a role that shell.yml does not declare as a team. It is listed while it has alerts, and gets no new ones.",
+    ),
 });
 export const teamAlertsShape = z.object({
   teams: z.array(teamShape),
@@ -110,7 +116,10 @@ const LIST = `with members as materialized (select * from team_alert_people($2::
   select jsonb_build_object('role',t.role,'member_count',t.member_count,'editors',t.editors,'can_edit',t.can_edit) as team,
     coalesce((select jsonb_agg(a.alert order by a.created_at,a.id) from alerts a where a.role=t.role),'[]'::jsonb) as alerts from teams t order by t.role`;
 
-type Deps = Omit<Parameters<typeof createPersonalAlerts>[0], "available">;
+type Deps = Omit<Parameters<typeof createPersonalAlerts>[0], "available"> & {
+  /** The teams the project declares, in its order (declaredTeams). */
+  teams: readonly string[];
+};
 /**
  * The session team_alert_apply checks is live: the browser's or the CLI's.
  * A connector the person allowed writes on its grant instead, named by its
@@ -444,10 +453,14 @@ export function createTeamAlerts(deps: Deps) {
           team: unknown;
           alerts: unknown[];
         }>(LIST, [live.id, live.roles, null]);
-        const candidates = rows.rows.map((row) => ({
-          ...row,
-          team: teamShape.parse(row.team),
-        }));
+        const candidates = rows.rows
+          .map((row) => {
+            const team = teamShape.omit({ declared: true }).parse(row.team);
+            const declared = deps.teams.includes(team.role);
+            return { ...row, team: { ...team, declared } };
+          })
+          // An access role is no team. One that has alerts from before stays.
+          .filter(({ team, alerts }) => team.declared || alerts.length > 0);
         const allowed = await deps.authorizer.authorize(
           live,
           "view",
@@ -523,6 +536,23 @@ export function createTeamAlerts(deps: Deps) {
               400,
               "invalid_body",
               "Send the documented team alert fields and current revision.",
+            );
+          if (operation === "create" && !deps.teams.includes(team))
+            throw new ServiceError(
+              400,
+              "alert_editors.unknown_team",
+              "Only a team the project declares gets new alerts.",
+              undefined,
+              {
+                field: "team",
+                value: team,
+                rule: "a team named in teams: of a shell.yml group",
+                // An editor is no admin: name only the teams they are in.
+                suggestion: teamSuggestion(
+                  deps.teams.filter((each) => live.roles.includes(each)),
+                  "Ask an admin which teams can have alerts.",
+                ),
+              },
             );
           if (operation !== "delete") {
             const prior = id

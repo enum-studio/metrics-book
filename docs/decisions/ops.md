@@ -107,6 +107,9 @@ The caches of compiled SQL (`compiled_sql`) and of warehouse answers
 warehouse data, masked but still data, and readers rebuild them.
 The containers' reports on their secrets (`secret_report`, `secret_report_item`)
 are left out the same way: each container reports again after a restore.
+
+The street map (`map_tile_set`, `map_tile`) is left out too, rows only: it is
+public data, and the `map_tiles` job fetches it again after a restore.
 Retention removes old recognized artifacts after 30 days, protecting seven
 valid newest pairs. Missing backups or failed expiry can extend retention.
 

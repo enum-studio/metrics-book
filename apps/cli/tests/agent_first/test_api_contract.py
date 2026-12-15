@@ -164,6 +164,11 @@ def test_every_phase_6_operation_has_a_response_contract() -> None:
     opened_operations = {"open_prefetched_page"}
     assert opened_operations <= operations
     assert not opened_operations & wire._ALLOWED
+    # What the containers report of their secrets is a browser session's to read:
+    # no token gets it, so the CLI packages neither.
+    secret_operations = {"list_secrets", "read_secret_hints"}
+    assert secret_operations <= operations
+    assert not secret_operations & wire._ALLOWED
     pipeline_operations = {
         "list_catalog_sources",
         "list_catalog_syncs",
@@ -242,6 +247,9 @@ def test_every_phase_6_operation_has_a_response_contract() -> None:
     # The contract itself: the OpenAPI document and the brand schema.
     contract_operations = {"get_openapi", "get_brand_schema"}
     assert contract_operations <= operations
+    # A street map's tiles, which only a drawn map reads.
+    map_operations = {"get_map_tile", "get_map_tiles"}
+    assert map_operations <= operations
     saved_view_operations = {
         "create_saved_view",
         "list_saved_views",
@@ -252,6 +260,7 @@ def test_every_phase_6_operation_has_a_response_contract() -> None:
         operations
         - book_operations
         - quality_operations
+        - map_operations
         - saved_view_operations
         - warehouse_operations
         - model_operations
@@ -259,6 +268,7 @@ def test_every_phase_6_operation_has_a_response_contract() -> None:
         - home_operations
         - cache_operations
         - opened_operations
+        - secret_operations
         - pipeline_operations
         - label_operations
         - policy_tag_operations

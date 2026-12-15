@@ -267,13 +267,42 @@ def test_the_chain_its_macros_and_fixtures_select_the_short_incremental_test(
         ] == [short]
 
 
-@pytest.mark.parametrize("support", ["conftest.py", "check_support.py"])
-def test_a_changed_support_file_selects_the_tests_of_its_folder(
-    core: Repository, support: str
-) -> None:
-    changed = f"apps/cli/tests/check/{support}"
+def test_a_changed_conftest_selects_the_tests_of_its_folder(core: Repository) -> None:
+    changed = "apps/cli/tests/check/conftest.py"
     core.write(changed)
     core.write("apps/cli/tests/check/deeper/test_deeper.py", "def test_x(): ...\n")
+
+    assert selection([changed]) == FAST | {
+        ("apps/cli/tests/check/test_other.py", "shares_changed_support_file", changed)
+    }
+
+
+def test_a_changed_support_module_selects_the_tests_that_reach_it(
+    core: Repository,
+) -> None:
+    folder = "apps/cli/tests/check"
+    changed = f"{folder}/check_support.py"
+    core.write(changed)
+    core.write(f"{folder}/outer_support.py", "from check_support import x\n")
+    core.write(f"{folder}/test_direct.py", "from check_support import x\n")
+    core.write(f"{folder}/test_through.py", "import outer_support\n")
+    core.write(f"{folder}/test_script.py", 'SCRIPT = "check_support.py"\n')
+    core.write(f"{folder}/deeper/test_below.py", "import check_support\n")
+    core.write(f"{folder}/test_namesake.py", "import recheck_support\n")
+
+    assert selection([changed]) == FAST | {
+        (f"{folder}/{name}.py", "shares_changed_support_file", changed)
+        for name in ("test_direct", "test_through", "test_script", "deeper/test_below")
+    }
+
+
+@pytest.mark.parametrize("conftest", ["check/conftest.py", "conftest.py"])
+def test_a_support_module_a_conftest_names_selects_its_folder(
+    core: Repository, conftest: str
+) -> None:
+    changed = "apps/cli/tests/check/check_support.py"
+    core.write(changed)
+    core.write(f"apps/cli/tests/{conftest}", "from check_support import x\n")
 
     assert selection([changed]) == FAST | {
         ("apps/cli/tests/check/test_other.py", "shares_changed_support_file", changed)
@@ -329,22 +358,8 @@ def test_a_support_module_named_like_a_test_runs_only_when_it_defines_one(
     core.write(helper, "def selected_cases(): ...\n")
     core.write(tested, "def test_render(): ...\n")
 
-    assert selection([helper]) == FAST | {
-        ("apps/cli/tests/check/test_other.py", "shares_changed_support_file", helper),
-        (
-            "apps/cli/tests/check/test_render_support.py",
-            "shares_changed_support_file",
-            helper,
-        ),
-    }
-    assert selection([tested]) == FAST | {
-        ("apps/cli/tests/check/test_other.py", "shares_changed_support_file", tested),
-        (
-            "apps/cli/tests/check/test_render_support.py",
-            "shares_changed_support_file",
-            tested,
-        ),
-    }
+    assert selection([helper]) == FAST
+    assert selection([tested]) == FAST | {(tested, "changed", None)}
 
 
 def test_a_changed_typescript_helper_runs_units_and_leaves_out_integration(

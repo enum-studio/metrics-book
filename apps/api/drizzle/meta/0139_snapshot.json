@@ -1,5 +1,5 @@
 {
-  "id": "094a0ace-f5d2-4c11-bb3b-d34be887a4da",
+  "id": "556ff11c-dd64-4631-bbbb-629dd7ecd013",
   "prevId": "d54c8823-9a3b-4479-9c0a-94ec0d45b06c",
   "version": "7",
   "dialect": "postgresql",
@@ -3687,6 +3687,189 @@
       },
       "isRLSEnabled": false
     },
+    "public.map_tile": {
+      "name": "map_tile",
+      "schema": "",
+      "columns": {
+        "version": {
+          "name": "version",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "z": {
+          "name": "z",
+          "type": "smallint",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "x": {
+          "name": "x",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "y": {
+          "name": "y",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "data": {
+          "name": "data",
+          "type": "bytea",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "map_tile_version_map_tile_set_version_fk": {
+          "name": "map_tile_version_map_tile_set_version_fk",
+          "tableFrom": "map_tile",
+          "tableTo": "map_tile_set",
+          "columnsFrom": [
+            "version"
+          ],
+          "columnsTo": [
+            "version"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "map_tile_version_z_x_y_pk": {
+          "name": "map_tile_version_z_x_y_pk",
+          "columns": [
+            "version",
+            "z",
+            "x",
+            "y"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "map_tile_place_check": {
+          "name": "map_tile_place_check",
+          "value": "\"map_tile\".\"z\" >= 0 and \"map_tile\".\"z\" <= 15 and \"map_tile\".\"x\" >= 0 and \"map_tile\".\"x\" <= (1 << \"map_tile\".\"z\") - 1 and \"map_tile\".\"y\" >= 0 and \"map_tile\".\"y\" <= (1 << \"map_tile\".\"z\") - 1"
+        },
+        "map_tile_data_check": {
+          "name": "map_tile_data_check",
+          "value": "octet_length(\"map_tile\".\"data\") >= 1 and octet_length(\"map_tile\".\"data\") <= 1048576 and substring(\"map_tile\".\"data\" from 1 for 2) = decode('1f8b', 'hex')"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.map_tile_set": {
+      "name": "map_tile_set",
+      "schema": "",
+      "columns": {
+        "version": {
+          "name": "version",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "places_digest": {
+          "name": "places_digest",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "build": {
+          "name": "build",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "areas": {
+          "name": "areas",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "names": {
+          "name": "names",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "tiles": {
+          "name": "tiles",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "bytes": {
+          "name": "bytes",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "fetched_at": {
+          "name": "fetched_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "run_id": {
+          "name": "run_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {
+        "map_tile_set_one_uidx": {
+          "name": "map_tile_set_one_uidx",
+          "columns": [
+            {
+              "expression": "(true)",
+              "asc": true,
+              "isExpression": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "map_tile_set_run_id_run_id_fk": {
+          "name": "map_tile_set_run_id_run_id_fk",
+          "tableFrom": "map_tile_set",
+          "tableTo": "run",
+          "columnsFrom": [
+            "run_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "map_tile_set_shape_check": {
+          "name": "map_tile_set_shape_check",
+          "value": "\"map_tile_set\".\"version\" ~ '^[0-9a-f]{16,64}$' and \"map_tile_set\".\"places_digest\" ~ '^[0-9a-f]{64}$' and \"map_tile_set\".\"build\" ~ '^[0-9]{8}$' and \"map_tile_set\".\"tiles\" > 0 and \"map_tile_set\".\"bytes\" > 0"
+        },
+        "map_tile_set_lists_check": {
+          "name": "map_tile_set_lists_check",
+          "value": "jsonb_typeof(\"map_tile_set\".\"areas\") = 'array' and octet_length(\"map_tile_set\".\"areas\"::text) <= 1048576 and jsonb_typeof(\"map_tile_set\".\"names\") = 'array' and octet_length(\"map_tile_set\".\"names\"::text) <= 1048576"
+        }
+      },
+      "isRLSEnabled": false
+    },
     "public.metric_follower": {
       "name": "metric_follower",
       "schema": "",
@@ -5663,7 +5846,7 @@
         },
         "quality_project_day_type_scores_check": {
           "name": "quality_project_day_type_scores_check",
-          "value": "jsonb_typeof(\"quality_project_day\".\"type_scores\") = 'object' and (\"quality_project_day\".\"type_scores\" - array['metric', 'model', 'dataset', 'source', 'page']) = '{}'::jsonb and jsonb_path_exists(\"quality_project_day\".\"type_scores\", '$.*?(((((((((((((((((@.type() != \"object\" || !(exists (@.\"score\"))) || @.\"score\".type() != \"number\") || @.\"score\" < 0) || @.\"score\" > 100) || !(exists (@.\"documentation_score\"))) || @.\"documentation_score\".type() != \"number\") || @.\"documentation_score\" < 0) || @.\"documentation_score\" > 100) || !(exists (@.\"count\"))) || @.\"count\".type() != \"number\") || @.\"count\" < 0) || @.\"count\".floor() != @.\"count\") || !(exists (@.\"poor\"))) || @.\"poor\".type() != \"number\") || @.\"poor\" < 0) || @.\"poor\".floor() != @.\"poor\") || @.\"poor\" > @.\"count\")'::jsonpath, '{}', true) is false"
+          "value": "jsonb_typeof(\"quality_project_day\".\"type_scores\") = 'object' and (\"quality_project_day\".\"type_scores\" - array['metric', 'model', 'dataset', 'source']) = '{}'::jsonb and jsonb_path_exists(\"quality_project_day\".\"type_scores\", '$.*?(((((((((((((((((@.type() != \"object\" || !(exists (@.\"score\"))) || @.\"score\".type() != \"number\") || @.\"score\" < 0) || @.\"score\" > 100) || !(exists (@.\"documentation_score\"))) || @.\"documentation_score\".type() != \"number\") || @.\"documentation_score\" < 0) || @.\"documentation_score\" > 100) || !(exists (@.\"count\"))) || @.\"count\".type() != \"number\") || @.\"count\" < 0) || @.\"count\".floor() != @.\"count\") || !(exists (@.\"poor\"))) || @.\"poor\".type() != \"number\") || @.\"poor\" < 0) || @.\"poor\".floor() != @.\"poor\") || @.\"poor\" > @.\"count\")'::jsonpath, '{}', true) is false"
         },
         "quality_project_day_build_sha_check": {
           "name": "quality_project_day_build_sha_check",
@@ -5766,11 +5949,11 @@
       "checkConstraints": {
         "quality_score_resource_kind_check": {
           "name": "quality_score_resource_kind_check",
-          "value": "\"quality_score\".\"resource_kind\" in ('metric', 'dataset', 'model', 'source', 'page')"
+          "value": "\"quality_score\".\"resource_kind\" in ('metric', 'dataset', 'model', 'source')"
         },
         "quality_score_resource_key_check": {
           "name": "quality_score_resource_key_check",
-          "value": "char_length(\"quality_score\".\"resource_key\") >= 1 and char_length(\"quality_score\".\"resource_key\") <= 300 and \"quality_score\".\"resource_key\" !~ '[[:cntrl:]]' and (\"quality_score\".\"resource_kind\" = 'page' or \"quality_score\".\"resource_key\" !~ '[[:space:]/]')"
+          "value": "char_length(\"quality_score\".\"resource_key\") >= 1 and char_length(\"quality_score\".\"resource_key\") <= 300 and \"quality_score\".\"resource_key\" !~ '[[:space:][:cntrl:]/]'"
         },
         "quality_score_weight_check": {
           "name": "quality_score_weight_check",
@@ -5897,11 +6080,11 @@
       "checkConstraints": {
         "quality_score_day_resource_kind_check": {
           "name": "quality_score_day_resource_kind_check",
-          "value": "\"quality_score_day\".\"resource_kind\" in ('metric', 'dataset', 'model', 'source', 'page')"
+          "value": "\"quality_score_day\".\"resource_kind\" in ('metric', 'dataset', 'model', 'source')"
         },
         "quality_score_day_resource_key_check": {
           "name": "quality_score_day_resource_key_check",
-          "value": "char_length(\"quality_score_day\".\"resource_key\") >= 1 and char_length(\"quality_score_day\".\"resource_key\") <= 300 and \"quality_score_day\".\"resource_key\" !~ '[[:cntrl:]]' and (\"quality_score_day\".\"resource_kind\" = 'page' or \"quality_score_day\".\"resource_key\" !~ '[[:space:]/]')"
+          "value": "char_length(\"quality_score_day\".\"resource_key\") >= 1 and char_length(\"quality_score_day\".\"resource_key\") <= 300 and \"quality_score_day\".\"resource_key\" !~ '[[:space:][:cntrl:]/]'"
         },
         "quality_score_day_weight_check": {
           "name": "quality_score_day_weight_check",
