@@ -3691,6 +3691,23 @@ from runtime resolution to the merge.
   `catalog_unavailable` (503 `unavailable`), or `sync.snapshot_unavailable`.
   Previews and profiles read the served run's flags even for data captured
   from an earlier generation.
+- **A run that would newly lock a read column is not published, 15 December
+  2026.** It ends with `policy_tags.new_locks_held` and the served generation
+  stays (`new_locks.py`), so the risk is keeping a generation that shows what the
+  new run would protect. It is therefore published, locks and all, when any
+  column has gained a tag or lost a declassify since the served run, when a mart
+  column that run shows is gone, when another build of the core judged that run, when that run recorded neither, and when a
+  publish intent is pending. The comparison reads the lineage step's own detail,
+  which jobs_rw writes, so it trusts the runner as the record itself does. Masks,
+  their settings and who may unmask come from the project and Cerbos, not from
+  the run. The API reads them from the catalog, which the deploy's own catalog
+  job writes, so a stop delays none of them unless that job fails too: then a
+  stricter mask waits for `mbr run catalog`. An erasure in the stopped run waits,
+  as with any failed chain. **What a stop can keep showing:** a column whose SQL
+  now hides its values under the same name, since no declaration changed. The
+  error is the cue, and tagging that column releases the run. `mb ops doctor`
+  shows the run's error to ops readers: column and tag names, and how many fields,
+  metrics, pages and syncs read each, never which.
 - **An incremental model's own table is judged by the run records, 15 December
   2026.** Its rows may come from SQL that has since changed, so a column takes
   each tag a build recorded for the model since the table was last made from

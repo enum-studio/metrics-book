@@ -22,7 +22,8 @@ carried the tag cannot declassify it until the next rebuild, and a model whose
 rows no record explains may hold every tag.
 
 A failure raises, which fails the run before publish: the previous
-generation keeps serving.
+generation keeps serving. So does a run that would lock a column readers use
+today, where keeping that generation hides nothing (new_locks).
 """
 
 import re
@@ -35,6 +36,7 @@ from typing import Any
 
 from psycopg.types.json import Jsonb
 
+from metrics_book.output.refusal import RefusalError
 from metrics_book.project.column_tags import (
     Earlier,
     every_manifest_tag,
@@ -64,6 +66,7 @@ from metrics_book_runner.catalog.sources import read_sources
 from metrics_book_runner.context import JobContext, LockLost
 from metrics_book_runner.identity import share_directory
 from metrics_book_runner.lock import holds_run_locks
+from metrics_book_runner.new_locks import check_detail, refuse_new_locks
 from metrics_book_runner.records import ROLLBACK_SWITCH_UNCERTAIN, STOPPED_MID_RUN
 from metrics_book_runner.warehouses import manifest_mart_nodes
 
@@ -118,6 +121,7 @@ def run(context: JobContext) -> None:
     if not holds_run_locks(context.connection, context.run_id, build_only=True):
         raise LockLost(STEP)
     write_flags(context, declares, flags, columns, relations)
+    check = check_detail(built, policies)
     context.record_step(
         STEP,
         "lineage",
@@ -136,8 +140,29 @@ def run(context: JobContext) -> None:
             # the models whose tables hold rows from before this run.
             "tables": model_tables(built),
             "kept_rows": kept_rows,
+            # What a later run compares itself with (new_locks).
+            **check,
         },
     )
+    started, tick = datetime.now(UTC), time.monotonic()
+    try:
+        refuse_new_locks(context, flags, check)
+    except RefusalError as held:
+        context.record_step(
+            "new_locks",
+            "lineage",
+            started_at=started,
+            wall_ms=int((time.monotonic() - tick) * 1000),
+            status="failed",
+            rows=len(held.refusals),
+            detail={
+                "code": held.refusals[0].code,
+                # `mb ops doctor` shows it (ops-health.ts).
+                "message": str(held),
+                "columns": [each.field for each in held.refusals],
+            },
+        )
+        raise
 
 
 def declares_tags(manifest: Mapping[str, object], policies: Mapping[str, Any]) -> bool:

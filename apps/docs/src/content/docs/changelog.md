@@ -7,6 +7,18 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 ## Unreleased
 
+A chain no longer takes working pages down by locking their columns. When the
+policy tag check would lock a column that the served run answers and a field,
+metric, page or sync reads, the chain stops before publish with
+`policy_tags.new_locks_held`, and the served run keeps serving. The run's error
+names the column, how many readers it has and the fix, and `mb ops doctor` and the
+Ops page show it. The data stays as old as that run until you fix every column it
+names. A chain still publishes with its locks when it may protect more than the
+served run: a column gained a tag or lost a declassify, or a mart column is gone.
+If you hide values in a model's SQL and keep the column's name, tag the column
+too, or a stopped chain keeps showing the old values. This starts with the second
+chain after the upgrade.
+
 A trend's table and a `table` block are tables on every screen but a phone. In
 half a page they used to turn into a card per row. Now a narrow block keeps its
 rows and hides columns that do not fit, the last ones first, and a `table` block says how

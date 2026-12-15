@@ -1070,6 +1070,7 @@ POLICY_TAGS_LINEAGE_UNTAGGED: Final = "policy_tags.lineage_untagged"
 POLICY_TAGS_COLUMN_UNKNOWN: Final = "policy_tags.column_unknown"
 POLICY_TAGS_EDIT_REFUSED: Final = "policy_tags.edit_refused"
 POLICY_TAGS_PACKAGE_HOOK: Final = "policy_tags.package_hook"
+POLICY_TAGS_NEW_LOCKS_HELD: Final = "policy_tags.new_locks_held"
 POLICY_TAGS_ROLLBACK_UNRECORDED: Final = "policy_tags.rollback_unrecorded"
 
 GOALS_INVALID: Final = "goals.invalid"
