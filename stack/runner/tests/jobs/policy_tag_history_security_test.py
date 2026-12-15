@@ -96,12 +96,12 @@ class History:
         published: bool = True,
         flags: dict[str, dict[str, dict[str, str]]] | None = None,
         tables: dict[str, str] | None = None,
-        judges: bool = True,
+        judges: bool | None = True,
         **build: object,
     ) -> str:
         """One chain. `tags` gives the columns of both models their tags, and
-        `kept` is what its lineage step listed, or None for an older core's. One
-        without `judges` ran a core that took unbuilt rows at the files' word."""
+        `kept` is what its lineage step listed, or None for an older core's. `judges`
+        is whether it judged the rows it only read, or None for an older core."""
         run = self.start(commit)
         self.step("dbt build", "dbt_build", **build)
         for id in models:
@@ -121,7 +121,7 @@ class History:
                     "tables": model_tables(manifest()) | (tables or {}),
                     "kept_rows": list(kept),
                 }
-                | ({"unbuilt_judged": True} if judges else {})
+                | ({} if judges is None else {"unbuilt_judged": judges})
             )
             self.step(STEP, "lineage", **detail)
         if published:
@@ -776,8 +776,23 @@ def test_a_lock_on_a_model_left_out_stays_until_it_is_built(history: History) ->
     history.build(commit="c" * 40, **LEFT_OUT)
     held = {"id": {"pii"}}
     assert history.unbuilt("d" * 40) == {MART: held, STAGING: held}
-    history.build(commit="d" * 40, kept=())
-    assert history.unbuilt("e" * 40) == {MART: {}, STAGING: {}}
+    # A build on top of those rows leaves them there, one from nothing does not.
+    history.build(commit="d" * 40)
+    for each in history.found("e" * 40).values():
+        assert each.columns == {"id": {"pii"}}
+    history.build(commit="e" * 40, kept=())
+    assert history.unbuilt("f" * 40) == {MART: {}, STAGING: {}}
+
+
+def test_doubt_about_a_model_left_out_ends_with_its_next_build(
+    history: History,
+) -> None:
+    gap = {"pii": {"code": "c", "origin": "o", "suggestion": "s", "rows": "kept"}}
+    flags = {"dbt_column:fct_orders.id": gap, "dbt_column:stg_orders.id": gap}
+    history.build(kept=())
+    history.build(commit="b" * 40, flags=flags, **LEFT_OUT)
+    assert history.unbuilt("c" * 40)[MART] == {"id": {"pii"}}
+    assert history.found("c" * 40) == {}
 
 
 @pytest.mark.parametrize("stopped", [False, True])
@@ -865,17 +880,19 @@ def test_only_a_table_is_known_to_have_read_nothing_since(history: History) -> N
 @pytest.mark.parametrize(
     "kept, judges, build, stored",
     [
-        ((), False, {}, True),
-        (None, False, {}, True),
+        ((), None, {}, True),
+        (None, None, {}, True),
         ((), True, {"selection": {"select": "fct_orders"}}, True),
+        ((), None, {"selection": {"select": "fct_orders"}}, False),
+        (None, None, {"selection": {"select": "fct_orders"}}, False),
+        # A project that declared no tag at all had nothing judged.
         ((), False, {"selection": {"select": "fct_orders"}}, False),
-        (None, False, {"selection": {"select": "fct_orders"}}, False),
     ],
 )
 def test_an_older_cores_selection_may_have_read_rows_it_did_not_judge(
     history: History,
     kept: tuple[str, ...] | None,
-    judges: bool,
+    judges: bool | None,
     build: dict[str, Any],
     stored: bool,
 ) -> None:

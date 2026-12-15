@@ -455,6 +455,26 @@ def test_a_lock_on_a_mart_that_was_left_out_holds_until_it_is_built(
 
 
 @pytest.mark.parametrize("job_project", ["duckdb"], indirect=True)
+def test_a_lock_on_an_incremental_mart_holds_until_it_is_built_from_nothing(
+    chained: Project, files: Files, runs: Runs
+) -> None:
+    """A build on top of the old rows leaves them as they are."""
+    mart = (
+        '{{ config(materialized="incremental", on_schema_change="append_new_columns")'
+        " }}\n" + MART_SQL + "\n{% if is_incremental() %}"
+        "\nwhere (select count(*) from {{ this }}) >= 0\n{% endif %}"
+    )
+    files.commit(STAGING_SQL, mart, "{}", "{}")
+    assert flagged(runs, chain(chained, full_refresh=True)) == {}
+    files.commit(STAGING_SQL, mart, PII, "{}")
+    assert flagged(runs, chain(chained, select="stg_orders"))[ORDER_ID] == ["pii"]
+    files.commit(STAGING_SQL, mart.replace(*HASHED), PII, HASHED_META)
+    for built in ("stg_orders", "fct_orders"):
+        assert flagged(runs, chain(chained, select=built))[ORDER_ID] == ["pii"], built
+    assert ORDER_ID not in flagged(runs, chain(chained, full_refresh=True))
+
+
+@pytest.mark.parametrize("job_project", ["duckdb"], indirect=True)
 @pytest.mark.parametrize("parent_built", [False, True])
 def test_a_table_a_failed_selection_wrote_may_hold_any_tag(
     chained: Project, files: Files, runs: Runs, parent_built: bool

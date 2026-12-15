@@ -196,9 +196,10 @@ def run(context: JobContext) -> None:
             # the models whose tables hold rows from before this run.
             "tables": model_tables(found.built),
             "kept_rows": found.kept_rows,
-            # That the rows this run only read were judged too: an older core's
-            # selection took their tags from the files.
-            "unbuilt_judged": True,
+            # Whether the rows this run only read were judged too. An older core's
+            # selection took their tags from the files, and a project without
+            # tags has nothing judged.
+            "unbuilt_judged": found.declares,
             # What a later run compares itself with (new_locks).
             **check,
         },
@@ -607,7 +608,8 @@ with model as (
     as m(id, columns, "table", mart, never, named)
 ), lineage as (
   select run_id, detail ? 'tables' as lists, detail->'tables' as tables,
-         detail->'kept_rows' as kept_rows, detail ? 'unbuilt_judged' as judges
+         detail->'kept_rows' as kept_rows,
+         coalesce(detail->'unbuilt_judged' = 'true'::jsonb, false) as judges
     from run_step
    where kind = 'lineage' and status = 'passed'
      and name in ('policy_tag_lineage', 'policy_tag_lineage_failed_build')
@@ -741,9 +743,10 @@ select model.id, rebuild.at, coalesce(left_by.runs, '{}'),
 # before 0.5.14, when a model that reads its own table was flagged with every
 # tag in the project: they say only that the model's rows may hold the tag.
 #
-# What the step `found` in a run that did not build the model counts with
-# `last_build` alone: a lock on rows no run has built since holds until one does.
-# A model this run built on top of its old rows has its own last build for that.
+# A lock on a model the run did not build counts as well: its rows held the tag, and
+# they are still there after a build on top of them. Where that is not certain of
+# the column it counts with `last_build` alone, so doubt about old rows ends with
+# the next build.
 #
 # One statement answers for every model, each from its own runs (`kept`). A
 # column is a model's where its node id starts with the model's, in any case:
@@ -759,7 +762,7 @@ with model as (
       as k(model, run_id, passed_over)
 ), held as (
   select c.run_id, c.node_id, jsonb_array_elements_text(c.tags || c.unfit) as tag,
-         true as certain, false as found
+         true as certain
     from policy_tag_lineage_column c
    where c.run_id = any(%(runs)s::uuid[])
      and (c.tags <> '[]'::jsonb or c.unfit <> '[]'::jsonb)
@@ -768,13 +771,12 @@ with model as (
          not coalesce(f.detail->t.tag ? 'rows', false)
          and f.run_id in (select l.run_id from run_step l
                            where l.kind = 'lineage' and l.name = 'policy_tag_lineage'
-                             and l.detail ? 'tables'),
-         true
+                             and l.detail ? 'tables')
     from policy_tag_lineage_flag f
     cross join jsonb_array_elements_text(f.tags) as t(tag)
    where f.run_id = any(%(runs)s::uuid[])
   union all
-  select s.run_id, h.key, t.key, t.value = 'true'::jsonb, true
+  select s.run_id, h.key, t.key, t.value = 'true'::jsonb
     from run_step s
     cross join jsonb_each(s.detail->'held') as h
     cross join jsonb_each(h.value) as t
@@ -788,7 +790,7 @@ select model.id, lower(substr(held.node_id, length(model.columns) + 1)), held.ta
                 = split_part(model.columns, '.', 1)
             and starts_with(lower(held.node_id), model.columns)
   join kept on kept.model = model.id and kept.run_id = held.run_id
-   and (%(last_build)s or not (held.found and kept.passed_over))
+   and (%(last_build)s or held.certain or not kept.passed_over)
  group by 1, 2, 3
  order by 1, 2, 3
 """
