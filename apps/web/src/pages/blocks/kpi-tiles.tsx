@@ -34,7 +34,8 @@ import { ReportLine } from "./deferred";
 import { arriveMorph, morphKey, startMorph } from "../../charts/morph";
 import { calendarDate } from "../../shell/dates";
 import { brandQuery, type Brand } from "../../shell/brand";
-import { Loading } from "../../shell/states";
+import { isLocked, Loading } from "../../shell/states";
+import { readable } from "../../shell/text";
 import {
   HEADLINE_STATUS,
   StatusChip,
@@ -227,6 +228,18 @@ type Unfold = {
   shown: boolean;
 };
 
+/** Which number a locked tile would show: without it the tile is anonymous. */
+function LockedName({ metric }: { metric: MetricRef }) {
+  const descriptors = usePageMetricDescriptors(usePageViewer(true));
+  return (
+    <p data-kpi-label className="mb-kpi-label">
+      {metric.heading ??
+        descriptors?.[`${metric.dataset}.${metric.metric}`]?.label ??
+        readable(metric.metric)}
+    </p>
+  );
+}
+
 function TileView({
   metric,
   filters,
@@ -300,6 +313,7 @@ function TileView({
   if (error !== null)
     return (
       <div data-kpi-tile className="mb-kpi">
+        {isLocked(error) && <LockedName metric={metric} />}
         <BlockFailure error={error} />
       </div>
     );

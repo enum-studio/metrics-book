@@ -64,6 +64,8 @@ export function EngineSaid({ text }: { text: string }) {
 
 /** A column's data reaches a policy tag it does not declare: locked for everyone. */
 const LOCKED = "policy_tags.lineage_untagged";
+export const isLocked = (error: unknown) =>
+  error instanceof ApiError && error.kind === LOCKED;
 
 /**
  * Data locked for every reader until the project declares who may see it. A
@@ -104,7 +106,7 @@ function LockedState({ error }: { error: ApiError }) {
 /** A refusal: what the rule measured and the one change that would pass, as the api said them. */
 export function RefusalState({ error }: { error: ApiError }) {
   const { detail } = error;
-  if (error.kind === LOCKED) return <LockedState error={error} />;
+  if (isLocked(error)) return <LockedState error={error} />;
   return (
     <section
       role="alert"
