@@ -190,6 +190,7 @@ An ambiguous name lists only visible candidates.
 | `saved.person_required` | 403 | Sign in with your own account in the browser or the CLI to pin or save. |
 | `saved.restore_conflict` | 409 | Read your saved folders and file the items again by hand. |
 | `saved.target_unavailable` | 404 | Read your pins or saved items, then use a kind and target they list. |
+| `secrets.scope_required` | 403 | Sign in again with the `secrets:read` scope, as `suggestion` shows (`mb login --scopes secrets:read --url ...`). |
 | `service_account_disabled` | 409 | Review the account declaration in git and deploy before adding keys. |
 | `service_account_not_found` | 404 | Declare the account in `access/service_accounts.yml` and deploy. |
 | `stored_result_masking_changed` | 403 | Run the query again, or export the page again when `field` is `id`. The stored answer or rendered file shows the policy tag `value` unmasked, which is masked for you now, and stored values are never masked again. |

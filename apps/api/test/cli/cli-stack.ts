@@ -74,6 +74,7 @@ import {
 } from "../../src/services/rate-limit.js";
 import { createReportService } from "../../src/services/reports.js";
 import { createSearchService } from "../../src/services/search.js";
+import { createSecrets } from "../../src/services/secrets.js";
 import { createTeamCuration } from "../../src/services/team-curation.js";
 import { createServiceAccountKeys } from "../../src/services/service-account-keys.js";
 import {
@@ -100,6 +101,23 @@ import {
   superuserUrl,
 } from "../database.js";
 
+/** What `mb build` listed, in a stack with `access`. Both names are made up. */
+export const CLI_SECRETS = ["SOURCES__SHOP__TOKEN", "SOURCES__ERP__TOKEN"].map(
+  (name, index) => ({
+    position: index + 1,
+    name,
+    description: "Made up.",
+    how_to_get: "",
+    required: true,
+    rotate_days: 90,
+    containers: ["jobs"],
+    held_by: "",
+    hint_allowed: true,
+    origin: "project",
+    area: "pipelines",
+    used_by: ["shop"],
+  }),
+);
 export type CliRole = "viewer" | "sales_viewer" | "admin" | "none";
 export type CliRun = {
   exitCode: number;
@@ -1053,6 +1071,13 @@ export async function startCliStack(
             pages: options.pages,
             catalogService,
           });
+    if (options.access) {
+      await mkdir(join(root, "catalog"), { recursive: true });
+      await writeFile(
+        join(root, "catalog/secrets.json"),
+        JSON.stringify({ secrets: CLI_SECRETS }),
+      );
+    }
     const app = createApp({
       syncReview: {
         act: runtime.act,
@@ -1125,6 +1150,14 @@ export async function startCliStack(
       }),
       ...(options.access
         ? {
+            secrets: createSecrets({
+              pool: api,
+              authorizer,
+              audit,
+              projectRoot: root,
+              gitSha: "a".repeat(40),
+              baseUrl: new URL(baseUrl),
+            }),
             metricOwners,
             teamCuration: createTeamCuration({
               ui: DEFAULT_UI,

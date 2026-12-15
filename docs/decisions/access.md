@@ -353,7 +353,8 @@ No action shows a value.
 - **Admins alone, and only as people.** The names say which vendors and databases
   a project uses. Each rule checks `P.attr.principal_kind`, and the api refuses
   every other caller before it asks (`secretsRefusal` in
-  `apps/api/src/services/secrets.ts`), so no edit here lets a token in.
+  `apps/api/src/services/secrets.ts`). No edit here lets in a token but one: a
+  person's own `mb` holding `secrets:read`, for `open` and `list` and never `hint`.
 - **The resource has no name.** Cerbos logs every decision with the resource's id
   and attributes. The id is the secret's position, such as `secret-17`, and the
   attributes are its `area`, `origin` and `containers`. A grant for one pipeline's

@@ -3,6 +3,7 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { decodeJwt } from "jose";
 import pg from "pg";
 import { afterAll, beforeEach, expect, it } from "vitest";
 import { startCerbosPolicy } from "../../test/cerbos-policy.js";
@@ -21,6 +22,7 @@ import {
   json,
   redeem,
   register,
+  send as sendForToken,
   signIn as signInForToken,
 } from "../../test/mcp-harness.js";
 import {
@@ -182,6 +184,7 @@ const service = (over: Partial<Parameters<typeof createSecrets>[0]> = {}) =>
     audit,
     projectRoot: root,
     gitSha: COMMIT,
+    baseUrl: new URL(BASE),
     ...over,
   });
 const appWith = (over?: Partial<Parameters<typeof createSecrets>[0]>) =>
@@ -321,9 +324,22 @@ const FORBIDDEN = {
   message: "You cannot open Secrets. Ask an admin for access.",
   field: "permission",
   value: "open",
-  rule: "secret/open and a person's own browser session",
+  rule: "secret/open, and a person's own browser session or mb with secrets:read",
   suggestion: "Ask an admin for access to Secrets.",
 };
+const HINTS_FORBIDDEN = {
+  ...FORBIDDEN,
+  rule: "secret/open and a person's own browser session",
+};
+/** What mb is told when a fresh grant is all it lacks. */
+const needsGrant = (scope: string) => ({
+  error: "secrets.scope_required",
+  message: "Reading the stack's secrets through mb requires secrets:read.",
+  field: "scope",
+  value: scope,
+  rule: "secrets:read, granted to mb for at most one hour",
+  suggestion: `mb login --scopes secrets:read --url ${BASE}`,
+});
 const SUMMARY = {
   total: 9,
   // DATABASE_URL, OPENAI_API_KEY, GOOGLE_CLIENT_SECRET, the warehouse's, SHOP and OLD.
@@ -426,9 +442,12 @@ it.each([
     const last4 = await read("/hints", headers);
     expect([list.cache, last4.cache]).toEqual(["no-store", "no-store"]);
     if (!opens) {
-      for (const refusal of [list, last4]) {
+      for (const [refusal, answer] of [
+        [list, FORBIDDEN],
+        [last4, HINTS_FORBIDDEN],
+      ] as const) {
         expect(refusal.status).toBe(403);
-        expect(refusal.answer).toEqual(FORBIDDEN);
+        expect(refusal.answer).toEqual(answer);
         holdsOnly(refusal.whole, []);
         expect(await rowsOf(refusal.requestId)).toEqual([refused("policy")]);
       }
@@ -619,6 +638,93 @@ it("counts nothing as set before a container has reported", async () => {
   });
 });
 
+const READ = { scope: "metrics:read" };
+const WRITE = { scope: "metrics:read access:write" };
+const SECRETS = { scope: "metrics:read secrets:read" };
+
+/** mb's token for a person, from the device flow: what `mb login --scopes` does. */
+async function mbToken(cookie: string, scope: string) {
+  const post = (path: string, fields: Record<string, string>, headers = {}) =>
+    sendForToken(path, {
+      method: "POST",
+      headers: {
+        "content-type": "application/x-www-form-urlencoded",
+        ...headers,
+      },
+      body: new URLSearchParams(fields).toString(),
+    });
+  const client = { client_id: "mb-cli", resource: API };
+  const device = await json(
+    await post("/api/auth/device/code", { ...client, scope }),
+  );
+  const user_code = String(device.user_code);
+  const steps: Record<string, string>[] = [
+    { user_code },
+    { user_code, decision: "approve" },
+  ];
+  for (const fields of steps)
+    expect(
+      (await post("/device", fields, { cookie, origin: BASE })).status,
+    ).toBe(200);
+  return json(
+    await post("/api/auth/oauth2/token", {
+      ...client,
+      grant_type: "urn:ietf:params:oauth:grant-type:device_code",
+      device_code: String(device.device_code),
+    }),
+  );
+}
+
+it("lets mb read the names its person may list, and nothing else, for an hour of secrets:read", async () => {
+  const app = createApp({
+    pool,
+    auth: oauthAuth,
+    gitSha: COMMIT,
+    logger,
+    secrets: service(),
+  });
+  for (const [role, names] of [
+    ["marketing_lead", PIPELINES],
+    ["secret_opener", []],
+    ["admin", NAMES],
+  ] as [string, string[]][]) {
+    const { cookie } = await signInForToken([role]);
+    const grant = await mbToken(cookie, "secrets:read");
+    expect(grant.scope).toBe("metrics:read secrets:read");
+    expect(grant.refresh_token).toBeUndefined();
+    const headers = {
+      authorization: `Bearer ${String(grant.access_token)}`,
+    };
+    const list = await read("", headers, app);
+    expect(list.status, role).toBe(200);
+    expect(list.cache).toBe("no-store");
+    expect(list.answer, role).toEqual({
+      summary: SUMMARY,
+      containers: [reporter("api"), reporter("jobs")],
+      secrets: rowsFor(names),
+      not_shown: NAMES.length - names.length,
+    });
+    holdsOnly(list.whole, names);
+    expect(await rowsOf(list.requestId)).toEqual([
+      opened,
+      ...(names.length ? [answered("list_secrets", names)] : []),
+    ]);
+    const last4 = await read("/hints", headers, app);
+    expect([last4.status, last4.answer]).toEqual([403, HINTS_FORBIDDEN]);
+    holdsOnly(last4.whole, []);
+  }
+  // The scope opens nothing the policy refuses.
+  const viewer = await signInForToken(["viewer"]);
+  const grant = await mbToken(viewer.cookie, "secrets:read");
+  const refusal = await read(
+    "",
+    { authorization: `Bearer ${String(grant.access_token)}` },
+    app,
+  );
+  expect([refusal.status, refusal.answer]).toEqual([403, FORBIDDEN]);
+  expect(await rowsOf(refusal.requestId)).toEqual([refused("policy")]);
+});
+
 /** Cerbos may not even be asked of a caller the floor refuses. */
 const neverAsked: Authorizer = {
   hasAdminPermission: () => Promise.reject(new Error("asked")),
@@ -687,29 +793,48 @@ it("refuses every service account, token and app that a policy allowing everyone
       "session_required",
     ],
     ["a declared app", oauth, String(appToken), 403, "session_required"],
-    ["mb's read token", oauth, await cli({}), 403, "session_required"],
-    [
-      "mb's write token",
-      oauth,
-      await cli({ scope: "metrics:read access:write" }),
-      403,
-      "session_required",
-    ],
-    // No token reads secrets before mb gets the scope (the spec's step 4).
-    [
-      "mb with secrets:read",
-      oauth,
-      await cli({ scope: "metrics:read secrets:read" }),
-      403,
-      "session_required",
-    ],
+    ["mb's read token", oauth, await cli(READ), 403, "scope_required"],
+    ["mb's write token", oauth, await cli(WRITE), 403, "scope_required"],
     [
       "mb with an expired secrets:read",
       oauth,
-      await cli({
-        scope: "metrics:read secrets:read",
-        iat: now - 7200,
-        exp: now - 3600,
+      await cli({ ...SECRETS, iat: now - 7200, exp: now - 3600 }),
+      401,
+      null,
+    ],
+    [
+      "mb with secrets:read for more than an hour",
+      oauth,
+      await cli({ ...SECRETS, iat: now, exp: now + 7200 }),
+      401,
+      null,
+    ],
+    // secrets:read in any other client's token, were one ever signed.
+    [
+      "a connector with secrets:read",
+      oauth,
+      await forge(connector, { aud: API, ...SECRETS }),
+      401,
+      null,
+    ],
+    [
+      "a declared app with secrets:read",
+      oauth,
+      await forge(connector, { aud: API, azp: declared.client, ...SECRETS }),
+      401,
+      null,
+    ],
+    [
+      "a service account with secrets:read",
+      oauth,
+      await forge(connector, {
+        aud: API,
+        azp: "sa:made_up",
+        sub: "sa:made_up",
+        sid: undefined,
+        exp: now + 300,
+        iat: now,
+        ...SECRETS,
       }),
       401,
       null,
@@ -726,9 +851,34 @@ it("refuses every service account, token and app that a policy allowing everyone
       expect(answer.status, who).toBe(status);
       holdsOnly(answer.whole, []);
       if (reason === null) continue;
-      expect(answer.answer, who).toEqual(FORBIDDEN);
-      expect(await rowsOf(answer.requestId), who).toEqual([refused(reason)]);
+      // No scope opens the hints, so nothing tells mb to ask for one.
+      const names = path === "";
+      const scope = reason === "scope_required" && names;
+      expect(answer.answer, who).toEqual(
+        scope
+          ? needsGrant(String(decodeJwt(token).scope))
+          : names
+            ? FORBIDDEN
+            : HINTS_FORBIDDEN,
+      );
+      expect(await rowsOf(answer.requestId), who).toEqual([
+        refused(
+          reason === "scope_required" && !names ? "session_required" : reason,
+        ),
+      ]);
     }
+  // With the scope, mb reads the names and still no hint.
+  const granted = { authorization: `Bearer ${await cli(SECRETS)}` };
+  const names = await read("", granted, oauth);
+  expect(names.status).toBe(200);
+  expect(names.answer).toMatchObject({ not_shown: 0 });
+  holdsOnly(names.whole, NAMES);
+  const last4 = await read("/hints", granted, oauth);
+  expect([last4.status, last4.answer]).toEqual([403, HINTS_FORBIDDEN]);
+  holdsOnly(last4.whole, []);
+  expect(await rowsOf(last4.requestId)).toEqual([refused("session_required")]);
+  const profile = await from(oauth, "/api/v1/me", { headers: granted });
+  expect(await profile.text()).not.toContain('"may_open_secrets":true');
   // The same person in the browser is let in, so each refusal was the token's.
   const session = await read("", withCookie(person.cookie), oauth);
   expect(session.status).toBe(200);
@@ -782,6 +932,50 @@ it("refuses the same callers inside the service, before Cerbos is asked", async 
       ).rejects.toMatchObject({ status: 403, code: "forbidden" });
       const [row, ...rest] = await rowsOf(requestId);
       expect([row, rest]).toEqual([refused(reason), []]);
+    }
+  // mb, with each thing the names need taken away in turn.
+  const now = Date.now();
+  const grant = {
+    kind: "oauth" as const,
+    id: "mb-cli",
+    sessionId: "made-up",
+    issuedAt: now - 60_000,
+    expiresAt: now + 3_540_000,
+  };
+  const mb: Principal = {
+    ...caller,
+    via: "api",
+    client_id: "mb-cli",
+    connection: grant,
+    scopes: ["metrics:read", "secrets:read"],
+  };
+  // One who views as another person is in secrets.test.ts: the audit log takes
+  // an impersonation only from a live one.
+  for (const [over, reason] of [
+    [{ scopes: ["metrics:read"] }, "scope_required"],
+    [{ scopes: ["metrics:read", "access:write"] }, "scope_required"],
+    [{ connection: { ...grant, expiresAt: now - 1 } }, "grant_expired"],
+    [
+      { connection: { ...grant, expiresAt: grant.issuedAt + 3_600_001 } },
+      "grant_too_long",
+    ],
+    [{ client_id: "app:made_up" }, "session_required"],
+    [{ connection: { ...grant, id: "made-up" } }, "session_required"],
+    [{ via: "mcp" }, "session_required"],
+  ] as [Partial<Principal>, string][])
+    for (const read of ["list", "hints"] as const) {
+      const requestId = randomUUID();
+      const scoped = /^(scope|grant)_/.test(reason);
+      await expect(
+        secrets[read]({ ...mb, ...over }, requestId),
+      ).rejects.toMatchObject({
+        status: 403,
+        code:
+          scoped && read === "list" ? "secrets.scope_required" : "forbidden",
+      });
+      expect(await rowsOf(requestId)).toEqual([
+        refused(scoped && read === "hints" ? "session_required" : reason),
+      ]);
     }
 });
 

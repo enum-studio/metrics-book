@@ -2777,7 +2777,7 @@ mb login [OPTIONS]
 - `--web`: Open the verified approval page in the system browser. Default: `false`.
 - `--dry-run`: Check and show the change as a diff; write nothing. Default: `false`.
 - `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
-- `--scopes VALUE`, `--scope VALUE`: Request ops:write or access:write separately, with fresh device approval.
+- `--scopes VALUE`, `--scope VALUE`: Request ops:write, access:write or secrets:read separately, with fresh device approval. Each lasts at most one hour.
 
 **Example**
 
@@ -5036,6 +5036,31 @@ mb secrets start --container serve_init --dry-run --json
 **Refusal codes**
 
 `secrets.refused`, `project.unusable`, `sync.adapter_unregistered`, `usage`.
+
+### `mb secrets status`
+
+Show what a deployment's containers report of their own secrets, by area.
+
+**Usage**
+
+```text
+mb secrets status [OPTIONS]
+```
+
+**Options**
+
+- `--url VALUE`: Deployment origin; overrides MB_URL and the saved login.
+- `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
+
+**Example**
+
+```bash
+mb secrets status --url https://metrics.example.com --json
+```
+
+**Refusal codes**
+
+`remote.url`, `remote.network`, `remote.protocol`, `remote.redirect`, `remote.refused`, `remote.unauthenticated`, `remote.forbidden`, `remote.not_found`, `remote.rate_limited`, `remote.unavailable`, `auth.missing`, `auth.config`, `auth.storage`, `auth.expired`, `auth.denied`, `auth.timeout`, `auth.key`, `auth.write_uncertain`, `secrets.scope_required`, `access.person_required`, `usage`.
 
 ## shell
 

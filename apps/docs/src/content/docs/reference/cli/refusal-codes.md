@@ -606,6 +606,7 @@ and add a line under Changes. Do not delete the row.
 | `secrets.provision_unsupported` | current |
 | `secrets.refused` | current |
 | `secrets.run_failed` | current |
+| `secrets.scope_required` | current |
 | `secrets.shared_split` | current |
 | `secrets.unknown_name` | current |
 | `secrets.value_on_command_line` | current |
@@ -1081,6 +1082,8 @@ owner and decides access; a label never does (`docs/decisions/access.md`).
   page's `hint:`: at most 400 characters, and on a section only beside a title.
   `pages.prose_block` added. `mb check` refuses a `prose` block on a page that is
   not a guide when `conventions.yml` sets `pages: {prose_blocks: guides_only}`.
+- 2026-12-15: `secrets.scope_required` added. `mb secrets status` refuses
+  without a live `secrets:read` grant and names the login that gives one.
 - 2026-12-15: `curation.unknown_team` added. A home belongs to a team
   `shell.yml` declares under `teams:` on a group. Use one of the names in
   `suggestion`, or declare the team. `alert_editors.unknown_team` now follows

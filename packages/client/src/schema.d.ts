@@ -312,7 +312,7 @@ export interface paths {
     };
     /**
      * List the stack's secrets by name and state
-     * @description A person with the open permission on secrets gets the counts and when each container last reported, and a row for each secret they may list. No value and no hint is ever in it.
+     * @description A person with the open permission on secrets gets the counts and when each container last reported, and a row for each secret they may list. No value and no hint is ever in it. Takes the person's own browser session, or the CLI with secrets:read, which the device flow grants for at most one hour with no refresh. A report can be forged by a process that holds the jobs database login, so show the states to people and let nothing act on them.
      */
     get: operations["list_secrets"];
     put?: never;
@@ -332,7 +332,7 @@ export interface paths {
     };
     /**
      * Get the last four characters of secrets
-     * @description For each secret the person may see hints of: the last four characters of the value in each container that may show them, or an empty list where there is no hint to show. Containers can hold different values, so their hints can differ.
+     * @description For each secret the person may see hints of: the last four characters of the value in each container that may show them, or an empty list where there is no hint to show. Containers can hold different values, so their hints can differ. Takes the person's own browser session alone: no token reads a hint.
      */
     get: operations["read_secret_hints"];
     put?: never;
@@ -3899,6 +3899,7 @@ export interface components {
         | "access.admin_required"
         | "access.owner_cannot_query"
         | "access.scope_required"
+        | "secrets.scope_required"
         | "access.assignment_exists"
         | "access.stale_revision"
         | "access.last_admin"

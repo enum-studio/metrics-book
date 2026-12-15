@@ -374,6 +374,35 @@ def write_credential(origin: str) -> Credential | None:
     )
 
 
+def secrets_credential(origin: str) -> Credential:
+    """The person's secrets:read grant: no other login reads the stack's secrets."""
+    origin = normalize_origin(origin)
+    if _source(origin) != "device":
+        raise refuse(
+            codes.ACCESS_PERSON_REQUIRED,
+            "Reading the stack's secrets requires a person's own secrets:read grant.",
+            field="credential",
+            suggestion="Unset service credentials and sign in as a person.",
+        )
+    token = read_write_token(origin, now=int(time.time()), scope="secrets:read")
+    if token is None:
+        login = read_login(origin)
+        raise refuse(
+            codes.SECRETS_SCOPE_REQUIRED,
+            "Reading the stack's secrets through mb requires secrets:read, "
+            "which a person grants for at most one hour.",
+            field="scope",
+            value=login.scope if login else "",
+            suggestion=f"mb login --scopes secrets:read --url {origin}",
+        )
+    return Credential(
+        "device",
+        token.access_token,
+        token.expires_at,
+        sensitive_values=(token.access_token,),
+    )
+
+
 def access_credential(
     origin: str, *, area: str = "access", minimum_remaining_seconds: int = 30
 ) -> Credential:

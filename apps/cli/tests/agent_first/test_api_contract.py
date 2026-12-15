@@ -164,11 +164,13 @@ def test_every_phase_6_operation_has_a_response_contract() -> None:
     opened_operations = {"open_prefetched_page"}
     assert opened_operations <= operations
     assert not opened_operations & wire._ALLOWED
-    # What the containers report of their secrets is a browser session's to read:
-    # no token gets it, so the CLI packages neither.
+    # mb secrets status reads the names the containers report on, with secrets:read.
+    # Their hints are a browser session's alone: no token gets them.
     secret_operations = {"list_secrets", "read_secret_hints"}
     assert secret_operations <= operations
-    assert not secret_operations & wire._ALLOWED
+    assert secret_operations & wire._ALLOWED == {"list_secrets"}
+    assert wire.operation("list_secrets").method == "GET"
+    assert wire.operation("list_secrets").path == "/api/v1/admin/secrets"
     pipeline_operations = {
         "list_catalog_sources",
         "list_catalog_syncs",
@@ -309,6 +311,7 @@ def test_every_phase_6_operation_has_a_response_contract() -> None:
         | model_operations
         | pipeline_operations
         | personal_operations
+        | {"list_secrets"}
         | (saved_usage_operations & wire._ALLOWED)
     ):
         selected = wire.operation(name)

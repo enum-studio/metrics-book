@@ -107,7 +107,7 @@ it("takes the worst a container said, and never counts silence as set or missing
   );
 });
 
-it("lets only a person's own browser session be decided on", () => {
+it("lets only a person's own browser session be decided on, and for the names their mb with secrets:read", () => {
   const person = {
     kind: "person" as const,
     id: "p",
@@ -117,37 +117,58 @@ it("lets only a person's own browser session be decided on", () => {
     client_id: null,
     connection: { kind: "session" as const, id: "s" },
   };
-  expect(secretsRefusal(person)).toBeNull();
-  expect(secretsRefusal({ ...person, kind: "anonymous" })).toBe("anonymous");
-  expect(secretsRefusal({ ...person, kind: "service_account" })).toBe(
-    "service_account",
-  );
-  expect(
-    secretsRefusal({
-      ...person,
-      impersonation: {
-        id: "i",
-        actor_person_id: "a",
-        actor_session_id: "b",
-        expires_at: "2026-12-15T12:15:00Z",
-      },
-    }),
-  ).toBe("impersonation");
+  const impersonation = {
+    id: "i",
+    actor_person_id: "a",
+    actor_session_id: "b",
+    expires_at: "2026-12-15T12:15:00Z",
+  };
+  const now = Date.now();
   const token = {
     kind: "oauth" as const,
     id: "mb-cli",
     sessionId: "s",
-    issuedAt: 0,
-    expiresAt: 1,
+    issuedAt: now,
+    expiresAt: now + 3_600_000,
   };
-  for (const over of [
-    { via: "api" as const, client_id: "mb-cli", connection: token },
-    { via: "mcp" as const, client_id: "c", connection: token },
-    { via: "api" as const },
-    { connection: token },
-    { connection: { kind: "api_key" as const, id: "k" } },
-  ])
-    expect(secretsRefusal({ ...person, ...over })).toBe("session_required");
+  const scopes = ["metrics:read", "secrets:read"];
+  for (const read of ["names", "hints"] as const) {
+    expect(secretsRefusal(person, read)).toBeNull();
+    for (const [over, reason] of [
+      [{ kind: "anonymous" as const }, "anonymous"],
+      [{ kind: "service_account" as const }, "service_account"],
+      [{ impersonation }, "impersonation"],
+      // The scope in any client's hands but mb's.
+      [
+        { via: "mcp" as const, client_id: "c", connection: token, scopes },
+        "session_required",
+      ],
+      [{ via: "api" as const, scopes }, "session_required"],
+      [{ connection: token, scopes }, "session_required"],
+      [
+        { connection: { kind: "api_key" as const, id: "k" }, scopes },
+        "session_required",
+      ],
+    ] as const)
+      expect(secretsRefusal({ ...person, ...over }, read)).toBe(reason);
+  }
+  const mb = {
+    ...person,
+    via: "api" as const,
+    client_id: "mb-cli",
+    connection: token,
+    scopes,
+  };
+  expect(secretsRefusal(mb, "names")).toBeNull();
+  expect(secretsRefusal(mb, "hints")).toBe("session_required");
+  for (const [over, reason] of [
+    [{ scopes: undefined }, "scope_required"],
+    [{ scopes: ["metrics:read", "access:write"] }, "scope_required"],
+    [{ connection: { ...token, expiresAt: now } }, "grant_expired"],
+    [{ connection: { ...token, issuedAt: now - 1 } }, "grant_too_long"],
+    [{ impersonation }, "impersonation"],
+  ] as const)
+    expect(secretsRefusal({ ...mb, ...over }, "names")).toBe(reason);
 });
 
 const reader = {

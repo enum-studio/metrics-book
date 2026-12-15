@@ -13,6 +13,7 @@ import yaml
 from typer.testing import CliRunner
 from upgrade_support import CORE, commit
 
+from metrics_book import upgrade
 from metrics_book.cli import app
 from metrics_book.commands.upgrade import run_upgrade
 from metrics_book.dbt_packages import package_git_environment
@@ -157,6 +158,24 @@ def test_a_shallow_clone_adds_nothing_and_is_told(root: Path, tmp_path: Path) ->
     assert done.details["policies_added"] == []
     assert done.details["policies_missing"] == [RULES, READERS]
     assert tree(clone) == before
+
+
+def test_a_git_that_cannot_say_whether_it_is_shallow_adds_nothing(
+    root: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # A git older than 2.15 prints the flag it does not know back.
+    commit(root)
+    asked = upgrade._git
+
+    def old_git(where: Path, *arguments: str, accepted: tuple[int, ...] = (0,)) -> str:
+        if "--is-shallow-repository" in arguments:
+            return "--is-shallow-repository\n"
+        return asked(where, *arguments, accepted=accepted)
+
+    monkeypatch.setattr(upgrade, "_git", old_git)
+    done = run_upgrade(root, CORE, dry_run=False, check_runner=lambda _: (0, "{}"))
+    assert done.details["policies_added"] == []
+    assert done.details["policies_missing"] == [RULES, READERS]
 
 
 def test_a_policy_linked_from_outside_the_project_gets_no_second(

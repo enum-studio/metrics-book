@@ -50,101 +50,101 @@ prefix_rule(
 )
 
 prefix_rule(
-    pattern = [["mb", ".venv/bin/mb", "./.venv/bin/mb"], "secrets", ["run", "set", "generate", "copy", "provision", "start", "remove"]],
+    pattern = [["mb", ".venv/bin/mb", "./.venv/bin/mb"], "secrets", ["run", "set", "generate", "copy", "provision", "start", "remove", "status"]],
     decision = "prompt",
-    justification = "mb secrets run, set, generate, copy, provision, start and remove move a value, run a command with one or rewrite an encrypted file. A person approves each; that approval is the control.",
-    match = ["mb secrets run --only X -- true", "mb secrets set X", "mb secrets generate --missing", "mb secrets copy X", "mb secrets remove X --container jobs", "mb secrets remove X --container jobs --dry-run"],
+    justification = "mb secrets run, set, generate, copy, provision, start and remove move a value, run a command with one or rewrite an encrypted file, and mb secrets status reads a deployment's secret names. A person approves each; that approval is the control.",
+    match = ["mb secrets run --only X -- true", "mb secrets set X", "mb secrets generate --missing", "mb secrets copy X", "mb secrets remove X --container jobs", "mb secrets remove X --container jobs --dry-run", "mb secrets status --url https://metrics.example.com"],
     not_match = ["mb secrets list", "mb secrets show X", "mb secrets check"],
 )
 
 prefix_rule(
-    pattern = [["mb", ".venv/bin/mb", "./.venv/bin/mb"], "--json", "secrets", ["run", "set", "generate", "copy", "provision", "start", "remove"]],
+    pattern = [["mb", ".venv/bin/mb", "./.venv/bin/mb"], "--json", "secrets", ["run", "set", "generate", "copy", "provision", "start", "remove", "status"]],
     decision = "prompt",
-    justification = "mb secrets run, set, generate, copy, provision, start and remove move a value, run a command with one or rewrite an encrypted file. A person approves each; that approval is the control.",
+    justification = "mb secrets run, set, generate, copy, provision, start and remove move a value, run a command with one or rewrite an encrypted file, and mb secrets status reads a deployment's secret names. A person approves each; that approval is the control.",
     match = ["mb --json secrets run --only X -- true", "mb --json secrets set X", "mb --json secrets generate --missing", "mb --json secrets copy X", "mb --json secrets remove X --container jobs"],
     not_match = ["mb --json secrets list", "mb --json secrets show X", "mb --json secrets check"],
 )
 
 prefix_rule(
-    pattern = ["uv", "run", "mb", "secrets", ["run", "set", "generate", "copy", "provision", "start", "remove"]],
+    pattern = ["uv", "run", "mb", "secrets", ["run", "set", "generate", "copy", "provision", "start", "remove", "status"]],
     decision = "prompt",
-    justification = "mb secrets run, set, generate, copy, provision, start and remove move a value, run a command with one or rewrite an encrypted file. A person approves each; that approval is the control.",
+    justification = "mb secrets run, set, generate, copy, provision, start and remove move a value, run a command with one or rewrite an encrypted file, and mb secrets status reads a deployment's secret names. A person approves each; that approval is the control.",
     match = ["uv run mb secrets run --only X -- true", "uv run mb secrets set X", "uv run mb secrets generate --missing", "uv run mb secrets copy X", "uv run mb secrets remove X --container jobs"],
     not_match = ["uv run mb secrets list", "uv run mb secrets show X", "uv run mb secrets check"],
 )
 
 prefix_rule(
-    pattern = ["uv", "run", "mb", "--json", "secrets", ["run", "set", "generate", "copy", "provision", "start", "remove"]],
+    pattern = ["uv", "run", "mb", "--json", "secrets", ["run", "set", "generate", "copy", "provision", "start", "remove", "status"]],
     decision = "prompt",
-    justification = "mb secrets run, set, generate, copy, provision, start and remove move a value, run a command with one or rewrite an encrypted file. A person approves each; that approval is the control.",
+    justification = "mb secrets run, set, generate, copy, provision, start and remove move a value, run a command with one or rewrite an encrypted file, and mb secrets status reads a deployment's secret names. A person approves each; that approval is the control.",
     match = ["uv run mb --json secrets run --only X -- true", "uv run mb --json secrets set X", "uv run mb --json secrets generate --missing", "uv run mb --json secrets copy X", "uv run mb --json secrets remove X --container jobs"],
     not_match = ["uv run mb --json secrets list", "uv run mb --json secrets show X", "uv run mb --json secrets check"],
 )
 
 prefix_rule(
-    pattern = ["uv", "run", ["--quiet", "-q"], "mb", "secrets", ["run", "set", "generate", "copy", "provision", "start", "remove"]],
+    pattern = ["uv", "run", ["--quiet", "-q"], "mb", "secrets", ["run", "set", "generate", "copy", "provision", "start", "remove", "status"]],
     decision = "prompt",
-    justification = "mb secrets run, set, generate, copy, provision, start and remove move a value, run a command with one or rewrite an encrypted file. A person approves each; that approval is the control.",
+    justification = "mb secrets run, set, generate, copy, provision, start and remove move a value, run a command with one or rewrite an encrypted file, and mb secrets status reads a deployment's secret names. A person approves each; that approval is the control.",
     match = ["uv run --quiet mb secrets run --only X -- true", "uv run --quiet mb secrets set X", "uv run --quiet mb secrets generate --missing", "uv run --quiet mb secrets copy X", "uv run --quiet mb secrets remove X --container jobs"],
     not_match = ["uv run --quiet mb secrets list", "uv run --quiet mb secrets show X", "uv run --quiet mb secrets check"],
 )
 
 prefix_rule(
-    pattern = ["uv", "run", ["--quiet", "-q"], "mb", "--json", "secrets", ["run", "set", "generate", "copy", "provision", "start", "remove"]],
+    pattern = ["uv", "run", ["--quiet", "-q"], "mb", "--json", "secrets", ["run", "set", "generate", "copy", "provision", "start", "remove", "status"]],
     decision = "prompt",
-    justification = "mb secrets run, set, generate, copy, provision, start and remove move a value, run a command with one or rewrite an encrypted file. A person approves each; that approval is the control.",
+    justification = "mb secrets run, set, generate, copy, provision, start and remove move a value, run a command with one or rewrite an encrypted file, and mb secrets status reads a deployment's secret names. A person approves each; that approval is the control.",
     match = ["uv run --quiet mb --json secrets run --only X -- true", "uv run --quiet mb --json secrets set X", "uv run --quiet mb --json secrets generate --missing", "uv run --quiet mb --json secrets copy X", "uv run --quiet mb --json secrets remove X --container jobs"],
     not_match = ["uv run --quiet mb --json secrets list", "uv run --quiet mb --json secrets show X", "uv run --quiet mb --json secrets check"],
 )
 
 prefix_rule(
-    pattern = [["exec", "nohup", "nice", "command", "time", "xargs"], ["mb", ".venv/bin/mb", "./.venv/bin/mb"], "secrets", ["run", "set", "generate", "copy", "provision", "start", "remove"]],
+    pattern = [["exec", "nohup", "nice", "command", "time", "xargs"], ["mb", ".venv/bin/mb", "./.venv/bin/mb"], "secrets", ["run", "set", "generate", "copy", "provision", "start", "remove", "status"]],
     decision = "prompt",
-    justification = "mb secrets run, set, generate, copy, provision, start and remove move a value, run a command with one or rewrite an encrypted file. A person approves each; that approval is the control.",
+    justification = "mb secrets run, set, generate, copy, provision, start and remove move a value, run a command with one or rewrite an encrypted file, and mb secrets status reads a deployment's secret names. A person approves each; that approval is the control.",
     match = ["exec mb secrets set X", "exec mb secrets remove X --container jobs"],
 )
 
 prefix_rule(
-    pattern = [["exec", "nohup", "nice", "command", "time", "xargs"], ["mb", ".venv/bin/mb", "./.venv/bin/mb"], "--json", "secrets", ["run", "set", "generate", "copy", "provision", "start", "remove"]],
+    pattern = [["exec", "nohup", "nice", "command", "time", "xargs"], ["mb", ".venv/bin/mb", "./.venv/bin/mb"], "--json", "secrets", ["run", "set", "generate", "copy", "provision", "start", "remove", "status"]],
     decision = "prompt",
-    justification = "mb secrets run, set, generate, copy, provision, start and remove move a value, run a command with one or rewrite an encrypted file. A person approves each; that approval is the control.",
+    justification = "mb secrets run, set, generate, copy, provision, start and remove move a value, run a command with one or rewrite an encrypted file, and mb secrets status reads a deployment's secret names. A person approves each; that approval is the control.",
     match = ["nohup mb --json secrets set X", "nohup mb --json secrets remove X --container jobs"],
 )
 
 prefix_rule(
-    pattern = [["exec", "nohup", "nice", "command", "time", "xargs"], "uv", "run", "mb", "secrets", ["run", "set", "generate", "copy", "provision", "start", "remove"]],
+    pattern = [["exec", "nohup", "nice", "command", "time", "xargs"], "uv", "run", "mb", "secrets", ["run", "set", "generate", "copy", "provision", "start", "remove", "status"]],
     decision = "prompt",
-    justification = "mb secrets run, set, generate, copy, provision, start and remove move a value, run a command with one or rewrite an encrypted file. A person approves each; that approval is the control.",
+    justification = "mb secrets run, set, generate, copy, provision, start and remove move a value, run a command with one or rewrite an encrypted file, and mb secrets status reads a deployment's secret names. A person approves each; that approval is the control.",
     match = ["command uv run mb secrets copy X", "command uv run mb secrets remove X --container jobs"],
 )
 
 prefix_rule(
-    pattern = [["exec", "nohup", "nice", "command", "time", "xargs"], "uv", "run", "mb", "--json", "secrets", ["run", "set", "generate", "copy", "provision", "start", "remove"]],
+    pattern = [["exec", "nohup", "nice", "command", "time", "xargs"], "uv", "run", "mb", "--json", "secrets", ["run", "set", "generate", "copy", "provision", "start", "remove", "status"]],
     decision = "prompt",
-    justification = "mb secrets run, set, generate, copy, provision, start and remove move a value, run a command with one or rewrite an encrypted file. A person approves each; that approval is the control.",
+    justification = "mb secrets run, set, generate, copy, provision, start and remove move a value, run a command with one or rewrite an encrypted file, and mb secrets status reads a deployment's secret names. A person approves each; that approval is the control.",
     match = ["xargs uv run mb --json secrets run --only X -- true", "xargs uv run mb --json secrets remove X --container jobs"],
 )
 
 prefix_rule(
-    pattern = ["python", "-m", "metrics_book", "secrets", ["run", "set", "generate", "copy", "provision", "start", "remove"]],
+    pattern = ["python", "-m", "metrics_book", "secrets", ["run", "set", "generate", "copy", "provision", "start", "remove", "status"]],
     decision = "prompt",
-    justification = "mb secrets run, set, generate, copy, provision, start and remove move a value, run a command with one or rewrite an encrypted file. A person approves each; that approval is the control.",
+    justification = "mb secrets run, set, generate, copy, provision, start and remove move a value, run a command with one or rewrite an encrypted file, and mb secrets status reads a deployment's secret names. A person approves each; that approval is the control.",
     match = ["python -m metrics_book secrets run --only X -- true", "python -m metrics_book secrets set X", "python -m metrics_book secrets generate --missing", "python -m metrics_book secrets copy X", "python -m metrics_book secrets remove X --container jobs"],
     not_match = ["python -m metrics_book secrets list", "python -m metrics_book secrets show X", "python -m metrics_book secrets check"],
 )
 
 prefix_rule(
-    pattern = ["python3", "-m", "metrics_book", "secrets", ["run", "set", "generate", "copy", "provision", "start", "remove"]],
+    pattern = ["python3", "-m", "metrics_book", "secrets", ["run", "set", "generate", "copy", "provision", "start", "remove", "status"]],
     decision = "prompt",
-    justification = "mb secrets run, set, generate, copy, provision, start and remove move a value, run a command with one or rewrite an encrypted file. A person approves each; that approval is the control.",
+    justification = "mb secrets run, set, generate, copy, provision, start and remove move a value, run a command with one or rewrite an encrypted file, and mb secrets status reads a deployment's secret names. A person approves each; that approval is the control.",
     match = ["python3 -m metrics_book secrets run --only X -- true", "python3 -m metrics_book secrets set X", "python3 -m metrics_book secrets generate --missing", "python3 -m metrics_book secrets copy X", "python3 -m metrics_book secrets remove X --container jobs"],
     not_match = ["python3 -m metrics_book secrets list", "python3 -m metrics_book secrets show X", "python3 -m metrics_book secrets check"],
 )
 
 prefix_rule(
-    pattern = ["uv", "run", "python", "-m", "metrics_book", "secrets", ["run", "set", "generate", "copy", "provision", "start", "remove"]],
+    pattern = ["uv", "run", "python", "-m", "metrics_book", "secrets", ["run", "set", "generate", "copy", "provision", "start", "remove", "status"]],
     decision = "prompt",
-    justification = "mb secrets run, set, generate, copy, provision, start and remove move a value, run a command with one or rewrite an encrypted file. A person approves each; that approval is the control.",
+    justification = "mb secrets run, set, generate, copy, provision, start and remove move a value, run a command with one or rewrite an encrypted file, and mb secrets status reads a deployment's secret names. A person approves each; that approval is the control.",
     match = ["uv run python -m metrics_book secrets run --only X -- true", "uv run python -m metrics_book secrets set X", "uv run python -m metrics_book secrets generate --missing", "uv run python -m metrics_book secrets copy X", "uv run python -m metrics_book secrets remove X --container jobs"],
     not_match = ["uv run python -m metrics_book secrets list", "uv run python -m metrics_book secrets show X", "uv run python -m metrics_book secrets check"],
 )
@@ -276,9 +276,9 @@ prefix_rule(pattern = [["sudo", "/usr/bin/sudo"]], decision = "prompt", justific
 
 prefix_rule(pattern = ["uv", "run", ["--project", "--directory"]], decision = "prompt", justification = "A person approves commands that move or launch with secret values.")
 
-prefix_rule(pattern = ["/opt/metrics-book/bin/mb", "secrets", ["run", "set", "generate", "copy", "provision", "start", "remove"]], decision = "prompt", justification = "A person approves commands that move or launch with secret values.")
+prefix_rule(pattern = ["/opt/metrics-book/bin/mb", "secrets", ["run", "set", "generate", "copy", "provision", "start", "remove", "status"]], decision = "prompt", justification = "A person approves commands that move or launch with secret values.")
 
-prefix_rule(pattern = ["/opt/metrics-book/bin/mb", "--json", "secrets", ["run", "set", "generate", "copy", "provision", "start", "remove"]], decision = "prompt", justification = "A person approves secret commands with global JSON output.")
+prefix_rule(pattern = ["/opt/metrics-book/bin/mb", "--json", "secrets", ["run", "set", "generate", "copy", "provision", "start", "remove", "status"]], decision = "prompt", justification = "A person approves secret commands with global JSON output.")
 
 prefix_rule(pattern = ["uv", ["--project", "--directory"]], decision = "prompt", justification = "A person approves commands selected through another project or directory.")
 

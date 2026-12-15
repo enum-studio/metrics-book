@@ -352,6 +352,7 @@ const secrets = createSecrets({
   audit,
   projectRoot: config.projectRoot,
   gitSha: config.gitSha,
+  baseUrl: config.publicBaseUrl,
 });
 const ops = createOpsRuntime({
   maskingKey: maskingKey(config.authSecret),
