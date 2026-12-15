@@ -3664,7 +3664,7 @@ from runtime resolution to the merge.
   itself (`earlier_tags`, `KEPT_BUILDS` in `jobs/policy_tag_lineage.py`). What
   the records cannot prove brings every tag: no rebuild of the model's present
   table on record, another model's build into it since, a build that
-  stopped before the lineage step on a commit no recorded build ran, a rollback
+  stopped before anything judged it on a commit no recorded build ran, a rollback
   past the rebuild, a tag the project no longer knows. The records are run
   steps, which jobs_rw writes, so this trusts the runner as the lineage record
   itself does. They say nothing of rows written by hand, of a warehouse and
@@ -3676,6 +3676,21 @@ from runtime resolution to the merge.
   even where that model's column of the same name carried the tag. Rebuild the
   model in each case. An incremental model that never names its own table is
   judged by its present SQL alone.
+- **A failed dbt build is judged for the rows it left, 15 December 2026.** dbt
+  writes a model before it tests it, so the chain runs the same check on the
+  failed build, with the SQL that build ran and never a new compile of it, and
+  keeps each column's tags in that run's own step
+  (`policy_tag_lineage_failed_build`, `record_failed_build`). It only narrows
+  what the next run assumes of those rows, from every tag to the tags found. The
+  step is no lineage record: `policy_tag_lineage_record` still refuses a run
+  whose last build failed, no data exit reads the step, and `publish` refuses the
+  run. Without the step, or where it failed, the rows still may hold every tag: a
+  run that was killed, a build that stopped before dbt wrote its results, a
+  build of a selection, whose parents another commit may have built, and
+  `transform` run on its own. The step speaks for its own build alone. A lineage
+  record still speaks for every run of its commit, as before: a selection that
+  failed on tables an earlier commit built counts as known once the same commit
+  passes, though its rows may hold what those tables held.
 - **Column traces are kept between runs, flags never are, 14 December 2026.**
   The check runs in full in front of every publish, partial runs too: hooks,
   package hooks, declared tags, declassifies, gaps and flags are worked out

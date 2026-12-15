@@ -19,6 +19,15 @@ If you hide values in a model's SQL and keep the column's name, tag the column
 too, or a stopped chain keeps showing the old values. This starts with the second
 chain after the upgrade.
 
+The commit that fixes a failed dbt test no longer locks an incremental model. A
+failed build had already written its rows, and the next commit's chain took every
+policy tag for them, so it locked the model and the marts above it until a full
+refresh. The chain now records which tags a failed build's rows may hold, and the
+next one locks only for those. After a run that was killed, a failed run of a
+selection (`select` or `exclude`), or a failed `transform` on its own, the next
+commit still needs the full refresh:
+`mbr run chain --args '{"full_refresh": true}'`.
+
 A dimension written without a `definition` keeps only the policy tags of the
 column of its own name, which is the column it reads. It used to take every tag
 of its model, so one tagged column hid every count and share built on the

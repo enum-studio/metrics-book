@@ -379,10 +379,12 @@ def test_a_failing_dbt_test_stops_the_chain_before_publish(
     assert outcome.status == "failed"
     assert outcome.error == "StepFailed: step dbt build exited with code 1"
     recorded = [(step.name, step.status) for step in steps(outcome.run_id)]
-    assert recorded[-3:] == [
+    assert recorded[-4:] == [
         ("dbt build", "failed"),
         (STG_ORDERS, "passed"),
         (FCT_ORDERS, "passed"),
+        # What the rows it wrote may hold, for the next run's lineage step.
+        ("policy_tag_lineage_failed_build", "passed"),
     ]
     assert "publish" not in [name for name, _ in recorded]
     assert not any(step.kind == "prune" for step in steps(outcome.run_id))
