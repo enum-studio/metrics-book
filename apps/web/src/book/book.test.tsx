@@ -199,7 +199,7 @@ const hrefs = () =>
     ),
   ].map((link) => link.getAttribute("href"));
 
-it("puts Guides in Resources after Catalog, and the Guides tree in the page while in Guides", async () => {
+it("puts Guides in Resources after Terms, and the Guides tree in the page while in Guides", async () => {
   chooseTeam("finance");
   await openAt("/book/areas/sales", seedBook);
   const resources = rail().querySelector("nav[aria-label=Main]");
@@ -207,7 +207,11 @@ it("puts Guides in Resources after Catalog, and the Guides tree in the page whil
     link.getAttribute("href"),
   );
   // One entry, no sub links under it: the column stays the workspace's.
-  expect(links.slice(0, 3)).toEqual(["/catalog", "/guides", "/catalog/pages"]);
+  expect(links.slice(0, 3)).toEqual([
+    "/catalog/metrics",
+    "/catalog/terms",
+    "/guides",
+  ]);
   expect(rail().querySelector("nav[aria-label=Guides]")).toBeNull();
   // The tree in the sheet: Overview, then the Metrics Book's Overview, the
   // start guide, the team's areas and the other guides.
@@ -274,9 +278,9 @@ it("shows only the Guides entry, and no tree, outside Guides", async () => {
     (link) => link.getAttribute("href"),
   );
   expect(outside.slice(0, 3)).toEqual([
-    "/catalog",
+    "/catalog/metrics",
+    "/catalog/terms",
     "/guides",
-    "/catalog/pages",
   ]);
   expect(document.querySelector("nav[aria-label=Guides]")).toBeNull();
   expect(

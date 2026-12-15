@@ -5,6 +5,7 @@ import { chromium, type Browser, type Page } from "@playwright/test";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { brandJson } from "../../../api/test/brand";
 import { startTestApi } from "./test-api";
+import type { Shell } from "../pages/data";
 import { NAV_ROW } from "./tree";
 
 let api: Awaited<ReturnType<typeof startTestApi>>;
@@ -32,7 +33,13 @@ const LARGE = {
 async function open(
   path: string,
   look: typeof FILLED | typeof LARGE = FILLED,
-  collapsed = false,
+  {
+    collapsed = false,
+    groups,
+  }: {
+    collapsed?: boolean;
+    groups?: Shell["groups"];
+  } = {},
 ): Promise<Page> {
   const cookie = await (
     await fetch(`${api.origin}/__test/person`, {
@@ -50,6 +57,20 @@ async function open(
       body: JSON.stringify(brandJson({ components: look.components })),
     }),
   );
+  if (groups)
+    await context.route("**/api/v1/shell", (route) =>
+      route.fulfill({
+        json: {
+          guides: [],
+          guide_jobs: [],
+          filters: [],
+          groups,
+          exports: [],
+          csv: true,
+          ui: { enabled: true, sections: { off: [] }, links: {} },
+        } satisfies Shell,
+      }),
+    );
   const page = await context.newPage();
   if (collapsed)
     await page.addInitScript(() => {
@@ -178,51 +199,95 @@ it("leaves the search field unfilled on the search page", async () => {
   await page.context().close();
 });
 
+/** The sidebar's pages: one group for everyone, and a team's, which brings the team menu. */
+const page = (path: string, title: string) => ({
+  path,
+  title,
+  kind: "dashboard" as const,
+  subpages: [],
+  badge: null,
+  icon: null,
+});
+const GROUPS: Shell["groups"] = [
+  {
+    name: "Management",
+    pages: [
+      {
+        ...page("sales/overview", "Sales overview"),
+        subpages: [
+          { path: "sales/overview/mix", title: "Sales mix", tab: "Mix" },
+        ],
+      },
+    ],
+  },
+  {
+    name: "Finance",
+    teams: ["finance"],
+    pages: [page("finance/overview", "Finance overview")],
+  },
+];
+
 it.each([false, true])(
-  "draws large items' icons at 20 px, collapsed: %s",
+  "draws large items and the team menu alike, collapsed: %s",
   async (collapsed) => {
-    const page = await open("/catalog/metrics", LARGE, collapsed);
+    const page = await open("/catalog", LARGE, { collapsed, groups: GROUPS });
     await page.waitForSelector(CURRENT_ITEM);
-    const icons = await page.evaluate(() =>
-      [
-        ...document.querySelectorAll<SVGElement>(
-          "aside.navigation-sidebar .nav-item > svg",
-        ),
-      ].map((icon) => {
-        const { width, height } = icon.getBoundingClientRect();
-        return `${String(width)}x${String(height)}`;
-      }),
-    );
+    const rail = page.locator("aside.navigation-sidebar");
+    await rail.getByRole("link", { name: "Sales overview" }).waitFor();
+    const menu = rail.getByRole("combobox", { name: "Team" });
+    await menu.waitFor();
+
+    // The team decides what Home and the pages show, so it comes first.
+    await expect
+      .poll(() =>
+        rail
+          .locator('select[aria-label="Team"], .nav-item[href="/"]')
+          .evaluateAll((found) => found.map((each) => each.tagName)),
+      )
+      .toEqual(["SELECT", "A"]);
+
+    // Collapsed, a page's row is no .nav-item and the team menu is an icon.
+    const icons = await rail
+      .locator(".nav-item > svg, .nav-row > svg, .select-trigger-icon > svg")
+      .evaluateAll((found) =>
+        found.map((icon) => {
+          const { width, height } = icon.getBoundingClientRect();
+          return `${String(width)}x${String(height)}`;
+        }),
+      );
     expect(icons.length).toBeGreaterThan(8);
     expect([...new Set(icons)]).toEqual(["20x20"]);
+    expect(await rail.locator(".select-trigger-icon > svg").count()).toBe(
+      collapsed ? 1 : 0,
+    );
 
-    // The team menu, as the Pages rail draws it, is a row like Home.
-    const row = await page.evaluate(() => {
-      const rail = document.querySelector("aside.navigation-sidebar nav");
-      const menu = document.createElement("span");
-      menu.className = "team-switcher select-control";
-      menu.innerHTML =
-        '<select class="field select-input"><option>All teams</option></select>';
-      rail?.append(menu);
-      const size = (selector: string) => {
-        const element = document.querySelector(selector);
-        if (element === null) throw new Error(`no ${selector}`);
-        const style = getComputedStyle(element);
-        return { font: style.fontSize, row: parseFloat(style.minBlockSize) };
-      };
-      const item = document.querySelector("aside .nav-item[aria-current]");
-      if (item === null) throw new Error("no current item");
-      return {
-        item: {
-          font: getComputedStyle(item).fontSize,
-          row: item.getBoundingClientRect().height,
-        },
-        menu: size(".team-switcher select"),
-        choice: size(".team-switcher option"),
-      };
-    });
-    expect(row.menu).toEqual(row.item);
-    expect(row.choice).toEqual(row.item);
+    const item = await page.locator(`aside${CURRENT_ITEM}`).evaluate((row) => ({
+      font: getComputedStyle(row).fontSize,
+      row: row.getBoundingClientRect().height,
+    }));
+    expect(
+      await menu.evaluate((select) => ({
+        font: getComputedStyle(select).fontSize,
+        row: select.getBoundingClientRect().height,
+      })),
+    ).toEqual(item);
+    // A sub page is one pixel smaller. The collapsed rail leaves it out.
+    const mix = rail.getByRole("link", { name: "Mix" });
+    expect(await mix.count()).toBe(collapsed ? 0 : 1);
+    if (!collapsed)
+      expect(await mix.evaluate((row) => getComputedStyle(row).fontSize)).toBe(
+        `${String(parseFloat(item.font) - 1)}px`,
+      );
+    // A closed picker's choices have no box, only their least height.
+    expect(
+      await menu
+        .locator("option")
+        .first()
+        .evaluate((choice) => ({
+          font: getComputedStyle(choice).fontSize,
+          row: parseFloat(getComputedStyle(choice).minBlockSize),
+        })),
+    ).toEqual(item);
     await page.context().close();
   },
 );
