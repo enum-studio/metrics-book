@@ -11,10 +11,13 @@ from typing import Any, Final
 
 from jinja2 import Environment, TemplateSyntaxError, nodes
 
-# The packages whose macros decide how dbt builds a model.
-DBT_PACKAGES: Final = frozenset(
-    {"dbt", "dbt_bigquery", "dbt_duckdb", "dbt_postgres", "dbt_snowflake"}
-)
+from metrics_book.project.warehouse_traits import warehouse_traits
+
+# The packages whose macros decide how dbt builds a model: dbt's own and those
+# of each warehouse's adapter.
+DBT_PACKAGES: Final = frozenset({"dbt", "dbt_duckdb"}) | {
+    f"dbt_{warehouse}" for warehouse in warehouse_traits()
+}
 
 
 def replaces_dbt(manifest: Mapping[str, Any]) -> bool:
