@@ -18,6 +18,7 @@ import { Loading } from "../../../shell/states";
 import { readable } from "../../../shell/text";
 import { partSource, useBlockRead } from "../../page-read";
 import { usePageDefinition } from "../records/data";
+import { LargeView, LargeViewButton, useLargeView } from "../large-view";
 import { BlockEmpty, BlockFailure } from "../state";
 import type { BlockProps } from "../types";
 import { usePageMetricDescriptors, usePageViewer } from "../../viewer";
@@ -43,6 +44,7 @@ export default function PivotBlock(props: BlockProps) {
   const read = useBlockRead();
   const brand = useQuery(brandQuery);
   const [chosen, setChosen] = useState(0);
+  const large = useLargeView();
   const index = Math.min(chosen, Math.max(0, (pivot?.metrics.length ?? 1) - 1));
   // The page read answers the metric the pivot opens on; a picked one reads
   // its own, as a trend's other tabs do.
@@ -84,11 +86,23 @@ export default function PivotBlock(props: BlockProps) {
     return <Loading what="the pivot" />;
   const csv =
     typeof inputs.csv === "boolean" ? inputs.csv : (page?.csv ?? true);
-  return (
+  const picker = (
+    <MetricPicker pivot={pivot} index={index} choose={setChosen} />
+  );
+  // Drawn twice from one read: in the block, and at the window's size.
+  const view = (whole: boolean) => (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center gap-3">
-        <MetricPicker pivot={pivot} index={index} choose={setChosen} />
+        {picker}
         {csv && cells.cells.length > 0 && <DownloadCsv csv={cells.csv} />}
+        {!whole && (
+          <div className="ml-auto flex">
+            <LargeViewButton
+              large={large}
+              disabled={cells.cells.length === 0}
+            />
+          </div>
+        )}
       </div>
       {cells.cells.length === 0 ? (
         <BlockEmpty filtered>No values in this period.</BlockEmpty>
@@ -115,7 +129,21 @@ export default function PivotBlock(props: BlockProps) {
       )}
     </div>
   );
+  return (
+    <>
+      {view(false)}
+      <LargeView
+        large={large}
+        title={pivotCaption(pivot, pivot.metrics[index]?.metric ?? "")}
+      >
+        {view(true)}
+      </LargeView>
+    </>
+  );
 }
+
+const pivotCaption = (pivot: Pick<Pivot, "rows" | "columns">, metric: string) =>
+  `${readable(metric)} by ${pivotHeading(pivot.rows).toLowerCase()} and ${pivotHeading(pivot.columns).toLowerCase()}`;
 
 function MetricPicker({
   pivot,
@@ -221,7 +249,7 @@ export function PivotGrid({
   // A partial read stopped at a row past the cap, so rows are cut.
   const cutRows = first || grid.cut.rows > grid.rows.length;
   const cutColumns = grid.cut.columns > grid.columns.length;
-  const caption = `${readable(metric)} by ${pivotHeading(pivot.rows).toLowerCase()} and ${pivotHeading(pivot.columns).toLowerCase()}`;
+  const caption = pivotCaption(pivot, metric);
   return (
     <div className="space-y-2">
       {capped && (

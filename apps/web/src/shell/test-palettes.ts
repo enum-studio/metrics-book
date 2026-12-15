@@ -22,3 +22,16 @@ export function corePalettes(): Record<string, string> {
   });
   return JSON.parse(output) as Record<string, string>;
 }
+
+/** The look.css the api serves beside the Harbor palette: spacing, corners, density. */
+export function coreLook(): string {
+  const script = [
+    "from metrics_book.brand import look_css",
+    "from metrics_book.palettes.resolve import resolve",
+    "print(look_css.stylesheet({}, {}, resolve('harbor')))",
+  ].join("\n");
+  return execFileSync("uv", ["run", "python", "-c", script], {
+    cwd: repository,
+    encoding: "utf8",
+  });
+}

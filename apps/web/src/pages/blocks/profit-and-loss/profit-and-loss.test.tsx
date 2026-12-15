@@ -5,7 +5,7 @@ import {
   RouterProvider,
 } from "@tanstack/react-router";
 import { statementLines } from "@metrics-book/charts/profit-and-loss";
-import { act } from "react";
+import { act, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, expect, it } from "vitest";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -70,20 +70,32 @@ const data: StatementData = {
   ],
 };
 
+const GROUPS = data.lines
+  .filter((line) => line.children.length > 0)
+  .map((line) => line.index);
+
+function Folding({ expanded }: { expanded: boolean }) {
+  const [folded, fold] = useState<ReadonlySet<number>>(
+    () => new Set(expanded ? [] : GROUPS),
+  );
+  return (
+    <Statement
+      data={data}
+      brand={{ locale: "en-GB", currency: "EUR" }}
+      filters={{
+        compare: "prior_year",
+        range: { start: "2026-11-01", end: "2026-12-10" },
+      }}
+      folded={folded}
+      fold={fold}
+    />
+  );
+}
+
 async function show(expanded = true) {
   const router = createRouter({
     routeTree: createRootRoute({
-      component: () => (
-        <Statement
-          data={data}
-          brand={{ locale: "en-GB", currency: "EUR" }}
-          filters={{
-            compare: "prior_year",
-            range: { start: "2026-11-01", end: "2026-12-10" },
-          }}
-          expanded={expanded}
-        />
-      ),
+      component: () => <Folding expanded={expanded} />,
     }),
     history: createMemoryHistory({ initialEntries: ["/"] }),
   });

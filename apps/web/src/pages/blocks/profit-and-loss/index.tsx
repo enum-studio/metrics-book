@@ -11,7 +11,7 @@ import {
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { ChevronRight } from "lucide-react";
-import { useId, useMemo, useState } from "react";
+import { useId, useMemo, useState, type ReactNode } from "react";
 import { calendarDate } from "../../../shell/dates";
 import { brandQuery } from "../../../shell/brand";
 import { Loading } from "../../../shell/states";
@@ -19,6 +19,7 @@ import { KindLink } from "../../../shell/ui";
 import type { PageFilters } from "../../filters";
 import { useBlockRead } from "../../page-read";
 import { usePageMetricDescriptors, usePageViewer } from "../../viewer";
+import { LargeView, LargeViewButton, useLargeView } from "../large-view";
 import { BlockEmpty, BlockFailure } from "../state";
 import type { BlockProps } from "../types";
 import { statementQuery, type LineView, type StatementData } from "./data";
@@ -35,6 +36,9 @@ export default function ProfitAndLoss(props: BlockProps) {
   const viewer = usePageViewer(true);
   const descriptors = usePageMetricDescriptors(viewer);
   const read = useBlockRead();
+  const large = useLargeView();
+  // The lines the reader folded, the same in the block and its large view.
+  const [folded, setFolded] = useState<ReadonlySet<number> | null>(null);
   const brand = useQuery(brandQuery);
   const query = statementQuery(
     inputs,
@@ -62,15 +66,37 @@ export default function ProfitAndLoss(props: BlockProps) {
   if (!answer.data || !brand.data) return <Loading what="the statement" />;
   if (answer.data.current.every((value) => value === null))
     return <BlockEmpty filtered>No values in this period.</BlockEmpty>;
-  return (
+  const { data } = answer;
+  const statement = (tools?: ReactNode) => (
     <Statement
-      data={answer.data}
+      data={data}
       brand={brand.data}
       filters={filters}
-      expanded={inputs.expanded !== false}
+      folded={
+        folded ??
+        new Set(
+          inputs.expanded === false
+            ? groupsOf(data).map((line) => line.index)
+            : [],
+        )
+      }
+      fold={setFolded}
+      tools={tools}
     />
   );
+  return (
+    <>
+      {statement(<LargeViewButton large={large} />)}
+      <LargeView large={large} title="Profit and loss">
+        {statement()}
+      </LargeView>
+    </>
+  );
 }
+
+/** The lines that hold others, which fold. */
+const groupsOf = (data: StatementData) =>
+  data.lines.filter((line) => line.children.length > 0);
 
 /** A statement's minus is the true minus sign, as wide as a digit, not a hyphen. */
 const minus = (text: string) => text.replace("-", "\u2212");
@@ -125,19 +151,21 @@ export function Statement({
   data,
   brand,
   filters,
-  expanded,
+  folded,
+  fold,
+  tools,
 }: {
   data: StatementData;
   brand: NumberBrand;
   filters: Pick<PageFilters, "compare" | "range">;
-  expanded: boolean;
+  folded: ReadonlySet<number>;
+  fold: (folded: ReadonlySet<number>) => void;
+  /** What stands at the end of the row of controls. */
+  tools?: ReactNode;
 }) {
   const id = useId();
   const { lines } = data;
-  const groups = lines.filter((line) => line.children.length > 0);
-  const [folded, setFolded] = useState<ReadonlySet<number>>(
-    () => new Set(expanded ? [] : groups.map((line) => line.index)),
-  );
+  const groups = groupsOf(data);
   const shown = useMemo(() => {
     const current = statementValues(lines, (i) => data.current[i] ?? null);
     const comparison =
@@ -157,32 +185,35 @@ export function Statement({
     return true;
   });
   const toggle = (index: number) => {
-    setFolded((before) => {
-      const next = new Set(before);
-      if (next.has(index)) next.delete(index);
-      else next.add(index);
-      return next;
-    });
+    const next = new Set(folded);
+    if (next.has(index)) next.delete(index);
+    else next.add(index);
+    fold(next);
   };
   const allOpen = folded.size === 0;
   const compareName =
     filters.compare === "prior_year" ? "vs last year" : "vs previous period";
   return (
     <div className="mb-pl-block">
-      {groups.length > 0 && (
+      {(groups.length > 0 || tools !== undefined) && (
         <div className="mb-pl-tools">
-          <button
-            type="button"
-            className="mb-button"
-            aria-controls={`${id}-table`}
-            onClick={() => {
-              setFolded(
-                allOpen ? new Set(groups.map((line) => line.index)) : new Set(),
-              );
-            }}
-          >
-            {allOpen ? "Collapse all" : "Expand all"}
-          </button>
+          {groups.length > 0 && (
+            <button
+              type="button"
+              className="mb-button"
+              aria-controls={`${id}-table`}
+              onClick={() => {
+                fold(
+                  allOpen
+                    ? new Set(groups.map((line) => line.index))
+                    : new Set(),
+                );
+              }}
+            >
+              {allOpen ? "Collapse all" : "Expand all"}
+            </button>
+          )}
+          {tools !== undefined && <div className="ml-auto flex">{tools}</div>}
         </div>
       )}
       <div className="mb-pl-frame">

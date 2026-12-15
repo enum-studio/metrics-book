@@ -32,6 +32,7 @@ import { figureAbout } from "../data";
 import { accountQueryReference } from "../../../api/account-reference";
 import { pagesSearch } from "../../../url-state";
 import { linkedPage } from "../../entity";
+import { LargeView, LargeViewButton, useLargeView } from "../large-view";
 import { BlockEmpty, BlockFailure } from "../state";
 import { inputsOf, type BlockProps } from "../types";
 import { ActionDrawer } from "../records/action-drawer";
@@ -66,7 +67,7 @@ const label = (name: string) => sentence(name.split(/[.:]/).at(-1) ?? name);
 const numeric = (value: unknown): value is number | `${number}` =>
   (typeof value === "number" && Number.isFinite(value)) ||
   (typeof value === "string" && isDecimal(value));
-/** The longest text a matrix cell holds on its one line, in characters. */
+/** The longest text a cell holds on one line where the block is narrow, in characters. */
 const SHORT_TEXT = 40;
 export default function Table(props: BlockProps) {
   const { inputs, filters, parameter, place } = props;
@@ -179,6 +180,8 @@ export default function Table(props: BlockProps) {
         }),
     });
   };
+  const large = useLargeView();
+  const [away, setAway] = useState(0);
   const [action, setAction] = useState<{
     definition: Action;
     key: string;
@@ -334,21 +337,21 @@ export default function Table(props: BlockProps) {
     return print === null ? (
       <BlockEmpty filtered>No rows in this period.</BlockEmpty>
     ) : null;
-  // Rows of figures and short words are compared down their columns, so the
-  // table stays one at every width. A row with a note, a long text or actions
-  // reads on its own and becomes a card where the columns do not fit.
-  const matrix =
-    actions.length === 0 &&
-    declared.every(
-      (column, index) =>
-        index === 0 ||
-        (column.kind === "record"
-          ? column.show === "count"
-          : rows.every((row) => text(row[column.name]).length <= SHORT_TEXT)),
-    );
+  // A note or a long text wraps; everything else keeps one line.
+  const long = (column: TableColumn) =>
+    column.kind === "record"
+      ? column.show !== "count"
+      : rows.some((row) => text(row[column.name]).length > SHORT_TEXT);
+  // Where the block is narrow its last columns go first, and never the one
+  // that names the row or the one it is sorted by.
+  const give = declared
+    .flatMap((column, index) =>
+      index === 0 || sortName(column, index) === sort ? [] : [index],
+    )
+    .reverse();
   // Bars start on one line and so do the amounts beside them, so every bar in
   // a column is the same width and the total's amount keeps that room free.
-  const barWidth = `h-2 w-20 min-w-6 shrink ${matrix ? "@max-[56rem]/data-table:w-10" : ""}`;
+  const barWidth = "h-2 w-20 min-w-6 shrink sm:@max-[56rem]/data-table:w-10";
   const csv =
     typeof inputs.csv === "boolean" ? inputs.csv : (page?.csv ?? true);
   const cell = (
@@ -516,7 +519,14 @@ export default function Table(props: BlockProps) {
       </>
     );
   }
-  return (
+  const section =
+    place === undefined ? undefined : page?.sections[place.section]?.title;
+  const columns =
+    away === 0
+      ? ""
+      : ` · ${String(declared.length - away)} of ${String(declared.length)} columns`;
+  // Drawn twice from one read: in the block, and at the window's size.
+  const view = (whole: boolean) => (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center gap-3">
         <div className="edge-strip">
@@ -555,6 +565,11 @@ export default function Table(props: BlockProps) {
           ) : (
             <DownloadCsv csv={answer.data.csv} />
           ))}
+        {!whole && (
+          <div className="ml-auto flex">
+            <LargeViewButton large={large} />
+          </div>
+        )}
       </div>
       {totalsMissing !== undefined && (
         <p className="text-meta text-ink-secondary" data-table-total-missing>
@@ -568,9 +583,9 @@ export default function Table(props: BlockProps) {
           filter to see the rest.
         </p>
       )}
-      {/* A matrix sorts by its headings, which cards hide. */}
-      {!matrix && (
-        <label className="flex min-w-0 items-center gap-2 whitespace-nowrap lg:hidden">
+      {/* A table sorts by its headings, which a phone's cards hide. */}
+      {!whole && (
+        <label className="flex min-w-0 items-center gap-2 whitespace-nowrap sm:hidden">
           Sort by
           <Select
             className="min-w-0 flex-1"
@@ -599,7 +614,9 @@ export default function Table(props: BlockProps) {
       )}
       <DataTable
         label="Rows"
-        matrix={matrix}
+        matrix
+        give={whole ? undefined : give}
+        onAway={whole ? undefined : setAway}
         head={[
           ...declared.map((column, index): Column => {
             const name = sortName(column, index);
@@ -609,7 +626,9 @@ export default function Table(props: BlockProps) {
                 ? "whitespace-nowrap"
                 : column.kind === "metric" || column.show === "count"
                   ? "mb-table-num"
-                  : undefined,
+                  : index > 0 && long(column)
+                    ? "data-long"
+                    : undefined,
               sort:
                 sort === name
                   ? descending
@@ -698,6 +717,7 @@ export default function Table(props: BlockProps) {
       {last === 0 ? (
         <p className="text-meta text-ink-muted tabular-nums">
           {selected.length === 1 ? "1 row" : `${String(selected.length)} rows`}
+          {whole ? "" : columns}
         </p>
       ) : (
         <div className="flex flex-wrap items-center gap-2">
@@ -718,9 +738,21 @@ export default function Table(props: BlockProps) {
           ))}
           <span className="ml-1 text-meta text-ink-muted tabular-nums">
             Page {current + 1} of {last + 1} · {selected.length} rows
+            {whole ? "" : columns}
           </span>
         </div>
       )}
+    </div>
+  );
+  return (
+    <>
+      {view(false)}
+      <LargeView
+        large={large}
+        title={section ?? page?.title ?? label(text(inputs.rows))}
+      >
+        {view(true)}
+      </LargeView>
       {action !== null && action.viewer === privateViewer && (
         <ActionDrawer
           viewer={action.viewer}
@@ -731,6 +763,6 @@ export default function Table(props: BlockProps) {
           }}
         />
       )}
-    </div>
+    </>
   );
 }
