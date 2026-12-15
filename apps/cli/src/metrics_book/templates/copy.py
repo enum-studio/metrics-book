@@ -7,6 +7,9 @@ file and a report are copied into the project. A copied item keeps its
 template:<id>@<v> tag or key and is the project's own from then on: it is never
 in templates.lock.yml, so removing the template leaves it.
 
+A term's domain names its folder in the catalog. It is left out of the copy, and
+reported, when the project does not declare it, because mb check would refuse it.
+
 Every item is found and every target checked before the first file is written.
 """
 
@@ -21,6 +24,7 @@ from metrics_book.conventions.groups import default_style_paths
 from metrics_book.conventions.load import RULE_BY_ID, Loaded, load_conventions
 from metrics_book.conventions.model import DEFAULTS, Conventions
 from metrics_book.project import Project, ProjectError, parse_yaml
+from metrics_book.project.domains import first_segment, load_domains
 from metrics_book.semantic_rules.aml import (
     AmlBlock,
     AmlField,
@@ -46,6 +50,10 @@ META = "_meta.yaml"
 GUIDE = "GUIDE.md"
 QUALIFIED = re.compile(r"\b([A-Za-z_]\w*)\.([A-Za-z_]\w*)\b")
 BARE = re.compile(r"(?<![\w.])[A-Za-z_]\w*(?![\w.])")
+DOMAIN_KEY = re.compile(r"""^domain:[ \t]*['"]?([\w.]+)['"]?[ \t]*\n""", re.M)
+DOMAIN_TAG = re.compile(
+    r"""^[ \t]*@tag\(\s*['"]domain:([\w.]+)['"]\s*\)[ \t]*\n""", re.M
+)
 QUERY_DATASET = re.compile(r"""\bdataset\s*:\s*['"`]([\w.]+)['"`]""")
 COPY_GUIDANCE = (
     "The agent must rename the key, the label and the links, or add an exception."
@@ -86,6 +94,8 @@ class Copied:
     """The project files written for it, by their path in the project."""
     datasets: tuple[str, ...] = ()
     """The datasets a report's queries name."""
+    left_out_domains: tuple[str, ...] = ()
+    """The domains a term names in the template and the project does not declare."""
 
 
 @dataclass(frozen=True)
@@ -119,7 +129,11 @@ def copy_items(
             raise TemplateError(f"--into takes metrics, and {item} is not one")
         if isinstance(where, AmlField):
             metrics += [where] if kind == "metric" else []
-            copied.append(_describe(item, kind, where, template, blocks))
+            described = _describe(item, kind, where, template, blocks)
+            if kind == "term" and described.block is not None:
+                block, left_out = _declared_only(described.block, DOMAIN_TAG, root)
+                described = replace(described, block=block, left_out_domains=left_out)
+            copied.append(described)
         elif kind == "term file":
             copied.append(_copy_term_file(item, where, root, template, writes))
         else:
@@ -349,13 +363,35 @@ def _free(root: Path, destination: str) -> Path:
     return target
 
 
+def _declared_only(
+    text: str, pattern: re.Pattern[str], root: Path
+) -> tuple[str, tuple[str, ...]]:
+    """text without the lines pattern finds that name a domain the project does not
+    declare, and those domains."""
+    found = pattern.findall(text)
+    declared = load_domains(root) if found else {}
+    left_out = tuple(each for each in found if first_segment(each) not in declared)
+    return pattern.sub(
+        lambda match: "" if match[1] in left_out else match[0], text
+    ), left_out
+
+
 def _copy_term_file(
     item: str, source: Path, root: Path, template: Template, writes: dict[Path, str]
 ) -> Copied:
     destination = f"{TERMS}/{source.name}"
-    writes[_free(root, destination)] = source.read_text()
+    target = _free(root, destination)
+    opening, rule, body = source.read_text().partition("\n---\n")
+    head, left_out = _declared_only(f"{opening}\n", DOMAIN_KEY, root)
+    writes[target] = head.removesuffix("\n") + rule + body
     relative = source.relative_to(template.root.resolve()).as_posix()
-    return Copied(item, "term file", relative, written=(destination,))
+    return Copied(
+        item,
+        "term file",
+        relative,
+        written=(destination,),
+        left_out_domains=left_out,
+    )
 
 
 def _copy_report(

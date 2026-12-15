@@ -342,7 +342,7 @@ function SectionTree({
 export function CatalogTree({ section }: { section: keyof typeof PANELS }) {
   const tree = useQuery(treeQuery);
   const current = useCurrentNode();
-  // Kept here, so a folder is still open on the way back from another section.
+  // Kept here, so a folder stays open between Metrics, Datasets and Terms.
   const opened = useState<Record<string, boolean>>({});
   // A failed background refetch keeps the tree already drawn.
   if (tree.data === undefined)
