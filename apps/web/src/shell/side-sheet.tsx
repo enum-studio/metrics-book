@@ -54,8 +54,9 @@ export function SideSheet({
   const close = useRef(onClose);
   const back = useRef(opener);
   const remembered = useRef<HTMLElement | null>(null);
-  // Text selected in a field and let go outside ends in a click on the backdrop.
-  const pressedInside = useRef(false);
+  // A drag that starts in the panel and ends on the backdrop is a click on
+  // the dialog to the browser, and not one that closes it.
+  const startedInside = useRef(false);
   useEffect(() => {
     close.current = onClose;
     back.current = opener;
@@ -113,13 +114,12 @@ export function SideSheet({
         if (event.target !== event.currentTarget) return;
         close.current();
       }}
-      onMouseDown={(event) => {
-        pressedInside.current = event.target !== event.currentTarget;
+      onPointerDown={(event) => {
+        startedInside.current = event.target !== event.currentTarget;
       }}
       onClick={(event) => {
-        const outside = event.target === event.currentTarget;
-        if (outside && !pressedInside.current) close.current();
-        pressedInside.current = false;
+        if (event.target === event.currentTarget && !startedInside.current)
+          close.current();
       }}
       className={`fixed m-0 max-w-none flex-col border-border bg-surface p-0 text-ink shadow-card outline-none backdrop:bg-(--scrim) open:flex ${large ? LARGE : dialog ? DIALOG : `inset-y-0 right-0 left-auto h-dvh max-h-dvh w-full border-l ${width}`}`}
     >

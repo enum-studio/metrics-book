@@ -123,6 +123,9 @@ const TESTS = `select id, column_name, test_name, namespace, kind, severity, arg
      where model_id = $1
      order by column_name is not null, column_name,
               test_name collate "C", id collate "C"`;
+/** The whole fold, for a name of any letters. FOLD below is what to use. */
+export const FOLD_ANY = (column: string) =>
+  `normalize(lower(upper(normalize(${column}, NFC) collate "und-x-icu")), NFC)`;
 // A name folded as Postgres folds it: Unicode NFC, upper, lower, NFC again,
 // under the ICU root collation so the result does not depend on the
 // database's libc locale (a libc collation maps a final sigma and a dotted
@@ -130,8 +133,16 @@ const TESTS = `select id, column_name, test_name, namespace, kind, severity, arg
 // comparison would pass). Only Postgres folds, on both sides, since
 // JavaScript's toLowerCase gives other results for some letters. Lowercase
 // after uppercase makes a name and its capitals meet at one spelling.
+//
+// Most names are plain ASCII, which takes as many bytes as characters in UTF-8,
+// the only encoding normalize() accepts. NFC leaves ASCII as it is and the root
+// collation maps only its 26 letters, as "C" does, so such a name folds the
+// same without ICU, several times faster over a whole catalog
+// (model-tests.test.ts holds the two spellings to each other).
 export const FOLD = (column: string) =>
-  `normalize(lower(upper(normalize(${column}, NFC) collate "und-x-icu")), NFC)`;
+  `(case when octet_length(${column}) = char_length(${column})
+         then lower((${column}) collate "C") collate "und-x-icu"
+         else ${FOLD_ANY(column)} end)`;
 // A column the served run's lineage step flags (lineage-flags.ts), whose node
 // id folded is in $3, counts as PII for every caller: its test details stay
 // at status, admins included. The flags come from that step's table, never

@@ -60,6 +60,7 @@ import { createAdminPeople, heldRoles } from "./services/admin-people.js";
 import { monitoringEverRead } from "./services/ops-health.js";
 import { createOpsUsage } from "./services/ops-usage.js";
 import { createPreferences } from "./services/preferences.js";
+import { createSecrets } from "./services/secrets.js";
 import { serve } from "@hono/node-server";
 import { createApp } from "./app.js";
 import { createOpsRuntime } from "./services/ops-runtime.js";
@@ -345,6 +346,13 @@ const monitoring = createMonitoringClient(
   () => monitoringEverRead(pool),
 );
 const warehouse = resourceWarehouse(config.projectRoot);
+const secrets = createSecrets({
+  pool: limiterPool,
+  authorizer,
+  audit,
+  projectRoot: config.projectRoot,
+  gitSha: config.gitSha,
+});
 const ops = createOpsRuntime({
   maskingKey: maskingKey(config.authSecret),
   admitWarehouseQuery: cloudQueryAdmission(warehouse, pool),
@@ -356,6 +364,7 @@ const ops = createOpsRuntime({
   gitSha: config.gitSha,
   monitoring,
   externalCheckUrl: config.externalCheckUrl,
+  secrets,
   authorizer,
   audit,
   limiter,
@@ -900,6 +909,7 @@ const app = createApp({
     audit,
     baseUrl: config.publicBaseUrl,
   }),
+  secrets,
   notificationSettings: createNotificationSettings(
     limiterPool,
     audit,

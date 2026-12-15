@@ -117,6 +117,8 @@ def run_upgrade(
         "migrations": list(plan.migrations),
         "kept": list(outcome.kept),
         "migrated": list(outcome.migrated),
+        "policies_added": list(outcome.policies),
+        "policies_missing": list(outcome.policies_missing),
         "undo": undo,
     }
     try:
@@ -216,6 +218,14 @@ def command(
     Missing monitoring textfile ignores are appended to .gitignore, preserving edits.
     An edited .gitignore has its legacy unanchored target/, dbt_packages/ and logs/
     lines anchored to transform/, shown in the --dry-run diff.
+    A project without the policies of the Secrets section gets secret.yaml,
+    secret_readers.yaml and their test, listed in policies_added: admins can then
+    open it. A project that has such a policy under any name, or a file of any of
+    those names, keeps what it has. One that git history shows has had secret.yaml
+    or secret_readers.yaml gets nothing, so a section closed by deleting them stays
+    closed. A shallow clone gets nothing either, since its history cannot tell: run
+    the upgrade in a full one. policies_missing lists the two when the project is
+    left without any: mb access policies sync adds them.
     Never commits. A dry run shows the diff and changelog and runs no check.
     Files are staged before installation. SIGINT and SIGTERM during installation
     are deferred through cleanup. The upgrade stays installed and stops before
@@ -260,6 +270,18 @@ def command(
         migration = chain.get(report.get("from_format"))
         lines = migration.describe(report) if migration else []
         text += "".join(f"\n{line}" for line in lines)
+    if added := result.details.get("policies_added"):
+        assert isinstance(added, list)
+        text += (
+            f"\nAdded {', '.join(added)}: once this is deployed, admins can open the "
+            "Secrets section, where values never show."
+        )
+    if result.details.get("policies_missing"):
+        text += (
+            "\nThis project has no policy for the Secrets section, so nobody can open "
+            "it, admins included, and the upgrade added none. To let admins in, read "
+            "mb access policies sync --dry-run, then run mb access policies sync."
+        )
     text += (
         str(result.details["diff"])
         if dry_run

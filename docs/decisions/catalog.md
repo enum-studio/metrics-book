@@ -219,6 +219,14 @@ Postgres, only the change check. After a change, readers that arrive while
 another loads the graph share that load under the same rule a kept graph is
 served by.
 
+The model list is answered the same way: which models the caller sees, which
+columns' tests count for them and how many metrics read each model come from
+the kept rows and graph, per visibility. Builds and test results are not part
+of the catalog and change with every run, so `MODEL_BUILDS_STATEMENT` reads
+them on each request. A model counts as not built when the last run tried it
+and it failed or was skipped, or when no run ever built it. A run builds only
+what changed, so a model it left alone is not a failure.
+
 A person's request rarely reads the graph whole. The api reads it at start
 and asks every 2 s whether the catalog changed (`keepCatalogGraphWarm`), so
 a catalog sync is loaded about 2 s after it lands, plus the read itself. A
@@ -626,9 +634,24 @@ slash.
 Stops being right: if access has to differ below a domain, a metric's tag cannot
 carry that. Split the dataset, one for each group that needs its own readers.
 
+### A model's page answers its reader first
+
+A dbt model opens on its overview: what one row is, what the model is for, what
+it reads, which metrics, datasets and models read it, whether it is fresh and
+its tests pass, how many rows it has, then its columns. How it is worked out
+and its known limits follow. Storage, contract and access sit folded in
+Details. An older link with `view=columns` opens the overview; the measured
+values of the columns are on the Data tab.
+
+The overview takes its parts from the description (`docs/standards/sql.md`).
+A description in the older template is read under its own names, and what
+repeats the page, such as the grain said again, is left out.
+
+Stops being right: if most readers of a model page turn out to be engineers.
+
 ### Category frequencies in column profiles
 
-In a dbt model's Columns tab, open a categorical column's distribution to see
+On a dbt model's Data tab, open a categorical column's distribution to see
 row counts and shares. The denominator includes nulls. DuckDB and PostgreSQL
 use the same bounded sample for the histogram and the column totals. Opening
 the dialog reads the saved observation. Older observations without a histogram
@@ -652,7 +675,7 @@ Counts that could reveal a small group follow the profile's disclosure rules.
 
 ### Typed column profiles
 
-The Columns tab reads the saved sample. Numeric profiles show observed minimum,
+The Data tab reads the saved sample. Numeric profiles show observed minimum,
 quartiles and maximum, non-overlapping quantile buckets, and sign counts.
 Decimal boundaries preserve the warehouse's precision. Non-finite measurements
 stay outside the finite distribution. Temporal profiles show the range,

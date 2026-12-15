@@ -484,7 +484,8 @@ private detail in either.
   reads none of its targets and sets none, whatever role sets targets. The
   targets of all metrics share one column in the plan mart, which keeps its own
   tag. Tag a metric that has targets, and give its targets a tagged column of
-  their own there.
+  their own there. `mb check` warns where it can trace the gap
+  (`policy_tags.target_untagged`), and its suggestion says how to close it.
 - The catalog sync runs the same check after each build. A column it refuses
   is locked in the catalog and refused to every caller, admins included, with
   `policy_tags.lineage_untagged`, the column, the upstream tagged column and
@@ -705,7 +706,8 @@ piping deliberately to a trusted stdin consumer. Agents never inspect it.
 People's assignments belong in the database. Policies and service-account
 declarations stay in git. Read people with `mb access people list --json`,
 assignments with `mb access assignments list --json`, invitations with
-`mb access invitations list --json`, and conditional matches with
+`mb access invitations list --json`, the roles and what each opens with
+`mb access roles --json`, and conditional matches with
 `mb access test --email ADDRESS --json`.
 Agents do not run access-changing commands unless a person tells them to.
 Writes require that person's explicit one-hour `access:write` device grant:
@@ -718,6 +720,8 @@ an access change too: an agent runs it only when a person tells them to, and
 gives the link to that person alone.
 
 Read team homes with `mb curation home --json` or `mb curation teams view ROLE`.
+A team is a role named under `teams:` on a group in `shell.yml`; only those have
+a home, alert editors and team alerts. Access roles such as viewer are no teams.
 Agents do not run curation-changing commands unless a person tells them to.
 Curation writes use the same explicit access:write grant and local dry-run.
 Restore requires fresh sign-in and resolves curation against served definitions.

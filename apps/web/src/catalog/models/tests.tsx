@@ -140,20 +140,24 @@ function BuildLines({ data }: { data: ModelTests }) {
   );
 }
 
-/** The test results of the model page header. Nothing when there are none or they are out of reach. */
-export function ModelTestsBadge({ name }: { name: string }) {
-  const tests = useQuery(modelTestsQuery(name));
-  if (!tests.data) return null;
-  const text = testsBadgeText(tests.data);
-  if (text === null) return null;
-  return (
-    <div className="mt-1 text-meta text-ink-secondary">
-      <p className="m-0" aria-label="Test results">
-        {text}
-      </p>
-      <BuildLines data={tests.data} />
-    </div>
+/** The newest result of each test: how many pass, warn, fail and ran, and when. */
+export function testCounts(data: ModelTests) {
+  const latest = data.tests.flatMap((test) =>
+    test.latest === null ? [] : [test.latest],
   );
+  return {
+    passed: latest.filter((result) => result.status === "pass").length,
+    warned: latest.filter((result) => result.status === "warn").length,
+    failed: latest.filter(
+      (result) => result.status === "fail" || result.status === "error",
+    ).length,
+    total: latest.length,
+    at:
+      latest
+        .map((result) => result.recorded_at)
+        .sort()
+        .at(-1) ?? null,
+  };
 }
 
 function StatusMark({

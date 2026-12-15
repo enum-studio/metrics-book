@@ -130,6 +130,7 @@ export const openApiApp = createApp({
     stop: notCalled,
   },
   warehouseResources: { get: notCalled, set: notCalled, reset: notCalled },
+  secrets: { list: notCalled, hints: notCalled },
   notificationSettings: { get: notCalled, set: notCalled },
   savedViews: { list: notCalled, create: notCalled, remove: notCalled },
   resourceUsage: { one: notCalled, list: notCalled },
@@ -334,6 +335,7 @@ export const contractDependencies = {
     set: invalidInput,
     reset: invalidInput,
   },
+  secrets: { list: invalidInput, hints: invalidInput },
   notificationSettings: { get: invalidInput, set: invalidInput },
   savedViews: {
     list: invalidInput,

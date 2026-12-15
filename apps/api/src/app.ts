@@ -6,6 +6,8 @@ import type { TeamAlerts } from "./services/team-alerts.js";
 import type { AlertEditors } from "./services/alert-editors.js";
 import { warehouseResourceRoutes } from "./rest/warehouse-resources.js";
 import type { WarehouseResources } from "./services/warehouse-resources.js";
+import { secretRoutes } from "./rest/secrets.js";
+import type { Secrets } from "./services/secrets.js";
 import { modelSqlRoutes } from "./rest/model-sql.js";
 import { modelTestsRoutes } from "./rest/model-tests.js";
 import type { createModelSqlService } from "./services/model-sql.js";
@@ -234,6 +236,8 @@ export type AppDeps = {
   queries?: QueryService;
   preferences?: ReturnType<typeof createPreferences>;
   warehouseResources?: WarehouseResources;
+  /** What the containers report of their secrets; main.ts builds it. */
+  secrets?: Pick<Secrets, "list" | "hints">;
   notificationSettings?: ReturnType<typeof createNotificationSettings>;
   teamAlerts?: TeamAlerts;
   alertEditors?: AlertEditors;
@@ -898,6 +902,11 @@ export function createApp(
         crossSite,
       ),
     );
+  if (deps.secrets)
+    app.route(
+      "/api/v1/admin",
+      secretRoutes(authenticate, resources.api, deps.secrets, crossSite),
+    );
   if (deps.notificationSettings)
     app.route(
       "/api/v1",
@@ -1228,11 +1237,12 @@ export function createApp(
     const context = await deps.auth.$context;
     const error = c.req.query("error");
     const devSignIn = servedAuthRoutes(context).has("POST /dev/sign-in");
+    // An accepted claim keeps its expires_at, which no longer ends anything.
     const devEmail = devSignIn
       ? (
           await deps.pool.query<{ email: string }>(
             `select email from access_assignment where provider='dev' and email='dev@metrics-book.test'
-          and state in ('active','pending') and (expires_at is null or expires_at>now())
+          and (state='active' or (state='pending' and expires_at>now()))
           order by created_at,id limit 1`,
           )
         ).rows[0]?.email

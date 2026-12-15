@@ -1,0 +1,117 @@
+import { dehydrate, focusManager, onlineManager } from "@tanstack/react-query";
+import { act } from "react";
+import { afterEach, expect, it } from "vitest";
+import { keepAnswers } from "../api/kept-answers";
+import { closeSecrets, SENSITIVE, ROWS, showSecrets } from "./secrets.fixture";
+import { secretHintsQuery, secretsQuery } from "./secrets-data";
+
+// Security test 7 of docs/specs/2026-12-15-secrets-screen.md: after the page
+// closes, no name and no hint is in any storage, in the address or in the
+// query cache. All names and hints here are made up.
+
+afterEach(() => {
+  closeSecrets();
+  localStorage.clear();
+  sessionStorage.clear();
+});
+
+const stored = (storage: Storage) =>
+  JSON.stringify(Object.fromEntries(Object.entries(storage)));
+
+/** Every place a page could leave a name or a hint behind, as one string. */
+async function everywhere(
+  client: Awaited<ReturnType<typeof showSecrets>>["client"],
+) {
+  const databases =
+    typeof indexedDB === "undefined" || !("databases" in indexedDB)
+      ? []
+      : await indexedDB.databases();
+  return JSON.stringify({
+    local: stored(localStorage),
+    session: stored(sessionStorage),
+    address: location.href,
+    indexed: databases,
+    cache: dehydrate(client, { shouldDehydrateQuery: () => true }),
+    queries: client
+      .getQueryCache()
+      .getAll()
+      .map(({ queryKey, state }) => ({ queryKey, data: state.data })),
+  });
+}
+
+it("leaves no name or hint in storage, the address or the query cache once the page closes", async () => {
+  const shown = await showSecrets();
+  const stop = keepAnswers(shown.client, sessionStorage);
+  // The page is open and shows them.
+  expect(shown.container.textContent).toContain("k3P9");
+  expect(shown.container.textContent).toContain(ROWS[1]?.name);
+  // A tab that goes away while the page is open keeps its answers: not these.
+  act(() => {
+    window.dispatchEvent(new Event("pagehide"));
+  });
+  // While it is open the answers are in memory, and nowhere else.
+  const open = JSON.stringify({
+    local: stored(localStorage),
+    session: stored(sessionStorage),
+    address: location.href,
+  });
+  for (const each of SENSITIVE) expect(open).not.toContain(each);
+
+  await shown.unmount();
+  const closed = await everywhere(shown.client);
+  for (const each of SENSITIVE) expect(closed).not.toContain(each);
+  expect(shown.client.getQueryCache().find({ queryKey: ["secrets"] })).toBe(
+    undefined,
+  );
+  expect(shown.container.textContent).toBe("");
+  act(() => {
+    window.dispatchEvent(new Event("pagehide"));
+  });
+  const after = await everywhere(shown.client);
+  for (const each of SENSITIVE) expect(after).not.toContain(each);
+  stop();
+});
+
+it("keeps the search text in the page, not in storage or the address", async () => {
+  const shown = await showSecrets();
+  const field = shown.container.querySelector<HTMLInputElement>(
+    "input[aria-label='Find a secret']",
+  );
+  if (!field) throw new Error("Missing the search field");
+  act(() => {
+    Object.getOwnPropertyDescriptor(
+      HTMLInputElement.prototype,
+      "value",
+    )?.set?.call(field, "shopify-ish-search");
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  window.dispatchEvent(new Event("pagehide"));
+  const place = await everywhere(shown.client);
+  expect(place).not.toContain("shopify-ish-search");
+});
+
+it("does not read the answers again on focus, on reconnect or on a timer", async () => {
+  const shown = await showSecrets();
+  const before = shown.asked.length;
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 50));
+  try {
+    // The query library's own switches: it ignores a made-up window event.
+    await act(async () => {
+      focusManager.setFocused(false);
+      focusManager.setFocused(true);
+      await settle();
+    });
+    expect(shown.asked).toHaveLength(before);
+    await act(async () => {
+      onlineManager.setOnline(false);
+      onlineManager.setOnline(true);
+      await settle();
+    });
+    expect(shown.asked).toHaveLength(before);
+  } finally {
+    focusManager.setFocused(undefined);
+    onlineManager.setOnline(true);
+  }
+  for (const query of [secretsQuery, secretHintsQuery])
+    expect(query.refetchInterval).toBe(false);
+});

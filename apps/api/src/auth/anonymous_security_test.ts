@@ -699,6 +699,8 @@ it("opens demo screens and me without granting access to settings data", async (
     "/api/v1/admin/policy-tags/pii/people",
     "/api/v1/admin/connections",
     "/api/v1/admin/audit",
+    "/api/v1/admin/secrets",
+    "/api/v1/admin/secrets/hints",
     "/api/v1/ops/top",
   ]) {
     expect((await app.request(privatePath)).status, privatePath).toBe(401);
@@ -740,6 +742,7 @@ it("opens demo screens and me without granting access to settings data", async (
     kind: "anonymous",
     id: "anonymous",
     may_admin: false,
+    may_open_secrets: false,
   });
   expect(Reflect.get(profile as object, "access_version")).toMatch(
     /^[0-9a-f]{16}$/,
@@ -843,6 +846,7 @@ it("checks the inner authentication and screen lists without the app gate", asyn
   );
   for (const path of [
     "/api/v1/admin/audit",
+    "/api/v1/admin/secrets",
     "/api/v1/ops/metrics",
     "/api/v1/new-read",
   ])

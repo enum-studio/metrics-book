@@ -465,6 +465,11 @@ const notreeScreens = [
   }),
   createRoute({
     getParentRoute: () => notreeRoute,
+    path: "settings/secrets",
+    component: lazyRouteComponent(() => import("./settings/secrets")),
+  }),
+  createRoute({
+    getParentRoute: () => notreeRoute,
     path: "settings/alerts",
     validateSearch: alertRulesSearch,
     component: lazyRouteComponent(() => import("./settings/alert-rules")),

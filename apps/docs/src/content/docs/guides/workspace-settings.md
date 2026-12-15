@@ -17,6 +17,45 @@ description: Find settings for a running workspace and set DuckDB profiling limi
 
 The anonymous demo shows example settings. Use a signed-in deployment to change account preferences or administer the workspace.
 
+## See which secrets are set
+
+**Settings > Secrets** answers "is the Shopify token set, what uses it, and when
+do we replace it?" without anyone opening a secrets provider. A project decides
+who sees what, in three levels. Each needs the one before it, and only admins
+have them by default. [Let someone other than an admin see secrets](/docs/guides/access-policies/#let-someone-other-than-an-admin-see-secrets)
+
+| Level | The person sees |
+| --- | --- |
+| Open | How many secrets are set, missing or due for rotation, and when the api and the jobs container last reported. No name. |
+| Names | Also each name, what it is for, what uses it, whether it is required, set or missing, when it was set and when to replace it. A person who may see only some names is told how many more there are. |
+| Hints | Also the last four characters of the values that may show them. |
+
+No level shows a value. The page has no reveal, and the api never sends one, so
+a person who needs the value asks whoever holds the secrets provider. The page
+shows what the containers reported, and a report can be missing or old. A
+notice says when the api or the jobs container has not reported, last reported
+more than three hours ago, or runs another version. Its rows then show their
+last state without a hint.
+
+Only the api and the jobs container report. A secret that another container
+uses, such as the alert sender, shows "Not reported" with that container's
+name: ask whoever runs the server. "Held on the server" marks a secret that only
+the server itself holds. When the api and the jobs container hold the same name, the page shows one
+line while they agree and one line each when their state, dates or last four
+characters differ.
+
+A last four shows only for a secret the vendor generated, such as an API token.
+A password or a key a person chose would give away too much, so it shows "No
+hint". Add `hint: last4` to the entry in `secrets.yml` for each vendor token
+you add. `mb check` refuses it on a name that looks like a password or a key.
+The change goes through a pull request, like any change to `secrets.yml`, and
+takes effect when the images are rebuilt.
+
+The dates come from the reports. "Set" is the day a report first carried the
+value. "First seen" means the first report already had it, so it may be older.
+"May have been replaced on" means a key that the marks are made with changed,
+and the page cannot tell whether this value did.
+
 ## Keep answers between page loads
 
 The web app keeps each answer it reads in the browser tab, keyed by the page,

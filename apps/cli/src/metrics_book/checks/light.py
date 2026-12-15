@@ -9,18 +9,21 @@ project has no light set: there plain `mb check` stays the area run.
 A Python file under a src/ folder is source, whatever its name. A test beside a
 source file is one in the same folder, or for a Python package in its tests
 folder at the same place below src/<package>: test_<name>.py, <name>_test.py or
-<name>_security_test.py for Python, also with the package folder's name in
-front there (tests/remote/test_remote_device.py for remote/device.py),
+<name>_security_test.py for Python, also with the package folder's name in front
+there (tests/remote/test_remote_device.py for remote/device.py),
 <name>.test.ts(x) or <name>_security_test.ts(x) for TypeScript. A command's
 tests are the folder named for it: commands/check.py selects tests/check/, as
-the tests run the command through the CLI. TESTS_ELSEWHERE names the few
-modules whose tests sit in another folder. A changed conftest.py or *_support.py
-selects the tests of its own folder; one at the root or under apps/cli/tests
-also selects the tests in test_worker_isolation.py that read every fixture's
-scope and xdist group. A support module named like a test, such as
-test_rotation_support.py, is a test only when it defines one, since pytest
-given a file without tests collects nothing and fails. stack/e2e is left out,
-as --e2e runs it, and so is stack/e2e_real, the paid run on a real account.
+the tests run the command through the CLI. TESTS_ELSEWHERE names the few modules
+whose tests sit in another folder. A changed conftest.py selects the tests of
+its own folder; one at the root or under apps/cli/tests also selects the tests
+in test_worker_isolation.py that read every fixture's scope and xdist group. A
+changed *_support.py selects the tests in or below its folder that name it,
+directly or through another support module there, and all tests of its own
+folder when a conftest.py there or above names it. A support module named like a
+test, such as test_rotation_support.py, is a test only when it defines one,
+since pytest given a file without tests collects nothing and fails. stack/e2e is
+left out, as --e2e runs it, and so is stack/e2e_real, the paid run on a real
+account.
 """
 
 import ast
@@ -248,9 +251,10 @@ def select_tests(paths: Sequence[Path]) -> list[Selected]:
             for node in FIXTURE_SCOPE_NODES:
                 add(Selected(FIXTURE_SCOPE_GUARD, SCOPES, path, node))
         if path.suffix == ".py" and PYTHON_SUPPORT.fullmatch(path.name):
-            for test in sorted(path.parent.glob("*")):
-                if test.is_file() and is_test(test):
-                    add(Selected(test, SHARES_SUPPORT, path))
+            if path.is_file() and is_test(path):
+                add(Selected(path, CHANGED))
+            for test in _sharing(path):
+                add(Selected(test, SHARES_SUPPORT, path))
         elif is_test(path):
             add(Selected(path, CHANGED))
         else:
@@ -342,6 +346,33 @@ def _test_runs(
         for invocation in invocations(check, tests, only_tests=True)
         if tests
     ]
+
+
+def _sharing(path: Path) -> list[Path]:
+    """The tests in or below a support file's folder that a change can reach.
+
+    pytest loads a conftest.py without an import, so it reaches all of them. A
+    support module reaches the files that name it, also as a script they start.
+    """
+    folder = [each for each in sorted(path.parent.glob("*.py")) if each.is_file()]
+    tests = [each for each in folder if is_test(each)]
+    if path.name == "conftest.py":
+        return tests
+    below = [each for each in sorted(path.parent.rglob("*.py")) if each.is_file()]
+    above = [each / "conftest.py" for each in path.parents]
+    text = {each: each.read_text() for each in (*below, *above) if each.is_file()}
+    reached: set[Path] = set()
+    waiting = [path]
+    while waiting:
+        named = re.compile(rf"\b{re.escape(waiting.pop().stem)}\b")
+        for each in text.keys() - reached - {path}:
+            if named.search(text[each]):
+                reached.add(each)
+                if each in above:
+                    return tests
+                if PYTHON_SUPPORT.fullmatch(each.name):
+                    waiting.append(each)
+    return [each for each in below if each in reached and is_test(each)]
 
 
 def _beside(path: Path) -> Iterator[Path]:

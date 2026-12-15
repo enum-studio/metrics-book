@@ -525,7 +525,10 @@ it("lists a home saved for an access role apart from the teams, and only clears 
   const page = await context.newPage();
   await page.goto("/admin/curation");
   const left = page.getByRole("table", { name: "Not a team" });
-  await check(left.getByRole("link", { name: "Everything" })).toBeVisible();
+  // A new page loads the whole app first, which a busy machine is slow at.
+  await check(left.getByRole("link", { name: "Everything" })).toBeVisible({
+    timeout: 30_000,
+  });
   await check(
     page.getByRole("table", { name: "Teams" }).getByText("Everything"),
   ).toHaveCount(0);
