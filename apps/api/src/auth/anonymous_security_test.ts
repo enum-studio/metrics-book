@@ -64,6 +64,7 @@ import {
 } from "../../test/project-catalog.js";
 import { logger } from "../../test/log-sink.js";
 import { createApp } from "../app.js";
+import { createMapTiles } from "../services/map-tiles.js";
 import { loadConfig } from "../config.js";
 import { createAuthorizer } from "../access/authorize.js";
 import { createAuditLog } from "../audit/audit-log.js";
@@ -369,6 +370,7 @@ function start(
       pageService,
       book: createBookService({ pages, pageService, catalog, queries, audit }),
       quality: createQualityService(common),
+      mapTiles: createMapTiles({ pool }),
       goals: createGoalsService({
         pages: goalsPages(fixture.ask.margin),
         catalog: createCatalogService({
