@@ -36,6 +36,7 @@ export function exportSections(
 /** A section with each block's place in the page's file, which names it in the page read. */
 export type PlacedSection = {
   title?: string;
+  hint?: string;
   index: number;
   blocks: {
     block: Page["sections"][number]["blocks"][number];
@@ -62,6 +63,7 @@ export function placedSections(
       : [
           {
             ...(section.title === undefined ? {} : { title: section.title }),
+            ...(section.hint === undefined ? {} : { hint: section.hint }),
             index,
             blocks,
           },

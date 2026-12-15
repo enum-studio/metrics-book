@@ -7,6 +7,8 @@ import { meQuery } from "../shell/theme";
 import { useViewing } from "../shell/viewing";
 import { pageQuery, shellQuery, type Page, type Shell } from "./data";
 import {
+  filtersOf,
+  openFilters,
   pageFilters,
   WEEK_DAYS,
   type FilterSearch,
@@ -120,7 +122,8 @@ export function useSharedPerson(): string | undefined {
  * address with none gains the shared values, replacing the history entry.
  * After arrival, every change of the address on the same page (a control, a
  * removed value, Clear filters, the back button) is written to the shared
- * state for the page's own filters, and only those.
+ * state for the page's own filters, and only those. A filter the page needs is
+ * the exception: an address that leaves it open gains the shared value again.
  *
  * A change of person on an open page (a view as another person starts or
  * ends) is an arrival too, except that an address naming the page's filters is
@@ -159,7 +162,7 @@ export function useSharedFilters({
     () =>
       shell === undefined || page === undefined
         ? undefined
-        : shell.filters.filter((filter) => page.filters.includes(filter.name)),
+        : filtersOf(shell, page),
     [shell, page],
   );
   const own = (search: FilterSearch) =>
@@ -186,6 +189,19 @@ export function useSharedFilters({
       // The filled address has landed, or the person moved first.
       current = { ...current, fill: undefined, carried: false };
       setArrival(current);
+    }
+    if (current.fill === undefined && !current.carried) {
+      // A link to the page already open, or Back, leaves out what the page
+      // needs: the value chosen last stays.
+      const fill = arrivalSearch(
+        address,
+        openFilters(declared, address),
+        readShared(person),
+      );
+      if (fill !== undefined) {
+        current = { ...current, from: own(address), fill };
+        setArrival(current);
+      }
     }
   }
   const settled =

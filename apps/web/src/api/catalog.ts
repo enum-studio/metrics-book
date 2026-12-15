@@ -19,6 +19,19 @@ export type TestCounts = NonNullable<ModelTests["latest_build"]>["counts"];
 /** Past results per test the page shows, the API's default. */
 const HISTORY = "10";
 
+/** The pages of the book that show a metric the model feeds. */
+export const modelPagesQuery = (name: string) =>
+  queryOptions({
+    queryKey: ["catalog", "model-pages", name],
+    queryFn: ({ signal }) =>
+      read(
+        api.GET("/api/v1/catalog/models/{name}/pages", {
+          params: { path: { name } },
+          signal,
+        }),
+      ),
+  });
+
 /** One query per model: the badge, the tab and the column chips all read it. */
 export const modelTestsQuery = (name: string) =>
   queryOptions({

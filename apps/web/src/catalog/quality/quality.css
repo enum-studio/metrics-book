@@ -42,19 +42,25 @@
   line-height: 1.1;
 }
 
-/* A dimension's or an area's share of its points, as a bar. */
+/* A dimension's or an area's share of its points, as a bar. The svg is not
+   stretched, so both ends of the track and of the filled part stay round. The
+   track shows on its own, as an empty bar has the most to fix. */
 .quality-bar {
   display: block;
   width: 100%;
-  height: var(--space-2);
-  overflow: hidden;
-  border-radius: var(--radius-round);
+  height: calc(var(--space-1) * 1.5);
+}
+.quality-bar rect {
+  rx: calc(var(--space-1) * 0.75);
 }
 .quality-bar-track {
-  fill: var(--mb-sunken);
+  fill: color-mix(in srgb, var(--mb-ink) 14%, transparent);
 }
 .quality-bar-fill {
   fill: var(--mb-current);
+}
+.quality-bar[data-full] .quality-bar-fill {
+  fill: color-mix(in srgb, var(--mb-current) 50%, var(--mb-surface));
 }
 
 .quality-legend {
@@ -84,6 +90,9 @@
 }
 .quality-line-dataset {
   border-top: 2px dotted var(--mb-cat-3);
+}
+.quality-line-page {
+  border-top: 2px dashed var(--mb-cat-5);
 }
 /* Dash and dot, as the chart's source line. */
 .quality-line-source {

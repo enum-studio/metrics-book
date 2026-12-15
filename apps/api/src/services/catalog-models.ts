@@ -1,5 +1,11 @@
 import { z } from "zod";
+import {
+  type CatalogGraph,
+  type GraphNode,
+  visibilityKey,
+} from "./catalog-graph.js";
 import { catalogStamp, type CatalogStamp } from "./catalog-shapes.js";
+import type { CatalogVisibility } from "./visibility.js";
 
 /** Most models one page of a folder or a model list holds. */
 export const MODEL_LIST_LIMIT = 200;
@@ -7,7 +13,8 @@ export const MODEL_LIST_DEFAULT = 100;
 export const MODEL_FILTERS = ["failing", "not_built", "undocumented"] as const;
 export type ModelFilter = (typeof MODEL_FILTERS)[number];
 
-export type ModelsRow = {
+/** What MODELS_STATEMENT answers. */
+export type ModelNodeRow = {
   id: string;
   name: string;
   label: string | null;
@@ -16,10 +23,16 @@ export type ModelsRow = {
   template: string | null;
   path: string | null;
   materialization: string | null;
+  unique_id: string | null;
   can_describe_all: boolean;
+};
+/** What MODEL_BUILDS_STATEMENT answers; not asked for a caller who may not see builds. */
+export type ModelBuildRow = {
+  id: string;
   last_run_at: Date | null;
   last_built_at: Date | null;
   built_in_last_run: boolean | null;
+  stopped_in_last_run: boolean;
   passed: number | null;
   failed: number | null;
 };
@@ -54,6 +67,11 @@ export const catalogModel = z.object({
     })
     .nullable(),
   failing: z.boolean(),
+  /**
+   * The last run tried the model and it failed or was skipped for a failure
+   * before it, or no run ever built it. A model the last run left alone, as
+   * a run that builds only what changed does, is not counted.
+   */
   not_built: z.boolean(),
   undocumented: z.boolean(),
   /** How many metrics the caller sees read the model. */
@@ -124,6 +142,18 @@ export const modelListAnswer = z.object({
   catalog: catalogStamp,
 });
 export type ModelListAnswer = z.infer<typeof modelListAnswer>;
+
+/** The pages of the book that show a metric this model feeds. */
+export const modelPagesAnswer = z.object({
+  pages: z.array(
+    z.object({
+      path: z.string(),
+      title: z.string(),
+      kind: z.enum(["dashboard", "guide"]),
+    }),
+  ),
+});
+export type ModelPagesAnswer = z.infer<typeof modelPagesAnswer>;
 
 /** A model the caller sees, with its file when the caller may see it. */
 export type PlacedModel = CatalogModel & {
@@ -341,15 +371,74 @@ export function modelList(
   });
 }
 
+/**
+ * The metrics the caller sees that read each dbt model: through a semantic
+ * model that reads it, by the model or one of its fields. The way there goes
+ * only through nodes the caller sees, as lineage does. Read from the kept
+ * graph, once per visibility.
+ */
+export function modelMetrics(
+  graph: CatalogGraph,
+  allowed: CatalogVisibility,
+): ReadonlyMap<string, ReadonlySet<GraphNode>> {
+  return graph.kept(`metrics by model\u0000${visibilityKey(allowed)}`, () => {
+    const visible = graph.visible(allowed);
+    const seen = new Set(visible.map((node) => node.id));
+    const metrics = new Map(
+      visible
+        .filter(
+          (node) =>
+            node.kind === "metric" &&
+            !node.hidden &&
+            !node.id.startsWith("template:"),
+        )
+        .map((node) => [node.id, node]),
+    );
+    const below = (id: string, type: string) =>
+      (graph.down.get(id) ?? []).filter((edge) => edge.type === type);
+    const read = new Map<string, ReadonlySet<GraphNode>>();
+    for (const model of graph.nodes) {
+      if (model.kind !== "dbt_model") continue;
+      const found = new Set<GraphNode>();
+      for (const reads of below(model.id, "reads")) {
+        if (reads.level !== "table" || !seen.has(reads.child)) continue;
+        for (const owner of [
+          reads.child,
+          ...below(reads.child, "contains")
+            .map((edge) => edge.child)
+            .filter((id) => seen.has(id)),
+        ])
+          for (const uses of below(owner, "uses")) {
+            const metric = metrics.get(uses.child);
+            if (metric !== undefined) found.add(metric);
+          }
+      }
+      if (found.size > 0) read.set(model.id, found);
+    }
+    return read;
+  });
+}
+
+/** How many metrics the caller sees read each dbt model. */
+export const metricsByModel = (
+  graph: CatalogGraph,
+  allowed: CatalogVisibility,
+): ReadonlyMap<string, number> =>
+  new Map(
+    [...modelMetrics(graph, allowed)].map(([id, found]) => [id, found.size]),
+  );
+
 /** The caller's placed models from MODELS_STATEMENT rows, and how many it sees but may not place. */
 export function placeModels(
-  rows: readonly ModelsRow[],
+  rows: readonly ModelNodeRow[],
   options: {
+    /** Each model's build, by id; empty when the caller may not see builds. */
+    builds: ReadonlyMap<string, ModelBuildRow>;
     /**
      * The model's file from dbt_project.yml when the caller may see it,
      * else undefined: the catalog tree's rule and path check.
      */
-    fileOf: (row: ModelsRow) => string | undefined;
+    fileOf: (row: ModelNodeRow) => string | undefined;
     text: (value: string | null, id: string) => string | null;
     summary: (value: string | null) => string;
     metrics: ReadonlyMap<string, number>;
@@ -359,7 +448,8 @@ export function placeModels(
   let unplaced = 0;
   let lastRunAt: string | null = null;
   for (const row of rows) {
-    lastRunAt ??= row.last_run_at?.toISOString() ?? null;
+    const build = options.builds.get(row.id);
+    lastRunAt ??= build?.last_run_at?.toISOString() ?? null;
     const file = options.fileOf(row);
     if (file === undefined) {
       unplaced++;
@@ -368,9 +458,9 @@ export function placeModels(
     const text = options.text(row.description, row.id) ?? "";
     const description = options.summary(text) || null;
     const tests =
-      row.passed === null || row.failed === null
+      build === undefined || build.passed === null || build.failed === null
         ? null
-        : { passed: row.passed, failed: row.failed };
+        : { passed: build.passed, failed: build.failed };
     models.push({
       id: row.id,
       name: row.name,
@@ -381,11 +471,16 @@ export function placeModels(
       from_template: row.template !== null,
       folder: file.split("/").slice(0, -1).join("/"),
       file,
-      last_built_at: row.last_built_at?.toISOString() ?? null,
-      built_in_last_run: row.built_in_last_run,
+      last_built_at: build?.last_built_at?.toISOString() ?? null,
+      built_in_last_run: build?.built_in_last_run ?? null,
       tests,
       failing: (tests?.failed ?? 0) > 0,
-      not_built: row.built_in_last_run === false,
+      // A run inlines an ephemeral model where it is read and builds none.
+      not_built:
+        build !== undefined &&
+        build.last_run_at !== null &&
+        row.materialization !== "ephemeral" &&
+        (build.stopped_in_last_run || build.last_built_at === null),
       undocumented: text.trim() === "",
       metric_count: options.metrics.get(row.id) ?? 0,
       text,

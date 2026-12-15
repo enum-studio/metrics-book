@@ -910,3 +910,447 @@ def test_an_order_over_a_dataset_s_own_tagged_dimension_is_refused(
     refusals = by_code(root)[codes.POLICY_TAGS_VALUE_ORDER_TAGGED]
 
     assert [each["value"] for each in refusals] == ["fct_notes.buyer", "notes.buyer"]
+
+
+SALARY = """\
+  salary:
+    description: What people are paid.
+    applies_when: Pay columns.
+    examples: [salary]
+    mask: "null"
+    aggregates: {aggregates}
+"""
+PLAN_DBT = """\
+models:
+  - name: fct_payroll
+    columns:
+      - name: employee
+        data_type: string
+      - name: salary
+        data_type: numeric
+        meta: {{ policy_tags: [salary] }}
+  - name: fct_plan
+    columns:
+      - name: metric_name
+        data_type: string
+      - name: target_date
+        data_type: date
+      - name: target_value
+        data_type: numeric
+        meta: {shared}
+      - name: salary_cost_target_value
+        data_type: numeric
+        meta: {{ policy_tags: [salary] }}
+"""
+PLAN_AML = """\
+Model fct_payroll {{
+  type: 'table'
+  data_source_name: 'serve'
+  table_name: 'marts.fct_payroll'
+  dimension employee {{
+    type: 'text'
+    definition: @sql {{{{ #SOURCE.employee }}}};;
+  }}
+  dimension salary {{
+    type: 'number'
+    definition: @sql {{{{ #SOURCE.salary }}}};;
+  }}
+  measure total_salary {{
+    type: 'number'
+    definition: @aql sum(fct_payroll.salary) ;;
+  }}
+}}
+Model fct_plan {{
+  type: 'table'
+  data_source_name: 'serve'
+  table_name: 'marts.fct_plan'
+  dimension metric_name {{
+    type: 'text'
+    definition: @sql {{{{ #SOURCE.metric_name }}}};;
+  }}
+  dimension target_date {{
+    type: 'date'
+    definition: @sql {{{{ #SOURCE.target_date }}}};;
+  }}
+  dimension target_value {{
+    type: 'number'
+    definition: @sql {{{{ #SOURCE.target_value }}}};;
+  }}
+  measure total_target_value {{
+    type: 'number'
+    definition: @aql sum(fct_plan.target_value) ;;
+  }}
+  measure total_salary_cost_target_value {{
+    type: 'number'
+    definition: @sql sum({{{{ #SOURCE.salary_cost_target_value }}}}) ;;
+  }}
+}}
+Dataset people {{
+  models: [fct_payroll, fct_plan]
+  metric salary_cost {{
+    type: 'number'
+    definition: @aql {salary_cost} ;;
+  }}
+  metric headcount {{
+    type: 'number'
+    definition: @aql count(fct_payroll) ;;
+  }}
+  metric plan_headcount {{
+    type: 'number'
+    definition: @aql fct_plan.total_target_value
+      | where(fct_plan.metric_name == 'headcount') ;;
+  }}
+{plan}
+}}
+"""
+ON_SHARED = """\
+  metric plan_salary_cost {
+    type: 'number'
+    definition: @aql fct_plan.total_target_value
+      | where(fct_plan.metric_name == 'salary_cost') ;;
+  }"""
+
+
+def plan_project(
+    tmp_path: Path,
+    *,
+    tags: str = SALARY.format(aggregates="deny"),
+    salary_cost: str = "fct_payroll.total_salary",
+    plan: str = ON_SHARED,
+    shared: str = "{}",
+    metrics: str = "[salary_cost, headcount]",
+) -> Path:
+    """A payroll cost and a headcount whose targets share fct_plan.target_value."""
+    root = project(tmp_path, tags)
+    (root / "transform/models/shop.yml").write_text(PLAN_DBT.format(shared=shared))
+    (root / "semantic/models/dim_customers.model.aml").write_text(
+        PLAN_AML.format(salary_cost=salary_cost, plan=plan)
+    )
+    (root / "records").mkdir()
+    (root / "records/budget.yml").write_text(
+        f"attach:\n  metrics: {metrics}\n  date: period\n"
+        "fields:\n  - { name: value, type: number, required: true }\n"
+        "edit: owner\npublish: true\n"
+    )
+    return root
+
+
+def targets_untagged(root: Path) -> list[dict[str, object]]:
+    return by_code(root).get(codes.POLICY_TAGS_TARGET_UNTAGGED, [])
+
+
+def test_a_tagged_metric_whose_targets_share_an_untagged_column_warns_and_passes(
+    tmp_path: Path,
+) -> None:
+    root = plan_project(tmp_path)
+
+    (warning,) = targets_untagged(root)
+
+    assert warning["severity"] == "warning"
+    assert warning["value"] == "fct_plan.target_value"
+    assert str(warning["field"]).endswith(".aml:people.plan_salary_cost")
+    assert str(warning["what"]) == (
+        "salary_cost carries the policy tag salary and takes targets "
+        "(records/budget.yml), which are published in fct_plan.target_value "
+        "without the tag"
+    )
+    suggestion = str(warning["suggestion"])
+    assert "salary_cost_target_value" in suggestion
+    assert "meta: { policy_tags: [salary] }" in suggestion
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "metrics_book.checks.policy_tags",
+            str(root / "records/budget.yml"),
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == 0, result.stdout
+    assert codes.POLICY_TAGS_TARGET_UNTAGGED in result.stdout
+
+
+@pytest.mark.parametrize(
+    "definition",
+    [
+        "fct_plan.total_salary_cost_target_value",
+        # A level divides by days, and no day holds a target.
+        "safe_divide(fct_plan.total_salary_cost_target_value,"
+        " count_distinct(fct_plan.target_date))",
+    ],
+)
+def test_targets_in_a_tagged_column_of_their_own_are_silent(
+    tmp_path: Path, definition: str
+) -> None:
+    plan = ON_SHARED.split("    definition:")[0]
+    plan += f"    definition: @aql {definition} ;;\n  }}"
+
+    assert targets_untagged(plan_project(tmp_path, plan=plan)) == []
+
+
+def test_a_plan_that_still_falls_back_to_the_shared_column_warns(
+    tmp_path: Path,
+) -> None:
+    plan = ON_SHARED.replace(
+        "fct_plan.total_target_value\n",
+        "coalesce(fct_plan.total_salary_cost_target_value,"
+        " fct_plan.total_target_value)\n",
+    )
+
+    (warning,) = targets_untagged(plan_project(tmp_path, plan=plan))
+
+    assert warning["value"] == "fct_plan.target_value"
+
+
+def test_a_plan_column_whose_type_is_jinja_warns(tmp_path: Path) -> None:
+    # The ecommerce template writes target_value's type so.
+    root = plan_project(tmp_path)
+    models = root / "transform/models/shop.yml"
+    written = "      - name: target_value\n        data_type: "
+    jinja = "\"{{ 'numeric' if target.type == 'bigquery' else 'decimal(18, 4)' }}\""
+    assert f"{written}numeric" in models.read_text()
+    models.write_text(
+        models.read_text().replace(f"{written}numeric", f"{written}{jinja}")
+    )
+
+    assert len(targets_untagged(root)) == 1
+
+
+def test_targets_in_a_tagged_shared_column_are_silent(tmp_path: Path) -> None:
+    root = plan_project(tmp_path, shared="{ policy_tags: [salary] }")
+
+    assert targets_untagged(root) == []
+
+
+def test_a_plan_no_record_type_fills_warns_too(tmp_path: Path) -> None:
+    root = plan_project(tmp_path, metrics="[headcount]")
+
+    (warning,) = targets_untagged(root)
+
+    assert "salary_cost" in str(warning["what"])
+    assert "(plan_salary_cost)" in str(warning["what"])
+
+
+@pytest.mark.parametrize(
+    ("salary", "salary_cost"),
+    [
+        # A year of an amount is no mask.
+        (
+            SALARY.format(aggregates="count_only").replace('"null"', "year"),
+            "count(fct_payroll.salary)",
+        ),
+        # The API refuses the product, yet sums the targets for every reader.
+        (SALARY.format(aggregates="allowed"), "sum(fct_payroll.salary * 2)"),
+    ],
+)
+def test_a_tag_that_cannot_hide_a_total_asks_for_another(
+    tmp_path: Path, salary: str, salary_cost: str
+) -> None:
+    def found(name: str, aggregates: str, shared: str) -> list[dict[str, object]]:
+        pay = SALARY.format(aggregates=aggregates).replace("  salary:", "  pay:")
+        return targets_untagged(
+            plan_project(
+                tmp_path / name,
+                tags=salary + pay,
+                salary_cost=salary_cost,
+                shared=shared,
+            )
+        )
+
+    for name, shared in (("none", "{}"), ("same", "{ policy_tags: [salary] }")):
+        (warning,) = found(name, "deny", shared)
+        assert "a tag of its own" in str(warning["suggestion"])
+    assert len(found("open", "allowed", "{ policy_tags: [pay] }")) == 1
+    assert found("hidden", "deny", "{ policy_tags: [pay] }") == []
+
+
+@pytest.mark.parametrize(
+    "definition",
+    [
+        "sum(case when {{ #SOURCE.metric_name }} = 'salary_cost'"
+        " then {{ #SOURCE.salary_cost_target_value }} end)",
+        "sum({{ #SOURCE.salary_cost_target_value }})"
+        " filter (where {{ #SOURCE.metric_name }} = 'salary_cost')",
+    ],
+)
+def test_the_name_a_plan_measure_picks_rows_by_holds_no_target(
+    tmp_path: Path, definition: str
+) -> None:
+    plan = ON_SHARED.replace(
+        "fct_plan.total_target_value", "fct_plan.total_salary_cost_target_value"
+    )
+    root = plan_project(tmp_path, plan=plan)
+    aml = root / "semantic/models/dim_customers.model.aml"
+    old = "sum({{ #SOURCE.salary_cost_target_value }})"
+    assert old in aml.read_text()
+    aml.write_text(aml.read_text().replace(old, definition))
+
+    assert targets_untagged(root) == []
+
+
+def test_two_models_that_differ_by_case_keep_their_own_tags(tmp_path: Path) -> None:
+    root = budget_project(tmp_path)
+    aml = root / "semantic/models/fct_notes.model.aml"
+    other = aml.read_text().replace("Model fct_notes", "Model FCT_NOTES")
+    (root / "semantic/models/other.model.aml").write_text(
+        other.replace("marts.fct_notes", "marts.open_notes")
+    )
+    with (root / "semantic/metric_values.yml").open("a") as values:
+        values.write("value_order:\n  fct_notes.customer_email: [a]\n")
+
+    assert codes.POLICY_TAGS_VALUE_ORDER_TAGGED in by_code(root)
+
+
+def test_a_project_without_a_tag_on_its_metrics_is_silent(tmp_path: Path) -> None:
+    root = plan_project(tmp_path)
+    (root / "access/policy_tags.yml").unlink()
+    models = root / "transform/models/shop.yml"
+    models.write_text(models.read_text().replace("{ policy_tags: [salary] }", "{}"))
+    budget = root / "records/budget.yml"
+    budget.write_text(budget.read_text().replace("[salary_cost, headcount]", "any"))
+    assert by_code(root) == {}
+
+
+@pytest.mark.parametrize(
+    ("aggregates", "salary_cost", "warned"),
+    [
+        # Every reader sees the value, so every reader may see its targets.
+        ("allowed", "fct_payroll.total_salary", False),
+        ("count_only", "count(fct_payroll.salary)", False),
+        ("count_only", "fct_payroll.total_salary", True),
+        ("deny", "count(fct_payroll.salary)", True),
+        # The API refuses a filter on a masked column whatever it aggregates.
+        ("allowed", "count(fct_payroll) | where(fct_payroll.salary > 9)", True),
+        ("count_only", "count(fct_payroll | filter(fct_payroll.salary > 9))", True),
+        # Nor an expression over one, inside an aggregate or not.
+        ("allowed", "sum(fct_payroll.salary * 2)", True),
+        ("count_only", "count(fct_payroll.salary + 1)", True),
+        (
+            "count_only",
+            "count_distinct(case(when: fct_payroll.salary > 9,"
+            " then: fct_payroll.employee))",
+            True,
+        ),
+        # An expression over the total is over a value every reader sees.
+        ("allowed", "fct_payroll.total_salary * 2", False),
+        # `where(x, ...)` gives x.
+        (
+            "allowed",
+            "where(fct_payroll.total_salary, fct_payroll.employee == 'a')",
+            False,
+        ),
+    ],
+)
+def test_only_a_metric_whose_value_is_withheld_warns(
+    tmp_path: Path, aggregates: str, salary_cost: str, warned: bool
+) -> None:
+    root = plan_project(
+        tmp_path, tags=SALARY.format(aggregates=aggregates), salary_cost=salary_cost
+    )
+
+    assert bool(targets_untagged(root)) is warned
+
+
+def test_a_tag_on_the_metric_itself_warns(tmp_path: Path) -> None:
+    root = plan_project(tmp_path, salary_cost="count(fct_payroll)")
+    assert targets_untagged(root) == []
+    aml = root / "semantic/models/dim_customers.model.aml"
+    aml.write_text(
+        aml.read_text().replace(
+            "  metric salary_cost", "  @tag('policy:salary')\n  metric salary_cost"
+        )
+    )
+
+    (warning,) = targets_untagged(root)
+
+    assert warning["value"] == "fct_plan.target_value"
+
+
+def test_a_metric_without_a_plan_metric_warns_on_the_column_the_others_share(
+    tmp_path: Path,
+) -> None:
+    # `any` gives salary_cost a target, and a chain publishes it with the rest.
+    root = plan_project(tmp_path, plan="", metrics="any")
+
+    (warning,) = targets_untagged(root)
+
+    assert warning["value"] == "fct_plan.target_value"
+    assert str(warning["field"]).endswith(".aml:people.salary_cost")
+
+
+def test_the_suggested_column_passes_the_whole_check(
+    repo_root: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = example(repo_root, tmp_path)
+    metric = "total_expected_contribution_profit_excl_vat"
+    own = f"{metric}_target_value"
+    tags = root / "access/policy_tags.yml"
+    tags.write_text(tags.read_text() + SALARY.format(aggregates="deny"))
+    dataset = next(root.rglob("ecommerce_profit.dataset.aml"))
+    dataset.write_text(
+        dataset.read_text().replace(
+            f"  metric {metric} {{", f"  @tag('policy:salary')\n  metric {metric} {{"
+        )
+    )
+    daily = "fct_planning_base__daily_targets"
+    with monkeypatch.context() as untraced:
+        # The warning needs no lineage, and dbt compiles once below.
+        untraced.setattr(policy_tags, "guarded_lineage", lambda *_: None)
+        (warning,) = targets_untagged(root)
+    assert warning["value"] == f"{daily}.target_value"
+
+    def edit(name: str, *changes: tuple[str, str]) -> None:
+        path = next(path for path in root.rglob(name) if "planning_base" in str(path))
+        text = path.read_text()
+        for old, new in changes:
+            assert old in text, old
+            text = text.replace(old, new)
+        path.write_text(text)
+
+    # The date spine keeps mb check from tracing this SQL, so a tagged column
+    # split off inside it would be refused. A mart that selects from it is traced.
+    mart = next(path for path in root.rglob(f"{daily}.sql"))
+    moved = mart.parents[1] / "intermediate/int_planning_base__daily_targets.sql"
+    moved.parent.mkdir(exist_ok=True)
+    moved.write_text(mart.read_text())
+    is_own = f"metric_name = '{metric}'"
+    kept = (
+        "daily_target_sk, target_sk, metric_name, series, target_date, "
+        "dimension_name, dimension_value, record_id, shipping_country_code, channel"
+    )
+    mart.write_text(
+        f"select {kept},\n"
+        f"    case when {is_own} then target_value end as {own},\n"
+        f"    case when {is_own} then null else target_value end as target_value\n"
+        'from {{ ref("int_planning_base__daily_targets") }}\n'
+    )
+    edit(
+        "marts.yml",
+        (
+            "      - name: target_date\n",
+            f"      - name: {own}\n        data_type: *type_decimal_18_4\n"
+            "        description: The profit target.\n"
+            "        meta: { policy_tags: [salary] }\n"
+            "      - name: target_date\n",
+        ),
+    )
+    edit(
+        f"{daily}.model.aml",
+        (
+            "  measure total_target_value {",
+            f"  measure total_{own} {{\n    type: 'number'\n"
+            f"    definition: @sql sum({{{{ #SOURCE.{own} }}}}) ;;\n  }}\n"
+            "  measure total_target_value {",
+        ),
+    )
+    dataset.write_text(
+        dataset.read_text().replace(
+            f"{daily}.total_target_value", f"{daily}.total_{own}"
+        )
+    )
+
+    found = by_code(root)
+    found.pop(codes.POLICY_TAGS_DECLASSIFIED, None)
+    assert found == {}

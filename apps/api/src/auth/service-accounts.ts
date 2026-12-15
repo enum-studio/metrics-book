@@ -12,7 +12,11 @@ import type {
   ProjectAccess,
   ServiceAccountDeclaration,
 } from "../access/project-access.js";
-import { accountOfClient, clientIdOf } from "./client-ids.js";
+import {
+  accountOfClient,
+  clientIdOf,
+  SECRETS_READ_SCOPE,
+} from "./client-ids.js";
 import { requestedScope } from "./requested-scope.js";
 
 /** A service account's tokens last this long, and carry no refresh token. */
@@ -300,10 +304,14 @@ export function serviceAccountGuards(
             const name =
               asserted === null ? null : accountOfClient(asserted.clientId);
             if (asserted === null || name === null) return;
-            if (requestedScope(context.body).split(" ").includes("ops:write"))
+            const asked = requestedScope(context.body).split(" ");
+            const restricted = ["ops:write", SECRETS_READ_SCOPE].find((scope) =>
+              asked.includes(scope),
+            );
+            if (restricted !== undefined)
               throw new APIError("BAD_REQUEST", {
                 error: "invalid_scope",
-                error_description: "Service accounts cannot hold ops:write.",
+                error_description: `Service accounts cannot hold ${restricted}.`,
               });
             const declared = keyPairAccount(access, name);
             if (

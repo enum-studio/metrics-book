@@ -77,7 +77,7 @@ export function SidebarLink({
       activeOptions={{ exact: true }}
       activeProps={{}}
     >
-      <Icon size={15} aria-hidden="true" className="shrink-0" />
+      <Icon size={16} aria-hidden="true" className="shrink-0" />
       <span className="min-w-0 flex-1 truncate">{label}</span>
     </Link>
   );
@@ -324,7 +324,7 @@ function FolderRow({
             }}
           >
             <ChevronRight
-              size={13}
+              size={16}
               className={`motion-safe:transition-transform ${isOpen ? "rotate-90" : ""}`}
             />
           </button>
@@ -342,7 +342,7 @@ function FolderRow({
             if (expandable && !isOpen) toggle(folder.path, true);
           }}
         >
-          <Icon size={15} aria-hidden="true" className="shrink-0" />
+          <Icon size={16} aria-hidden="true" className="shrink-0" />
           <span
             className={`min-w-0 flex-1 truncate text-meta ${foldChains ? "font-mono" : ""}`}
           >

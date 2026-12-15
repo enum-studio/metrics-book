@@ -18,10 +18,12 @@ import { answer, credentialRefusal, describeAdmin } from "../admin/routes.js";
 import { connectionList, revokedConnection } from "../admin/shapes.js";
 import type { AppEnv } from "../app.js";
 import type { Authenticate, Resource } from "../auth/authenticate.js";
+import { accessRolesResult } from "../services/access-roles.js";
 import {
   accessTestBody,
   accessTestResult,
   peoplePage,
+  policyTagPeople,
   serviceAccountsResult,
   type AdminPeople,
 } from "../services/admin-people.js";
@@ -36,7 +38,9 @@ callers(
   "list_people",
   "set_person_title",
   "access_test",
+  "list_access_roles",
   "list_service_accounts",
+  "list_policy_tag_people",
 );
 
 export function adminPeopleRoutes(
@@ -90,6 +94,16 @@ export function adminPeopleRoutes(
               },
             ],
           }),
+          ...(path.includes(":tag") && {
+            parameters: [
+              {
+                in: "path",
+                name: "tag",
+                required: true,
+                schema: { type: "string" },
+              },
+            ],
+          }),
           ...(path === "/admin/people" && {
             parameters: [
               {
@@ -134,6 +148,18 @@ export function adminPeopleRoutes(
       services.people(principal, c.get("requestId"), c.req.query()),
   );
   register(
+    "get",
+    "/admin/access/roles",
+    "list_access_roles",
+    {
+      summary: "List the roles access can be given with",
+      description:
+        "Every role the project names or somebody holds, and what each opens by itself: the policies decide it as for a person who holds that role alone and no attribute. A role only a policy condition names is not listed, and giving it still works.",
+    },
+    accessRolesResult,
+    (principal, c) => services.accessRoles(principal, c.get("requestId")),
+  );
+  register(
     "post",
     "/admin/access-test",
     "access_test",
@@ -157,6 +183,19 @@ export function adminPeopleRoutes(
     "List service accounts",
     serviceAccountsResult,
     (principal, c) => services.serviceAccounts(principal, c.get("requestId")),
+  );
+  register(
+    "get",
+    "/admin/policy-tags/:tag/people",
+    "list_policy_tag_people",
+    "List who sees a policy tag's real values",
+    policyTagPeople,
+    (principal, c) =>
+      services.policyTagPeople(
+        principal,
+        c.get("requestId"),
+        c.req.param("tag") ?? "",
+      ),
   );
   register(
     "get",

@@ -219,6 +219,8 @@ it("backup reader dumps noncredential app data but cannot read credentials or wr
           { relation: "device_code" },
           { relation: "jwks" },
           { relation: "kept_answer" },
+          { relation: "map_tile" },
+          { relation: "map_tile_set" },
           { relation: "oauth_access_token" },
           { relation: "oauth_refresh_token" },
           { relation: "page_preview" },
@@ -231,6 +233,8 @@ it("backup reader dumps noncredential app data but cannot read credentials or wr
           { relation: "query_result_row" },
           { relation: "record_published" },
           { relation: "report_preview" },
+          { relation: "secret_report" },
+          { relation: "secret_report_item" },
           { relation: "session" },
           { relation: "sync_caller" },
           { relation: "verification" },
@@ -257,6 +261,12 @@ it("backup reader dumps noncredential app data but cannot read credentials or wr
           // never backed up (backup.py leaves their rows out).
           "select * from compiled_sql",
           "select * from kept_answer",
+          // Each container writes its own report again after a restore.
+          "select hint from secret_report_item",
+          "select key_mark from secret_report",
+          // Public map tiles the map_tiles job fetches again.
+          "select * from map_tile",
+          "select * from map_tile_set",
           "select * from page_preview_catalog_scope",
           "select * from page_preview",
           "select * from sync_caller",
@@ -312,6 +322,10 @@ it("backup reader dumps noncredential app data but cannot read credentials or wr
           "--exclude-table-data=password_credential",
           "--exclude-table-data=compiled_sql",
           "--exclude-table-data=kept_answer",
+          "--exclude-table-data=secret_report",
+          "--exclude-table-data=secret_report_item",
+          "--exclude-table-data=map_tile",
+          "--exclude-table-data=map_tile_set",
         ],
         {
           encoding: "utf8",

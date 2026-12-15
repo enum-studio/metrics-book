@@ -17,6 +17,7 @@ export const NOT_FOUND_CODES = [
   "node_not_found",
   "report_not_found",
   "label_not_found",
+  "policy_tag_not_found",
   "page_not_found",
   "action_not_found",
   "record_type_not_found",
@@ -25,6 +26,7 @@ export const NOT_FOUND_CODES = [
   "model_profile_not_found",
   "ops_not_found",
   "question_not_found",
+  "map_tile_not_found",
 ] as const;
 
 export type NotFoundCode = (typeof NOT_FOUND_CODES)[number];
@@ -107,6 +109,12 @@ export const NOT_FOUND_REFUSALS: Record<
     field: "label",
     suggestion: "List the labels, then ask for one of them by its name.",
   },
+  policy_tag_not_found: {
+    message:
+      "No policy tag with that name is declared. Ask for the list of policy tags.",
+    field: "policy_tag",
+    suggestion: "List the policy tags, then ask for one of them by its name.",
+  },
   page_not_found: {
     message:
       "No page at that path is available to you. Ask for the shell, then use a page it lists.",
@@ -140,6 +148,12 @@ export const NOT_FOUND_REFUSALS: Record<
     message: "No preview of that model is available to you.",
     field: "name",
     suggestion: "Use the model documentation and lineage available to you.",
+  },
+  map_tile_not_found: {
+    message: "The stored street map has no such tile.",
+    field: "version",
+    suggestion:
+      "Read GET /api/v1/map-tiles again, then ask for a tile of that version inside its areas.",
   },
   ops_not_found: {
     message:
@@ -212,6 +226,7 @@ export const SERVICE_CODES = [
   "sync.quota_exceeded",
   "curation.invalid_home",
   "curation.item_replaced",
+  "curation.unknown_team",
   "views.person_required",
   "views.name_exists",
   "views.limit_reached",
@@ -239,6 +254,7 @@ export const SERVICE_CODES = [
   "access.admin_required",
   "access.owner_cannot_query",
   "access.scope_required",
+  "secrets.scope_required",
   "access.assignment_exists",
   "access.stale_revision",
   "access.last_admin",
@@ -323,6 +339,7 @@ export const SERVICE_CODES = [
   "ops_write_uncertain",
   "pages.export_off",
   "pages.export_not_yet",
+  "pages.filter_needed",
   "policy_tags.lineage_untagged",
   "private_key_refused",
   "query_sql_too_large",

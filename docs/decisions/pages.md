@@ -247,6 +247,37 @@ applies it, so the web app, the page read, exports and `get_page` agree.
 
 Revisit when a page needs a default of its own, or several values.
 
+## A page says which filters it shows and which it needs
+
+A page's `filters` entry is a name, or `{name, show: always}`, or `{name,
+needed: one | several}` (15 December 2026). The option sits on the page, not on
+the shell's filter, because the same filter is a detail on one page and the
+whole subject of another.
+
+- **A needed filter is not an entity page.** An entity page has an address per
+  key and its own place in the sidebar. A needed filter stays in the filter
+  bar, is shared with other pages and can take several values.
+- **One rule decides when it is open.** `openFilters`
+  (`packages/charts/src/page-filters.ts`) answers the screen, the page read,
+  exports and the inlined first read. The api refuses with
+  `pages.filter_needed` rather than answer an empty page, which would look like
+  a result.
+- **It is never removed.** Clear filters, a saved view without it and a link
+  that names only other filters all keep the value the reader chose last.
+- **Its list reads a dataset of the page first,** so it offers values the page
+  has data for. The screen, agents and the preview follow the same rule.
+- **An always shown filter can be put away.** Its cross means what every
+  chip's does: off the bar, value and all, to wait under "+ Filter". The
+  address holds that as the filter's name with no value (`country=`), so Back,
+  a copied link and a saved view keep it, and the Default tab, whose address
+  names nothing, brings the page's own bar back. Other pages are not told,
+  except where the filter has a default: an empty value already means that
+  default is cleared, which they share.
+- **A filter's default fills a needed filter too.** A page opens on it.
+
+Revisit when a page needs two filters that depend on each other, such as a
+customer within a chosen market.
+
 ## An entity's key is one segment of its page's path
 
 A path is split on slashes, so a slash in a key is written `%2F` in the path
@@ -415,8 +446,25 @@ folder opens that page, as it does from a table's row. It needs a recent click,
 and a block opens one page at a time. It does not use up the click as `block.action` does: a browser counts a
 click as recent for some seconds and each new click extends that, so a person
 going quickly from one row to the next would be refused, and opening a declared
-page writes nothing. This stops being right when one drawing must open several
-kinds of page.
+page writes nothing.
+`links` declares more entity pages, and `Anfra.block.open(key, page)` names one
+of them, written exactly as declared: the frame sends the key and that text, and
+the host opens only a page the file declares, so a drawing of venues and the
+people who visit them opens each kind's own page. A page is compared whole,
+never built, trimmed or matched in part, and without one the key opens `link`.
+This stops being right when a drawing must open a page the file cannot name
+ahead of time.
+
+`settings` gives a script up to 16 plain values, so one script draws many
+blocks: scripts cannot import each other, and a copy per page is a bug to fix
+once per page. The script reads them as a map under a key of their own, so that none can stand
+in for `link`, `height` or `datasets`. The catalog carries them as `name` and
+`value` pairs instead: the build, the api and the runner find metrics and
+datasets in a block by key, at any depth, and a setting called `metric` or
+`dataset` would be taken for one. They grant nothing: a dataset named only
+there is still refused. Nesting is refused, because a
+tree of options is a language of its own. This stops being right when a block
+needs a setting the host must act on; that is an input with a name in the schema.
 
 The catalog embeds each used script's text and SHA-256 in its block. Page and
 dataset decisions run before that block can enter an answer. The build stages
@@ -669,6 +717,34 @@ This stops being right if tables routinely show more than 1,000 rows that
 need a total, or if anfra lets a query name the rows another query returned;
 then the read should plan the total as a dependent part on the server.
 
+## A page explains itself in hints
+
+A reader comes to a dashboard for its numbers, so the text that explains them
+waits behind a (?) beside the title (`hint:` on the page, a section or a block)
+instead of standing between the blocks. The same words serve an agent, which
+cannot open anything: the page read carries each hint, and Markdown and MCP
+print it as a quote under what it explains.
+
+PDF, PowerPoint, previews and Present draw neither the (?) nor the text. A (?)
+nobody can open is noise, and a list of footnotes would bring back the
+paragraphs the page was freed of.
+
+A hint takes links to metrics as `prose` does, and a link names a metric. The
+page catalog resolves those links at build (`hint_metrics`), and the API leaves
+out a hint whose linked metric belongs to a dataset the reader may not describe.
+It leaves out the hint alone: a `prose` block is dropped whole because it is the
+text, while a hint's block shows numbers the reader may see. The list itself is
+never sent. A hint's `[[name]]` counts wherever it stands, in code and beside an
+escaped bracket too. A metric written as plain words is not a link, and
+review of the page file is what keeps such words fit for everyone who reads it.
+
+The limit is 400 characters, about three sentences. Longer text is a guide or a
+metric's definition. `pages.prose_blocks: guides_only` is off by default because
+existing pages use `prose` freely and a project chooses its own house style.
+
+This stops being right if readers print pages as their main way of reading them,
+or if an export can carry notes of its own, such as a slide's speaker notes.
+
 ## A number withheld from the reader
 
 A policy tag with `aggregates: deny` refuses every aggregate over its column
@@ -706,7 +782,8 @@ never shows one.
 
 Queries outside the read are as before: a metric picked in the browser, a map, a
 tile's breakdown and a table the read leaves to the browser refuse as one
-query. A block a script draws still fails when one of its metrics is withheld:
+query. A map over streets then drops that metric from its picker and filters and
+shows the next one the reader may see. A block a script draws still fails when one of its metrics is withheld:
 its script knows nothing of a missing number and would draw the rest as the
 whole. The
 Markdown export (`get_page`) sends each block's own queries and leaves a refused
@@ -714,3 +791,36 @@ block out, as before.
 
 This stops being right if the proof learns to drop one output of a query
 instead of refusing it; then the read needs no decision of its own.
+
+## A report says what it is for, in its own file
+
+A page file may hold `about:`: one row per question, each with the decision the
+answer helps with and the action that follows. The sections come from the `page`
+template in `conventions.yml`, the same mechanism the other types use, so a
+project adds the questions its own meetings need or turns a core one off.
+
+- **In the page file, beside its blocks.** Whoever changes the page sees what it
+  is for, and the reason goes through the same review. The alternative, a screen
+  in the app, would let the two drift apart.
+- **Rows, not three fixed keys.** A page often answers two or three questions,
+  each with a decision of its own. Past four the page does too much, and
+  `mb check` refuses a fifth.
+- **A missing answer warns, and lowers the score.** A refusal would fail every
+  existing project on upgrade. A project that wants it stricter sets
+  `required: true`. `mb page add` does refuse, since a new page has no such past.
+- **Access follows the page.** The answers are readable by whoever may open the
+  page, and a sub page needs its parent too. A page's score, its gaps and its
+  rank are read through the same decision (`pageResourcesOf`).
+- **Guides are exempt, and a sub page takes its parent's** unless it has its own.
+- **On screen the answers sit behind the (?) at the title.** A reader who knows
+  the report never scrolls past them, and a new one finds them where a hint
+  already is. There is one control: with answers it opens a side sheet that holds
+  the page's hint too, without them it is the hint.
+- **Search reads the page catalog, not the catalog graph.** A page's access is
+  its own Cerbos decision, which a catalog node cannot carry. The search asks
+  Cerbos for the caller's pages first and ranks only those, in Postgres for its
+  English word stems. The answers are matched by words, never by meaning, so no
+  report text goes to an embedding provider.
+
+This stops being right if reports are built by people who never touch a page
+file; then the answers need an editor in the app.

@@ -1,3 +1,9 @@
+import {
+  createMemoryHistory,
+  createRootRoute,
+  createRouter,
+  RouterContextProvider,
+} from "@tanstack/react-router";
 import { act, type ReactElement } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, expect, it } from "vitest";
@@ -8,17 +14,23 @@ afterEach(() => {
   document.body.replaceChildren();
 });
 
+/** The chips link to their tag's page, so they are drawn inside a router. */
+const router = createRouter({
+  routeTree: createRootRoute(),
+  history: createMemoryHistory(),
+});
+
 function show(element: ReactElement) {
   act(() => {
     createRoot(document.body.appendChild(document.createElement("div"))).render(
-      element,
+      <RouterContextProvider router={router}>{element}</RouterContextProvider>,
     );
   });
   return document.body;
 }
 
 function chips(body: HTMLElement) {
-  return [...body.querySelectorAll<HTMLButtonElement>("[data-policy-tag]")];
+  return [...body.querySelectorAll<HTMLAnchorElement>("[data-policy-tag]")];
 }
 
 function note(chip: HTMLElement) {
@@ -45,7 +57,7 @@ it("shows one chip per tag, described by its description without hover", () => {
   expect(found.every((chip) => chip.getAttribute("title") === null)).toBe(true);
 });
 
-it("shows a chip's note on a tap and hides it on the next", () => {
+it("opens the tag's own page from its chip", () => {
   const body = show(
     <PolicyTags
       tags={[
@@ -54,20 +66,21 @@ it("shows a chip's note on a tap and hides it on the next", () => {
     />,
   );
   const [chip] = chips(body);
-  if (!chip) throw new Error("no chip");
-  expect(note(chip)?.className).toBe("sr-only");
-  expect(chip.getAttribute("aria-expanded")).toBe("false");
+  expect(chip?.tagName).toBe("A");
+  expect(chip?.getAttribute("href")).toBe("/catalog/policy-tags/pii");
+  expect(chip?.tabIndex).toBe(0);
+});
 
-  act(() => {
-    chip.click();
-  });
-  expect(note(chip)?.className).not.toContain("sr-only");
-  expect(chip.getAttribute("aria-expanded")).toBe("true");
-
-  act(() => {
-    chip.click();
-  });
-  expect(note(chip)?.className).toBe("sr-only");
+it("keeps a hidden copy of a chip a link, out of the tab order", () => {
+  const body = show(
+    <PolicyTags
+      tags={[{ name: "pii", description: null, masked: false }]}
+      focusable={false}
+    />,
+  );
+  const [chip] = chips(body);
+  expect(chip?.getAttribute("href")).toBe("/catalog/policy-tags/pii");
+  expect(chip?.tabIndex).toBe(-1);
 });
 
 it("wraps the longest tag name instead of widening its row", () => {
@@ -214,6 +227,22 @@ it("writes the lock in the body font and keeps the fix behind a disclosure", () 
   expect(details?.querySelector("code")?.textContent).toBe(LOCK.suggestion);
   // Only the command is code: the sentence is outside it.
   expect(lock?.querySelectorAll("code")).toHaveLength(1);
+});
+
+it("says a lock comes from a column the reader can't see, with the fix in words", () => {
+  const hidden = {
+    ...LOCK,
+    origin: null,
+    suggestion: "The project's own check names it.",
+  };
+  const body = show(<PolicyTags lineage={[hidden]} />);
+  const lock = body.querySelector('[data-policy-tag-lock="pii"]');
+  expect(lock?.textContent).toContain("derived from a column you can't see");
+  expect(lock?.textContent).toContain(hidden.suggestion);
+  expect(lock?.textContent).not.toContain("null");
+  // No command to run, so nothing is shown as one.
+  expect(lock?.textContent).not.toContain("Run:");
+  expect(lock?.querySelector("code")).toBeNull();
 });
 
 it("shows the lock instead of its tag's masked chip", () => {

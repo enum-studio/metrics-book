@@ -28,8 +28,9 @@ from metrics_book.dev.images import (
 )
 from metrics_book.dev.workspace import SHIPPED, locate
 from metrics_book.page_catalog import page_catalog_json
-from metrics_book.project import ProjectError
+from metrics_book.project import ProjectError, load_project
 from metrics_book.report_catalog import report_catalog_json
+from metrics_book.secret_catalog import secret_catalog_json
 from metrics_book.secrets import load_manifest
 
 
@@ -105,6 +106,9 @@ syncs:
     assert catalog.read_text() == catalog_json(acme)
     assert (catalog.parent / "pages.json").read_text() == page_catalog_json(acme)
     assert (catalog.parent / "reports.json").read_text() == report_catalog_json(acme)
+    assert (catalog.parent / "secrets.json").read_text() == secret_catalog_json(
+        load_project(acme)
+    )
     blocks = Path(contexts["blocks"])
     if has_blocks:
         assert blocks != acme / "blocks"
@@ -120,7 +124,9 @@ def test_api_contexts_do_not_read_access_inputs(acme: Path) -> None:
     accounts = acme / "access/service_accounts.yml"
     accounts.unlink()
     accounts.mkdir()
-    contexts = api_build_contexts(acme, pages_catalog=pages, reports_catalog=reports)
+    contexts = api_build_contexts(
+        acme, pages_catalog=pages, reports_catalog=reports, secrets_catalog="{}"
+    )
     assert set(contexts) == {"brand", "blocks", "dataset_catalog"}
     datasets = Path(contexts["dataset_catalog"]) / "datasets.json"
     assert datasets.read_text() == catalog_json(acme)
@@ -175,7 +181,9 @@ def test_api_contexts_need_a_readable_stack_file(acme: Path) -> None:
     stack.unlink()
     stack.mkdir()
     with pytest.raises(ProjectError):
-        api_build_contexts(acme, pages_catalog="{}", reports_catalog="{}")
+        api_build_contexts(
+            acme, pages_catalog="{}", reports_catalog="{}", secrets_catalog="{}"
+        )
 
 
 def dockerfile_name(argv: tuple[str, ...]) -> str:
@@ -636,6 +644,7 @@ def test_block_context_stages_only_catalog_scripts(
                 acme,
                 pages_catalog=page_catalog_json(acme),
                 reports_catalog=report_catalog_json(acme),
+                secrets_catalog="{}",
             )["blocks"]
         )
     else:

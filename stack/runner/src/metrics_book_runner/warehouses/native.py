@@ -3,10 +3,13 @@
 import json
 import os
 import selectors
+import signal
 import sys
 import time
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from contextlib import contextmanager
+from contextvars import copy_context
 from typing import Any
 
 from metrics_book_runner.descendants import stop_descendants
@@ -68,6 +71,23 @@ def strings(value: Any) -> list[str]:
     return value
 
 
+def exit_code(process: ChildProcess) -> int | None:
+    """An ended child's exit code, which leaves the child to be reaped.
+
+    A session may run in a thread of its own, and only the thread that cleans up
+    may reap: cleanup signals and waits for a pid, which stays the child's only
+    until somebody reaps it."""
+    if process.returncode is not None:
+        return process.returncode
+    try:
+        ended = os.waitid(os.P_PID, process.pid, os.WEXITED | os.WNOHANG | os.WNOWAIT)
+    except ChildProcessError:
+        return None
+    if ended is None:
+        return None
+    return ended.si_status if ended.si_code == os.CLD_EXITED else -ended.si_status
+
+
 class NativeSession:
     def __init__(self, process: ChildProcess, deadline: float) -> None:
         self.process, self.deadline = process, deadline
@@ -113,7 +133,7 @@ class NativeSession:
                             raise WarehouseRefusalError(
                                 "warehouse_child_crashed",
                                 {
-                                    "exit_code": process.poll(),
+                                    "exit_code": exit_code(process),
                                     "reply_bytes": len(self.pending),
                                 },
                             ) from None
@@ -125,7 +145,7 @@ class NativeSession:
                             raise WarehouseRefusalError(
                                 "warehouse_child_crashed",
                                 {
-                                    "exit_code": process.poll(),
+                                    "exit_code": exit_code(process),
                                     "reply_bytes": len(self.pending),
                                 },
                             )
@@ -209,6 +229,25 @@ class NativeSession:
         return reply["result"]
 
 
+def launch(configuration: list[str]) -> tuple[ChildProcess, set[int]]:
+    process, existing = launch_child(
+        [
+            sys.executable,
+            "-I",
+            "-m",
+            "metrics_book_runner.warehouses.native_child",
+            *configuration,
+        ],
+        {"PATH": os.defpath, "RUNTIME__DLTHUB_TELEMETRY": "false"},
+        stdin=PIPE,
+        stderr=DEVNULL,
+    )
+    assert process.stdin is not None and process.stdout is not None
+    os.set_blocking(process.stdin.fileno(), False)
+    os.set_blocking(process.stdout.fileno(), False)
+    return process, existing
+
+
 @contextmanager
 def session(
     configuration: list[str], *, timeout: float = 30
@@ -216,21 +255,8 @@ def session(
     from metrics_book_runner.warehouses.diagnostics import remaining_seconds
 
     with CHILD_LOCK:
-        process, existing = launch_child(
-            [
-                sys.executable,
-                "-I",
-                "-m",
-                "metrics_book_runner.warehouses.native_child",
-                *configuration,
-            ],
-            {"PATH": os.defpath, "RUNTIME__DLTHUB_TELEMETRY": "false"},
-            stdin=PIPE,
-            stderr=DEVNULL,
-        )
+        process, existing = launch(configuration)
         assert process.stdin is not None and process.stdout is not None
-        os.set_blocking(process.stdin.fileno(), False)
-        os.set_blocking(process.stdout.fileno(), False)
         try:
             child = NativeSession(process, time.monotonic() + remaining_seconds())
             child.ready(timeout)
@@ -238,10 +264,75 @@ def session(
         finally:
             try:
                 result = stop_descendants(
-                    existing, process.pid, process.returncode is not None
+                    existing, process.pid, process.poll() is not None
                 )
                 if result is not None:
                     process.returncode = result[0]
             finally:
                 process.stdin.close()
                 process.stdout.close()
+
+
+def side_by_side(
+    configuration: list[str],
+    count: int,
+    work: Callable[[NativeSession], None],
+    *,
+    timeout: float = 30,
+) -> int:
+    """Runs work in count sessions at once, each in a child and with a deadline
+    of its own, and returns how many of them were refused.
+
+    Descendant cleanup covers the whole process and cannot tell which child left
+    a process behind, so the sessions share one hold of CHILD_LOCK, and what
+    their children leave ends after the last session is done. A refused child is
+    killed at once, so it takes no more CPU or memory from the others. Only the
+    calling thread kills or reaps a child."""
+    from metrics_book_runner.warehouses.diagnostics import remaining_seconds
+
+    def refused(process: ChildProcess) -> bool:
+        try:
+            child = NativeSession(process, time.monotonic() + remaining_seconds())
+            child.ready(timeout)
+            work(child)
+        except (WarehouseRefusalError, WarehouseError):
+            return True
+        return False
+
+    started: list[ChildProcess] = []
+    excluded: set[int] | None = None
+    with CHILD_LOCK, ThreadPoolExecutor(count) as threads:
+        try:
+            for _ in range(count):
+                process, existing = launch(configuration)
+                started.append(process)
+                # Only what ran before the first child is not theirs.
+                excluded = existing if excluded is None else excluded
+            # A copied context carries a benchmark's deadline into the thread.
+            sessions = {
+                threads.submit(copy_context().run, refused, process): process
+                for process in started
+            }
+            refusals = 0
+            for session in as_completed(sessions):
+                if session.result():
+                    refusals += 1
+                    # Not Popen.kill, which can reap: the cleanup below does that.
+                    os.kill(sessions[session].pid, signal.SIGKILL)
+            return refusals
+        finally:
+            try:
+                for process in started:
+                    result = stop_descendants(
+                        excluded or set(), process.pid, process.poll() is not None
+                    )
+                    if result is not None:
+                        process.returncode = result[0]
+            finally:
+                # A stopped child ends its session, so no thread still reads
+                # the pipes that close here.
+                threads.shutdown()
+                for process in started:
+                    assert process.stdin is not None and process.stdout is not None
+                    process.stdin.close()
+                    process.stdout.close()

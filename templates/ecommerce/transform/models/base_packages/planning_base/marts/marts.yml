@@ -15,26 +15,23 @@ anchors:
 models:
   - name: fct_planning_base__targets
     description: |
-      ### Description
-      One row per source, planned metric, period, series and optional member: the value the shop plans to reach. It is where plans are kept as data, so reports can show actuals against plan.
+      One row per planned metric, period, series and split member: the value the shop plans to reach.
 
-      ### Business purpose and context
-      - **Primary domain**: Planning
-      - **Key stakeholders**: Finance for the monthly budget; the commercial team for how far each month is from plan
-      - **Business need addressed**: Whether net sales, orders, contribution profit, marketing spend and new customers are on plan
+      **Purpose:** Sets actual results against plan for the metrics the shop plans, for finance and the commercial team.
 
-      ### Data overview
-      - **Data grain**: One row per source, metric, series, period and optional member
-      - **Coverage and scope**: The metrics the shop plans, for the months the plan covers, whole calendar years in the sample; the only series is 'budget'
+      **How it is worked out:**
 
-      ### Key business rules
-      - **Rules and calculations**: The metric is named as in the semantic layer, so a plan lines up with the metric it plans. The value is an amount in EUR excl VAT for the money metrics and a count for the others
-      - **Edge cases**: Amounts and counts share one column, so a sum is only meaningful for one metric at a time. A month the shop did not plan has no row
+      1. The metric is named as in the semantic layer, so a plan lines up with the metric it plans.
+      2. A plan given for a month runs from the first to the last day of that month. A plan with its own period keeps it.
+      3. The value is EUR excl VAT for money metrics and a count for orders and new customers.
+      4. A split plan names its member, such as a country, in `dimension_name` and `dimension_value`. Empty means a total.
 
-      ### Usage
-      - **Primary use cases**: Actual against budget by month for one metric
-      - **Join to**: fct_planning_base__daily_targets for the plan of each day
-      - **Caveats**: Always filter to one metric_name before adding target_value up. A shop replaces the sample budget with its own sheet
+      **Leaves out:** Periods and metrics the shop has no plan for.
+
+      **Known limits:**
+
+      - Amounts and counts share `target_value`, so pick one metric before adding.
+      - A total and its split members can both be present, and adding them counts the plan twice.
     config:
       <<: *layer
       sorted_by: period_start_date
@@ -101,26 +98,24 @@ models:
         description: Published record ID; null means a source without record precedence.
   - name: fct_planning_base__daily_targets
     description: |
-      ### Description
-      One row per planned metric, series, calendar day and optional member, with that day's share of the period target. Use it to compare actual results with their target for a week, a partial month or the year to date.
+      One row per planned metric, series, calendar day and split member: that day's share of the period target.
 
-      ### Business purpose and context
-      - **Primary domain**: Planning
-      - **Key stakeholders**: Finance tracks performance against plan and report authors compare actuals and targets on the same dates
-      - **Business need addressed**: Show the share of the plan due in the period being reported
+      **Purpose:** Sets actuals against the plan for any run of days, such as a week, part of a month or the year to date.
 
-      ### Data overview
-      - **Data grain**: One row per metric, series, day and optional member
-      - **Coverage and scope**: Every calendar day of a month with a target for that metric and series. Missing period targets leave a gap
+      **How it is worked out:**
 
-      ### Key business rules
-      - **Rules and calculations**: Divide the period target by the days in the month, cut each share to four decimals and give the remaining fraction to the last day, so the full period sums to the original target
-      - **Edge cases**: The same spread applies to money and counts. A target can include a fraction of an order or customer on an individual day
+      1. A period's target is spread evenly over the days of the period, each share cut to four decimals.
+      2. The last day takes what is left, so the days add up to the period's target exactly.
+      3. Where a published record covers a metric and day, it replaces the plan from any other source for that metric and day, in every series. A record split by country or channel replaces another source's total.
+      4. A split by country or channel also fills `shipping_country_code` or `channel`.
 
-      ### Usage
-      - **Primary use cases**: Compare actuals to the share of budget or forecast due in the selected period
-      - **Join to**: the date model in the high-level package on target_date
-      - **Caveats**: Filter to one metric and one series before adding target values. Use a source with daily targets when expected demand varies by weekday, season or campaign
+      **Leaves out:** Days outside every period target, and days of another source's plan that a published record replaces.
+
+      **Known limits:**
+
+      - The spread ignores weekday and season. Use a source with daily targets when demand varies.
+      - Counts are spread like money, so a day can plan a fraction of an order.
+      - Amounts and counts share `target_value`. Pick one metric and one series before adding.
     config:
       <<: *layer
       sorted_by: target_date

@@ -13,11 +13,15 @@ from testkit.postgres import Database
 from metrics_book.project.column_tags import Earlier
 from metrics_book_runner import records
 from metrics_book_runner.context import JobContext
+from metrics_book_runner.jobs import policy_tag_lineage
 from metrics_book_runner.jobs.policy_tag_lineage import (
+    FAILED_STEP,
     STEP,
     earlier_tags,
+    held_tags,
     keeps_rows,
     model_tables,
+    record_failed_build,
     write_flags,
 )
 
@@ -121,6 +125,33 @@ class History:
             self.step("publish", "publish", run_id=run, marts=["fct_orders"])
         return run
 
+    def fail(
+        self,
+        commit: str,
+        held: dict[str, dict[str, bool]] | None,
+        *,
+        kept: tuple[str, ...] = (MART, STAGING),
+        status: str = "passed",
+    ) -> str:
+        """A chain whose dbt build wrote both models and then failed a test."""
+        run = self.start(commit)
+        self.step("dbt build", "dbt_build")
+        for id in (MART, STAGING):
+            self.step(id, "dbt_model", unique_id=id)
+        detail: dict[str, object] = {
+            "tables": model_tables(manifest()),
+            "kept_rows": list(kept),
+        }
+        if held is not None:
+            detail["held"] = held
+        self.step(FAILED_STEP, "lineage", **detail)
+        for name, outcome in (("dbt build", "failed"), (FAILED_STEP, status)):
+            self.context.connection.execute(
+                "update run_step set status = %s where run_id = %s and name = %s",
+                (outcome, run, name),
+            )
+        return run
+
     def found(
         self, commit: str = "a" * 40, rebuilt: tuple[str, ...] = (), **config: object
     ) -> dict[str, Earlier]:
@@ -220,6 +251,27 @@ def test_a_rollback_past_the_rebuild_brings_the_older_rows_back(
     assert found[MART].columns == {"id": {"salary"}}
 
 
+def test_a_rollback_that_names_no_run_leaves_no_rebuild(history: History) -> None:
+    history.build(kept=())
+    assert MART not in history.found()
+    history.start()
+    history.step("rollback", "rollback")
+    assert unknown(history.found(), MART)
+
+
+def test_an_older_cores_rebuild_of_the_table_by_another_model_is_not_this_models(
+    history: History,
+) -> None:
+    run = history.build(kept=None, full_refresh=True)
+    assert MART not in history.found()
+    history.owner.execute(
+        "update policy_tag_lineage_column set node_id = 'dbt_column:fct_sales.id' "
+        "where run_id = %s and relation = 'fct_orders'",
+        (run,),
+    )
+    assert unknown(history.found(), MART)
+
+
 def test_a_build_without_a_record_counts_for_a_table_it_may_have_left(
     history: History,
 ) -> None:
@@ -248,6 +300,113 @@ def test_a_build_without_a_record_counts_for_a_table_it_may_have_left(
     history.build(kept=())
     history.end("load failed", other, loaded="failed")
     assert history.found() == {}
+
+
+def test_a_failed_builds_own_step_says_what_its_rows_hold(history: History) -> None:
+    broken, fix = "b" * 40, "c" * 40
+    column = "dbt_column:stg_orders.id"
+    history.build(kept=())
+    # The fix is another commit, so nothing it runs says what the failed one
+    # wrote. Without the step the rows may hold every tag.
+    history.fail(broken, {})
+    assert history.found(fix) == {}
+    # What the check found on the failed build stays on the rows it left, and
+    # only on the table it wrote: the mart starts from the served generation.
+    history.fail(broken, {column: {"pii": True}})
+    found = history.found(fix)
+    assert MART not in found
+    assert found[STAGING].tags.keys() == {"pii"}
+    assert found[STAGING].columns == {"id": frozenset({"pii"})}
+    # A rebuild drops them, in a failed build too.
+    history.fail(broken, {}, kept=())
+    assert history.found(fix) == {}
+    # A tag only kept rows may hold is not the column's own.
+    history.fail(broken, {column: {"salary": False}})
+    found = history.found(fix)
+    assert found[STAGING].tags.keys() == {"salary"}
+    assert found[STAGING].columns == {}
+
+
+@pytest.mark.parametrize("left", ["selection", "killed"])
+def test_a_failed_builds_step_says_nothing_of_another_run_of_its_commit(
+    history: History, left: str
+) -> None:
+    broken = "b" * 40
+    history.build(kept=())
+    # A selection read the tables an earlier commit built; a killed run may have
+    # taken a first build's branch. The next run of the commit did neither.
+    if left == "selection":
+        selection = {"select": "stg_orders"}
+        history.build(
+            commit=broken, recorded=False, published=False, selection=selection
+        )
+    else:
+        history.end(records.STOPPED_MID_RUN, broken)
+    history.fail(broken, {})
+    assert unknown(history.found("c" * 40), STAGING)
+
+
+@pytest.mark.parametrize(
+    ("held", "status"), [(None, "passed"), ({}, "failed")], ids=["silent", "failed"]
+)
+def test_a_failed_build_no_step_explains_may_hold_every_tag(
+    history: History, held: dict[str, dict[str, bool]] | None, status: str
+) -> None:
+    history.build(kept=())
+    history.fail("b" * 40, held, status=status)
+    assert unknown(history.found("c" * 40), STAGING)
+
+
+@pytest.mark.parametrize("failure", ["selection", "passed", "judge", "database"])
+def test_a_failed_build_the_check_cannot_judge_leaves_no_word_on_its_rows(
+    history: History, monkeypatch: pytest.MonkeyPatch, failure: str
+) -> None:
+    def judge(_context: object, *, failed: bool) -> None:
+        assert failure == "judge" and failed
+        raise ValueError("a value")
+
+    monkeypatch.setattr(policy_tag_lineage, "judge", judge)
+    context = history.context
+    run = history.start()
+    # A selection's models read tables that an earlier commit built.
+    selected = {"selection": {"select": "stg_orders"}} if failure == "selection" else {}
+    history.step("dbt build", "dbt_build", **selected)
+    if failure != "passed":
+        context.connection.execute(
+            "update run_step set status = 'failed' where run_id = %s", (run,)
+        )
+    if failure == "database":
+        # The chain raises what ended the run, whatever happens here.
+        monkeypatch.setattr(context, "connection", None)
+        record_failed_build(context)
+        return
+    record_failed_build(context)
+    found = context.connection.execute(
+        "select status, detail from run_step where run_id = %s and name = %s",
+        (run, FAILED_STEP),
+    ).fetchall()
+    # The type alone: a message can quote a value.
+    expected = [("failed", {"cause": "ValueError"})] if failure == "judge" else []
+    assert found == expected
+
+
+def test_what_a_failed_build_held_keeps_every_tag_the_check_found() -> None:
+    gap = {"code": "c", "origin": "o", "suggestion": "s"}
+    assert held_tags(
+        {
+            "dbt_column:a.x": {"pii": gap, "salary": {**gap, "rows": "kept"}},
+            "raw_column:r.t.x": {"pii": gap},
+        },
+        {
+            "dbt_column:a.x": (["salary"], []),
+            "dbt_column:a.y": ([], ["pii"]),
+            "dbt_column:a.z": ([], []),
+            "raw_column:r.t.y": (["pii"], []),
+        },
+    ) == {
+        "dbt_column:a.x": {"pii": True, "salary": True},
+        "dbt_column:a.y": {"pii": True},
+    }
 
 
 def test_a_publish_that_may_have_landed_leaves_rows_but_is_no_rebuild(
@@ -297,6 +456,140 @@ def test_a_whole_build_without_the_model_ends_what_is_known(history: History) ->
     history.build(kept=())
     history.build(models=(STAGING,), commit="b" * 40, selection={"select": "stg"})
     assert MART not in history.found()
+
+
+def staging(*names: str) -> dict[str, Any]:
+    """A project of these models alone, each with a table of its own."""
+    nodes = {f"model.shop.{name}": node(name, "staging") for name in names}
+    for number, each in enumerate(nodes.values()):
+        each["relation_name"] = f'"lake"."main"."t{number}"'
+    return {"metadata": {"project_name": "shop"}, "nodes": nodes}
+
+
+def earlier(history: History, project: dict[str, Any]) -> dict[str, dict[str, Any]]:
+    """The tags certain of each column, for each model, by its name. No model
+    may have rows that nothing on record explains."""
+    history.start()
+    found = earlier_tags(history.context, project, KNOWN)
+    assert not [id for id in found if unknown(found, id)]
+    return {
+        id.removeprefix("model.shop."): {
+            column: set(tags) for column, tags in each.columns.items()
+        }
+        for id, each in found.items()
+    }
+
+
+def test_each_model_takes_only_the_tags_of_its_own_name(history: History) -> None:
+    """One statement asks for every model. Two names may begin alike, or hold
+    what a pattern would read as any letter."""
+    names = ("orders", "orders_v2", "order", "o_ders", "order%")
+    project = staging(*names)
+    tables = model_tables(project)
+    history.build(models=tuple(tables), tables=tables, kept=())
+    for name, tag in (("orders", "pii"), ("orders_v2", "salary"), ("order%", "pii")):
+        history.build(
+            {name.strip("%"): [tag]},
+            models=(f"model.shop.{name}",),
+            tables=tables,
+            kept=tuple(tables),
+            selection={"select": name},
+        )
+    assert earlier(history, project) == {
+        "orders": {"orders": {"pii"}},
+        "orders_v2": {"orders_v2": {"salary"}},
+        "order%": {"order": {"pii"}},
+    }
+
+
+def test_names_that_differ_only_in_case_share_their_tags(history: History) -> None:
+    """A node id is matched in any case, so each takes the other's too."""
+    project = staging("Orders", "orders", "stores")
+    tables = model_tables(project)
+    gap = {"code": "c", "origin": "o", "suggestion": "s"}
+    history.build(
+        models=tuple(tables),
+        tables=tables,
+        kept=(),
+        flags={
+            "dbt_column:Orders.Pay": {"pii": gap},
+            "dbt_column:orders.pay": {"salary": gap},
+        },
+    )
+    both = {"pay": {"pii", "salary"}}
+    assert earlier(history, project) == {"Orders": both, "orders": both}
+
+
+def test_a_name_with_a_dot_counts_for_the_model_named_before_it(
+    history: History,
+) -> None:
+    project = staging("orders", "orders.eu", "eu")
+    tables = model_tables(project)
+    gap = {"pii": {"code": "c", "origin": "o", "suggestion": "s"}}
+    history.build(
+        models=tuple(tables),
+        tables=tables,
+        kept=(),
+        flags={"dbt_column:orders.EU.id": gap},
+    )
+    assert earlier(history, project) == {
+        "orders": {"eu.id": {"pii"}},
+        "orders.eu": {"id": {"pii"}},
+    }
+
+
+def test_each_model_counts_a_shared_run_from_its_own_rebuild(
+    history: History,
+) -> None:
+    """Both models are in every run, and one was rebuilt in the second."""
+    history.build({"id": ["pii"]}, kept=())
+    history.build({"id": []}, kept=(STAGING,))
+    history.build({"pay": ["salary"]})
+    found = history.found()
+    assert found[MART].columns == {"pay": {"salary"}}
+    assert found[STAGING].columns == {"id": {"pii"}, "pay": {"salary"}}
+    assert found[MART].tags.keys() == {"salary"}
+
+
+def test_a_model_no_run_built_borrows_nothing_from_one_with_many(
+    history: History,
+) -> None:
+    history.build(models=(STAGING,), kept=())
+    for tag in ("salary", "pii", "salary"):
+        history.build({tag: [tag]}, models=(STAGING,))
+    found = history.found()
+    assert unknown(found, MART)
+    assert found[STAGING].columns == {"pii": {"pii"}, "salary": {"salary"}}
+
+
+def test_more_models_take_no_more_statements(
+    history: History, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """It runs before every publish: a query for each model made it slow."""
+
+    class Counted:
+        def __init__(self, connection: psycopg.Connection) -> None:
+            self.connection, self.statements = connection, 0
+
+        def execute(self, *arguments: Any) -> psycopg.Cursor:
+            self.statements += 1
+            return self.connection.execute(*arguments)
+
+    counts = []
+    for names in (["m0"], [f"m{number}" for number in range(12)]):
+        project = staging(*names)
+        tables = model_tables(project)
+        history.build({"id": ["pii"]}, models=tuple(tables), tables=tables, kept=())
+        history.start()
+        counted = Counted(history.context.connection)
+        with monkeypatch.context() as patch:
+            patch.setattr(history.context, "connection", counted)
+            found = earlier_tags(history.context, project, KNOWN)
+        assert {id: each.columns for id, each in found.items()} == {
+            id: {"id": {"pii"}} for id in tables
+        }
+        counts.append(counted.statements)
+    assert counts[0] == counts[1]
 
 
 @pytest.mark.parametrize(

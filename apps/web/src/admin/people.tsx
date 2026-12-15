@@ -1,559 +1,562 @@
-// Ported from Power BI Metrics Book's admin/access/people-table.tsx.
-import { api, read } from "../api/client";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { getRouteApi, Link, useLocation } from "@tanstack/react-router";
 import { useState } from "react";
+import { DataRow, DataTable } from "../shell/data-table";
+import { Hint } from "../shell/hint";
 import { EmptyState } from "../shell/states";
 import { sentence } from "../shell/text";
 import { meQuery } from "../shell/theme";
-import { viewAs } from "../shell/viewing";
+import { ASSIGNMENTS_READ, assignmentsQuery, type Assignment } from "./access";
 import {
-  AccessRules,
+  admits,
+  ChangeRoles,
   GiveAccess,
-  Invitations,
-  useChange,
-} from "./access-rules";
-import {
-  ASSIGNMENTS_READ,
-  assignmentsQuery,
-  matcherOf,
-  testAccess,
-} from "./access";
-import { PEOPLE_READ, peopleQuery, type Person } from "./data";
-import {
-  AdminSearch,
-  BUTTON,
-  PRIMARY,
-  INPUT,
-  Page,
-  Refused,
-  Result,
-  stamp,
-} from "./ui";
-import { DataRow, DataTable } from "../shell/data-table";
+  PersonTitle,
+  RemoveAccess,
+  Suspension,
+  TestAddress,
+} from "./access-forms";
+import { PEOPLE_READ, peopleQuery } from "./data";
+import { ImpersonateButton, impersonates, useImpersonate } from "./impersonate";
+import { shortDate } from "./ops/format";
+import { entriesOf, hasAccess, STATUS_WORDS, type Entry } from "./people-list";
+import { PersonPanel, StatusText, type Act } from "./person-panel";
+import { useRoles } from "./roles";
+import { AdminSearch, BUTTON, PRIMARY, Refused, Result, stamp } from "./ui";
+import type { PeopleView } from "./url-state";
 
-/** A person matches when every word is in their email address or a role. */
-const matches = (person: Person, q: string) => {
-  const found = [
-    person.email,
-    person.title ?? "",
-    ...person.roles.map(sentence),
-  ]
-    .join(" ")
-    .toLowerCase();
+const route = getRouteApi("/shell/notree/administration/admin/people");
+
+const VIEWS = [
+  { view: undefined, label: "People" },
+  { view: "no-access", label: "No access" },
+  { view: "automatic", label: "Domains and groups" },
+] as const satisfies readonly { view: PeopleView | undefined; label: string }[];
+
+const EMPTY = {
+  people: {
+    title: "Nobody has access yet",
+    text: "Add the first person to give them access.",
+  },
+  "no-access": {
+    title: "Nobody was refused",
+    text: "Sign-ins that no rule lets in are listed here.",
+  },
+  automatic: {
+    title: "No domain or group gets in by itself",
+    text: "Add a rule to let in everyone at a domain or in a group.",
+  },
+};
+
+/** True when every word typed is somewhere in what the row shows. */
+const found = (q: string, ...shown: (string | null | undefined)[]) => {
+  const text = shown.join(" ").toLowerCase();
   return q
     .toLowerCase()
     .split(/\s+/u)
-    .every((word) => found.includes(word));
+    .every((word) => text.includes(word));
 };
-
-/** The rules that admitted the person at their last sign-in. */
-function GivenBy({ person }: { person: Person }) {
-  const given =
-    person.assignments?.map((rule) => {
-      const matcher = matcherOf(rule);
-      return { key: rule.id, text: `${matcher.kind}: ${matcher.value}` };
-    }) ??
-    person.rule_matches.map(({ rule, matcher }) => ({
-      key: String(rule),
-      text:
-        matcher === null
-          ? "Rule has changed"
-          : "email" in matcher
-            ? `Email: ${matcher.email}`
-            : "domain" in matcher
-              ? `Domain: ${matcher.domain}`
-              : `Group: ${matcher.idp_group} (${matcher.provider})`,
-    }));
-  if (given.length === 0) return "No matching rule";
-  return (
-    <ul>
-      {given.map(({ key, text }) => (
-        <li key={key}>{text}</li>
-      ))}
-    </ul>
+type Name = (role: string) => string;
+const entryFound = (
+  q: string,
+  { email, person, roles, offered, status }: Entry,
+  nameOf: Name,
+) =>
+  found(
+    q,
+    email,
+    person?.title,
+    STATUS_WORDS[status],
+    ...[...roles, ...offered].flatMap((role) => [role, nameOf(role)]),
   );
-}
-
-/** When the person last tried to sign in, and what that attempt was given. */
-function LastSignIn({ person }: { person: Person }) {
-  if (person.last_sign_in === null) return stamp(null);
-  return (
-    <>
-      {stamp(person.last_sign_in)}
-      {person.decision === "deny" && person.verified !== true ? (
-        <>
-          <p className="font-medium text-warning">
-            Refused at sign-in, unverified
-          </p>
-          <p className="text-meta text-ink-muted">
-            The email address was not verified, so this may not have been this
-            person.
-          </p>
-        </>
-      ) : (
-        <p className="text-ink-secondary">
-          {person.decision === "deny"
-            ? "Refused at sign-in"
-            : person.decision === "allow"
-              ? "Allowed at sign-in"
-              : "Decision not recorded"}
-        </p>
-      )}
-    </>
+const ruleFound = (q: string, rule: Assignment, nameOf: Name) =>
+  found(
+    q,
+    admits(rule),
+    rule.provider,
+    ...rule.roles.flatMap((role) => [role, nameOf(role)]),
   );
-}
 
-/**
- * What holds now, as the api decides it the way a sign-in would; never what
- * a past sign-in was given.
- */
-function Status({ person }: { person: Person }) {
-  if (person.suspended)
-    return (
-      <>
-        <span className="font-medium text-worse">Suspended</span>
-        <p className="text-meta text-ink-muted">
-          Cannot sign in, whatever their rules give.
-        </p>
-      </>
-    );
-  if (person.access_now === "allow") return "Allowed now";
-  if (person.access_now === "deny") return "Refused now";
-  return (
-    <>
-      No account yet
-      <p className="text-meta text-ink-muted">
-        Check access tests their address against the rules.
-      </p>
-    </>
+/** Three fit on one line; of more, two do beside the count of the rest. */
+const ROLES_SHOWN = 3;
+const CHIP =
+  "inline-block max-w-full truncate rounded-full bg-sunken px-2 text-meta leading-5 text-ink";
+function Roles({ roles }: { roles: readonly string[] }) {
+  const { nameOf, meaning } = useRoles();
+  if (roles.length === 0) return <span className="text-ink-muted">None</span>;
+  const shown = roles.slice(
+    0,
+    roles.length > ROLES_SHOWN ? ROLES_SHOWN - 1 : ROLES_SHOWN,
   );
-}
-
-/**
- * Suspending and unsuspending both ask first. A suspension needs a reason,
- * which the audit log keeps; it signs the person out at once. Unsuspending
- * lets them sign in again with whatever their rules give them now.
- */
-function Suspension({
-  person,
-  id,
-  onClose,
-}: {
-  person: Person;
-  id: string;
-  onClose: () => void;
-}) {
-  const [reason, setReason] = useState("");
-  const change = useChange(onClose);
-  const verb = person.suspended ? "Unsuspend" : "Suspend";
+  const rest = roles.slice(shown.length);
   return (
-    <form
-      className="flex flex-col items-start gap-2"
-      onSubmit={(event) => {
-        event.preventDefault();
-        change.mutate(
-          person.suspended
-            ? { kind: "unsuspend", person_id: id }
-            : { kind: "suspend", person_id: id, reason: reason.trim() },
-        );
-      }}
-    >
-      <p className="max-w-(--measure) text-ink">
-        {person.suspended
-          ? `Unsuspend ${person.email}? They can sign in again at once, with the access their rules give. Their old sessions stay ended.`
-          : `Suspend ${person.email}? They are signed out at once and cannot sign in until someone unsuspends them, whatever their rules give.`}
-      </p>
-      {!person.suspended && (
-        <label className="flex w-full max-w-(--measure) flex-col gap-1">
-          <span className="look-label text-label text-ink-secondary">
-            Reason, kept in the audit log
-          </span>
-          <input
-            required
-            className={INPUT}
-            value={reason}
-            onChange={(event) => {
-              setReason(event.target.value);
-            }}
-          />
-        </label>
-      )}
-      <span className="flex flex-wrap gap-2">
-        <button
-          type="submit"
-          className={PRIMARY}
-          disabled={
-            change.isPending || (!person.suspended && reason.trim() === "")
-          }
-        >
-          {verb}
-        </button>
-        <button type="button" className={BUTTON} onClick={onClose}>
-          Cancel
-        </button>
-      </span>
-      <Refused error={change.error} />
-    </form>
-  );
-}
-
-/** What every rule gives this address now, as `mb access test` reports it. */
-function AccessNow({ email }: { email: string }) {
-  const tested = useQuery({
-    queryKey: ["access", "test", email],
-    queryFn: () => testAccess(email),
-    // Each run writes an audit row and spends the api's 20 tests a minute, so
-    // a focus or reconnect never asks again; granting access invalidates it.
-    staleTime: 5 * 60_000,
-    refetchOnWindowFocus: false,
-    refetchOnReconnect: false,
-  });
-  if (tested.isPending)
-    return <p className="text-ink-secondary">Checking access.</p>;
-  if (tested.isError) return <Refused error={tested.error} />;
-  const given = tested.data.rules.filter((rule) => rule.outcome !== "no_match");
-  return (
-    <div className="flex flex-col gap-1">
-      <p>{tested.data.summary}</p>
-      {given.length > 0 && (
-        <ul>
-          {given.map((rule) => (
-            <li key={rule.assignment_id ?? rule.rule}>
-              {Object.entries(rule.matcher)
-                .map(([key, value]) => `${sentence(key)}: ${value}`)
-                .join(", ")}
-              : {rule.roles.map(sentence).join(", ")}
-              {rule.outcome === "conditional" &&
-                ` (if ${rule.requires.map(sentence).join(", ").toLowerCase()})`}
-            </li>
-          ))}
-        </ul>
-      )}
-    </div>
-  );
-}
-
-/**
- * Any address, a person or not, against the rules. The api answers; the
- * address stays in this component, not the link, because it is personal data.
- */
-function WhoWouldGetIn() {
-  const [typed, setTyped] = useState("");
-  const [asked, setAsked] = useState("");
-  return (
-    <section
-      aria-labelledby="would-get-in-title"
-      className="flex flex-col gap-3"
-    >
-      <h2 id="would-get-in-title" className="section-title">
-        Who would get in
-      </h2>
-      <form
-        className="grid gap-3 md:grid-cols-[minmax(12rem,24rem)_auto] md:items-end"
-        onSubmit={(event) => {
-          event.preventDefault();
-          setAsked(typed);
-        }}
-      >
-        <label className="flex flex-col gap-1">
-          <span className="look-label text-label text-ink-secondary">
-            Email address to test
-          </span>
-          <input
-            required
-            className={INPUT}
-            type="email"
-            autoComplete="off"
-            placeholder="name@example.com"
-            value={typed}
-            onChange={(event) => {
-              setTyped(event.target.value);
-            }}
-          />
-        </label>
-        <button type="submit" className={`${PRIMARY} justify-self-start`}>
-          Test address
-        </button>
-      </form>
-      <div aria-live="polite" className="empty:sr-only">
-        {asked !== "" && <AccessNow email={asked} />}
-      </div>
-    </section>
-  );
-}
-
-export function PersonTitle({
-  person,
-  onClose,
-}: {
-  person: Pick<Person, "email" | "title">;
-  onClose: () => void;
-}) {
-  const [title, setTitle] = useState(person.title ?? "");
-  const client = useQueryClient();
-  const change = useMutation({
-    mutationFn: () =>
-      read(
-        api.PUT("/api/v1/admin/people/{email}/title", {
-          params: { path: { email: person.email } },
-          body: { title },
-        }),
-      ),
-    onSuccess: async () => {
-      await Promise.all([
-        client.invalidateQueries(peopleQuery),
-        client.invalidateQueries({ queryKey: ["metric-owners"] }),
-      ]);
-      onClose();
-    },
-  });
-  return (
-    <form
-      className="flex flex-col items-start gap-2"
-      onSubmit={(event) => {
-        event.preventDefault();
-        change.mutate();
-      }}
-    >
-      <label className="flex w-full max-w-(--measure) flex-col gap-1">
-        <span className="look-label text-label text-ink-secondary">
-          Title for {person.email}
+    <span className="flex flex-wrap gap-1">
+      {shown.map((role) => (
+        <span key={role} className={CHIP} title={meaning(role)}>
+          {nameOf(role)}
         </span>
-        <input
-          className={INPUT}
-          value={title}
-          onChange={(event) => {
-            setTitle(event.target.value);
-          }}
-        />
-      </label>
-      <span className="flex flex-wrap gap-2">
-        <button className={PRIMARY} type="submit" disabled={change.isPending}>
-          Save title
-        </button>
-        <button className={BUTTON} type="button" onClick={onClose}>
-          Cancel
-        </button>
-      </span>
-      <Refused error={change.error} />
-    </form>
+      ))}
+      {rest.length > 0 && (
+        <span className={CHIP} title={rest.map(nameOf).join(", ")}>
+          +{rest.length}
+          <span className="sr-only">: {rest.map(nameOf).join(", ")}</span>
+        </span>
+      )}
+    </span>
   );
 }
 
-function PersonRow({ person, own }: { person: Person; own: boolean }) {
-  const [checking, setChecking] = useState(false);
-  const [editingTitle, setEditingTitle] = useState(false);
-  const [suspending, setSuspending] = useState(false);
-  const view = useMutation({ mutationFn: viewAs });
-  const id = person.id;
-  const verb = person.suspended ? "Unsuspend" : "Suspend";
+/** Beside the roles they hold, the ones an open invitation would add. */
+function Offered({ roles }: { roles: readonly string[] }) {
+  const { nameOf } = useRoles();
   return (
-    <DataRow
-      cells={[
-        <span key="person">
-          {person.email}
-          {person.title && (
-            <span className="block text-ink-secondary">{person.title}</span>
-          )}
-        </span>,
-        person.roles.map(sentence).join(", ") || "No roles",
-        <GivenBy key="given" person={person} />,
-        <LastSignIn key="last" person={person} />,
-        <Status key="status" person={person} />,
-      ]}
-      lead={4}
-      actions={
-        <>
-          <span className="flex flex-wrap items-start gap-2">
-            <button
-              type="button"
-              className={BUTTON}
-              aria-expanded={editingTitle}
-              aria-label={`Edit title for ${person.email}`}
-              onClick={() => {
-                setEditingTitle(!editingTitle);
-              }}
-            >
-              Edit title
-            </button>
-            <button
-              type="button"
-              className={BUTTON}
-              aria-expanded={checking}
-              aria-label={`Check the access of ${person.email}`}
-              onClick={() => {
-                setChecking(!checking);
-              }}
-            >
-              Check access
-            </button>
-            {/* The api refuses a suspended person as it does a missing one. */}
-            {id !== null && !own && !person.suspended && (
-              <button
-                type="button"
-                className={BUTTON}
-                disabled={view.isPending}
-                aria-label={`View as ${person.email}`}
-                onClick={() => {
-                  view.mutate(id);
-                }}
-              >
-                View as
-              </button>
-            )}
-            {id !== null && !own && (
-              <button
-                type="button"
-                className={BUTTON}
-                aria-expanded={suspending}
-                aria-label={`${verb} ${person.email}`}
-                onClick={() => {
-                  setSuspending(!suspending);
-                }}
-              >
-                {verb}
-              </button>
-            )}
-          </span>
-          <Refused error={view.error} />
-        </>
-      }
-      detail={
-        editingTitle || checking || (suspending && id !== null) ? (
-          <div className="flex flex-col gap-4">
-            {editingTitle && (
-              <PersonTitle
-                person={person}
-                onClose={() => {
-                  setEditingTitle(false);
-                }}
-              />
-            )}
-            {checking && <AccessNow email={person.email} />}
-            {suspending && id !== null && (
-              <Suspension
-                person={person}
-                id={id}
-                onClose={() => {
-                  setSuspending(false);
-                }}
-              />
-            )}
-          </div>
-        ) : undefined
-      }
-    />
+    roles.length > 0 && (
+      <span className="text-meta text-ink-secondary">
+        Invited as {roles.map(nameOf).join(", ")}
+      </span>
+    )
   );
 }
 
-const route = getRouteApi("/shell/notree/administration/admin/people");
-export default function People() {
-  const { q } = route.useSearch();
-  const shownQuery = useLocation({
+/** The day is enough in a list; the minute is one hover away. */
+function Day({ at }: { at: string | null | undefined }) {
+  if (at == null) return <span className="text-ink-muted">Never</span>;
+  const when = new Date(at);
+  const day = shortDate(when.getTime());
+  return (
+    <time dateTime={at} title={`${stamp(at)} UTC`}>
+      {when.getUTCFullYear() === new Date().getUTCFullYear()
+        ? day
+        : `${day} ${String(when.getUTCFullYear())}`}
+    </time>
+  );
+}
+
+const WIDTHS = ["w-2/5"];
+
+type Open = (email: string, opener: HTMLElement | null) => void;
+function People({
+  label,
+  entries,
+  impersonate,
+  onOpen,
+}: {
+  label: string;
+  entries: readonly Entry[];
+  /** Each row ends in Impersonate. Nobody without access can be impersonated. */
+  impersonate: boolean;
+  onOpen: Open;
+}) {
+  const { isTeam, hasTeams } = useRoles();
+  const start = useImpersonate();
+  return (
+    <>
+      <Refused error={start.error} />
+      <DataTable
+        label={label}
+        columnWidths={WIDTHS}
+        head={[
+          "Person",
+          "Access",
+          ...(hasTeams ? ["Team"] : []),
+          { label: "Status", className: "whitespace-nowrap" },
+          { label: "Last sign-in", className: "whitespace-nowrap" },
+          ...(impersonate
+            ? [
+                {
+                  label: "Impersonate",
+                  // The buttons under it say it already.
+                  heading: <span className="sr-only">Impersonate</span>,
+                },
+              ]
+            : []),
+        ]}
+      >
+        {entries.map((entry) => (
+          <DataRow
+            key={entry.email}
+            className="cursor-pointer"
+            onSelect={() => {
+              const row = document.getElementById(`person-${entry.email}`);
+              onOpen(entry.email, row);
+            }}
+            cells={[
+              <span
+                key="person"
+                className="flex flex-wrap items-baseline gap-x-2"
+              >
+                <button
+                  type="button"
+                  id={`person-${entry.email}`}
+                  className="row-link min-w-0 text-left [overflow-wrap:anywhere]"
+                >
+                  {entry.email}
+                </button>
+                {entry.person?.title != null && (
+                  <span className="font-normal text-ink-secondary">
+                    {entry.person.title}
+                  </span>
+                )}
+              </span>,
+              <span key="access" className="flex flex-col items-start gap-1">
+                <Roles roles={entry.roles.filter((role) => !isTeam(role))} />
+                <Offered roles={entry.offered} />
+              </span>,
+              ...(hasTeams
+                ? [<Roles key="team" roles={entry.roles.filter(isTeam)} />]
+                : []),
+              <StatusText key="status" status={entry.status} />,
+              entry.status === "unread" ? (
+                <span key="last" className="text-ink-muted">
+                  Not read
+                </span>
+              ) : (
+                <Day key="last" at={entry.person?.last_sign_in} />
+              ),
+            ]}
+            {...(impersonate && {
+              actions: (
+                <span className="row-action">
+                  <ImpersonateButton entry={entry} start={start} />
+                </span>
+              ),
+            })}
+          />
+        ))}
+      </DataTable>
+    </>
+  );
+}
+
+function Automatic({
+  rules,
+  onOpen,
+}: {
+  rules: readonly Assignment[];
+  onOpen: (rule: Assignment) => void;
+}) {
+  const { isTeam, hasTeams } = useRoles();
+  return (
+    <DataTable
+      label="Domains and groups"
+      columnWidths={WIDTHS}
+      head={[
+        "Who gets in",
+        "Access",
+        ...(hasTeams ? ["Team"] : []),
+        "Signs in with",
+        { label: "Since", className: "whitespace-nowrap" },
+      ]}
+    >
+      {rules.map((rule) => (
+        <DataRow
+          key={rule.id}
+          className="cursor-pointer"
+          onSelect={() => {
+            onOpen(rule);
+          }}
+          cells={[
+            <button
+              key="who"
+              type="button"
+              className="row-link text-left [overflow-wrap:anywhere]"
+            >
+              {admits(rule)}
+            </button>,
+            <Roles
+              key="access"
+              roles={rule.roles.filter((role) => !isTeam(role))}
+            />,
+            ...(hasTeams
+              ? [<Roles key="team" roles={rule.roles.filter(isTeam)} />]
+              : []),
+            sentence(rule.provider),
+            <Day key="since" at={rule.accepted_at ?? rule.created_at} />,
+          ]}
+        />
+      ))}
+    </DataTable>
+  );
+}
+
+/** The providers in use, the most used first: the likely answer for the next person. */
+function providersOf(rules: readonly Assignment[]) {
+  const count = new Map<string, number>();
+  for (const { provider } of rules)
+    count.set(provider, (count.get(provider) ?? 0) + 1);
+  return [...count]
+    .sort(([a, n], [b, m]) => m - n || a.localeCompare(b))
+    .map(([provider]) => provider);
+}
+
+type Doing = Act | { kind: "add" | "add-rule" | "test-any" };
+
+export default function PeoplePage() {
+  const { view } = route.useSearch();
+  const q = useLocation({
     select: ({ search }) => (typeof search.q === "string" ? search.q : ""),
   });
   const navigate = route.useNavigate();
-  const query = useQuery(peopleQuery);
+  const people = useQuery(peopleQuery);
   const rules = useQuery(assignmentsQuery);
   const { data: me } = useQuery(meQuery);
-  const live = rules.data?.assignments ?? [];
-  const providers = [...new Set(live.map((rule) => rule.provider))].sort();
-  const roles = [
-    ...new Set([
-      ...live.flatMap((rule) => rule.roles),
-      ...(query.data?.people.flatMap((person) => person.roles) ?? []),
-    ]),
+  // An address is personal data, so who is open stays out of the link.
+  const [open, setOpen] = useState<{
+    email: string;
+    opener: HTMLElement | null;
+  } | null>(null);
+  const [doing, setDoing] = useState<Doing | null>(null);
+  const live = (rules.data?.assignments ?? []).filter(
+    ({ state }) => state !== "revoked",
+  );
+  const { nameOf } = useRoles();
+  const entries = entriesOf(people.data?.people ?? [], live, {
+    complete: people.data?.complete,
+  });
+  const shared = live.filter(({ email }) => email === null);
+  const typed = q.trim();
+  const shown = entries.filter((entry) => entryFound(typed, entry, nameOf));
+  const inside = shown.filter(hasAccess);
+  const outside = shown.filter((entry) => !hasAccess(entry));
+  const listed = view === undefined ? inside : outside;
+  const automatic = shared.filter((rule) => ruleFound(typed, rule, nameOf));
+  const counts = [inside.length, outside.length, automatic.length];
+  const held = [
+    ...new Set([...live, ...entries].flatMap(({ roles }) => roles)),
   ].sort();
+  const done = () => {
+    setDoing(null);
+  };
+  const entryOf = (email: string) =>
+    entries.find((entry) => entry.email === email);
+  const opened = open === null ? undefined : entryOf(open.email);
+  // Withdrawn or removed while their panel was open: it must not come back by
+  // itself when the address does.
+  if (
+    open !== null &&
+    opened === undefined &&
+    people.isSuccess &&
+    rules.isSuccess
+  )
+    setOpen(null);
+  const adding = view === "automatic" ? "Add rule" : "Add person";
   return (
-    <Page
-      title="People"
-      note="Changes apply at once and go to the audit log. All times are UTC."
-    >
-      <Link to="/admin/curation" className="link">
-        Curate team homes
-      </Link>
-      <GiveAccess providers={providers} roles={roles} />
-      <WhoWouldGetIn />
-      <section aria-label="People" className="flex flex-col gap-3">
-        <h2 className="section-title">Members</h2>
-        <Result query={query} what="people">
-          {({ people, complete }) => {
-            const shown = people.filter((person) =>
-              matches(person, (q ?? "").trim()),
-            );
-            return people.length === 0 ? (
-              <EmptyState title="Nobody has signed in yet">
-                People appear here after their first sign-in attempt.
-              </EmptyState>
-            ) : (
+    <div className="flex min-w-0 flex-col gap-5">
+      <header className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-2">
+          <h1 className="page-title">People</h1>
+          <Hint about="this page">
+            Changes apply at once and go to the audit log. All times are UTC.
+          </Hint>
+        </div>
+        <button
+          type="button"
+          className={PRIMARY}
+          disabled={rules.isPending}
+          onClick={() => {
+            setDoing({ kind: view === "automatic" ? "add-rule" : "add" });
+          }}
+        >
+          {adding}
+        </button>
+      </header>
+      <Result query={people} what="people">
+        {({ complete }) => (
+          <Result query={rules} what="access">
+            {({ complete: allRules }) => (
               <>
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <AdminSearch
-                    label="Search people"
-                    placeholder="Search by email address or role"
-                    value={shownQuery}
-                    onChange={(value) => {
-                      void navigate({
-                        search: { q: value || undefined },
-                        replace: true,
-                      });
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <nav
+                    aria-label="People and rules"
+                    className="mb-segmented max-w-full"
+                  >
+                    {VIEWS.map((choice, index) => (
+                      <Link
+                        key={choice.label}
+                        from="/admin/people"
+                        to="."
+                        search={(previous) => ({
+                          ...previous,
+                          view: choice.view,
+                        })}
+                        replace
+                        resetScroll={false}
+                        activeOptions={{ explicitUndefined: true }}
+                        activeProps={{}}
+                        aria-current={view === choice.view ? "page" : undefined}
+                      >
+                        {choice.label}
+                        <span className="ml-1.5 font-normal text-ink-muted tabular-nums">
+                          {counts[index]}
+                        </span>
+                      </Link>
+                    ))}
+                  </nav>
+                  <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
+                    {/* Where an address not in the list is answered: would a
+                      rule for its domain or group let it in? */}
+                    {view === "automatic" && (
+                      <button
+                        type="button"
+                        className={BUTTON}
+                        onClick={() => {
+                          setDoing({ kind: "test-any" });
+                        }}
+                      >
+                        Test an address
+                      </button>
+                    )}
+                    <div className="min-w-0 flex-1 sm:w-72 sm:flex-none">
+                      <AdminSearch
+                        label="Search people"
+                        placeholder="Search"
+                        value={q}
+                        onChange={(value) => {
+                          void navigate({
+                            search: (previous) => ({
+                              ...previous,
+                              q: value || undefined,
+                            }),
+                            replace: true,
+                          });
+                        }}
+                      />
+                    </div>
+                  </div>
+                </div>
+                {view === "automatic" && automatic.length > 0 ? (
+                  <Automatic
+                    rules={automatic}
+                    onOpen={(rule) => {
+                      setDoing({ kind: "change", rule });
                     }}
                   />
-                  <p className="text-meta text-ink-secondary" role="status">
-                    {shown.length} of {people.length} shown
-                  </p>
-                </div>
+                ) : view !== "automatic" && listed.length > 0 ? (
+                  <People
+                    label={view === undefined ? "People" : "No access"}
+                    entries={listed}
+                    impersonate={
+                      view === undefined &&
+                      impersonates(people.data?.people ?? [])
+                    }
+                    onOpen={(email, opener) => {
+                      setOpen({ email, opener });
+                    }}
+                  />
+                ) : typed !== "" ? (
+                  <EmptyState title="Nothing matches this search">
+                    Try another address, role or status.
+                  </EmptyState>
+                ) : (
+                  <EmptyState title={EMPTY[view ?? "people"].title}>
+                    {EMPTY[view ?? "people"].text}
+                  </EmptyState>
+                )}
                 {!complete && (
                   <p className="page-note">
                     Only the first {PEOPLE_READ.toLocaleString("en-GB")} people,
                     by email address, are listed and searched.
                   </p>
                 )}
-                {shown.length === 0 ? (
-                  <EmptyState title="Nobody matches this search">
-                    Try another email address or role.
-                  </EmptyState>
-                ) : (
-                  <DataTable
-                    label="People"
-                    head={[
-                      "Email",
-                      "Roles",
-                      "Given by",
-                      "Last sign-in",
-                      "Status",
-                      "",
-                    ]}
-                  >
-                    {shown.map((person) => (
-                      <PersonRow
-                        key={person.email}
-                        person={person}
-                        own={person.id === me?.id}
-                      />
-                    ))}
-                  </DataTable>
+                {!allRules && (
+                  <p className="page-note">
+                    Only the first {ASSIGNMENTS_READ.toLocaleString("en-GB")}{" "}
+                    rules are listed and searched.
+                  </p>
                 )}
               </>
-            );
-          }}
-        </Result>
-      </section>
-      <Result query={rules} what="access rules">
-        {({ assignments, complete }) => (
-          <>
-            <Invitations rules={assignments} />
-            <AccessRules rules={assignments} />
-            {!complete && (
-              <p className="page-note">
-                Only the first {ASSIGNMENTS_READ.toLocaleString("en-GB")} rules
-                are shown.
-              </p>
             )}
-          </>
+          </Result>
         )}
       </Result>
-    </Page>
+      {open !== null && opened !== undefined && (
+        <PersonPanel
+          entry={opened}
+          shared={shared.filter(({ id }) =>
+            opened.person?.assignments?.some((rule) => rule.id === id),
+          )}
+          isSelf={opened.person?.id != null && opened.person.id === me?.id}
+          opener={open.opener}
+          onAct={setDoing}
+          onClose={() => {
+            setOpen(null);
+          }}
+        />
+      )}
+      {doing !== null && (
+        <Doings
+          doing={doing}
+          entry={"email" in doing ? entryOf(doing.email) : undefined}
+          providers={providersOf(live)}
+          held={held}
+          onRemove={(rule) => {
+            setDoing({ kind: "remove", rule });
+          }}
+          onClose={done}
+        />
+      )}
+    </div>
   );
+}
+
+/** The one modal that is open. */
+function Doings({
+  doing,
+  entry,
+  providers,
+  held,
+  onRemove,
+  onClose,
+}: {
+  doing: Doing;
+  entry: Entry | undefined;
+  providers: readonly string[];
+  held: readonly string[];
+  onRemove: (rule: Assignment) => void;
+  onClose: () => void;
+}) {
+  const person = entry?.person;
+  switch (doing.kind) {
+    case "add":
+    case "add-rule":
+    case "give":
+      return (
+        <GiveAccess
+          kind={doing.kind === "add-rule" ? "rule" : "person"}
+          {...("email" in doing && { email: doing.email })}
+          {...("from" in doing &&
+            doing.from !== undefined && { from: doing.from })}
+          providers={providers}
+          held={held}
+          onClose={onClose}
+        />
+      );
+    case "change":
+      return (
+        <ChangeRoles
+          rule={doing.rule}
+          held={held}
+          {...(doing.rule.email === null && {
+            onRemove: () => {
+              onRemove(doing.rule);
+            },
+          })}
+          onClose={onClose}
+        />
+      );
+    case "remove":
+      return <RemoveAccess rule={doing.rule} onClose={onClose} />;
+    case "test":
+      return <TestAddress email={doing.email} onClose={onClose} />;
+    case "test-any":
+      return <TestAddress onClose={onClose} />;
+    case "title":
+      return person === undefined ? null : (
+        <PersonTitle person={person} onClose={onClose} />
+      );
+    case "suspension":
+      return person?.id == null ? null : (
+        <Suspension person={person} id={person.id} onClose={onClose} />
+      );
+  }
 }

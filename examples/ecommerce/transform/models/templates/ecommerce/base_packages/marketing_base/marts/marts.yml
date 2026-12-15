@@ -17,26 +17,23 @@ anchors:
 models:
   - name: fct_marketing_base__ad_spend
     description: |
-      ### Description
-      One row per day, advertising platform and campaign: what each campaign cost and how many times its ads were shown and clicked, and the purchases the platform claims for it. It is the one place marketing spend is counted, so every spend metric agrees.
+      One row per day, advertising platform and campaign: what the campaign cost, how often its ads were shown and clicked, and the purchases the platform claims for it.
 
-      ### Business purpose and context
-      - **Primary domain**: Marketing
-      - **Key stakeholders**: Marketing for spend by channel, platform and campaign; finance for the marketing cost behind contribution profit; the commercial team for customer acquisition cost
-      - **Business need addressed**: What marketing costs per day, platform and channel, so it can be set against the sales and the customers it brought
+      **Purpose:** Shows what marketing costs by day, channel, platform and campaign, to set against sales and customers for budgets, acquisition cost and return on ad spend.
 
-      ### Data overview
-      - **Data grain**: One row per day, platform and campaign
-      - **Coverage and scope**: Google Ads, Meta Ads, TikTok Ads, the newsletter tool and the affiliate network; every day the data holds; amounts in EUR
+      **How it is worked out:**
 
-      ### Key business rules
-      - **Rules and calculations**: Spend is excl VAT and never rounded. Affiliate spend is the commission paid, and email spend is the newsletter tool's fee. The channel follows the medium the campaign's links carry, so spend breaks down like orders and web sessions. Only Google Ads, Meta Ads and TikTok Ads count as paid ads
-      - **Edge cases**: Email and affiliate rows have 0 impressions, and email claims exactly the orders last-clicked to it. A campaign with no medium on its links counts as direct
+      1. Spend is excl VAT, in EUR. For affiliate campaigns it is the commission paid, and for email the newsletter tool's fee.
+      2. In the sample data the channel follows the medium the campaign's links carry, so spend breaks down like orders and web sessions. A campaign with no medium is direct.
+      3. Only Google Ads, Meta Ads and TikTok Ads spend counts as paid ads, so return on ad spend leaves email and affiliate out.
 
-      ### Usage
-      - **Primary use cases**: Spend by day, channel, platform and campaign; customer acquisition cost; return on ad spend and marketing efficiency when set against orders
-      - **Join to**: orders on campaign_id, which orders carry as their landing campaign, and on the day; web sessions and orders on channel and day
-      - **Caveats**: The platform conversions are what each platform claims by its own attribution, and run above the orders last-clicked to the campaign. A campaign's results come from the orders it brought; the claims only show how far a platform over-attributes
+      **Leaves out:** Nothing.
+
+      **Known limits:**
+
+      - Platform conversions are what each platform claims by its own attribution. They run above the orders last-clicked to the campaign, so judge a campaign by its orders.
+      - Orders carry no platform, so two platforms sharing a campaign id on one day double the orders attributed to it.
+      - Email and affiliate rows show 0 impressions.
     config:
       <<: *layer
       sorted_by: ad_spend_date

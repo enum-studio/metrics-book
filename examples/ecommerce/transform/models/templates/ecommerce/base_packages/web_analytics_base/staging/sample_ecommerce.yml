@@ -11,21 +11,7 @@ anchors:
 models:
   - name: stg_web_analytics_base__sample_ecommerce_sessions
     description: |
-      ### Description
-      One row per day, marketing channel and device from the sample_ecommerce source, with the visits to the web shop and how many of them added to cart, started checkout, bought and stayed engaged. The first stop for web analytics, before any business rule is applied.
-
-      ### Transformation purpose
-      - **Pipeline layer**: Raw to clean
-      - **Transformation objectives**: Business names for every column and a key for the day, channel and device, so sessions can be set beside orders and ad spend
-      - **Pipeline position**: raw_sample_ecommerce.web_sessions, then this model, then fct_web_analytics_base__daily_sessions
-
-      ### Key business logic
-      - **Main transformations**: Renaming and a key made from the day, channel and device
-      - **Business rules implemented**: None beyond the key; no row is left out here
-      - **Edge cases**: Store visits are not tracked, so no row stands for a store. The channel is already the one orders and ad spend carry
-
-      ### Context
-      - **Key stakeholders**: The daily sessions mart, and through it the conversion metrics
+      One row per day, marketing channel and device in the sample shop's data, with the web shop sessions and how many of them reached each step of buying.
     # Postgres cuts names at 63 characters and a unit test of a model reading
     # this one names its input __dbt__cte__ plus this name, so the 53-character
     # model name takes a shorter relation name (docs/standards/sql.md, Length).

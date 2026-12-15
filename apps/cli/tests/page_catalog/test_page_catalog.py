@@ -295,6 +295,38 @@ def test_catalog_carries_only_used_scripts_with_sha256(catalog_project: Path) ->
     assert blocks[-1]["custom"]["code"] == expected
 
 
+def test_a_setting_means_nothing_to_the_catalog(catalog_project: Path) -> None:
+    """Names the catalog reads elsewhere stay a script's own words here."""
+    (catalog_project / "blocks").mkdir(exist_ok=True)
+    (catalog_project / "blocks/split.js").write_text("void 0;")
+    settings = {
+        "metric": "no_metric_of_the_project",
+        "badge": "new",
+        "split_by": "country",
+        "text": 30,
+        "hint": "See [[nothing]]",
+        "metrics": ["a", "b"],
+        "breakdown": "country",
+        "columns": ["web", 2.5, False],
+        "lines": ["a"],
+        "dataset": "payroll",
+        "datasets": ["payroll"],
+        "rules": ["late"],
+        "code": "x",
+    }
+    path = catalog_project / "pages/overview.yml"
+    document = yaml.safe_load(path.read_text())
+    block = {"script": "split", "datasets": ["sales"], "settings": settings}
+    document["sections"] = [{"blocks": [{"custom": block}]}]
+    path.write_text(yaml.safe_dump(document, sort_keys=False))
+    catalog = json.loads(page_catalog_json(catalog_project))
+    custom = catalog["pages"][1]["sections"][0]["blocks"][0]["custom"]
+    assert custom["settings"] == [
+        {"name": name, "value": value} for name, value in settings.items()
+    ]
+    assert not {"metric", "metrics", "hint_metrics"} & set(custom)
+
+
 def test_builtin_table_infers_its_dataset_without_a_metric(
     catalog_project: Path,
 ) -> None:

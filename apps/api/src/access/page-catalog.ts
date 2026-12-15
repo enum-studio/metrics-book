@@ -25,6 +25,14 @@ const heading = z
     "holds a control or invisible character",
   );
 /**
+ * The text behind a title's (?), and the metrics it links as mb build resolved
+ * them: a reader who may not see one of them gets no hint (`visibleHint`).
+ */
+const hint = {
+  hint: name.optional(),
+  hint_metrics: z.array(metric).optional(),
+};
+/**
  * What limits a figure, resolved from metric_values.yml by mb build: a
  * dimension, its name as a reader knows it, and the values it keeps.
  */
@@ -160,8 +168,45 @@ const shell = z.strictObject({
 });
 /** What a tile unfolds into, resolved from metric_values.yml by mb build. */
 const breakdown = z.strictObject({ by: name, order: z.array(name) });
+/** The places a map shows in street detail, sized and named as `mb check` holds them. */
+const places = z
+  .array(
+    z.strictObject({
+      name: name
+        .refine((value) => Array.from(value).length <= 60)
+        .refine((value) => !/\p{Cc}/u.test(value)),
+      bounds: z
+        .strictObject({
+          west: z.number().min(-180).max(180),
+          south: z.number().min(-85).max(85),
+          east: z.number().min(-180).max(180),
+          north: z.number().min(-85).max(85),
+        })
+        .refine(
+          (value) => value.west < value.east && value.south < value.north,
+        ),
+    }),
+  )
+  .min(1)
+  .max(30)
+  .refine(
+    (entries) =>
+      new Set(entries.map((entry) => entry.name)).size === entries.length,
+  );
+/** A custom block's settings: pairs, so no key of theirs reads as one of the catalog's. */
+const setting = z.union([z.string(), z.number(), z.boolean()]);
+const settings = z
+  .array(
+    z.strictObject({
+      name: z.string().regex(/^[a-z][a-z0-9_]{0,39}$/),
+      value: z.union([setting, z.array(setting)]),
+    }),
+  )
+  .max(16);
 const inputs = z
   .object({
+    ...hint,
+    settings: settings.optional(),
     exports: exportsSchema.optional(),
     code: z
       .strictObject({
@@ -170,6 +215,7 @@ const inputs = z
       })
       .optional(),
     datasets: z.array(name).optional(),
+    places: places.optional(),
     metric: metric.optional(),
     metrics: z
       .array(
@@ -261,6 +307,7 @@ const page = z
     /** The page's tab label in its family. */
     tab: name,
     subtitle: z.string(),
+    ...hint,
     kind: z.enum(["dashboard", "guide"]),
     parameter: name.nullable(),
     dimension: name.nullable(),
@@ -278,15 +325,56 @@ const page = z
       })
       .optional(),
     filters: z.array(name),
+    /**
+     * What the page says of a filter beyond listing it: kept on the bar, or
+     * needed before the page reads anything, with the datasets that hold its
+     * values. Left out when every filter is a plain name.
+     */
+    filter_options: z
+      .record(
+        name,
+        z.union([
+          z.strictObject({ show: z.literal("always") }),
+          z.strictObject({
+            needed: z.enum(["one", "several"]),
+            datasets: z.array(name),
+          }),
+        ]),
+      )
+      .optional(),
     exports: exportsSchema,
     csv: z.boolean(),
     audience,
     labels: labels.optional(),
     reading_minutes: readingMinutes.optional(),
+    /**
+     * What the page is for, one entry per question row: the template section's
+     * key and name, whether the core or the project named it, and the answer.
+     * Left out when the page answers nothing.
+     */
+    about: z
+      .array(
+        z
+          .array(
+            z.strictObject({
+              section: name,
+              name,
+              origin: z.enum(["core", "project"]),
+              text: name,
+            }),
+          )
+          .min(1),
+      )
+      .min(1)
+      .optional(),
     /** The app routes a guide helps with, such as /goals; only a guide in the Guides tree has them. */
     screens: z.array(name).optional(),
     sections: z.array(
-      z.strictObject({ title: name.optional(), blocks: z.array(block) }),
+      z.strictObject({
+        title: name.optional(),
+        ...hint,
+        blocks: z.array(block),
+      }),
     ),
   })
   .refine((value) => (value.parameter === null) === (value.dimension === null));
@@ -583,6 +671,25 @@ export type PageCatalog = z.infer<typeof catalog>;
 export function catalogUi(catalog: PageCatalog | undefined): Ui {
   return catalog?.shell.ui ?? DEFAULT_UI;
 }
+/**
+ * The teams the project declares: the role names on `teams:` of the groups in
+ * shell.yml, in the order their first group stands there. Every other role
+ * gives access and is never a team. Services take this list as a required
+ * `teams`, so the screens, the CLI and the checks mean the same teams.
+ */
+export const declaredTeams = (catalog: {
+  shell: { groups: readonly { teams?: readonly string[] | undefined }[] };
+}): readonly string[] => [
+  ...new Set(catalog.shell.groups.flatMap(({ teams }) => teams ?? [])),
+];
+/** What a refusal of a role that is no team suggests. */
+export const teamSuggestion = (
+  teams: readonly string[],
+  none = "Declare the project's teams first, as teams: [name] on a group in shell.yml.",
+) =>
+  teams.length === 0
+    ? none
+    : `Use one of the project's teams: ${teams.join(", ")}. Declare another as teams: [name] on a group in shell.yml.`;
 export type CatalogPage = z.infer<typeof page>;
 export type CatalogBlock = z.infer<typeof block>;
 export type CatalogAction = z.infer<typeof action>;

@@ -21,7 +21,10 @@ from metrics_book.output import codes
 from metrics_book.output.refusal import RefusalError, refuse
 from metrics_book.remote.private_dir import open_private_dir
 
-type WriteScope = Literal["ops:write", "access:write"]
+# Each is granted on its own, for an hour at most with no refresh, and kept in a
+# file of its own. secrets:read writes nothing and has the same rules.
+type WriteScope = Literal["ops:write", "access:write", "secrets:read"]
+WRITE_SCOPES: tuple[WriteScope, ...] = ("ops:write", "access:write", "secrets:read")
 
 _MAX_BYTES = 1_048_576
 _FILE_FLAGS = os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC
@@ -115,7 +118,10 @@ def _open(directory: int, name: str, flags: int) -> int:
         _check(
             descriptor,
             snapshot=name
-            in {"credentials.json", "ops-write.json", "access-write.json"},
+            in {
+                "credentials.json",
+                *(write_token_path(scope).name for scope in WRITE_SCOPES),
+            },
         )
     except BaseException:
         os.close(descriptor)

@@ -915,3 +915,13 @@ control. Still measured: the frame route and its policy by
 `apps/api/src/spa/report-preview_security_test.ts`, and the faces `look.ts`
 writes, with their hostile cases, by `look.test.tsx` and
 `frame_security_test.tsx` beside it.
+
+## The incremental sequence proves a chain's full refresh by its rows (15 December 2026)
+
+| Test or assert | Action | Kind | Still guarded by |
+|---|---|---|---|
+| `stack/runner/tests/jobs/test_chain.py::test_a_chain_hands_full_refresh_to_transform` | Deleted | Copy: a whole chain to read one recorded flag | `incremental_chain_security_test.py`: the rows and the new column are wrong if a chain's `full_refresh` does not reach dbt |
+
+No longer measured: that the `dbt build` step of a chain records
+`full_refresh: true`. `test_transform.py::test_a_full_refresh_rebuilds_an_incremental_mart_that_lost_a_column`
+still reads that record.

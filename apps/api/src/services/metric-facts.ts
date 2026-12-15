@@ -5,7 +5,8 @@ import type { Principal } from "../access/principal.js";
 import { areaShown, inArea } from "./area-rule.js";
 import { catalogTag } from "./catalog-tree.js";
 import type { ModelTestsAnswer } from "./model-tests.js";
-import { visibleSections } from "./pages.js";
+import { wholeFigures } from "./page-figures.js";
+import { visibleHint, visibleSections } from "./pages.js";
 import type { DatasetCatalog } from "./query.js";
 import { authorizeInChunks, visibleDatasets } from "./visibility.js";
 
@@ -97,82 +98,88 @@ export function budgetOwnerOf(tags: readonly string[]): string | null {
   return teams.length === 1 ? (teams[0] ?? null) : null;
 }
 
-/** Every string a block holds, however deep: prose text, titles, captions. */
+/**
+ * Every string a block holds, however deep: prose text, titles, captions. A
+ * custom block's settings are its script's own words, so they name nothing.
+ */
 function strings(value: unknown, found: string[] = []): string[] {
   if (typeof value === "string") found.push(value);
   else if (Array.isArray(value))
     for (const entry of value) strings(entry, found);
   else if (typeof value === "object" && value !== null)
-    for (const entry of Object.values(value)) strings(entry, found);
+    for (const [key, entry] of Object.entries(value))
+      if (key !== "settings") strings(entry, found);
   return found;
 }
 
 const LINK = /\[\[([^[\]\n]*)\]\]/gu;
 
-/** Whether any block of the page names the dataset, in a dataset list, a metric reference or a column. */
-function pageReadsDataset(
-  page: Pick<CatalogPage, "sections">,
-  dataset: string,
-): boolean {
-  return page.sections.some(({ blocks }) =>
-    blocks.some((block) =>
-      Object.values(block).some((inputs) =>
-        [
-          ...(inputs.datasets ?? []),
-          inputs.metric?.dataset,
-          ...(inputs.metrics ?? []).map((entry) => entry.dataset),
-          ...(Array.isArray(inputs.columns) ? inputs.columns : []).map(
-            (column) =>
-              typeof column === "object" && "dataset" in column
-                ? column.dataset
-                : undefined,
-          ),
-        ].includes(dataset),
-      ),
-    ),
-  );
-}
-
-/** Whether a page names the metric in a block's metric reference or a prose `[[link]]`. */
-export function pageNames(
-  page: Pick<CatalogPage, "sections">,
-  dataset: string,
-  metric: string,
-): boolean {
-  // A bare `[[key]]` names the metric of that name in the dataset the page
-  // itself reads, never the one of that name in another dataset.
-  const ownDataset = pageReadsDataset(page, dataset);
-  for (const { blocks } of page.sections)
-    for (const block of blocks)
-      for (const inputs of Object.values(block)) {
-        for (const entry of [inputs.metric, ...(inputs.metrics ?? [])])
-          if (entry?.metric === metric && entry.dataset === dataset)
-            return true;
-        for (const column of Array.isArray(inputs.columns)
-          ? inputs.columns
-          : [])
-          if (
-            typeof column === "object" &&
-            "metric" in column &&
-            column.metric === metric &&
-            column.dataset === dataset
-          )
-            return true;
-        for (const text of strings(inputs))
-          for (const [, key] of text.matchAll(LINK))
-            if (
-              key === `${dataset}.${metric}` ||
-              (key === metric && ownDataset)
-            )
-              return true;
-      }
-  return false;
-}
+/** The metrics a page names, read once for any number of questions. */
+type PageNames = {
+  /** `dataset.metric`, from a block's reference, a column or a full link. */
+  full: ReadonlySet<string>;
+  /** A bare `[[key]]`, which means the metric of that name in a dataset the page reads. */
+  bare: ReadonlySet<string>;
+  datasets: ReadonlySet<string | undefined>;
+};
+type NamingPage = Pick<CatalogPage, "sections" | "hint">;
 
 /**
- * The pages naming the metric that this reader may see, guides and
+ * The metrics a page names: in a block's metric reference, or in a `[[link]]`
+ * of its prose or a hint.
+ */
+function namesOf(page: NamingPage): PageNames {
+  const full = new Set<string>();
+  const bare = new Set<string>();
+  const datasets = new Set<string | undefined>();
+  const link = (text: string) => {
+    for (const [, key = ""] of text.matchAll(LINK))
+      (key.includes(".") ? full : bare).add(key);
+  };
+  link(page.hint ?? "");
+  for (const { blocks, hint } of page.sections) {
+    link(hint ?? "");
+    for (const block of blocks)
+      for (const inputs of Object.values(block)) {
+        for (const dataset of inputs.datasets ?? []) datasets.add(dataset);
+        for (const entry of [
+          inputs.metric,
+          ...(inputs.metrics ?? []),
+          ...(Array.isArray(inputs.columns) ? inputs.columns : []),
+        ]) {
+          if (typeof entry !== "object" || !("dataset" in entry)) continue;
+          datasets.add(entry.dataset);
+          if ("metric" in entry) full.add(`${entry.dataset}.${entry.metric}`);
+        }
+        for (const text of strings(inputs)) link(text);
+      }
+  }
+  return { full, bare, datasets };
+}
+
+export type MetricRef = { dataset: string; metric: string };
+
+const namesAny = (names: PageNames, metrics: readonly MetricRef[]) =>
+  metrics.some(
+    ({ dataset, metric }) =>
+      names.full.has(`${dataset}.${metric}`) ||
+      // Never the one of that name in another dataset.
+      (names.bare.has(metric) && names.datasets.has(dataset)),
+  );
+
+/** Whether a page names the metric in a block's metric reference, or in a `[[link]]` of its prose or a hint. */
+export const pageNames = (
+  page: NamingPage,
+  dataset: string,
+  metric: string,
+): boolean => namesAny(namesOf(page), [{ dataset, metric }]);
+
+/**
+ * The pages naming any of these metrics that this reader may see, guides and
  * dashboards alike. A page is shown to whoever the shell shows it to: Cerbos
  * decides it on its path, shell group and audience, as `getShell` does.
+ * A figure limited by a `where` names nothing, for any reader: a mask or a row
+ * rule may take it off the page for this one (page-figures.ts).
  */
 export async function pagesNaming(
   deps: {
@@ -181,8 +188,7 @@ export async function pagesNaming(
     catalog: DatasetCatalog;
   },
   principal: Principal,
-  dataset: string,
-  metric: string,
+  metrics: readonly MetricRef[],
 ): Promise<{ path: string; title: string; kind: CatalogPage["kind"] }[]> {
   const inShell = new Set(
     deps.pages.shell.groups.flatMap((group) =>
@@ -197,7 +203,7 @@ export async function pagesNaming(
     ),
   );
   const candidates = deps.pages.pages.filter(
-    (page) => inShell.has(page.path) && pageNames(page, dataset, metric),
+    (page) => inShell.has(page.path) && namesAny(namesOf(page), metrics),
   );
   if (candidates.length === 0) return [];
   // A block the page service would drop for this reader names nothing here.
@@ -205,17 +211,19 @@ export async function pagesNaming(
     visibleDatasets(deps.authorizer, deps.catalog, principal),
     visibleDatasets(deps.authorizer, deps.catalog, principal, "query"),
   ]);
-  const named = candidates.filter((page) =>
-    pageNames(
-      {
-        sections: visibleSections(
-          page.sections,
-          new Set(describable),
-          new Set(queryable),
-        ),
-      },
-      dataset,
-      metric,
+  const shown = new Set(describable);
+  const sections = wholeFigures(
+    candidates.map((page) =>
+      visibleSections(page.sections, shown, new Set(queryable)),
+    ),
+  );
+  const named = candidates.filter((page, index) =>
+    namesAny(
+      namesOf({
+        ...visibleHint(page, shown),
+        sections: sections[index] ?? [],
+      }),
+      metrics,
     ),
   );
   if (named.length === 0) return [];

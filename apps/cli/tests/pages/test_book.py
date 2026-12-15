@@ -11,6 +11,7 @@ from typer.testing import CliRunner
 
 from metrics_book import reading_time
 from metrics_book.cli import app
+from metrics_book.commands.book import named_metrics
 from metrics_book.page_catalog import page_catalog_json
 from metrics_book.project import ProjectError, load_project
 from metrics_book.semantic_rules.aml import AmlBlock, read_repo
@@ -440,6 +441,13 @@ def test_coverage_lists_what_no_guide_names(page_project: Path) -> None:
             ],
         },
     ]
+
+
+def test_coverage_reads_no_setting_of_a_custom_block_as_a_metric() -> None:
+    settings = {"metric": "orders", "columns": ["profit"], "text": "[[margin]]"}
+    assert named_metrics({"custom": {"metric": "sales", "settings": settings}}) == {
+        "sales"
+    }
 
 
 def test_coverage_without_a_book_group_reports_every_metric(

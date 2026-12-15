@@ -366,7 +366,7 @@ def test_each_image_copies_what_the_issue_names_into_the_place_it_names(
             "COPY --from=dataset_catalog --chown=0:0 --chmod=u=rwX,go=rX "
             "/datasets.json /project/catalog/datasets.json" in text
         )
-        for name in ("pages", "reports"):
+        for name in ("pages", "reports", "secrets"):
             assert (
                 "COPY --from=dataset_catalog --chown=0:0 --chmod=u=rwX,go=rX "
                 f"/{name}.json /project/catalog/{name}.json" in text

@@ -20,6 +20,7 @@ import {
   vi,
 } from "vitest";
 import { createCliDatabase, cerbosUrl } from "../../test/database.js";
+import { startCerbosPolicy } from "../../test/cerbos-policy.js";
 import { startPolicyCerbos } from "../../test/policy-cerbos.js";
 import { logger } from "../../test/log-sink.js";
 import { createAuthorizer } from "../access/authorize.js";
@@ -27,9 +28,11 @@ import { createAuditLog } from "../audit/audit-log.js";
 import { createApp } from "../app.js";
 import { ANSWERED_FOR_HEADER } from "../access/reader-shape.js";
 import { createPreferences } from "../services/preferences.js";
+import { createSecrets } from "../services/secrets.js";
 import { createAuth, sessionCookieName, type AuthDeps } from "./auth.js";
 import { createLogger } from "../log.js";
 import { loadSpa } from "../spa/spa.js";
+import { mapTiles, storeTile, TILE_PATH } from "../../test/map-tiles.js";
 import { loadAdminActions } from "./impersonation.js";
 import { createAccessManagement } from "../services/access-management.js";
 import { writeProjectCatalog } from "../../test/project-catalog.js";
@@ -271,6 +274,128 @@ it("names on every answer whom it was read for: the person viewed as, then the a
   );
   expect(stopped.status).toBe(200);
   expect(await readerOn("/api/v1/me", cookies(stopped, cookie))).toBe(admin);
+});
+it("shows no secret while viewing as another person, under a policy that lets everyone see them", async () => {
+  const projectRoot = resolve(
+    "../../.metrics_book/state/impersonation-secrets",
+  );
+  const name = "SOURCES__SHOP__TOKEN";
+  mkdirSync(resolve(projectRoot, "catalog"), { recursive: true });
+  writeFileSync(
+    resolve(projectRoot, "catalog/secrets.json"),
+    JSON.stringify({
+      secrets: [
+        {
+          position: 1,
+          name,
+          description: "Made up.",
+          how_to_get: "",
+          required: true,
+          rotate_days: 90,
+          containers: ["jobs"],
+          held_by: "",
+          hint_allowed: true,
+          origin: "project",
+          area: "pipelines",
+          used_by: ["shop"],
+        },
+      ],
+    }),
+  );
+  const everything = startCerbosPolicy({
+    "secret.yaml": `
+    - actions: [open, list, hint]
+      effect: EFFECT_ALLOW
+      roles: ["*"]
+`,
+  });
+  try {
+    const decide = createAuthorizer(everything.url);
+    const audit = createAuditLog(auditPool, pool);
+    const secrets = createSecrets({
+      pool,
+      authorizer: decide,
+      audit,
+      projectRoot,
+      gitSha: "a".repeat(40),
+      baseUrl: new URL(origin),
+    });
+    const open = createApp({
+      pool,
+      auth,
+      logger,
+      gitSha: "test",
+      secrets,
+      preferences: createPreferences({ pool, authorizer: decide, audit }),
+    });
+    const read = (path: string, cookie: string) =>
+      open.request(`${origin}${path}`, { headers: { cookie, origin } });
+    const paths = ["/api/v1/admin/secrets", "/api/v1/admin/secrets/hints"];
+    const mayOpen = async (cookie: string) => {
+      const me = await read("/api/v1/me", cookie);
+      expect(me.status).toBe(200);
+      return ((await me.json()) as { may_open_secrets: boolean })
+        .may_open_secrets;
+    };
+    expect(await mayOpen(actorCookie)).toBe(true);
+    for (const path of paths) {
+      const own = await read(path, actorCookie);
+      expect(own.status, path).toBe(200);
+      expect(await own.text()).toContain(name);
+    }
+    const viewed = await enter();
+    expect(await mayOpen(viewed)).toBe(false);
+    for (const path of paths) {
+      const refused = await read(path, viewed);
+      expect(refused.status, path).toBe(403);
+      const text = await refused.text();
+      expect(text).toContain("access.impersonation_read_only");
+      expect(text).not.toContain(name);
+    }
+    // With no route in front of it the service refuses it too. The audit path of
+    // someone viewing as another person takes no open_secrets row, so this is the
+    // refusal of a read that cannot be recorded.
+    const { rows } = await owner.query<{
+      id: string;
+      actor_person_id: string;
+      actor_session_id: string;
+      target_session_id: string;
+    }>(
+      "select id, actor_person_id, actor_session_id, target_session_id from access_impersonation where target_person_id = $1",
+      [target],
+    );
+    const [context] = rows;
+    if (context === undefined) throw new Error("No impersonation");
+    const requestId = randomUUID();
+    await expect(
+      secrets.list(
+        {
+          kind: "person",
+          id: target,
+          roles: ["viewer"],
+          attributes: {},
+          via: "browser",
+          client_id: null,
+          connection: { kind: "session", id: context.target_session_id },
+          impersonation: {
+            id: context.id,
+            actor_person_id: context.actor_person_id,
+            actor_session_id: context.actor_session_id,
+            expires_at: new Date(Date.now() + 60_000).toISOString(),
+          },
+        },
+        requestId,
+      ),
+    ).rejects.toMatchObject({ status: 503, code: "unavailable" });
+    const { rows: audited } = await owner.query(
+      "select 1 from audit_event where request_id = $1",
+      [requestId],
+    );
+    expect(audited).toEqual([]);
+  } finally {
+    everything.close();
+    rmSync(projectRoot, { recursive: true, force: true });
+  }
 });
 it("refuses nesting, self, missing, suspended, unassigned and policy-admin targets uniformly", async () => {
   expect((await start(actor)).status).toBe(404);
@@ -521,6 +646,7 @@ it.each(["timeout", "ban", "role_change", "session_end"])(
       ["GET", "/api/v1/catalog/tree"],
       ["GET", "/api/v1/catalog/models/folders"],
       ["GET", "/api/v1/catalog/models"],
+      ["GET", "/api/v1/catalog/models/fct_orders/pages"],
       ["GET", "/api/v1/search"],
       ["GET", "/api/v1/metrics/sales/values"],
       ["GET", "/api/v1/datasets/sales"],
@@ -720,6 +846,29 @@ it("places no model and shows no build or test result to an admin viewing as a r
       "insert into dbt_test_result (run_id, test_id, model_id, status, execution_ms) values ($1, $2, $3, 'fail', 5)",
       [run, `test.${prefix}.sales_bad`, id.martSales],
     );
+    const metric = {
+      dataset: fixture.sales,
+      metric: id.netSales.slice(`metric:${fixture.sales}.`.length),
+    };
+    const page = (
+      path: string,
+      audience: PageCatalog["pages"][number]["audience"],
+    ): PageCatalog["pages"][number] => ({
+      path,
+      title: path,
+      parent: null,
+      subpages: [],
+      tab: path,
+      subtitle: "",
+      kind: "dashboard",
+      parameter: null,
+      dimension: null,
+      filters: [],
+      exports: [],
+      csv: false,
+      audience,
+      sections: [{ blocks: [{ kpi_tiles: { metrics: [metric] } }] }],
+    });
     const catalogApp = createApp({
       pool,
       auth,
@@ -732,6 +881,20 @@ it("places no model and shows no build or test result to an admin viewing as a r
         catalog: fixture.datasetCatalog,
         // Impersonated reads are audited through the access path on this pool.
         audit: createAuditLog(auditPool, pool),
+        pages: {
+          shell: {
+            groups: [{ name: "Book", pages: ["for_all", "for_admins"] }],
+            filters: [],
+            exports: [],
+            csv: false,
+          },
+          pages: [page("for_all", "everyone"), page("for_admins", ["admin"])],
+          actions: [],
+          record_types: [],
+          connections: [],
+          alert_rules: [],
+          areas: [],
+        },
       }),
       // The catalog routes mount beside search; this case reads no search route.
       search: {} as ReturnType<typeof createSearchService>,
@@ -770,6 +933,21 @@ it("places no model and shows no build or test result to an admin viewing as a r
     expect(viewing.project?.unplaced_count).toBeGreaterThan(0);
     const listed = await read(search, cookie);
     expect(listed.models).toEqual([]);
+    // The pages using a model are the viewed person's, never the admin's own.
+    const using = async (cookie: string) => {
+      const name = id.martSales.slice("dbt_model:".length);
+      const response = await catalogApp.request(
+        `${origin}/api/v1/catalog/models/${name}/pages`,
+        { headers: { cookie, origin } },
+      );
+      expect(response.status).toBe(200);
+      return z
+        .object({ pages: z.array(z.object({ path: z.string() })) })
+        .parse(await response.json())
+        .pages.map(({ path }) => path);
+    };
+    expect(await using(actorCookie)).toEqual(["for_all", "for_admins"]);
+    expect(await using(cookie)).toEqual(["for_all"]);
     for (const body of [viewing, listed])
       expect(JSON.stringify(body)).not.toMatch(
         /fct_sales|stg_orders|sales_bad/u,
@@ -1377,6 +1555,49 @@ it.each([false, true])(
     ).toEqual([]);
   },
 );
+it("reads the street map during impersonation, recording the index and no tile", async () => {
+  await storeTile(owner);
+  const cookie = await enter();
+  const mapApp = createApp({
+    pool,
+    auth,
+    logger,
+    gitSha: "test",
+    mapTiles: mapTiles(pool),
+  });
+  const get = (path: string, headers: Record<string, string>, method = "GET") =>
+    mapApp.request(`${origin}${path}`, {
+      method,
+      headers: { origin, ...headers },
+    });
+  const operations = async () =>
+    (
+      await owner.query<{ resource_id: string; decision: string }>(
+        "select resource_id, decision from audit_event where principal_id=$1 and action='browser_operation' order by id",
+        [target],
+      )
+    ).rows;
+  expect((await get("/api/v1/map-tiles", { cookie })).status).toBe(200);
+  const recorded = [
+    { resource_id: "GET /api/v1/map-tiles", decision: "allow" },
+  ];
+  expect(await operations()).toEqual(recorded);
+  expect((await get(TILE_PATH, { cookie })).status).toBe(200);
+  expect(await operations()).toEqual(recorded);
+  // A bearer token beside the cookie and a write stay refused and recorded.
+  expect(
+    (await get(TILE_PATH, { cookie, authorization: "Bearer junk" })).status,
+  ).toBe(403);
+  expect((await get(TILE_PATH, { cookie }, "POST")).status).toBe(403);
+  expect(await operations()).toEqual([
+    ...recorded,
+    { resource_id: "GET /api/v1/map-tiles", decision: "deny" },
+    { resource_id: "POST /api/v1/map-tiles", decision: "deny" },
+  ]);
+  // Ended, the cookie reads no tile.
+  await owner.query("delete from session where user_id=$1", [target]);
+  expect((await get(TILE_PATH, { cookie })).status).toBe(403);
+});
 it("audits unexpected policy loading failures with both identities", async () => {
   const cookie = await enter();
   const folder = resolve(

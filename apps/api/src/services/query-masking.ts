@@ -24,6 +24,7 @@ import {
   bindPlan,
   planNames,
   type PlanRelation,
+  refusedName,
   type PlanTags,
 } from "../semantic/masked-plan.js";
 import {
@@ -224,6 +225,14 @@ type TagCatalog = {
    * reads, where they sit.
    */
   own: Columns;
+  /**
+   * Every name that shows a metric's targets, `plan_<metric>` and
+   * `plan_variance_of_<metric>`, with each metric it may be read as, whether
+   * or not the catalog lists the name yet. The metric's tags sit on no column of the
+   * published targets, so a query that names one is decided by the metric's
+   * own value too (QueryMasking.targets).
+   */
+  targets: Map<string, TargetOf[]>;
   all: Set<string>;
   /**
    * Each column the served run's lineage step flags, by column name folded:
@@ -308,6 +317,12 @@ const splitColumn = (name: string) => {
 const splitId = (id: string, kind: string) =>
   splitColumn(id.slice(kind.length + 1));
 
+/** The names the metrics that read targets take (docs/decisions/budgets.md). */
+const TARGET_PREFIXES = ["plan_variance_of_", "plan_"] as const;
+
+/** The metric a target is set for, the dataset that holds it and the tags it carries. */
+type TargetOf = { metric: string; dataset: string; tags: readonly string[] };
+
 /**
  * Reads every tagged column, field, measure and metric of the catalog, and
  * which mart each AML model reads. Columns are read across every dataset, so
@@ -359,6 +374,7 @@ async function tagCatalog(
     metrics: new Set(),
     placed: new Set(),
     own: new Map(),
+    targets: new Map(),
     all: new Set(),
     lineage: new Map(),
     recorded: null,
@@ -388,6 +404,16 @@ async function tagCatalog(
       dimensions.set(node.id, { tags, unfit });
     } else if (node.kind === "metric") {
       const [owner, name = ""] = splitId(node.id, "metric");
+      // A project metric's name is one dataset's alone, and a target is set on
+      // it. A template's copy of the metric holds no target.
+      if (node.id.startsWith("metric:"))
+        for (const prefix of TARGET_PREFIXES) {
+          const shown = fold(`${prefix}${name}`);
+          catalog.targets.set(shown, [
+            ...(catalog.targets.get(shown) ?? []),
+            { metric: name, dataset: owner ?? "", tags: [...tags, ...unfit] },
+          ]);
+        }
       if (owner !== dataset) continue;
       catalog.listed.add(fold(name));
       catalog.metrics.add(fold(name));
@@ -864,6 +890,8 @@ function refuseUnrecorded(
   if ("output" in bound) return bound;
   const { reason, relation, column, construct } = bound.unbound;
   if (reason === "function") throw functionUnchecked(column);
+  const misread = refusedName(construct);
+  if (misread !== undefined) throw nameUnreadable(misread);
   const field = relation ? `${relation}.${column}` : column;
   throw columnUnrecorded(
     recorded.run,
@@ -901,6 +929,42 @@ const functionUnchecked = (name: string) =>
         "Use AQL's typed functions, or a passthrough to a function on the list; a maintainer adds a native function only after checking it reads nothing but its arguments.",
     },
   );
+
+/** `tenureMonths` as `tenure_months`; undefined when that is not a plain name. */
+const lowerName = (name: string): string | undefined => {
+  const lower = name
+    .replace(/([a-z0-9])([A-Z])|([A-Z])(?=[A-Z][a-z])/gu, (_, a, b, c) =>
+      c === undefined ? `${String(a)}_${String(b)}` : `${String(c)}_`,
+    )
+    .toLowerCase();
+  return lower !== name && /^[a-z_][a-z0-9_]*$/u.test(lower)
+    ? lower
+    : undefined;
+};
+
+/**
+ * A plan holds a name the two warehouses may bind differently (exactNames in
+ * masked-plan.ts), in a project that declares a policy tag. The query gave it
+ * or a definition did, so a retry never helps: refused for every caller.
+ */
+const nameUnreadable = (name: string) => {
+  // A definition may give the name, and exports print it: one line, whole characters.
+  const shown = name.slice(0, 64).toWellFormed().replace(/\p{C}/gu, " ");
+  const lower = lowerName(name)?.slice(0, 64);
+  const written = `in lower case with underscores${lower === undefined ? "" : `: ${lower}`}`;
+  return new ServiceError(
+    400,
+    "invalid_query",
+    `The query names a column ${shown}. Write it ${written}.`,
+    undefined,
+    {
+      field: shown,
+      value: shown,
+      rule: "In a project that declares a policy tag, every name in a query's compiled plan is lower case and no two differ only in how they are written: Postgres and DuckDB read a capital differently, so the policy tag check could not tell which column is read (docs/decisions/masking_binding.md).",
+      suggestion: `Write ${shown} ${written}, wherever the query gives or uses that name. If the query does not name it, a model or table it reads does: rename it there.`,
+    },
+  );
+};
 
 /**
  * Refuses an answer whose plan returns a star over a relation that may hold
@@ -1348,6 +1412,16 @@ const names = (text: string, name: string, words: ReadonlySet<string>) => {
   return false;
 };
 
+/** Every text of a query that may name a field, folded. */
+const queryTexts = (query: {
+  aql: string;
+  input: QueryTransforms | undefined;
+}) =>
+  [
+    query.aql,
+    ...(query.input ? inputAqlTexts(query.input) : []).map(({ text }) => text),
+  ].map(fold);
+
 type NamedTags = {
   /** Each tag, with the name of a field that carries it. */
   tags: ReadonlyMap<string, string>;
@@ -1367,14 +1441,7 @@ function namedTags(
   const unfit = new Set<string>();
   const unplaced = unplacedTags(catalog);
   if (unplaced.size === 0) return { tags, unfit };
-  const texts =
-    query &&
-    [
-      query.aql,
-      ...(query.input ? inputAqlTexts(query.input) : []).map(
-        ({ text }) => text,
-      ),
-    ].map(fold);
+  const texts = query && queryTexts(query);
   const words = fieldWords(catalog);
   for (const [name, carried] of unplaced) {
     if (texts && !texts.some((text) => names(text, name, words))) continue;
@@ -1586,6 +1653,16 @@ export async function dimensionTags(
 /** How one request masks: decided once per tag, proved on every plan. */
 export type QueryMasking = {
   /**
+   * Refuses a query that names a metric showing the targets of a metric whose
+   * own value, as `valueOf` decides it, is withheld from the caller. No column
+   * of the plan carries that metric's tags, so no later proof finds them.
+   */
+  targets(
+    aql: string,
+    input: QueryTransforms | undefined,
+    valueOf: (dataset: string, metric: string) => Promise<MetricReading>,
+  ): Promise<void>;
+  /**
    * Refuses caller AQL or query input that calls one of anfra's SQL
    * passthrough functions while any tag of the catalog is masked for the
    * caller. Runs before anfra compiles: with no plan yet, every tag of the
@@ -1695,6 +1772,16 @@ export function requestMasking(
   });
 }
 
+/** Tags Cerbos could not decide, as the refusal a caller reads. */
+const undecided =
+  (unavailable: (cause?: unknown) => Error) =>
+  (error: unknown): never => {
+    if (!(error instanceof DecideFailed)) throw error;
+    throw error.reason instanceof InvalidPolicyTag
+      ? invalidPolicyTagRefusal(error.reason)
+      : unavailable(error.reason);
+  };
+
 async function readMasking(
   context: MaskingContext,
 ): Promise<QueryMasking | null> {
@@ -1716,12 +1803,9 @@ async function readMasking(
     );
     if (asked.length === 0) return;
     // Cerbos failing never unmasks: the request is refused.
-    const decided = await decisions(asked, catalog).catch((error: unknown) => {
-      if (!(error instanceof DecideFailed)) throw error;
-      throw error.reason instanceof InvalidPolicyTag
-        ? invalidPolicyTagRefusal(error.reason)
-        : context.unavailable(error.reason);
-    });
+    const decided = await decisions(asked, catalog).catch(
+      undecided(context.unavailable),
+    );
     for (const [tag, decision] of decided)
       if (decision.unmasked) unmasked.add(tag);
       else masked.set(tag, decision.policy);
@@ -1789,6 +1873,25 @@ async function readMasking(
   };
 
   return {
+    async targets(aql, input, valueOf) {
+      if (catalog.targets.size === 0) return;
+      const texts = queryTexts({ aql, input });
+      const words = fieldWords(catalog);
+      for (const [name, bases] of catalog.targets) {
+        if (
+          !texts.some((text) => text.includes(name) && names(text, name, words))
+        )
+          continue;
+        for (const { dataset: held, metric } of bases) {
+          const value = await valueOf(held, metric);
+          // Kept with the answer, so a later read of it decides them again.
+          if (value.masking)
+            await decide([...value.masking.unmasked, ...value.masking.masked]);
+          if (value.refusal !== null)
+            throw withheldTargets(name, metric, value.refusal);
+        }
+      }
+    },
     async passthrough(aql, input) {
       const call = passthroughCall(aql, input);
       if (!call) return;
@@ -2066,6 +2169,10 @@ export async function withheldMetric(
         ...(catalog.own.get(name) ?? []),
       ]),
     ].sort();
+    // Targets are withheld with the value of the metric they are set for.
+    const bases = catalog.targets.get(name) ?? [];
+    for (const tag of bases.flatMap((base) => base.tags))
+      if (!tags.includes(tag)) tags.push(tag);
     if (tags.length === 0) return null;
     const decisions =
       context.decisions ??
@@ -2078,14 +2185,157 @@ export async function withheldMetric(
         !decision.unmasked &&
         (decision.policy.aggregates === "deny" ||
           decision.policy.mask === "deny")
-      )
-        return refusal("masked_field_use", metric, decision.policy);
+      ) {
+        const base = bases.find((each) => each.tags.includes(tag));
+        return base
+          ? withheldTargets(
+              metric,
+              base.metric,
+              refusal("masked_field_use", base.metric, decision.policy),
+            )
+          : refusal("masked_field_use", metric, decision.policy);
+      }
     }
     return null;
   } catch (error) {
     failed(error);
     return null;
   }
+}
+
+/** What deciding a metric's own value needs, beside a withheld metric's context. */
+export type ReadingContext = WithheldContext &
+  Pick<MaskingContext, "key" | "unavailable"> & {
+    /** The SQL anfra compiles the AQL to; absent where no query service is at hand. */
+    compile?: (aql: string) => Promise<string>;
+  };
+
+/** Whether a reader may see a metric's own value, and the tags that decided it. */
+export type MetricReading = {
+  /** What the value answers this reader instead of a number; null when it is shown. */
+  refusal: ServiceError | null;
+  /** The tags decided, for audit_event; absent when the catalog carries none. */
+  masking?: MaskingAudit;
+};
+
+/**
+ * Whether a dataset metric's own value reaches this reader in the clear, for
+ * what stands for that value but is no query: its targets
+ * (docs/decisions/budgets.md). The decision is the value's: the proof a query
+ * of the metric passes, on the SQL anfra compiles for it, which never runs. A
+ * metric's published tags say too little for that: they miss a tagged key the
+ * metric only joins on, and a definition the catalog has not synced yet. So a
+ * count of a `count_only` column is shown and a sum of it is not. Only a
+ * published tag that denies every aggregate refuses without the proof.
+ *
+ * Nothing proves the answer again, so unlike withheldMetric it throws when the
+ * catalog, Cerbos or anfra cannot answer, and without `compile`.
+ */
+export async function metricReading(
+  context: ReadingContext,
+  dataset: string,
+  metric: string,
+): Promise<MetricReading> {
+  const catalog =
+    context.placements && context.runsInForce
+      ? await context.placements(dataset, context.runsInForce, context.request)
+      : await tagCatalog(context.db, dataset, context.runsInForce);
+  if (catalog.all.size === 0 && catalog.lineage.size === 0)
+    return { refusal: null };
+  const name = fold(metric);
+  const unfit = catalog.fieldsUnfit.get(name) ?? [];
+  const tags = [
+    ...new Set([
+      ...(catalog.fields.get(name) ?? []),
+      ...(catalog.own.get(name) ?? []),
+      ...unfit,
+    ]),
+  ].sort();
+  const decisions =
+    context.decisions ??
+    readTagDecisions(context.authorizer, context.principal, context.policies);
+  const decided = await decisions(tags, catalog).catch(
+    undecided(context.unavailable),
+  );
+  const masked = tags.flatMap((tag) => {
+    const decision = decided.get(tag);
+    return decision === undefined || decision.unmasked ? [] : [decision.policy];
+  });
+  let masking = maskingAudit({
+    unmasked: new Set(tags.filter((tag) => decided.get(tag)?.unmasked)),
+    masked: new Set(masked.map(({ tag }) => tag)),
+  });
+  for (const policy of masked) {
+    if (policy.aggregates === "deny" || policy.mask === "deny")
+      return { refusal: refusal("masked_field_use", metric, policy), masking };
+    if (unfit.includes(policy.tag))
+      return {
+        refusal: refusal("masked_field_denied", metric, policy),
+        masking,
+      };
+  }
+  if (context.compile === undefined || !/^[a-z_]\w*$/i.test(metric))
+    throw context.unavailable();
+  const proof = await readMasking({
+    ...context,
+    decisions,
+    dataset,
+    record: (audit) => {
+      masking = audit;
+    },
+  });
+  if (proof === null) return { refusal: null, masking };
+  const aql = `explore { measures { value: ${metric} } }`;
+  const sql = await context.compile(aql);
+  const column: QueryColumn = {
+    name: "value",
+    fieldName: metric,
+    label: metric,
+    adhoc: false,
+    isMeasure: true,
+  };
+  try {
+    await proof.verify(sql);
+    await proof.header([column], ["value"], { aql, input: undefined });
+  } catch (error) {
+    if (!(error instanceof ServiceError) || error.status !== 403) throw error;
+    // The proof names its own column, `value`: name the metric instead.
+    const policy =
+      error.code === "masked_field_use" || error.code === "masked_field_denied"
+        ? await maskedPolicy(catalog, decisions, error.value)
+        : undefined;
+    return {
+      refusal:
+        policy === undefined
+          ? error
+          : refusal(
+              error.code as "masked_field_use" | "masked_field_denied",
+              metric,
+              policy,
+            ),
+      masking,
+    };
+  }
+  const shown = proof.column("value", column)?.masked_fields[0];
+  if (shown !== undefined) {
+    const policy = await maskedPolicy(catalog, decisions, shown.tag);
+    if (policy === undefined) throw context.unavailable();
+    return { refusal: refusal("masked_field_use", metric, policy), masking };
+  }
+  return { refusal: null, masking };
+}
+
+/** The policy of a tag the reader's decisions mask. */
+async function maskedPolicy(
+  catalog: TagCatalog,
+  decisions: ReturnType<typeof readTagDecisions>,
+  tag: unknown,
+): Promise<TagPolicy | undefined> {
+  if (typeof tag !== "string" || !catalog.all.has(tag)) return undefined;
+  const decision = (await decisions([tag], catalog)).get(tag);
+  return decision === undefined || decision.unmasked
+    ? undefined
+    : decision.policy;
 }
 
 /** What a read of a stored answer or a rendered export needs to decide its tags again. */
@@ -2341,6 +2591,21 @@ function outputMasks(
   }
   return { policies, yearKeys, fields: masked };
 }
+
+/** The refusal of a metric that shows the targets of one whose value was `refused`. */
+const withheldTargets = (name: string, metric: string, refused: ServiceError) =>
+  new ServiceError(
+    403,
+    refused.code,
+    `${name} shows the targets of ${metric}, and the value of ${metric} is withheld from you.`,
+    undefined,
+    {
+      field: name,
+      ...(refused.value !== null && { value: refused.value }),
+      ...(refused.rule !== null && { rule: refused.rule }),
+      suggestion: `Leave ${name} out of the query.`,
+    },
+  );
 
 function refusal(
   code: "masked_field_denied" | "masked_field_use",

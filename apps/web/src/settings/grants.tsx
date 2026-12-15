@@ -10,6 +10,7 @@ const SCOPE_LABELS: Readonly<Record<string, string>> = {
   "alerts:write": "Manage personal alerts",
   "questions:write": "Ask questions",
   "access:write": "Manage access",
+  "secrets:read": "Read secret names",
 };
 
 export function Grants({

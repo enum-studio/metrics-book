@@ -33,6 +33,11 @@ whole project.
 | Dataset | 50 | 10 | 20 | 20 |
 | dbt model | 45 | 10 | 35 | 10 |
 | Source (raw table) | 35 | 10 | 20 | 35 |
+| Page | 100 | 0 | 0 | 0 |
+
+A page, which the app calls a report, is scored on what it says it is for and
+nothing else: its numbers are scored as metrics already. A guide is not scored,
+and a sub page is scored only when it has its own `about:`.
 
 Bands: Good is 80 or more, Fair is 50 to 79, Poor is below 50.
 
@@ -42,7 +47,7 @@ points in proportion, such as the share of columns described.
 ### Q2. Documentation follows the project's templates
 
 - `conventions.yml` gains an optional `documentation:` key: one template per
-  resource type (`metric`, `dataset`, `model`, `source`). Each template lists
+  resource type (`metric`, `dataset`, `model`, `source`, `page`). Each template lists
   sections, and each section may carry:
   - `required: true`;
   - `applies_to:`, a tag such as `unit:money`;
@@ -54,9 +59,10 @@ points in proportion, such as the share of columns described.
   | Type | Sections |
   |---|---|
   | Metric | `docs/standards/naming.md`: Definition, When to use and Formula (required); Why it matters, Not for, Not the same as, Caveats, Decisions, When it moves, Moves with, Read it by, Also called |
-  | dbt model | `docs/standards/modeling.md`: a description that says the grain first (required); columns described (share); the primary key named |
+  | dbt model | `docs/standards/sql.md`: a description that says the grain first (required); Purpose and How it is worked out, for a mart or an intermediate model; Leaves out and Known limits, for a mart; columns described (share); the primary key named |
   | Source | `docs/standards/pipelines.md`: description (required); columns described (share); loader and schedule named |
   | Dataset | description (required); dimensions described (share); who it is for |
+  | Page | `docs/standards/naming.md`: Question, Decision, Action. Each row of the page's `about:` answers all three; a section the project adds is answered once per page |
 
 - A project may add a section, such as "Accounting treatment" for every
   `unit:money` metric. It may also turn a core section off. Turning off a
@@ -72,7 +78,7 @@ points in proportion, such as the share of columns described.
 |---|---|---|---|
 | Metric | Business owner assigned in the app (10); owning team tag (5) | Tests pass on the models it reads (15, share) | Inputs within their freshness target (15) |
 | Dataset | Owning team declared (10) | Tests pass on its models (20, share) | Inputs within their freshness target (20) |
-| dbt model | Owning team declared (10) | Primary key tested unique and not null (15); foreign keys have relationship tests (5, share); tests passing (15, share) | Built in the last run (10) |
+| dbt model | Owning team declared (10) | Primary key tested, one column unique and not null or several unique together (15); a mart's foreign keys have a relationship test, there or in a model the column comes from (5, share); tests passing (15, share) | Built in the last run (10) |
 | Source | Owning team declared (10) | Key tested unique and not null (10); tests passing (10, share) | Freshness target declared (10); loaded within its target (25) |
 
 "Within its freshness target" uses the same 36-hour rule as page freshness
@@ -92,11 +98,12 @@ Every check says who fixes it:
   A model or source weighs 1 plus the number of critical metrics it feeds. A
   dataset weighs 2.
 - The project score gives each type a fixed share: metrics 40%, dbt models
-  25%, datasets 20%, sources 15%. A project with three sources and a hundred
+  25%, datasets 20%, sources 15% and pages 15%, divided by the shares of the
+  types the project has. A project with three sources and a hundred
   metrics then cannot be steered by its sources.
 - A gap's priority is what fixing it adds to the project score: its missing
   points, times its resource's weight within the type, times the type's
-  share. "Fix first" groups gaps by resource and sorts by that total. That is
+  share of all five types' shares. "Fix first" groups gaps by resource and sorts by that total. That is
   how an agent should choose its next pull request.
 
 ### Q5. Where it is computed

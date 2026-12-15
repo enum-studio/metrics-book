@@ -10,7 +10,15 @@ from cli_support import FakeRunner, Repository
 from typer.testing import CliRunner
 
 from metrics_book.checks.builtin import TEST_REPORTER
-from metrics_book.checks.light import FAST_SUITE, light_invocations, select_tests
+from metrics_book.checks.light import (
+    FAST_SUITE,
+    INCREMENTAL_CHAIN,
+    INCREMENTAL_NODE,
+    INCREMENTAL_SOURCES,
+    TESTS_ELSEWHERE,
+    light_invocations,
+    select_tests,
+)
 from metrics_book.cli import app
 from metrics_book.commands import check as check_command
 
@@ -229,13 +237,72 @@ def test_every_module_tested_in_a_folder_named_for_it_selects_those_tests(
     assert missing == []
 
 
-@pytest.mark.parametrize("support", ["conftest.py", "check_support.py"])
-def test_a_changed_support_file_selects_the_tests_of_its_folder(
-    core: Repository, support: str
+def test_the_chain_its_macros_and_fixtures_select_the_short_incremental_test(
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    changed = f"apps/cli/tests/check/{support}"
+    monkeypatch.chdir(CORE)
+    # A renamed file would otherwise drop its tests without a word.
+    named = [
+        *INCREMENTAL_SOURCES,
+        *TESTS_ELSEWHERE,
+        *(test for tests in TESTS_ELSEWHERE.values() for test in tests),
+    ]
+    assert [path for path in named if not path.exists()] == []
+    assert f"def {INCREMENTAL_NODE}(" in INCREMENTAL_CHAIN.read_text()
+    short = f"{INCREMENTAL_CHAIN.as_posix()}::{INCREMENTAL_NODE}"
+    for changed in (
+        "stack/runner/src/metrics_book_runner/jobs/policy_tag_lineage.py",
+        "apps/cli/src/metrics_book/project/column_tags.py",
+        "apps/cli/src/metrics_book/assets/project/generate_schema_name.sql",
+        "stack/runner/tests/jobs/fixtures/incremental_chain/transform/models/marts/"
+        "fct_customer_days.sql",
+    ):
+        planned, _ = light_invocations(select_tests([Path(changed)]))
+        # Never the whole file: its other test takes nine chains.
+        assert [
+            token
+            for invocation in planned
+            for token in invocation.argv
+            if INCREMENTAL_CHAIN.name in token
+        ] == [short]
+
+
+def test_a_changed_conftest_selects_the_tests_of_its_folder(core: Repository) -> None:
+    changed = "apps/cli/tests/check/conftest.py"
     core.write(changed)
     core.write("apps/cli/tests/check/deeper/test_deeper.py", "def test_x(): ...\n")
+
+    assert selection([changed]) == FAST | {
+        ("apps/cli/tests/check/test_other.py", "shares_changed_support_file", changed)
+    }
+
+
+def test_a_changed_support_module_selects_the_tests_that_reach_it(
+    core: Repository,
+) -> None:
+    folder = "apps/cli/tests/check"
+    changed = f"{folder}/check_support.py"
+    core.write(changed)
+    core.write(f"{folder}/outer_support.py", "from check_support import x\n")
+    core.write(f"{folder}/test_direct.py", "from check_support import x\n")
+    core.write(f"{folder}/test_through.py", "import outer_support\n")
+    core.write(f"{folder}/test_script.py", 'SCRIPT = "check_support.py"\n')
+    core.write(f"{folder}/deeper/test_below.py", "import check_support\n")
+    core.write(f"{folder}/test_namesake.py", "import recheck_support\n")
+
+    assert selection([changed]) == FAST | {
+        (f"{folder}/{name}.py", "shares_changed_support_file", changed)
+        for name in ("test_direct", "test_through", "test_script", "deeper/test_below")
+    }
+
+
+@pytest.mark.parametrize("conftest", ["check/conftest.py", "conftest.py"])
+def test_a_support_module_a_conftest_names_selects_its_folder(
+    core: Repository, conftest: str
+) -> None:
+    changed = "apps/cli/tests/check/check_support.py"
+    core.write(changed)
+    core.write(f"apps/cli/tests/{conftest}", "from check_support import x\n")
 
     assert selection([changed]) == FAST | {
         ("apps/cli/tests/check/test_other.py", "shares_changed_support_file", changed)
@@ -291,22 +358,8 @@ def test_a_support_module_named_like_a_test_runs_only_when_it_defines_one(
     core.write(helper, "def selected_cases(): ...\n")
     core.write(tested, "def test_render(): ...\n")
 
-    assert selection([helper]) == FAST | {
-        ("apps/cli/tests/check/test_other.py", "shares_changed_support_file", helper),
-        (
-            "apps/cli/tests/check/test_render_support.py",
-            "shares_changed_support_file",
-            helper,
-        ),
-    }
-    assert selection([tested]) == FAST | {
-        ("apps/cli/tests/check/test_other.py", "shares_changed_support_file", tested),
-        (
-            "apps/cli/tests/check/test_render_support.py",
-            "shares_changed_support_file",
-            tested,
-        ),
-    }
+    assert selection([helper]) == FAST
+    assert selection([tested]) == FAST | {(tested, "changed", None)}
 
 
 def test_a_changed_typescript_helper_runs_units_and_leaves_out_integration(

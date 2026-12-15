@@ -11,22 +11,7 @@ anchors:
 models:
   - name: stg_products_base__products
     description: |
-      ### Description
-      One row per catalogue product, with its current title, category, subcategory,
-      brand and gift-card flag.
-
-      ### Transformation purpose
-      - **Pipeline layer**: Staging contract
-      - **Transformation objectives**: Give the downstream models a shared set of fields and types
-      - **Pipeline position**: Takes rows from registered source fillers. Read by the product and variant dimensions for catalogue attributes.
-
-      ### Key business logic
-      - **Main transformations**: Keep the declared fields from every registered filler and append their rows
-      - **Business rules implemented**: No filtering or deduplication here
-      - **Edge cases**: With no registered filler, the contract has no rows. Product is a higher grain than variant. The current category and brand do not reconstruct how an item was classified on an old order.
-
-      ### Context
-      - **Key stakeholders**: Analysts and engineers mapping new source data or tracing a record into the marts
+      One row per catalogue product, with its title, category, subcategory, brand and whether it is the gift card. Rows from every registered data source are stacked as they come, and with none registered it is empty.
     config:
       <<: *layer
       contract: { enforced: true }
@@ -66,22 +51,7 @@ models:
 
   - name: stg_products_base__variants
     description: |
-      ### Description
-      One row per catalogue variant, with its product, SKU, size, colour, current prices
-      and whether it is active.
-
-      ### Transformation purpose
-      - **Pipeline layer**: Staging contract
-      - **Transformation objectives**: Give the downstream models a shared set of fields and types
-      - **Pipeline position**: Takes rows from registered source fillers. Read by `dim_products_base__variants` for adding catalogue attributes to item and stock analysis.
-
-      ### Key business logic
-      - **Main transformations**: Keep the declared fields from every registered filler and append their rows
-      - **Business rules implemented**: No filtering or deduplication here
-      - **Edge cases**: With no registered filler, the contract has no rows. Use the price on the order line for historical selling prices. An inactive variant can still have stock or past sales.
-
-      ### Context
-      - **Key stakeholders**: Analysts and engineers mapping new source data or tracing a record into the marts
+      One row per catalogue variant, a size and colour of a product, with its SKU, today's list price and unit cost and whether it is still sold. Rows from every registered data source are stacked as they come, and with none registered it is empty.
     config:
       <<: *layer
       contract: { enforced: true }

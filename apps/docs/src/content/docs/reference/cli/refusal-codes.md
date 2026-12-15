@@ -99,6 +99,10 @@ and add a line under Changes. Do not delete the row.
 | `pages.column_label_empty` | current |
 | `pages.column_label_long` | current |
 | `pages.statement_fact` | current |
+| `pages.about_missing` | current |
+| `pages.about_unknown_section` | current |
+| `pages.about_repeated` | current |
+| `pages.about_too_many` | current |
 | `partial_build_mart_unserved` | current |
 | `partial_build_synced_mart_skipped` | current |
 | `partial_build_unsupported` | current |
@@ -232,9 +236,12 @@ and add a line under Changes. Do not delete the row.
 | `policy_tags.lineage_untagged` | current |
 | `policy_tags.mask_type` | current |
 | `policy_tags.narrow_by_tagged` | current |
+| `policy_tags.new_locks_held` | current |
 | `policy_tags.package_hook` | current |
+| `policy_tags.query_name_capital` | current |
 | `policy_tags.rollback_unrecorded` | current |
 | `policy_tags.split_by_tagged` | current |
+| `policy_tags.target_untagged` | current |
 | `policy_tags.undeclared` | current |
 | `policy_tags.upstream_untagged` | current |
 | `policy_tags.value_order_tagged` | current |
@@ -354,6 +361,7 @@ and add a line under Changes. Do not delete the row.
 | `curation.invalid_home` | current |
 | `curation.item_replaced` | current |
 | `curation.target_unavailable` | current |
+| `curation.unknown_team` | current |
 | `currency_unknown` | current |
 | `data_source_environment_reference` | current |
 | `dev.chain_running` | current |
@@ -421,6 +429,11 @@ and add a line under Changes. Do not delete the row.
 | `lane.arguments_invalid` | current |
 | `local_uri_invalid` | current |
 | `locale_invalid` | current |
+| `map_tiles.archive_invalid` | current |
+| `map_tiles.fetch_refused` | current |
+| `map_tiles.places_invalid` | current |
+| `map_tiles.setting_invalid` | current |
+| `map_tiles.too_large` | current |
 | `mark_not_square` | current |
 | `brand.icon_wide_logo` | current |
 | `marts.build_failed` | current |
@@ -456,11 +469,15 @@ and add a line under Changes. Do not delete the row.
 | `pages.exists` | current |
 | `pages.figure_label` | current |
 | `pages.figure_repeated` | current |
+| `pages.hint_needs_title` | current |
+| `pages.hint_too_long` | current |
 | `pages.link_parameter` | current |
 | `pages.map_dataset` | current |
+| `pages.map_places` | current |
 | `pages.notice_value` | current |
 | `pages.pivot_dataset` | current |
 | `pages.pivot_same_dimension` | current |
+| `pages.prose_block` | current |
 | `pages.reserved_path` | current |
 | `pages.statement_base` | current |
 | `pages.statement_does_not_add_up` | current |
@@ -481,14 +498,16 @@ and add a line under Changes. Do not delete the row.
 | `pages.unknown_alert_rule` | current |
 | `pages.unknown_area` | current |
 | `pages.unknown_block` | current |
+| `blocks.draw_unsupported` | current |
+| `blocks.integrity_missing` | current |
+| `blocks.invalid_encoding` | current |
+| `blocks.invalid_file` | current |
+| `blocks.setting_value` | current |
+| `blocks.too_large` | current |
+| `blocks.unknown_dataset` | current |
+| `blocks.unknown_field` | current |
 | `blocks.unknown_script` | current |
 | `blocks.unused_script` | current |
-| `blocks.too_large` | current |
-| `blocks.integrity_missing` | current |
-| `blocks.unknown_dataset` | current |
-| `blocks.invalid_file` | current |
-| `blocks.invalid_encoding` | current |
-| `blocks.draw_unsupported` | current |
 | `pages.unknown_dimension` | current |
 | `pages.unknown_filter` | current |
 | `pages.unknown_metric` | current |
@@ -560,6 +579,7 @@ and add a line under Changes. Do not delete the row.
 | `dbt_lint_compile` | current |
 | `dbt_lint` | current |
 | `dbt_sealed_target` | current |
+| `model_description.only_grain` | current |
 | `model_folder.no_readme` | current |
 | `model_folder.readme_unusable` | current |
 | `dialect_adapter_missing` | current |
@@ -595,6 +615,7 @@ and add a line under Changes. Do not delete the row.
 | `secrets.provision_unsupported` | current |
 | `secrets.refused` | current |
 | `secrets.run_failed` | current |
+| `secrets.scope_required` | current |
 | `secrets.shared_split` | current |
 | `secrets.unknown_name` | current |
 | `secrets.value_on_command_line` | current |
@@ -764,6 +785,8 @@ and add a line under Changes. Do not delete the row.
 | `brand.sign_in_video_audio` | current |
 | `brand.sign_in_video_without_image` | current |
 | `brand.media_metadata` | current |
+| `pages.filter_conflict` | current |
+| `pages.filter_repeated` | current |
 | `saved.target_unavailable` | current |
 | `saved.folder_unavailable` | current |
 | `saved.folder_limit` | current |
@@ -846,6 +869,19 @@ reader the tag is masked for sees the value masked as a query shows it, and a
 `deny` value left out. The suggestion is to narrow by an untagged dimension,
 or to keep it when masked narrows are what you want.
 
+`policy_tags.new_locks_held`: field `<model>.<column>`, value the tags. A chain
+stopped before publish, because publishing would lock a column that fields,
+metrics, pages or syncs read today, and the served run keeps serving. The run's
+error names the column, where the tag comes from, how many fields, metrics, pages
+and syncs read it and the fix: the `mb tags apply` command, a declassify with a reason, or a chain with
+`full_refresh` where the rows a model kept are the cause. Every later chain stops
+the same way until then, so the data stays as old as the served run. The run is
+published with its locks instead when the project protects more than the served
+run did, because a column gained a tag or lost a declassify, when a mart column
+the served run shows is gone, and when another build of the core judged the served
+run. Fix every column it names in one change: one new tag releases the run with
+the locks that are left.
+
 `policy_tags.package_hook`: field `transform/package-lock.yml:<package>`, value
 the hook's node and key. A pre-hook, post-hook or on-run hook from a dbt
 package runs SQL that may write any value into any relation, a served mart
@@ -866,6 +902,15 @@ target the run ledger no longer holds is refused in every project, because
 the switch cannot record its intent against it.
 Publish a new run with `mb run chain` instead.
 
+`policy_tags.query_name_capital`: field `<file>:<name>`, value the name. A
+query in a block, report or page gives a field a name with a capital letter, as
+in `hasAccess: dim_members.has_access`. In a project that declares a policy tag
+the api refuses that query for everyone, with `invalid_query`, because Postgres
+and DuckDB read a capital differently. Write the suggested name, such as
+`has_access`, wherever the query and its script use it. The check reads only AQL
+that is written out: a name a script puts together when it runs is refused by the
+api alone.
+
 `policy_tags.split_by_tagged`, a warning that never fails the check: field
 `records/<type>.yml:split_by.<metric>`, value the split key. A budget splits
 a metric by a breakdown that `metric_values.yml` binds to a dimension carrying
@@ -873,6 +918,18 @@ a policy tag. The split's value is published to the warehouse as
 `_split_value`, which no tag on the dimension masks. The suggestion is to tag
 that column of `raw_records.<type>` with the same tags, or to split by an
 untagged breakdown.
+
+`policy_tags.target_untagged`, a warning that never fails the check: field
+`semantic/<file>:<dataset>.plan_<metric>`, value the plan mart's column. A
+policy tag withholds a metric, the metric takes targets or has a plan metric,
+and they are published in a column without that tag. The API withholds the metric's plan metrics, but a
+reader of the dataset can query the column itself and read the targets. A metric
+without a plan metric is named by its own field and the column the other plan
+metrics share. A metric whose value the tag leaves open, such as a total under
+`aggregates: allowed`, gives no warning. The suggestion is a column of their own
+for that metric's targets, with the tag. It puts today's SQL of the plan mart in
+an `int_` model, with the tests on its targets, and selects the mart from it, so
+`mb check` can trace the new column.
 
 `policy_tags.value_order_tagged`: field
 `semantic/metric_values.yml:value_order.<dimension>`, value the dimension. The
@@ -1051,10 +1108,43 @@ owner and decides access; a label never does (`docs/decisions/access.md`).
   refuses a dbt path or link that leaves `transform/`. `mb check` and `mb build`
   refuse the path before any image is built. `mb check` answered such a path with
   `project.unusable` before.
+- 2026-12-15: `policy_tags.target_untagged` added, a warning. A metric a policy
+  tag withholds takes targets, and the plan mart publishes them in a column
+  without that tag.
+- 2026-12-15: `pages.hint_too_long` and `pages.hint_needs_title` added for a
+  page's `hint:`: at most 400 characters, and on a section only beside a title.
+  `pages.prose_block` added. `mb check` refuses a `prose` block on a page that is
+  not a guide when `conventions.yml` sets `pages: {prose_blocks: guides_only}`.
+- 2026-12-15: `secrets.scope_required` added. `mb secrets status` refuses
+  without a live `secrets:read` grant and names the login that gives one.
+- 2026-12-15: `curation.unknown_team` added. A home belongs to a team
+  `shell.yml` declares under `teams:` on a group. Use one of the names in
+  `suggestion`, or declare the team. `alert_editors.unknown_team` now follows
+  the same list.
+- 2026-12-15: `policy_tags.new_locks_held` added. A chain that would lock columns
+  readers use today stops before publish, and the served run keeps serving.
+- 2026-12-15: `model_description.only_grain` added, a warning from `mb check` for a
+  mart or intermediate model whose description says only what one row is.
+- 2026-12-15: `pages.about_missing`, `pages.about_unknown_section`,
+  `pages.about_repeated` and `pages.about_too_many` added for a page's `about:`
+  rows. The first is a warning for a page that does not say what it is for,
+  unless `conventions.yml` makes the section `required`, and a refusal from
+  `mb page add` without the answers. The others refuse a section the template
+  does not have, a project section answered twice and a fifth question.
 - 2026-12-15: `policy_tags.later_run_unread` added, a warning. `mb check`
   cannot compile the SQL a later run of an incremental model builds, so it judged
   only the first build's. `policy_tags.lineage_untagged` now also reads that SQL,
   and no longer refuses a model for reading its own table.
+- 2026-12-15: five `map_tiles.*` codes added, for the job that stores the
+  street map. `map_tiles.places_invalid` and `map_tiles.setting_invalid`: the
+  project's `places` or `MAP_TILES_MAX_BYTES` cannot be used.
+  `map_tiles.too_large`: the places need more than that setting allows, and
+  nothing was downloaded. `map_tiles.fetch_refused` and
+  `map_tiles.archive_invalid`: the tile host gave no usable answer. The stored
+  map stays as it was.
+- 2026-12-15: `pages.map_places` added. `mb check` refuses a `map` block whose
+  `places` name one place twice, or whose bounds are the wrong way round or
+  less than 0.01 or more than 5 degrees on a side.
 - 2026-12-14: `publish.served_tables` added. On a duckdb warehouse, publish
   could not write the run's marts as DuckDB tables, or the file it wrote does
   not hold exactly the marts. The last run stays served.

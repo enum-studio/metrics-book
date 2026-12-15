@@ -109,7 +109,7 @@ it.each(["mts", "cts"])("refuses a .d.%s resolution", (extension) => {
   }).toThrow("Not a unit dependency");
 });
 it("admits the registered unit files", () => {
-  expect(UNIT).toHaveLength(60);
+  expect(UNIT).toHaveLength(66);
   expect(() => {
     assertUnitImports(UNIT);
   }).not.toThrow();

@@ -8,6 +8,7 @@ model_domains_image_security_test.py proves the same through Docker's warm cache
 
 import json
 import shutil
+import sys
 from collections.abc import Callable
 from dataclasses import fields
 from pathlib import Path
@@ -18,6 +19,8 @@ from testkit.cache import CHECKOUT
 from metrics_book import dbt_paths, image_dbt, model_domains_catalog
 from metrics_book.assets import ASSETS
 from metrics_book.dbt_paths import INSTALL_PATH, check_dbt_paths
+from metrics_book.dbt_rules import dialect
+from metrics_book.dbt_rules.harness import Harness
 from metrics_book.model_domains_catalog import COMPILED_FILE, FILE, MANIFEST, main
 from metrics_book.output import codes
 from metrics_book.output.refusal import RefusalError
@@ -550,3 +553,28 @@ def test_a_link_that_leaves_transform_is_refused(
     refusal = json.loads(capsys.readouterr().err)
     assert refusal["code"] == codes.BUILD_DBT_PATH_OUTSIDE
     assert refusal["field"] == "transform/models/outside.sql"
+
+
+def test_the_compile_finds_no_module_in_transform(
+    project: tuple[Path, Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A run's `dbt` does not look for modules in its working directory, so a Python
+    file in transform/ must not change what the compile answers either."""
+    root, _ = project
+    searched: list[str] = []
+
+    def compile_project(harness: Harness) -> dict[str, object]:
+        path = harness.run(
+            [sys.executable, "-c", "import json, sys; print(json.dumps(sys.path))"],
+            what="python",
+        )
+        searched.extend(json.loads(path.stdout))
+        return {}
+
+    monkeypatch.setattr(dialect, "compile_project", compile_project)
+    model_domains_catalog.compiled_manifest(root, "duckdb")
+
+    transform = (root / "transform").resolve()
+    assert searched
+    assert "" not in searched
+    assert transform not in [Path(each).resolve() for each in searched]

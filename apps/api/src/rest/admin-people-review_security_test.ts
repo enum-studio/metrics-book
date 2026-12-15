@@ -29,14 +29,17 @@ import { connectionRoutes } from "../admin/connections.js";
 import { type AppEnv, crossSiteRefusal } from "../app.js";
 import { CLI_CLIENT_ID } from "../auth/oauth.js";
 import { createAdminPeople } from "../services/admin-people.js";
+import { noAccessRoles } from "../../test/no-access-roles.js";
 import { createAuditRead } from "../services/audit-read.js";
 import { createConnections } from "../services/connections.js";
 import { adminPeopleRoutes } from "./admin-people.js";
 
 const routes = [
   ["GET", "/admin/people"],
+  ["GET", "/admin/access/roles"],
   ["POST", "/admin/access-test"],
   ["GET", "/admin/service-accounts"],
+  ["GET", "/admin/policy-tags/matrix_tag/people"],
   ["GET", "/me/connections"],
   ["DELETE", "/me/connections/consent_missing"],
   ["POST", "/me/sign-out-everywhere"],
@@ -192,6 +195,8 @@ async function adapters(anonymous: boolean) {
       () => Promise.resolve(principal),
       resources.api,
       createAdminPeople({
+        accessRoles: noAccessRoles,
+        authorizer: createAuthorizer(cerbosUrl()),
         ...deps,
         metricOwners: createMetricOwners({
           pool,
@@ -229,8 +234,9 @@ it.each(routes)(
         }),
       });
     expect((await request("cross-site")).status).toBe(403);
+    // No project declares matrix_tag, so its people are not found.
     expect((await request("same-origin")).status).toBe(
-      method === "DELETE" ? 404 : 200,
+      method === "DELETE" || path.includes("matrix_tag") ? 404 : 200,
     );
   },
 );

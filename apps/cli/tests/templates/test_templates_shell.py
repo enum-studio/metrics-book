@@ -23,6 +23,12 @@ from metrics_book.semantic_rules.__main__ import run_rules
 from metrics_book.semantic_rules.aml import read_repo
 from metrics_book.semantic_rules.pages import check_pages
 
+# What a report is for: a page without it gets a warning.
+ABOUT = (
+    "about:\n  - question: Do orders go out on time?\n"
+    "    decision: Which orders to chase.\n    action: Call the warehouse.\n"
+)
+
 
 @pytest.mark.parametrize("force", [False, True])
 def test_project_navigation_survives_check_reinstall_and_template_removal(
@@ -176,7 +182,7 @@ def test_removal_refuses_project_references(
     shell = project / "shell.yml"
     own_page = project / "pages/ops/overview.yml"
     own_page.parent.mkdir(parents=True, exist_ok=True)
-    own_page.write_text("page: Operations\nfilters: [period]\nsections: []\n")
+    own_page.write_text(f"page: Operations\n{ABOUT}filters: [period]\nsections: []\n")
     if reference == "group":
         shell.write_text(
             shell.read_text().replace(
@@ -265,7 +271,7 @@ def test_removal_refuses_project_references(
         assert removed.exit_code == 0, removed.output
         assert (
             own_page.read_text()
-            == "page: Operations\nfilters: [period]\nsections: []\n"
+            == f"page: Operations\n{ABOUT}filters: [period]\nsections: []\n"
         )
         assert run_rules(project / "semantic") == []
 
@@ -339,7 +345,9 @@ def test_init_owns_period_and_comparison_filters(tmp_path: Path) -> None:
     assert install(project).exit_code == 0
     page = project / "pages/ops/overview.yml"
     page.parent.mkdir(parents=True, exist_ok=True)
-    page.write_text("page: Operations\nfilters: [period, compare]\nsections: []\n")
+    page.write_text(
+        f"page: Operations\n{ABOUT}filters: [period, compare]\nsections: []\n"
+    )
     assert run_templates("remove", project).exit_code == 0
     assert run_rules(project / "semantic") == []
 

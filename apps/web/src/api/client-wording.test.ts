@@ -14,7 +14,7 @@ it("says what to do next when no answer arrived or the answer says nothing", asy
   expect(failed(500, "<html>").message).toContain("Reload the page");
 });
 
-it("tells a person viewing as another to return to their account", () => {
+it("tells a person who is impersonating to exit first", () => {
   expect(
     failed(403, { error: "forbidden", code: "access.impersonation_read_only" })
       .message,

@@ -1,5 +1,9 @@
 # template: ecommerce@1
 page: Merchandising
+about:
+  - question: Which products and categories sell at full price?
+    decision: What to promote, and where to stop discounting.
+    action: The merchandiser changes prices and placement for the categories with the deepest markdowns.
 filters:
   - period
   - compare

@@ -11,23 +11,12 @@ anchors:
 models:
   - name: stg_marketing_base__sample_ecommerce_ad_spend
     description: |
-      ### Description
-      One row per day, ad platform and campaign from the sample_ecommerce source,
-      with impressions, clicks, spend and purchases reported by the platform.
-      This model prepares marketing spend for the shared staging contract.
+      One row per day, platform and campaign in the sample shop's data, with spend and claimed purchases.
 
-      ### Transformation purpose
-      - **Pipeline layer**: Raw to clean
-      - **Transformation objectives**: Business names for every column, VAT and currency named on the spend, the campaign's channel and a flag for paid ads added so ad spend breaks down like orders and sessions
-      - **Pipeline position**: raw_sample_ecommerce.ad_spend, then this model, then `stg_marketing_base__ad_spend` and `fct_marketing_base__ad_spend`
+      **How it is worked out:**
 
-      ### Key business logic
-      - **Main transformations**: Renaming, ids as text, a key made from the day, platform and campaign, the channel taken from the medium the campaign's links carry
-      - **Business rules implemented**: Only Google Ads, Meta Ads and TikTok Ads count as paid ads. Email and affiliate rows carry their own costs in the same spend column
-      - **Edge cases**: A missing medium maps to the direct channel. Email and affiliate rows have zero impressions in the sample. The platform's conversions can differ from the shop's attributed orders
-
-      ### Context
-      - **Key stakeholders**: The ad spend mart, and through it the marketing metrics
+      1. The channel follows the campaign's medium: `cpc` is paid search, `organic` is organic search, no medium is direct, other media are other.
+      2. Only Google Ads, Meta Ads and TikTok Ads spend is marked as paid ads.
     config:
       <<: *layer
       contract: { enforced: true }

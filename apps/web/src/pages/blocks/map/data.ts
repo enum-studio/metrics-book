@@ -2,11 +2,12 @@ import { pageCsv, type PageCsv } from "../../page-csv";
 import {
   mapDataset,
   mapPointLimit,
+  mapPhotosQuery,
   mapQuery as mapAql,
   partNames,
   type MapFields,
 } from "@metrics-book/charts/page-queries";
-import { queryOptions } from "@tanstack/react-query";
+import { queryOptions, type QueryClient } from "@tanstack/react-query";
 import { api, read } from "../../../api/client";
 import { resultPage } from "../../../api/result-page";
 import type { MapPoint } from "../../../charts/map-layout";
@@ -14,6 +15,7 @@ import {
   metricDefinition,
   numberCell,
   pageRead,
+  runQuery,
   type MetricRef,
 } from "../../data";
 import type { PageFilters, Range } from "../../filters";
@@ -24,6 +26,8 @@ import {
   type QueryAnswer,
 } from "../../page-read";
 import type { PageMetricRead } from "../../viewer";
+import type { Direction } from "../../../charts/change";
+import { tileDefinition } from "../data";
 import { scopedInput, type Parameter } from "../types";
 
 export type MapPeriod = "current" | "comparison";
@@ -37,6 +41,8 @@ export type MapAnswer = {
   capped: boolean;
   label: string;
   format: string | null;
+  /** Whether more or less of the metric is better, which colours a point's change. */
+  direction: Direction;
   /** The metric has a values date, so the map can read a period and its comparison. */
   dated: boolean;
   csv: PageCsv | null;
@@ -157,6 +163,7 @@ export const mapQuery = (
       const base = {
         label: metric.label ?? ref.metric,
         format: metric.format,
+        direction: tileDefinition(metric, ref).direction,
         dated: date !== null,
       };
       const range: Range | null =
@@ -243,3 +250,40 @@ export const mapQuery = (
       };
     },
   });
+
+/**
+ * The photos of these points, by key: what the list asks for as it comes into
+ * view. A point without one, or one the reader may not see, is left out.
+ */
+export async function mapPhotos(
+  client: QueryClient,
+  signal: AbortSignal,
+  inputs: Readonly<Record<string, unknown>>,
+  ref: MetricRef,
+  keys: readonly string[],
+): Promise<Map<string, string>> {
+  const built = mapPhotosQuery(inputs);
+  if (built === null || keys.length === 0) return new Map();
+  const { result, masked_fields: masked } = await runQuery(
+    client,
+    signal,
+    mapDataset(inputs, ref),
+    built.aql,
+    {
+      filters: [{ field: built.field, operator: "is", values: [...keys] }],
+      conditions: [],
+      sorts: [],
+      dateDrills: [],
+    },
+  );
+  if (masked?.some(({ field }) => field === built.image || field === built.key))
+    return new Map();
+  const key = result.fields.indexOf(built.key);
+  const image = result.fields.indexOf(built.image);
+  return new Map(
+    result.records.flatMap((row): [string, string][] => {
+      const photo: unknown = row[image];
+      return typeof photo === "string" ? [[text(row[key]), photo]] : [];
+    }),
+  );
+}

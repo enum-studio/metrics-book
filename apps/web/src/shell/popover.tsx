@@ -66,6 +66,12 @@ export function Popover({
     () => open && window.matchMedia(SHEET_QUERY).matches,
     [open],
   );
+  // Nothing outside a part of the page in full screen shows over it.
+  const host = useMemo(
+    () =>
+      (open && document.querySelector("[data-fills-screen]")) || document.body,
+    [open],
+  );
   const titleId = useId();
   const panel = useRef<HTMLElement | null>(null);
   const close = useRef(onClose);
@@ -217,7 +223,8 @@ export function Popover({
   );
   const body = <div className="pop-body">{children}</div>;
 
-  // Both render under body, so no sticky or stacking ancestor traps the panel.
+  // Both render under body, or over what fills the screen, so no sticky or
+  // stacking ancestor traps the panel.
   if (sheet)
     return createPortal(
       <dialog
@@ -269,12 +276,15 @@ export function Popover({
       {head}
       {body}
     </div>,
-    document.body,
+    host,
   );
 }
 
-/** Under the anchor, or above it when there is no room below, inside the viewport. */
-function place(element: HTMLElement, anchor: HTMLElement | null) {
+/**
+ * Under the anchor, or above it when there is no room below, inside the
+ * viewport: the element's CSS reads --pop-left and --pop-top.
+ */
+export function placeUnder(element: HTMLElement, anchor: HTMLElement | null) {
   if (anchor === null) return;
   const box = anchor.getBoundingClientRect();
   const width = element.offsetWidth;
@@ -290,6 +300,11 @@ function place(element: HTMLElement, anchor: HTMLElement | null) {
       : below;
   element.style.setProperty("--pop-left", `${String(left)}px`);
   element.style.setProperty("--pop-top", `${String(top)}px`);
+}
+
+function place(element: HTMLElement, anchor: HTMLElement | null) {
+  if (anchor === null) return;
+  placeUnder(element, anchor);
   // Only the outermost floating thing is glass (K10): a panel opened from a glass
   // surface, such as the stuck filter bar, is solid. material.css draws the rest.
   if (anchor.closest("[data-material-layer]") === null)

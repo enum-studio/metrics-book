@@ -7,7 +7,8 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
-from metrics_book import guide_tree, reading_time
+from metrics_book import guide_tree, page_about, reading_time
+from metrics_book.conventions.load import load_conventions
 from metrics_book.output import codes
 from metrics_book.output.refusal import Refusal, RefusalError
 from metrics_book.project import ProjectError, parse_yaml
@@ -19,9 +20,16 @@ from metrics_book.project.metric_values import (
     read_metric_values,
 )
 from metrics_book.project.owner_policies import owner_roles
-from metrics_book.project.pages import Page, entity_label, load_pages, load_shell
+from metrics_book.project.pages import (
+    Page,
+    entity_label,
+    load_pages,
+    load_shell,
+    page_filters,
+)
 from metrics_book.project.ui import UI_CODES, default_ui
 from metrics_book.project.writes import load_writes
+from metrics_book.quality.templates import Documentation
 from metrics_book.semantic_rules.aml import AmlBlock, read_repo
 from metrics_book.semantic_rules.pages import (
     check_pages,
@@ -33,7 +41,7 @@ from metrics_book.semantic_rules.pages import (
     table_metrics,
     where_values,
 )
-from metrics_book.semantic_rules.rules import metric_links
+from metrics_book.semantic_rules.rules import hint_links, metric_links
 from metrics_book.semantic_rules.writes import target_metrics
 
 EXPORTS = ["present", "markdown", "pdf", "pptx"]
@@ -85,7 +93,10 @@ def page_catalog_json(project_root: Path) -> str:
             codes.PAGES_FIGURE_LABEL,
             codes.PAGES_COLUMN_LABEL_EMPTY,
             codes.PAGES_COLUMN_LABEL_LONG,
+            codes.PAGES_HINT_TOO_LONG,
+            codes.PAGES_HINT_NEEDS_TITLE,
             codes.PAGES_MAP_DATASET,
+            codes.PAGES_MAP_PLACES,
             codes.PAGES_PIVOT_DATASET,
             codes.PAGES_PIVOT_SAME_DIMENSION,
             codes.PAGES_BOOK_GROUP_REPEATED,
@@ -189,6 +200,17 @@ def page_catalog_json(project_root: Path) -> str:
         order = values.get("value_order", {}).get(field, [])
         return {**named, "breakdown": {"by": field, "order": order}}
 
+    def hint_of(value: dict[str, Any]) -> dict[str, Any]:
+        """A hint, and the metrics it links: the api leaves the hint out for a
+        reader who may not see one of them, and keeps what it explains."""
+        if "hint" not in value:
+            return {}
+        links = sorted(hint_links(value["hint"]))
+        return {
+            "hint": value["hint"],
+            **({"hint_metrics": [metric(name) for name in links]} if links else {}),
+        }
+
     def resolve(value: Any) -> Any:
         if isinstance(value, list):
             return [resolve(item) for item in value]
@@ -196,7 +218,13 @@ def page_catalog_json(project_root: Path) -> str:
             return value
         resolved: dict[str, Any] = {}
         for key, item in value.items():
-            if key in ("metric", "badge") and isinstance(item, str):
+            if key == "settings":
+                # A script's own words, whatever they are called: as pairs, no
+                # reader of the catalog takes one for a metric or a dataset.
+                resolved[key] = [
+                    {"name": name, "value": setting} for name, setting in item.items()
+                ]
+            elif key in ("metric", "badge") and isinstance(item, str):
                 resolved[key] = metric(item)
             elif key == "metrics" and isinstance(item, list):
                 resolved[key] = [tile(entry, value) for entry in item]
@@ -231,6 +259,8 @@ def page_catalog_json(project_root: Path) -> str:
                 resolved[key] = resolve(item)
         if "text" in value and (links := sorted(metric_links(value["text"]))):
             resolved["metrics"] = [metric(name) for name in links]
+        if isinstance(value.get("hint"), str):
+            resolved |= hint_of(value)
         return resolved
 
     shell = {
@@ -261,8 +291,16 @@ def page_catalog_json(project_root: Path) -> str:
     for entry in shell["filters"]:
         if "dimension" in entry:
             entry["kind"] = "dimension"
+    narrows = {
+        entry["name"]: entry["dimension"]
+        for entry in shell["filters"]
+        if "dimension" in entry
+    }
+
     pages = []
     project_pages = load_pages(project_root)
+    loaded = load_conventions(project_root)
+    template = (loaded.documentation if loaded else Documentation()).template("page")
     for page in [*project_pages, *core_documents]:
         document = page.document
         dimension = None
@@ -331,6 +369,19 @@ def page_catalog_json(project_root: Path) -> str:
                             + ", ".join(sorted(candidates))
                         )
                     inputs["dataset"] = next(iter(candidates))
+        filters, options = page_filters(document, [f["name"] for f in shell["filters"]])
+        filter_options: dict[str, dict[str, Any]] = {
+            name: {
+                **option,
+                # Where a reader who must choose one finds the values.
+                **(
+                    {"datasets": sorted(datasets_holding(blocks, narrows[name]))}
+                    if "needed" in option
+                    else {}
+                ),
+            }
+            for name, option in options.items()
+        }
         label = entity_label(page, project_pages)
         if label is not None:
             labelled = label["dimension"].split(".", 1)[0]
@@ -347,28 +398,23 @@ def page_catalog_json(project_root: Path) -> str:
                 "subpages": list(page.subpages),
                 "tab": document.get("tab", "Overview" if page.subpages else page.title),
                 "subtitle": document.get("subtitle", ""),
+                **(
+                    {"about": about}
+                    if (about := page_about.about_of(page, project_pages, template))
+                    else {}
+                ),
+                **hint_of(document),
                 "kind": page.kind,
                 "parameter": page.parameter,
                 "dimension": dimension,
                 **(
-                    {
-                        "entity_datasets": sorted(
-                            b.name
-                            for b in blocks
-                            if b.kind == "dataset"
-                            and (
-                                b.name == dimension.split(".", 1)[0]
-                                or dimension.split(".", 1)[0] in b.models
-                            )
-                        )
-                    }
+                    {"entity_datasets": sorted(datasets_holding(blocks, dimension))}
                     if dimension is not None
                     else {}
                 ),
                 **({"entity_label": label} if label is not None else {}),
-                "filters": document.get(
-                    "filters", [f["name"] for f in shell["filters"]]
-                ),
+                "filters": filters,
+                **({"filter_options": filter_options} if filter_options else {}),
                 "exports": exports,
                 "csv": csv,
                 "audience": document.get("audience", "everyone"),

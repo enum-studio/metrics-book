@@ -406,6 +406,9 @@ class Upward:
     tag: str
     parent: str
     parent_column: Column | None
+    # The unique ids of what `parent` names: the column's owner, or every
+    # parent model.
+    parents: tuple[str, ...]
 
 
 @dataclass
@@ -896,14 +899,26 @@ def _upward(
                 for named_column in same:
                     if tag not in named_column.own:
                         result.upward.append(
-                            Upward(column, tag, named_column.address, named_column)
+                            Upward(
+                                column,
+                                tag,
+                                named_column.address,
+                                named_column,
+                                (named_column.owner,),
+                            )
                         )
                 if not same and not any(
                     tag in gives_of(result, owner) for owner in depends
                 ):
                     named = ", ".join(result.names.get(p, p) for p in depends)
                     result.upward.append(
-                        Upward(column, tag, named or "its upstream models", None)
+                        Upward(
+                            column,
+                            tag,
+                            named or "its upstream models",
+                            None,
+                            tuple(depends),
+                        )
                     )
                 continue
             stack = [key]
@@ -915,7 +930,9 @@ def _upward(
                     seen.add(parent)
                     above = result.columns[parent]
                     if tag not in above.own:
-                        result.upward.append(Upward(column, tag, above.address, above))
+                        result.upward.append(
+                            Upward(column, tag, above.address, above, (above.owner,))
+                        )
                     stack.append(parent)
 
 
@@ -1012,6 +1029,16 @@ def upward_text(upward: Upward) -> tuple[str, str]:
         f"mb tags apply {upward.tag} <model>.<column>; or make "
         f"{column.file_owner}'s SQL traceable.",
     )
+
+
+def suggestion_relations(finding: Gap | Upward) -> tuple[str, ...]:
+    """The unique id of each relation the suggestion of a finding names, as
+    `gap_text`, `declassify_unchanged_text` and `upward_text` write it: the
+    finding's own model first. A gap's `origin` is not among them, since it may
+    be no relation of the project; who shows the suggestion decides it apart.
+    A text that names one more relation must list it here."""
+    named = finding.parents if isinstance(finding, Upward) else ()
+    return tuple(dict.fromkeys((finding.column.owner, *named)))
 
 
 def gives_of(result: Lineage, owner: str) -> set[str]:

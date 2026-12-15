@@ -21,7 +21,7 @@ the next Cerbos bump; the policy tests and `apps/cli/tests/check/test_cerbos_che
 | `<domain>_viewer` | `describe` and `query` every dataset in its declared domain, restricted or not, and `open` that domain |
 | any role | `view` a report whose `audience` is a list naming one of its roles; `open` a domain that is not restricted |
 | `ops_reader` | `ops` `read` |
-| `admin` | every action the kinds name, on every resource, and `open` every domain |
+| `admin` | every action the kinds name, on every resource (on `secret`, as a person only), and `open` every domain |
 
 **A dataset is decided by its declared domain.** Since phase 2 of access by
 domain (Martin, 29 November 2026), Cerbos reads three attributes the build
@@ -342,6 +342,42 @@ dataset domains, none restricted, so the demo's anonymous visitor and every
 reads the marketing domain's datasets alone. `template-views_security_test.ts`
 proves both on the example project, on the real Cerbos. A domain is not a
 label: a label names a topic and never decides access.
+
+## Who sees the stack's secrets
+
+The kind `secret` has three actions: `open` for the section (id `section`), and
+`list` and `hint` for each secret. `secret.yaml` holds the rules and
+`secret_readers.yaml` a derived role for each level, all with the parent `admin`.
+No action shows a value.
+
+- **Admins alone, and only as people.** The names say which vendors and databases
+  a project uses. Each rule checks `P.attr.principal_kind`, and the api refuses
+  every other caller before it asks (`secretsRefusal` in
+  `apps/api/src/services/secrets.ts`). No edit here lets in a token but one: a
+  person's own `mb` holding `secrets:read`, for `open` and `list` and never `hint`.
+- **The resource has no name.** Cerbos logs every decision with the resource's id
+  and attributes. The id is the secret's position, such as `secret-17`, and the
+  attributes are its `area`, `origin` and `containers`. A grant for one pipeline's
+  secrets alone is therefore not possible.
+- **`secret.yaml` names `admin` beside each derived role.** A project can take
+  `admin` out of a level in `secret_readers.yaml` to add a condition for another
+  role, and admins keep theirs.
+- **An upgraded project gets the files once.** `mb upgrade` adds them, and lists
+  them, only to a project that has never had them. It adds nothing when git
+  history shows that the project has had `secret.yaml` or `secret_readers.yaml`,
+  when `access/` has a file of any of their names, or when a policy file of any
+  name declares the resource `secret` or the derived roles `secret_readers`. If
+  the project is then left without either, it says so and names
+  `mb access policies sync`, which adds them.
+- **Deleting the two policies closes the section to everyone**, and an upgrade
+  leaves it closed. A shallow clone can lack the commits that show the deletion,
+  so an upgrade in one adds nothing and says so. `mb access policies sync` writes
+  every shipped file that is missing, these two included. To keep the section
+  closed for good, keep `secret.yaml`, make its effects `EFFECT_DENY` and expect
+  the same for an admin in `access/tests/secret_test.yaml`.
+
+Stops being right when a project needs a grant for one secret. Then Cerbos must
+see something that stands for the name, and its log with it.
 
 ## A project's own roles
 

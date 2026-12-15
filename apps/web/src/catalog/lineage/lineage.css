@@ -300,11 +300,6 @@ details > .lineage-fields {
   border: 1px solid var(--mb-border);
   border-radius: var(--radius-control);
 }
-.resource-copy {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-1);
-}
 .lineage-full-page {
   display: inline-flex;
   align-items: center;

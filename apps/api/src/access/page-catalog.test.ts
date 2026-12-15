@@ -66,6 +66,50 @@ it("accepts optional typed goal plans and refuses unknown plan fields", () => {
     rmSync(root, { recursive: true, force: true });
   }
 });
+it("takes a custom block's settings as pairs of plain values, never as a map", () => {
+  const root = mkdtempSync(join(tmpdir(), "mb_settings_catalog_"));
+  const load = (settings: unknown) => {
+    const custom = { script: "split", datasets: ["sales"], settings };
+    const page = {
+      path: "overview",
+      title: "Overview",
+      parent: null,
+      subpages: [],
+      tab: "Overview",
+      subtitle: "",
+      kind: "dashboard",
+      audience: "everyone",
+      parameter: null,
+      dimension: null,
+      filters: [],
+      exports: [],
+      csv: true,
+      sections: [{ blocks: [{ custom }] }],
+    };
+    writeFileSync(
+      join(root, "catalog/pages.json"),
+      JSON.stringify({ ...empty, pages: [page] }),
+    );
+    return loadPageCatalog(root).pages[0]?.sections[0]?.blocks[0]?.custom;
+  };
+  try {
+    mkdirSync(join(root, "catalog"));
+    const settings = [
+      { name: "dataset", value: "payroll" },
+      { name: "floors", value: [30, true, "x"] },
+    ];
+    expect(load(settings)?.settings).toEqual(settings);
+    for (const refused of [
+      { dataset: "payroll" },
+      [{ name: "rows", value: { dataset: "payroll" } }],
+      [{ name: "rows", value: "x", dataset: "payroll" }],
+      [{ name: "__proto__", value: "x" }],
+    ])
+      expect(() => load(refused)).toThrow("rebuild the api image");
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
 it("reads the built snapshot and leaves it unchanged after the file changes", () => {
   const root = mkdtempSync(join(tmpdir(), "mb_catalog_"));
   try {
@@ -703,6 +747,35 @@ it("loads a figure limited by where on tiles, trends and table columns, and refu
     { kpi_tiles: { metrics: [{ ...figure, where: "channel == 'web'" }] } },
   ])
     expect(() => withBlock(block), JSON.stringify(block)).toThrow(
+      "rebuild the api image",
+    );
+});
+
+it("passes a map's places to the browser and refuses what mb check refuses", () => {
+  const withPlaces = (places: unknown) =>
+    load({
+      ...empty,
+      shell: {
+        ...empty.shell,
+        groups: [{ name: "Metrics Book", book: true, pages: ["guides/start"] }],
+      },
+      pages: [{ ...guide, sections: [{ blocks: [{ map: { places } }] }] }],
+    });
+  const bounds = { west: -9.25, south: 38.68, east: -9.08, north: 38.8 };
+  const lisbon = { name: "Lisbon", bounds };
+  expect(withPlaces([lisbon]).pages[0]?.sections[0]?.blocks).toEqual([
+    { map: { places: [lisbon] } },
+  ]);
+  for (const places of [
+    [],
+    [lisbon, lisbon],
+    [{ ...lisbon, name: "a\u0007" }],
+    [{ ...lisbon, name: "a".repeat(61) }],
+    [{ ...lisbon, zoom: 12 }],
+    [{ ...lisbon, bounds: { ...bounds, west: -9 } }],
+    [{ ...lisbon, bounds: { ...bounds, north: 86 } }],
+  ])
+    expect(() => withPlaces(places), JSON.stringify(places)).toThrow(
       "rebuild the api image",
     );
 });

@@ -339,6 +339,132 @@
         "required": ["applied", "actor", "affected_count", "changes", "diff"],
         "type": "object"
       },
+      "AccessRoles": {
+        "additionalProperties": false,
+        "properties": {
+          "datasets": {
+            "maximum": 9007199254740991,
+            "minimum": -9007199254740991,
+            "type": "integer"
+          },
+          "restricted_datasets": {
+            "maximum": 9007199254740991,
+            "minimum": -9007199254740991,
+            "type": "integer"
+          },
+          "roles": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "actions": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                "admin_actions": {
+                  "description": "What it may do as an admin.",
+                  "items": {
+                    "enum": [
+                      "manage_access",
+                      "impersonate",
+                      "manage_credentials",
+                      "revoke_connection",
+                      "read_access",
+                      "read_audit",
+                      "test_alerts"
+                    ],
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                "datasets": {
+                  "maximum": 9007199254740991,
+                  "minimum": -9007199254740991,
+                  "type": "integer"
+                },
+                "heading": {
+                  "description": "The name a team's home gives it.",
+                  "type": ["string", "null"]
+                },
+                "ops_actions": {
+                  "description": "Read runs and health, queue a run, roll back, discard deliveries.",
+                  "items": {
+                    "enum": ["read", "queue", "rollback", "discard"],
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                "pages": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                "policy_tags": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                "record_types": {
+                  "description": "The record types it writes. One whose writers follow a metric's owner tag is listed for admin alone.",
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                "reports": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                "restricted_datasets": {
+                  "maximum": 9007199254740991,
+                  "minimum": -9007199254740991,
+                  "type": "integer"
+                },
+                "restricted_domains": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                "role": {
+                  "type": "string"
+                },
+                "team": {
+                  "description": "True for a role shell.yml declares as a team.",
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "role",
+                "team",
+                "heading",
+                "admin_actions",
+                "ops_actions",
+                "datasets",
+                "restricted_datasets",
+                "restricted_domains",
+                "pages",
+                "reports",
+                "actions",
+                "record_types",
+                "policy_tags"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "truncated": {
+            "type": "boolean"
+          }
+        },
+        "required": ["roles", "datasets", "restricted_datasets", "truncated"],
+        "type": "object"
+      },
       "ActionFields": {
         "additionalProperties": {},
         "propertyNames": {
@@ -4572,6 +4698,7 @@
               "sync.quota_exceeded",
               "curation.invalid_home",
               "curation.item_replaced",
+              "curation.unknown_team",
               "views.person_required",
               "views.name_exists",
               "views.limit_reached",
@@ -4599,6 +4726,7 @@
               "access.admin_required",
               "access.owner_cannot_query",
               "access.scope_required",
+              "secrets.scope_required",
               "access.assignment_exists",
               "access.stale_revision",
               "access.last_admin",
@@ -4622,6 +4750,7 @@
               "node_not_found",
               "report_not_found",
               "label_not_found",
+              "policy_tag_not_found",
               "page_not_found",
               "action_not_found",
               "record_type_not_found",
@@ -4630,6 +4759,7 @@
               "model_profile_not_found",
               "ops_not_found",
               "question_not_found",
+              "map_tile_not_found",
               "ambiguous_name",
               "answer_too_large",
               "answer_budget_full",
@@ -4701,6 +4831,7 @@
               "ops_write_uncertain",
               "pages.export_off",
               "pages.export_not_yet",
+              "pages.filter_needed",
               "policy_tags.lineage_untagged",
               "private_key_refused",
               "query_sql_too_large",
@@ -4972,6 +5103,265 @@
           }
         },
         "required": ["page", "place", "kind", "filters"],
+        "type": "object"
+      },
+      "Secret": {
+        "additionalProperties": false,
+        "properties": {
+          "area": {
+            "type": "string"
+          },
+          "containers": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "container": {
+                  "type": "string"
+                },
+                "due": {
+                  "type": "boolean"
+                },
+                "maybe_since": {
+                  "anyOf": [
+                    {
+                      "format": "date-time",
+                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "rotate_by": {
+                  "anyOf": [
+                    {
+                      "format": "date-time",
+                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "since": {
+                  "anyOf": [
+                    {
+                      "format": "date-time",
+                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "since_exact": {
+                  "type": "boolean"
+                },
+                "state": {
+                  "enum": ["set", "missing", "not_reported"],
+                  "type": "string"
+                }
+              },
+              "required": [
+                "container",
+                "state",
+                "since",
+                "since_exact",
+                "maybe_since",
+                "rotate_by",
+                "due"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "description": {
+            "type": "string"
+          },
+          "how_to_get": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "origin": {
+            "enum": ["core", "project"],
+            "type": "string"
+          },
+          "required": {
+            "type": "boolean"
+          },
+          "rotate_days": {
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991,
+            "type": "integer"
+          },
+          "state": {
+            "enum": [
+              "set",
+              "missing",
+              "not_set",
+              "not_reported",
+              "held_on_server"
+            ],
+            "type": "string"
+          },
+          "used_by": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "name",
+          "description",
+          "how_to_get",
+          "area",
+          "origin",
+          "used_by",
+          "required",
+          "rotate_days",
+          "state",
+          "containers"
+        ],
+        "type": "object"
+      },
+      "SecretHints": {
+        "additionalProperties": false,
+        "properties": {
+          "hints": {
+            "additionalProperties": {
+              "items": {
+                "additionalProperties": false,
+                "properties": {
+                  "container": {
+                    "type": "string"
+                  },
+                  "hint": {
+                    "type": "string"
+                  }
+                },
+                "required": ["container", "hint"],
+                "type": "object"
+              },
+              "type": "array"
+            },
+            "propertyNames": {
+              "type": "string"
+            },
+            "type": "object"
+          }
+        },
+        "required": ["hints"],
+        "type": "object"
+      },
+      "SecretList": {
+        "additionalProperties": false,
+        "properties": {
+          "containers": {
+            "items": {
+              "$ref": "#/components/schemas/SecretReporter"
+            },
+            "type": "array"
+          },
+          "not_shown": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "secrets": {
+            "items": {
+              "$ref": "#/components/schemas/Secret"
+            },
+            "type": "array"
+          },
+          "summary": {
+            "$ref": "#/components/schemas/SecretSummary"
+          }
+        },
+        "required": ["summary", "containers", "secrets", "not_shown"],
+        "type": "object"
+      },
+      "SecretReporter": {
+        "additionalProperties": false,
+        "properties": {
+          "container": {
+            "type": "string"
+          },
+          "other_version": {
+            "type": "boolean"
+          },
+          "reported_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "stale": {
+            "type": "boolean"
+          }
+        },
+        "required": ["container", "reported_at", "stale", "other_version"],
+        "type": "object"
+      },
+      "SecretSummary": {
+        "additionalProperties": false,
+        "properties": {
+          "due": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "held_on_server": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "missing": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "not_reported": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "not_set": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "set": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "total": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "total",
+          "set",
+          "missing",
+          "not_set",
+          "not_reported",
+          "held_on_server",
+          "due"
+        ],
         "type": "object"
       },
       "SyncDiscardBody": {
@@ -5352,6 +5742,10 @@
       "TeamHome": {
         "additionalProperties": false,
         "properties": {
+          "declared": {
+            "description": "False for a role that shell.yml does not declare as a team. Its saved home still shows to the people who hold the role, and an admin can only clear it.",
+            "type": "boolean"
+          },
           "heading": {
             "type": ["string", "null"]
           },
@@ -5371,7 +5765,14 @@
             "type": "string"
           }
         },
-        "required": ["role", "heading", "revision", "items", "item_count"],
+        "required": [
+          "role",
+          "heading",
+          "revision",
+          "items",
+          "item_count",
+          "declared"
+        ],
         "type": "object"
       },
       "UriTooLongRefusal": {
@@ -5992,7 +6393,7 @@
         "type": "http"
       },
       "cliToken": {
-        "description": "The Metrics Book CLI's access token for a person, from the device flow (mb login), sent as Authorization: Bearer <token>. It holds metrics:read, and for at most one hour access:write (Invite people, change their roles and change team curation. At most one hour, no refresh token. Never granted to a declared app.) or ops:write (Queue operational jobs, including rolling back what the stack serves. Never granted to a declared app or a service account.), with no refresh token. An operation lists the scope it needs.",
+        "description": "The Metrics Book CLI's access token for a person, from the device flow (mb login), sent as Authorization: Bearer <token>. It holds metrics:read, and for at most one hour access:write (Invite people, change their roles and change team curation. At most one hour, no refresh token. Never granted to a declared app.), ops:write (Queue operational jobs, including rolling back what the stack serves. Never granted to a declared app or a service account.) or secrets:read (Read the names and states of the stack's secrets, never a value or its last characters. At most one hour, no refresh token. Never granted to a declared app or a service account.), with no refresh token. An operation lists the scope it needs.",
         "scheme": "bearer",
         "type": "http"
       },
@@ -8347,6 +8748,135 @@
         "tags": ["Administration"]
       }
     },
+    "/api/v1/admin/access/roles": {
+      "get": {
+        "description": "Every role the project names or somebody holds, and what each opens by itself: the policies decide it as for a person who holds that role alone and no attribute. A role only a policy condition names is not listed, and giving it still works.",
+        "operationId": "list_access_roles",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccessRoles"
+                }
+              }
+            },
+            "description": "The authorized result."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "The request is invalid."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthRefusal"
+                }
+              }
+            },
+            "description": "A valid API credential is required."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Refusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AuthRefusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/OriginRefusal"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "The caller is not allowed."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Refusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AuthMessageRefusal"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "The request limit was reached."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Refusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AuthRefusal"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "The request failed."
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "A required service failed."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Refusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AuthMessageRefusal"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "A required service is unavailable."
+          }
+        },
+        "security": [
+          {
+            "cliToken": ["metrics:read"]
+          },
+          {
+            "sessionCookie": []
+          }
+        ],
+        "summary": "List the roles access can be given with",
+        "tags": ["Administration"]
+      }
+    },
     "/api/v1/admin/audit": {
       "get": {
         "operationId": "read_audit",
@@ -8978,6 +9508,20 @@
                           "id": {
                             "type": ["string", "null"]
                           },
+                          "impersonate": {
+                            "description": "Whether the reader can impersonate this person now, or why not: yourself, admin (holds any admin action), suspended, no_account (never let in), no_access (no role now), undecided (the list could not ask, so only the start can tell), not_permitted (the reader may impersonate nobody, or is not signed in through the browser). The start decides again.",
+                            "enum": [
+                              "allowed",
+                              "yourself",
+                              "admin",
+                              "suspended",
+                              "no_account",
+                              "no_access",
+                              "undecided",
+                              "not_permitted"
+                            ],
+                            "type": "string"
+                          },
                           "last_sign_in": {
                             "anyOf": [
                               {
@@ -9081,6 +9625,7 @@
                           "title",
                           "verified",
                           "suspended",
+                          "impersonate",
                           "access_now",
                           "roles",
                           "rules",
@@ -9426,6 +9971,473 @@
           }
         ],
         "summary": "Set a person's title",
+        "tags": ["Administration"]
+      }
+    },
+    "/api/v1/admin/policy-tags/{tag}/people": {
+      "get": {
+        "operationId": "list_policy_tag_people",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tag",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "people": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "email": {
+                            "type": "string"
+                          },
+                          "id": {
+                            "type": "string"
+                          },
+                          "roles": {
+                            "items": {
+                              "type": "string"
+                            },
+                            "type": "array"
+                          },
+                          "title": {
+                            "type": ["string", "null"]
+                          }
+                        },
+                        "required": ["id", "email", "title", "roles"],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "service_accounts": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "name": {
+                            "type": "string"
+                          },
+                          "owner": {
+                            "type": "string"
+                          },
+                          "roles": {
+                            "items": {
+                              "type": "string"
+                            },
+                            "type": "array"
+                          }
+                        },
+                        "required": ["name", "owner", "roles"],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "truncated": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": ["people", "service_accounts", "truncated"],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The authorized result."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "The request is invalid."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthRefusal"
+                }
+              }
+            },
+            "description": "A valid API credential is required."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Refusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AuthRefusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/OriginRefusal"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "The caller is not allowed."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "Missing or unavailable to this caller."
+          },
+          "414": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UriTooLongRefusal"
+                }
+              }
+            },
+            "description": "The request URL is too long."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Refusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AuthMessageRefusal"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "The request limit was reached."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Refusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AuthRefusal"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "The request failed."
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "A required service failed."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Refusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AuthMessageRefusal"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "A required service is unavailable."
+          }
+        },
+        "security": [
+          {
+            "cliToken": ["metrics:read"]
+          },
+          {
+            "sessionCookie": []
+          }
+        ],
+        "summary": "List who sees a policy tag's real values",
+        "tags": ["Administration"]
+      }
+    },
+    "/api/v1/admin/secrets": {
+      "get": {
+        "description": "A person with the open permission on secrets gets the counts and when each container last reported, and a row for each secret they may list. No value and no hint is ever in it. Takes the person's own browser session, or the CLI with secrets:read, which the device flow grants for at most one hour with no refresh. A report can be forged by a process that holds the jobs database login, so show the states to people and let nothing act on them.",
+        "operationId": "list_secrets",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SecretList"
+                }
+              }
+            },
+            "description": "The authorized result."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "The request is invalid."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthRefusal"
+                }
+              }
+            },
+            "description": "A valid API credential is required."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Refusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AuthRefusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/OriginRefusal"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "The caller is not allowed."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Refusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AuthMessageRefusal"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "The request limit was reached."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Refusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AuthRefusal"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "The request failed."
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "A required service failed."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Refusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AuthMessageRefusal"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "A required service is unavailable."
+          }
+        },
+        "security": [
+          {
+            "cliToken": ["metrics:read", "secrets:read"]
+          },
+          {
+            "sessionCookie": []
+          }
+        ],
+        "summary": "List the stack's secrets by name and state",
+        "tags": ["Administration"]
+      }
+    },
+    "/api/v1/admin/secrets/hints": {
+      "get": {
+        "description": "For each secret the person may see hints of: the last four characters of the value in each container that may show them, or an empty list where there is no hint to show. Containers can hold different values, so their hints can differ. Takes the person's own browser session alone: no token reads a hint.",
+        "operationId": "read_secret_hints",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SecretHints"
+                }
+              }
+            },
+            "description": "The authorized result."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "The request is invalid."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthRefusal"
+                }
+              }
+            },
+            "description": "A valid API credential is required."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Refusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AuthRefusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/OriginRefusal"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "The caller is not allowed."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Refusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AuthMessageRefusal"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "The request limit was reached."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Refusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AuthRefusal"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "The request failed."
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "A required service failed."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Refusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AuthMessageRefusal"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "A required service is unavailable."
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "summary": "Get the last four characters of secrets",
         "tags": ["Administration"]
       }
     },
@@ -13503,6 +14515,195 @@
         "tags": ["Catalog"]
       }
     },
+    "/api/v1/catalog/models/{name}/pages": {
+      "get": {
+        "operationId": "list_model_pages",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "pattern": "^[a-z][a-z0-9_]{0,127}$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "pages": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "kind": {
+                            "enum": ["dashboard", "guide"],
+                            "type": "string"
+                          },
+                          "path": {
+                            "type": "string"
+                          },
+                          "title": {
+                            "type": "string"
+                          }
+                        },
+                        "required": ["path", "title", "kind"],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "required": ["pages"],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The authorized result."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "Invalid input."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthRefusal"
+                }
+              }
+            },
+            "description": "A valid API credential is required."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Refusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AuthRefusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/OriginRefusal"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "The caller is not allowed."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "Missing or unavailable to this caller."
+          },
+          "414": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UriTooLongRefusal"
+                }
+              }
+            },
+            "description": "The request URL is too long."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Refusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AuthMessageRefusal"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "The request limit was reached."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Refusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AuthRefusal"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "The request failed."
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "A required service failed."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Refusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AuthMessageRefusal"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "A required service is unavailable."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "oauth2": ["metrics:read"]
+          },
+          {
+            "cliToken": ["metrics:read"]
+          },
+          {
+            "sessionCookie": []
+          }
+        ],
+        "summary": "List the pages that show a model's metrics",
+        "tags": ["Catalog"]
+      }
+    },
     "/api/v1/catalog/models/{name}/preview": {
       "get": {
         "operationId": "get_model_preview",
@@ -13594,7 +14795,7 @@
                       "type": "array"
                     },
                     "withheld_fields": {
-                      "description": "Columns left out for every caller because the project's lineage check flags them (policy_tags.lineage_untagged): one entry per flagged tag, with the upstream column carrying it (origin) and the command that fixes it (suggestion). Absent when nothing is flagged.",
+                      "description": "Columns left out for every caller because the project's lineage check flags them (policy_tags.lineage_untagged): one entry per flagged tag, with the upstream column carrying it (origin, null when you may not see it) and how to fix it (suggestion). Absent when nothing is flagged.",
                       "items": {
                         "additionalProperties": false,
                         "properties": {
@@ -13607,8 +14808,15 @@
                             "type": "string"
                           },
                           "origin": {
-                            "maxLength": 1024,
-                            "type": "string"
+                            "anyOf": [
+                              {
+                                "maxLength": 1024,
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
                           },
                           "suggestion": {
                             "maxLength": 1024,
@@ -14628,7 +15836,7 @@
                       "type": "string"
                     },
                     "withheld_fields": {
-                      "description": "Columns left out for every caller because the project's lineage check flags them (policy_tags.lineage_untagged): one entry per flagged tag, with the upstream column carrying it (origin) and the command that fixes it (suggestion). Absent when nothing is flagged.",
+                      "description": "Columns left out for every caller because the project's lineage check flags them (policy_tags.lineage_untagged): one entry per flagged tag, with the upstream column carrying it (origin, null when you may not see it) and how to fix it (suggestion). Absent when nothing is flagged.",
                       "items": {
                         "additionalProperties": false,
                         "properties": {
@@ -14641,8 +15849,15 @@
                             "type": "string"
                           },
                           "origin": {
-                            "maxLength": 1024,
-                            "type": "string"
+                            "anyOf": [
+                              {
+                                "maxLength": 1024,
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
                           },
                           "suggestion": {
                             "maxLength": 1024,
@@ -15611,7 +16826,7 @@
                       "type": "array"
                     },
                     "withheld_fields": {
-                      "description": "Columns left out for every caller because the project's lineage check flags them (policy_tags.lineage_untagged): one entry per flagged tag, with the upstream column carrying it (origin) and the command that fixes it (suggestion). Absent when nothing is flagged.",
+                      "description": "Columns left out for every caller because the project's lineage check flags them (policy_tags.lineage_untagged): one entry per flagged tag, with the upstream column carrying it (origin, null when you may not see it) and how to fix it (suggestion). Absent when nothing is flagged.",
                       "items": {
                         "additionalProperties": false,
                         "properties": {
@@ -15624,8 +16839,15 @@
                             "type": "string"
                           },
                           "origin": {
-                            "maxLength": 1024,
-                            "type": "string"
+                            "anyOf": [
+                              {
+                                "maxLength": 1024,
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
                           },
                           "suggestion": {
                             "maxLength": 1024,
@@ -15802,6 +17024,953 @@
         "tags": ["Catalog"]
       }
     },
+    "/api/v1/catalog/policy-tags": {
+      "get": {
+        "operationId": "list_policy_tags",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "catalog": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "git_sha": {
+                          "type": "string"
+                        },
+                        "synced_at": {
+                          "format": "date-time",
+                          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
+                          "type": "string"
+                        }
+                      },
+                      "required": ["git_sha", "synced_at"],
+                      "type": "object"
+                    },
+                    "policy_tags": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "aggregates": {
+                            "enum": ["allowed", "count_only", "deny"],
+                            "type": "string"
+                          },
+                          "counts": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "columns": {
+                                "maximum": 9007199254740991,
+                                "minimum": 0,
+                                "type": "integer"
+                              },
+                              "fields": {
+                                "maximum": 9007199254740991,
+                                "minimum": 0,
+                                "type": "integer"
+                              },
+                              "metrics": {
+                                "maximum": 9007199254740991,
+                                "minimum": 0,
+                                "type": "integer"
+                              }
+                            },
+                            "required": ["columns", "fields", "metrics"],
+                            "type": "object"
+                          },
+                          "declassified_count": {
+                            "maximum": 9007199254740991,
+                            "minimum": 0,
+                            "type": "integer"
+                          },
+                          "description": {
+                            "type": ["string", "null"]
+                          },
+                          "mask": {
+                            "enum": [
+                              "sha256",
+                              "sha256_number",
+                              "round",
+                              "null",
+                              "constant",
+                              "deny",
+                              "last4",
+                              "year"
+                            ],
+                            "type": "string"
+                          },
+                          "masked": {
+                            "type": "boolean"
+                          },
+                          "name": {
+                            "pattern": "^[a-z][a-z0-9_]{0,62}$",
+                            "type": "string"
+                          },
+                          "problem_count": {
+                            "maximum": 9007199254740991,
+                            "minimum": 0,
+                            "type": "integer"
+                          },
+                          "round_step": {
+                            "type": ["string", "null"]
+                          }
+                        },
+                        "required": [
+                          "name",
+                          "description",
+                          "mask",
+                          "round_step",
+                          "aggregates",
+                          "masked",
+                          "counts",
+                          "declassified_count",
+                          "problem_count"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "problems": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "code": {
+                            "enum": [
+                              "policy_tags.lineage_untagged",
+                              "policy_tags_fallback",
+                              "policy_tags_unfit"
+                            ],
+                            "type": "string"
+                          },
+                          "datasets": {
+                            "items": {
+                              "type": "string"
+                            },
+                            "type": "array"
+                          },
+                          "id": {
+                            "type": ["string", "null"]
+                          },
+                          "kind": {
+                            "enum": [
+                              "raw_column",
+                              "dbt_column",
+                              "dimension",
+                              "measure",
+                              "metric"
+                            ],
+                            "type": "string"
+                          },
+                          "label": {
+                            "type": ["string", "null"]
+                          },
+                          "name": {
+                            "type": "string"
+                          },
+                          "origin": {
+                            "type": ["string", "null"]
+                          },
+                          "parent": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "id": {
+                                "type": "string"
+                              },
+                              "kind": {
+                                "enum": [
+                                  "source",
+                                  "resource",
+                                  "raw_table",
+                                  "raw_column",
+                                  "dbt_model",
+                                  "dbt_column",
+                                  "model",
+                                  "dimension",
+                                  "metric",
+                                  "dataset",
+                                  "relationship",
+                                  "term",
+                                  "report"
+                                ],
+                                "type": "string"
+                              },
+                              "label": {
+                                "type": ["string", "null"]
+                              },
+                              "layer": {
+                                "type": "string"
+                              },
+                              "name": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "kind",
+                              "layer",
+                              "name",
+                              "label"
+                            ],
+                            "type": "object"
+                          },
+                          "suggestion": {
+                            "type": "string"
+                          },
+                          "tags": {
+                            "items": {
+                              "type": "string"
+                            },
+                            "type": "array"
+                          }
+                        },
+                        "required": [
+                          "kind",
+                          "id",
+                          "name",
+                          "label",
+                          "parent",
+                          "datasets",
+                          "code",
+                          "tags",
+                          "origin",
+                          "suggestion"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "truncated": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "policy_tags",
+                    "problems",
+                    "truncated",
+                    "catalog"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The authorized result."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "Invalid input."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthRefusal"
+                }
+              }
+            },
+            "description": "A valid API credential is required."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Refusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AuthRefusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/OriginRefusal"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "The caller is not allowed."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Refusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AuthMessageRefusal"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "The request limit was reached."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Refusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AuthRefusal"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "The request failed."
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "A required service failed."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Refusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AuthMessageRefusal"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "A required service is unavailable."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "oauth2": ["metrics:read"]
+          },
+          {
+            "cliToken": ["metrics:read"]
+          },
+          {
+            "sessionCookie": []
+          }
+        ],
+        "summary": "List policy tags",
+        "tags": ["Catalog"]
+      }
+    },
+    "/api/v1/catalog/policy-tags/{name}": {
+      "get": {
+        "operationId": "get_policy_tag",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "maxLength": 1024,
+              "minLength": 1,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "aggregates": {
+                      "enum": ["allowed", "count_only", "deny"],
+                      "type": "string"
+                    },
+                    "applies_when": {
+                      "type": ["string", "null"]
+                    },
+                    "carriers": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "datasets": {
+                            "items": {
+                              "type": "string"
+                            },
+                            "type": "array"
+                          },
+                          "id": {
+                            "type": ["string", "null"]
+                          },
+                          "kind": {
+                            "enum": [
+                              "raw_column",
+                              "dbt_column",
+                              "dimension",
+                              "measure",
+                              "metric"
+                            ],
+                            "type": "string"
+                          },
+                          "label": {
+                            "type": ["string", "null"]
+                          },
+                          "name": {
+                            "type": "string"
+                          },
+                          "parent": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "id": {
+                                "type": "string"
+                              },
+                              "kind": {
+                                "enum": [
+                                  "source",
+                                  "resource",
+                                  "raw_table",
+                                  "raw_column",
+                                  "dbt_model",
+                                  "dbt_column",
+                                  "model",
+                                  "dimension",
+                                  "metric",
+                                  "dataset",
+                                  "relationship",
+                                  "term",
+                                  "report"
+                                ],
+                                "type": "string"
+                              },
+                              "label": {
+                                "type": ["string", "null"]
+                              },
+                              "layer": {
+                                "type": "string"
+                              },
+                              "name": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "kind",
+                              "layer",
+                              "name",
+                              "label"
+                            ],
+                            "type": "object"
+                          }
+                        },
+                        "required": [
+                          "kind",
+                          "id",
+                          "name",
+                          "label",
+                          "parent",
+                          "datasets"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "catalog": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "git_sha": {
+                          "type": "string"
+                        },
+                        "synced_at": {
+                          "format": "date-time",
+                          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
+                          "type": "string"
+                        }
+                      },
+                      "required": ["git_sha", "synced_at"],
+                      "type": "object"
+                    },
+                    "counts": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "columns": {
+                          "maximum": 9007199254740991,
+                          "minimum": 0,
+                          "type": "integer"
+                        },
+                        "fields": {
+                          "maximum": 9007199254740991,
+                          "minimum": 0,
+                          "type": "integer"
+                        },
+                        "metrics": {
+                          "maximum": 9007199254740991,
+                          "minimum": 0,
+                          "type": "integer"
+                        }
+                      },
+                      "required": ["columns", "fields", "metrics"],
+                      "type": "object"
+                    },
+                    "declassified": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "datasets": {
+                            "items": {
+                              "type": "string"
+                            },
+                            "type": "array"
+                          },
+                          "id": {
+                            "type": ["string", "null"]
+                          },
+                          "kind": {
+                            "enum": [
+                              "raw_column",
+                              "dbt_column",
+                              "dimension",
+                              "measure",
+                              "metric"
+                            ],
+                            "type": "string"
+                          },
+                          "label": {
+                            "type": ["string", "null"]
+                          },
+                          "name": {
+                            "type": "string"
+                          },
+                          "parent": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "id": {
+                                "type": "string"
+                              },
+                              "kind": {
+                                "enum": [
+                                  "source",
+                                  "resource",
+                                  "raw_table",
+                                  "raw_column",
+                                  "dbt_model",
+                                  "dbt_column",
+                                  "model",
+                                  "dimension",
+                                  "metric",
+                                  "dataset",
+                                  "relationship",
+                                  "term",
+                                  "report"
+                                ],
+                                "type": "string"
+                              },
+                              "label": {
+                                "type": ["string", "null"]
+                              },
+                              "layer": {
+                                "type": "string"
+                              },
+                              "name": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "kind",
+                              "layer",
+                              "name",
+                              "label"
+                            ],
+                            "type": "object"
+                          },
+                          "reason": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "kind",
+                          "id",
+                          "name",
+                          "label",
+                          "parent",
+                          "datasets",
+                          "reason"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "declassified_count": {
+                      "maximum": 9007199254740991,
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "description": {
+                      "type": ["string", "null"]
+                    },
+                    "examples": {
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": "array"
+                    },
+                    "mask": {
+                      "enum": [
+                        "sha256",
+                        "sha256_number",
+                        "round",
+                        "null",
+                        "constant",
+                        "deny",
+                        "last4",
+                        "year"
+                      ],
+                      "type": "string"
+                    },
+                    "masked": {
+                      "type": "boolean"
+                    },
+                    "name": {
+                      "pattern": "^[a-z][a-z0-9_]{0,62}$",
+                      "type": "string"
+                    },
+                    "not_examples": {
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": "array"
+                    },
+                    "owner": {
+                      "type": ["string", "null"]
+                    },
+                    "problem_count": {
+                      "maximum": 9007199254740991,
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "problems": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "code": {
+                            "enum": [
+                              "policy_tags.lineage_untagged",
+                              "policy_tags_fallback",
+                              "policy_tags_unfit"
+                            ],
+                            "type": "string"
+                          },
+                          "datasets": {
+                            "items": {
+                              "type": "string"
+                            },
+                            "type": "array"
+                          },
+                          "id": {
+                            "type": ["string", "null"]
+                          },
+                          "kind": {
+                            "enum": [
+                              "raw_column",
+                              "dbt_column",
+                              "dimension",
+                              "measure",
+                              "metric"
+                            ],
+                            "type": "string"
+                          },
+                          "label": {
+                            "type": ["string", "null"]
+                          },
+                          "name": {
+                            "type": "string"
+                          },
+                          "origin": {
+                            "type": ["string", "null"]
+                          },
+                          "parent": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "id": {
+                                "type": "string"
+                              },
+                              "kind": {
+                                "enum": [
+                                  "source",
+                                  "resource",
+                                  "raw_table",
+                                  "raw_column",
+                                  "dbt_model",
+                                  "dbt_column",
+                                  "model",
+                                  "dimension",
+                                  "metric",
+                                  "dataset",
+                                  "relationship",
+                                  "term",
+                                  "report"
+                                ],
+                                "type": "string"
+                              },
+                              "label": {
+                                "type": ["string", "null"]
+                              },
+                              "layer": {
+                                "type": "string"
+                              },
+                              "name": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "kind",
+                              "layer",
+                              "name",
+                              "label"
+                            ],
+                            "type": "object"
+                          },
+                          "suggestion": {
+                            "type": "string"
+                          },
+                          "tags": {
+                            "items": {
+                              "type": "string"
+                            },
+                            "type": "array"
+                          }
+                        },
+                        "required": [
+                          "kind",
+                          "id",
+                          "name",
+                          "label",
+                          "parent",
+                          "datasets",
+                          "code",
+                          "tags",
+                          "origin",
+                          "suggestion"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "readers": {
+                      "anyOf": [
+                        {
+                          "additionalProperties": false,
+                          "properties": {
+                            "roles": {
+                              "items": {
+                                "type": "string"
+                              },
+                              "type": "array"
+                            },
+                            "truncated": {
+                              "type": "boolean"
+                            }
+                          },
+                          "required": ["roles", "truncated"],
+                          "type": "object"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "round_step": {
+                      "type": ["string", "null"]
+                    },
+                    "truncated": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "name",
+                    "description",
+                    "mask",
+                    "round_step",
+                    "aggregates",
+                    "masked",
+                    "counts",
+                    "declassified_count",
+                    "problem_count",
+                    "applies_when",
+                    "examples",
+                    "not_examples",
+                    "owner",
+                    "carriers",
+                    "declassified",
+                    "problems",
+                    "readers",
+                    "truncated",
+                    "catalog"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The authorized result."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "Invalid input."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthRefusal"
+                }
+              }
+            },
+            "description": "A valid API credential is required."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Refusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AuthRefusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/OriginRefusal"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "The caller is not allowed."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "Missing or unavailable to this caller."
+          },
+          "414": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UriTooLongRefusal"
+                }
+              }
+            },
+            "description": "The request URL is too long."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Refusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AuthMessageRefusal"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "The request limit was reached."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Refusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AuthRefusal"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "The request failed."
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "A required service failed."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Refusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AuthMessageRefusal"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "A required service is unavailable."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "oauth2": ["metrics:read"]
+          },
+          {
+            "cliToken": ["metrics:read"]
+          },
+          {
+            "sessionCookie": []
+          }
+        ],
+        "summary": "Get a policy tag",
+        "tags": ["Catalog"]
+      }
+    },
     "/api/v1/catalog/raw-tables/{name}/preview": {
       "get": {
         "operationId": "get_raw_table_preview",
@@ -15893,7 +18062,7 @@
                       "type": "array"
                     },
                     "withheld_fields": {
-                      "description": "Columns left out for every caller because the project's lineage check flags them (policy_tags.lineage_untagged): one entry per flagged tag, with the upstream column carrying it (origin) and the command that fixes it (suggestion). Absent when nothing is flagged.",
+                      "description": "Columns left out for every caller because the project's lineage check flags them (policy_tags.lineage_untagged): one entry per flagged tag, with the upstream column carrying it (origin, null when you may not see it) and how to fix it (suggestion). Absent when nothing is flagged.",
                       "items": {
                         "additionalProperties": false,
                         "properties": {
@@ -15906,8 +18075,15 @@
                             "type": "string"
                           },
                           "origin": {
-                            "maxLength": 1024,
-                            "type": "string"
+                            "anyOf": [
+                              {
+                                "maxLength": 1024,
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
                           },
                           "suggestion": {
                             "maxLength": 1024,
@@ -16927,7 +19103,7 @@
                       "type": "string"
                     },
                     "withheld_fields": {
-                      "description": "Columns left out for every caller because the project's lineage check flags them (policy_tags.lineage_untagged): one entry per flagged tag, with the upstream column carrying it (origin) and the command that fixes it (suggestion). Absent when nothing is flagged.",
+                      "description": "Columns left out for every caller because the project's lineage check flags them (policy_tags.lineage_untagged): one entry per flagged tag, with the upstream column carrying it (origin, null when you may not see it) and how to fix it (suggestion). Absent when nothing is flagged.",
                       "items": {
                         "additionalProperties": false,
                         "properties": {
@@ -16940,8 +19116,15 @@
                             "type": "string"
                           },
                           "origin": {
-                            "maxLength": 1024,
-                            "type": "string"
+                            "anyOf": [
+                              {
+                                "maxLength": 1024,
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
                           },
                           "suggestion": {
                             "maxLength": 1024,
@@ -18413,6 +20596,10 @@
                       "items": {
                         "additionalProperties": false,
                         "properties": {
+                          "declared": {
+                            "description": "False for a role that shell.yml does not declare as a team. It is listed while it has editors or alerts, and gets new editors only while it has alerts, which only an editor can remove.",
+                            "type": "boolean"
+                          },
                           "editors": {
                             "items": {
                               "additionalProperties": false,
@@ -18450,7 +20637,8 @@
                           "revision",
                           "editors",
                           "member_count",
-                          "team_alert_count"
+                          "team_alert_count",
+                          "declared"
                         ],
                         "type": "object"
                       },
@@ -19732,7 +21920,7 @@
                                         "type": "string"
                                       },
                                       "origin": {
-                                        "type": "string"
+                                        "type": ["string", "null"]
                                       },
                                       "suggestion": {
                                         "type": "string"
@@ -21274,7 +23462,7 @@
                                             "type": "string"
                                           },
                                           "origin": {
-                                            "type": "string"
+                                            "type": ["string", "null"]
                                           },
                                           "suggestion": {
                                             "type": "string"
@@ -21594,7 +23782,7 @@
                                       "type": "string"
                                     },
                                     "origin": {
-                                      "type": "string"
+                                      "type": ["string", "null"]
                                     },
                                     "suggestion": {
                                       "type": "string"
@@ -21789,7 +23977,7 @@
                                                   "type": "string"
                                                 },
                                                 "origin": {
-                                                  "type": "string"
+                                                  "type": ["string", "null"]
                                                 },
                                                 "suggestion": {
                                                   "type": "string"
@@ -22109,7 +24297,7 @@
                                             "type": "string"
                                           },
                                           "origin": {
-                                            "type": "string"
+                                            "type": ["string", "null"]
                                           },
                                           "suggestion": {
                                             "type": "string"
@@ -22303,7 +24491,7 @@
                                       "type": "string"
                                     },
                                     "origin": {
-                                      "type": "string"
+                                      "type": ["string", "null"]
                                     },
                                     "suggestion": {
                                       "type": "string"
@@ -22611,7 +24799,7 @@
                                 "type": "string"
                               },
                               "origin": {
-                                "type": "string"
+                                "type": ["string", "null"]
                               },
                               "suggestion": {
                                 "type": "string"
@@ -22830,6 +25018,450 @@
         "tags": ["Catalog"]
       }
     },
+    "/api/v1/map-tiles": {
+      "get": {
+        "description": "The tiles are cut from the Protomaps daily build of OpenStreetMap for the places the project's map blocks name. Before the first set is stored, version is null and the lists are empty. Show every entry of credits on each map drawn from them.",
+        "operationId": "get_map_tiles",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "areas": {
+                      "description": "Where the set has tiles, and for which zooms.",
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "bounds": {
+                            "description": "West, south, east, north, in degrees.",
+                            "items": false,
+                            "maxItems": 4,
+                            "minItems": 4,
+                            "prefixItems": [
+                              {
+                                "maximum": 180,
+                                "minimum": -180,
+                                "type": "number"
+                              },
+                              {
+                                "maximum": 90,
+                                "minimum": -90,
+                                "type": "number"
+                              },
+                              {
+                                "maximum": 180,
+                                "minimum": -180,
+                                "type": "number"
+                              },
+                              {
+                                "maximum": 90,
+                                "minimum": -90,
+                                "type": "number"
+                              }
+                            ],
+                            "type": "array"
+                          },
+                          "maxzoom": {
+                            "maximum": 15,
+                            "minimum": 0,
+                            "type": "integer"
+                          },
+                          "minzoom": {
+                            "maximum": 15,
+                            "minimum": 0,
+                            "type": "integer"
+                          }
+                        },
+                        "required": ["minzoom", "maxzoom", "bounds"],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "credits": {
+                      "description": "Who made the map. A map drawn from these tiles must show all of them, in this order, each linked to its url.",
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "label": {
+                            "type": "string"
+                          },
+                          "url": {
+                            "format": "uri",
+                            "type": "string"
+                          }
+                        },
+                        "required": ["label", "url"],
+                        "type": "object"
+                      },
+                      "minItems": 1,
+                      "type": "array"
+                    },
+                    "names": {
+                      "description": "Districts of the places the pages name, the largest first. Rank 1 is a district, rank 2 a smaller neighbourhood.",
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "lat": {
+                            "maximum": 90,
+                            "minimum": -90,
+                            "type": "number"
+                          },
+                          "lon": {
+                            "maximum": 180,
+                            "minimum": -180,
+                            "type": "number"
+                          },
+                          "name": {
+                            "type": "string"
+                          },
+                          "rank": {
+                            "maximum": 2,
+                            "minimum": 1,
+                            "type": "integer"
+                          }
+                        },
+                        "required": ["name", "lon", "lat", "rank"],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "version": {
+                      "anyOf": [
+                        {
+                          "pattern": "^[0-9a-f]{16,64}$",
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "description": "The stored set, for the path of its tiles. Null until the map_tiles job has stored one."
+                    }
+                  },
+                  "required": ["version", "areas", "names", "credits"],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The authorized result."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "Invalid input."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthRefusal"
+                }
+              }
+            },
+            "description": "A valid API credential is required."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Refusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AuthRefusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/OriginRefusal"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "The caller is not allowed."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Refusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AuthMessageRefusal"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "The request limit was reached."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Refusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AuthRefusal"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "The request failed."
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "A required service failed."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Refusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AuthMessageRefusal"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "A required service is unavailable."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "oauth2": ["metrics:read"]
+          },
+          {
+            "cliToken": ["metrics:read"]
+          },
+          {
+            "sessionCookie": []
+          }
+        ],
+        "summary": "Get the stored street map: its version, areas and districts",
+        "tags": ["Pages and reports"]
+      }
+    },
+    "/api/v1/map-tiles/{version}/{z}/{x}/{y}": {
+      "get": {
+        "description": "A Mapbox vector tile, always sent as gzip, whatever Accept-Encoding says. A version's tiles never change, so a browser keeps them for a year.",
+        "operationId": "get_map_tile",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "version",
+            "required": true,
+            "schema": {
+              "pattern": "^[0-9a-f]{16,64}$",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "z",
+            "required": true,
+            "schema": {
+              "pattern": "^(?:0|[1-9][0-9]{0,4})$",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "x",
+            "required": true,
+            "schema": {
+              "pattern": "^(?:0|[1-9][0-9]{0,4})$",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "y",
+            "required": true,
+            "schema": {
+              "pattern": "^(?:0|[1-9][0-9]{0,4})$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/vnd.mapbox-vector-tile": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "The vector tile."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "Invalid input."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthRefusal"
+                }
+              }
+            },
+            "description": "A valid API credential is required."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Refusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AuthRefusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/OriginRefusal"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "The caller is not allowed."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "Missing or unavailable to this caller."
+          },
+          "414": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UriTooLongRefusal"
+                }
+              }
+            },
+            "description": "The request URL is too long."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Refusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AuthMessageRefusal"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "The request limit was reached."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Refusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AuthRefusal"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "The request failed."
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "A required service failed."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Refusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AuthMessageRefusal"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "A required service is unavailable."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "oauth2": ["metrics:read"]
+          },
+          {
+            "cliToken": ["metrics:read"]
+          },
+          {
+            "sessionCookie": []
+          }
+        ],
+        "summary": "Get one tile of the stored street map",
+        "tags": ["Pages and reports"]
+      }
+    },
     "/api/v1/me": {
       "get": {
         "operationId": "get_me",
@@ -22855,6 +25487,9 @@
                       "type": "string"
                     },
                     "may_admin": {
+                      "type": "boolean"
+                    },
+                    "may_open_secrets": {
                       "type": "boolean"
                     },
                     "name": {
@@ -23751,6 +26386,10 @@
                           "can_edit": {
                             "type": "boolean"
                           },
+                          "declared": {
+                            "description": "False for a role that shell.yml does not declare as a team. It is listed while it has alerts, and gets no new ones.",
+                            "type": "boolean"
+                          },
                           "editors": {
                             "items": {
                               "additionalProperties": false,
@@ -23778,7 +26417,8 @@
                           "role",
                           "member_count",
                           "editors",
-                          "can_edit"
+                          "can_edit",
+                          "declared"
                         ],
                         "type": "object"
                       },
@@ -28393,6 +31033,9 @@
                       "type": "string"
                     },
                     "may_admin": {
+                      "type": "boolean"
+                    },
+                    "may_open_secrets": {
                       "type": "boolean"
                     },
                     "name": {
@@ -33772,7 +36415,7 @@
                             "type": "string"
                           },
                           "origin": {
-                            "type": "string"
+                            "type": ["string", "null"]
                           },
                           "suggestion": {
                             "type": "string"
@@ -39244,6 +41887,32 @@
                 "schema": {
                   "additionalProperties": false,
                   "properties": {
+                    "about": {
+                      "items": {
+                        "items": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "name": {
+                              "type": "string"
+                            },
+                            "origin": {
+                              "enum": ["core", "project"],
+                              "type": "string"
+                            },
+                            "section": {
+                              "type": "string"
+                            },
+                            "text": {
+                              "type": "string"
+                            }
+                          },
+                          "required": ["section", "name", "origin", "text"],
+                          "type": "object"
+                        },
+                        "type": "array"
+                      },
+                      "type": "array"
+                    },
                     "actions": {
                       "items": {
                         "additionalProperties": false,
@@ -39503,6 +42172,16 @@
                       "items": {
                         "additionalProperties": false,
                         "properties": {
+                          "choices": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "dataset": {
+                                "type": "string"
+                              }
+                            },
+                            "required": ["dataset"],
+                            "type": "object"
+                          },
                           "default": {
                             "$ref": "#/components/schemas/__schema0"
                           },
@@ -39520,6 +42199,14 @@
                           },
                           "name": {
                             "type": "string"
+                          },
+                          "needed": {
+                            "enum": ["one", "several"],
+                            "type": "string"
+                          },
+                          "show": {
+                            "const": "always",
+                            "type": "string"
                           }
                         },
                         "required": ["name", "kind"],
@@ -39532,6 +42219,9 @@
                         "type": "string"
                       },
                       "type": "array"
+                    },
+                    "hint": {
+                      "type": "string"
                     },
                     "kind": {
                       "enum": ["dashboard", "guide"],
@@ -39800,6 +42490,9 @@
                               "type": "object"
                             },
                             "type": "array"
+                          },
+                          "hint": {
+                            "type": "string"
                           },
                           "title": {
                             "type": "string"
@@ -41100,7 +43793,7 @@
             "in": "query",
             "name": "type",
             "schema": {
-              "enum": ["metric", "model", "dataset", "source"],
+              "enum": ["metric", "model", "dataset", "source", "page"],
               "type": "string"
             }
           },
@@ -41234,7 +43927,8 @@
                                   "metric",
                                   "model",
                                   "dataset",
-                                  "source"
+                                  "source",
+                                  "page"
                                 ],
                                 "type": "string"
                               },
@@ -41494,6 +44188,64 @@
                           ],
                           "type": "object"
                         },
+                        "page": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "count": {
+                              "maximum": 9007199254740991,
+                              "minimum": -9007199254740991,
+                              "type": "integer"
+                            },
+                            "documentation_score": {
+                              "type": ["number", "null"]
+                            },
+                            "history": {
+                              "items": {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "documentation_score": {
+                                    "type": "number"
+                                  },
+                                  "merged": {
+                                    "type": "boolean"
+                                  },
+                                  "score": {
+                                    "type": "number"
+                                  },
+                                  "week": {
+                                    "format": "date",
+                                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$",
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "week",
+                                  "score",
+                                  "documentation_score",
+                                  "merged"
+                                ],
+                                "type": "object"
+                              },
+                              "type": "array"
+                            },
+                            "poor": {
+                              "maximum": 9007199254740991,
+                              "minimum": -9007199254740991,
+                              "type": "integer"
+                            },
+                            "score": {
+                              "type": ["number", "null"]
+                            }
+                          },
+                          "required": [
+                            "score",
+                            "documentation_score",
+                            "count",
+                            "poor",
+                            "history"
+                          ],
+                          "type": "object"
+                        },
                         "source": {
                           "additionalProperties": false,
                           "properties": {
@@ -41553,7 +44305,13 @@
                           "type": "object"
                         }
                       },
-                      "required": ["metric", "model", "dataset", "source"],
+                      "required": [
+                        "metric",
+                        "model",
+                        "dataset",
+                        "source",
+                        "page"
+                      ],
                       "type": "object"
                     }
                   },
@@ -41720,7 +44478,7 @@
             "name": "kind",
             "required": true,
             "schema": {
-              "enum": ["metric", "model", "dataset", "source"],
+              "enum": ["metric", "model", "dataset", "source", "page"],
               "type": "string"
             }
           },
@@ -41870,7 +44628,13 @@
                           "type": "string"
                         },
                         "kind": {
-                          "enum": ["metric", "model", "dataset", "source"],
+                          "enum": [
+                            "metric",
+                            "model",
+                            "dataset",
+                            "source",
+                            "page"
+                          ],
                           "type": "string"
                         },
                         "label": {
@@ -47030,7 +49794,8 @@
                               "dataset",
                               "relationship",
                               "term",
-                              "report"
+                              "report",
+                              "page"
                             ],
                             "type": "string"
                           },
@@ -47961,6 +50726,15 @@
                         }
                       },
                       "required": ["metrics"],
+                      "type": "object"
+                    },
+                    "team_names": {
+                      "additionalProperties": {
+                        "type": "string"
+                      },
+                      "propertyNames": {
+                        "type": "string"
+                      },
                       "type": "object"
                     },
                     "ui": {
@@ -51766,7 +54540,7 @@
       "name": "Catalog"
     },
     {
-      "description": "Pages, reports and their exports, the navigation shell and the cache version.",
+      "description": "Pages, reports and their exports, the navigation shell, the street map and the cache version.",
       "name": "Pages and reports"
     },
     {

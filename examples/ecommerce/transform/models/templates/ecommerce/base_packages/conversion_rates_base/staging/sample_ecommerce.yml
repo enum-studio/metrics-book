@@ -11,21 +11,7 @@ anchors:
 models:
   - name: stg_conversion_rates_base__sample_ecommerce_rates
     description: |
-      ### Description
-      One row per day and currency a rate was published for, from the sample_ecommerce source, with the rate against the base currency. The first stop for exchange rates, before any day without a rate is filled.
-
-      ### Transformation purpose
-      - **Pipeline layer**: Raw to clean
-      - **Transformation objectives**: Business names for every column, currency codes in upper case and a key for the day and currency
-      - **Pipeline position**: raw_sample_ecommerce.rates, then this model, then int_conversion_rates_base__fill_every_date
-
-      ### Key business logic
-      - **Main transformations**: Renaming, currency codes in upper case and a key made from the day and currency
-      - **Business rules implemented**: None; every published rate is kept here, currencies the project does not convert too
-      - **Edge cases**: No rates on weekends and bank holidays. A rate is units of the currency per one unit of the base currency, so 7.46 for DKK against EUR
-
-      ### Context
-      - **Key stakeholders**: The exchange rate dimension, and through it every model that converts money
+      One row per day a rate was published and currency in the sample shop's data, with the rate against the base currency. Currency codes are put in upper case, and every published rate stays, including currencies the project does not convert.
     config:
       {
         <<: *layer,

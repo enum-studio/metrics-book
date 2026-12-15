@@ -11,6 +11,7 @@ import {
 import { ApiError } from "../../api/client";
 import { utcDateTime } from "../../shell/dates";
 import { DataGroup, DataRow, DataTable } from "../../shell/data-table";
+import { lockOrigin } from "../../shell/policy-tags";
 import { EmptyState, ErrorState, Loading } from "../../shell/states";
 import { WithheldNote, type WithheldField } from "./material";
 import "./models.css";
@@ -140,20 +141,24 @@ function BuildLines({ data }: { data: ModelTests }) {
   );
 }
 
-/** The test results of the model page header. Nothing when there are none or they are out of reach. */
-export function ModelTestsBadge({ name }: { name: string }) {
-  const tests = useQuery(modelTestsQuery(name));
-  if (!tests.data) return null;
-  const text = testsBadgeText(tests.data);
-  if (text === null) return null;
-  return (
-    <div className="mt-1 text-meta text-ink-secondary">
-      <p className="m-0" aria-label="Test results">
-        {text}
-      </p>
-      <BuildLines data={tests.data} />
-    </div>
+/** The newest result of each test: how many pass, warn, fail and ran, and when. */
+export function testCounts(data: ModelTests) {
+  const latest = data.tests.flatMap((test) =>
+    test.latest === null ? [] : [test.latest],
   );
+  return {
+    passed: latest.filter((result) => result.status === "pass").length,
+    warned: latest.filter((result) => result.status === "warn").length,
+    failed: latest.filter(
+      (result) => result.status === "fail" || result.status === "error",
+    ).length,
+    total: latest.length,
+    at:
+      latest
+        .map((result) => result.recorded_at)
+        .sort()
+        .at(-1) ?? null,
+  };
 }
 
 function StatusMark({
@@ -230,7 +235,7 @@ export function withheldReasons(data: ModelTests): Map<string, string> {
   return new Map(
     [...withheldHits(data)].map(([id, hit]) => [
       id,
-      `${hit.field} is derived from ${hit.origin}, which carries ${hit.tag}, without declaring it`,
+      `${hit.field} is derived from ${lockOrigin(hit.origin)}, which carries ${hit.tag}, without declaring it`,
     ]),
   );
 }

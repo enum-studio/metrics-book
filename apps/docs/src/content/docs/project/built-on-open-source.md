@@ -97,6 +97,14 @@ anfra's compiler and query runner ship as binaries built from Holistics' private
 
 [reactflow.dev](https://reactflow.dev) · [MIT](https://github.com/xyflow/xyflow/blob/main/LICENSE)
 
+### MapLibre, OpenStreetMap and Protomaps
+
+**What they do:** MapLibre GL JS draws the street map of a page's `map` block. The streets, coastlines and names are OpenStreetMap's, read from the world file Protomaps builds every day.
+
+**Why:** a deployment keeps the tiles of its own places and serves them itself, so a map needs no account, no key and no call to another site.
+
+[maplibre.org](https://maplibre.org) · [BSD-3-Clause](https://github.com/maplibre/maplibre-gl-js/blob/main/LICENSE.txt) · [OpenStreetMap](https://www.openstreetmap.org/copyright) data under the Open Database License · [Protomaps](https://protomaps.com)
+
 ### dagre, by Chris Pettitt and contributors
 
 **What it does:** places lineage nodes from left to right before React Flow draws them.

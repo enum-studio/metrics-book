@@ -13,7 +13,7 @@ from typing import Literal
 
 from metrics_book.output import codes
 
-TYPES = ("metric", "dataset", "model", "source")
+TYPES = ("metric", "dataset", "model", "source", "page")
 SECTION_NAME = re.compile(r"[A-Za-z][A-Za-z0-9 '-]{0,59}")
 APPLIES_TO = re.compile(r"[a-z][a-z_]*:[a-z0-9_.]{1,60}")
 SECTION_KEYS = ("name", "required", "applies_to")
@@ -21,9 +21,10 @@ TEMPLATE_KEYS = ("sections", "off")
 # The standard each type's core template comes from.
 CORE_FILES: Mapping[str, str] = {
     "metric": "docs/standards/naming.md",
-    "model": "docs/standards/modeling.md",
+    "model": "docs/standards/sql.md",
     "source": "docs/standards/pipelines.md",
     "dataset": "docs/standards/modeling.md",
+    "page": "docs/standards/naming.md",
 }
 CONVENTIONS_FILE = "conventions.yml"
 Problem = Callable[..., None]
@@ -35,7 +36,8 @@ class Section:
     id: str
     name: str
     required: bool = False
-    applies_to: str | None = None
+    # A tag, or several of which one is enough.
+    applies_to: str | tuple[str, ...] | None = None
     share: Literal["columns", "dimensions"] | None = None
     origin: Literal["core", "project"] = "core"
 
@@ -58,8 +60,20 @@ def _core(
     required: bool = False,
     share: Literal["columns", "dimensions"] | None = None,
     section_id: str | None = None,
+    applies_to: str | tuple[str, ...] | None = None,
 ) -> Section:
-    return Section(section_id or slug(name), name, required, None, share)
+    return Section(section_id or slug(name), name, required, applies_to, share)
+
+
+# A model carries the tag of its layer (`layer_tags`), so a section can ask less
+# of the steps before a mart.
+MART = "layer:mart"
+INTERMEDIATE = "layer:intermediate"
+LAYER_TAGS: Mapping[str, str] = {
+    "marts": MART,
+    "intermediate": INTERMEDIATE,
+    "staging": "layer:staging",
+}
 
 
 CORE_SECTIONS: Mapping[str, tuple[Section, ...]] = {
@@ -79,6 +93,10 @@ CORE_SECTIONS: Mapping[str, tuple[Section, ...]] = {
     ),
     "model": (
         _core("Grain first", required=True, section_id="grain"),
+        _core("Purpose", applies_to=(MART, INTERMEDIATE)),
+        _core("How it is worked out", applies_to=(MART, INTERMEDIATE)),
+        _core("Leaves out", applies_to=MART),
+        _core("Known limits", applies_to=MART),
         _core("Columns described", share="columns", section_id="columns_described"),
         _core("Primary key named", section_id="primary_key_named"),
     ),
@@ -95,6 +113,12 @@ CORE_SECTIONS: Mapping[str, tuple[Section, ...]] = {
             section_id="dimensions_described",
         ),
         _core("Who it is for", section_id="audience"),
+    ),
+    # A page answers these in its file's `about:`, not in a description.
+    "page": (
+        _core("Question"),
+        _core("Decision"),
+        _core("Action"),
     ),
 }
 
@@ -121,7 +145,7 @@ class Documentation:
                     section.id,
                     section.name,
                     override.required or section.required,
-                    override.applies_to,
+                    override.applies_to or section.applies_to,
                     section.share,
                     "core",
                 )
@@ -152,7 +176,24 @@ def split_points(points: int, count: int) -> list[int]:
 
 
 def applies(section: Section, tags: Sequence[str]) -> bool:
-    return section.applies_to is None or section.applies_to in tags
+    wanted = section.applies_to
+    if wanted is None:
+        return True
+    return any(tag in tags for tag in ([wanted] if isinstance(wanted, str) else wanted))
+
+
+def _applies_to(value: object) -> str | tuple[str, ...] | None:
+    if isinstance(value, list):
+        return tuple(str(tag) for tag in value)
+    return value if isinstance(value, str) else None
+
+
+def _is_applies_to(value: object) -> bool:
+    if isinstance(value, list):
+        return bool(value) and all(
+            isinstance(tag, str) and APPLIES_TO.fullmatch(tag) for tag in value
+        )
+    return isinstance(value, str) and bool(APPLIES_TO.fullmatch(value))
 
 
 def parse_documentation(
@@ -272,14 +313,13 @@ def parse_documentation(
                     "Use true or false.",
                 )
                 required = False
-            if applies_to is not None and (
-                not isinstance(applies_to, str) or not APPLIES_TO.fullmatch(applies_to)
-            ):
+            if applies_to is not None and not _is_applies_to(applies_to):
                 problem(
                     f"{target}.applies_to",
                     applies_to,
-                    "A tag such as unit:money.",
-                    "Write the tag as key:value in lower case.",
+                    "A tag such as unit:money, a page's label such as label:sales, a "
+                    "model's layer such as layer:mart, or a list of them.",
+                    "Write each tag as key:value in lower case.",
                 )
                 applies_to = None
             existing = core.get(name.casefold())
@@ -306,7 +346,7 @@ def parse_documentation(
                     existing.id if existing else slug(name),
                     existing.name if existing else name,
                     bool(required),
-                    applies_to if isinstance(applies_to, str) else None,
+                    _applies_to(applies_to),
                     existing.share if existing else None,
                     "core" if existing else "project",
                 )

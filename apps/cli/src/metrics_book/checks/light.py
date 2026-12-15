@@ -9,18 +9,21 @@ project has no light set: there plain `mb check` stays the area run.
 A Python file under a src/ folder is source, whatever its name. A test beside a
 source file is one in the same folder, or for a Python package in its tests
 folder at the same place below src/<package>: test_<name>.py, <name>_test.py or
-<name>_security_test.py for Python, also with the package folder's name in
-front there (tests/remote/test_remote_device.py for remote/device.py),
+<name>_security_test.py for Python, also with the package folder's name in front
+there (tests/remote/test_remote_device.py for remote/device.py),
 <name>.test.ts(x) or <name>_security_test.ts(x) for TypeScript. A command's
 tests are the folder named for it: commands/check.py selects tests/check/, as
-the tests run the command through the CLI. TESTS_ELSEWHERE names the few
-modules whose tests sit in another folder. A changed conftest.py or *_support.py
-selects the tests of its own folder; one at the root or under apps/cli/tests
-also selects the tests in test_worker_isolation.py that read every fixture's
-scope and xdist group. A support module named like a test, such as
-test_rotation_support.py, is a test only when it defines one, since pytest
-given a file without tests collects nothing and fails. stack/e2e is left out,
-as --e2e runs it, and so is stack/e2e_real, the paid run on a real account.
+the tests run the command through the CLI. TESTS_ELSEWHERE names the few modules
+whose tests sit in another folder. A changed conftest.py selects the tests of
+its own folder; one at the root or under apps/cli/tests also selects the tests
+in test_worker_isolation.py that read every fixture's scope and xdist group. A
+changed *_support.py selects the tests in or below its folder that name it,
+directly or through another support module there, and all tests of its own
+folder when a conftest.py there or above names it. A support module named like a
+test, such as test_rotation_support.py, is a test only when it defines one,
+since pytest given a file without tests collects nothing and fails. stack/e2e is
+left out, as --e2e runs it, and so is stack/e2e_real, the paid run on a real
+account.
 """
 
 import ast
@@ -87,7 +90,42 @@ TESTS_ELSEWHERE: dict[Path, tuple[Path, ...]] = {
         Path("stack/runner/tests/catalog/test_catalog_job.py"),
         Path("stack/runner/tests/catalog/test_template_lineage.py"),
     ),
+    # Its selectors follow the page the web app draws.
+    Path("stack/runner/src/metrics_book_runner/page_powerpoint_capture.py"): (
+        Path("apps/web/src/pages/content.test.tsx"),
+    ),
 }
+# A change to a step of the chain can pass every test beside it and still lock or
+# lose a column on the second run of an incremental model. This one test runs
+# three chains and reads the mart as two people. The long one beside it, nine
+# chains, is for the full suite, a release and a change to the file itself.
+INCREMENTAL_CHAIN = Path("stack/runner/tests/jobs/incremental_chain_security_test.py")
+INCREMENTAL_NODE = "test_people_read_the_same_after_a_later_run"
+RUNNER = Path("stack/runner/src/metrics_book_runner")
+INCREMENTAL_SOURCES = (
+    RUNNER / "jobs/chain.py",
+    RUNNER / "jobs/transform.py",
+    RUNNER / "jobs/policy_tag_lineage.py",
+    RUNNER / "jobs/publish.py",
+    RUNNER / "artifacts.py",
+    RUNNER / "catalog/dbt.py",
+    RUNNER / "catalog/policy_tags.py",
+    RUNNER / "warehouses/duckdb.py",
+    RUNNER / "warehouses/lake.py",
+    RUNNER / "warehouses/lake_catalog.py",
+    RUNNER / "warehouses/lake_generation.py",
+    RUNNER / "warehouses/publish_copy.py",
+    RUNNER / "warehouses/serve_tables.py",
+    RUNNER / "warehouses/serve_tables_child.py",
+    # The lineage step's rules, which mb check shares.
+    Path("apps/cli/src/metrics_book/project/column_tags.py"),
+    Path("apps/cli/src/metrics_book/project/first_build.py"),
+    # The dbt macros mb init writes into a project.
+    Path("apps/cli/src/metrics_book/assets/project/generate_schema_name.sql"),
+    Path("apps/cli/src/metrics_book/assets/project/profiling.sql"),
+    Path("stack/runner/tests/jobs/fixtures/incremental_chain"),
+    Path("stack/testkit/src/testkit/api.py"),
+)
 COMMANDS = Path("apps/cli/src/metrics_book/commands")
 
 # These read the scope and xdist group of the fixtures every CLI conftest.py
@@ -213,14 +251,17 @@ def select_tests(paths: Sequence[Path]) -> list[Selected]:
             for node in FIXTURE_SCOPE_NODES:
                 add(Selected(FIXTURE_SCOPE_GUARD, SCOPES, path, node))
         if path.suffix == ".py" and PYTHON_SUPPORT.fullmatch(path.name):
-            for test in sorted(path.parent.glob("*")):
-                if test.is_file() and is_test(test):
-                    add(Selected(test, SHARES_SUPPORT, path))
+            if path.is_file() and is_test(path):
+                add(Selected(path, CHANGED))
+            for test in _sharing(path):
+                add(Selected(test, SHARES_SUPPORT, path))
         elif is_test(path):
             add(Selected(path, CHANGED))
         else:
             for test in _beside(path):
                 add(Selected(test, BESIDE, path))
+        if any(path.is_relative_to(source) for source in INCREMENTAL_SOURCES):
+            add(Selected(INCREMENTAL_CHAIN, BESIDE, path, INCREMENTAL_NODE))
     if any(path.is_relative_to("apps/api") for path in paths):
         for path in api_unit_tests():
             add(Selected(path, "api_unit_project"))
@@ -286,11 +327,12 @@ def light_invocations(
 def _test_runs(
     check: Check, tests: list[Path], nodes: dict[Path, list[str]]
 ) -> list[Invocation]:
-    if check.name != AGENT_EVALS_CHECK:
-        return invocations(check, tests, only_tests=True)
-
     def ids(test: Path) -> list[str]:
         return nodes.get(test, [test.as_posix()])
+
+    if check.name != AGENT_EVALS_CHECK:
+        named = [Path(each) for test in tests for each in ids(test)]
+        return invocations(check, named, only_tests=True)
 
     return [
         replace(
@@ -304,6 +346,33 @@ def _test_runs(
         for invocation in invocations(check, tests, only_tests=True)
         if tests
     ]
+
+
+def _sharing(path: Path) -> list[Path]:
+    """The tests in or below a support file's folder that a change can reach.
+
+    pytest loads a conftest.py without an import, so it reaches all of them. A
+    support module reaches the files that name it, also as a script they start.
+    """
+    folder = [each for each in sorted(path.parent.glob("*.py")) if each.is_file()]
+    tests = [each for each in folder if is_test(each)]
+    if path.name == "conftest.py":
+        return tests
+    below = [each for each in sorted(path.parent.rglob("*.py")) if each.is_file()]
+    above = [each / "conftest.py" for each in path.parents]
+    text = {each: each.read_text() for each in (*below, *above) if each.is_file()}
+    reached: set[Path] = set()
+    waiting = [path]
+    while waiting:
+        named = re.compile(rf"\b{re.escape(waiting.pop().stem)}\b")
+        for each in text.keys() - reached - {path}:
+            if named.search(text[each]):
+                reached.add(each)
+                if each in above:
+                    return tests
+                if PYTHON_SUPPORT.fullmatch(each.name):
+                    waiting.append(each)
+    return [each for each in below if each in reached and is_test(each)]
 
 
 def _beside(path: Path) -> Iterator[Path]:

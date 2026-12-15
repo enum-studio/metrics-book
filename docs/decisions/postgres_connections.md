@@ -28,7 +28,8 @@ key traffic and valid-key checks sharing that credential pool.
 
 With max_connections=100 and three superuser-reserved connections, the API uses
 68 of 97 ordinary slots, or 72 with syncs. The remaining 29, or 25, are shared
-across every database on that server. Issues 23 and 39 add no API pool.
+across every database on that server. Issues 23 and 39 add no API pool. The API's
+report on its secrets uses the main pool.
 
 Each pool keeps an idle connection five minutes (`IDLE_CONNECTION_MS` in
 `apps/api/src/services/deadlined-pool.ts`), not pg's default 10 seconds. A
@@ -60,13 +61,14 @@ four handlers that can each open one connection.
 | Optional schedule observer | 1 |
 | Backup snapshot keeper and pg_dump | 2 |
 | Restore worker queue and run lock | 1 |
-| Total outside the API for these core paths | 9 |
+| Jobs report on its secrets, for seconds at start and each hour | 1 |
+| Total outside the API for these core paths | 10 |
 
 Restore needs one slot here, for its queue. Its control connection, pg_restore and
 cleanup probe log in to the sandbox's own server, which allows eight connections
 and keeps three for its admin.
 
-These core paths plus the API can use 77 of 97 ordinary slots (81 with syncs), leaving 20 (16) for
+These core paths plus the API can use 78 of 97 ordinary slots (82 with syncs), leaving 19 (15) for
 warehouse queries, transforms, project jobs, monitoring and maintenance. This
 is an allocation calculation, not a server-wide enforced limit: project code
 and external clients can open additional sessions. The API's schema-config pool

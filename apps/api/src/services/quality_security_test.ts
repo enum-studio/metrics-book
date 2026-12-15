@@ -32,6 +32,7 @@ import {
   type QualityKind,
 } from "./quality.js";
 import { visibleDatasets } from "./visibility.js";
+import type { CatalogPage, PageCatalog } from "../access/page-catalog.js";
 
 const migrator = new pg.Pool({ connectionString: roleUrl("migrator") });
 const auditPool = new pg.Pool({ connectionString: roleUrl("audit_writer") });
@@ -50,11 +51,44 @@ afterAll(() =>
   Promise.all([migrator.end(), auditPool.end(), api.end(), jobs.end()]),
 );
 
+const page = (
+  path: string,
+  audience: CatalogPage["audience"],
+  family: Partial<Pick<CatalogPage, "parent" | "subpages">> = {},
+): CatalogPage => ({
+  path,
+  title: path,
+  parent: null,
+  subpages: [],
+  tab: path,
+  subtitle: "",
+  kind: "dashboard",
+  parameter: null,
+  dimension: null,
+  filters: [],
+  exports: [],
+  csv: false,
+  audience,
+  sections: [],
+  ...family,
+});
+/** An open page, a finance page, and an open sub page of the finance page. */
+const PAGES: Pick<PageCatalog, "pages" | "shell"> = {
+  shell: { groups: [], filters: [], exports: [], csv: true },
+  pages: [
+    page("sales/overview", "everyone"),
+    page("finance/costs", ["finance_viewer"], {
+      subpages: ["finance/costs/by-market"],
+    }),
+    page("finance/costs/by-market", "everyone", { parent: "finance/costs" }),
+  ],
+};
 const service = () =>
   createQualityService({
     pool: fixture.pool,
     authorizer,
     catalog: fixture.datasetCatalog,
+    pages: PAGES,
     audit,
   });
 
@@ -125,6 +159,12 @@ it("refuses both routes without a credential and validates their input", async (
     "/api/v1/quality?unknown=1",
     "/api/v1/quality/report/x",
     "/api/v1/quality/metric/a%20b",
+    "/api/v1/quality/metric/a/b",
+    // A page's key is its path, so it holds a slash but no step up or NUL.
+    "/api/v1/quality/page/a//b",
+    "/api/v1/quality/page/a/%2e%2e%2fb",
+    "/api/v1/quality/page/a%00b",
+    `/api/v1/quality?cursor=${encodeCursor({ gain: "1", kind: "page", key: "a/../b" })}`,
     "/api/v1/quality/metric/a?x=1",
   ]) {
     const refused = await from(app, path, { headers: { cookie } });
@@ -276,6 +316,107 @@ describe("visibility", () => {
     ).toMatchObject({ rank: 2, of: 2 });
   });
 
+  describe("pages", () => {
+    const KEYS = PAGES.pages.map(({ path }) => path);
+    const listed = async (
+      ...asked: Parameters<ReturnType<typeof service>["overview"]>
+    ) =>
+      (await service().overview(...asked)).gaps
+        .filter(({ resource }) => resource.kind === "page")
+        .map(({ resource }) => resource.key)
+        .sort();
+
+    beforeEach(() =>
+      seedQuality(
+        fixture,
+        KEYS.map((key, index) => ({
+          kind: "page",
+          key,
+          label: `older title ${String(index)}`,
+          weight: 1,
+          // The hidden pages score higher, so a rank over them would show.
+          score: index === 0 ? 0 : 50,
+          checks: [qualityCheck("question", 50, 0)],
+        })),
+      ),
+    );
+
+    it("shows a page only to a reader who may view it and, for a sub page, its parent", async () => {
+      const viewer = person(["viewer"], "quality-test-");
+      expect(await listed(viewer)).toEqual(["sales/overview"]);
+      expect(await listed(viewer, { type: "page" })).toEqual([
+        "sales/overview",
+      ]);
+      const answer = JSON.stringify(await service().overview(viewer));
+      expect(answer).not.toContain("finance/costs");
+      // The title is the one its access is decided on, not the last job's.
+      expect(answer).not.toContain("older title");
+      expect(await listed(person(["finance_viewer"], "quality-test-"))).toEqual(
+        [...KEYS].sort(),
+      );
+    });
+
+    it("answers a hidden page, and an open sub page of one, like a missing page", async () => {
+      const viewer = person(["viewer"], "quality-test-");
+      const quality = service();
+      const missing = await refusal(
+        quality.resource(viewer, { kind: "page", key: "sales/missing" }),
+      );
+      expect(JSON.parse(missing)).toMatchObject({
+        status: 404,
+        code: "node_not_found",
+      });
+      for (const key of ["finance/costs", "finance/costs/by-market"])
+        expect(
+          await refusal(quality.resource(viewer, { kind: "page", key })),
+          key,
+        ).toBe(missing);
+      // Ranked among the pages this reader sees, and no hint of the others.
+      expect(
+        await quality.resource(viewer, { kind: "page", key: "sales/overview" }),
+      ).toMatchObject({
+        resource: { label: "sales/overview" },
+        rank: 1,
+        of: 1,
+      });
+      expect(
+        await quality.resource(person(["finance_viewer"], "quality-test-"), {
+          kind: "page",
+          key: "sales/overview",
+        }),
+        // Both finance pages score higher, and this reader sees them.
+      ).toMatchObject({ rank: 3, of: 3 });
+    });
+
+    it("names no page to a print, and answers 503 when Cerbos cannot decide", async () => {
+      const viewer = person(["viewer"], "quality-test-");
+      expect(
+        await listed({
+          ...viewer,
+          observePreviewCatalog: () => Promise.resolve(),
+        }),
+      ).toEqual([]);
+      const down = createQualityService({
+        pool: fixture.pool,
+        authorizer: {
+          ...authorizer,
+          authorize: (principal, action, resources) =>
+            resources.some(({ kind }) => kind === "page")
+              ? Promise.reject(new Error("cerbos down"))
+              : authorizer.authorize(principal, action, resources),
+        },
+        catalog: fixture.datasetCatalog,
+        pages: PAGES,
+        audit,
+      });
+      for (const read of [
+        down.overview(viewer),
+        down.resource(viewer, { kind: "page", key: "sales/overview" }),
+      ])
+        expect(JSON.parse(await refusal(read))).toMatchObject({ status: 503 });
+    });
+  });
+
   it("answers the project and type totals to a reader who sees no resource", async () => {
     await fixture.db.query(
       `insert into quality_project_day (day, score, documentation_score, type_scores, build_sha)
@@ -295,6 +436,7 @@ describe("visibility", () => {
           Promise.resolve(resources.map(() => false)),
       },
       catalog: fixture.datasetCatalog,
+      pages: PAGES,
       audit,
     });
     const answer = await nobody.overview(person(["viewer"], "quality-test-"));

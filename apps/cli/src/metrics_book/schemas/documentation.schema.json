@@ -8,9 +8,14 @@
     "metric": { "$ref": "#/$defs/template" },
     "dataset": { "$ref": "#/$defs/template" },
     "model": { "$ref": "#/$defs/template" },
-    "source": { "$ref": "#/$defs/template" }
+    "source": { "$ref": "#/$defs/template" },
+    "page": { "$ref": "#/$defs/template" }
   },
   "$defs": {
+    "tag": {
+      "type": "string",
+      "pattern": "^[a-z][a-z_]*:[a-z0-9_.]{1,60}$"
+    },
     "template": {
       "type": "object",
       "additionalProperties": false,
@@ -38,9 +43,15 @@
               },
               "required": { "type": "boolean" },
               "applies_to": {
-                "description": "A tag the resource carries, such as unit:money.",
-                "type": "string",
-                "pattern": "^[a-z][a-z_]*:[a-z0-9_.]{1,60}$"
+                "description": "A tag the resource carries, such as unit:money, a label of a page, such as label:sales, or a model's layer: layer:mart, layer:intermediate or layer:staging. A list applies where one of its tags does.",
+                "oneOf": [
+                  { "$ref": "#/$defs/tag" },
+                  {
+                    "type": "array",
+                    "minItems": 1,
+                    "items": { "$ref": "#/$defs/tag" }
+                  }
+                ]
               }
             }
           }

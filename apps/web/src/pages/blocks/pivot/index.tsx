@@ -18,6 +18,8 @@ import { Loading } from "../../../shell/states";
 import { readable } from "../../../shell/text";
 import { partSource, useBlockRead, useWithheldParts } from "../../page-read";
 import { usePageDefinition } from "../records/data";
+import { BlockToolsHint } from "../../hint";
+import { LargeBlock, LargeViewButton, useLargeView } from "../large-view";
 import { BlockEmpty, BlockFailure } from "../state";
 import type { BlockProps } from "../types";
 import { usePageMetricDescriptors, usePageViewer } from "../../viewer";
@@ -42,6 +44,7 @@ export default function PivotBlock(props: BlockProps) {
   const descriptors = usePageMetricDescriptors(viewer);
   const read = useBlockRead();
   const brand = useQuery(brandQuery);
+  const large = useLargeView();
   const [chosen, setChosen] = useState<number>();
   const metrics = pivot?.metrics ?? [];
   const parts = metrics.map((_, at) => partNames.pivot(at, "cells"));
@@ -90,24 +93,41 @@ export default function PivotBlock(props: BlockProps) {
     );
   const error =
     answers.find((answer) => answer.error)?.error ?? brand.error ?? null;
-  if (error) return <BlockFailure error={error} />;
   const [cells, ...totals] = answers.map((answer) => answer.data);
-  if (cells === undefined || !brand.data || totals.includes(undefined))
-    return <Loading what="the pivot" />;
+  const { data: numbers } = brand;
+  const ready =
+    error === null &&
+    cells !== undefined &&
+    numbers !== undefined &&
+    !totals.includes(undefined);
   const csv =
     typeof inputs.csv === "boolean" ? inputs.csv : (page?.csv ?? true);
-  return (
+  const picker = (
+    <MetricPicker pivot={pivot} open={open} index={index} choose={setChosen} />
+  );
+  // The picker stays while a picked metric reads, and when it fails.
+  const view = (whole: boolean) => (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center gap-3">
-        <MetricPicker
-          pivot={pivot}
-          open={open}
-          index={index}
-          choose={setChosen}
-        />
-        {csv && cells.cells.length > 0 && <DownloadCsv csv={cells.csv} />}
+        {picker}
+        {csv && ready && cells.cells.length > 0 && (
+          <DownloadCsv csv={cells.csv} />
+        )}
+        {!whole && (
+          <div className="ml-auto flex items-center gap-2">
+            <BlockToolsHint />
+            <LargeViewButton
+              large={large}
+              disabled={!ready || cells.cells.length === 0}
+            />
+          </div>
+        )}
       </div>
-      {cells.cells.length === 0 ? (
+      {error ? (
+        <BlockFailure error={error} />
+      ) : !ready ? (
+        <Loading what="the pivot" />
+      ) : cells.cells.length === 0 ? (
         <BlockEmpty filtered>No values in this period.</BlockEmpty>
       ) : (
         <PivotGrid
@@ -127,12 +147,23 @@ export default function PivotBlock(props: BlockProps) {
                 }
               : null
           }
-          format={(value) => pivotText(value, cells.format, brand.data)}
+          format={(value) => pivotText(value, cells.format, numbers)}
         />
       )}
     </div>
   );
+  return (
+    <LargeBlock
+      large={large}
+      title={pivotCaption(pivot, pivot.metrics[index]?.metric ?? "")}
+    >
+      {view}
+    </LargeBlock>
+  );
 }
+
+const pivotCaption = (pivot: Pick<Pivot, "rows" | "columns">, metric: string) =>
+  `${readable(metric)} by ${pivotHeading(pivot.rows).toLowerCase()} and ${pivotHeading(pivot.columns).toLowerCase()}`;
 
 function MetricPicker({
   pivot,
@@ -243,7 +274,7 @@ export function PivotGrid({
   // A partial read stopped at a row past the cap, so rows are cut.
   const cutRows = first || grid.cut.rows > grid.rows.length;
   const cutColumns = grid.cut.columns > grid.columns.length;
-  const caption = `${readable(metric)} by ${pivotHeading(pivot.rows).toLowerCase()} and ${pivotHeading(pivot.columns).toLowerCase()}`;
+  const caption = pivotCaption(pivot, metric);
   return (
     <div className="space-y-2">
       {capped && (

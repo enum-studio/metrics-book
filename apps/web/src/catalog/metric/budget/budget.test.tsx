@@ -409,6 +409,26 @@ it("asks the governed query route for the year at the grain, with the plan and t
   expect(answer.members.get("DK")?.get("2027-01-01")).toBe(10);
 });
 
+it("says in one sentence that the targets are withheld with the metric's value", async () => {
+  seed(2026, [], actuals());
+  const { queryKey } = budgetRecordsQuery(
+    "net_sales",
+    "2026-01-01",
+    "2026-12-31",
+  );
+  client.removeQueries({ queryKey });
+  const message =
+    "You cannot see the targets of net_sales, because its value is withheld from you.";
+  vi.spyOn(api, "GET").mockResolvedValue({
+    error: { error: "masked_field_use", message },
+    response: new Response(null, { status: 403 }),
+  });
+  await showFolded({ year: 2026 }, { budget: { ...BUDGET, can_set: false } });
+  await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
+  expect(container.textContent).toBe(message);
+  expect(container.querySelector("[role=alert]")).toBeNull();
+});
+
 it("shows a closed period read only with a lock and its reason", async () => {
   seed(2026, [record("2026-10-01", "900")], actuals([["2026-10-01", 1000]]));
   await show({ year: 2026 });
@@ -1780,7 +1800,7 @@ it("tells a setter which months take a number and how closed months change", asy
     "Open periods take a number: type it or paste a block from a spreadsheet.",
   );
   expect(container.textContent).toContain(
-    "Closed periods change through a pull request that names the metric in expected_changes.",
+    "A target for a closed period changes through a pull request that says the number will change.",
   );
 });
 
@@ -2651,7 +2671,7 @@ it("explains how targets are entered behind a question mark", async () => {
     await Promise.resolve();
   });
   expect(container.querySelector("[data-hint-text]")?.textContent).toContain(
-    "Closed periods change through a pull request",
+    "A target for a closed period changes through a pull request",
   );
 });
 

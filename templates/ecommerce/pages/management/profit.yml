@@ -2,6 +2,10 @@
 page: Profit
 subpages:
   - by-market
+about:
+  - question: What is left of each euro of sales, and where does the rest go?
+    decision: Which cost to bring down, or which price to raise.
+    action: The finance lead agrees a change with the owner of the cost that grew most.
 filters:
   - period
   - compare

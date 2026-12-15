@@ -76,6 +76,10 @@ def list_teams(
 ) -> None:
     """List your visible teams; management requires read_access.
 
+    The teams are the ones shell.yml declares with teams: on a group, in its
+    order; --manage lists every one. A section with declared false is a home
+    saved for a role that is no team: it can only be cleared.
+
     Example: mb curation teams list --manage --json
     """
     parameters = {"manage": str(manage).lower(), "limit": str(limit)}
@@ -98,7 +102,7 @@ def view(
 ) -> None:
     """Read a team; --manage includes unavailable slots without their targets.
 
-    Example: mb curation teams view sales_viewer --manage --json
+    Example: mb curation teams view finance --manage --json
     """
     answer(
         "curation teams view",
@@ -132,11 +136,12 @@ def edit(
 ) -> None:
     """Replace heading and items directly with access:write. Never retries.
 
+    ROLE is a team shell.yml declares; any other refuses with curation.unknown_team.
     After a lost reply, inspect teams view ROLE --manage and mb ops audit.
     Dry-run is local and redacted; authorization_checked is false.
     Database constraints return curation.invalid_home, including the 50-item cap.
 
-    Example: mb curation teams edit viewer --from home.json --expect-revision 1 --json
+    Example: mb curation teams edit finance --from home.json --expect-revision 1 --json
     """
     change = {
         "kind": "replace",
@@ -171,7 +176,7 @@ def clear(
     After a lost reply, inspect teams view ROLE --manage and mb ops audit.
     Dry-run sends no request and checks no authorization.
 
-    Example: mb curation teams clear sales_viewer --expect-revision 1 --json
+    Example: mb curation teams clear finance --expect-revision 1 --json
     """
     answer(
         "curation teams clear",
@@ -195,7 +200,11 @@ app.add_typer(alert_editors, name="alert-editors")
 @alert_editors.command("list")
 @refusing("curation alert-editors list", CURATION_CODES)
 def list_alert_editors(url: UrlOption = None, json_output: JsonOption = False) -> None:
-    """List every team, its editors, counts and revision.
+    """List every team shell.yml declares, its editors, counts and revision.
+
+    A row with declared false is another role with editors or alerts from
+    before. It gets a new editor only while it has alerts, which only an editor
+    can remove.
 
     Example: mb curation alert-editors list --json
     """

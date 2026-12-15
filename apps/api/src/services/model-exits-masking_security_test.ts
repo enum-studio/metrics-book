@@ -18,6 +18,7 @@ import {
   seedCatalog,
 } from "../../test/catalog-fixture.js";
 import { roleUrl } from "../../test/database.js";
+import { catalogColumn } from "../../test/lineage-flags.js";
 import {
   every,
   publishScope,
@@ -70,6 +71,10 @@ beforeEach(async () => {
   fixture = await seedCatalog(migrator);
   seed = await seedModelTests(fixture);
   flagged = [];
+  await catalogColumn(fixture.db, "raw", "shop.customers.email", [
+    fixture.sales,
+    fixture.eu,
+  ]);
 });
 afterEach(async () => {
   await fixture.remove();
@@ -185,23 +190,18 @@ async function tagColumns() {
 
 const COLUMNS = ["id", "email", "salary", "vault", "note", "ghost"];
 
-/** What the catalog sync publishes on a column the lineage check refuses. */
+/** What a column the lineage check refuses says to a reader who sees it all. */
 const LINEAGE_FLAG = {
-  policy_tags_lineage_untagged: ["pii"],
-  policy_tags_lineage: {
-    pii: {
-      code: "policy_tags.lineage_untagged",
-      origin: "shop.customers.email",
-      suggestion: "mb tags apply pii shop.customers.email --downstream",
-    },
-  },
+  code: "policy_tags.lineage_untagged",
+  origin: "shop.customers.email",
+  suggestion: "mb tags apply pii shop.customers.email --downstream",
 };
 
 /** How a preview or a profile lists the flagged id it leaves out. */
 const WITHHELD_ID = {
   field: "id",
   tag: "pii",
-  ...LINEAGE_FLAG.policy_tags_lineage.pii,
+  ...LINEAGE_FLAG,
 };
 
 /**
@@ -216,7 +216,7 @@ const flagsOf = (columns: readonly string[]) =>
   Object.fromEntries(
     columns.map((name) => [
       `dbt_column:${seed.model}.${name}`,
-      LINEAGE_FLAG.policy_tags_lineage,
+      { pii: { ...LINEAGE_FLAG, relations: [seed.model] } },
     ]),
   );
 
@@ -326,6 +326,65 @@ const masking = async (request: string) =>
   ).rows.map((row) => row.after);
 const hash = (value: string, type: "text" | "number" = "text") =>
   maskCell(value, tagPolicy("pii", null, { mask: "sha256" }), type, key);
+
+describe("the column behind a withheld one", () => {
+  it("is named only to a reader who sees it, in the preview, the profile and the tests", async () => {
+    await tagColumns();
+    flagged = ["id", "email"];
+    await publish();
+    // Read by finance alone: the model is visible, what it reads is not.
+    await fixture.db.query(
+      "update catalog_node set datasets = $1 where id = 'raw_column:raw_shop.customers.email'",
+      [[fixture.finance]],
+    );
+    const answers = async (datasets: string[]) => {
+      const allowed = authorizing(datasets);
+      return {
+        preview: await previews(allowed).get(admin(), seed.model, requestId()),
+        profile: await profiles(allowed).get(admin(), seed.model, requestId()),
+        tests: await tests(allowed)(admin(), seed.model, 10, requestId()),
+      };
+    };
+    for (const [name, answer] of Object.entries(
+      await answers([fixture.sales, fixture.eu]),
+    )) {
+      expect(answer.withheld_fields?.length, name).toBeGreaterThan(0);
+      for (const each of answer.withheld_fields ?? [])
+        expect(each, name).toMatchObject({
+          tag: "pii",
+          code: "policy_tags.lineage_untagged",
+          origin: null,
+        });
+      expect(JSON.stringify(answer.withheld_fields), name).not.toContain(
+        "customers",
+      );
+      // Elsewhere a model of that name is one every reader sees.
+      expect(JSON.stringify(answer), name).not.toContain("shop.customers");
+    }
+    for (const [name, answer] of Object.entries(
+      await answers([fixture.sales, fixture.eu, fixture.finance]),
+    )) {
+      expect(answer.withheld_fields?.length, name).toBeGreaterThan(0);
+      for (const each of answer.withheld_fields ?? [])
+        expect(each, name).toMatchObject(LINEAGE_FLAG);
+    }
+  });
+
+  it("leaves a flagged column the reader may not see out of the tests answer", async () => {
+    await tagColumns();
+    // `cost` has a test and is finance's alone; `secret` is hidden.
+    flagged = ["id", "cost", "secret"];
+    await publish();
+    const fields = async (datasets: string[]) =>
+      (
+        await tests(authorizing(datasets))(admin(), seed.model, 10, requestId())
+      ).withheld_fields?.map(({ field }) => field);
+    expect(await fields([fixture.sales, fixture.eu])).toEqual(["id"]);
+    expect(
+      (await fields([fixture.sales, fixture.eu, fixture.finance]))?.sort(),
+    ).toEqual(["cost", "id"]);
+  });
+});
 
 describe("model preview", () => {
   it("masks each tagged column for a reader without the tag and keeps denied ones out", async () => {

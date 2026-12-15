@@ -11,24 +11,7 @@ anchors:
 models:
   - name: stg_service_base__sample_ecommerce_complaints
     description: |
-      ### Description
-      One row per customer service case from the sample_ecommerce source: what
-      a customer complained about on an order, how they got in touch, when the
-      shop first replied and when it was resolved. The first stop for
-      complaints, before any business rule is applied.
-
-      ### Transformation purpose
-      - **Pipeline layer**: Raw to clean
-      - **Transformation objectives**: Business names for every column, ids as text, times kept in UTC with the creation day beside them
-      - **Pipeline position**: raw_sample_ecommerce.complaints, then this model, then fct_service_base__complaints
-
-      ### Key business logic
-      - **Main transformations**: Renaming, times in UTC, and the UTC day the case was opened
-      - **Business rules implemented**: None; no row is left out here
-      - **Edge cases**: The first reply time is null until the shop has answered, and the resolution time while the case is open
-
-      ### Context
-      - **Key stakeholders**: Every service_base model downstream
+      One row per customer service case in the sample shop's data. The opening day is the UTC day of the opening time, and the first reply and resolution stay empty until they happen.
     config:
       <<: *layer
       contract: { enforced: true }

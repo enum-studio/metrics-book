@@ -36,6 +36,7 @@ import { AuditUnavailable } from "../audit/audit-log.js";
 import type { DatasetAnswer } from "./catalog-shapes.js";
 import { CATALOG_STATEMENTS, createCatalogService } from "./catalog.js";
 import { LABEL_STATEMENTS } from "./labels.js";
+import { POLICY_TAG_STATEMENTS } from "./policy-tag-catalog.js";
 import { DATA_FRESHNESS_STATEMENT } from "./catalog-data-freshness.js";
 import {
   catalogTreeAnswer,
@@ -47,6 +48,10 @@ import {
 } from "./catalog-tree.js";
 import { SOURCES_STATEMENT } from "./pipeline-catalog.js";
 import { deadlinedPool } from "./deadlined-pool.js";
+import {
+  MODELS_STATEMENT,
+  SHOWN_COLUMNS_STATEMENT,
+} from "./catalog-models-sql.js";
 import { LINEAGE_STATEMENTS, VISIBLE } from "./lineage.js";
 import { ServiceError } from "./query.js";
 import { catalogGraph } from "./catalog-graph.js";
@@ -1717,6 +1722,9 @@ describe("the visibility predicate", () => {
       treeModels: TREE_MODELS_STATEMENT,
       labelList: LABEL_STATEMENTS.list,
       labelResources: LABEL_STATEMENTS.resources,
+      policyTagCarriers: POLICY_TAG_STATEMENTS.carriers,
+      policyTagParents: POLICY_TAG_STATEMENTS.parents,
+      policyTagDatasets: POLICY_TAG_STATEMENTS.datasets,
     })) {
       expect(statement, name).toContain(VISIBLE);
       expect(statement, name).not.toContain("<@");
@@ -1725,6 +1733,20 @@ describe("the visibility predicate", () => {
           /^and not \(kind = 'report' and id <> all\(\$2::text\[\]\)\)/,
         );
       }
+    }
+  });
+
+  it("is in the model list's two statements too, each limited to one kind that is no report", () => {
+    for (const [statement, kind] of [
+      [MODELS_STATEMENT, "dbt_model"],
+      [SHOWN_COLUMNS_STATEMENT, "dbt_column"],
+    ] as const) {
+      expect(statement.split(VISIBLE)).toHaveLength(2);
+      expect(statement).not.toContain("<@");
+      expect(statement.match(/\bkind = '(\w+)'/gu)).toContain(
+        `kind = '${kind}'`,
+      );
+      expect(statement).toContain(`not (attrs @> '{"hidden": true}'::jsonb)`);
     }
   });
 

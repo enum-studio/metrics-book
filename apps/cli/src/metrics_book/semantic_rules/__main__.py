@@ -33,6 +33,7 @@ from metrics_book.semantic_rules.calendar_replay import calendar_replay_warnings
 from metrics_book.semantic_rules.goals import check_goals
 from metrics_book.semantic_rules.golden import check_golden
 from metrics_book.semantic_rules.linked_files import linked_files
+from metrics_book.semantic_rules.page_about import check_page_about
 from metrics_book.semantic_rules.pages import check_pages
 from metrics_book.semantic_rules.raw_sql import check_raw_sql
 from metrics_book.semantic_rules.row_permissions import validate_row_policy_sources
@@ -55,6 +56,7 @@ RULE_SETS = (
     check_writes,
     check_goals,
     check_pages,
+    check_page_about,
     check_areas,
 )
 
@@ -190,7 +192,14 @@ def main(
                         else {}
                     ),
                     **(
-                        {"rule_id": problem.rule_id, "name": problem.name}
+                        {
+                            "rule_id": problem.rule_id,
+                            **(
+                                {"name": problem.name}
+                                if problem.exception_path is None
+                                else {"path": problem.exception_path}
+                            ),
+                        }
                         if house_style
                         else {}
                     ),

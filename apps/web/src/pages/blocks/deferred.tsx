@@ -14,17 +14,22 @@ const Text = lazy(() =>
 /** Exports wait for a renderer's code before checking that it has drawn. */
 export function ReportRenderer({
   what,
+  waiting,
   children,
 }: {
   what: string;
+  /** What stands there until the code is in; a loading line without it. */
+  waiting?: ReactNode;
   children: ReactNode;
 }) {
   return (
     <Suspense
       fallback={
-        <div data-custom-settled="pending">
-          <Loading what={what} />
-        </div>
+        waiting ?? (
+          <div data-custom-settled="pending">
+            <Loading what={what} />
+          </div>
+        )
       }
     >
       {children}
@@ -41,9 +46,12 @@ export function ReportLine(props: ComponentProps<typeof LineView>) {
   );
 }
 
-export function ReportMarkdown(props: ComponentProps<typeof Markdown>) {
+export function ReportMarkdown({
+  waiting,
+  ...props
+}: ComponentProps<typeof Markdown> & { waiting?: ReactNode }) {
   return (
-    <ReportRenderer what="text">
+    <ReportRenderer what="text" waiting={waiting}>
       <Text {...props} />
     </ReportRenderer>
   );

@@ -2,10 +2,12 @@ import { describe, expect, it } from "vitest";
 import {
   entityPagePath,
   guideRanges,
+  openFilters,
   pageFilters,
   segmentKey,
   trendComparisonName,
   trendRanges,
+  unfinishedStep,
   type FilterSearch,
   type ShellFilter,
 } from "./page-filters.js";
@@ -16,6 +18,28 @@ it("reads a guide's last 90 days against the same days a year before", () => {
     comparison: { start: "2025-09-02", end: "2025-11-30" },
   });
 });
+
+it.each([
+  // Today is Wednesday 9 December: its day, week and month are still running.
+  ["month_to_date", "2026-12-09", "day", "2026-12-09", "running"],
+  ["month_to_date", "2026-12-09", "day", "2026-12-08", null],
+  ["month_to_date", "2026-12-09", "week", "2026-12-07", "running"],
+  ["month_to_date", "2026-12-09", "week", "2026-11-30", null],
+  ["year_to_date", "2026-12-09", "month", "2026-12-01", "running"],
+  // The week's last day is today, and today is not over.
+  ["last_30_days", "2026-12-13", "week", "2026-12-07", "running"],
+  // A period that is over: its last month is whole, its last week is cut.
+  ["last_month", "2026-11-30", "month", "2026-11-01", null],
+  ["last_month", "2026-11-30", "week", "2026-11-30", "cut"],
+  ["yesterday", "2026-12-08", "day", "2026-12-08", null],
+] as const)(
+  "under %s to %s, says of the %s of %s: %s",
+  (period, end, grain, step, said) => {
+    expect(
+      unfinishedStep(step, grain, { period, range: { start: end, end } }),
+    ).toBe(said);
+  },
+);
 
 it("steps a leap day back to the last day of February", () => {
   expect(guideRanges("2028-02-29")).toEqual({
@@ -203,4 +227,30 @@ it("writes an entity's key as one segment of its page's path and reads it back",
     expect(segmentKey(entityPagePath("[store]", each))).toBe(each);
   // An address written by hand may leave a lone percent sign as it is.
   expect(segmentKey("50% off")).toBe("50% off");
+});
+
+it("leaves a needed filter open until it has the values the page takes", () => {
+  const customer: ShellFilter = {
+    name: "customer",
+    kind: "dimension",
+    dimension: "orders.customer",
+  };
+  const open = (filter: ShellFilter, search: FilterSearch) =>
+    openFilters([filter, { ...customer, name: "market" }], search).length > 0;
+  const one: ShellFilter = { ...customer, needed: "one" };
+  expect(open(one, {})).toBe(true);
+  expect(open(one, { customer: [] })).toBe(true);
+  expect(open(one, { customer: "" })).toBe(true);
+  expect(open(one, { customer: "Acme" })).toBe(false);
+  expect(open(one, { customer: ["Acme"] })).toBe(false);
+  expect(open(one, { customer: ["Acme", "Globex"] })).toBe(true);
+  const several: ShellFilter = { ...customer, needed: "several" };
+  expect(open(several, {})).toBe(true);
+  expect(open(several, { customer: ["Acme", "Globex"] })).toBe(false);
+  // A default is a value, until the address clears it.
+  expect(open({ ...one, default: "Acme" }, {})).toBe(false);
+  expect(open({ ...one, default: "Acme" }, { customer: [] })).toBe(true);
+  // A filter that is only listed or shown never holds the page back.
+  expect(open(customer, {})).toBe(false);
+  expect(open({ ...customer, show: "always" }, {})).toBe(false);
 });

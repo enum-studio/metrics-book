@@ -42,7 +42,8 @@ How publish makes them:
    above the floor, on the lake's disk and on the marts' disk, and both
    amounts when one disk holds them.
 3. A uid 1000 child writes one DuckDB file on the lake's disk, `create table
-   marts.<name> as <the view's SQL>`. `lake.view_sql` stays the one reader of
+   marts.<name> as <the view's SQL>`, on every CPU the jobs container has, up to
+   four marts at a time (below). `lake.view_sql` stays the one reader of
    the files, so a renamed, widened or added column reads as it always did, and
    rows keep the files' order.
 4. The worker checks the marts' disk again for the size the file came to, then
@@ -52,20 +53,75 @@ How publish makes them:
    The worker refuses with `publish.served_tables` unless that is exactly the
    recorded marts: the same `create table` statements and row counts, and no
    view, macro, index, sequence, type, constraint, comment or other schema.
-6. The size and SHA-256 go in `.publication.json`, and the generation installs
-   by one rename. The manifest then names the new file.
+6. The size and SHA-256 go in `.publication.json`, with the file's device, inode,
+   size, mtime and ctime from right after the copy, and the generation installs by
+   one rename. The manifest then names the new file.
 
 None of this holds the serving lock, and nothing switches until all of it is
 done, so readers stay on the old run meanwhile. A failure at any step refuses
 the publish and leaves the old run served.
 
 When a kept run is served again, by a rollback, a restore or a start, the worker
-hashes the whole file against the record first. A file that is missing, changed,
+checks the file against the record first. A file whose device, inode, size, mtime
+and ctime are the recorded ones is served without reading it. Every write, chmod,
+link, copy and restore moves the ctime, and no container can set it back. Any
+other file is hashed whole. Until 15 December 2026 every start hashed it, and no
+chart loaded meanwhile: half a minute for 8 GB, on deploys that changed no data.
+What this gives up: a disk that returns other bytes without a write is no longer
+noticed at a start or a rollback. A file restored or written by an older core has no matching
+state, so every start hashes it until the next publish. This stops being right if marts move to storage that does not
+keep a ctime, or if another identity than the worker's gets to write them.
+
+A file that is missing, changed,
 linked, writable by others or not alone in its folder is never named in the
 manifest: DuckDB replays a `.wal` beside a file it opens. The run's views
 answer instead, from the sealed Parquet: the right numbers, slower. The worker
 logs `served_tables_refused`, and the next publish serves tables again. A run
 published before this change has no tables and is served from its views.
+
+## Why the writer uses every CPU
+
+Until 15 December 2026 publish wrote one mart after another, mostly on one CPU. On
+marts of several GB that took over six minutes of every run.
+
+DuckDB reads a list of files with a schema map on all threads, and a single file
+with one on a single thread: 17 million rows took 44.0 seconds so, and 12.7 with
+a second file in the list, on 4 threads. Nearly every mart is one file. So the
+writer makes a Parquet file of no rows in its own folder, and `lake.view_sql`
+names it beside a mart's only file. It goes with that folder, and the views anfra
+may read do not name it.
+
+Publishing 81 marts, 5.8 GB of Parquet, on a shared server with 12 CPUs, the first
+two rows in a 14 GB container:
+
+| Publish of | Before | Now | Peak memory now |
+|---|---|---|---|
+| every mart rebuilt | 367 s | 170 s | 8.9 GB |
+| one small mart rebuilt | 384 s | 151 s | 8.9 GB |
+| the same marts, 2 CPUs and 2.5 GB | not measured | 350 s | 1.9 GB |
+
+Memory and disk did not change: 8.8 GB at the peak before, and a table file of 7.7
+to 7.8 GB for each kept run.
+
+A thread holds a row group of every column of the table it writes, so more threads
+and more tables at once need more memory. `serve_tables_child.shares` allows 256 MB
+of DuckDB's limit for each: at 1.5 GB, which an 8 GB server gives, that is three
+tables at once on two CPUs, and from four CPUs on one table at a time, on at most
+six threads. That was enough for
+marts of 90 and 200 columns, half of them short text. Marts of 90 columns of 32
+characters still ran out, within a second, so a writer that does, or that the kernel
+kills, is started again with one table on one thread, and that built them. 200 such
+columns need more than 1.5 GB even so. The writer gets the jobs image's allocator
+setting (`runner.md`), since no limit counts the memory DuckDB has freed and kept.
+
+Two smaller gains: the file is in DuckDB's 1.5 format (`STORAGE_VERSION`), which
+took a fifth less CPU to write and answers the same or faster, and the copy
+hashes a chunk while it writes it. anfra must run DuckDB 1.5 or later;
+`test_anfras_duckdb_reads_the_format_the_tables_are_written_in` holds that
+against the version its probe recorded.
+
+The bytes are still written twice, by the isolated writer and by the worker that
+copies and hashes them. That split is a security boundary (threat model, B5).
 
 ## Three choices
 
@@ -138,7 +194,7 @@ Postgres, and pages and CSV files are read from there.
 
 Measured on the template (28 marts, 99 MB of Parquet): 10.6 seconds more per
 publish, and 135 MB for the tables of each kept run. Across marts the tables
-took 0.93 to 1.4 times their Parquet. Generations share unchanged Parquet files
+took 0.93 to 1.8 times their Parquet. Generations share unchanged Parquet files
 by hardlink, and share no table files.
 
 A pruned run's tables keep their disk until anfra closes the file, up to an hour
