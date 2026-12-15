@@ -232,6 +232,7 @@ and add a line under Changes. Do not delete the row.
 | `policy_tags.lineage_untagged` | current |
 | `policy_tags.mask_type` | current |
 | `policy_tags.narrow_by_tagged` | current |
+| `policy_tags.new_locks_held` | current |
 | `policy_tags.package_hook` | current |
 | `policy_tags.rollback_unrecorded` | current |
 | `policy_tags.split_by_tagged` | current |
@@ -353,6 +354,7 @@ and add a line under Changes. Do not delete the row.
 | `curation.invalid_home` | current |
 | `curation.item_replaced` | current |
 | `curation.target_unavailable` | current |
+| `curation.unknown_team` | current |
 | `currency_unknown` | current |
 | `data_source_environment_reference` | current |
 | `dev.chain_running` | current |
@@ -454,11 +456,14 @@ and add a line under Changes. Do not delete the row.
 | `pages.exists` | current |
 | `pages.figure_label` | current |
 | `pages.figure_repeated` | current |
+| `pages.hint_needs_title` | current |
+| `pages.hint_too_long` | current |
 | `pages.link_parameter` | current |
 | `pages.map_dataset` | current |
 | `pages.notice_value` | current |
 | `pages.pivot_dataset` | current |
 | `pages.pivot_same_dimension` | current |
+| `pages.prose_block` | current |
 | `pages.reserved_path` | current |
 | `pages.statement_base` | current |
 | `pages.statement_does_not_add_up` | current |
@@ -846,6 +851,19 @@ reader the tag is masked for sees the value masked as a query shows it, and a
 `deny` value left out. The suggestion is to narrow by an untagged dimension,
 or to keep it when masked narrows are what you want.
 
+`policy_tags.new_locks_held`: field `<model>.<column>`, value the tags. A chain
+stopped before publish, because publishing would lock a column that fields,
+metrics, pages or syncs read today, and the served run keeps serving. The run's
+error names the column, where the tag comes from, how many fields, metrics, pages
+and syncs read it and the fix: the `mb tags apply` command, a declassify with a reason, or a chain with
+`full_refresh` where the rows a model kept are the cause. Every later chain stops
+the same way until then, so the data stays as old as the served run. The run is
+published with its locks instead when the project protects more than the served
+run did, because a column gained a tag or lost a declassify, when a mart column
+the served run shows is gone, and when another build of the core judged the served
+run. Fix every column it names in one change: one new tag releases the run with
+the locks that are left.
+
 `policy_tags.package_hook`: field `transform/package-lock.yml:<package>`, value
 the hook's node and key. A pre-hook, post-hook or on-run hook from a dbt
 package runs SQL that may write any value into any relation, a served mart
@@ -1027,6 +1045,16 @@ owner and decides access; a label never does (`docs/decisions/access.md`).
 
 ## Changes
 
+- 2026-12-15: `pages.hint_too_long` and `pages.hint_needs_title` added for a
+  page's `hint:`: at most 400 characters, and on a section only beside a title.
+  `pages.prose_block` added. `mb check` refuses a `prose` block on a page that is
+  not a guide when `conventions.yml` sets `pages: {prose_blocks: guides_only}`.
+- 2026-12-15: `curation.unknown_team` added. A home belongs to a team
+  `shell.yml` declares under `teams:` on a group. Use one of the names in
+  `suggestion`, or declare the team. `alert_editors.unknown_team` now follows
+  the same list.
+- 2026-12-15: `policy_tags.new_locks_held` added. A chain that would lock columns
+  readers use today stops before publish, and the served run keeps serving.
 - 2026-12-15: `policy_tags.later_run_unread` added, a warning. `mb check`
   cannot compile the SQL a later run of an incremental model builds, so it judged
   only the first build's. `policy_tags.lineage_untagged` now also reads that SQL,

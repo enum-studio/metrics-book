@@ -176,6 +176,15 @@ def test_every_phase_6_operation_has_a_response_contract() -> None:
     # no label operation; the web and MCP read these routes.
     label_operations = {"list_labels", "get_label"}
     assert label_operations <= operations
+    # mb tags reads and edits the project's own files too, where a policy tag
+    # and what carries it are declared; the web and MCP read the published
+    # catalog, as far as the caller may see it.
+    policy_tag_operations = {
+        "list_policy_tags",
+        "get_policy_tag",
+        "list_policy_tag_people",
+    }
+    assert policy_tag_operations <= operations
     pin_operations = {"list_pins", "add_pin", "remove_pin", "reorder_pins"}
     saved_operations = {
         "list_saved",
@@ -253,6 +262,7 @@ def test_every_phase_6_operation_has_a_response_contract() -> None:
         - opened_operations
         - pipeline_operations
         - label_operations
+        - policy_tag_operations
         - personal_operations
         - goals_operations
         - alert_operations

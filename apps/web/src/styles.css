@@ -98,6 +98,8 @@
     --radius-button: var(--radius-control);
     --radius-text-field: var(--radius-field, var(--radius-control));
     --radius-nav-search: var(--radius-field, var(--radius-nav-item));
+    /* A key hint, square enough to read as a key where chips are round. */
+    --radius-nav-key: min(var(--radius-chip), 0.375rem);
     --shadow-card: none;
     /* A sticky column's 1px rule, drawn as a shadow so it stays with the
        column where a border would scroll away. */
@@ -378,7 +380,7 @@
   /* The text stops the chevron's width and an 8 px gap before the
      chevron, which sits 8 px in from the end. */
   .select-input:not(.select-input-icon) {
-    padding-inline-end: calc(var(--space-2) * 2 + 14px);
+    padding-inline-end: calc(var(--space-2) * 2 + 16px);
   }
 
   .select-chevron {

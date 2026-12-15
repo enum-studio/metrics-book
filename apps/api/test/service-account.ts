@@ -159,6 +159,7 @@ export function build(
     auditRead: createAuditRead({ pool, act }),
     adminPeople: createAdminPeople({
       accessRoles: noAccessRoles,
+      authorizer: createAuthorizer(cerbosUrl()),
       metricOwners: createMetricOwners({
         pool,
         logger,

@@ -409,6 +409,7 @@ DOMAINS_UNKNOWN: Final = "domains.unknown"
 CURATION_TARGET_UNAVAILABLE: Final = "curation.target_unavailable"
 CURATION_INVALID_HOME: Final = "curation.invalid_home"
 CURATION_ITEM_REPLACED: Final = "curation.item_replaced"
+CURATION_UNKNOWN_TEAM: Final = "curation.unknown_team"
 ACCESS_STALE_REVISION: Final = "access.stale_revision"
 ACCESS_ASSIGNMENT_EXISTS: Final = "access.assignment_exists"
 ACCESS_LAST_ADMIN: Final = "access.last_admin"
@@ -443,6 +444,7 @@ CURATION_CODES: Final = (
     CURATION_TARGET_UNAVAILABLE,
     CURATION_INVALID_HOME,
     CURATION_ITEM_REPLACED,
+    CURATION_UNKNOWN_TEAM,
     ACCESS_PERSON_REQUIRED,
     ACCESS_ADMIN_REQUIRED,
     ACCESS_SCOPE_REQUIRED,
@@ -913,6 +915,9 @@ PAGES_TABLE_SORT: Final = "pages.table_sort"
 PAGES_TABLE_TOTALS: Final = "pages.table_totals"
 PAGES_COLUMN_LABEL_EMPTY: Final = "pages.column_label_empty"
 PAGES_COLUMN_LABEL_LONG: Final = "pages.column_label_long"
+PAGES_HINT_TOO_LONG: Final = "pages.hint_too_long"
+PAGES_HINT_NEEDS_TITLE: Final = "pages.hint_needs_title"
+PAGES_PROSE_BLOCK: Final = "pages.prose_block"
 PAGES_STATEMENT_FACT: Final = "pages.statement_fact"
 PAGES_EXISTS: Final = "pages.exists"
 PAGES_SUBPAGE_MISSING: Final = "pages.subpage_missing"
@@ -1070,6 +1075,7 @@ POLICY_TAGS_LINEAGE_UNTAGGED: Final = "policy_tags.lineage_untagged"
 POLICY_TAGS_COLUMN_UNKNOWN: Final = "policy_tags.column_unknown"
 POLICY_TAGS_EDIT_REFUSED: Final = "policy_tags.edit_refused"
 POLICY_TAGS_PACKAGE_HOOK: Final = "policy_tags.package_hook"
+POLICY_TAGS_NEW_LOCKS_HELD: Final = "policy_tags.new_locks_held"
 POLICY_TAGS_ROLLBACK_UNRECORDED: Final = "policy_tags.rollback_unrecorded"
 
 GOALS_INVALID: Final = "goals.invalid"

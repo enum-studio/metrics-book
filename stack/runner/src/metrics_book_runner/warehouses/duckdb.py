@@ -2353,9 +2353,7 @@ class DuckdbWarehouse(PruningWarehouse):
         A uid 1000 child parses the Parquet and writes the file; the supervisor
         copies it, as it copies a lake file, and a second child lists the copy."""
         generation = self.marts.resolve() / staging_name
-        resources = serve_tables.Resources(
-            duckdb_memory_limit(CGROUP_ROOT), self.threads
-        )
+        resources = serve_tables.Resources(duckdb_memory_limit(CGROUP_ROOT))
         serve_tables.refuse_without_room(marts, self.lake.folder, generation)
         # The step identity reads what it will read once the run is published; it
         # can change none of it, and the catalog copy stays the supervisor's own.

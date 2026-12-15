@@ -84,6 +84,8 @@ class Problem:
     rule_id: str | None = None
     name: str | None = None
     severity: str = "error"
+    # The project path an exception names, for a rule whose target is a file.
+    exception_path: str | None = None
 
     def __str__(self) -> str:
         return f"{self.path}:{self.line}: {self.what}"
@@ -578,6 +580,12 @@ def metric_links(text: str) -> set[str]:
     if metric_link_spelling(text):
         return set()
     return _token_metric_links(text)
+
+
+def hint_links(text: str) -> set[str]:
+    """Every `[[key]]` a hint holds, as written or as Markdown reads it, in code
+    too. The api decides who may see a hint by these, so none may be missed."""
+    return _token_metric_links(text) | set(METRIC_LINK.findall(text))
 
 
 def _token_metric_links(text: str) -> set[str]:

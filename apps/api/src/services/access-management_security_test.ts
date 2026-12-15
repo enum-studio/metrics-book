@@ -451,6 +451,7 @@ it("accepts a pending invitation through real sign-in and loses access immediate
     accessManagement: service,
     adminPeople: createAdminPeople({
       accessRoles: noAccessRoles,
+      authorizer: createAuthorizer(cerbosUrl()),
       metricOwners: createMetricOwners({
         pool,
         logger,
@@ -536,6 +537,7 @@ it("serves access reads and changes through authenticated routes with CSRF and n
     accessManagement: service,
     adminPeople: createAdminPeople({
       accessRoles: noAccessRoles,
+      authorizer: createAuthorizer(cerbosUrl()),
       metricOwners: createMetricOwners({
         pool,
         logger,
@@ -1076,6 +1078,7 @@ function reviewApplication(authPool: pg.Pool = pool) {
     accessManagement: service,
     adminPeople: createAdminPeople({
       accessRoles: noAccessRoles,
+      authorizer: createAuthorizer(cerbosUrl()),
       metricOwners: createMetricOwners({
         pool,
         logger,
@@ -1272,6 +1275,7 @@ it("uses the SQL matcher for non-ASCII admission and address-only previews", asy
   const application = reviewApplication();
   const people = createAdminPeople({
     accessRoles: noAccessRoles,
+    authorizer: createAuthorizer(cerbosUrl()),
     metricOwners: createMetricOwners({
       pool,
       logger,

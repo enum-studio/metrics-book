@@ -1,0 +1,21 @@
+@tag('domain:shop')
+Dataset customer_days {
+  label: 'Customer days'
+  description: '''What each customer bought on each day.'''
+  data_source_name: 'serve'
+  models: [fct_customer_days]
+  relationships: []
+
+  metric total_net_sales_eur {
+    label: 'Net sales'
+    type: 'number'
+    description: '''The net sales of every order line.'''
+    definition: @aql sum(fct_customer_days.net_sales_eur) ;;
+  }
+  metric total_cost_eur {
+    label: 'Cost'
+    type: 'number'
+    description: '''What the shop paid for every order line.'''
+    definition: @aql sum(fct_customer_days.cost_eur) ;;
+  }
+}

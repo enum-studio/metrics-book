@@ -190,6 +190,7 @@ const TEAM: TeamHome = {
   heading: "Finance",
   revision: "1",
   item_count: 3,
+  declared: true,
   items: [
     {
       id: "00000000-0000-4000-8000-000000000001",

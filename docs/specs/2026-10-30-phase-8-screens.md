@@ -87,6 +87,7 @@ doing. A company puts its own name, logo and colours on all of it with
 | `/catalog/reverse-etl/{sync}` | A sync’s published model, trigger, field mapping, and run history |
 | `/catalog/lineage/{node}` | Full lineage |
 | `/catalog/terms`, `/catalog/terms/{name}` | Terms |
+| `/catalog/policy-tags`, `/catalog/policy-tags/{name}` | Policy tags: what each hides, what carries it and who sees the real values |
 | `/search?q=` | Search |
 | `/reports`, `/reports/{path}` | Reports overview, one report |
 | `/settings` | Settings links and browser-local appearance for demo visitors |

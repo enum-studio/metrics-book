@@ -39,6 +39,7 @@ const routes = [
   ["GET", "/admin/access/roles"],
   ["POST", "/admin/access-test"],
   ["GET", "/admin/service-accounts"],
+  ["GET", "/admin/policy-tags/matrix_tag/people"],
   ["GET", "/me/connections"],
   ["DELETE", "/me/connections/consent_missing"],
   ["POST", "/me/sign-out-everywhere"],
@@ -195,6 +196,7 @@ async function adapters(anonymous: boolean) {
       resources.api,
       createAdminPeople({
         accessRoles: noAccessRoles,
+        authorizer: createAuthorizer(cerbosUrl()),
         ...deps,
         metricOwners: createMetricOwners({
           pool,
@@ -232,8 +234,9 @@ it.each(routes)(
         }),
       });
     expect((await request("cross-site")).status).toBe(403);
+    // No project declares matrix_tag, so its people are not found.
     expect((await request("same-origin")).status).toBe(
-      method === "DELETE" ? 404 : 200,
+      method === "DELETE" || path.includes("matrix_tag") ? 404 : 200,
     );
   },
 );

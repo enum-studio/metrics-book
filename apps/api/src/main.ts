@@ -45,6 +45,7 @@ import {
 } from "./services/metric-owners.js";
 import {
   catalogUi,
+  declaredTeams,
   loadPageCatalog,
   type PageCatalog,
 } from "./access/page-catalog.js";
@@ -55,7 +56,7 @@ import { createAccessManagement } from "./services/access-management.js";
 import { join } from "node:path";
 import { loadReportPreview } from "./spa/report-preview.js";
 import { createAccessRoles } from "./services/access-roles.js";
-import { createAdminPeople } from "./services/admin-people.js";
+import { createAdminPeople, heldRoles } from "./services/admin-people.js";
 import { monitoringEverRead } from "./services/ops-health.js";
 import { createOpsUsage } from "./services/ops-usage.js";
 import { createPreferences } from "./services/preferences.js";
@@ -94,6 +95,7 @@ import { syncServiceAccounts } from "./auth/service-accounts.js";
 import { syncDeclaredApps } from "./auth/declared-apps.js";
 import { ensureSigningKey } from "./http/signing-key.js";
 import { createLogger } from "./log.js";
+import { secretReport, startSecretReport } from "./secrets/report.js";
 import { loadDocs, type DocsSite } from "./spa/docs.js";
 import { loadSpa, type Spa } from "./spa/spa.js";
 import {
@@ -283,6 +285,7 @@ try {
 }
 // What the web app serves, as mb build compiled it; every link follows it.
 const ui = catalogUi(pages);
+const teams = declaredTeams(pages);
 // The brand mb build baked is read once too, and a file that is not what the
 // build made stops the start rather than being served.
 let brand: Brand;
@@ -432,6 +435,7 @@ function catalogServices(base: typeof services) {
     }),
     allowAnonymousModelPaths: config.anonymous !== null,
     reverseEtl,
+    heldRoles: heldRoles(limiterPool, config.access),
   });
   return { reportService, modelTests, catalogService };
 }
@@ -513,6 +517,7 @@ const recordService = createRecordService({
   maskingKey: maskingKey(config.authSecret),
 });
 const metricOwners = createMetricOwners({
+  queries,
   logger,
   pool: limiterPool,
   authorizer,
@@ -542,6 +547,7 @@ const deliveryReconciliation = createDeliveryReconciliation(
 await deliveryReconciliation.start().catch(refuseToStart);
 const enabledNotifications = notificationChannels(config.projectRoot);
 const questions = createQuestions({
+  teams,
   pool: limiterPool,
   audit,
   authorizer,
@@ -585,6 +591,7 @@ const alertChecks = createAlertChecks({
 });
 await alertChecks.start().catch(refuseToStart);
 const teamCuration = createTeamCuration({
+  teams,
   pool: limiterPool,
   authorizer,
   baseUrl: config.publicBaseUrl,
@@ -828,6 +835,7 @@ const app = createApp({
   reportPreview: loadReportPreview(join(readSpaDir(process.env), "preview")),
   queries,
   teamAlerts: createTeamAlerts({
+    teams,
     pool: limiterPool,
     audit,
     catalog: catalogService,
@@ -836,6 +844,7 @@ const app = createApp({
     authorizer,
   }),
   alertEditors: createAlertEditors({
+    teams,
     pool: limiterPool,
     authorizer,
     baseUrl: config.publicBaseUrl,
@@ -851,11 +860,13 @@ const app = createApp({
   }),
   savedViews: createSavedViews({ pool: limiterPool, audit }),
   resourceUsage: createResourceUsage({
+    teams,
     pool: limiterPool,
     audit,
     visibility: usageVisibility,
   }),
   usageReport: createUsageReport({
+    teams,
     pool: limiterPool,
     act,
     audit,
@@ -1037,6 +1048,7 @@ const app = createApp({
       pages,
       reports,
     }),
+    authorizer,
     metricOwners,
     pool: limiterPool,
     access: config.access,
@@ -1153,6 +1165,11 @@ const server = serve(
 // a catalog sync or a new UTC day changes what the kept answers hold.
 answerWarmUp.start();
 pagesAhead.start();
+// Tells the app database which of this container's secrets are set. A failure
+// is logged and tried again, and no request waits for it.
+const secretReporter = startSecretReport(pool, logger, () =>
+  secretReport(config.projectRoot, config.gitSha, process.env),
+);
 
 function shutDown(signal: NodeJS.Signals): void {
   logger.info("shutting down", { signal });
@@ -1172,6 +1189,7 @@ function shutDown(signal: NodeJS.Signals): void {
     Promise.all([
       warmUpStopped,
       pagesAheadStopped,
+      secretReporter.stop(),
       graphKeeper.stop(),
       tagKeeper.stop(),
       proofWarm.stop(),

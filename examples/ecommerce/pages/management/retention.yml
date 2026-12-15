@@ -23,9 +23,8 @@ sections:
             - average_number_of_orders_per_customer
             - share_of_orders_with_identified_customer
   - title: Retention by months since the first order
+    hint: Each row compares customers who have had time to reach that month. Sales retention uses the cohort's first-order month as its starting point.
     blocks:
-      - prose:
-          text: Each row compares customers who have had time to reach that month. Sales retention uses the cohort's first-order month as its starting point.
       - table:
           rows: fct_ecommerce_high_level__cohort_months.months_since_first_order
           columns:

@@ -193,9 +193,9 @@ supported until at least October 2027.
 
 Parquet is the contract between dbt and anfra (Data path), so dbt's DuckDB
 can move without anfra's, with one exception. anfra's query runner (DuckDB
-1.4.2) opens the views-only file the runner writes in storage version 64.
-DuckDB 2 writes a newer storage version by default, which 1.4.2 cannot open.
-The move keeps that file at storage version 64, or waits for an anfra release
+1.5.6) opens the files the runner writes: the views in storage version 64, the
+tables in DuckDB's 1.5 format. DuckDB 2 writes a newer storage version by default,
+which 1.5.6 cannot open. The move keeps both versions, or waits for an anfra release
 on DuckDB 2.
 
 ## Architecture

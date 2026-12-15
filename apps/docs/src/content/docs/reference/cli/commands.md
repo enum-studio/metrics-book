@@ -1915,7 +1915,7 @@ mb conventions show --json
 
 #### `mb curation alert-editors list`
 
-List every team, its editors, counts and revision.
+List every team shell.yml declares, its editors, counts and revision.
 
 **Usage**
 
@@ -1936,7 +1936,7 @@ mb curation alert-editors list --json
 
 **Refusal codes**
 
-`remote.url`, `remote.network`, `remote.protocol`, `remote.redirect`, `remote.refused`, `remote.unauthenticated`, `remote.forbidden`, `remote.not_found`, `remote.rate_limited`, `remote.unavailable`, `auth.missing`, `auth.config`, `auth.storage`, `auth.expired`, `auth.denied`, `auth.timeout`, `auth.key`, `auth.write_uncertain`, `curation.target_unavailable`, `curation.invalid_home`, `curation.item_replaced`, `access.person_required`, `access.admin_required`, `access.scope_required`, `access.stale_revision`, `access.target_unavailable`, `usage`.
+`remote.url`, `remote.network`, `remote.protocol`, `remote.redirect`, `remote.refused`, `remote.unauthenticated`, `remote.forbidden`, `remote.not_found`, `remote.rate_limited`, `remote.unavailable`, `auth.missing`, `auth.config`, `auth.storage`, `auth.expired`, `auth.denied`, `auth.timeout`, `auth.key`, `auth.write_uncertain`, `curation.target_unavailable`, `curation.invalid_home`, `curation.item_replaced`, `curation.unknown_team`, `access.person_required`, `access.admin_required`, `access.scope_required`, `access.stale_revision`, `access.target_unavailable`, `usage`.
 
 #### `mb curation alert-editors set`
 
@@ -1965,7 +1965,7 @@ mb curation alert-editors set finance --clear --expect-revision 0 --json
 
 **Refusal codes**
 
-`usage`, `remote.url`, `remote.network`, `remote.protocol`, `remote.redirect`, `remote.refused`, `remote.unauthenticated`, `remote.forbidden`, `remote.not_found`, `remote.rate_limited`, `remote.unavailable`, `auth.missing`, `auth.config`, `auth.storage`, `auth.expired`, `auth.denied`, `auth.timeout`, `auth.key`, `auth.write_uncertain`, `curation.target_unavailable`, `curation.invalid_home`, `curation.item_replaced`, `access.person_required`, `access.admin_required`, `access.scope_required`, `access.stale_revision`, `access.target_unavailable`, `alert_editors.not_member`, `alert_editors.unknown_team`, `usage`.
+`usage`, `remote.url`, `remote.network`, `remote.protocol`, `remote.redirect`, `remote.refused`, `remote.unauthenticated`, `remote.forbidden`, `remote.not_found`, `remote.rate_limited`, `remote.unavailable`, `auth.missing`, `auth.config`, `auth.storage`, `auth.expired`, `auth.denied`, `auth.timeout`, `auth.key`, `auth.write_uncertain`, `curation.target_unavailable`, `curation.invalid_home`, `curation.item_replaced`, `curation.unknown_team`, `access.person_required`, `access.admin_required`, `access.scope_required`, `access.stale_revision`, `access.target_unavailable`, `alert_editors.not_member`, `alert_editors.unknown_team`, `usage`.
 
 ### `mb curation home`
 
@@ -1990,7 +1990,7 @@ mb curation home --json
 
 **Refusal codes**
 
-`remote.url`, `remote.network`, `remote.protocol`, `remote.redirect`, `remote.refused`, `remote.unauthenticated`, `remote.forbidden`, `remote.not_found`, `remote.rate_limited`, `remote.unavailable`, `auth.missing`, `auth.config`, `auth.storage`, `auth.expired`, `auth.denied`, `auth.timeout`, `auth.key`, `auth.write_uncertain`, `curation.target_unavailable`, `curation.invalid_home`, `curation.item_replaced`, `access.person_required`, `access.admin_required`, `access.scope_required`, `access.stale_revision`, `access.target_unavailable`, `usage`.
+`remote.url`, `remote.network`, `remote.protocol`, `remote.redirect`, `remote.refused`, `remote.unauthenticated`, `remote.forbidden`, `remote.not_found`, `remote.rate_limited`, `remote.unavailable`, `auth.missing`, `auth.config`, `auth.storage`, `auth.expired`, `auth.denied`, `auth.timeout`, `auth.key`, `auth.write_uncertain`, `curation.target_unavailable`, `curation.invalid_home`, `curation.item_replaced`, `curation.unknown_team`, `access.person_required`, `access.admin_required`, `access.scope_required`, `access.stale_revision`, `access.target_unavailable`, `usage`.
 
 ### curation teams
 
@@ -2014,12 +2014,12 @@ mb curation teams clear [OPTIONS] ROLE
 **Example**
 
 ```bash
-mb curation teams clear sales_viewer --expect-revision 1 --json
+mb curation teams clear finance --expect-revision 1 --json
 ```
 
 **Refusal codes**
 
-`remote.url`, `remote.network`, `remote.protocol`, `remote.redirect`, `remote.refused`, `remote.unauthenticated`, `remote.forbidden`, `remote.not_found`, `remote.rate_limited`, `remote.unavailable`, `auth.missing`, `auth.config`, `auth.storage`, `auth.expired`, `auth.denied`, `auth.timeout`, `auth.key`, `auth.write_uncertain`, `curation.target_unavailable`, `curation.invalid_home`, `curation.item_replaced`, `access.person_required`, `access.admin_required`, `access.scope_required`, `access.stale_revision`, `access.target_unavailable`, `usage`.
+`remote.url`, `remote.network`, `remote.protocol`, `remote.redirect`, `remote.refused`, `remote.unauthenticated`, `remote.forbidden`, `remote.not_found`, `remote.rate_limited`, `remote.unavailable`, `auth.missing`, `auth.config`, `auth.storage`, `auth.expired`, `auth.denied`, `auth.timeout`, `auth.key`, `auth.write_uncertain`, `curation.target_unavailable`, `curation.invalid_home`, `curation.item_replaced`, `curation.unknown_team`, `access.person_required`, `access.admin_required`, `access.scope_required`, `access.stale_revision`, `access.target_unavailable`, `usage`.
 
 #### `mb curation teams edit`
 
@@ -2042,12 +2042,12 @@ mb curation teams edit [OPTIONS] ROLE
 **Example**
 
 ```bash
-mb curation teams edit viewer --from home.json --expect-revision 1 --json
+mb curation teams edit finance --from home.json --expect-revision 1 --json
 ```
 
 **Refusal codes**
 
-`remote.url`, `remote.network`, `remote.protocol`, `remote.redirect`, `remote.refused`, `remote.unauthenticated`, `remote.forbidden`, `remote.not_found`, `remote.rate_limited`, `remote.unavailable`, `auth.missing`, `auth.config`, `auth.storage`, `auth.expired`, `auth.denied`, `auth.timeout`, `auth.key`, `auth.write_uncertain`, `curation.target_unavailable`, `curation.invalid_home`, `curation.item_replaced`, `access.person_required`, `access.admin_required`, `access.scope_required`, `access.stale_revision`, `access.target_unavailable`, `usage`.
+`remote.url`, `remote.network`, `remote.protocol`, `remote.redirect`, `remote.refused`, `remote.unauthenticated`, `remote.forbidden`, `remote.not_found`, `remote.rate_limited`, `remote.unavailable`, `auth.missing`, `auth.config`, `auth.storage`, `auth.expired`, `auth.denied`, `auth.timeout`, `auth.key`, `auth.write_uncertain`, `curation.target_unavailable`, `curation.invalid_home`, `curation.item_replaced`, `curation.unknown_team`, `access.person_required`, `access.admin_required`, `access.scope_required`, `access.stale_revision`, `access.target_unavailable`, `usage`.
 
 #### `mb curation teams list`
 
@@ -2075,7 +2075,7 @@ mb curation teams list --manage --json
 
 **Refusal codes**
 
-`remote.url`, `remote.network`, `remote.protocol`, `remote.redirect`, `remote.refused`, `remote.unauthenticated`, `remote.forbidden`, `remote.not_found`, `remote.rate_limited`, `remote.unavailable`, `auth.missing`, `auth.config`, `auth.storage`, `auth.expired`, `auth.denied`, `auth.timeout`, `auth.key`, `auth.write_uncertain`, `curation.target_unavailable`, `curation.invalid_home`, `curation.item_replaced`, `access.person_required`, `access.admin_required`, `access.scope_required`, `access.stale_revision`, `access.target_unavailable`, `usage`.
+`remote.url`, `remote.network`, `remote.protocol`, `remote.redirect`, `remote.refused`, `remote.unauthenticated`, `remote.forbidden`, `remote.not_found`, `remote.rate_limited`, `remote.unavailable`, `auth.missing`, `auth.config`, `auth.storage`, `auth.expired`, `auth.denied`, `auth.timeout`, `auth.key`, `auth.write_uncertain`, `curation.target_unavailable`, `curation.invalid_home`, `curation.item_replaced`, `curation.unknown_team`, `access.person_required`, `access.admin_required`, `access.scope_required`, `access.stale_revision`, `access.target_unavailable`, `usage`.
 
 #### `mb curation teams view`
 
@@ -2096,12 +2096,12 @@ mb curation teams view [OPTIONS] ROLE
 **Example**
 
 ```bash
-mb curation teams view sales_viewer --manage --json
+mb curation teams view finance --manage --json
 ```
 
 **Refusal codes**
 
-`remote.url`, `remote.network`, `remote.protocol`, `remote.redirect`, `remote.refused`, `remote.unauthenticated`, `remote.forbidden`, `remote.not_found`, `remote.rate_limited`, `remote.unavailable`, `auth.missing`, `auth.config`, `auth.storage`, `auth.expired`, `auth.denied`, `auth.timeout`, `auth.key`, `auth.write_uncertain`, `curation.target_unavailable`, `curation.invalid_home`, `curation.item_replaced`, `access.person_required`, `access.admin_required`, `access.scope_required`, `access.stale_revision`, `access.target_unavailable`, `usage`.
+`remote.url`, `remote.network`, `remote.protocol`, `remote.redirect`, `remote.refused`, `remote.unauthenticated`, `remote.forbidden`, `remote.not_found`, `remote.rate_limited`, `remote.unavailable`, `auth.missing`, `auth.config`, `auth.storage`, `auth.expired`, `auth.denied`, `auth.timeout`, `auth.key`, `auth.write_uncertain`, `curation.target_unavailable`, `curation.invalid_home`, `curation.item_replaced`, `curation.unknown_team`, `access.person_required`, `access.admin_required`, `access.scope_required`, `access.stale_revision`, `access.target_unavailable`, `usage`.
 
 ## `mb dataset`
 

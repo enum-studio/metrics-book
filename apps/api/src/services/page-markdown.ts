@@ -89,6 +89,7 @@ import { ALERTS_PART } from "./alert-names.js";
 import type { PageRead } from "./page-read.js";
 import type { Logger } from "../log.js";
 import { unstoredQuery } from "./query-unstored.js";
+import { LINEAGE_UNTAGGED } from "./lineage-untagged.js";
 import { ServiceError } from "./service-error.js";
 import type { CatalogService } from "./catalog.js";
 import type { RecordAnswer, RecordService } from "./records.js";
@@ -293,19 +294,28 @@ export function renderAreaMarkdown(area: Unperiodized<AreaAnswer>) {
       .join("\n\n") + "\n"
   );
 }
+/** A hint as a quote under what it explains: the text a reader opens from the (?). */
+const hintText = (hint: string) =>
+  hint
+    .trim()
+    .split(/\r\n|\r|\n/u)
+    .map((line) => `> ${line}`.trimEnd())
+    .join("\n");
 export function renderPageMarkdown(
-  page: Pick<PageAnswer, "title" | "subtitle">,
+  page: Pick<PageAnswer, "title" | "subtitle"> & { hint?: string },
   filters: string,
-  sections: { title?: string; blocks: string[] }[],
+  sections: { title?: string; hint?: string; blocks: string[] }[],
   metrics: Map<string, Definition>,
 ) {
   return (
     [
       `# ${page.title}`,
       page.subtitle,
+      page.hint ?? "",
       filters,
       ...sections.flatMap((section) => [
         section.title ? `## ${section.title}` : "",
+        section.hint ?? "",
         ...section.blocks,
       ]),
       ...(metrics.size
@@ -418,17 +428,51 @@ const figureName = (ref: FigureRef, metric = ref.metric) => {
     : `${ref.label} (${metric}${filter === null ? "" : `, ${filter.replace(/^O/u, "o")}`})`;
 };
 
+/**
+ * Limits and faults that answer below 429: an answer over its size, a mart that
+ * is not built or a full disk, a result that could not be kept, and a warehouse
+ * limit that stops every query.
+ */
+const ENDS_THE_READ = new Set([
+  "answer_over_share",
+  "answer_too_large",
+  "engine_query_failed",
+  "result_publication_failed",
+  "warehouse_resources.unbounded",
+]);
+
 /** A request refused for what it asks, not for a limit, an outage or a failed audit. */
 const refusal = (error: unknown): error is ServiceError =>
-  error instanceof ServiceError && error.status < 429;
+  error instanceof ServiceError &&
+  error.status < 429 &&
+  !ENDS_THE_READ.has(error.code);
 
-/** A block the reader may not see (403) or that names nothing there (404) is left out. */
+/** A block the reader may not see (403) or that names nothing there (404). */
 function refusedBlock(error: unknown) {
   return (
     error instanceof Error &&
     "status" in error &&
     (error.status === 403 || error.status === 404)
   );
+}
+
+/** A column the block reads is locked for everyone (lineage-untagged.ts). */
+const locked = (error: unknown) =>
+  error instanceof ServiceError && error.code === LINEAGE_UNTAGGED;
+
+/**
+ * What stands in a block's place when it could not be shown. It names the
+ * block's kind and never a metric, column or tag, since the reader may not be
+ * allowed to know those. A request refused for what it asks keeps the service's
+ * own sentence, which the reader's own query would have answered.
+ */
+function missingBlock(kind: string, error: unknown) {
+  const block = `_Not shown: ${kind.replaceAll("_", " ")}._`;
+  if (locked(error))
+    return `${block} A column it reads is locked for everyone (\`${LINEAGE_UNTAGGED}\`) until the project declares who may see it. Query its metric for the column and the fix.`;
+  if (refusedBlock(error))
+    return `${block} You may not read it, or something it names is gone.`;
+  return `${block} ${error instanceof ServiceError ? `${error.message} (\`${error.code}\`)` : ""}`.trimEnd();
 }
 
 const ANONYMOUS_EXPORT_WORK = 256;
@@ -1727,7 +1771,11 @@ export function createPageMarkdown(deps: Deps) {
               // The rows stand without their total, which says why. A failed
               // audit, a limit or an unavailable service still ends the block.
               if (!refusal(error)) throw error;
-              totalMissing = tableRowsRefused(error.message);
+              totalMissing = tableRowsRefused(
+                locked(error)
+                  ? `A column it reads is locked for everyone (\`${LINEAGE_UNTAGGED}\`) until the project declares who may see it.`
+                  : error.message,
+              );
             }
           if (totals !== undefined) {
             const answered = totals;
@@ -2144,31 +2192,72 @@ export function createPageMarkdown(deps: Deps) {
       if (anonymous && (kind === "alerts" || kind === "records")) return null;
       const named = refs(inputs);
       try {
-        const text = await renderBlock(kind, inputs, named);
-        if (text === null) return null;
-        for (const match of text.matchAll(/\[\[([^\[\]\n]+)\]\]/g)) {
-          const name = match[1];
-          if (!name) continue;
-          const detail = await read(() =>
-            deps.catalog.getMetric(principal, { name }),
-          );
-          if (detail.dataset) {
-            const ref = { dataset: detail.dataset, metric: detail.name };
-            named.push(ref);
-            details.set(`${ref.dataset}.${ref.metric}`, detail);
-          }
+        const drawn = await renderBlock(kind, inputs, named);
+        if (drawn === null) return null;
+        const rendered = await defined(drawn, named);
+        // A block that shows nothing now has nothing to explain. A refused
+        // hint leaves the block's numbers standing.
+        const hint = drawn === "" ? null : await readHint(inputs.hint);
+        return hint === null
+          ? rendered
+          : {
+              text: `${hint.text}\n\n${rendered.text}`,
+              definitions: [...hint.definitions, ...rendered.definitions],
+            };
+      } catch (error) {
+        // A limit, an outage or a failed audit ends the read: a page cut by
+        // one is not an answer. Any other refusal is this block's alone. An
+        // anonymous export's own limits answer 400, so there only a block the
+        // reader may not see is left out, and nothing says so.
+        if (locked(error) || (!anonymous && refusal(error)))
+          return { text: missingBlock(kind, error), definitions: [] };
+        if (refusedBlock(error))
+          return anonymous
+            ? null
+            : { text: missingBlock(kind, error), definitions: [] };
+        throw error;
+      }
+    }
+    /** The text with the definition of every metric it names or links. */
+    async function defined(
+      text: string,
+      named: { dataset: string; metric: string }[],
+    ): Promise<NonNullable<Rendered>> {
+      for (const match of text.matchAll(/\[\[([^\[\]\n]+)\]\]/g)) {
+        const name = match[1];
+        if (!name) continue;
+        const detail = await read(() =>
+          deps.catalog.getMetric(principal, { name }),
+        );
+        if (detail.dataset) {
+          const ref = { dataset: detail.dataset, metric: detail.name };
+          named.push(ref);
+          details.set(`${ref.dataset}.${ref.metric}`, detail);
         }
-        const definitions = await mapReads(named, async (ref) => ({
-          ref,
-          detail: await metric(ref),
-        }));
-        return { text, definitions };
+      }
+      const definitions = await mapReads(named, async (ref) => ({
+        ref,
+        detail: await metric(ref),
+      }));
+      return { text, definitions };
+    }
+    /** A hint as a quote, or null when it links a metric this reader may not see. */
+    async function readHint(hint: string | undefined): Promise<Rendered> {
+      if (hint === undefined) return null;
+      try {
+        return await defined(hintText(hint), []);
       } catch (error) {
         if (refusedBlock(error)) return null;
         throw error;
       }
     }
-    /** Definitions join only after the whole block succeeds. A refused block leaves no trace. */
+    /** The page's or a section's hint, with its metrics among the page's definitions. */
+    async function keptHint(hint: string | undefined) {
+      const kept: string[] = [];
+      keep(await readHint(hint), kept);
+      return kept[0];
+    }
+    /** Definitions join only after the whole block succeeds. A refused block says only that it is missing. */
     function keep(rendered: Rendered, blocks: string[]) {
       if (rendered === null) return;
       try {
@@ -2212,6 +2301,7 @@ export function createPageMarkdown(deps: Deps) {
     if (settled !== null) await Promise.all(settled.flat());
     // Every block has its answers: what the read still runs, nothing reads.
     shared?.stop();
+    const pageHint = await keptHint(page.hint);
     const sections = [];
     for (const [at, section] of page.sections.entries()) {
       const blocks: string[] = [];
@@ -2224,7 +2314,12 @@ export function createPageMarkdown(deps: Deps) {
           keep(result.rendered, blocks);
         }
       }
-      if (blocks.length) sections.push({ title: section.title, blocks });
+      if (blocks.length)
+        sections.push({
+          title: section.title,
+          hint: await keptHint(section.hint),
+          blocks,
+        });
     }
     const words = [
       `Period: ${applied.range.start} to ${applied.range.end}.`,
@@ -2235,7 +2330,12 @@ export function createPageMarkdown(deps: Deps) {
         .map(([name, values]) => `${name}: ${values.join(", ")}.`),
       ...(entity ? [`${entity.name}: ${parameter ?? entity.value}.`] : []),
     ].join(" ");
-    const markdown = renderPageMarkdown(page, words, sections, metrics);
+    const markdown = renderPageMarkdown(
+      { title: page.title, subtitle: page.subtitle, hint: pageHint },
+      words,
+      sections,
+      metrics,
+    );
     if (anonymous) {
       const length = Buffer.byteLength(markdown);
       if (length > ANONYMOUS_ANSWER_BYTES) throw demoResultTooLarge(length);

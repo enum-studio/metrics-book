@@ -85,7 +85,13 @@ it.each([{ key: treeQuery.queryKey }, { key: reportsQuery.queryKey }])(
         ["curation", "team", "admin"],
         {
           sections: [
-            { role: "admin", heading: null, revision: "0", items: [] },
+            {
+              role: "admin",
+              heading: null,
+              revision: "0",
+              items: [],
+              declared: true,
+            },
           ],
         },
       ],
@@ -107,7 +113,14 @@ it("drops an unavailable slot that disappeared when the person reloads", async (
   vi.mocked(readTeam).mockResolvedValue({
     fallback: false,
     sections: [
-      { role: "admin", heading: null, revision: "1", item_count: 0, items: [] },
+      {
+        role: "admin",
+        heading: null,
+        revision: "1",
+        item_count: 0,
+        items: [],
+        declared: true,
+      },
     ],
     next_cursor: null,
   });
@@ -133,6 +146,7 @@ it("drops an unavailable slot that disappeared when the person reloads", async (
             heading: null,
             revision: "0",
             item_count: 1,
+            declared: true,
             items: [unavailable],
           },
         ],

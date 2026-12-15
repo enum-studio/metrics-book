@@ -7,6 +7,48 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 ## Unreleased
 
+The catalog has a Policy tags section, under Resources. It lists every tag the
+project declares, with what it hides in plain words, whether totals still work,
+and how many columns, fields and metrics carry it. A tag's page shows when to
+use it, where it sits by dataset and table, which columns no longer carry it
+and why, and which roles see the real values. Administrators also see the
+people. Columns the catalog flagged are listed with their fix. Every policy tag
+elsewhere in the app now opens its page. The same reads are
+`GET /api/v1/catalog/policy-tags`, `GET /api/v1/catalog/policy-tags/{name}` and
+the MCP tools `list_policy_tags` and `get_policy_tag`. The description, when to
+use it and examples in `access/policy_tags.yml` are shown to everyone who may
+open the catalog, the visitors of an open demo included, and a column's
+`declassify` reason to everyone who sees the column, so keep private detail out
+of them.
+
+On a duckdb warehouse with several GB of marts, publish takes less than half the
+time: 5.8 GB of marts on 12 CPUs took 2.5 minutes after a small change, where they
+took 6.4. Publish writes every mart as a DuckDB table, and did so one after another,
+mostly on one CPU. It now uses every CPU the jobs container has and writes up to
+four marts at a time, as far as the container's memory goes round. Pages read the
+same tables as before. Nothing to do on upgrade.
+
+A chain no longer takes working pages down by locking their columns. When the
+policy tag check would lock a column that the served run answers and a field,
+metric, page or sync reads, the chain stops before publish with
+`policy_tags.new_locks_held`, and the served run keeps serving. The run's error
+names the column, how many readers it has and the fix, and `mb ops doctor` and the
+Ops page show it. The data stays as old as that run until you fix every column it
+names. A chain still publishes with its locks when it may protect more than the
+served run: a column gained a tag or lost a declassify, or a mart column is gone.
+If you hide values in a model's SQL and keep the column's name, tag the column
+too, or a stopped chain keeps showing the old values. This starts with the second
+chain after the upgrade.
+
+The commit that fixes a failed dbt test no longer locks an incremental model. A
+failed build had already written its rows, and the next commit's chain took every
+policy tag for them, so it locked the model and the marts above it until a full
+refresh. The chain now records which tags a failed build's rows may hold, and the
+next one locks only for those. After a run that was killed, a failed run of a
+selection (`select` or `exclude`), or a failed `transform` on its own, the next
+commit still needs the full refresh:
+`mbr run chain --args '{"full_refresh": true}'`.
+
 A trend's table and a `table` block are tables on every screen but a phone. In
 half a page they used to turn into a card per row. Now a narrow block keeps its
 rows and hides columns that do not fit, the last ones first, and a `table` block says how
@@ -22,6 +64,14 @@ table there too.
 
 A line chart no longer prints its range, first, last, lowest and highest number
 above the drawing. Screen readers still read that line.
+
+The last point of a line no longer looks like a drop when its day, week or
+month is not over. The piece of the line that leads to it is dashed, and its
+tooltip and its row in the table say `to date`. Where the page's period is over
+and ends inside a week, they name the last day it counts, such as
+`to 30 Nov 2026`. A tile on the home does the same when its data ends before
+today. This covers `trend` blocks, the lines in tiles on a Page and
+on the home, and the actual on a metric's budget page.
 
 A dimension written without a `definition` keeps only the policy tags of the
 column of its own name, which is the column it reads. It used to take every tag
@@ -47,7 +97,24 @@ a guide figure and a statement line show as not visible on their own. A table
 keeps the column with empty, marked cells, and a pivot opens on its next
 metric. Readers who may see the number notice no change, and the check that
 refuses masked numbers is the same. The Markdown export (`get_page`) still
-leaves such a block out whole.
+leaves such a block out whole, and names it.
+
+One number that cannot be read no longer fills the sidebar with an error or hides
+the rest of a page. A sidebar entry whose badge fails still opens its page and
+shows only a small dash. A badge shows no number while the open page is filtered
+by a dimension the badge's dataset does not have: it was sent the filter, and the
+query was refused. A sidebar list that cannot be read says "Not available right
+now", without the refusal. A number locked by the policy tag check says "Locked
+until your data team confirms who may see this data." in its own block, with the
+column and the fix under Details for admins. The api still answers with both. The Markdown export and
+`get_page` now say which blocks are missing and why, such as `_Not shown: trend._`,
+where they left them out or refused the whole page.
+
+A custom block may name a variable `drawing` at the top of its script. The app
+used that name in the same frame, so the browser refused the script and the block
+stayed an empty box. A custom block whose script fails before it has drawn now
+shows that it is not available, instead of nothing. `mb page preview` already
+fails on such a script, with `preview_script_failed`.
 
 `mb templates copy` leaves out a term's domain when the project does not declare
 it, and says so in `left_out_domains`. The copied term used to fail `mb check`.
@@ -66,9 +133,24 @@ meaning. On every page "+ Filter" now goes away once it has nothing left to add.
 A drawn block no longer shows the browser's "Custom block" tooltip. Screen
 readers hear the block's title, or the page's.
 
+The sidebar's team menu opens as a panel in the page's colours, so it is light
+on a brand's dark sidebar instead of blending in. It is headed "Switch team" and
+ticks the chosen one. Closed, it is a box with a small "Team" above the name.
+The key hint in the search field is drawn as a key, and the arrows and small
+icons of the sidebar and the top of a page are as large as their neighbours.
+
+The bars of the Quality tab and of Settings, Quality have round ends instead of
+pointed ones. A full bar is quieter than one with points missing, and an empty one
+is easier to see.
+
 A linked folder in `terms/` is refused by the domains check and by
 `mb templates remove`, with what to do about it. Both ended with a traceback, as
 the domains check did on a broken link there.
+
+A PowerPoint export holds its page again. Since 0.5.0 every one came out as a
+single title slide without a title, because the exporter no longer found the
+page's sections. An export that cannot read the page now fails instead of
+giving an empty file.
 
 A column the policy tag check locks no longer takes other models down with it. A
 query is refused only when it reads the locked column of that model, and not when
@@ -76,6 +158,19 @@ it reads another model's column of the same name. Where the api cannot tell whic
 model a query reads, or the check cannot say that it locked every column below
 the one at fault, the query is still refused by the name. The lineage step
 records which is which, so this starts with the first chain after the upgrade.
+
+A question about a metric or dataset that a team owns reaches that team again when its
+people joined by invitation. It went to the admins instead once the invitations' dates
+had passed, unless the team had a curated home.
+
+A metric's targets follow its value. Where a policy tag withholds a metric from
+you, its targets are now withheld too, with the same refusal: on the Targets
+tab, in `mb budgets list`, over the API and MCP, and in every figure that reads
+`plan_<metric>` or `plan_variance_of_<metric>`. Setting a target for such a
+metric is refused, also for its target owner. People who may see the metric
+notice no change. The targets of all metrics share one column in the plan mart,
+and a query written against that column follows the column's own tag. If you tag
+a metric that has targets, give its targets a tagged column of their own there.
 
 ## 0.5.15 (2026-12-15)
 
@@ -175,6 +270,15 @@ A metric that reads a name its own `select` gives, a date literal such as
 take every tag of its models, so a reader who sees any of them masked was
 refused the metric. Masked readers can now read such metrics after the next
 catalog sync.
+
+The api and jobs containers now report which of their own secrets are set to the
+app database, and when each value was first seen. No screen or command shows
+this yet. No whole value leaves its container, and backups skip the reports.
+`secrets.yml` takes a new setting, `hint: last4`, which lets the report hold a
+secret's last four characters. Add it only for a token a vendor generated;
+`mb check` refuses it on a name that says password, login or address. An
+existing project changes nothing: its own secrets report no characters until it
+adds the line.
 
 The catalog's Terms page is built like the Metrics page: a switch with counts
 per domain, a section per domain and a table per folder, with a search across

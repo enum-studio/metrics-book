@@ -16,6 +16,8 @@ it.each([
   ["/catalog/reverse-etl/braze", "Reverse ETL"],
   ["/catalog/reports/finance/weekly.html", "Catalog"],
   ["/catalog/terms/net_sales", "Terms"],
+  ["/catalog/policy-tags", "Policy tags"],
+  ["/catalog/policy-tags/pii", "Policy tags"],
   ["/goals", "Goals"],
   ["/saved", "Your space"],
   ["/saved/folder-1", "Your space"],

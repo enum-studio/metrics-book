@@ -275,6 +275,8 @@ export function mountReport(
     plugins: Plugin[];
     queryInput?: (dataset: string) => QueryInput;
     onSettled?: (state: "passed" | "failed" | "pending") => void;
+    /** The block's script threw, or never started. */
+    onFailure?: () => void;
   },
 ) {
   const doc = container.ownerDocument;
@@ -332,6 +334,7 @@ export function mountReport(
           blockFailed = true;
           container.setAttribute("data-report-settled", "failed");
           block.onSettled?.("failed");
+          block.onFailure?.();
         });
   const stopSettled = mounted.on("preview-settled.state", (state: unknown) => {
     if (blockFailed) state = "failed";
