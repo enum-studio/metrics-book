@@ -268,31 +268,13 @@ refused the metric. Masked readers can now read such metrics after the next
 catalog sync.
 
 The api and jobs containers now report which of their own secrets are set to the
-app database, and when each value was first seen. No whole value leaves its
-container, and backups skip the reports.
+app database, and when each value was first seen. No screen or command shows
+this yet. No whole value leaves its container, and backups skip the reports.
 `secrets.yml` takes a new setting, `hint: last4`, which lets the report hold a
 secret's last four characters. Add it only for a token a vendor generated;
 `mb check` refuses it on a name that says password, login or address. An
 existing project changes nothing: its own secrets report no characters until it
 adds the line.
-
-`GET /api/v1/admin/secrets` lists the stack's secrets with their state, age and
-rotation date, and `GET /api/v1/admin/secrets/hints` gives the last four
-characters of those that allow it, for each container that holds one. No screen
-uses them yet. Only admins may read them, in their own browser session.
-`mb upgrade` adds the two policies that say so, `secret.yaml` and
-`secret_readers.yaml`, and their test to a project that has never had them, and
-lists them under `policies_added`. Without them nobody can read the routes. A
-project that deleted them stays closed, and so does a shallow clone, whose
-history cannot tell: the upgrade lists them under `policies_missing`, and
-`mb access policies sync` adds them. A project can widen who sees what: see
-[Access policies](/docs/guides/access-policies/#let-someone-other-than-an-admin-see-secrets).
-
-The Ops page and `mb ops doctor` now count the required secrets that are missing
-and the ones due for rotation. Both checks have the code `secret_report`, and
-neither changes the exit code of `mb ops doctor`. The report no longer has an item
-for each secret in `secrets.yml`. `mb secrets list --json` gives each secret's
-`position`, which the audit log uses in place of its name.
 
 The catalog's Terms page is built like the Metrics page: a switch with counts
 per domain, a section per domain and a table per folder, with a search across
