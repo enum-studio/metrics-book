@@ -46,7 +46,7 @@ The sample customers carry one invented personal column, `email`, as `customer_<
 mb templates copy ecommerce total_net_sales_excl_vat --dry-run --json
 ```
 
-Copy accepts a metric, term or report. A metric is printed with the models and measures it references, so your agent can map it to your own models. `--into` inserts metrics into an existing dataset file. Term files and reports are copied into the project.
+Copy accepts a metric, term or report. A metric is printed with the models and measures it references, so your agent can map it to your own models. `--into` inserts metrics into an existing dataset file. Term files and reports are copied into the project. A term's `domain` places it in a folder of the catalog. Copy leaves it out when your project does not declare that domain, and names it in `left_out_domains`.
 
 Individual copies keep their template label but belong to your project. They are not added to `templates.lock.yml`, and removing the installed template leaves them in place. Check their references before removing the models they use.
 
