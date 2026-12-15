@@ -505,6 +505,57 @@ describe("a flag outside the tag pages", () => {
       for (const flag of flagsIn(answer))
         expect(flag, name).toMatchObject({ origin, suggestion });
   });
+
+  it("names no upstream the catalog holds no node for, such as a snapshot, in a suggestion that lists it", async () => {
+    const { id, prefix } = fixture;
+    // The column and the origin are visible. The check could not trace the
+    // column, so its suggestion lists everything the model reads.
+    const origin = `${prefix}_fct_sales.net`;
+    const flag = (parents: string[], relations?: unknown) =>
+      give([id.martSalesNet, id.customerKey, id.netSales], {
+        policy_tags_lineage_untagged: [tag],
+        policy_tags_lineage: {
+          [tag]: {
+            code: "policy_tags.upstream_untagged",
+            origin,
+            suggestion: `Tag the column where the value enters, in ${parents.join(", ")}, with mb tags apply ${tag} <model>.<column>; or make ${prefix}_fct_sales's SQL traceable.`,
+            ...(relations !== undefined && { relations }),
+          },
+        },
+      });
+    const seen = [`${prefix}_fct_sales`, `${prefix}_stg_orders`];
+    for (const relations of [
+      [...seen, "snapshot.shop.payroll_snapshot"],
+      // Written by an older core, or in a shape nothing writes.
+      undefined,
+      null,
+      "payroll_snapshot",
+      [...seen, 7],
+    ]) {
+      await flag([`${prefix}_stg_orders`, "payroll_snapshot"], relations);
+      // Nobody can tell whose the snapshot is, so an admin gets no name either.
+      for (const principal of [who(["viewer"]), visitor(), who(["admin"])])
+        for (const [name, answer] of Object.entries({
+          ...(await reads(principal)),
+          "the tag's page": (await read(principal)).shown,
+        })) {
+          const at = `${principal.kind} ${principal.roles.join()}, ${name}, ${JSON.stringify(relations)}`;
+          expect(JSON.stringify(answer), at).toContain(origin);
+          expect(JSON.stringify(answer), at).not.toContain("payroll");
+        }
+    }
+    // Every relation it lists is one the reader sees: the fix stays.
+    await flag([`${prefix}_stg_orders`], seen);
+    for (const principal of [who(["viewer"]), visitor()])
+      for (const [name, answer] of Object.entries(await reads(principal)))
+        for (const each of flagsIn(answer))
+          expect(each, name).toMatchObject({
+            origin,
+            suggestion: expect.stringContaining(
+              `in ${prefix}_stg_orders, with`,
+            ) as string,
+          });
+  });
 });
 
 describe("who sees the real values", () => {
