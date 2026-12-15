@@ -106,6 +106,11 @@ const MEANING: Record<string, (check: Check) => string> = {
     "The app database does not answer, so sign-in and most pages fail.",
 };
 
+const lastScheduled = (check: Check) =>
+  nothing(check)
+    ? "It has never run on its schedule."
+    : `Its last scheduled run ended on ${current(check)}. Either that run failed, or the next one is late.`;
+
 /** Without a value these found no fault, so their meaning would claim one. */
 const UNREAD_SAYS_NOTHING = new Set(["crash_dumps", "containers"]);
 
@@ -231,7 +236,9 @@ function read(checks: Checks, gitSha: string | undefined) {
     const meaning =
       UNREAD_SAYS_NOTHING.has(check.field) && nothing(check)
         ? undefined
-        : MEANING[check.field];
+        : check.field.startsWith("schedule.")
+          ? lastScheduled
+          : MEANING[check.field];
     problems.push({
       field: check.field,
       title: name(check),

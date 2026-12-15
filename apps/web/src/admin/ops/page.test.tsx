@@ -211,6 +211,9 @@ it("warns when monitoring that was set up stops, and never hides a fault it fold
     "schedule.chain",
   ]);
   expect(fail[0]?.text).toContain("no alert is sent");
+  expect(fail[1]?.text).toContain(
+    "Its last scheduled run ended on 2 Nov 2026, 19:33.",
+  );
   expect(off).toEqual([]);
 });
 it("puts a silent host collector in one row, and a stopped container in its own", async () => {
