@@ -32,11 +32,12 @@ type Group = {
   status?: string;
 };
 type Metric = Tree["domains"][number]["metrics"][number];
-export type Domain = {
+/** A folder of the catalog, with the metrics or the terms directly in it. */
+export type Domain<Item = Metric> = {
   key: string;
   label: string;
-  domains: Domain[];
-  metrics: Metric[];
+  domains: Domain<Item>[];
+  items: Item[];
 };
 
 // `nav-row` lets the look's nav_item style fill the current row (navigation.css).
@@ -53,12 +54,14 @@ const DBT_MODELS = "dbt-models";
  * inside Sales. The api lists names in order and the null domain last, which
  * stays last here as Other.
  */
-export function nestedDomains(domains: Tree["domains"]): Domain[] {
-  const top: Domain[] = [];
-  for (const { name, metrics } of domains) {
+export function nested<Item>(
+  folders: readonly { name: string | null; items: readonly Item[] }[],
+): Domain<Item>[] {
+  const top: Domain<Item>[] = [];
+  for (const { name, items } of folders) {
     const parts = name?.split(".").filter(Boolean) ?? [];
     let level = top;
-    let domain: Domain | undefined;
+    let domain: Domain<Item> | undefined;
     for (const [depth, part] of (parts.length > 0
       ? parts
       : ["Other"]
@@ -66,21 +69,25 @@ export function nestedDomains(domains: Tree["domains"]): Domain[] {
       const key = `domain:${parts.slice(0, depth + 1).join(".")}`;
       domain = level.find((each) => each.key === key);
       if (domain === undefined) {
-        domain = { key, label: sentence(part), domains: [], metrics: [] };
+        domain = { key, label: sentence(part), domains: [], items: [] };
         level.push(domain);
       }
       level = domain.domains;
     }
-    domain?.metrics.push(...metrics);
+    domain?.items.push(...items);
   }
   return top;
 }
 
-const domainGroup = ({ key, label, domains, metrics }: Domain): Group => ({
+/** The metrics' folders. */
+export const nestedDomains = (domains: Tree["domains"]) =>
+  nested(domains.map(({ name, metrics }) => ({ name, items: metrics })));
+
+const domainGroup = ({ key, label, domains, items }: Domain): Group => ({
   key,
   label,
   groups: domains.map(domainGroup),
-  leaves: metrics.map(({ dataset, name, label: metricLabel }) => ({
+  leaves: items.map(({ dataset, name, label: metricLabel }) => ({
     key: `metric:${dataset}/${name}`,
     label: metricLabel ?? sentence(name),
     link: linkOptions({

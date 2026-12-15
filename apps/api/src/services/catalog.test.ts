@@ -766,6 +766,7 @@ describe("getTerm", () => {
       id: fixture.id.term,
       kind: "term",
       definition: "Customers by first order month.",
+      domain: "customers.retention",
     });
     expect(answer.related_metrics.map((anchor) => anchor.id)).toEqual([
       fixture.id.netSales,

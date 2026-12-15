@@ -25,6 +25,16 @@ export const UNCONFIGURED_MONITORING: MonitoringClient = Object.freeze({
   read: () => Promise.reject(new MonitoringUnavailable("missing")),
   readUsage: () => Promise.reject(new MonitoringUnavailable("missing")),
 });
+/** The host name does not exist: nothing with that name runs on the network. */
+function unknownHost(error: unknown): boolean {
+  for (let current = error; current instanceof Error; current = current.cause)
+    if (
+      "code" in current &&
+      (current.code === "ENOTFOUND" || current.code === "EAI_AGAIN")
+    )
+      return true;
+  return false;
+}
 const LABELS = z.strictObject({
   observation: z
     .enum([
@@ -90,9 +100,36 @@ const METRICS = {
 export function createMonitoringClient(
   origin: URL | null,
   password = process.env.VICTORIAMETRICS_PASSWORD,
+  /** Whether monitoring has ever read this api; without an answer, assume so. */
+  everReported: () => Promise<boolean> = () => Promise.resolve(true),
 ): MonitoringClient {
   if (origin === null) return UNCONFIGURED_MONITORING;
   const observe = createMonitoringFetch(origin, password);
+  // Compose names the monitoring host whether or not its profile was ever
+  // started, and a stopped container's name is gone too. So an unknown host is
+  // "not set up" only on a stack monitoring never read; after that, an outage.
+  // One lookup serves the reads that fail together, and a yes never changes.
+  let reportedBefore: Promise<boolean> | undefined;
+  const reportedOnce = () => {
+    reportedBefore ??= everReported().then(
+      (reported) => {
+        if (!reported) reportedBefore = undefined;
+        return reported;
+      },
+      () => {
+        reportedBefore = undefined;
+        return true;
+      },
+    );
+    return reportedBefore;
+  };
+  const unavailable = async (error: unknown) => {
+    const reported = !unknownHost(error) || (await reportedOnce());
+    return new MonitoringUnavailable(
+      reported ? "failed" : "missing",
+      error instanceof GuardedFetchError && error.reason === "invalid",
+    );
+  };
   return {
     async readUsage(kind, range) {
       if (!USAGE_KINDS.includes(kind))
@@ -100,17 +137,18 @@ export function createMonitoringClient(
           "address",
           "Only usage observations are accepted.",
         );
-      return observe(kind, range);
+      try {
+        return await observe(kind, range);
+      } catch (error) {
+        throw await unavailable(error);
+      }
     },
     async read(kind) {
       let answer: unknown;
       try {
         answer = await observe(kind);
       } catch (error) {
-        throw new MonitoringUnavailable(
-          "failed",
-          error instanceof GuardedFetchError && error.reason === "invalid",
-        );
+        throw await unavailable(error);
       }
       try {
         const { data } = ANSWER.parse(answer);

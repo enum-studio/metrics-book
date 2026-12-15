@@ -27,6 +27,21 @@ it("retries network errors, 5xx and 429 up to three times, and no other refusal"
   ).toBe(false);
 });
 
+it("never waits out monitoring that is down, the api already did", () => {
+  expect(
+    queryRetry(
+      0,
+      new ApiError(503, "unavailable", "Down.", undefined, undefined, {
+        error: "unavailable",
+        field: "monitoring",
+        value: "unavailable",
+        rule: null,
+        suggestion: null,
+      }),
+    ),
+  ).toBe(false);
+});
+
 it("retries only a 429 when a read asks for rate limits alone", () => {
   expect(rateLimitRetry(2, new ApiError(429, "demo_busy", "Busy"))).toBe(true);
   expect(rateLimitRetry(3, new ApiError(429, "demo_busy", "Busy"))).toBe(false);

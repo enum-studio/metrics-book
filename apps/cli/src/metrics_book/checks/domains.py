@@ -3,6 +3,9 @@ one, a restricted domain exposed to another, a stale dbt `_groups.yml`, a projec
 whose own policies cannot enforce a restricted domain, and the retired
 sensitivity tag (docs/specs/2026-11-29-access-by-domain.md, decisions 3 and 4).
 
+A term's domain only says which folder the catalog lists it in. It is checked
+here so that one list of names serves the metrics and the terms.
+
 The groups check is its own check so the checks that run dbt parse can wait for
 it: dbt's own error on an undefined group must never come first.
 
@@ -47,6 +50,7 @@ from metrics_book.project.domain_uses import (
     dataset_domains,
     domain_uses,
     metric_datasets,
+    term_uses,
 )
 from metrics_book.project.domains import (
     DBT_PROJECT,
@@ -61,7 +65,7 @@ from metrics_book.project.model_domains import Manifest, effective_domains
 from metrics_book.semantic_rules.aml import AmlBlock, AmlReadError
 
 GROUPS_CHECK = "domains_groups"
-READS = ("semantic", "transform", "access")
+READS = ("semantic", "transform", "access", "terms")
 
 
 class ManifestUnavailableError(Exception):
@@ -198,6 +202,11 @@ def check_root(root: Path, manifest: Manifest | None = None) -> list[dict[str, o
             findings.append(_misplaced(root, use))
         elif _declared_part(use) not in domains:
             findings.append(_undeclared(root, use, names))
+    findings.extend(
+        _undeclared(root, use, names)
+        for use in term_uses(root, blocks)
+        if first_segment(use.domain) not in domains
+    )
     declared = dataset_domains(blocks)
     for dataset, tags in declared.items():
         if len(tags) != 1:

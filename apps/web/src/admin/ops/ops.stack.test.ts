@@ -40,7 +40,7 @@ it("reads usage, navigates ranges, downloads chart numbers and saves seeded scre
         const page = await context.newPage();
         const errors: string[] = [];
         page.on("pageerror", (error) => errors.push(error.message));
-        const reports = ["doctor", "top", "queries"].map((name) =>
+        const reports = ["doctor", "runs/last_passed", "queries"].map((name) =>
           page.waitForResponse(
             (answer) =>
               new URL(answer.url()).pathname === `/api/v1/ops/${name}`,
@@ -231,7 +231,7 @@ it("reads usage, navigates ranges, downloads chart numbers and saves seeded scre
             );
           for (const height of failing) expect(height).toBeLessThanOrEqual(88);
           await browserExpect(page.locator(".ops-pass summary")).toContainText(
-            / of \d+ pass · /,
+            / of \d+ checks pass · /,
           );
         }
         expect(errors).toEqual([]);

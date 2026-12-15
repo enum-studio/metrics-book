@@ -297,6 +297,8 @@ boolean `is_cancelled_order`, "Ad order" is `is_ad_order`, "Channel" is
   `Not the same as`.
 - A categorical one (text, and not a primary key: an id is text but has no
   fixed list of values) adds `Values`: each value and what it means.
+- It names the catalog folder it is listed in with one more tag, spelled as a
+  metric's: `@tag('domain:sales.orders')` (see "A term's folder" below).
 
 The description of `is_cancelled_order`, for example:
 
@@ -337,7 +339,8 @@ name: Cohort
 aliases: [Customer cohort]
 related: [ecommerce_customers.cohort_retention_rate, ecommerce_customers.customer_first_order_month]
 owner: data@example.com
-group: name_patterns
+domain: customers.retention
+group: customers
 ---
 The customers whose first order fell in the same calendar month.
 ```
@@ -348,4 +351,25 @@ exists. The glossary in the catalog and in search is both together: every
 dimension tagged `term` and every term file.
 
 A term file may declare `group:`, a lowercase name matching `[a-z][a-z0-9_]*`,
-for the glossary group it belongs to.
+for the group a page's `glossary` block lists it in.
+
+### A term's folder
+
+The catalog's Terms page is built like its Metrics page: a section per domain
+and a table per folder in it. A term names its folder with the path a metric's
+`domain:` tag has, so a term and a metric about the same thing share a heading:
+
+- a term file: `domain: sales.orders` in its frontmatter;
+- a dimension tagged `term`: one `@tag('domain:sales.orders')`.
+
+The first part is a domain `access/domains.yml` declares; `mb check` refuses
+another and names the nearest. What follows the dot is free, so copy a folder
+the metrics already use where one fits. A term that fits several goes where a
+reader would look first. Use a domain and one folder; a deeper path gets a
+section of its own.
+
+The key is optional. A term without one is listed last, under Other, and when
+no term has one the page is a single table. A term's folder never opens or
+closes access: everyone signed in reads every term file, also one filed under
+a restricted domain, and a dimension is read by those who may read its dataset.
+Never put a restricted fact in a term file.

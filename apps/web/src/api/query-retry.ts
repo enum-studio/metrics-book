@@ -1,6 +1,10 @@
 import { ApiError } from "./client";
 
-/** A stack without monitoring is a state to show, not a failure to retry. */
+/**
+ * A stack without monitoring is a state to show, not a failure to retry. Nor
+ * is monitoring that is down: the api already waited for it, and the page's
+ * other parts do not need it.
+ */
 export const MONITORING_NOT_CONFIGURED = "ops.monitoring_not_configured";
 
 /** A 429 waits as long as its Retry-After says, but never longer than this. */
@@ -25,6 +29,7 @@ export const queryRetry = (failureCount: number, error: unknown): boolean =>
     (error instanceof TypeError ||
       (error instanceof ApiError &&
         error.kind !== MONITORING_NOT_CONFIGURED &&
+        error.detail?.field !== "monitoring" &&
         (error.status === 0 || (error.status >= 500 && error.status < 600)))));
 
 /**

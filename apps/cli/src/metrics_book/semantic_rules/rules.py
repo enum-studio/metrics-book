@@ -601,6 +601,13 @@ def dimension_sentences(
     conventions: Conventions = DEFAULTS,
 ) -> Iterator[tuple[str, str, str | None]]:
     yield from name_sentences(dimension, conventions=conventions)
+    if is_term(dimension) and len(folders := tags_of(dimension, "domain:")) > 1:
+        yield (
+            "tags",
+            "a term sits in one catalog folder, so it has at most one domain: tag; "
+            f"it has {len(folders)}",
+            None,
+        )
     name, boolean = (
         dimension.name,
         dimension.name.startswith(conventions.boolean_prefixes),
