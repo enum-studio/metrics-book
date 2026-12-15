@@ -3046,11 +3046,13 @@ policies sync` writes the core's copy, all or none, and refuses to replace a
     `apps/api/src/auth/anonymous_security_test.ts`.
 - `GET /api/v1/catalog/models/{name}/pages` names the pages that show a metric
   the model feeds, as path, title and kind. It checks its own credential and
-  writes one `view` row on the model in `audit_event`. A model the caller may
+  writes one `describe` row on the model in `audit_event`. A model the caller may
   not see, or a hidden one, answers `node_not_found` as a missing one does.
   Only metrics the caller may see are looked for. A page is listed only when
   the shell holds it, Cerbos lets the caller view it, and the metric is named
-  in a block or text this caller is shown, as on the metric page. The public
+  in a block or text this caller is shown, as on the metric page. A figure
+  limited by a `where` names no page, because a mask or a row rule may keep it
+  from this caller. The public
   demo and a view-as may read it, with the same decisions for their principal.
   Tests: `catalog-facts_security_test.ts`,
   `authorization-matrix_security_test.ts`.
@@ -9547,6 +9549,18 @@ Cerbos and Postgres (B2), the maintaining agent (B9), and VM recovery (B10).
 - **Asset.** `team_home` and `team_home_item` hold headings, order and stable
   references. They hold no numbers, definitions or permissions. Forged entries
   could steer a reader or leak a restricted name if resolution skipped access.
+- **Declared teams, 15 December 2026.** Only a role `shell.yml` names as a team
+  gets a home, alert editors or new team alerts, and only such a team receives
+  a question by its owner tag. The service checks it after the Cerbos decision,
+  so a caller without the permission learns no team names from the refusal, and
+  an alert editor, who is no admin, only those of their own teams. The shell
+  gives the heading of a team's home to the people in the team, whichever client
+  they read through and also when the home has nothing they may see, and to an
+  admin for every team the shell shows. Service accounts and anonymous visitors
+  get none. An admin may appoint an alert editor for a role that is no team while
+  it has alerts, since only an editor can delete one. It
+  narrows what could be written before and opens nothing. Removing what another
+  role has left stays allowed, with the same checks and audit.
 - **B1/B2.** Browser and CLI call one service with current database roles.
   Each route checks its own credential. Membership permits filtered team reads;
   management requires the access design's `admin/read_access` or
@@ -12213,3 +12227,107 @@ stored result's or download's.
 `apps/api/src/http/refusal-log_security_test.ts` feeds a refusal whose
 message, value, rule and causes quote a filter literal and a connection
 string, and proves neither reaches any log line, over REST and MCP.
+
+## Street map tiles, 15 December 2026
+
+A map block's `places` add one outbound fetch to B7, two tables to B3 and two
+read routes to B1. The choice of store and its sizes are in
+`docs/decisions/map_tiles.md`.
+
+**The fetch.** The worker's `map_tiles` job reads a Protomaps daily build.
+`map_tiles/archive.py` is the only module that does, and the semgrep rule
+`runner-network-confined` names it alone. It runs in a child process
+(`map_tiles/child.py`), never in the worker.
+
+- The host is a constant, `https://build.protomaps.com`. The path is a date
+  the job computes. No page, setting, caller or stored row forms any part of
+  the URL. Places only choose which byte ranges are read, so the host can
+  infer the area a project asks about. It learns no project name and gets no
+  credential.
+- Only GET with a `Range` header is sent, with certificate verification, no
+  redirects and no proxy from the environment. An answer counts only as a 206
+  with exactly the asked range and length, from an archive whose size and etag
+  did not change since its header was read.
+- **The child.** Everything that touches the host's bytes runs there: the
+  requests, the directories, the gzip and the vector tiles. It starts as the
+  step identity (uid 1000) in a session of its own, with `PATH` as its whole
+  environment and, on Linux, 2 GiB of address space. It gets no database
+  address and no other secret.
+- **The worker's side** (`map_tiles/fetch.py`) holds one deadline of 480
+  seconds over the whole conversation. It kills the child and everything the
+  child started when that passes, when a message breaks the protocol, and when
+  the worker itself stops. So a host that sends a header one byte at a time, or
+  a directory that is slow to read, costs one failed run.
+- The child sends the build it found, the totals, the tiles and the names, each
+  with its length before it. The worker bounds every length and checks every
+  message before it reaches SQL: the build is one of the last 14 days, each tile
+  id was asked for and comes once, the tiles add up to the totals, and a name is
+  text the map draws. A child that dies or says anything else is a refusal.
+- The worker answers the build and the totals before the child downloads more.
+  `MAP_TILES_MAX_BYTES` is checked between the totals and the first tile.
+- Inside the child, directories, tiles and names have fixed limits on compressed
+  size, opened size, entries, depth, features for each tile and names held. A
+  name is refused by its size before it is decoded, and each value is decoded
+  once.
+- A failed or refused run, a crash included, leaves the stored set as it was and
+  waits six hours before the same places are tried again. Only a run the worker
+  recorded as stopped, by a deploy or a shutdown, is asked for again at once.
+- Accepted: the child can reach the network as every step of uid 1000 can, and
+  it could read what that identity reads. It holds no credential to send.
+- Accepted: a hostile build could draw a false map. It could not run code: the
+  api sends a tile as `application/vnd.mapbox-vector-tile` with `nosniff`, and
+  district names are plain text without control or direction characters, at
+  most 80 characters each.
+
+**The tables.** `jobs_rw` writes, `api_rw` only selects. `jobs_rw` can add
+tiles but not read, change or delete one by itself: deleting the set removes
+them. `backup_reader` reads neither table, and backups leave their rows out.
+
+**The routes.** `GET /api/v1/map-tiles` and
+`GET /api/v1/map-tiles/{version}/{z}/{x}/{y}` check their own credential like
+every read route: a session, a bearer token, a service account, and the
+anonymous door only where it is open.
+
+- No Cerbos dataset decision is made and no audit row is written. This is not
+  a data request under rule 5: a tile holds public OpenStreetMap data and
+  nothing from the warehouse. Accepted: any signed-in reader, and any visitor
+  where anonymous access is on, can learn the bounds and district names of
+  every place the project's pages name, also those of pages they cannot open.
+  The pages guide says so.
+- A tile is one read by primary key, with a version, zoom, column and row
+  checked by shape and range before the query. In each api process two run at
+  once for anonymous readers and two more for signed-in ones, and one waits at
+  most two seconds.
+- A tile is sent as the stored gzip, whatever `Accept-Encoding` says. The api
+  opens none, so a small request cannot make it hold a large answer.
+- An anonymous caller's tile answers count until they are sent or their
+  connection closes: 32 for an address and 128 over all
+  (`apps/api/src/http/anonymous-tiles.ts`). One past that waits two seconds and
+  is then refused with 503. An answer still unsent after 30 seconds is cut when
+  its client took less than 16 KiB a second, so a client that reads nothing
+  keeps no place for long. A stored tile is at most 1 MiB, so all of them
+  together hold at most 128 MiB.
+- Accepted: four addresses that each hold 32 unread answers keep other
+  anonymous visitors from the tiles while they go on. Signed-in readers are
+  not counted here, and every data request has places of its own.
+- Accepted: a signed-in reader's tile answers have no cap and no send deadline,
+  so one who opens many connections and reads nothing holds up to 1 MiB of the
+  api's memory for each. It takes a valid credential, and the sign-in names who
+  did it.
+- `isMapTileRequest` (`apps/api/src/access/map-tile-path.ts`) matches only a
+  GET or HEAD of a tile that can exist. On the public demo such a request
+  takes from the asset allowance and skips data admission; a look-alike is an
+  ordinary request. The index is always an ordinary request.
+- Impersonation reads both. The entry check runs in full for each; only the
+  record of an allowed tile read is left out. A refused one is recorded.
+- The page export's bearer (`mb_pr_`) and the renderer's browser allowlist
+  admit the same two GETs, so a PDF can draw the map. They carry no page, row
+  or person.
+- A tile is `private` and kept by the browser for a year. It outlives a
+  sign-out, and shows nothing but public map data.
+
+Tests: `map_tiles_security_test.py`, `map_tiles_fetch_security_test.py` and
+`map_tiles_store_security_test.py` (runner), `rest/map-tiles_security_test.ts`,
+`access/map-tile-path.test.ts`, `http/anonymous-tiles_security_test.ts`,
+`http/anonymous-limits_security_test.ts`, `auth/impersonation_security_test.ts`
+and `db/grants_security_test.ts` (api).

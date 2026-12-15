@@ -72,6 +72,7 @@ BUILD = (
             # DuckDB's budget is the container's limit less this (dbt_profile).
             "DUCKDB_HEADROOM_BYTES",
             "LOAD_SCRATCH_CEILING_BYTES",
+            "MAP_TILES_MAX_BYTES",
             # The lake's folder and the bound on its catalog (D14 of
             # docs/specs/2026-12-09-ducklake-marts.md); the warehouse validates them.
             "LAKE_URI",

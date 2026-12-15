@@ -5,6 +5,7 @@ import type { Principal } from "../access/principal.js";
 import { areaShown, inArea } from "./area-rule.js";
 import { catalogTag } from "./catalog-tree.js";
 import type { ModelTestsAnswer } from "./model-tests.js";
+import { wholeFigures } from "./page-figures.js";
 import { visibleHint, visibleSections } from "./pages.js";
 import type { DatasetCatalog } from "./query.js";
 import { authorizeInChunks, visibleDatasets } from "./visibility.js";
@@ -173,6 +174,8 @@ export const pageNames = (
  * The pages naming any of these metrics that this reader may see, guides and
  * dashboards alike. A page is shown to whoever the shell shows it to: Cerbos
  * decides it on its path, shell group and audience, as `getShell` does.
+ * A figure limited by a `where` names nothing, for any reader: a mask or a row
+ * rule may take it off the page for this one (page-figures.ts).
  */
 export async function pagesNaming(
   deps: {
@@ -205,11 +208,16 @@ export async function pagesNaming(
     visibleDatasets(deps.authorizer, deps.catalog, principal, "query"),
   ]);
   const shown = new Set(describable);
-  const named = candidates.filter((page) =>
+  const sections = wholeFigures(
+    candidates.map((page) =>
+      visibleSections(page.sections, shown, new Set(queryable)),
+    ),
+  );
+  const named = candidates.filter((page, index) =>
     namesAny(
       namesOf({
         ...visibleHint(page, shown),
-        sections: visibleSections(page.sections, shown, new Set(queryable)),
+        sections: sections[index] ?? [],
       }),
       metrics,
     ),

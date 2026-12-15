@@ -256,7 +256,7 @@ Link kinds are `metric` ({dataset}, {name}), `dataset`, `term` and `model` ({nam
 
 ## Curate a team's home
 
-An admin can add a Page to a team's shortcuts as soon as it is deployed. Open **Team homes** in **Settings** or from **People**, select the team role and enter a **Heading**. Choose **Page** under **Item kind**, enter `sales/overview` in **Target**, then select **Add item**. Use **Up** and **Down** to order links and **Save** to apply the change. You can also pin areas, metrics and HTML reports. Link to an entity Page from its table using the row's key. If another admin saves first, use **Reload team** before saving.
+The teams are the names under `teams:` on the groups in `shell.yml`, in that order. Each is also a role: give it to the team's people in **People**. A role that no group names as a team gives access only, so it has no home and no alert editors. An admin can add a Page to a team's shortcuts as soon as it is deployed. Open **Teams** in **Settings**, select the team and enter a **Heading**. Choose **Page** under **Item kind**, enter `sales/overview` in **Target**, then select **Add item**. Use **Up** and **Down** to order links and **Save** to apply the change. You can also pin areas, metrics and HTML reports. Link to an entity Page from its table using the row's key. If another admin saves first, use **Reload team** before saving.
 
 A curated home can hold up to 50 items. It resolves links using the current reader's access. Use **View as** in **People** to check what the team member sees under Your team on their home and in the sidebar. The CLI can also read a resolved home with `mb curation home --json`. See the [team curation commands](/docs/reference/cli/commands/#curation).
 
@@ -312,7 +312,30 @@ The reader picks a metric, or the category to colour points by it, and a view. P
 
 Set `dataset` when several datasets hold the points and metrics. `mb check` refuses a map that no one dataset can answer with `pages.map_dataset`, and suggests the dataset to use. Markdown exports and the MCP tool `get_page` show the map as a table of its top 50 points by its first metric, with a link to the CSV of every point the query read when the page allows CSV.
 
-The basemap is Natural Earth's world countries at 1:50m, bundled with the web app. The app's content policy allows no outside tile server, so a map never fetches anything from another site. The basemap has no streets or city detail, so zoom stops where it has no more: two pixels to each step of its grid, so the limit depends on the map's width: a narrow map of Europe stops near zoom 40, a wider one sooner. Street-level detail would need a self-hosted vector tile file, which Metrics Book does not ship today.
+Without `places`, the basemap is Natural Earth's world countries at 1:50m, bundled with the web app. It has no streets or city detail, so zoom stops where it has no more: two pixels to each step of its grid, so the limit depends on the map's width: a narrow map of Europe stops near zoom 40, a wider one sooner.
+
+### Show streets
+
+List the places the map is about in `places`, and the map shows their streets, water, parks and district names:
+
+```yaml
+- map:
+    points: stores.location_id
+    latitude: stores.latitude
+    longitude: stores.longitude
+    metrics: [number_of_store_visits]
+    places:
+      - name: Lisbon
+        bounds: {west: -9.25, south: 38.68, east: -9.08, north: 38.80}
+      - name: Porto
+        bounds: {west: -8.70, south: 41.12, east: -8.55, north: 41.19}
+```
+
+The map opens on the first place. Give 1 to 30 places, each with its own name of at most 60 characters and bounds of 0.01 to 5 degrees on a side. `mb check` refuses a name used twice, bounds that are turned around and a side outside those limits with `pages.map_places`.
+
+The tiles are cut from OpenStreetMap by the `map_tiles` job and served by your own stack, so opening a page never loads anything from another site. After a deploy that adds or moves a place, the running worker fetches them when it is next idle, which takes seconds for a city. Until then, the map shows no streets. The job keeps the set for 90 days and then fetches a newer one. All the pages' places share one set, up to `MAP_TILES_MAX_BYTES` ([settings](/docs/deploy/vm/)) and 1,000,000 tiles; `mb check` counts the tiles and refuses places that need more with `pages.map_places`.
+
+Anyone who can sign in, and any visitor where you allow anonymous access, can read the tiles and district names of every place you list, whether or not they can open the page. They hold only public map data, but do not list a place whose location is secret. Protomaps, whose server the tiles come from, can also see which areas your project downloads.
 
 ## Let a reader act on a row
 

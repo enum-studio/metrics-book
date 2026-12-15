@@ -373,7 +373,8 @@ export function modelList(
 
 /**
  * The metrics the caller sees that read each dbt model: through a semantic
- * model that reads it, by the model or one of its fields. Read from the kept
+ * model that reads it, by the model or one of its fields. The way there goes
+ * only through nodes the caller sees, as lineage does. Read from the kept
  * graph, once per visibility.
  */
 export function modelMetrics(
@@ -381,9 +382,10 @@ export function modelMetrics(
   allowed: CatalogVisibility,
 ): ReadonlyMap<string, ReadonlySet<GraphNode>> {
   return graph.kept(`metrics by model\u0000${visibilityKey(allowed)}`, () => {
+    const visible = graph.visible(allowed);
+    const seen = new Set(visible.map((node) => node.id));
     const metrics = new Map(
-      graph
-        .visible(allowed)
+      visible
         .filter(
           (node) =>
             node.kind === "metric" &&
@@ -399,10 +401,12 @@ export function modelMetrics(
       if (model.kind !== "dbt_model") continue;
       const found = new Set<GraphNode>();
       for (const reads of below(model.id, "reads")) {
-        if (reads.level !== "table") continue;
+        if (reads.level !== "table" || !seen.has(reads.child)) continue;
         for (const owner of [
           reads.child,
-          ...below(reads.child, "contains").map((edge) => edge.child),
+          ...below(reads.child, "contains")
+            .map((edge) => edge.child)
+            .filter((id) => seen.has(id)),
         ])
           for (const uses of below(owner, "uses")) {
             const metric = metrics.get(uses.child);

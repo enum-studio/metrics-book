@@ -23,6 +23,8 @@ Finished = Literal["passed", "failed", "skipped"]
 # never meets the build lock's one-key space.
 RUN_LOCK = "metrics_book.run"
 STOPPED_MID_RUN = "the runner stopped mid-run"
+# How the error of a run a signal ended starts (cli.Stopped).
+STOPPED_BY = "stopped by "
 ROLLBACK_SWITCH_UNCERTAIN = "rollback_switch_uncertain: switch may have landed"
 
 # What a job may get wrong through record_step; the database refuses it, and

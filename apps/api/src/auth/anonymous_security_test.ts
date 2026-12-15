@@ -64,6 +64,7 @@ import {
 } from "../../test/project-catalog.js";
 import { logger } from "../../test/log-sink.js";
 import { createApp } from "../app.js";
+import { createMapTiles } from "../services/map-tiles.js";
 import { loadConfig } from "../config.js";
 import { createAuthorizer } from "../access/authorize.js";
 import { createAuditLog } from "../audit/audit-log.js";
@@ -369,6 +370,7 @@ function start(
       pageService,
       book: createBookService({ pages, pageService, catalog, queries, audit }),
       quality: createQualityService(common),
+      mapTiles: createMapTiles({ pool }),
       goals: createGoalsService({
         pages: goalsPages(fixture.ask.margin),
         catalog: createCatalogService({
@@ -1383,6 +1385,7 @@ it("walks every registered route and refuses every non-allowlisted route before 
     const path = route.path
       .replace("/raw-tables/:name/", "/raw-tables/raw_sample_ecommerce.sample/")
       .replace("/quality/:kind/", "/quality/metric/")
+      .replace("/:version/:z/:x/:y", "/0123456789abcdef/0/0/0")
       .replace(/:path\{[^}]+\}/g, "folder/sample.html")
       .replace(/:[^/]+/g, "sample")
       .replace(/\*/g, "sample");
@@ -1437,6 +1440,8 @@ it("walks every registered route and refuses every non-allowlisted route before 
       "GET /api/v1/goals",
       "GET /api/v1/datasets/:name",
       "GET /api/v1/lineage/:node",
+      "GET /api/v1/map-tiles",
+      "GET /api/v1/map-tiles/:version/:z/:x/:y",
       "GET /api/v1/me",
       "GET /api/v1/metrics/:name",
       "GET /api/v1/metrics/:name/values",

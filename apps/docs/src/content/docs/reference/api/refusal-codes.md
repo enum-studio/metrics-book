@@ -39,7 +39,7 @@ An ambiguous name lists only visible candidates.
 | `actions.field_required` | 400 | Send a value for every field the action requires. |
 | `actions.field_unknown` | 400 | Send only the fields the action declares. When a nearest field exists: `Send "<field>", the nearest field.` |
 | `alert_editors.not_member` | 400 | Name only existing members of the team as editors. |
-| `alert_editors.unknown_team` | 400 | List the teams and choose one with active members. |
+| `alert_editors.unknown_team` | 400 | Use a team `shell.yml` declares that has active members; `suggestion` lists them. |
 | `alerts.no_change` | 400 | Send at least one changed field. |
 | `alerts.not_team_editor` | 403 | Ask one of the team's alert editors, which `suggestion` names when there are any. |
 | `alerts.stale_revision` | 409 | Read the alert and send its current revision. |
@@ -56,6 +56,7 @@ An ambiguous name lists only visible candidates.
 | `curation.invalid_home` | 400 | Fix the field named in `field` (`heading`, `role` or `items`), which the database refused. |
 | `curation.item_replaced` | 409 | Read the team home again and add the item by name. |
 | `curation.target_unavailable` | 404 | Use a team role, dataset.metric, an area name or a report path available to you. |
+| `curation.unknown_team` | 400 | Use a team `shell.yml` declares; `suggestion` lists them. A home of another role can only be cleared. |
 | `dataset_not_found` | 404 | Search for datasets you can use, then use a returned name. |
 | `demo_auth_limited` | 429 | Wait for `Retry-After`; stop sending failed credentials from this address. |
 | `demo_busy` | 429 or 503 | Wait for `Retry-After`, then retry when demo capacity recovers. |
@@ -93,6 +94,7 @@ An ambiguous name lists only visible candidates.
 | `key_pair_not_allowed` | 400 | Declare `key_pair` in the account's `credential_kinds` in git and deploy. |
 | `key_set_refused` | 400 | Send one public JWK at the top level, not a key set. |
 | `label_not_found` | 404 | List the labels with `GET /api/v1/labels`, then use a returned name. |
+| `map_tile_not_found` | 404 | Read `GET /api/v1/map-tiles` again, then ask for a tile of that version inside its areas. |
 | `masked_field_denied` | 403 | Leave the field out: its policy tag (`value`) blocks it, and `rule` carries the tag's description. |
 | `masked_field_filter` | 403 | Remove the filter on the masked field. Select it as a plain column, or use an aggregate its tag allows, as `suggestion` says; under `aggregates: deny` no aggregate passes. A record write narrowed by a masked key: leave `narrow.<key>` out, or ask for the tag. |
 | `masked_field_passthrough` | 403 | Rewrite the AQL or query input without `sql_*`, `agg_*` or `ai_*` passthrough functions: `field` names where the call sits and `value` the function. Use AQL functions instead. |

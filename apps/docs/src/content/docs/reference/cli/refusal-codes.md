@@ -356,6 +356,7 @@ and add a line under Changes. Do not delete the row.
 | `curation.invalid_home` | current |
 | `curation.item_replaced` | current |
 | `curation.target_unavailable` | current |
+| `curation.unknown_team` | current |
 | `currency_unknown` | current |
 | `data_source_environment_reference` | current |
 | `dev.chain_running` | current |
@@ -422,6 +423,11 @@ and add a line under Changes. Do not delete the row.
 | `lane.arguments_invalid` | current |
 | `local_uri_invalid` | current |
 | `locale_invalid` | current |
+| `map_tiles.archive_invalid` | current |
+| `map_tiles.fetch_refused` | current |
+| `map_tiles.places_invalid` | current |
+| `map_tiles.setting_invalid` | current |
+| `map_tiles.too_large` | current |
 | `mark_not_square` | current |
 | `brand.icon_wide_logo` | current |
 | `marts.build_failed` | current |
@@ -461,6 +467,7 @@ and add a line under Changes. Do not delete the row.
 | `pages.hint_too_long` | current |
 | `pages.link_parameter` | current |
 | `pages.map_dataset` | current |
+| `pages.map_places` | current |
 | `pages.notice_value` | current |
 | `pages.pivot_dataset` | current |
 | `pages.pivot_same_dimension` | current |
@@ -1074,12 +1081,26 @@ owner and decides access; a label never does (`docs/decisions/access.md`).
   page's `hint:`: at most 400 characters, and on a section only beside a title.
   `pages.prose_block` added. `mb check` refuses a `prose` block on a page that is
   not a guide when `conventions.yml` sets `pages: {prose_blocks: guides_only}`.
+- 2026-12-15: `curation.unknown_team` added. A home belongs to a team
+  `shell.yml` declares under `teams:` on a group. Use one of the names in
+  `suggestion`, or declare the team. `alert_editors.unknown_team` now follows
+  the same list.
 - 2026-12-15: `policy_tags.new_locks_held` added. A chain that would lock columns
   readers use today stops before publish, and the served run keeps serving.
 - 2026-12-15: `policy_tags.later_run_unread` added, a warning. `mb check`
   cannot compile the SQL a later run of an incremental model builds, so it judged
   only the first build's. `policy_tags.lineage_untagged` now also reads that SQL,
   and no longer refuses a model for reading its own table.
+- 2026-12-15: five `map_tiles.*` codes added, for the job that stores the
+  street map. `map_tiles.places_invalid` and `map_tiles.setting_invalid`: the
+  project's `places` or `MAP_TILES_MAX_BYTES` cannot be used.
+  `map_tiles.too_large`: the places need more than that setting allows, and
+  nothing was downloaded. `map_tiles.fetch_refused` and
+  `map_tiles.archive_invalid`: the tile host gave no usable answer. The stored
+  map stays as it was.
+- 2026-12-15: `pages.map_places` added. `mb check` refuses a `map` block whose
+  `places` name one place twice, or whose bounds are the wrong way round or
+  less than 0.01 or more than 5 degrees on a side.
 - 2026-12-14: `publish.served_tables` added. On a duckdb warehouse, publish
   could not write the run's marts as DuckDB tables, or the file it wrote does
   not hold exactly the marts. The last run stays served.

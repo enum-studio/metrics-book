@@ -30,6 +30,7 @@ const paths = [
 const anyString: unknown = expect.any(String);
 const service = createTeamCuration({
   ui: DEFAULT_UI,
+  teams: ["sales_viewer", "rest_test", "replaced_item"],
   pool,
   authorizer: createAuthorizer(cerbosUrl()),
   baseUrl: new URL(BASE),

@@ -153,7 +153,7 @@ export function TeamSection() {
           <HomeSection
             key={team.role}
             id={`team-${team.role}`}
-            title={`Your team · ${team.heading ?? sentence(team.role)}`}
+            title={`${team.declared ? "Your team · " : ""}${team.heading ?? sentence(team.role)}`}
             aside="Curated by your admins"
           >
             <Cards>

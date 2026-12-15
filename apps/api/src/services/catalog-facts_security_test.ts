@@ -165,7 +165,7 @@ function service(withTests = false, setup: Setup = {}) {
       groups: [
         {
           name: "Book",
-          pages: ["open", "finance_only", "dashboard"],
+          pages: ["open", "finance_only", "dashboard", "limited"],
         },
       ],
       filters: [],
@@ -183,6 +183,32 @@ function service(withTests = false, setup: Setup = {}) {
         "dashboard",
         "everyone",
         [{ kpi_tiles: { metrics: [metric] } }],
+        "dashboard",
+      ),
+      // Only a limited figure names the metric: a mask may keep it from a
+      // reader, so it lists the page for no one.
+      guide(
+        "limited",
+        "everyone",
+        [
+          {
+            kpi_tiles: {
+              metrics: [
+                {
+                  ...metric,
+                  label: "Net sales, one channel",
+                  where: [
+                    {
+                      field: `${sales}.channel`,
+                      label: "Channel",
+                      values: ["web"],
+                    },
+                  ],
+                },
+              ],
+            },
+          },
+        ],
         "dashboard",
       ),
       // Not in the shell: never listed, whoever asks.
