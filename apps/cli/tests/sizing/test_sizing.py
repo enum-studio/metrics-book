@@ -412,6 +412,10 @@ def test_show_reports_every_value_with_its_source_rule_and_bounds() -> None:
     assert scratch["setting"] == "LOAD_SCRATCH_CEILING_BYTES"
     assert scratch["min"] == 8 * 1024**3
     assert "free space" in scratch["rule"]
+    # Each publish measures what the marts take again as tables.
+    tables = document["disk"]["served_tables_bytes"]
+    assert "twice the run's Parquet" in tables["rule"]
+    assert "BUILD_DISK_FLOOR_BYTES" in tables["rule"]
     # So does its DuckDB headroom, from the memory its process holds.
     headroom = document["memory"]["load_duckdb_headroom_bytes"]
     assert headroom["setting"] == "DUCKDB_HEADROOM_BYTES"

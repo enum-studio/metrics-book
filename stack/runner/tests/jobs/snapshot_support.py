@@ -365,7 +365,15 @@ def copy_snapshot(
                 **publication(bundle.stem, original["manifest"]),
                 **{
                     key: saved[key]
-                    for key in ("snapshot", "exports", "files", "schema")
+                    for key in (
+                        "snapshot",
+                        "exports",
+                        "files",
+                        "schema",
+                        "served_tables",
+                    )
+                    # A run published without marts has no tables.
+                    if key != "served_tables" or saved["files"]
                 },
             }
             manifest = json.loads(bundle.read_text())["manifest"]

@@ -249,7 +249,8 @@ def test_each_project_image_builds_as_a_non_root_user(
         )
         assert (
             "USER 0\nRUN ln -s "
-            "/data/anfra_config/data_sources.yml /repo/.anfra/data_sources.yml\n"
+            "/data/anfra_config/data_sources.yml /repo/.anfra/data_sources.yml \\\n"
+            "  && install -d -o 1000 -g 1000 -m 0700 /data/anfra_scratch\n"
             "USER 1000:1000\n" in text
         )
         stages = re.split(r"^FROM ", text, flags=re.M)[1:]

@@ -21,7 +21,7 @@ Locations come from configuration: `MARTS_URI`, `ANFRA_URL`, `CERBOS_URL` and ea
 | Catalog search       | An HNSW index on catalog embeddings            | A separate Postgres for the catalog         |
 | Postgres capacity    | A larger VM                                    | Managed Postgres                            |
 
-DuckDB and Postgres are the implemented warehouse choices. DuckDB builds marts in a local DuckLake and serves sealed Parquet copies of each run; Postgres serves views over a schema per run. Changing the warehouse must preserve the project's business definitions and tested numbers.
+DuckDB and Postgres are the implemented warehouse choices. DuckDB builds marts in a local DuckLake and serves each run from DuckDB tables written from its sealed Parquet copies; Postgres serves views over a schema per run. Changing the warehouse must preserve the project's business definitions and tested numbers.
 
 Object storage for marts, distributed jobs, BigQuery and Snowflake are not implemented yet.
 

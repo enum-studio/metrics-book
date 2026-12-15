@@ -417,6 +417,7 @@ def test_a_table_outside_the_manifest_gets_no_view_and_no_sealed_file(
         ".lake.ducklake",
         ".marts.json",
         ".publication.json",
+        ".serve",
         "fct_orders",
     ]
     assert "operator_private" not in (generation / ".publication.json").read_text()

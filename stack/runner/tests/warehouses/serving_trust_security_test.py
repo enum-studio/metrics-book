@@ -19,8 +19,10 @@ from warehouses.lake_support import ORDERS, generation_files
 from warehouses_support import (
     PUBLISH_MANIFEST,
     finishes,
+    forget_tables,
     orders_manifest,
     served_path,
+    tables_path,
     write_duckdb_run,
 )
 
@@ -476,8 +478,8 @@ def test_a_link_planted_at_an_old_staging_name_never_moves_the_manifest(
     warehouse.publish(second, export_models=(), manifest=PUBLISH_MANIFEST)
     document = yaml.safe_load((warehouse.anfra_config / "data_sources.yml").read_text())
     assert (
-        f"serve-{second}.duckdb"
-        in document["data_sources"]["serve"]["connection"]["path"]
+        document["data_sources"]["serve"]["connection"]["path"]
+        == f"{tables_path(warehouse, second)}?access_mode=read_only"
     )
     assert json.loads((warehouse.marts / second / ".marts.json").read_text())
     assert warehouse.current_run() == second
@@ -679,6 +681,8 @@ def test_all_the_manifest_names_is_durable_before_the_manifest_moves(
             required = [
                 *generation_files(warehouse, target, "fct_orders"),
                 run_folder / "fct_orders",
+                run_folder / ".serve" / "serve.duckdb",
+                run_folder / ".serve",
                 run_folder / ".marts.json",
                 run_folder / ".publication.json",
                 run_folder,
@@ -1165,6 +1169,11 @@ def test_unpublished_explain_refuses_step_files_without_opening_them(
     run = str(uuid4())
     write_duckdb_run(warehouse, run, 7)
     warehouse.publish(run, export_models=(), manifest=PUBLISH_MANIFEST)
+    assert (
+        "SEQ_SCAN" in warehouse.explain("select net_sales from marts.fct_orders").plan
+    )
+    # The views, which answer when a run's tables do not match their record.
+    forget_tables(warehouse)
     assert (
         "READ_PARQUET"
         in warehouse.explain("select net_sales from marts.fct_orders").plan

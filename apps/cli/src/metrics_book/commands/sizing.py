@@ -163,6 +163,9 @@ def summary(result: sizing.Sizing) -> str:
         f"load DuckDB headroom: {HEADROOM_RULE} "
         f"(measured by each load; {DUCKDB_HEADROOM_SETTING} sets the floor)"
     )
+    lines.append(
+        f"served tables: {sizing.SERVED_TABLES_RULE} (measured by each publish)"
+    )
     return "\n".join(lines)
 
 

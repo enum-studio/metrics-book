@@ -27,7 +27,7 @@ Version 0.1.0 is the first release. The [changelog](/docs/changelog/) lists what
              │ anfra serve --no-apps  │  internal network, no published port
              └───────────┬────────────┘
                          │ reads
-         ANFRA_CONFIG_URI/serve-<run>.duckdb ──► MARTS_URI/<run>/<mart>/*.parquet
+         MARTS_URI/<run>/.serve/serve.duckdb ◄── MARTS_URI/<run>/<mart>/*.parquet
                                                         ▲ sealed copies (publish)
    jobs (Python 3.13): runner ── dlt ──► build.duckdb ── dbt ──► DuckLake
                          │
@@ -61,7 +61,7 @@ Only `api` is reachable from outside. On DuckDB and Postgres, anfra, cerbos and 
 
 1. **Load.** dlt writes raw tables into `build.duckdb`, one schema per source, on the jobs container's own volume.
 2. **Transform.** The build first restores the [DuckLake](https://ducklake.select) catalog from the served run, so it builds on what is served. dbt builds staging and intermediate models in `build.duckdb`, and marts as tables in the DuckLake, full or incremental. dbt tests run in the same build. A last step rewrites any file with deleted rows and merges small files.
-3. **Publish.** Only after `dbt build` passed, the worker checks the lake's catalog, copies each new Parquet file into a sealed folder for the run under `MARTS_URI/<run_id>/`, and links the files an earlier run already sealed. It creates `serve-<run>.duckdb` in `ANFRA_CONFIG_URI`, whose views read those sealed files. The worker atomically replaces `data_sources.yml` to select this file. Rollback selects a retained run, and the next build starts from that run's lake. The last three runs and the newest non-empty rollback target are retained.
+3. **Publish.** Only after `dbt build` passed, the worker checks the lake's catalog, copies each new Parquet file into a sealed folder for the run under `MARTS_URI/<run_id>/`, and links the files an earlier run already sealed. It then writes the run's marts again as plain DuckDB tables in one file, `.serve/serve.duckdb` in the same folder, checks that the file holds exactly the marts, and records its SHA-256. anfra reads this file, because tables answer faster than views over Parquet. The sealed Parquet stays the source of truth: `serve-<run>.duckdb` in `ANFRA_CONFIG_URI` holds views over it, and they answer whenever the tables do not match their record. The worker atomically replaces `data_sources.yml` to select the run. A publish that cannot write the tables, or has no disk for them, is refused and the last run stays served. Rollback selects a retained run, and the next build starts from that run's lake. The last three runs and the newest non-empty rollback target are retained.
 4. **Serve.** anfra opens the selected file read-only. Before the first publish, `serve_init` prepares typed empty marts. New requests see newly published marts and schema without restarting anfra.
 
 Open **Data sources** in the workspace and choose a pipeline to see its schedule, code owner, dlt resources and recent load steps. Expand a resource and choose a raw table to see its columns, keys, cached preview and downstream lineage. A project can document its source in `pipelines/<package>/catalog.json` with an `owner`, a `description` and a `grains` object mapping resource or table names to descriptions of one row. The anonymous ecommerce demo uses the documentation shipped with its sample data.

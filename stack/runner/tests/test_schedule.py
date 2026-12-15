@@ -613,6 +613,7 @@ def test_serving_catalog_loss_is_reported_and_clears_after_publish(
         PUBLISH_MANIFEST,
         orders_manifest,
         served_path,
+        views_path,
         write_duckdb_run,
     )
 
@@ -649,7 +650,9 @@ def test_serving_catalog_loss_is_reported_and_clears_after_publish(
     first = str(uuid4())
     write_duckdb_run(warehouse, first, 7)
     warehouse.publish(first, export_models=(), manifest=PUBLISH_MANIFEST)
+    # Its tables alone leave its views to answer.
     served_path(warehouse).unlink()
+    views_path(warehouse, first).unlink()
     warehouse.prepare_serving(manifest, warehouse.anfra_config)
     observe()
     following = str(uuid4())

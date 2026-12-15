@@ -218,7 +218,7 @@ on DuckDB 2.
              │ anfra serve --no-apps  │  internal network, no published port
              └───────────┬────────────┘
                          │ reads
-         serve-<run>.duckdb (pinned views) ──► MARTS_URI/<run>/*.parquet
+         MARTS_URI/<run>/.serve/serve.duckdb ◄── MARTS_URI/<run>/*.parquet
                                                         ▲ atomic switch
    jobs (Python 3.13): runner ── dlt ──► build.duckdb ── dbt ──┘
                          │
@@ -495,9 +495,13 @@ the file. So anfra never reads the file dbt writes:
    extension, and the worker checks every path, type and column against an
    allowlist. It then copies each new data file into a sealed generation under
    `MARTS_URI/<run_id>/<mart>/<n>.parquet` and hardlinks the files an older
-   generation already sealed. It writes `ANFRA_CONFIG_URI/serve-<run_id>.duckdb`,
+   generation already sealed. A uid 1000 child writes the marts again as DuckDB
+   tables, and the worker copies that file to
+   `MARTS_URI/<run_id>/.serve/serve.duckdb`, checks its contents and records its
+   SHA-256. It writes `ANFRA_CONFIG_URI/serve-<run_id>.duckdb`,
    whose views read those sealed files with each mart's schema mapped by
-   Parquet field id. It then writes a complete `data_sources.yml` beside the
+   Parquet field id; they answer when the tables do not match their record
+   (`docs/decisions/serve_storage.md`). It then writes a complete `data_sources.yml` beside the
    old one and renames it over the old manifest. Only the connection path
    changes. The last three runs and newest non-empty run are kept, including
    their serving files and catalog copies. Rollback switches the manifest back

@@ -4,6 +4,7 @@ querying during a switch, and a comparison of two loads of the same rows."""
 
 import json
 import os
+import shutil
 import sys
 import threading
 from collections.abc import Callable, Mapping, Sequence
@@ -60,6 +61,28 @@ def served_path(warehouse: DuckdbWarehouse) -> Path:
     """The catalog the manifest names: what anfra opens."""
     document = yaml.safe_load((warehouse.anfra_config / "data_sources.yml").read_text())
     return Path(document["data_sources"]["serve"]["connection"]["path"].split("?")[0])
+
+
+def views_path(warehouse: DuckdbWarehouse, run: str) -> Path:
+    """The run's catalog of views over its sealed Parquet."""
+    return warehouse.anfra_config / f"serve-{run}.duckdb"
+
+
+def tables_path(warehouse: DuckdbWarehouse, run: str) -> Path:
+    """The run's marts as DuckDB tables, sealed in its generation."""
+    return warehouse.marts.resolve() / run / ".serve" / "serve.duckdb"
+
+
+def forget_tables(warehouse: DuckdbWarehouse) -> None:
+    """Leaves every published generation as a runner did before publish wrote
+    tables: no table file, no record of one, and the manifest on the run's views."""
+    for record in warehouse.marts.glob("*/.publication.json"):
+        document = json.loads(record.read_text())
+        if document.pop("served_tables", None) is not None:
+            record.write_text(json.dumps(document))
+            shutil.rmtree(record.parent / ".serve")
+    if (run := warehouse.current_run()) is not None:
+        warehouse._activate(run)
 
 
 def write_duckdb_run(warehouse: DuckdbWarehouse, run_id: str, net_sales: int) -> None:

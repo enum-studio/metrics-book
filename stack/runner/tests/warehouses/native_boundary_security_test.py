@@ -55,7 +55,7 @@ def test_prune_never_opens_build_in_the_worker(
         connection.execute("create table example as select 42 as id")
     warehouse = DuckdbWarehouse(build_path=build, marts=tmp_path / "marts")
     warehouse.marts.mkdir()
-    from warehouses_support import PUBLISH_MANIFEST, write_duckdb_run
+    from warehouses_support import PUBLISH_MANIFEST, forget_tables, write_duckdb_run
 
     run = "00000000-0000-0000-0000-000000000002"
     write_duckdb_run(warehouse, run, 7)
@@ -81,6 +81,8 @@ def test_prune_never_opens_build_in_the_worker(
         )
     assert "SEQ_SCAN" in warehouse.explain_model("select * from example").plan
     assert warehouse.source_tables(["shop"]) == [[]]
+    assert "SEQ_SCAN" in warehouse.explain("select * from marts.fct_orders").plan
+    forget_tables(warehouse)
     assert "READ_PARQUET" in warehouse.explain("select * from marts.fct_orders").plan
 
 

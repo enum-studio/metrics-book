@@ -665,8 +665,45 @@ def test_anfra_reads_the_marts_and_its_config_read_only(
         for m in services["anfra"].get("volumes", [])
         if m["type"] == "volume"
     }
-    assert set(named) == {"marts", "anfra_config"}
-    assert all(mount.get("read_only") is True for mount in named.values())
+    assert set(named) == {"marts", "anfra_config", "anfra_scratch"}
+    writable = {name for name, mount in named.items() if not mount.get("read_only")}
+    assert writable == {"anfra_scratch"}
+
+
+def test_only_anfra_mounts_its_scratch_volume(
+    stack: dict[str, Any], services: dict[str, dict[str, Any]]
+) -> None:
+    # Its large queries spill rows there, so no other container may read it, and
+    # nothing written there may reach one that trusts its files.
+    volume = stack["volumes"]["anfra_scratch"]
+    assert volume.get("driver", "local") == "local"
+    assert not volume.get("driver_opts")
+    assert {
+        name
+        for name, service in services.items()
+        for mount in service.get("volumes", [])
+        if mount["source"] == "anfra_scratch"
+    } == {"anfra"}
+
+
+def test_serve_init_alone_is_told_anfras_own_size(
+    services: dict[str, dict[str, Any]],
+) -> None:
+    # Two writers with two sizes would give one run two sets of limits, and DuckDB
+    # refuses a file already open with others. jobs copies the manifest's.
+    names = ("ANFRA_MEMORY", "ANFRA_PROCESSES", "ANFRA_SCRATCH_MAX_BYTES")
+    told = services["serve_init"]["environment"]
+    assert not set(names) & set(services["jobs"]["environment"])
+    anfra = services["anfra"]
+    limit = int(anfra["deploy"]["resources"]["limits"]["memory"])
+    assert told["ANFRA_MEMORY"] == f"{limit // 2**20}m"
+    # What serve_init is told and anfra's own memory does not show is a label, so
+    # a change makes Compose replace anfra with the file it still has open.
+    assert anfra["labels"]["io.metricsbook.processes"] == told["ANFRA_PROCESSES"]
+    assert (
+        anfra["labels"]["io.metricsbook.scratch_max_bytes"]
+        == told["ANFRA_SCRATCH_MAX_BYTES"]
+    )
 
 
 def test_anfra_config_holds_no_password_and_only_serving_workers_write_it(

@@ -2897,14 +2897,17 @@ def test_publish_leaves_no_staging_and_holds_its_lock(
     manifest = json.loads(evidence(run))["manifest"]
     copy = duckdb_module.run_publish_copy
     live: list[Path] = []
+    copies = 0
 
     def during_the_copy(*args: Any, **kwargs: Any) -> Any:
+        nonlocal copies
         result = copy(*args, **kwargs)
-        live.extend(
+        copies += 1
+        live[:] = [
             entry
             for entry in duckdb_warehouse.marts.iterdir()
             if entry.name.startswith(".publish-")
-        )
+        ]
         assert len(live) == 1 and (live[0] / "fct_orders" / "0.parquet").is_file()
         assert duckdb_warehouse.remove_stale_staging() == 0
         assert live[0].exists()
@@ -2912,6 +2915,8 @@ def test_publish_leaves_no_staging_and_holds_its_lock(
 
     monkeypatch.setattr(duckdb_module, "run_publish_copy", during_the_copy)
     duckdb_warehouse.publish(run, export_models=(MODEL,), manifest=manifest)
+    # The Parquet, then the tables made from it.
+    assert copies == 2
     assert live and not live[0].exists()
     assert not [
         entry
@@ -3020,9 +3025,14 @@ def test_publish_rechecks_folder_and_receipt_after_the_copy(
     assert isinstance(warehouse, DuckdbWarehouse)
     run, path, manifest = fresh_publish_inputs(warehouse, source)
     copy = duckdb_module.run_publish_copy
+    copies: list[object] = []
 
     def interfere(*args: Any, **kwargs: Any) -> Any:
         result = copy(*args, **kwargs)
+        # The first copy takes the Parquet, the second the tables made from it.
+        copies.append(result)
+        if len(copies) > 1:
+            return result
         if change == "folder":
             (path / "fct_orders").mkdir(parents=True)
             (path / "fct_orders" / "0.parquet").write_bytes(b"replaced")
@@ -3033,6 +3043,7 @@ def test_publish_rechecks_folder_and_receipt_after_the_copy(
     monkeypatch.setattr(duckdb_module, "run_publish_copy", interfere)
     with pytest.raises(WarehouseError, match="export_changed"):
         warehouse.publish(run, export_models=(MODEL,), manifest=manifest)
+    assert len(copies) == 2
     assert warehouse.current_run() != run
     assert not (path / ".publication.json").exists()
 
@@ -4187,13 +4198,14 @@ assert (2,5,1003) in struct.iter_unpack(
     '<HHI',os.getxattr(run,'system.posix_acl_access')[4:])
 # The sealed layout: every inode the worker's, the sync uid named on exactly
 # the generation folder, its two records and the exported marts' folders and
-# copies; never the catalog copy or a mart no sync reads.
+# copies; never the catalog copy, the tables of every mart or a mart no sync reads.
 assert sorted(os.listdir(run)) == ['.lake.ducklake', '.marts.json',
-    '.publication.json', 'fct_orders', 'ineligible', 'tablemart']
+    '.publication.json', '.serve', 'fct_orders', 'ineligible', 'tablemart']
 assert sorted(json.loads((run/'.publication.json').read_bytes())['exports']) == [
     'fct_orders', 'tablemart']
 expected = {run: (0o2750, 5), run/'.lake.ducklake': (0o600, None),
-            run/'.marts.json': (0o644, 4), run/'.publication.json': (0o644, 4)}
+            run/'.marts.json': (0o644, 4), run/'.publication.json': (0o644, 4),
+            run/'.serve': (0o2750, None), run/'.serve/serve.duckdb': (0o640, None)}
 for mart, granted in (('fct_orders',True),('ineligible',False),('tablemart',True)):
     assert [p.name for p in (run/mart).iterdir()] == ['0.parquet']
     expected[run/mart] = (0o2750, 5 if granted else None)
@@ -4280,7 +4292,7 @@ with psycopg.connect(URL, autocommit=True) as app:
 # Exactly what a sync reads: the generation folder, its records, and the
 # exported marts' folders and copies.
 assert sorted(os.listdir(run)) == ['.lake.ducklake', '.marts.json',
-    '.publication.json', 'fct_orders', 'ineligible', 'tablemart']
+    '.publication.json', '.serve', 'fct_orders', 'ineligible', 'tablemart']
 assert json.loads((run/'.marts.json').read_bytes()) == [
     'fct_orders', 'ineligible', 'tablemart']
 assert sorted(json.loads((run/'.publication.json').read_bytes())['exports']) == [
@@ -4315,6 +4327,9 @@ for action in (lambda: (root/'default_acl_probe').read_bytes(),
                lambda: (build/'build.duckdb').read_bytes(),
                # The generation's catalog copy is the worker's alone.
                lambda: (run/'.lake.ducklake').read_bytes(),
+               # Every mart is in the tables, the ones no sync may read too.
+               lambda: os.listdir(run/'.serve'),
+               lambda: (run/'.serve'/'serve.duckdb').read_bytes(),
                lambda: (run/'.publication.json').open('ab'),
                lambda: (run/'.publication.json').unlink(),
                lambda: (run/'.marts.json').open('ab'),

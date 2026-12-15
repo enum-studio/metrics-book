@@ -12,16 +12,15 @@
 `build` builds every model of the template with transform/scripts/dev_build.sh
 (seed 42, scale 0.1, last day 2026-10-24: the rows docs/design/ecommerce_marts.md
 reconciles against) and serves the marts the way the duckdb warehouse does: a
-catalog of views over the published generation's Parquet files at
-anfra_config/serve-<run>.duckdb, named by
-anfra_config/data_sources.yml. `anfra ARGS` runs `anfra ARGS` on a copy of
+file of tables in the published generation, build/marts/<run>/.serve/serve.duckdb,
+named by anfra_config/data_sources.yml. `anfra ARGS` runs `anfra ARGS` on a copy of
 semantic/ with that build as its data source `serve`, with no network. `serve`
 runs `anfra serve` on it at http://127.0.0.1:7878 until stopped, to open the
 reports in a browser; `--port` serves it on another port, so checkouts side by
-side do not collide. `database` prints the path of the catalog the manifest
+side do not collide. `database` prints the path of the file the manifest
 names, for the check that proves the metric tree on the build. `mounts` prints each
-folder anfra needs read-only, one per line: the one that holds the catalog and the
-one that holds the Parquet its views name. Anything that runs anfra on the build
+folder anfra needs read-only, one per line: the one that holds the manifest and the
+one that holds the marts. Anything that runs anfra on the build
 mounts both, each at its own path. Everything lives under
 .metrics_book/state/dev/semantic/. `build --state DIR` builds into another
 folder under .metrics_book/state/ instead, and `database --state DIR` and
@@ -50,7 +49,7 @@ STATE = CHECKOUT / ".metrics_book" / "state" / "dev" / "semantic"
 BUILD = STATE / "build"
 MARTS = BUILD / "marts"
 ANFRA_CONFIG = STATE / "anfra_config"
-# The warehouse names its catalog with this, which anfra needs on a read-only mount.
+# The warehouse names the file with this, which anfra needs on a read-only mount.
 READ_ONLY = "?access_mode=read_only"
 # anfra's port inside its container; --port picks the one on this machine.
 SERVE_PORT = 7878
@@ -114,14 +113,14 @@ def has_build(state: Path | None = None) -> bool:
 
 
 def served_file(state: Path | None = None) -> Path:
-    """The catalog the manifest names, as a path to open."""
+    """The file the manifest names, as a path to open."""
     source = yaml.safe_load(data_sources(state).read_text())["data_sources"]["serve"]
     return Path(source["connection"]["path"].removesuffix(READ_ONLY))
 
 
 def mounts(state: Path | None = None) -> list[Path]:
-    """The folders anfra needs, each read-only at its own path: the one that holds the
-    catalog the manifest names, and the one that holds the Parquet its views name."""
+    """The folders anfra needs, each read-only at its own path: the config folder and
+    the marts. The manifest names a file in one of them, and views name Parquet."""
     _, marts, anfra_config = folders(state)
     return [anfra_config, marts]
 
@@ -154,8 +153,8 @@ def run_anfra(anfra_arguments: list[str], *, publish_port: int | None = None) ->
     with tempfile.TemporaryDirectory(prefix="dev-anfra-") as repo:
         stage(SEMANTIC, Path(repo))
         shutil.copy(data_sources(), Path(repo) / ".anfra" / "data_sources.yml")
-        # The manifest names the catalog, and the catalog's views name the marts, by
-        # these paths, so the container sees both there.
+        # The manifest names the marts, or views that name them, by these paths, so
+        # the container sees both folders there.
         if publish_port is None:
             network = ["--network", "none"]
         else:

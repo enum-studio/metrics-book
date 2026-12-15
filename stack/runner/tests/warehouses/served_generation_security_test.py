@@ -204,22 +204,24 @@ else:
 for operation in (*operations, *folder_operations):
     subprocess.run(prefix+[attack, run, operation, operation, served[operation][0]],
                    check=True)
-# The generation's own files: the catalog copy, the publication record and the
-# list of marts are no more a step's to change than the served bytes.
+# The generation's own files: the catalog copy, the tables anfra opens, the
+# publication record and the list of marts are no more a step's to change than the
+# served bytes.
 metadata = """
 import errno, os, sys
 from pathlib import Path
 run = Path('/tmp/marts')/sys.argv[1]
 replacement = Path('/tmp/replacement-metadata')
 replacement.write_bytes(b'{}')
-for name in ('.lake.ducklake', '.publication.json', '.marts.json'):
+for name in ('.lake.ducklake', '.publication.json', '.marts.json',
+             '.serve/serve.duckdb'):
     p = run/name
     for action in (lambda: os.open(p, os.O_WRONLY),
                    lambda: p.chmod(0o666),
                    lambda: p.rename(run/'renamed'),
                    lambda: p.unlink(),
                    lambda: replacement.replace(p),
-                   lambda: os.link(replacement, run/'linked')):
+                   lambda: os.link(replacement, p.parent/'linked')):
         try:
             action()
         except PermissionError as error:
@@ -266,18 +268,28 @@ for operation in OPERATIONS:
     path = folder/served[operation][0]
     assert path.stat().st_uid == 1001, operation
     assert stat.S_IMODE(path.stat().st_mode) == 0o640, operation
-for name in ('.lake.ducklake', '.publication.json', '.marts.json'):
+for name in ('.lake.ducklake', '.publication.json', '.marts.json',
+             '.serve', '.serve/serve.duckdb'):
     assert (run/name).stat().st_uid == 1001, name
+assert (run/'.serve').stat().st_mode & 0o7777 == 0o2750
+assert stat.S_IMODE((run/'.serve/serve.duckdb').stat().st_mode) == 0o640
+assert [p.name for p in (run/'.serve').iterdir()] == ['serve.duckdb']
 assert stat.S_IMODE((run/'.lake.ducklake').stat().st_mode) == 0o600
 assert not (run/'renamed').exists() and not (run/'linked').exists()
 marker = json.loads((run/'.publication.json').read_text())
 assert set(marker['files']) == set(MARTS)
 digested = {name for name, files in marker['files'].items() if files[0]['sha256']}
 assert digested == ({'synced'} if SYNCS else set())
-with duckdb.connect(str(store._serve_path(sys.argv[1])), read_only=True) as reader:
-    for operation in OPERATIONS:
-        query = 'select value from marts."'+operation+'"'
-        assert reader.execute(query).fetchone() == (7,), operation
+import hashlib
+tables = run/'.serve/serve.duckdb'
+assert marker['served_tables'] == {'size': tables.stat().st_size,
+    'sha256': hashlib.sha256(tables.read_bytes()).hexdigest()}
+# What anfra opens, and the views that answer when it cannot.
+for path in (tables, store._serve_path(sys.argv[1])):
+    with duckdb.connect(str(path), read_only=True) as reader:
+        for operation in OPERATIONS:
+            query = 'select value from marts."'+operation+'"'
+            assert reader.execute(query).fetchone() == (7,), (path, operation)
 """.replace('SERVED', repr(served)).replace(
     'OPERATIONS', repr((*operations, *folder_operations))).replace(
     'MARTS', repr(marts)))

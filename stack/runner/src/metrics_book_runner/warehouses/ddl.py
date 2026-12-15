@@ -120,6 +120,23 @@ def create_empty_view(
         ) from error
 
 
+def create_empty_table(
+    connection: duckdb.DuckDBPyConnection,
+    schema: str,
+    table: str,
+    columns: Sequence[tuple[str, str]],
+) -> None:
+    """A table of these names and types. A type may be in upper case, as DuckDB and
+    a run's record write it, and a name may be one of DuckDB's reserved words."""
+    select = ", ".join(
+        f'cast(null as {column_type(kind.lower())}) as "{identifier(name)}"'
+        for name, kind in columns
+    )
+    connection.execute(
+        f'create table "{identifier(schema)}"."{identifier(table)}" as select {select}'
+    )
+
+
 def attach_read_only(
     connection: duckdb.DuckDBPyConnection, database: Path, alias: str
 ) -> None:

@@ -1205,7 +1205,7 @@ def test_internal_model_needs_no_monitor_credentials(
         n: core["networks"][n] for n in ("query", "warehouse", "data")
     }
     assert model["volumes"] == {
-        n: core["volumes"][n] for n in ("marts", "anfra_config")
+        n: core["volumes"][n] for n in ("marts", "anfra_config", "anfra_scratch")
     }
     for container, name in (
         ("anfra", "PGPASSWORD"),

@@ -110,11 +110,14 @@ RUN --network=none export ANFRA_HOME=/tmp/anfra-unpack ANFRA_NO_UPDATE_NOTIFIER=
   && test -x /tmp/anfra-unpack/sidecars/anfra-canal-*
 
 # Keep compose last so a build without --target still uses the shared manifest.
+# Docker gives a new volume the owner and mode of the image's folder it covers,
+# so anfra's user owns its scratch volume.
 FROM project AS compose
 COPY --from=sidecars --chown=0:0 --chmod=0555 \
   /tmp/anfra-unpack/sidecars/anfra-node-* \
   /tmp/anfra-unpack/sidecars/anfra-canal-* \
   /home/anfra/.anfra/sidecars/
 USER 0
-RUN ln -s /data/anfra_config/data_sources.yml /repo/.anfra/data_sources.yml
+RUN ln -s /data/anfra_config/data_sources.yml /repo/.anfra/data_sources.yml \
+  && install -d -o 1000 -g 1000 -m 0700 /data/anfra_scratch
 USER 1000:1000
