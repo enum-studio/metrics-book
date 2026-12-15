@@ -1237,11 +1237,12 @@ export function createApp(
     const context = await deps.auth.$context;
     const error = c.req.query("error");
     const devSignIn = servedAuthRoutes(context).has("POST /dev/sign-in");
+    // An accepted claim keeps its expires_at, which no longer ends anything.
     const devEmail = devSignIn
       ? (
           await deps.pool.query<{ email: string }>(
             `select email from access_assignment where provider='dev' and email='dev@metrics-book.test'
-          and state in ('active','pending') and (expires_at is null or expires_at>now())
+          and (state='active' or (state='pending' and expires_at>now()))
           order by created_at,id limit 1`,
           )
         ).rows[0]?.email
