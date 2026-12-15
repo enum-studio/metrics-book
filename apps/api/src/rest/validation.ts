@@ -294,7 +294,7 @@ export const derivedErrors = new Map<string, readonly ExtraStatus[]>();
 
 /**
  * The OAuth scopes an operation needs besides the resource's own, by
- * operation id: the write scope its service checks. The document lists them
+ * operation id: the restricted scope its service checks. The document lists them
  * on the operation's `oauth2` requirement (openapi-contract.ts).
  */
 export const operationScopes = new Map<string, readonly string[]>();

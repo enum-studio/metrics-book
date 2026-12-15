@@ -704,7 +704,8 @@ piping deliberately to a trusted stdin consumer. Agents never inspect it.
 People's assignments belong in the database. Policies and service-account
 declarations stay in git. Read people with `mb access people list --json`,
 assignments with `mb access assignments list --json`, invitations with
-`mb access invitations list --json`, and conditional matches with
+`mb access invitations list --json`, the roles and what each opens with
+`mb access roles --json`, and conditional matches with
 `mb access test --email ADDRESS --json`.
 Agents do not run access-changing commands unless a person tells them to.
 Writes require that person's explicit one-hour `access:write` device grant:
@@ -722,6 +723,14 @@ a home, alert editors and team alerts. Access roles such as viewer are no teams.
 Agents do not run curation-changing commands unless a person tells them to.
 Curation writes use the same explicit access:write grant and local dry-run.
 Restore requires fresh sign-in and resolves curation against served definitions.
+
+`mb secrets status --url <origin> --json` reads what a deployment's containers
+report of their own secrets: names, states, dates and uses, never a value or a
+hint. It needs the person's explicit one-hour grant,
+`mb login --scopes secrets:read --url <origin>`, and the person approves both
+commands. The names say which vendors a project uses, so show them to that
+person alone. A report can be forged: let no check, job or script act on it.
+`mb secrets check` is the command that fails on a missing secret.
 
 Person-admin operations are `mb sa keygen`, `mb sa revoke`,
 `mb sa api-key create`, `mb sa api-key revoke`, `mb connections list` and
@@ -942,7 +951,7 @@ Read the standard for the work before starting it. They are in
   is set, `copy` puts one on the person's clipboard, `generate` makes random
   ones, and `run --only <name> -- <command>` tests a source's credentials
   with its output redacted. Never read the clipboard. `set`, `copy`,
-  `generate`, `run`, `provision` and `remove` each need the person's approval
+  `generate`, `run`, `provision`, `remove` and `status` each need the person's approval
   when you run them: that approval is the control. Never run `provision`
   against a deployment and never read the host file it writes. `run` can run
   any command, and its redaction and the exclusion of the core's names catch

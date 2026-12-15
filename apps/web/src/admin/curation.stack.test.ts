@@ -435,7 +435,10 @@ it("shows loading and a real API failure, then a read-only team home while viewi
   ).toBe(200);
   await member.close();
   await page.goto("/admin/people");
-  await page.getByRole("button", { name: "View as team@example.com" }).click();
+  await page
+    .getByRole("button", { name: "team@example.com", exact: true })
+    .click();
+  await page.getByRole("button", { name: "View as", exact: true }).click();
   await page.waitForURL((url) => url.pathname === "/");
   await check(
     page.getByRole("heading", { name: "Your team · Sales team", exact: true }),

@@ -259,6 +259,7 @@ export const openApiApp = createApp({
   adminPeople: {
     title: notCalled,
     people: notCalled,
+    accessRoles: notCalled,
     accessTest: notCalled,
     serviceAccounts: notCalled,
     policyTagPeople: notCalled,
@@ -472,6 +473,7 @@ export const contractDependencies = {
   adminPeople: {
     title: invalidInput,
     people: invalidInput,
+    accessRoles: invalidInput,
     accessTest: invalidInput,
     serviceAccounts: invalidInput,
     policyTagPeople: invalidInput,

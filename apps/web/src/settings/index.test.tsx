@@ -121,7 +121,7 @@ it.each([
   ["/settings/notifications", "Notifications", "Time zone"],
   ["/settings/alerts", "Alert rules", "Net sales down"],
   ["/settings/following", "Following", "Gross margin rate"],
-  ["/admin/people", "People", "Invitations"],
+  ["/admin/people", "People", "Domains and groups"],
   ["/admin/curation?team=finance", "Teams", "Gross margin rate"],
   ["/admin/service-accounts", "Service accounts", "Warehouse checks"],
   ["/admin/connections", "Workspace apps", "Metrics Book CLI"],

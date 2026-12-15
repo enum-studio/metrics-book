@@ -270,6 +270,7 @@ SECRETS_CORE_NAME: Final = "secrets.core_name"
 SECRETS_NOT_GENERATED: Final = "secrets.not_generated"
 SECRETS_RUN_FAILED: Final = "secrets.run_failed"
 SECRETS_CHECK: Final = "secrets.check"
+SECRETS_SCOPE_REQUIRED: Final = "secrets.scope_required"
 
 REMOTE_URL: Final = "remote.url"
 REMOTE_NETWORK: Final = "remote.network"

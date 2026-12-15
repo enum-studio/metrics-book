@@ -56,6 +56,7 @@ import { loadAdminActions } from "./auth/impersonation.js";
 import { createAccessManagement } from "./services/access-management.js";
 import { join } from "node:path";
 import { loadReportPreview } from "./spa/report-preview.js";
+import { createAccessRoles } from "./services/access-roles.js";
 import { createAdminPeople, heldRoles } from "./services/admin-people.js";
 import { monitoringEverRead } from "./services/ops-health.js";
 import { createOpsUsage } from "./services/ops-usage.js";
@@ -352,6 +353,7 @@ const secrets = createSecrets({
   audit,
   projectRoot: config.projectRoot,
   gitSha: config.gitSha,
+  baseUrl: config.publicBaseUrl,
 });
 const ops = createOpsRuntime({
   maskingKey: maskingKey(config.authSecret),
@@ -1052,6 +1054,13 @@ const app = createApp({
   }),
   metricOwners,
   adminPeople: createAdminPeople({
+    accessRoles: createAccessRoles({
+      pool: limiterPool,
+      authorizer,
+      datasets: catalog,
+      pages,
+      reports,
+    }),
     authorizer,
     metricOwners,
     pool: limiterPool,

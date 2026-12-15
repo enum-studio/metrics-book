@@ -201,6 +201,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/admin/access/roles": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * List the roles access can be given with
+     * @description Every role the project names or somebody holds, and what each opens by itself: the policies decide it as for a person who holds that role alone and no attribute. A role only a policy condition names is not listed, and giving it still works.
+     */
+    get: operations["list_access_roles"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v1/admin/audit": {
     parameters: {
       query?: never;
@@ -312,7 +332,7 @@ export interface paths {
     };
     /**
      * List the stack's secrets by name and state
-     * @description A person with the open permission on secrets gets the counts and when each container last reported, and a row for each secret they may list. No value and no hint is ever in it.
+     * @description A person with the open permission on secrets gets the counts and when each container last reported, and a row for each secret they may list. No value and no hint is ever in it. Takes the person's own browser session, or the CLI with secrets:read, which the device flow grants for at most one hour with no refresh. A report can be forged by a process that holds the jobs database login, so show the states to people and let nothing act on them.
      */
     get: operations["list_secrets"];
     put?: never;
@@ -332,7 +352,7 @@ export interface paths {
     };
     /**
      * Get the last four characters of secrets
-     * @description For each secret the person may see hints of: the last four characters of the value in each container that may show them, or an empty list where there is no hint to show. Containers can hold different values, so their hints can differ.
+     * @description For each secret the person may see hints of: the last four characters of the value in each container that may show them, or an empty list where there is no hint to show. Containers can hold different values, so their hints can differ. Takes the person's own browser session alone: no token reads a hint.
      */
     get: operations["read_secret_hints"];
     put?: never;
@@ -2781,6 +2801,39 @@ export interface components {
       };
       sign_in_url?: string;
     };
+    AccessRoles: {
+      datasets: number;
+      restricted_datasets: number;
+      roles: {
+        actions: string[];
+        /** @description What it may do as an admin. */
+        admin_actions: (
+          | "manage_access"
+          | "impersonate"
+          | "manage_credentials"
+          | "revoke_connection"
+          | "read_access"
+          | "read_audit"
+          | "test_alerts"
+        )[];
+        datasets: number;
+        /** @description The name a team's home gives it. */
+        heading: string | null;
+        /** @description Read runs and health, queue a run, roll back, discard deliveries. */
+        ops_actions: ("read" | "queue" | "rollback" | "discard")[];
+        pages: string[];
+        policy_tags: string[];
+        /** @description The record types it writes. One whose writers follow a metric's owner tag is listed for admin alone. */
+        record_types: string[];
+        reports: string[];
+        restricted_datasets: number;
+        restricted_domains: string[];
+        role: string;
+        /** @description True for a role shell.yml declares as a team. */
+        team: boolean;
+      }[];
+      truncated: boolean;
+    };
     ActionFields: {
       [key: string]: unknown;
     };
@@ -3916,6 +3969,7 @@ export interface components {
         | "access.admin_required"
         | "access.owner_cannot_query"
         | "access.scope_required"
+        | "secrets.scope_required"
         | "access.assignment_exists"
         | "access.stale_revision"
         | "access.last_admin"
@@ -5669,6 +5723,98 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["BodyTooLargeRefusal"];
+        };
+      };
+      /** @description The request limit was reached. */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthMessageRefusal"];
+        };
+      };
+      /** @description The request failed. */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthRefusal"];
+        };
+      };
+      /** @description A required service failed. */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description A required service is unavailable. */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthMessageRefusal"];
+        };
+      };
+    };
+  };
+  list_access_roles: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The authorized result. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AccessRoles"];
+        };
+      };
+      /** @description The request is invalid. */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description A valid API credential is required. */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AuthRefusal"];
+        };
+      };
+      /** @description The caller is not allowed. */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthRefusal"]
+            | components["schemas"]["OriginRefusal"];
         };
       };
       /** @description The request limit was reached. */

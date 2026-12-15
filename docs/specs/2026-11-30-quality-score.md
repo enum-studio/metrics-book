@@ -72,7 +72,7 @@ points in proportion, such as the share of columns described.
 |---|---|---|---|
 | Metric | Business owner assigned in the app (10); owning team tag (5) | Tests pass on the models it reads (15, share) | Inputs within their freshness target (15) |
 | Dataset | Owning team declared (10) | Tests pass on its models (20, share) | Inputs within their freshness target (20) |
-| dbt model | Owning team declared (10) | Primary key tested unique and not null (15); foreign keys have relationship tests (5, share); tests passing (15, share) | Built in the last run (10) |
+| dbt model | Owning team declared (10) | Primary key tested, one column unique and not null or several unique together (15); a mart's foreign keys have a relationship test, there or in a model the column comes from (5, share); tests passing (15, share) | Built in the last run (10) |
 | Source | Owning team declared (10) | Key tested unique and not null (10); tests passing (10, share) | Freshness target declared (10); loaded within its target (25) |
 
 "Within its freshness target" uses the same 36-hour rule as page freshness

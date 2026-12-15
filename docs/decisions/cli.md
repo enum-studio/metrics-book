@@ -214,6 +214,11 @@ origin-bound `access-write.json`. It neither replaces nor upgrades the read logi
 Read and ops grants cannot change access. Missing or expired scope returns
 `access.scope_required` with the selected origin's login suggestion.
 
+`mb secrets status` follows the same pattern with a scope of its own:
+`mb login --scopes secrets:read`, kept in `secrets-read.json`, and
+`secrets.scope_required` without it
+([Restricted scopes](auth.md#restricted-scopes)).
+
 Creates refuse duplicates; edits and revokes take an explicit revision.
 Revoke and suspend repeat safely. Dry-run produces a local metadata diff
 without HTTP, credential refresh or authorization. After an uncertain write,

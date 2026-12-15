@@ -339,6 +339,132 @@
         "required": ["applied", "actor", "affected_count", "changes", "diff"],
         "type": "object"
       },
+      "AccessRoles": {
+        "additionalProperties": false,
+        "properties": {
+          "datasets": {
+            "maximum": 9007199254740991,
+            "minimum": -9007199254740991,
+            "type": "integer"
+          },
+          "restricted_datasets": {
+            "maximum": 9007199254740991,
+            "minimum": -9007199254740991,
+            "type": "integer"
+          },
+          "roles": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "actions": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                "admin_actions": {
+                  "description": "What it may do as an admin.",
+                  "items": {
+                    "enum": [
+                      "manage_access",
+                      "impersonate",
+                      "manage_credentials",
+                      "revoke_connection",
+                      "read_access",
+                      "read_audit",
+                      "test_alerts"
+                    ],
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                "datasets": {
+                  "maximum": 9007199254740991,
+                  "minimum": -9007199254740991,
+                  "type": "integer"
+                },
+                "heading": {
+                  "description": "The name a team's home gives it.",
+                  "type": ["string", "null"]
+                },
+                "ops_actions": {
+                  "description": "Read runs and health, queue a run, roll back, discard deliveries.",
+                  "items": {
+                    "enum": ["read", "queue", "rollback", "discard"],
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                "pages": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                "policy_tags": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                "record_types": {
+                  "description": "The record types it writes. One whose writers follow a metric's owner tag is listed for admin alone.",
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                "reports": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                "restricted_datasets": {
+                  "maximum": 9007199254740991,
+                  "minimum": -9007199254740991,
+                  "type": "integer"
+                },
+                "restricted_domains": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                "role": {
+                  "type": "string"
+                },
+                "team": {
+                  "description": "True for a role shell.yml declares as a team.",
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "role",
+                "team",
+                "heading",
+                "admin_actions",
+                "ops_actions",
+                "datasets",
+                "restricted_datasets",
+                "restricted_domains",
+                "pages",
+                "reports",
+                "actions",
+                "record_types",
+                "policy_tags"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "truncated": {
+            "type": "boolean"
+          }
+        },
+        "required": ["roles", "datasets", "restricted_datasets", "truncated"],
+        "type": "object"
+      },
       "ActionFields": {
         "additionalProperties": {},
         "propertyNames": {
@@ -4600,6 +4726,7 @@
               "access.admin_required",
               "access.owner_cannot_query",
               "access.scope_required",
+              "secrets.scope_required",
               "access.assignment_exists",
               "access.stale_revision",
               "access.last_admin",
@@ -6266,7 +6393,7 @@
         "type": "http"
       },
       "cliToken": {
-        "description": "The Metrics Book CLI's access token for a person, from the device flow (mb login), sent as Authorization: Bearer <token>. It holds metrics:read, and for at most one hour access:write (Invite people, change their roles and change team curation. At most one hour, no refresh token. Never granted to a declared app.) or ops:write (Queue operational jobs, including rolling back what the stack serves. Never granted to a declared app or a service account.), with no refresh token. An operation lists the scope it needs.",
+        "description": "The Metrics Book CLI's access token for a person, from the device flow (mb login), sent as Authorization: Bearer <token>. It holds metrics:read, and for at most one hour access:write (Invite people, change their roles and change team curation. At most one hour, no refresh token. Never granted to a declared app.), ops:write (Queue operational jobs, including rolling back what the stack serves. Never granted to a declared app or a service account.) or secrets:read (Read the names and states of the stack's secrets, never a value or its last characters. At most one hour, no refresh token. Never granted to a declared app or a service account.), with no refresh token. An operation lists the scope it needs.",
         "scheme": "bearer",
         "type": "http"
       },
@@ -8621,6 +8748,135 @@
         "tags": ["Administration"]
       }
     },
+    "/api/v1/admin/access/roles": {
+      "get": {
+        "description": "Every role the project names or somebody holds, and what each opens by itself: the policies decide it as for a person who holds that role alone and no attribute. A role only a policy condition names is not listed, and giving it still works.",
+        "operationId": "list_access_roles",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccessRoles"
+                }
+              }
+            },
+            "description": "The authorized result."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "The request is invalid."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthRefusal"
+                }
+              }
+            },
+            "description": "A valid API credential is required."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Refusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AuthRefusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/OriginRefusal"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "The caller is not allowed."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Refusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AuthMessageRefusal"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "The request limit was reached."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Refusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AuthRefusal"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "The request failed."
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "A required service failed."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Refusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AuthMessageRefusal"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "A required service is unavailable."
+          }
+        },
+        "security": [
+          {
+            "cliToken": ["metrics:read"]
+          },
+          {
+            "sessionCookie": []
+          }
+        ],
+        "summary": "List the roles access can be given with",
+        "tags": ["Administration"]
+      }
+    },
     "/api/v1/admin/audit": {
       "get": {
         "operationId": "read_audit",
@@ -9917,7 +10173,7 @@
     },
     "/api/v1/admin/secrets": {
       "get": {
-        "description": "A person with the open permission on secrets gets the counts and when each container last reported, and a row for each secret they may list. No value and no hint is ever in it.",
+        "description": "A person with the open permission on secrets gets the counts and when each container last reported, and a row for each secret they may list. No value and no hint is ever in it. Takes the person's own browser session, or the CLI with secrets:read, which the device flow grants for at most one hour with no refresh. A report can be forged by a process that holds the jobs database login, so show the states to people and let nothing act on them.",
         "operationId": "list_secrets",
         "responses": {
           "200": {
@@ -10034,6 +10290,9 @@
         },
         "security": [
           {
+            "cliToken": ["metrics:read", "secrets:read"]
+          },
+          {
             "sessionCookie": []
           }
         ],
@@ -10043,7 +10302,7 @@
     },
     "/api/v1/admin/secrets/hints": {
       "get": {
-        "description": "For each secret the person may see hints of: the last four characters of the value in each container that may show them, or an empty list where there is no hint to show. Containers can hold different values, so their hints can differ.",
+        "description": "For each secret the person may see hints of: the last four characters of the value in each container that may show them, or an empty list where there is no hint to show. Containers can hold different values, so their hints can differ. Takes the person's own browser session alone: no token reads a hint.",
         "operationId": "read_secret_hints",
         "responses": {
           "200": {

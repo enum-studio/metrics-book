@@ -212,8 +212,9 @@
     cursor: pointer;
   }
 
+  /* Never so round that it reads as a radio, whatever the brand's corners. */
   input[type="checkbox"] {
-    border-radius: var(--radius-control);
+    border-radius: min(var(--radius-control), var(--space-1));
   }
 
   input[type="radio"] {

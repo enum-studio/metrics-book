@@ -456,6 +456,7 @@ function appWith(audit: AuditLog, auth = account.built.auth) {
       audit,
       projectRoot: root,
       gitSha: "a".repeat(40),
+      baseUrl: new URL(BASE),
     }),
     auth,
     apiKeys: apiKeyRuntime(api),
@@ -1281,6 +1282,7 @@ it.each(["viewer", "sales_viewer", "admin", "none", "service"])(
 
 it.each([
   ["GET", "/admin/people"],
+  ["GET", "/admin/access/roles"],
   ["POST", "/admin/access-test"],
   ["GET", "/admin/service-accounts"],
   ["GET", "/me/connections"],

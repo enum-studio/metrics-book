@@ -83,6 +83,7 @@ const deps = {
   adminPeople: {
     title: unreachable,
     people: unreachable,
+    accessRoles: unreachable,
     accessTest: unreachable,
     serviceAccounts: unreachable,
     policyTagPeople: unreachable,
@@ -773,6 +774,7 @@ const PINNED_REST_PATHS: readonly string[] = [
   "/api/v1/admin/access/changes",
   "/api/v1/admin/access/invitations",
   "/api/v1/admin/access/password-links",
+  "/api/v1/admin/access/roles",
   "/api/v1/admin/audit",
   "/api/v1/admin/connections",
   "/api/v1/admin/connections/:id",
@@ -965,10 +967,13 @@ describe("every REST endpoint", () => {
     // gets what of either.
     // 144 and 145: /api/v1/map-tiles and one of its tiles, the street map of the
     // places the pages name; rest/map-tiles_security_test.ts proves who reads them.
-    // 146: /api/v1/catalog/models/:name/pages, the pages that use a model. The
+    // 146: /api/v1/admin/access/roles, the project's roles and what each opens.
+    // The walk above proves it refuses without a credential, and
+    // services/admin-people_security_test.ts that only an admin reads it.
+    // 147: /api/v1/catalog/models/:name/pages, the pages that use a model. The
     // walk above proves it refuses without a credential, and
     // services/catalog-facts_security_test.ts which pages it names to whom.
-    expect(paths.size).toBe(146);
+    expect(paths.size).toBe(147);
     for (const path of [
       "/api/v1/cache",
       "/api/v1/alerts",
