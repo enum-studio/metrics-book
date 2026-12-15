@@ -273,6 +273,28 @@ metric average_order_value_excl_vat {
   `definition:` only points at a dbt column, because then the words are the
   only place the calculation is visible.
 
+## What a report is for
+
+Each report says what it is for in its page file, under `about:`: one row per
+question, at most four.
+
+```yaml
+about:
+  - question: Which channels bring customers who come back?
+    decision: Which channels get more budget.
+    action: The marketing lead moves budget at the monthly review.
+```
+
+- **Question:** what a reader asks when they open the report, as a question.
+- **Decision:** what the answer helps someone choose between.
+- **Action:** who does what next.
+
+Write one plain sentence each, of at most 500 characters on one line. A report
+that answers none of the three, or a question with no decision behind it, is a
+reason to change or drop the report. A guide needs no `about:`, and a sub page
+without one takes its parent's. `conventions.yml` may add sections of the
+project's own, such as the meeting a report is for (`documentation.page`).
+
 ## Dimension names
 
 A dimension is named like the mart column it reads, so the column rules in

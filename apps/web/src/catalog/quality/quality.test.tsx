@@ -7,6 +7,7 @@ import type { ChartOption } from "../../charts/echarts";
 import {
   ordinal,
   qualityQuery,
+  resourceLink,
   resourceQualityQuery,
   type ProjectQuality,
   type ResourceQuality,
@@ -32,7 +33,7 @@ const chart = vi.hoisted(() => ({
 vi.mock("../../charts/echarts", () => ({ echarts: { init: () => chart } }));
 const theme = vi.hoisted(() => ({
   roles: { ink: "ink-role" },
-  categorical: ["cat-1", "cat-2", "cat-3", "cat-4"],
+  categorical: ["cat-1", "cat-2", "cat-3", "cat-4", "cat-5"],
   echarts: {},
 }));
 vi.mock("../../charts/theme", () => ({ useChartTheme: () => theme }));
@@ -105,6 +106,7 @@ const PROJECT: ProjectQuality = {
     model: type(55, 9, 3),
     dataset: type(80, 2, 0),
     source: type(40, 4, 2),
+    page: type(50, 6, 2),
   },
   areas: [
     { area: "sales", score: 72, count: 8, poor: 0 },
@@ -121,6 +123,7 @@ const EMPTY: ProjectQuality = {
     model: type(null, 0, 0),
     dataset: type(null, 0, 0),
     source: type(null, 0, 0),
+    page: type(null, 0, 0),
   },
   areas: [],
   gaps: [],
@@ -325,6 +328,7 @@ it("shows the project's band in words, each type's Poor count and areas lowest f
   const types = document.querySelector('[aria-label="Score by type"]');
   expect(types?.textContent).toContain("Metrics701 poor of 12");
   expect(types?.textContent).toContain("Sources402 poor of 4");
+  expect(types?.textContent).toContain("Reports502 poor of 6");
   const areas = [
     ...document.querySelectorAll('[aria-label="Metrics by area"] tbody th'),
   ].map((cell) => cell.textContent);
@@ -343,6 +347,14 @@ it("shows the project's band in words, each type's Poor count and areas lowest f
   );
   const option = chart.setOption.mock.calls.at(-1)?.[0];
   expect(JSON.stringify(option)).toContain('"xAxis":"2026-10-05"');
+});
+
+it("opens a report's gap on the report, and names its checks", () => {
+  expect(resourceLink("page", "partners/[partner]")).toMatchObject({
+    to: "/pages/$",
+    params: { _splat: "partners/[partner]" },
+  });
+  expect(checkName("decision")).toBe("The decision it helps with");
 });
 
 it("keeps the who filter and the chart switch in the URL", async () => {
@@ -367,7 +379,7 @@ it("keeps the who filter and the chart switch in the URL", async () => {
   expect(link("By type").getAttribute("aria-current")).toBe("page");
   expect(
     document.querySelector('[aria-label="Legend"]')?.textContent,
-  ).toContain("Metrics64dbt models64Datasets64Sources64");
+  ).toContain("Metrics64dbt models64Datasets64Sources64Reports64");
 });
 
 it("asks for the next page of gaps with its cursor when Show more is pressed", async () => {
@@ -688,7 +700,7 @@ it("leaves the File cell empty for a check with no file", async () => {
 });
 
 it("names every check id the score defines", () => {
-  expect(CHECK_IDS).toHaveLength(28);
+  expect(CHECK_IDS).toHaveLength(31);
   for (const id of CHECK_IDS) {
     expect(checkName(id)).not.toBe(id);
     expect(checkName(id)).toMatch(/^[A-Z][A-Za-z ]+$/);

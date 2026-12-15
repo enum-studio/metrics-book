@@ -397,6 +397,7 @@ function appWith(audit: AuditLog, auth = account.built.auth) {
       pool: fixture.pool,
       authorizer,
       catalog: common.catalog,
+      pages: bookPages,
       audit,
     }),
     teamAlerts: createTeamAlerts({

@@ -234,6 +234,7 @@ const tags = [
   "0136_alert_condition_range",
   "0137_record_day_targets",
   "0138_secret_reports",
+  "0139_quality_page",
 ];
 const lastIndex = journal.entries.length - 1;
 const journalTags = journal.entries.slice(17).map((entry) => entry.tag);

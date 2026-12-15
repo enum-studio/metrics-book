@@ -41119,7 +41119,7 @@
             "in": "query",
             "name": "type",
             "schema": {
-              "enum": ["metric", "model", "dataset", "source"],
+              "enum": ["metric", "model", "dataset", "source", "page"],
               "type": "string"
             }
           },
@@ -41253,7 +41253,8 @@
                                   "metric",
                                   "model",
                                   "dataset",
-                                  "source"
+                                  "source",
+                                  "page"
                                 ],
                                 "type": "string"
                               },
@@ -41513,6 +41514,64 @@
                           ],
                           "type": "object"
                         },
+                        "page": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "count": {
+                              "maximum": 9007199254740991,
+                              "minimum": -9007199254740991,
+                              "type": "integer"
+                            },
+                            "documentation_score": {
+                              "type": ["number", "null"]
+                            },
+                            "history": {
+                              "items": {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "documentation_score": {
+                                    "type": "number"
+                                  },
+                                  "merged": {
+                                    "type": "boolean"
+                                  },
+                                  "score": {
+                                    "type": "number"
+                                  },
+                                  "week": {
+                                    "format": "date",
+                                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$",
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "week",
+                                  "score",
+                                  "documentation_score",
+                                  "merged"
+                                ],
+                                "type": "object"
+                              },
+                              "type": "array"
+                            },
+                            "poor": {
+                              "maximum": 9007199254740991,
+                              "minimum": -9007199254740991,
+                              "type": "integer"
+                            },
+                            "score": {
+                              "type": ["number", "null"]
+                            }
+                          },
+                          "required": [
+                            "score",
+                            "documentation_score",
+                            "count",
+                            "poor",
+                            "history"
+                          ],
+                          "type": "object"
+                        },
                         "source": {
                           "additionalProperties": false,
                           "properties": {
@@ -41572,7 +41631,13 @@
                           "type": "object"
                         }
                       },
-                      "required": ["metric", "model", "dataset", "source"],
+                      "required": [
+                        "metric",
+                        "model",
+                        "dataset",
+                        "source",
+                        "page"
+                      ],
                       "type": "object"
                     }
                   },
@@ -41739,7 +41804,7 @@
             "name": "kind",
             "required": true,
             "schema": {
-              "enum": ["metric", "model", "dataset", "source"],
+              "enum": ["metric", "model", "dataset", "source", "page"],
               "type": "string"
             }
           },
@@ -41889,7 +41954,13 @@
                           "type": "string"
                         },
                         "kind": {
-                          "enum": ["metric", "model", "dataset", "source"],
+                          "enum": [
+                            "metric",
+                            "model",
+                            "dataset",
+                            "source",
+                            "page"
+                          ],
                           "type": "string"
                         },
                         "label": {

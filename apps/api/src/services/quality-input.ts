@@ -1,11 +1,18 @@
 import { z } from "zod";
+import { validPagePath } from "../access/page-catalog.js";
 
 /*
  * The quality score's names, bands and inputs, with no database or service
  * behind them (docs/specs/2026-11-30-quality-score.md).
  */
 
-export const QUALITY_KINDS = ["metric", "model", "dataset", "source"] as const;
+export const QUALITY_KINDS = [
+  "metric",
+  "model",
+  "dataset",
+  "source",
+  "page",
+] as const;
 export type QualityKind = (typeof QUALITY_KINDS)[number];
 export const QUALITY_WHO = ["git", "app", "measured"] as const;
 
@@ -18,15 +25,20 @@ export function band(score: number | null): Band | null {
   return score >= 80 ? "good" : score >= 50 ? "fair" : "poor";
 }
 
-/** One path segment, as quality_score_resource_key_check allows. */
-export const qualityResourceKey = z
-  .string()
-  .min(1)
-  .max(300)
-  .refine(
-    (value) => value.isWellFormed() && !/[\s\p{Cc}/]/u.test(value),
-    "Use the resource's catalog name.",
-  );
+export const qualityResourceKey = z.string().min(1).max(300);
+/**
+ * A key as quality_score_resource_key_check allows it for its kind: a page's
+ * is its path, every other resource's is one path segment.
+ */
+export const validQualityKey = ({
+  kind,
+  key,
+}: {
+  kind: QualityKind;
+  key: string;
+}) =>
+  key.isWellFormed() &&
+  (kind === "page" ? validPagePath(key) : !/[\s\p{Cc}/]/u.test(key));
 
 /** Where a gap list continues: after this gain, kind and key. */
 export type GapCursor = { gain: string; kind: QualityKind; key: string };
@@ -40,7 +52,8 @@ const cursorShape = z
     z.enum(QUALITY_KINDS),
     qualityResourceKey,
   ])
-  .transform(([gain, kind, key]) => ({ gain, kind, key }));
+  .transform(([gain, kind, key]) => ({ gain, kind, key }))
+  .refine(validQualityKey);
 export function decodeCursor(text: string): GapCursor | null {
   try {
     const parsed = cursorShape.safeParse(

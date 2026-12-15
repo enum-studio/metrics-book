@@ -1,5 +1,9 @@
 # template: ecommerce@1
 page: Operations and returns
+about:
+  - question: Do orders arrive on time, and why do items come back?
+    decision: Which carrier, product or process to change.
+    action: The operations lead takes the largest reason for returns to the team that can remove it.
 filters:
   - period
   - compare

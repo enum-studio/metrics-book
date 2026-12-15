@@ -16,6 +16,7 @@ export const LINE_LOOK = {
   model: { cat: 1, width: 2, dash: "dashed" },
   dataset: { cat: 2, width: 2, dash: "dotted" },
   source: { cat: 3, width: 1.5, dash: [8, 3, 2, 3] },
+  page: { cat: 4, width: 1.5, dash: [3, 3] },
 } as const satisfies Record<
   string,
   { cat: number; width: number; dash: "solid" | "dashed" | "dotted" | number[] }

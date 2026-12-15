@@ -1,5 +1,9 @@
 # template: ecommerce@1
 page: Management overview
+about:
+  - question: Is the shop on track for the period?
+    decision: Which number needs a closer look this week.
+    action: The owner of the number that slipped opens its page and says what they will do.
 filters:
   - period
   - compare

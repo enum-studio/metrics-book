@@ -16,13 +16,15 @@ export type Check = ResourceQuality["checks"][number];
 export type Gap = ProjectQuality["gaps"][number];
 
 /** The types in the order the spec weighs them: metrics first. */
-export const KINDS = ["metric", "model", "dataset", "source"] as const;
+export const KINDS = ["metric", "model", "dataset", "source", "page"] as const;
 
 export const KIND_WORDS: Record<QualityKind, { one: string; many: string }> = {
   metric: { one: "Metric", many: "Metrics" },
   model: { one: "dbt model", many: "dbt models" },
   dataset: { one: "Dataset", many: "Datasets" },
   source: { one: "Source", many: "Sources" },
+  // A page of the project; the app calls it a report.
+  page: { one: "Report", many: "Reports" },
 };
 
 export const BAND_WORDS: Record<Band, string> = {
@@ -87,7 +89,7 @@ export const resourceQualityQuery = (kind: QualityKind, key: string) =>
     },
   });
 
-/** The page a scored resource lives on, opened on its Quality tab. */
+/** The page a scored resource lives on, opened on its Quality tab where it has one. */
 export function resourceLink(kind: QualityKind, key: string) {
   switch (kind) {
     case "metric":
@@ -114,6 +116,8 @@ export function resourceLink(kind: QualityKind, key: string) {
         params: { node: `raw_table:${key}` },
         search: { tab: "quality" },
       });
+    case "page":
+      return linkOptions({ to: "/pages/$", params: { _splat: key } });
   }
 }
 

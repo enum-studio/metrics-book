@@ -2,11 +2,13 @@
 
 import os
 import re
+import shlex
 import time
-from dataclasses import asdict
+from collections.abc import Mapping
+from dataclasses import asdict, dataclass
 from difflib import unified_diff
 from pathlib import Path
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 
 import typer
 import yaml
@@ -14,10 +16,12 @@ import yaml
 from metrics_book.brand.assets import ensure_inside, safe_write
 from metrics_book.commands import DryRunOption, JsonOption, project_unusable
 from metrics_book.commands.reports import download_preview
+from metrics_book.conventions.load import load_conventions
 from metrics_book.output import codes
 from metrics_book.output.dry_run import atomic_applied, preview
 from metrics_book.output.refusal import refuse
 from metrics_book.output.result import Result, emit, refusing
+from metrics_book.page_about import MAX_QUESTIONS, applying
 from metrics_book.page_catalog import EXPORTS
 from metrics_book.project import ProjectError, load_project, parse_yaml, validate
 from metrics_book.project.pages import (
@@ -28,6 +32,7 @@ from metrics_book.project.pages import (
     load_shell,
     page_filters,
 )
+from metrics_book.quality.templates import Documentation
 from metrics_book.remote.client import remote_client
 from metrics_book.remote.contracts import JsonObject, json_value
 from metrics_book.remote.options import UrlOption
@@ -55,6 +60,10 @@ app = typer.Typer(
 )
 PAGE_CODES = (
     codes.PROJECT_UNUSABLE,
+    codes.PAGES_ABOUT_MISSING,
+    codes.PAGES_ABOUT_REPEATED,
+    codes.PAGES_ABOUT_TOO_MANY,
+    codes.PAGES_ABOUT_UNKNOWN_SECTION,
     codes.PAGES_EXISTS,
     codes.PAGES_SUBPAGE_ENTITY,
     codes.PAGES_SUBPAGE_NESTED,
@@ -66,6 +75,13 @@ PAGE_CODES = (
     codes.SYMLINK,
     codes.OUTSIDE_PROJECT,
 )
+
+# What the refusal suggests for an answer that was not given.
+EXAMPLES = {
+    "question": "Which partners grow?",
+    "decision": "Who gets more space.",
+    "action": "The partner manager calls them.",
+}
 
 
 def _root() -> Path:
@@ -82,6 +98,34 @@ def add_page(
         str, typer.Argument(help="Page path under pages/; the .yml suffix is optional.")
     ],
     title: Annotated[str, typer.Option("--title", help="The page title.")],
+    question: Annotated[
+        list[str] | None,
+        typer.Option(
+            "--question", help="A question the report answers; repeat up to four times."
+        ),
+    ] = None,
+    decision: Annotated[
+        list[str] | None,
+        typer.Option(
+            "--decision", help="The decision each question helps with, in order."
+        ),
+    ] = None,
+    action: Annotated[
+        list[str] | None,
+        typer.Option("--action", help="Who then does what, for each question."),
+    ] = None,
+    answer: Annotated[
+        list[str] | None,
+        typer.Option(
+            "--answer",
+            help="name=text for a section the project added to the page template, "
+            "such as how_often=Weekly.",
+        ),
+    ] = None,
+    kind: Annotated[
+        Literal["dashboard", "guide"],
+        typer.Option(help="dashboard is a report; a guide needs no answers."),
+    ] = "dashboard",
     dry_run: DryRunOption = False,
     json_output: JsonOption = False,
 ) -> None:
@@ -94,7 +138,14 @@ def add_page(
     its own. A sub page of an entity page, such as partners/[partner]/usage,
     is a tab read for the same entity: /pages/partners/P-1/usage.
 
-    Example: mb page add partners/overview --title "Partners overview" --dry-run --json
+    A report says what it is for before it is built: each question it answers,
+    the decision that follows and who acts on it. They go under about: in the
+    page file. A guide (--kind guide) and a sub page need none; a sub page takes
+    its parent's. conventions.yml changes the sections (documentation.page).
+
+    Example: mb page add partners/overview --title "Partners overview"
+    --question "Which partners grow?" --decision "Who gets more space."
+    --action "The partner manager calls them." --dry-run --json
     """
     root = _root()
     path = path.removesuffix(".yml")
@@ -122,13 +173,31 @@ def add_page(
             suggestion="Choose a new page path",
         )
     ensure_inside(root, target)
-    document = {"page": title, "sections": [{"blocks": []}]}
+    listing = _parent_listing(root, path)
+    given = _Answers(
+        {
+            "question": question or [],
+            "decision": decision or [],
+            "action": action or [],
+        },
+        answer or [],
+    )
+    parent = path.rpartition("/")[0]
+    optional = kind == "guide" or (
+        bool(parent) and (root / f"pages/{parent}.yml").is_file()
+    )
+    about = _about(root, path, title, given, optional=optional)
+    document = {
+        "page": title,
+        **({"kind": kind} if kind != "dashboard" else {}),
+        **({"about": about} if about else {}),
+        "sections": [{"blocks": []}],
+    }
     try:
         validate(relative, document, "page")
     except ProjectError as error:
         raise project_unusable(error) from error
-    text = yaml.safe_dump(document, sort_keys=False)
-    listing = _parent_listing(root, path)
+    text = yaml.safe_dump(document, sort_keys=False, allow_unicode=True)
 
     def write(base: Path) -> None:
         safe_write(base, base / relative, text.encode())
@@ -164,6 +233,103 @@ def add_page(
         else f"Added {relative}"
         + (f" and listed it in {listing[0]}" if listing else ""),
     )
+
+
+@dataclass(frozen=True)
+class _Answers:
+    """What the flags gave: the core sections by id, in order, and --answer."""
+
+    core: Mapping[str, list[str]]
+    own: list[str]
+
+
+def _about(
+    root: Path, path: str, title: str, given: _Answers, *, optional: bool
+) -> list[dict[str, str]]:
+    """The about: rows of a new page, or a refusal that shows the command that
+    passes. `optional` pages may leave them out, never half write them."""
+    try:
+        loaded = load_conventions(root)
+    except ProjectError as error:
+        raise project_unusable(error) from error
+    template = (loaded.documentation if loaded else Documentation()).template("page")
+    # A new page has no labels, so a section that asks for one does not apply.
+    sections = applying(template, [])
+    core = [s.id for s in sections if s.origin == "core"]
+    own = [s for s in sections if s.origin == "project"]
+
+    def refused(code: str, rule: str, field: str, value: str, suggestion: str) -> Any:
+        return refuse(
+            code, rule, field=field, value=value, suggestion=suggestion, exit_code=2
+        )
+
+    # Without any core section left there are no rows to count.
+    asked = max((len(texts) for texts in given.core.values()), default=0)
+    parts = ["mb page add", shlex.quote(path), "--title", shlex.quote(title)]
+    for index in range(max(asked, 1) if core else 0):
+        for name in core:
+            texts = given.core[name]
+            text = texts[index] if index < len(texts) else EXAMPLES[name]
+            parts += [f"--{name}", shlex.quote(text)]
+    answers: dict[str, str] = {}
+    for entry in given.own:
+        name, separator, text = entry.partition("=")
+        if not separator or name not in {s.id for s in own}:
+            raise refused(
+                codes.PAGES_ABOUT_UNKNOWN_SECTION,
+                "--answer is name=text, for a section this project added to the "
+                "page template",
+                "--answer",
+                name,
+                "Use " + " or ".join(f"--answer {s.id}=..." for s in own)
+                if own
+                else "Leave --answer out, or add the section under "
+                "documentation.page.sections in conventions.yml",
+            )
+        if name in answers:
+            raise refused(
+                codes.PAGES_ABOUT_REPEATED,
+                "A project's own section is answered once per report",
+                "--answer",
+                name,
+                f"Pass --answer {name}=... once",
+            )
+        answers[name] = text
+    required = [s.id for s in own if s.required]
+    for name in [*required, *(n for n in answers if n not in required)]:
+        parts += ["--answer", shlex.quote(f"{name}={answers.get(name, '...')}")]
+    command = " ".join(parts)
+    for name, texts in given.core.items():
+        if texts and name not in core:
+            raise refused(
+                codes.PAGES_ABOUT_UNKNOWN_SECTION,
+                f"This project's page template has no section {name}",
+                f"--{name}",
+                name,
+                command,
+            )
+    if asked > MAX_QUESTIONS:
+        raise refused(
+            codes.PAGES_ABOUT_TOO_MANY,
+            f"A report answers at most {MAX_QUESTIONS} questions",
+            "--question",
+            str(asked),
+            f"Keep {MAX_QUESTIONS}, or add a second report",
+        )
+    if optional and not asked and not answers:
+        return []
+    missing = [n for n in core if len(given.core[n]) < max(asked, 1)]
+    missing += [n for n in required if n not in answers]
+    if missing:
+        raise refused(
+            codes.PAGES_ABOUT_MISSING,
+            "A report says " + ", ".join(s.name.lower() for s in sections),
+            f"--{missing[0]}" if missing[0] in core else "--answer",
+            ", ".join(missing),
+            command,
+        )
+    rows = [{name: given.core[name][index] for name in core} for index in range(asked)]
+    return [*rows, answers] if answers else rows
 
 
 def _parent_listing(root: Path, path: str) -> tuple[str, str] | None:

@@ -3673,18 +3673,23 @@ mb page add [OPTIONS] PATH
 **Options**
 
 - `--title VALUE`: The page title. Required.
+- `--question VALUE`: A question the report answers; repeat up to four times.
+- `--decision VALUE`: The decision each question helps with, in order.
+- `--action VALUE`: Who then does what, for each question.
+- `--answer VALUE`: name=text for a section the project added to the page template, such as how_often=Weekly.
+- `--kind VALUE`: dashboard is a report; a guide needs no answers. Default: `"dashboard"`.
 - `--dry-run`: Check and show the change as a diff; write nothing. Default: `false`.
 - `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
 
 **Example**
 
 ```bash
-mb page add partners/overview --title "Partners overview" --dry-run --json
+mb page add partners/overview --title "Partners overview"
 ```
 
 **Refusal codes**
 
-`project.unusable`, `pages.exists`, `pages.subpage_entity`, `pages.subpage_nested`, `pages.subpage_orphan`, `pages.subpage_unlisted`, `transaction.busy`, `transaction.rollback_failed`, `filesystem.error`, `brand.symlink`, `brand.outside_project`, `usage`.
+`project.unusable`, `pages.about_missing`, `pages.about_repeated`, `pages.about_too_many`, `pages.about_unknown_section`, `pages.exists`, `pages.subpage_entity`, `pages.subpage_nested`, `pages.subpage_orphan`, `pages.subpage_unlisted`, `transaction.busy`, `transaction.rollback_failed`, `filesystem.error`, `brand.symlink`, `brand.outside_project`, `usage`.
 
 ### `mb page export`
 
@@ -3839,7 +3844,7 @@ mb quality [OPTIONS]
 
 - `--local`: Score documentation and in-git checks from the working tree, with no sign-in. Default: `false`.
 - `--fixable`: Keep only gaps fixed through a pull request. Default: `false`.
-- `--type VALUE`: Only metric, model, dataset or source resources.
+- `--type VALUE`: Only metric, model, dataset, source or page resources.
 - `--area VALUE`: Only metrics in this area.
 - `--manifest VALUE`: With --local, read this dbt manifest.json instead of running dbt parse.
 - `--url VALUE`: Deployment origin; overrides MB_URL and the saved login.

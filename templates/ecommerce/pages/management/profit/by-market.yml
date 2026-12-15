@@ -2,6 +2,10 @@
 page: Profit by market
 tab: By market
 subtitle: What each shipping country earns before marketing.
+about:
+  - question: Which countries earn money before marketing?
+    decision: Where to grow, and where to change prices or shipping terms.
+    action: The market owner reviews shipping and returns in the country with the lowest margin.
 filters:
   - period
   - compare

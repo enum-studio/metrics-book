@@ -7,7 +7,8 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
-from metrics_book import guide_tree, reading_time
+from metrics_book import guide_tree, page_about, reading_time
+from metrics_book.conventions.load import load_conventions
 from metrics_book.output import codes
 from metrics_book.output.refusal import Refusal, RefusalError
 from metrics_book.project import ProjectError, parse_yaml
@@ -28,6 +29,7 @@ from metrics_book.project.pages import (
 )
 from metrics_book.project.ui import UI_CODES, default_ui
 from metrics_book.project.writes import load_writes
+from metrics_book.quality.templates import Documentation
 from metrics_book.semantic_rules.aml import AmlBlock, read_repo
 from metrics_book.semantic_rules.pages import (
     check_pages,
@@ -275,6 +277,8 @@ def page_catalog_json(project_root: Path) -> str:
 
     pages = []
     project_pages = load_pages(project_root)
+    loaded = load_conventions(project_root)
+    template = (loaded.documentation if loaded else Documentation()).template("page")
     for page in [*project_pages, *core_documents]:
         document = page.document
         dimension = None
@@ -372,6 +376,11 @@ def page_catalog_json(project_root: Path) -> str:
                 "subpages": list(page.subpages),
                 "tab": document.get("tab", "Overview" if page.subpages else page.title),
                 "subtitle": document.get("subtitle", ""),
+                **(
+                    {"about": about}
+                    if (about := page_about.about_of(page, project_pages, template))
+                    else {}
+                ),
                 "kind": page.kind,
                 "parameter": page.parameter,
                 "dimension": dimension,

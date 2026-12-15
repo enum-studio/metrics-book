@@ -348,6 +348,10 @@ ops.pending
 ops.request_failed
 ops.write_uncertain
 page.too_many_queries
+pages.about_missing
+pages.about_repeated
+pages.about_too_many
+pages.about_unknown_section
 pages.app_guide_too_long
 pages.area_too_long
 pages.block_export_off

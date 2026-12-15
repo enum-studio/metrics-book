@@ -53,6 +53,7 @@ NODE_PREFIX = {
     "dataset": "dataset",
     "model": "dbt_model",
     "source": "raw_table",
+    "page": "page",
 }
 # apps/api/src/services/page-freshness.ts: INPUT_BEHIND_HOURS.
 INPUT_BEHIND_HOURS = 36

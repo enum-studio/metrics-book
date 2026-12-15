@@ -1,5 +1,9 @@
 # template: ecommerce@1
 page: Products
+about:
+  - question: Which products bring in the sales?
+    decision: Which products deserve more attention, space or stock.
+    action: The buyer opens a product and notes what to change.
 filters:
   - period
   - compare

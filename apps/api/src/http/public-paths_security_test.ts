@@ -869,7 +869,7 @@ const PINNED_REST_PATHS: readonly string[] = [
   "/api/v1/pages/:path{.+}/preview",
   "/api/v1/pages/:path{.+}/read",
   "/api/v1/quality",
-  "/api/v1/quality/:kind/:key",
+  "/api/v1/quality/:kind/:key{.+}",
   "/api/v1/query",
   "/api/v1/query-results/:csv_id{[^\\x2f]+\\.csv}",
   "/api/v1/query-results/:id",
@@ -1001,7 +1001,7 @@ describe("every REST endpoint", () => {
     expect(paths.has("/api/v1/book")).toBe(true);
     expect(paths.has("/api/v1/book/areas/:area")).toBe(true);
     expect(paths.has("/api/v1/quality")).toBe(true);
-    expect(paths.has("/api/v1/quality/:kind/:key")).toBe(true);
+    expect(paths.has("/api/v1/quality/:kind/:key{.+}")).toBe(true);
 
     for (const path of [
       "top",
@@ -1070,7 +1070,7 @@ it("walks every route group mounted by app.ts", () => {
     catalogRoutes: "/api/v1/catalog/tree",
     modelSqlRoutes: "/api/v1/catalog/models/:name/sql",
     modelTestsRoutes: "/api/v1/catalog/models/:name/tests",
-    qualityRoutes: "/api/v1/quality/:kind/:key",
+    qualityRoutes: "/api/v1/quality/:kind/:key{.+}",
     modelPreviewRoutes: "/api/v1/catalog/models/:name/preview",
     modelProfileRoutes: "/api/v1/catalog/models/:name/profile",
     metricValuesRoutes: "/api/v1/metrics/:name/values",

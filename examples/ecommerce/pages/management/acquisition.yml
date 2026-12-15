@@ -1,5 +1,9 @@
 # template: ecommerce@1
 page: Acquisition
+about:
+  - question: Does marketing bring new customers at a price they pay back?
+    decision: Which channels get more budget and which get less.
+    action: The marketing lead moves budget from the channels with the lowest return.
 filters:
   - period
   - compare

@@ -721,7 +721,7 @@ const myMetrics = createMyMetrics({
   pages,
   pageService,
 });
-const quality = createQualityService(services);
+const quality = createQualityService({ ...services, pages });
 const recents = createRecents({
   pool: limiterPool,
   audit,

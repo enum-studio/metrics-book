@@ -745,3 +745,27 @@ block out, as before.
 
 This stops being right if the proof learns to drop one output of a query
 instead of refusing it; then the read needs no decision of its own.
+
+## A report says what it is for, in its own file
+
+A page file may hold `about:`: one row per question, each with the decision the
+answer helps with and the action that follows. The sections come from the `page`
+template in `conventions.yml`, the same mechanism the other types use, so a
+project adds the questions its own meetings need or turns a core one off.
+
+- **In the page file, beside its blocks.** Whoever changes the page sees what it
+  is for, and the reason goes through the same review. The alternative, a screen
+  in the app, would let the two drift apart.
+- **Rows, not three fixed keys.** A page often answers two or three questions,
+  each with a decision of its own. Past four the page does too much, and
+  `mb check` refuses a fifth.
+- **A missing answer warns, and lowers the score.** A refusal would fail every
+  existing project on upgrade. A project that wants it stricter sets
+  `required: true`. `mb page add` does refuse, since a new page has no such past.
+- **Access follows the page.** The answers are readable by whoever may open the
+  page, and a sub page needs its parent too. A page's score, its gaps and its
+  rank are read through the same decision (`pageResourcesOf`).
+- **Guides are exempt, and a sub page takes its parent's** unless it has its own.
+
+This stops being right if reports are built by people who never touch a page
+file; then the answers need an editor in the app.

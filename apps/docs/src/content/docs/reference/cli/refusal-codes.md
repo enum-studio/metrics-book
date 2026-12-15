@@ -99,6 +99,10 @@ and add a line under Changes. Do not delete the row.
 | `pages.column_label_empty` | current |
 | `pages.column_label_long` | current |
 | `pages.statement_fact` | current |
+| `pages.about_missing` | current |
+| `pages.about_unknown_section` | current |
+| `pages.about_repeated` | current |
+| `pages.about_too_many` | current |
 | `partial_build_mart_unserved` | current |
 | `partial_build_synced_mart_skipped` | current |
 | `partial_build_unsupported` | current |
@@ -1043,6 +1047,12 @@ owner and decides access; a label never does (`docs/decisions/access.md`).
 
 - 2026-12-15: `policy_tags.new_locks_held` added. A chain that would lock columns
   readers use today stops before publish, and the served run keeps serving.
+- 2026-12-15: `pages.about_missing`, `pages.about_unknown_section`,
+  `pages.about_repeated` and `pages.about_too_many` added for a page's `about:`
+  rows. The first is a warning for a page that does not say what it is for,
+  unless `conventions.yml` makes the section `required`, and a refusal from
+  `mb page add` without the answers. The others refuse a section the template
+  does not have, a project section answered twice and a fifth question.
 - 2026-12-15: `policy_tags.later_run_unread` added, a warning. `mb check`
   cannot compile the SQL a later run of an incremental model builds, so it judged
   only the first build's. `policy_tags.lineage_untagged` now also reads that SQL,

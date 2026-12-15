@@ -16,7 +16,7 @@ from metrics_book.quality.build import manifest_for, quality_document
 from metrics_book.remote.client import execute_read
 from metrics_book.remote.options import UrlOption
 
-TYPES = ("metric", "model", "dataset", "source")
+TYPES = ("metric", "model", "dataset", "source", "page")
 PAGE_SIZE = 200
 # Pages followed before the reply is called endless.
 MAX_PAGES = 500
@@ -241,7 +241,9 @@ def command(
     ] = False,
     kind: Annotated[
         str | None,
-        typer.Option("--type", help="Only metric, model, dataset or source resources."),
+        typer.Option(
+            "--type", help="Only metric, model, dataset, source or page resources."
+        ),
     ] = None,
     area: Annotated[
         str | None, typer.Option("--area", help="Only metrics in this area.")
@@ -267,7 +269,9 @@ def command(
 
     A gap's gain is its missing points times its resource's weight within its
     type, over the type's total weight, times the type's share of the project
-    (metrics 40%, dbt models 25%, datasets 20%, sources 15%), to two decimals.
+    (metrics 40, dbt models 25, datasets 20, sources 15 and pages 15 of 115), to
+    two decimals. The project score divides by the shares of the types it has. A
+    page is a report: it scores on what its about: answers.
     Each gap groups its missing checks by resource, and each check carries the
     refusal fields: code, field, value, rule, suggestion, plus who fixes it
     (git: a pull request; app: a person in the app; measured: fix the data) and

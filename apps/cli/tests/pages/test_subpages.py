@@ -397,7 +397,8 @@ def test_page_add_of_an_entity_page_in_a_sub_pages_folder_suggests_a_passing_pat
     [refusal] = answer["refusals"]
     assert refusal["code"] == "pages.subpage_entity"
     assert refusal["suggestion"] == "Use management/[x]"
-    code, answer = add("management/[x]", "--title", "X")
+    answers = ("--question", "Q?", "--decision", "D.", "--action", "A.")
+    code, answer = add("management/[x]", "--title", "X", *answers)
     assert code == 0, answer
     assert findings(page_project) == []
 

@@ -9,6 +9,7 @@ import pytest
 from typer.testing import CliRunner
 
 from metrics_book.cli import app
+from metrics_book.commands.quality import TYPES
 
 DATASET = """@tag('domain:sales')
 Dataset shop {
@@ -163,7 +164,7 @@ def test_the_api_reply_is_followed_to_the_last_page_and_ranked() -> None:
             "band": "fair",
             "history": [],
         },
-        "types": {t: type_row(70) for t in ("metric", "model", "dataset", "source")},
+        "types": {t: type_row(70) for t in TYPES},
         "areas": [{"area": "sales", "score": 70, "count": 2, "poor": 0}],
         "computed_at": "2026-11-30T10:00:00Z",
     }
@@ -228,7 +229,7 @@ def test_an_endless_cursor_is_refused() -> None:
                 "band": None,
                 "history": [],
             },
-            "types": {t: type_row(0) for t in ("metric", "model", "dataset", "source")},
+            "types": {t: type_row(0) for t in TYPES},
             "areas": [],
             "gaps": [],
             "computed_at": None,

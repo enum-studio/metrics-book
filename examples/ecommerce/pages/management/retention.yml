@@ -1,5 +1,9 @@
 # template: ecommerce@1
 page: Customer retention
+about:
+  - question: Do customers come back, and how soon?
+    decision: Whether to spend the next euro on new customers or on those the shop has.
+    action: The marketing lead plans a message for the month where most customers drop off.
 filters:
   - period
   - compare

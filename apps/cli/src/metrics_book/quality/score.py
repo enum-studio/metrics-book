@@ -17,7 +17,7 @@ from metrics_book.output import codes
 from metrics_book.quality.templates import CORE_SECTIONS
 
 Document = Mapping[str, Any]
-TYPE_ORDER = ("metric", "model", "dataset", "source")
+TYPE_ORDER = ("metric", "model", "dataset", "source", "page")
 DIMENSIONS = ("documentation", "ownership", "tests", "freshness")
 WHO_FIXES = ("git", "app", "measured")
 
@@ -116,6 +116,8 @@ def gaps(
 ) -> list[dict[str, Any]]:
     """Missing in-git points grouped by resource, the most gain first."""
     shares = document["shares"]
+    # Over every type's share, as the API does, not only the types present.
+    all_shares = sum(shares.values())
     weights = {
         t: sum(r["weight"] for r in scored if r["kind"] == t)
         for t in {r["kind"] for r in scored}
@@ -124,7 +126,7 @@ def gaps(
     found = []
     for resource in document["resources"]:
         kind, key = resource["kind"], bare_key(resource["key"])
-        factor = resource["weight"] / weights[kind] * shares[kind]
+        factor = resource["weight"] / weights[kind] * shares[kind] / all_shares
         checks = []
         exact_missing = 0.0
         for check in resource["checks"]:
@@ -176,6 +178,7 @@ CODE_OF_DIMENSION = {
     "freshness": codes.QUALITY_FRESHNESS_MISSING,
 }
 SECTION_NAMES = {s.id: s.name for sections in CORE_SECTIONS.values() for s in sections}
+PAGE_CORE_SECTIONS = frozenset(s.id for s in CORE_SECTIONS["page"])
 FIXES = {
     "owning_team": (
         "Every resource names the team that owns it.",
@@ -248,6 +251,14 @@ def fix_for(kind: str, check: Mapping[str, Any]) -> tuple[str, str]:
         rule = f"The {kind} template asks for {label}."
         if kind == "metric":
             return rule, f"Write **{label}:** with text in the description{where}"
+        if kind == "page":
+            # The id is the key `about:` takes, for a project's own section too.
+            rows = (
+                "every row of about:"
+                if name in PAGE_CORE_SECTIONS
+                else "one row of about:"
+            )
+            return rule, f"Write {name}: in {rows}{where}"
         fix = DOCUMENTATION_FIXES.get(
             name, f"Write a **{label}:** line in the description"
         )

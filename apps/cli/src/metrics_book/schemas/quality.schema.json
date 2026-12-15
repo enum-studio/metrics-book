@@ -20,13 +20,14 @@
     "shares": {
       "description": "What each type adds to the project score (Q4).",
       "type": "object",
-      "required": ["metric", "model", "dataset", "source"],
+      "required": ["metric", "model", "dataset", "source", "page"],
       "additionalProperties": false,
       "properties": {
         "metric": { "type": "number" },
         "model": { "type": "number" },
         "dataset": { "type": "number" },
-        "source": { "type": "number" }
+        "source": { "type": "number" },
+        "page": { "type": "number" }
       }
     },
     "bands": {
@@ -42,13 +43,14 @@
     "templates": {
       "description": "The documentation template that applied to each type.",
       "type": "object",
-      "required": ["metric", "model", "dataset", "source"],
+      "required": ["metric", "model", "dataset", "source", "page"],
       "additionalProperties": false,
       "properties": {
         "metric": { "$ref": "#/$defs/template" },
         "model": { "$ref": "#/$defs/template" },
         "dataset": { "$ref": "#/$defs/template" },
-        "source": { "$ref": "#/$defs/template" }
+        "source": { "$ref": "#/$defs/template" },
+        "page": { "$ref": "#/$defs/template" }
       }
     },
     "resources": { "type": "array", "items": { "$ref": "#/$defs/resource" } }
@@ -102,9 +104,9 @@
       ],
       "additionalProperties": false,
       "properties": {
-        "kind": { "enum": ["metric", "dataset", "model", "source"] },
+        "kind": { "enum": ["metric", "dataset", "model", "source", "page"] },
         "key": {
-          "description": "The catalog id: metric:<dataset>.<metric>, dataset:<name>, dbt_model:<name> or raw_table:<schema>.<table>, case-folded. The API stores it without the prefix.",
+          "description": "The catalog id: metric:<dataset>.<metric>, dataset:<name>, dbt_model:<name>, raw_table:<schema>.<table>, case-folded, or page:<path>. The API stores it without the prefix.",
           "type": "string",
           "minLength": 1
         },
