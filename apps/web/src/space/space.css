@@ -118,14 +118,14 @@
   transition: opacity 120ms ease;
 }
 
-/* A block's (?) at the same corner stands clear of Add, whose target is
-   there before the pointer shows it. */
-.block-host > .block-hint {
+/* A block's (?) at the same corner, and one at the end of a title that fills
+   the line, stand clear of Add, whose target is there before the pointer shows it. */
+.block-host :is(.block-hint, .kpi-hinted) {
   padding-inline-end: calc(var(--space-7) + var(--space-5));
 }
 
 @media (pointer: coarse) {
-  .block-host > .block-hint {
+  .block-host :is(.block-hint, .kpi-hinted) {
     padding-inline-end: calc(var(--tap) + var(--space-5));
   }
 }

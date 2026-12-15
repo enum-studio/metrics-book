@@ -686,8 +686,8 @@ page catalog resolves those links at build (`hint_metrics`), and the API leaves
 out a hint whose linked metric belongs to a dataset the reader may not describe.
 It leaves out the hint alone: a `prose` block is dropped whole because it is the
 text, while a hint's block shows numbers the reader may see. The list itself is
-never sent. A hint's `[[name]]` counts wherever it stands, in code too, so no
-spelling slips past the rule. A metric written as plain words is not a link, and
+never sent. A hint's `[[name]]` counts wherever it stands, in code and beside an
+escaped bracket too. A metric written as plain words is not a link, and
 review of the page file is what keeps such words fit for everyone who reads it.
 
 The limit is 400 characters, about three sentences. Longer text is a guide or a

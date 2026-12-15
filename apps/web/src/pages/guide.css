@@ -49,7 +49,7 @@
   margin-top: calc(2 * var(--space-6));
 }
 
-.guide-reading .prose .section-hinted > h2 {
+.guide-reading .prose .section-hinted > :is(h2, .hint) {
   margin-top: 0;
 }
 

@@ -56,13 +56,14 @@ export function Hint({
   const close = useCallback(() => {
     clearTimeout(leaving.current);
     pinned.current = false;
-    keyboard.current = false;
     // Focus in the text goes back to the button, not lost with the text.
     if (panel.current?.contains(document.activeElement) === true) {
       pressing.current = true;
       button.current?.focus({ preventScroll: true });
       pressing.current = false;
     }
+    // Last: moving the focus above can read as the keyboard arriving.
+    keyboard.current = false;
     setOpen(false);
   }, []);
   const show = () => {

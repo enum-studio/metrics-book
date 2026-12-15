@@ -15,6 +15,8 @@ const html = `<!doctype html><html lang="en"><meta name="viewport" content="widt
   import "/src/styles.css";
   import "/src/pages/dashboard.css";
   import "/src/space/space.css";
+  import "/src/pages/guide.css";
+  import "/src/pages/blocks/breakdown/breakdown.css";
   import { createElement as h, useState } from "react";
   import { createRoot } from "react-dom/client";
   import { Hint } from "/src/shell/hint.tsx";
@@ -37,7 +39,16 @@ const html = `<!doctype html><html lang="en"><meta name="viewport" content="widt
     h("div", { className: "block-host", style: { marginTop: "48px" } },
       h("button", { type: "button", className: "space-add", "aria-label": "Add" }, "+"),
       h("div", { className: "block-hint" }, h(Hint, { about: "this table" }, "Short.")),
-      h("p", null, "A table"))));
+      h("p", null, "A table")),
+    h("div", { className: "block-host", style: { marginTop: "48px" } },
+      h("button", { type: "button", className: "space-add", "aria-label": "Add tiles" }, "+"),
+      h("div", { className: "hinted kpi-hinted" },
+        h("h3", { "data-kpi-title": true }, "Net sales, orders and new customers in every country. ".repeat(6)),
+        h(Hint, { about: "these tiles" }, "Short."))),
+    h("div", { className: "guide-reading" }, h("div", { className: "prose" },
+      h("section", null, h("h2", null, "First")),
+      h("section", { "data-guide": true }, h("div", { className: "hinted section-hinted" },
+        h("h2", null, "Second"), h(Hint, { about: "Second" }, "Short.")), h("p", null, "Text"))))));
 </script></body></html>`;
 
 let vite: Awaited<ReturnType<typeof startTestVite>> | undefined;
@@ -118,6 +129,38 @@ it("works with the keyboard alone: Tab opens it and reaches its link, Escape clo
   await page.context().close();
 }, 60_000);
 
+it.each(["Enter", "Escape"])(
+  "closes after the mouse again once %s on its link has closed it",
+  async (key) => {
+    const page = await open(1280);
+    const { button, text } = parts(page);
+    await button.focus();
+    await page.keyboard.press("Tab");
+    await page.keyboard.press(key);
+    await text.waitFor({ state: "detached" });
+    await button.hover();
+    await text.waitFor();
+    await page.mouse.move(900, 600);
+    await text.waitFor({ state: "detached" });
+    await page.context().close();
+  },
+  60_000,
+);
+
+it("stands level with a guide's section title", async () => {
+  const page = await open(1280);
+  const centre = async (name: string, role: "button" | "heading") => {
+    const box = await page.getByRole(role, { name, exact: true }).boundingBox();
+    if (box === null) throw new Error("not drawn");
+    return box.y + box.height / 2;
+  };
+  const off =
+    (await centre("About Second", "button")) -
+    (await centre("Second", "heading"));
+  expect(Math.abs(off)).toBeLessThanOrEqual(1);
+  await page.context().close();
+}, 60_000);
+
 it("opens under the mouse, keeps its text while the mouse is on it, and closes after", async () => {
   const page = await open(1280);
   const { button, text } = parts(page);
@@ -186,12 +229,17 @@ it.each([
   "keeps a block's (?) clear of Add to Your space at %i px, touch %s",
   async (width, touch) => {
     const page = await open(width, touch);
-    const target = await page
-      .getByRole("button", { name: "About this table" })
-      .boundingBox();
-    const add = await page.getByRole("button", { name: "Add" }).boundingBox();
-    if (target === null || add === null) throw new Error("not drawn");
-    expect(target.x + target.width).toBeLessThanOrEqual(add.x);
+    for (const [about, adds] of [
+      ["About this table", "Add"],
+      ["About these tiles", "Add tiles"],
+    ] as const) {
+      const box = (name: string) =>
+        page.getByRole("button", { name, exact: true }).boundingBox();
+      const target = await box(about);
+      const add = await box(adds);
+      if (target === null || add === null) throw new Error("not drawn");
+      expect(target.x + target.width).toBeLessThanOrEqual(add.x);
+    }
     await page.context().close();
   },
   60_000,
