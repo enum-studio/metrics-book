@@ -47,6 +47,10 @@ import {
 } from "./catalog-tree.js";
 import { SOURCES_STATEMENT } from "./pipeline-catalog.js";
 import { deadlinedPool } from "./deadlined-pool.js";
+import {
+  MODELS_STATEMENT,
+  SHOWN_COLUMNS_STATEMENT,
+} from "./catalog-models-sql.js";
 import { LINEAGE_STATEMENTS, VISIBLE } from "./lineage.js";
 import { ServiceError } from "./query.js";
 import { catalogGraph } from "./catalog-graph.js";
@@ -1725,6 +1729,20 @@ describe("the visibility predicate", () => {
           /^and not \(kind = 'report' and id <> all\(\$2::text\[\]\)\)/,
         );
       }
+    }
+  });
+
+  it("is in the model list's two statements too, each limited to one kind that is no report", () => {
+    for (const [statement, kind] of [
+      [MODELS_STATEMENT, "dbt_model"],
+      [SHOWN_COLUMNS_STATEMENT, "dbt_column"],
+    ] as const) {
+      expect(statement.split(VISIBLE)).toHaveLength(2);
+      expect(statement).not.toContain("<@");
+      expect(statement.match(/\bkind = '(\w+)'/gu)).toContain(
+        `kind = '${kind}'`,
+      );
+      expect(statement).toContain(`not (attrs @> '{"hidden": true}'::jsonb)`);
     }
   });
 

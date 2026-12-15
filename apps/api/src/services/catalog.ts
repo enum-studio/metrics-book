@@ -299,7 +299,7 @@ export const CATALOG_STATEMENTS = {
  * The statements a snapshot answers from the kept catalog graph's rows: each
  * reads only catalog_node and catalog_edge, whose writes the catalog change
  * record follows, so its rows depend on the catalog and its parameters alone
- * (catalog_security_test.ts checks the list).
+ * (catalog-graph_security_test.ts checks the list).
  */
 export const KEPT_STATEMENTS: ReadonlySet<string> = new Set([
   ...Object.values(CATALOG_STATEMENTS),

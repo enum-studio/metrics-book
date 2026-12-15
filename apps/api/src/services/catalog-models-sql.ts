@@ -78,7 +78,14 @@ export const MODEL_BUILDS_STATEMENT = `with builds as materialized (
          left join lateral (
            select ranked.place, ranked.id as run_id, ranked.finished_at
              from ranked
-            where exists (
+            where (
+              -- Asked once per model: one that no run ever built, as every
+              -- ephemeral model, must not look through every run.
+              select exists (
+                select 1 from run_step step
+                 where step.kind = 'dbt_model' and step.name = m.unique_id
+                   and step.status = 'passed')
+              ) and exists (
               select 1 from run_step step
                where step.kind = 'dbt_model' and step.name = m.unique_id
                  and step.status = 'passed' and step.run_id = ranked.id

@@ -2945,6 +2945,10 @@ policies sync` writes the core's copy, all or none, and refuses to replace a
   (`SHOWN_COLUMNS_STATEMENT`) and the metric counts are kept with the catalog
   graph, keyed by the caller's exact visibility. Builds and test results are
   never kept: each request reads them, after its own `mayReadModelData`.
+  `not_built` says that the last run tried the model and it failed or was
+  skipped, or that no run ever built it. A skipped model so hints that
+  something it reads failed, which may be a model the caller cannot see; it
+  names nothing.
   - A model is placed in a folder only when the caller passes `canReadPaths`
     and may describe every dataset it feeds (`can_describe_all`), the rule the
     tree applies to a model's file. A model the caller sees but cannot place
