@@ -214,7 +214,7 @@ function PageGroup({
         >
           <span className="min-w-0 truncate">{group.name}</span>
           <ChevronRight
-            size={14}
+            size={16}
             strokeWidth={1.75}
             aria-hidden="true"
             className={expanded ? "shrink-0 rotate-90" : "shrink-0"}
@@ -238,8 +238,8 @@ function PageGroup({
                     activeProps={{ "aria-current": "page" }}
                   >
                     <Target
-                      size={17}
-                      strokeWidth={1.65}
+                      size={16}
+                      strokeWidth={1.75}
                       aria-hidden="true"
                       className="shrink-0"
                     />
@@ -458,28 +458,33 @@ function TeamSwitcher({
   onChange: (team: string) => void;
 }) {
   const options = (
-    <>
+    <optgroup label="Switch team">
       <option value="">{first}</option>
       {[...teams].map(([id, label]) => (
         <option key={id} value={id}>
           {label}
         </option>
       ))}
-    </>
+    </optgroup>
   );
   const change = (event: ChangeEvent<HTMLSelectElement>) => {
     onChange(event.target.value);
   };
   if (!compact)
     return (
-      <Select
-        className="team-switcher -mx-0.5 mb-1 w-[calc(100%+0.25rem)]"
-        aria-label="Team"
-        value={selected}
-        onChange={change}
-      >
-        {options}
-      </Select>
+      <div className="team-switcher relative mb-1">
+        <span className="team-label" aria-hidden="true">
+          Team
+        </span>
+        <Select
+          className="w-full"
+          aria-label="Team"
+          value={selected}
+          onChange={change}
+        >
+          {options}
+        </Select>
+      </div>
     );
   return (
     <Select

@@ -265,12 +265,14 @@ it.each([false, true])(
       font: getComputedStyle(row).fontSize,
       row: row.getBoundingClientRect().height,
     }));
-    expect(
-      await menu.evaluate((select) => ({
-        font: getComputedStyle(select).fontSize,
-        row: select.getBoundingClientRect().height,
-      })),
-    ).toEqual(item);
+    const closed = await menu.evaluate((select) => ({
+      font: getComputedStyle(select).fontSize,
+      row: select.getBoundingClientRect().height,
+    }));
+    expect(closed.font).toBe(item.font);
+    // Open, the menu holds a small "Team" above the team's name.
+    if (collapsed) expect(closed.row).toBe(item.row);
+    else expect(closed.row).toBeGreaterThan(item.row);
     // A sub page is one pixel smaller. The collapsed rail leaves it out.
     const mix = rail.getByRole("link", { name: "Mix" });
     expect(await mix.count()).toBe(collapsed ? 0 : 1);

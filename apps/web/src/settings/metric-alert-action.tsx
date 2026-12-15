@@ -60,9 +60,9 @@ export function MetricAlertAction({
           setOpen(!open);
         }}
       >
-        <Bell size={15} aria-hidden="true" />
+        <Bell size={16} aria-hidden="true" />
         Set up alert
-        <ChevronDown size={14} aria-hidden="true" />
+        <ChevronDown size={16} aria-hidden="true" />
       </button>
       {open && (
         <div

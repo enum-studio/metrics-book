@@ -78,6 +78,12 @@ meaning. On every page "+ Filter" now goes away once it has nothing left to add.
 A drawn block no longer shows the browser's "Custom block" tooltip. Screen
 readers hear the block's title, or the page's.
 
+The sidebar's team menu opens as a panel in the page's colours, so it is light
+on a brand's dark sidebar instead of blending in. It is headed "Switch team" and
+ticks the chosen one. Closed, it is a box with a small "Team" above the name.
+The key hint in the search field is drawn as a key, and the arrows and small
+icons of the sidebar and the top of a page are as large as their neighbours.
+
 A linked folder in `terms/` is refused by the domains check and by
 `mb templates remove`, with what to do about it. Both ended with a traceback, as
 the domains check did on a broken link there.

@@ -58,7 +58,7 @@ export function Breadcrumbs({
           >
             {index > 0 && (
               <ChevronRight
-                size={12}
+                size={14}
                 aria-hidden="true"
                 className={repeats && index === 1 ? "max-lg:hidden" : ""}
               />
@@ -75,7 +75,7 @@ export function Breadcrumbs({
         {current !== undefined && (
           <li className="flex min-w-0 items-center gap-1">
             <ChevronRight
-              size={12}
+              size={14}
               aria-hidden="true"
               className={repeats && trail.length === 1 ? "max-lg:hidden" : ""}
             />
@@ -174,7 +174,7 @@ export function Select({
           {triggerIcon}
         </span>
       ) : (
-        <ChevronDown size={14} aria-hidden="true" className="select-chevron" />
+        <ChevronDown size={16} aria-hidden="true" className="select-chevron" />
       )}
     </span>
   );
