@@ -169,11 +169,11 @@ it("lists who sees a policy tag's real values by Cerbos's decision on each grant
      values ('policy_tag:pii', 'policy_tag', 'semantic', 'pii', 'Identifies a person.',
              '{"name":"pii","description":"Identifies a person.","applies_when":"At the source.","examples":["email"],"mask":"sha256","aggregates":"count_only"}')`,
   );
-  await owner.query(`insert into "user"(id,name,email,provider,email_verified_at_sign_in,banned) values
-    ('reader','Reader','reader@example.com','dev',true,false),
-    ('looker','Looker','looker@example.com','dev',true,false),
-    ('former','Former','former@example.com','dev',true,false),
-    ('suspended','Suspended','suspended@example.com','dev',true,true)`);
+  await owner.query(`insert into "user"(id,name,email,provider,email_verified_at_sign_in,banned,ban_reason) values
+    ('reader','Reader','reader@example.com','dev',true,false,null),
+    ('looker','Looker','looker@example.com','dev',true,false,null),
+    ('former','Former','former@example.com','dev',true,false,null),
+    ('suspended','Suspended','suspended@example.com','dev',true,true,'Test suspension')`);
   await owner.query(`insert into access_assignment(email,provider,roles,created_by,accepted_user_id,accepted_at,state,revoked_at) values
     ('reader@example.com','dev','{pii_reader,viewer}','test','reader',now(),'active',null),
     ('looker@example.com','dev','{viewer}','test','looker',now(),'active',null),
