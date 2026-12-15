@@ -1,0 +1,202 @@
+import { CircleHelp } from "lucide-react";
+import {
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
+import { placeUnder } from "./popover";
+import "./hint.css";
+
+/** How long the pointer may take from the button to the text, and back. */
+const LEAVE_MS = 150;
+
+/** Closes the hint that is open, so one shows at a time. */
+let closeShown: (() => void) | null = null;
+
+/**
+ * A short explanation behind a small (?) beside a title, a column's name or
+ * a value. It opens on hover, on keyboard focus and on a click or tap, and
+ * closes on Escape, on a second click and on a press anywhere else. A click
+ * keeps it open when the pointer leaves. Put it after the heading or the
+ * toggle it explains, never inside, so its text joins neither's name.
+ */
+export function Hint({
+  about,
+  children,
+  description,
+}: {
+  /** What it explains, such as the title it stands beside: the button is "About <about>". */
+  about: string;
+  /** One to three sentences. Links are fine: the keyboard reaches them after the button. */
+  children: ReactNode;
+  /** The same words as plain text for screen readers; needed when `children` is not a string. */
+  description?: string;
+}) {
+  const [open, setOpen] = useState(false);
+  /** A click keeps it open; hover and focus only show it while they last. */
+  const pinned = useRef(false);
+  /** The press that is about to focus the button, which its click answers. */
+  const pressing = useRef(false);
+  /** The keyboard is on the button or in the text, so the pointer does not close it. */
+  const keyboard = useRef(false);
+  const leaving = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const wrapper = useRef<HTMLSpanElement>(null);
+  const button = useRef<HTMLButtonElement>(null);
+  const panel = useRef<HTMLSpanElement>(null);
+  const id = useId();
+  const words =
+    description ?? (typeof children === "string" ? children : undefined);
+
+  const close = useCallback(() => {
+    clearTimeout(leaving.current);
+    pinned.current = false;
+    setOpen(false);
+  }, []);
+  const show = () => {
+    clearTimeout(leaving.current);
+    setOpen(true);
+  };
+  useEffect(
+    () => () => {
+      clearTimeout(leaving.current);
+    },
+    [],
+  );
+
+  useLayoutEffect(() => {
+    const element = panel.current;
+    if (!open || element === null) return;
+    if (closeShown !== close) closeShown?.();
+    closeShown = close;
+    // The top layer keeps the text after its button in the document, so Tab
+    // reaches its links, and lets no ancestor clip it.
+    if ("showPopover" in element) element.showPopover();
+    const follow = () => {
+      placeUnder(element, button.current);
+    };
+    follow();
+    // Text that arrives late, such as a link's label, changes its size.
+    const resized =
+      "ResizeObserver" in window ? new ResizeObserver(follow) : undefined;
+    resized?.observe(element);
+    const outside = (event: PointerEvent) => {
+      if (
+        event.target instanceof Node &&
+        wrapper.current?.contains(event.target) !== true
+      )
+        close();
+    };
+    // Before a sheet or a drawer around it hears the key: Escape closes the
+    // innermost thing first.
+    const escape = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      event.preventDefault();
+      event.stopPropagation();
+      if (element.contains(document.activeElement)) {
+        pressing.current = true;
+        button.current?.focus({ preventScroll: true });
+        pressing.current = false;
+      }
+      close();
+    };
+    window.addEventListener("resize", follow);
+    window.addEventListener("scroll", follow, true);
+    document.addEventListener("pointerdown", outside, true);
+    document.addEventListener("keydown", escape, true);
+    return () => {
+      if (closeShown === close) closeShown = null;
+      resized?.disconnect();
+      window.removeEventListener("resize", follow);
+      window.removeEventListener("scroll", follow, true);
+      document.removeEventListener("pointerdown", outside, true);
+      document.removeEventListener("keydown", escape, true);
+    };
+  }, [open, close]);
+
+  return (
+    <span
+      ref={wrapper}
+      className="hint"
+      onPointerEnter={(event) => {
+        // A finger has no hover: its tap is the click.
+        if (event.pointerType === "mouse") show();
+      }}
+      onPointerLeave={(event) => {
+        pressing.current = false;
+        if (event.pointerType !== "mouse" || pinned.current || keyboard.current)
+          return;
+        clearTimeout(leaving.current);
+        leaving.current = setTimeout(close, LEAVE_MS);
+      }}
+      onBlur={(event) => {
+        const next = event.relatedTarget;
+        pressing.current = false;
+        if (next instanceof Node && event.currentTarget.contains(next)) return;
+        keyboard.current = false;
+        // No next element is another window or a press, which closes it itself.
+        if (next instanceof Node) close();
+      }}
+    >
+      <button
+        ref={button}
+        type="button"
+        data-hint
+        className="hint-button"
+        aria-label={`About ${about}`}
+        aria-expanded={open}
+        aria-controls={open ? `${id}-text` : undefined}
+        aria-describedby={words === undefined ? undefined : `${id}-words`}
+        onPointerDown={() => {
+          pressing.current = true;
+        }}
+        onFocus={() => {
+          if (pressing.current) return;
+          keyboard.current = true;
+          show();
+        }}
+        onClick={(event) => {
+          pressing.current = false;
+          // A key or a screen reader answers what it sees; a mouse that has
+          // already opened it by hovering keeps it open.
+          const byPointer = event.detail > 0;
+          if (byPointer ? pinned.current : open) {
+            close();
+            return;
+          }
+          pinned.current = true;
+          show();
+        }}
+      >
+        <CircleHelp size={15} strokeWidth={1.75} aria-hidden="true" />
+      </button>
+      {words !== undefined && (
+        <span id={`${id}-words`} hidden>
+          {words}
+        </span>
+      )}
+      {open && (
+        <span
+          ref={panel}
+          id={`${id}-text`}
+          popover="manual"
+          role="note"
+          // A press on the text keeps it open, to select or copy it.
+          tabIndex={-1}
+          data-hint-text
+          className="mb-tooltip hint-panel"
+          onClick={(event) => {
+            // A followed link leaves the text behind, also when it opens a sheet.
+            if (event.target instanceof Element && event.target.closest("a"))
+              close();
+          }}
+        >
+          {children}
+        </span>
+      )}
+    </span>
+  );
+}

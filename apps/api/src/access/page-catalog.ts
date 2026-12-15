@@ -25,6 +25,14 @@ const heading = z
     "holds a control or invisible character",
   );
 /**
+ * The text behind a title's (?), and the metrics it links as mb build resolved
+ * them: a reader who may not see one of them gets no hint (`visibleHint`).
+ */
+const hint = {
+  hint: name.optional(),
+  hint_metrics: z.array(metric).optional(),
+};
+/**
  * What limits a figure, resolved from metric_values.yml by mb build: a
  * dimension, its name as a reader knows it, and the values it keeps.
  */
@@ -162,6 +170,7 @@ const shell = z.strictObject({
 const breakdown = z.strictObject({ by: name, order: z.array(name) });
 const inputs = z
   .object({
+    ...hint,
     exports: exportsSchema.optional(),
     code: z
       .strictObject({
@@ -261,6 +270,7 @@ const page = z
     /** The page's tab label in its family. */
     tab: name,
     subtitle: z.string(),
+    ...hint,
     kind: z.enum(["dashboard", "guide"]),
     parameter: name.nullable(),
     dimension: name.nullable(),
@@ -286,7 +296,11 @@ const page = z
     /** The app routes a guide helps with, such as /goals; only a guide in the Guides tree has them. */
     screens: z.array(name).optional(),
     sections: z.array(
-      z.strictObject({ title: name.optional(), blocks: z.array(block) }),
+      z.strictObject({
+        title: name.optional(),
+        ...hint,
+        blocks: z.array(block),
+      }),
     ),
   })
   .refine((value) => (value.parameter === null) === (value.dimension === null));

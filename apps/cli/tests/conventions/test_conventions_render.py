@@ -17,7 +17,10 @@ def test_render_every_changed_value_and_its_standard_sections(
 ) -> None:
     value: object = {
         "integer": 100,
-        "enum": "both" if rule.id.endswith("join_qualification") else "ansi",
+        "enum": next(
+            (allowed for allowed in rule.allowed_values if allowed != rule.default),
+            None,
+        ),
         "model_prefix": ("was_",),
         "metric_prefix": "house_",
         "suffix": "_house",

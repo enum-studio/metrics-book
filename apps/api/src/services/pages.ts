@@ -143,7 +143,40 @@ const datasetOf = (entry: unknown) =>
     ? entry.dataset
     : undefined;
 
-/** The sections without a block that names a dataset the person may not describe, and without a section that empties. */
+type Hinted = { hint?: string; hint_metrics?: { dataset: string }[] };
+
+/**
+ * What a page, section or block says behind its (?), for this reader: the text,
+ * or nothing when it links a metric of a dataset they may not describe. What it
+ * explains stays.
+ */
+export const visibleHint = (
+  { hint, hint_metrics }: Hinted,
+  datasets: ReadonlySet<string>,
+): { hint?: string } =>
+  hint !== undefined &&
+  (hint_metrics ?? []).every(({ dataset }) => datasets.has(dataset))
+    ? { hint }
+    : {};
+
+/** The same entry with its hint as this reader may see it, and no list of the metrics the hint links. */
+function withVisibleHint<T extends Hinted>(
+  entry: T,
+  datasets: ReadonlySet<string>,
+): T {
+  if (entry.hint === undefined && entry.hint_metrics === undefined)
+    return entry;
+  const rest = { ...entry };
+  delete rest.hint;
+  delete rest.hint_metrics;
+  return { ...rest, ...visibleHint(entry, datasets) };
+}
+
+/**
+ * The sections without a block that names a dataset the person may not
+ * describe, and without a section that empties. A hint that links such a
+ * dataset's metric is left out on its own.
+ */
 export const visibleSections = (
   sections: CatalogPage["sections"],
   datasets: Set<string>,
@@ -167,7 +200,19 @@ export const visibleSections = (
     );
     return blocks.length === 0 && section.blocks.length > 0
       ? []
-      : [{ ...section, blocks }];
+      : [
+          {
+            ...withVisibleHint(section, datasets),
+            blocks: blocks.map((block) =>
+              Object.fromEntries(
+                Object.entries(block).map(([name, inputs]) => [
+                  name,
+                  withVisibleHint(inputs, datasets),
+                ]),
+              ),
+            ),
+          },
+        ];
   });
 
 /** Every metric the sections name, in any block, at most 64. */
@@ -880,6 +925,7 @@ export function createPageService({
             title: page.title,
             family,
             subtitle: page.subtitle,
+            ...visibleHint(page, datasets),
             labels: page.labels ?? [],
             kind: page.kind,
             ...(page.reading_minutes !== undefined && {
@@ -992,7 +1038,10 @@ function readableOrders(
   };
 }
 
-/** The declared set bounds both browser query admission and preview downloads. */
+/**
+ * The declared set bounds both browser query admission and preview downloads.
+ * A hint's links read no data, and `visibleHint` decides them on their own.
+ */
 export function pageDatasets(value: unknown): string[] {
   if (Array.isArray(value))
     return [...new Set(value.flatMap(pageDatasets))].sort();
@@ -1007,7 +1056,7 @@ export function pageDatasets(value: unknown): string[] {
           )
         : []),
       ...Object.entries(value)
-        .filter(([key]) => key !== "code")
+        .filter(([key]) => key !== "code" && key !== "hint_metrics")
         .flatMap(([, entry]) => pageDatasets(entry)),
     ]),
   ].sort();

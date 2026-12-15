@@ -156,7 +156,7 @@
   margin-block-end: var(--space-3);
 }
 
-.report-section-head > .mb-section-title {
+.report-section-head > :is(.mb-section-title, .section-hinted) {
   flex: 1 1 12rem;
   margin-block-end: 0;
 }
@@ -178,6 +178,19 @@
   line-height: 1.45;
   letter-spacing: var(--mb-label-tracking);
   text-transform: var(--mb-label-case);
+}
+
+/* With a (?) beside it, the line takes the row and the heading its words. */
+.kpi-hinted {
+  flex: 1 1 100%;
+}
+
+.kpi-hinted > [data-kpi-title] {
+  flex: 0 1 auto;
+}
+
+:root[data-kpi-layout="joined"] .dashboard-metrics .kpi-hinted {
+  background: var(--mb-surface);
 }
 
 @media print {

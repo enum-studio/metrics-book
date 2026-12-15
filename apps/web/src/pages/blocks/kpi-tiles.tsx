@@ -44,6 +44,7 @@ import {
 } from "../../shell/status-chip";
 import type { MetricRef } from "../data";
 import type { PageFilters } from "../filters";
+import { Hinted } from "../hint";
 import { partSource, useBlockRead, type PartSource } from "../page-read";
 import { PreviewIdentity } from "../preview-context";
 import {
@@ -648,7 +649,11 @@ export default function KpiTiles(props: BlockProps) {
   const title = props.inputs.title;
   return (
     <div className="mb-kpi-row" data-layout={brand.components.kpi_tiles.layout}>
-      {typeof title === "string" && <h3 data-kpi-title>{title}</h3>}
+      {typeof title === "string" && (
+        <Hinted about={title} hint={props.inputs.hint} className="kpi-hinted">
+          <h3 data-kpi-title>{title}</h3>
+        </Hinted>
+      )}
       {section === undefined && tilesBreakDown(props.inputs) && (
         <div data-own-toggle>
           <BreakdownToggle

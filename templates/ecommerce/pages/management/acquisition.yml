@@ -21,9 +21,8 @@ sections:
             - customer_acquisition_cost_excl_vat
             - marketing_efficiency_ratio
   - title: Attributed returns by platform
+    hint: Platform-reported returns use each ad platform's attribution. Compare them with the shop's last-click returns before judging where to increase spend.
     blocks:
-      - prose:
-          text: Platform-reported returns use each ad platform's attribution. Compare them with the shop's last-click returns before judging where to increase spend.
       - table:
           rows: fct_marketing_base__ad_spend.platform
           columns:
@@ -43,9 +42,8 @@ sections:
             - click_through_rate
             - cost_per_thousand_impressions_excl_vat
   - title: Acquisition payback
+    hint: First-year value uses cohorts with 365 days of history. Payback counts cohorts that have recovered their acquisition spend. Select Last year to see older cohorts.
     blocks:
-      - prose:
-          text: First-year value uses cohorts with 365 days of history. Payback counts cohorts that have recovered their acquisition spend. Select Last year to see older cohorts.
       - trend:
           grain: month
           annotations: false

@@ -187,6 +187,8 @@ const pageAnswer = z.object({
     })
     .nullable(),
   subtitle: z.string(),
+  /** What the page's (?) says, as Markdown with `[[metric]]` links; left out when it links a metric you may not see. */
+  hint: z.string().optional(),
   /** The page's labels (labels.yml): they organize, never decide access. */
   labels: z.array(z.string()).optional(),
   kind: z.enum(["dashboard", "guide"]),
@@ -217,6 +219,8 @@ const pageAnswer = z.object({
   sections: z.array(
     z.object({
       title: z.string().optional(),
+      /** What the section's (?) says. A block's own is `hint` among its inputs. */
+      hint: z.string().optional(),
       blocks: z.array(z.record(z.string(), z.json())),
     }),
   ),

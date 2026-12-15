@@ -7,6 +7,21 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 ## Unreleased
 
+A page explains itself behind a small (?) instead of in paragraphs between its
+blocks. Write `hint:` on a page, on a section with a title, or on a `kpi_tiles`,
+`trend`, `table`, `pivot`, `map`, `profit_and_loss` or `custom` block: one to
+three sentences, at most 400 characters, with the Markdown and links of `prose`.
+The text opens on hover, keyboard focus and a tap, and closes on Escape.
+`get_page` and the Markdown export print each hint, so an agent reads it too.
+PDF, PowerPoint, previews and Present leave hints out. A hint that links a
+metric a reader may not see is left out for that reader, and the block stays.
+
+`pages: {prose_blocks: guides_only}` in `conventions.yml` makes `mb check` refuse
+a `prose` block on any page that is not `kind: guide`, with the page, the section
+and the hint to write instead. It is off by default, so an existing project
+passes as before. Pages you keep as they are go in with
+`mb conventions apply --baseline`. The template's dashboards now use hints.
+
 In the catalog, the panel under the sidebar's main list shows only the section
 you are in: the metric folders on Metrics, the term folders on Terms, the
 datasets on Datasets. It no longer repeats the other sections under Reference.

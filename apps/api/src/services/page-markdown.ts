@@ -293,19 +293,28 @@ export function renderAreaMarkdown(area: Unperiodized<AreaAnswer>) {
       .join("\n\n") + "\n"
   );
 }
+/** A hint as a quote under what it explains: the text a reader opens from the (?). */
+const hintText = (hint: string) =>
+  hint
+    .trim()
+    .split(/\r\n|\r|\n/u)
+    .map((line) => `> ${line}`.trimEnd())
+    .join("\n");
 export function renderPageMarkdown(
-  page: Pick<PageAnswer, "title" | "subtitle">,
+  page: Pick<PageAnswer, "title" | "subtitle"> & { hint?: string },
   filters: string,
-  sections: { title?: string; blocks: string[] }[],
+  sections: { title?: string; hint?: string; blocks: string[] }[],
   metrics: Map<string, Definition>,
 ) {
   return (
     [
       `# ${page.title}`,
       page.subtitle,
+      page.hint ?? "",
       filters,
       ...sections.flatMap((section) => [
         section.title ? `## ${section.title}` : "",
+        section.hint ?? "",
         ...section.blocks,
       ]),
       ...(metrics.size
@@ -2143,29 +2152,53 @@ export function createPageMarkdown(deps: Deps) {
       if (anonymous && (kind === "alerts" || kind === "records")) return null;
       const named = refs(inputs);
       try {
-        const text = await renderBlock(kind, inputs, named);
-        if (text === null) return null;
-        for (const match of text.matchAll(/\[\[([^\[\]\n]+)\]\]/g)) {
-          const name = match[1];
-          if (!name) continue;
-          const detail = await read(() =>
-            deps.catalog.getMetric(principal, { name }),
-          );
-          if (detail.dataset) {
-            const ref = { dataset: detail.dataset, metric: detail.name };
-            named.push(ref);
-            details.set(`${ref.dataset}.${ref.metric}`, detail);
-          }
-        }
-        const definitions = await mapReads(named, async (ref) => ({
-          ref,
-          detail: await metric(ref),
-        }));
-        return { text, definitions };
+        const drawn = await renderBlock(kind, inputs, named);
+        if (drawn === null) return null;
+        // A block that shows nothing now, such as a quiet notice, has nothing to explain.
+        const text =
+          inputs.hint === undefined || drawn === ""
+            ? drawn
+            : `${hintText(inputs.hint)}\n\n${drawn}`;
+        return await defined(text, named);
       } catch (error) {
         if (refusedBlock(error)) return null;
         throw error;
       }
+    }
+    /** The text with the definition of every metric it names or links. */
+    async function defined(
+      text: string,
+      named: { dataset: string; metric: string }[],
+    ): Promise<Rendered> {
+      for (const match of text.matchAll(/\[\[([^\[\]\n]+)\]\]/g)) {
+        const name = match[1];
+        if (!name) continue;
+        const detail = await read(() =>
+          deps.catalog.getMetric(principal, { name }),
+        );
+        if (detail.dataset) {
+          const ref = { dataset: detail.dataset, metric: detail.name };
+          named.push(ref);
+          details.set(`${ref.dataset}.${ref.metric}`, detail);
+        }
+      }
+      const definitions = await mapReads(named, async (ref) => ({
+        ref,
+        detail: await metric(ref),
+      }));
+      return { text, definitions };
+    }
+    /** The hint of the page or a section, left out when it links a metric this reader may not see. */
+    async function readHint(hint: string | undefined) {
+      if (hint === undefined) return undefined;
+      const kept: string[] = [];
+      try {
+        keep(await defined(hintText(hint), []), kept);
+      } catch (error) {
+        if (refusedBlock(error)) return undefined;
+        throw error;
+      }
+      return kept[0];
     }
     /** Definitions join only after the whole block succeeds. A refused block leaves no trace. */
     function keep(rendered: Rendered, blocks: string[]) {
@@ -2211,6 +2244,7 @@ export function createPageMarkdown(deps: Deps) {
     if (settled !== null) await Promise.all(settled.flat());
     // Every block has its answers: what the read still runs, nothing reads.
     shared?.stop();
+    const pageHint = await readHint(page.hint);
     const sections = [];
     for (const [at, section] of page.sections.entries()) {
       const blocks: string[] = [];
@@ -2223,7 +2257,12 @@ export function createPageMarkdown(deps: Deps) {
           keep(result.rendered, blocks);
         }
       }
-      if (blocks.length) sections.push({ title: section.title, blocks });
+      if (blocks.length)
+        sections.push({
+          title: section.title,
+          hint: await readHint(section.hint),
+          blocks,
+        });
     }
     const words = [
       `Period: ${applied.range.start} to ${applied.range.end}.`,
@@ -2234,7 +2273,12 @@ export function createPageMarkdown(deps: Deps) {
         .map(([name, values]) => `${name}: ${values.join(", ")}.`),
       ...(entity ? [`${entity.name}: ${parameter ?? entity.value}.`] : []),
     ].join(" ");
-    const markdown = renderPageMarkdown(page, words, sections, metrics);
+    const markdown = renderPageMarkdown(
+      { title: page.title, subtitle: page.subtitle, hint: pageHint },
+      words,
+      sections,
+      metrics,
+    );
     if (anonymous) {
       const length = Buffer.byteLength(markdown);
       if (length > ANONYMOUS_ANSWER_BYTES) throw demoResultTooLarge(length);

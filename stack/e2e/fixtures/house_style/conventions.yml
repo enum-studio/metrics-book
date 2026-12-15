@@ -14,6 +14,7 @@ metrics:
   rate_suffix: _andel
   ratio_suffix: _forhold
   required_tags: [owner]
+pages: { prose_blocks: guides_only }
 semantic:
   { label_folds: { æ: ae, ø: oe, å: aa }, label_stop_words: [af, pr, og] }
 off:

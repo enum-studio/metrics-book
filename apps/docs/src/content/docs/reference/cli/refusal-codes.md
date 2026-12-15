@@ -454,11 +454,14 @@ and add a line under Changes. Do not delete the row.
 | `pages.exists` | current |
 | `pages.figure_label` | current |
 | `pages.figure_repeated` | current |
+| `pages.hint_needs_title` | current |
+| `pages.hint_too_long` | current |
 | `pages.link_parameter` | current |
 | `pages.map_dataset` | current |
 | `pages.notice_value` | current |
 | `pages.pivot_dataset` | current |
 | `pages.pivot_same_dimension` | current |
+| `pages.prose_block` | current |
 | `pages.reserved_path` | current |
 | `pages.statement_base` | current |
 | `pages.statement_does_not_add_up` | current |
@@ -1025,6 +1028,10 @@ owner and decides access; a label never does (`docs/decisions/access.md`).
 
 ## Changes
 
+- 2026-12-15: `pages.hint_too_long` and `pages.hint_needs_title` added for a
+  page's `hint:`: at most 400 characters, and on a section only beside a title.
+  `pages.prose_block` added. `mb check` refuses a `prose` block on a page that is
+  not a guide when `conventions.yml` sets `pages: {prose_blocks: guides_only}`.
 - 2026-12-15: `policy_tags.later_run_unread` added, a warning. `mb check`
   cannot compile the SQL a later run of an incremental model builds, so it judged
   only the first build's. `policy_tags.lineage_untagged` now also reads that SQL,

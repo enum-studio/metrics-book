@@ -85,6 +85,8 @@ def page_catalog_json(project_root: Path) -> str:
             codes.PAGES_FIGURE_LABEL,
             codes.PAGES_COLUMN_LABEL_EMPTY,
             codes.PAGES_COLUMN_LABEL_LONG,
+            codes.PAGES_HINT_TOO_LONG,
+            codes.PAGES_HINT_NEEDS_TITLE,
             codes.PAGES_MAP_DATASET,
             codes.PAGES_PIVOT_DATASET,
             codes.PAGES_PIVOT_SAME_DIMENSION,
@@ -189,6 +191,17 @@ def page_catalog_json(project_root: Path) -> str:
         order = values.get("value_order", {}).get(field, [])
         return {**named, "breakdown": {"by": field, "order": order}}
 
+    def hint_of(value: dict[str, Any]) -> dict[str, Any]:
+        """A hint, and the metrics it links: the api leaves the hint out for a
+        reader who may not see one of them, and keeps what it explains."""
+        if "hint" not in value:
+            return {}
+        links = sorted(metric_links(value["hint"]))
+        return {
+            "hint": value["hint"],
+            **({"hint_metrics": [metric(name) for name in links]} if links else {}),
+        }
+
     def resolve(value: Any) -> Any:
         if isinstance(value, list):
             return [resolve(item) for item in value]
@@ -231,6 +244,8 @@ def page_catalog_json(project_root: Path) -> str:
                 resolved[key] = resolve(item)
         if "text" in value and (links := sorted(metric_links(value["text"]))):
             resolved["metrics"] = [metric(name) for name in links]
+        if isinstance(value.get("hint"), str):
+            resolved |= hint_of(value)
         return resolved
 
     shell = {
@@ -347,6 +362,7 @@ def page_catalog_json(project_root: Path) -> str:
                 "subpages": list(page.subpages),
                 "tab": document.get("tab", "Overview" if page.subpages else page.title),
                 "subtitle": document.get("subtitle", ""),
+                **hint_of(document),
                 "kind": page.kind,
                 "parameter": page.parameter,
                 "dimension": dimension,

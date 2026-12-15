@@ -84,6 +84,8 @@ class Problem:
     rule_id: str | None = None
     name: str | None = None
     severity: str = "error"
+    # The project path an exception names, for a rule whose target is a file.
+    exception_path: str | None = None
 
     def __str__(self) -> str:
         return f"{self.path}:{self.line}: {self.what}"

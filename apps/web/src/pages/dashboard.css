@@ -69,6 +69,34 @@
   content: "";
 }
 
+/* A title with a (?) beside it: the two share the title's place, and a
+   dashboard's rule starts after the (?). */
+.section-hinted {
+  margin-block-end: var(--mb-space-3);
+}
+
+.section-hinted > .mb-section-title {
+  margin-block-end: 0;
+}
+
+.section-hinted > .dashboard-section-title::after {
+  content: none;
+}
+
+.section-hinted:has(> .dashboard-section-title)::after {
+  flex: 1;
+  margin-inline-start: var(--space-2);
+  border-block-start: 1px solid var(--mb-border);
+  content: "";
+}
+
+/* A block without a title of its own: its (?) at the top right. */
+.block-hint {
+  display: flex;
+  flex: 1 1 100%;
+  justify-content: flex-end;
+}
+
 .report-section-toggle {
   display: inline-flex;
   align-items: center;

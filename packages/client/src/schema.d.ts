@@ -21443,6 +21443,7 @@ export interface operations {
               name: string;
             }[];
             filters: string[];
+            hint?: string;
             /** @enum {string} */
             kind: "dashboard" | "guide";
             labels?: string[];
@@ -21506,6 +21507,7 @@ export interface operations {
               blocks: {
                 [key: string]: components["schemas"]["__schema1"];
               }[];
+              hint?: string;
               title?: string;
             }[];
             subtitle: string;

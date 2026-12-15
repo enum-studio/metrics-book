@@ -961,6 +961,24 @@ sections:
       - kpi_tiles: {metrics: [number_of_orders]}
 ```
 
+Explain a number with a `hint:`, never with a paragraph between blocks: on the
+page, on a section with a title, or on a `kpi_tiles`, `trend`, `table`, `pivot`,
+`map`, `profit_and_loss` or `custom` block. The reader opens it from a small (?)
+beside the title; `get_page` and the Markdown export print it as a quote, and
+PDF, PowerPoint and previews leave it out. One to three sentences of Markdown with
+`[[metric]]` links, at most 400 characters (`pages.hint_too_long`); on a section
+it needs a `title` (`pages.hint_needs_title`). `prose` is for `kind: guide`:
+`pages: {prose_blocks: guides_only}` in `conventions.yml` makes `mb check` refuse
+it elsewhere with `pages.prose_block`.
+
+```yaml
+sections:
+  - title: Retention by months since the first order
+    hint: Each row compares customers who have had time to reach that month.
+    blocks:
+      - table: {rows: cohorts.months_since_first_order, columns: [cohort_retention_rate]}
+```
+
 A file named `[partner].yml` is an entity page whose parameter names one
 semantic dimension. `mb page list --json` lists the paths and parameters.
 List it in a `shell.yml` group like any page, its path quoted:

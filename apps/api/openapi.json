@@ -39533,6 +39533,9 @@
                       },
                       "type": "array"
                     },
+                    "hint": {
+                      "type": "string"
+                    },
                     "kind": {
                       "enum": ["dashboard", "guide"],
                       "type": "string"
@@ -39800,6 +39803,9 @@
                               "type": "object"
                             },
                             "type": "array"
+                          },
+                          "hint": {
+                            "type": "string"
                           },
                           "title": {
                             "type": "string"
