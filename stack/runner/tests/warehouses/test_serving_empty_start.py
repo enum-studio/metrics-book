@@ -6,6 +6,7 @@ import duckdb
 import pytest
 from warehouses_support import (
     PUBLISH_MANIFEST,
+    forget_tables,
     orders_manifest,
     served_path,
     write_duckdb_run,
@@ -26,6 +27,7 @@ def lose_catalog(warehouse: DuckdbWarehouse) -> tuple[str, str]:
     for run, amount in ((first, 7), (second, 11)):
         write_duckdb_run(warehouse, run, amount)
         warehouse.publish(run, export_models=(), manifest=PUBLISH_MANIFEST)
+    forget_tables(warehouse)
     served_path(warehouse).unlink()
     return first, second
 
@@ -136,6 +138,7 @@ def test_a_new_config_directory_warns_when_the_published_catalog_is_missing(
     run = str(uuid4())
     write_duckdb_run(warehouse, run, 7)
     warehouse.publish(run, export_models=(), manifest=PUBLISH_MANIFEST)
+    forget_tables(warehouse)
     warehouse.prepare_serving(
         orders_manifest(tmp_path / "manifest.json"), tmp_path / "new_config"
     )
@@ -175,6 +178,7 @@ def test_a_healthy_catalog_at_mode_zero_is_preserved_at_unpublished_start(
     run = str(uuid4())
     write_duckdb_run(warehouse, run, 11)
     warehouse.publish(run, export_models=(), manifest=PUBLISH_MANIFEST)
+    forget_tables(warehouse)
     catalog = served_path(warehouse)
     before = catalog.read_bytes()
     history = (warehouse.anfra_config / "served.json").read_bytes()
@@ -226,6 +230,7 @@ def test_a_busy_healthy_catalog_is_preserved_and_reused_after_access_recovers(
     run = str(uuid4())
     write_duckdb_run(warehouse, run, 7)
     warehouse.publish(run, export_models=(), manifest=PUBLISH_MANIFEST)
+    forget_tables(warehouse)
     catalog = served_path(warehouse)
     inode = catalog.stat().st_ino
     before = catalog.read_bytes()
@@ -257,6 +262,7 @@ def test_unpublished_fallback_catalogs_get_the_runs_reader_grace_and_are_swept(
     run = str(uuid4())
     write_duckdb_run(warehouse, run, 7)
     warehouse.publish(run, export_models=(), manifest=PUBLISH_MANIFEST)
+    forget_tables(warehouse)
     catalog = served_path(warehouse)
     catalog.chmod(0)
     try:

@@ -10,6 +10,9 @@ MARTS_URI/<run_id>/       2750, the supervisor's
   <mart>/                 2750, sealed before any file lands in it
   <mart>/<n>.parquet      0640; unchanged files are hardlinks shared with older
                           generations, a sync-read mart's files are copies
+  .serve/                 2750
+  .serve/serve.duckdb     0640; the marts as DuckDB tables, its size and digest
+                          in the record (serve_tables.py)
 ```
 
 Nothing here opens a file a step can write. A link source is a file of a sealed

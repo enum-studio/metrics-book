@@ -33,9 +33,11 @@ queries are no worse.
 ## anfra does not change
 
 DuckLake stays on the build side. anfra keeps reading the same kind of file it
-reads today: a DuckDB file of views over Parquet files, named in
-`data_sources.yml` by our publish. Nothing in anfra changes, nothing in its
-image changes, and nothing waits on its maintainers.
+reads today: a DuckDB file, named in `data_sources.yml` by our publish. It held
+views over Parquet files when this was decided. Since 14 December 2026 it holds
+tables made from those views (`serve_storage.md`), and the views answer when a run's
+tables cannot be served. Nothing in anfra changes, nothing in its image changes, and
+nothing waits on its maintainers.
 
 | What | Where it lives | Today | With DuckLake |
 |---|---|---|---|

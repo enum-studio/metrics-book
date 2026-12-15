@@ -685,11 +685,13 @@ from pathlib import Path
 config = Path.from_uri(os.environ['ANFRA_CONFIG_URI'])
 source = yaml.safe_load((config / 'data_sources.yml').read_text())
 served = Path(source['data_sources']['serve']['connection']['path'].split('?')[0])
-run = Path.from_uri(os.environ['MARTS_URI']) / served.stem.removeprefix('serve-')
+run = served.parents[1]
+assert run.parent == Path.from_uri(os.environ['MARTS_URI']).resolve()
 parquet = list(run.rglob('*.parquet'))
 assert parquet
 step = os.getuid() == 1000
-for path in parquet:
+# The Parquet, and the tables made from it that anfra opens.
+for path in (served, *parquet):
     assert (path.stat().st_uid, path.stat().st_mode & 0o7777) == (1001, 0o640)
     if not step:
         os.close(os.open(path, os.O_RDWR))
@@ -703,7 +705,7 @@ for path in parquet:
 # create nor link there, and the sealed lake copy is closed to it entirely.
 lake = run / '.lake.ducklake'
 assert (lake.stat().st_uid, lake.stat().st_mode & 0o7777) == (1001, 0o600)
-for folder in (run, run.parent, *{path.parent for path in parquet}):
+for folder in (run, run.parent, served.parent, *{path.parent for path in parquet}):
     assert (folder.stat().st_uid, folder.stat().st_mode & 0o7777) == (1001, 0o2750)
     if not step:
         continue

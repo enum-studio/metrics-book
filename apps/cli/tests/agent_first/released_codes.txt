@@ -453,6 +453,7 @@ project.definition_file
 project.input_type
 project.unusable
 publish.lake_refused
+publish.served_tables
 python_packages.architecture_differs
 python_packages.compile_failed
 python_packages.core_version
@@ -579,6 +580,7 @@ semantic.tag_count
 semantic.tag_value
 semantic.unique_source_other_fact
 serving_directory_unsafe
+serving_limits_invalid
 serving_manifest_unsupported
 serving_retirement_unreadable
 shell.guide_listed_twice

@@ -407,7 +407,7 @@ def test_the_dev_script_builds_into_another_state_folder_and_no_other(
     run = publish_and_serve(state)
 
     assert script.main(["database", "--state", str(state)]) == 0
-    served = state.resolve() / "anfra_config" / f"serve-{run}.duckdb"
+    served = state.resolve() / "build/marts" / run / ".serve/serve.duckdb"
     assert capsys.readouterr().out.strip() == str(served)
     assert script.main(["mounts", "--state", str(state)]) == 0
     folders = [state.resolve() / "anfra_config", state.resolve() / "build/marts"]
@@ -549,7 +549,9 @@ def test_the_dev_script_names_the_file_the_manifest_names(
     assert script.main(["database"]) == 0
 
     named = capsys.readouterr().out.strip()
-    assert named == str(tmp_path.resolve() / "anfra_config" / f"serve-{run}.duckdb")
+    assert named == str(
+        tmp_path.resolve() / "build/marts" / run / ".serve/serve.duckdb"
+    )
     manifest = yaml.safe_load((tmp_path / "anfra_config/data_sources.yml").read_text())
     assert manifest["data_sources"]["serve"]["connection"]["path"] == (
         f"{named}?access_mode=read_only"
@@ -586,7 +588,7 @@ def serve_in(
     return script, {"config": base / "anfra_config", "marts": base / "build/marts"}
 
 
-def test_the_dev_script_prints_the_folder_of_the_catalog_and_the_folder_of_its_parquet(
+def test_the_dev_script_prints_the_folders_of_the_manifest_and_of_what_it_names(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     script, folders = serve_in(tmp_path, monkeypatch)
@@ -597,8 +599,9 @@ def test_the_dev_script_prints_the_folder_of_the_catalog_and_the_folder_of_its_p
         str(folders["config"]),
         str(folders["marts"]),
     ]
-    catalog = script.served_file()
-    assert catalog.parent == folders["config"].resolve()
+    assert script.served_file().is_relative_to(folders["marts"].resolve())
+    # The views that answer when the tables cannot name the marts by the same path.
+    (catalog,) = folders["config"].glob("serve-*.duckdb")
     with duckdb.connect(str(catalog), read_only=True) as connection:
         [(view,)] = connection.execute(
             "SELECT sql FROM duckdb_views() WHERE view_name = 'daily'"

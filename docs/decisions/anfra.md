@@ -1195,7 +1195,9 @@ query has answered, so no other process can open it, not even to read. On a
 read-only mount, as compose mounts both serving state and marts, every
 query fails with "get connection: initialize driver: internal error".
 
-**Current path: `path: /data/anfra_config/serve-<run>.duckdb?access_mode=read_only`.** canal-query
+**Current path: `path: /data/marts/<run>/.serve/serve.duckdb?access_mode=read_only`,
+or `/data/anfra_config/serve-<run>.duckdb?access_mode=read_only` while a run's
+tables cannot be served.** canal-query
 hands `path` to DuckDB as a DSN, so DuckDB opens the file read-only, under a
 read lock: it works on a read-only mount, and other processes can still read
 the file but not write it. Tried by hand, and not recorded by the probe:
@@ -1314,8 +1316,10 @@ container, the same as the stack's:
 - DuckDB's `memory_limit` set through the served data source's `path` made a
   single such query fail cleanly (a 422 `query_failed`), and four at once
   still had the worker killed, because the worker's own copy of a result is
-  outside DuckDB's limit. It also changes the data source the serving trust
-  tests pin, so the core does not use it.
+  outside DuckDB's limit. So it does not bound an answer. The core sets it
+  since 14 December 2026 for another reason: anfra keeps old runs open, and
+  each would take 80% of the container (`serve_storage.md`, "Memory and scratch
+  disk").
 - 28 concurrent queries with answers of about 7 MiB are fine.
 
 What the core does:

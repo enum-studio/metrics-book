@@ -244,6 +244,12 @@ class StubWarehouse:
     def dlt_destination(self, held_bytes: int = 0) -> Destination[Any, Any]:
         return dlt.destinations.duckdb(":memory:")
 
+    def refuse_unreadable_served_generation(self) -> None:
+        pass
+
+    def clear_stale_build(self) -> None:
+        pass
+
     def refuse_unsafe_build_file(self) -> None:
         # This warehouse builds in memory, so no project file can replace it.
         pass

@@ -77,6 +77,12 @@ Standards: `docs/standards/python.md`; `docs/standards/pipelines.md` and
   writes a run-specific serving file and switches anfra's manifest; the last
   three runs are kept for
   `mb ops rollback`.
+- **On duckdb anfra reads the marts as tables**, `MARTS_URI/<run>/.serve/serve.duckdb`
+  (`warehouses/serve_tables.py`, `docs/decisions/serve_storage.md`).
+  A uid 1000 child writes the file, the worker copies, hashes and checks it, and
+  no uid 1001 process opens it with DuckDB. The manifest names it only after its
+  digest matched the record; otherwise the run's views over the sealed Parquet
+  answer.
 - **On duckdb the marts are a DuckLake** (`warehouses/lake*.py`,
   `docs/specs/2026-12-09-ducklake-marts.md`). A build is `lake_prepare`, `dbt
   build` (a mart is a table of the lake's `marts` schema, by the project's
@@ -94,8 +100,8 @@ Standards: `docs/standards/python.md`; `docs/standards/pipelines.md` and
 - Child processes take an argv list, never a shell. Start them with
   `identity.start_child` or `identity.run_child`, which apply the identity
   wrapper. Only modules excluded from `runner-network-confined` call
-  `subprocess`, and only those excluded from `runner-child-launch-confined`
-  call identity's launchers.
+  `subprocess`, and only those excluded from `runner-child-launch-confined`,
+  or named for it in `.semgrep-exceptions.yml`, call identity's launchers.
 - Keep worker/scheduler uid 1001 separate from capability-free uid 1000 steps.
   Build bundles and backups are worker-private; API mounts neither. Native
   reads of step-written warehouse files use the step identity and deadlines.
