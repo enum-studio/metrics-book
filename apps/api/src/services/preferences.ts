@@ -141,7 +141,10 @@ export function createPreferences({
             { kind: "admin", id: "preferences", attr: {} },
             { kind: "ops", id: "stack", attr: {} },
             // Asked here, so the app never tries the route, which records a refusal.
-            ...(secretsRefusal(principal) === null ? [SECRET_SECTION] : []),
+            // It is the page's entry, so only a browser session gets it, as for hints.
+            ...(secretsRefusal(principal, "hints") === null
+              ? [SECRET_SECTION]
+              : []),
           ],
         );
         may_admin = admin === true || ops === true;

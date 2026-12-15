@@ -138,6 +138,7 @@ _ALLOWED = {
     "ops_request",
     "ops_rollback_current",
     "read_audit",
+    "list_secrets",
     "list_pins",
     "add_pin",
     "remove_pin",

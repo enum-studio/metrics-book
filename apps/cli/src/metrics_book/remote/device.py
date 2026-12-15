@@ -17,6 +17,7 @@ from metrics_book.remote.config import resolve_origin
 from metrics_book.remote.display import cell
 from metrics_book.remote.results import change_preview, remote_refusal
 from metrics_book.remote.store import (
+    WRITE_SCOPES,
     LoginToken,
     WriteScope,
     WriteToken,
@@ -53,23 +54,21 @@ def login_scope(scopes: str | None) -> str:
     scope = "metrics:read offline_access"
     if scopes is not None:
         requested = set(scopes.replace(",", " ").split())
+        granted = requested & set(WRITE_SCOPES)
         if (
             not requested
-            or requested
-            - {"metrics:read", "offline_access", "ops:write", "access:write"}
-            or {"ops:write", "access:write"} <= requested
+            or requested - {"metrics:read", "offline_access", *WRITE_SCOPES}
+            or len(granted) > 1
         ):
             raise refuse(
                 codes.USAGE,
-                "Request ops:write or access:write separately.",
+                "Request ops:write, access:write or secrets:read separately.",
                 field="scopes",
                 suggestion="Run mb login --scopes ops:write.",
                 exit_code=2,
             )
-        if "ops:write" in requested:
-            scope = "metrics:read ops:write"
-        elif "access:write" in requested:
-            scope = "metrics:read access:write"
+        if granted:
+            scope = f"metrics:read {granted.pop()}"
     return scope
 
 
@@ -186,7 +185,7 @@ def poll_login(
                 raise _failure(
                     origin,
                     codes.REMOTE_PROTOCOL,
-                    f"A write grant requires {write_scope} and lasts at most one hour.",
+                    f"This grant requires {write_scope} and lasts at most one hour.",
                 )
             return token
         error = reply.data.get("error") if isinstance(reply.data, dict) else None
@@ -297,6 +296,11 @@ def _environment_note(origin: str) -> str:
     return f"Environment credential settings remain higher priority: {settings}."
 
 
+def _stored(scope: WriteScope) -> bool:
+    path = write_token_path(scope)
+    return path.exists() or path.is_symlink()
+
+
 def _preview(origin: str, *, remove: bool) -> Result:
     previous = read_login(origin)
     before = (
@@ -304,22 +308,21 @@ def _preview(origin: str, *, remove: bool) -> Result:
         if previous is None
         else {**login_metadata(origin, previous), "credential": "[redacted]"}
     )
+    grants: dict[str, object] = {}
     if ops_write_path().exists() or ops_write_path().is_symlink():
-        before = {
-            "read_login": before,
-            "ops_write_grant": {
-                "storage_path": str(ops_write_path()),
-                "credential": "[redacted]",
-            },
+        grants["ops_write_grant"] = {
+            "storage_path": str(ops_write_path()),
+            "credential": "[redacted]",
         }
-    if (
-        write_token_path("access:write").exists()
-        or write_token_path("access:write").is_symlink()
-    ):
-        before = {
-            "stored_login": before,
-            "access_write_grant": {"credential": "[redacted]"},
-        }
+    others: tuple[tuple[WriteScope, str], ...] = (
+        ("access:write", "access_write_grant"),
+        ("secrets:read", "secrets_read_grant"),
+    )
+    for scope, name in others:
+        if _stored(scope):
+            grants[name] = {"credential": "[redacted]"}
+    if grants:
+        before = {"read_login": before, **grants}
     after = (
         None
         if remove
@@ -339,10 +342,12 @@ def _preview(origin: str, *, remove: bool) -> Result:
             str(credentials_path()),
             str(ops_write_path()),
             str(write_token_path("access:write")),
+            str(write_token_path("secrets:read")),
         ),
     )
     result.details["write_grant_path"] = str(ops_write_path())
     result.details["access_write_grant_path"] = str(write_token_path("access:write"))
+    result.details["secrets_read_grant_path"] = str(write_token_path("secrets:read"))
     return result
 
 
@@ -351,13 +356,7 @@ def perform_login(
 ) -> Result:
     scope = login_scope(scopes)
     origin = resolve_origin(url)
-    write_scope: WriteScope | None = (
-        "access:write"
-        if "access:write" in scope.split()
-        else "ops:write"
-        if "ops:write" in scope.split()
-        else None
-    )
+    write_scope = next((each for each in WRITE_SCOPES if each in scope.split()), None)
     path = write_token_path(write_scope) if write_scope else credentials_path()
     if write_scope:
         _write_preflight(origin, write_scope)
@@ -420,7 +419,7 @@ def _write_preflight(origin: str, write_scope: WriteScope) -> None:
         raise _failure(
             origin,
             codes.AUTH_MISSING,
-            "A write grant requires a read login for polling on this origin.",
+            f"A grant of {write_scope} requires a read login on this origin first.",
         )
     read_write_token(origin, now=int(time.time()), scope=write_scope)
 
@@ -447,7 +446,7 @@ def _write_grant(
         raise _failure(
             origin,
             codes.AUTH_INTERRUPTED,
-            "Write approval was interrupted; inspect local auth status.",
+            "The approval was interrupted; inspect local auth status.",
         ) from None
     return Result(
         changed=(str(write_token_path(write_scope)),),
@@ -468,12 +467,7 @@ def _write_grant(
 def perform_logout(url: str | None, *, dry_run: bool) -> Result:
     origin = resolve_origin(url)
     if dry_run:
-        if read_login(origin) is None and not (
-            ops_write_path().exists()
-            or ops_write_path().is_symlink()
-            or write_token_path("access:write").exists()
-            or write_token_path("access:write").is_symlink()
-        ):
+        if read_login(origin) is None and not any(map(_stored, WRITE_SCOPES)):
             raise _failure(
                 origin,
                 codes.AUTH_MISSING,
@@ -481,20 +475,22 @@ def perform_logout(url: str | None, *, dry_run: bool) -> Result:
             )
         return _preview(origin, remove=True)
     with login_lock(origin) as tightened:
-        removed_access = delete_write_token(
-            origin, discard_invalid=True, scope="access:write"
-        )
-        removed_write = delete_write_token(origin, discard_invalid=True)
-        if not delete_login(origin) and not removed_write and not removed_access:
+        removed = [
+            scope
+            for scope in WRITE_SCOPES
+            if delete_write_token(origin, discard_invalid=True, scope=scope)
+        ]
+        if not delete_login(origin) and not removed:
             raise _failure(
                 origin,
                 codes.AUTH_MISSING,
                 "There is no stored device login for this deployment.",
             )
     return Result(
-        changed=(str(credentials_path()),)
-        + ((str(ops_write_path()),) if removed_write else ())
-        + ((str(write_token_path("access:write")),) if removed_access else ()),
+        changed=(
+            str(credentials_path()),
+            *(str(write_token_path(scope)) for scope in removed),
+        ),
         details={
             "data": {"origin": origin, "storage_path": str(credentials_path())},
             "tightened_paths": list(map(str, tightened)),

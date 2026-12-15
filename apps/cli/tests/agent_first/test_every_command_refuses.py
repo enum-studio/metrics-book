@@ -275,6 +275,7 @@ REMOTE_ARGV = {
     "sa revoke": "sa revoke missing --kid missing",
     "sa api-key create": "sa api-key create missing --output /nonexistent/mb-key",
     "sa api-key revoke": "sa api-key revoke missing --id missing",
+    "secrets status": "secrets status",
     "connections list": "connections list",
     "connections revoke": "connections revoke missing",
     "verify": "verify --sha aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa --first-deploy",

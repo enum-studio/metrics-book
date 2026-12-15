@@ -56,6 +56,29 @@ value. "First seen" means the first report already had it, so it may be older.
 "May have been replaced on" means a key that the marks are made with changed,
 and the page cannot tell whether this value did.
 
+### Read the same list with mb
+
+`mb secrets status` prints what the Names level shows: each name you may list,
+its state, dates and uses, grouped by area. It needs a grant of its own, which
+you approve in the browser after an ordinary `mb login`:
+
+```bash
+mb login --scopes secrets:read --url https://metrics.example.com
+mb secrets status --url https://metrics.example.com
+```
+
+The grant lasts at most one hour and cannot be refreshed. Your data login and an
+`access:write` grant do not include it. Each read is in the audit log, as on the
+page. An agent that runs either command asks you first, and then reads the names
+too.
+
+The command prints no last four characters. They are on the page, and
+`mb secrets show` gives `mb`'s own hint to whoever holds the provider's
+credential. It exits 0 even when a secret is missing, because a report can be
+forged by a process that holds the jobs database login. Read it, and let no
+script or alert act on it. To fail a script on a missing secret, use
+`mb secrets check`, which asks the provider.
+
 ## Keep answers between page loads
 
 The web app keeps each answer it reads in the browser tab, keyed by the page,

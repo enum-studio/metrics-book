@@ -559,15 +559,19 @@ describe("a bad token beside a valid cookie at the REST audience", () => {
   });
 });
 
-it("refuses a real-key-signed write token on an MCP client or without azp", async () => {
-  const connection = await connect();
-  expect((await mcp(connection.accessToken)).status).toBe(200);
-  for (const changes of [
-    { scope: "metrics:read ops:write" },
-    { scope: "metrics:read ops:write", azp: undefined },
-    { scope: "metrics:read ops:write", azp: "" },
-  ]) {
-    const response = await mcp(await forge(connection, changes));
-    expect(await refusal(response)).toEqual(INVALID);
-  }
-});
+it.each(["ops:write", "access:write", "secrets:read"])(
+  "refuses a real-key-signed %s token on an MCP client or without azp",
+  async (restricted) => {
+    const connection = await connect();
+    expect((await mcp(connection.accessToken)).status).toBe(200);
+    const scope = `metrics:read ${restricted}`;
+    for (const changes of [
+      { scope },
+      { scope, azp: undefined },
+      { scope, azp: "" },
+    ]) {
+      const response = await mcp(await forge(connection, changes));
+      expect(await refusal(response)).toEqual(INVALID);
+    }
+  },
+);

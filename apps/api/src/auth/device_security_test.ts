@@ -22,6 +22,7 @@ import {
   signIn,
 } from "../../test/mcp-harness.js";
 import { roleUrl } from "../../test/database.js";
+import { twoReadings } from "../../test/two-readings.js";
 import { createApp } from "../app.js";
 import { CONTENT_SECURITY_POLICY } from "../http/security-headers.js";
 import { createLogger } from "../log.js";
@@ -677,7 +678,7 @@ describe("approving a code (GHSA-cq3f-vc6p-68fh, GHSA-q84f-53jg-9ppm)", () => {
   });
 });
 
-it.each(["ops:write", "access:write"])(
+it.each(["ops:write", "access:write", "secrets:read"])(
   "names %s when refusing offline access",
   async (scope) => {
     const refused = await start({ scope: `${scope} offline_access` });
@@ -689,56 +690,220 @@ it.each(["ops:write", "access:write"])(
   },
 );
 
-it("issues an explicit access:write grant for one hour without refresh or offline access", async () => {
-  const login = await signIn(["admin"]);
-  const grant = await start({ scope: "access:write" });
-  expect(grant.status).toBe(200);
-  expect((await approve(login.cookie, grant.userCode)).status).toBe(200);
-  const issued = await poll(grant.deviceCode);
-  expect(issued.scope).toBe("metrics:read access:write");
-  expect(issued.refresh_token).toBeUndefined();
-  const claims = decodeJwt(String(issued.access_token));
-  expect(claims).toMatchObject({
-    azp: "mb-cli",
-    aud: API,
-    scope: "metrics:read access:write",
-  });
-  expect(Number(claims.exp) - Number(claims.iat)).toBeLessThanOrEqual(3600);
-  expect(typeof claims.sid).toBe("string");
-  expect((await whoami(issued.access_token)).status).toBe(200);
-  const invalidScopes: Record<string, string>[] = [
-    { scope: "access:write offline_access" },
-    { scope: "access:write", client_id: "other-client" },
-    { scope: "access:write", resource: MCP },
-  ];
-  for (const fields of invalidScopes)
-    expect((await start(fields)).status).toBe(400);
+it.each([
+  ["access:write secrets:read", "access:write", "secrets:read"],
+  ["secrets:read access:write", "access:write", "secrets:read"],
+  ["ops:write access:write", "ops:write", "access:write"],
+  ["secrets:read ops:write", "ops:write", "secrets:read"],
+  [
+    "ops:write access:write secrets:read",
+    "ops:write",
+    "access:write or secrets:read",
+  ],
+])(
+  "gives no code for several restricted scopes in one approval: %s",
+  async (scope, one, others) => {
+    const refused = await start({ scope });
+    expect(refused.status).toBe(400);
+    expect(refused.body).toMatchObject({
+      error: "invalid_scope",
+      error_description: `${one} cannot be combined with ${others}. Ask for one at a time.`,
+    });
+  },
+);
+
+it.each([
+  ["scope", "metrics:read access:write secrets:read offline_access"],
+  ["client_id", CLI_CLIENT_ID],
+  ["user_id", "someone-else"],
+])(
+  "gives no code when %s is repeated, an empty value before or after included",
+  async (name, value) => {
+    // The provider skips an empty value, so it would read what no check saw.
+    for (const values of [
+      [value, ""],
+      ["", value],
+    ]) {
+      const form = new URLSearchParams({
+        client_id: CLI_CLIENT_ID,
+        scope: SCOPE,
+        resource: API,
+      });
+      form.delete(name);
+      for (const each of values) form.append(name, each);
+      const refused = await post("/api/auth/device/code", form);
+      expect(refused.status).toBe(400);
+      expect(await json(refused)).toMatchObject({
+        error: "invalid_request",
+        error_description: `${name} must not be repeated.`,
+      });
+    }
+  },
+);
+
+it.each([
+  ["scope", "metrics:read access:write secrets:read offline_access"],
+  ["client_id", "another-client"],
+  ["user_id", "someone-else"],
+])(
+  "gives no code when the provider would read another %s than the checks",
+  async (name, hidden) => {
+    const shown = { client_id: CLI_CLIENT_ID, scope: SCOPE, resource: API };
+    for (const { type, body } of twoReadings(shown, name, hidden)) {
+      const refused = await send("/api/auth/device/code", {
+        method: "POST",
+        headers: { "content-type": type },
+        body,
+      });
+      expect(refused.status).toBe(400);
+      expect(await json(refused)).toMatchObject({
+        error: "invalid_request",
+        error_description: `${name} must read the same in the body and its content type.`,
+      });
+    }
+  },
+);
+
+it.each([
+  ["grant_type", "refresh_token"],
+  ["scope", "metrics:read"],
+  ["client_id", "another-client"],
+  ["client_secret", "a-made-up-value"],
+  ["client_assertion", "a.made-up.assertion"],
+  ["client_assertion_type", "another-type"],
+])(
+  "gives no token when the provider would read another %s than the checks",
+  async (name, hidden) => {
+    const shown = {
+      client_id: CLI_CLIENT_ID,
+      resource: API,
+      grant_type: "urn:ietf:params:oauth:grant-type:device_code",
+      device_code: "no-such-code",
+    };
+    // This endpoint takes no plain JSON.
+    for (const { type, body } of twoReadings(shown, name, hidden).slice(0, 2)) {
+      const refused = await send("/api/auth/oauth2/token", {
+        method: "POST",
+        headers: { "content-type": type },
+        body,
+      });
+      expect(refused.status).toBe(400);
+      expect(await json(refused)).toMatchObject({
+        error: "invalid_request",
+        error_description: `${name} must read the same in the body and its content type.`,
+      });
+    }
+  },
+);
+
+it.each([
+  "refresh_token",
+  "client_credentials",
+  "urn:ietf:params:oauth:grant-type:device_code",
+])(
+  "gives no token for %s with space around it, which the provider would trim",
+  async (grant) => {
+    for (const padded of [`${grant} `, ` ${grant}`, `${grant}\t`]) {
+      expect(
+        await token({
+          grant_type: padded,
+          refresh_token: "no-such-token",
+          device_code: "no-such-code",
+        }),
+      ).toMatchObject({
+        error: "invalid_request",
+        error_description: "grant_type must have no space around it.",
+      });
+    }
+  },
+);
+
+it.each(["access:write", "secrets:read"])(
+  "issues an explicit %s grant for one hour without refresh or offline access",
+  async (scope) => {
+    const login = await signIn(["admin"]);
+    const grant = await start({ scope });
+    expect(grant.status).toBe(200);
+    expect((await approve(login.cookie, grant.userCode)).status).toBe(200);
+    const issued = await poll(grant.deviceCode);
+    // The data scope and the one asked for: neither brings the other.
+    expect(issued.scope).toBe(`metrics:read ${scope}`);
+    expect(issued.refresh_token).toBeUndefined();
+    const claims = decodeJwt(String(issued.access_token));
+    expect(claims).toMatchObject({
+      azp: "mb-cli",
+      aud: API,
+      scope: `metrics:read ${scope}`,
+    });
+    expect(Number(claims.exp) - Number(claims.iat)).toBeLessThanOrEqual(3600);
+    expect(typeof claims.sid).toBe("string");
+    expect((await whoami(issued.access_token)).status).toBe(200);
+    const invalidScopes: Record<string, string>[] = [
+      { scope: `${scope} offline_access` },
+      { scope, client_id: "other-client" },
+      { scope, resource: MCP },
+    ];
+    for (const fields of invalidScopes)
+      expect((await start(fields)).status).toBe(400);
+  },
+);
+
+it("tells the person what secrets:read lets mb read, for how long, and what it never shows", async () => {
+  const { cookie } = await signIn(["admin"]);
+  const grant = await start({ scope: "secrets:read" });
+  const asked = await page(cookie, { user_code: grant.userCode });
+  expect(asked.status).toBe(200);
+  const text = (await asked.text()).replaceAll(/\s+/g, " ");
+  expect(text).toContain(
+    "Read the names and states of the secrets this stack uses, for one hour. It never sees a value or its last characters.",
+  );
+  expect(text).not.toContain("secrets:read");
 });
 
-it("refuses access:write on refresh and authorization-code exchanges", async () => {
-  for (const grant_type of [
-    "refresh_token",
-    "authorization_code",
-    "client_credentials",
-  ]) {
-    const refused = await token({
-      grant_type,
-      scope: "metrics:read access:write",
-      code: "missing",
-      refresh_token: "missing",
-    });
-    expect(refused.error).toBe("invalid_scope");
-  }
-  const read = await start();
+it.each(["access:write", "secrets:read"])(
+  "refuses %s on refresh and authorization-code exchanges",
+  async (scope) => {
+    for (const grant_type of [
+      "refresh_token",
+      "authorization_code",
+      "client_credentials",
+    ]) {
+      const refused = await token({
+        grant_type,
+        scope: `metrics:read ${scope}`,
+        code: "missing",
+        refresh_token: "missing",
+      });
+      expect(refused.error).toBe("invalid_scope");
+    }
+    const read = await start();
+    const person = await signIn();
+    await approve(person.cookie, read.userCode);
+    const issued = await poll(read.deviceCode);
+    expect(String(issued.scope)).not.toContain(scope);
+    expect(
+      await token({
+        grant_type: "refresh_token",
+        refresh_token: String(issued.refresh_token),
+        scope: `metrics:read ${scope}`,
+      }),
+    ).toMatchObject({ error: "invalid_scope" });
+  },
+);
+
+it("refuses to refresh a grant that holds secrets:read, were one ever stored", async () => {
   const person = await signIn();
+  const read = await start();
   await approve(person.cookie, read.userCode);
-  const issued = await poll(read.deviceCode);
-  expect(String(issued.scope)).not.toContain("access:write");
+  const refresh_token = String((await poll(read.deviceCode)).refresh_token);
+  await migrator.query(
+    "update oauth_refresh_token set scopes = $2 where token = $1",
+    [digest(refresh_token), ["metrics:read", "secrets:read"]],
+  );
   expect(
-    await token({
-      grant_type: "refresh_token",
-      refresh_token: String(issued.refresh_token),
-      scope: "metrics:read access:write",
-    }),
-  ).toMatchObject({ error: "invalid_scope" });
+    await token({ grant_type: "refresh_token", refresh_token }),
+  ).toMatchObject({
+    error: "invalid_grant",
+    error_description: "This grant cannot be refreshed.",
+  });
 });

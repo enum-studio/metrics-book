@@ -3,7 +3,11 @@ import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { generateOpenApiDocument } from "../../scripts/openapi.js";
 import { APP_SCOPE_CEILING } from "../auth/client-ids.js";
-import { ACCESS_WRITE_SCOPE, OPS_WRITE_SCOPE } from "../auth/oauth.js";
+import {
+  ACCESS_WRITE_SCOPE,
+  OPS_WRITE_SCOPE,
+  RESTRICTED_SCOPES,
+} from "../auth/oauth.js";
 import { SERVICE_CODES } from "../services/codes.js";
 import {
   SCOPE_DESCRIPTIONS,
@@ -99,15 +103,15 @@ describe("the OpenAPI document as a published contract", () => {
     expect(flow?.authorizationUrl).toBe("/api/auth/oauth2/authorize");
     expect(flow?.tokenUrl).toBe("/api/auth/oauth2/token");
     // The authorization code flow is a declared app's: the ceiling's scopes
-    // alone. The two write scopes come from the device flow, for the CLI, and
+    // alone. The restricted scopes come from the device flow, for the CLI, and
     // its scheme's description names them.
     expect(Object.keys(flow?.scopes ?? {}).sort()).toEqual(
       [...APP_SCOPE_CEILING].sort(),
     );
     expect(Object.keys(SCOPE_DESCRIPTIONS).sort()).toEqual(
-      [...APP_SCOPE_CEILING, OPS_WRITE_SCOPE, ACCESS_WRITE_SCOPE].sort(),
+      [...APP_SCOPE_CEILING, ...RESTRICTED_SCOPES].sort(),
     );
-    for (const scope of [OPS_WRITE_SCOPE, ACCESS_WRITE_SCOPE])
+    for (const scope of RESTRICTED_SCOPES)
       expect(schemes["cliToken"]?.description).toContain(scope);
     for (const { operation } of found) {
       expect(operation.security?.length).toBeGreaterThanOrEqual(0);
@@ -159,6 +163,12 @@ describe("the OpenAPI document as a published contract", () => {
         { cliToken: ["metrics:read", ACCESS_WRITE_SCOPE] },
         { sessionCookie: [] },
       ]);
+    // The names of secrets take the CLI's secrets:read; their hints no token.
+    expect(by("list_secrets")?.security).toEqual([
+      { cliToken: ["metrics:read", "secrets:read"] },
+      { sessionCookie: [] },
+    ]);
+    expect(by("read_secret_hints")?.security).toEqual([{ sessionCookie: [] }]);
     // The stack's reads take no declared app; a sync request is a person's,
     // with ops:write through the CLI.
     for (const id of ["list_syncs", "sync_status"])

@@ -1806,7 +1806,7 @@ names and states, and `GET /api/v1/admin/secrets/hints` the last four characters
 - **A floor no policy moves.** `secretsRefusal` in
   `apps/api/src/services/secrets.ts` refuses everyone but a person in their own
   browser session before Cerbos is asked: service accounts and API keys, every
-  OAuth token (connectors, declared apps and `mb`), render credentials, an
+  OAuth token but the one below, render credentials, an
   anonymous visitor and anyone viewing as another person. It audits each refusal
   as `open_secrets` with its reason. Two callers are stopped on the route before
   they reach it. An anonymous visitor gets a 401, as on every admin route, and no
@@ -1814,17 +1814,39 @@ names and states, and `GET /api/v1/admin/secrets/hints` the last four characters
   impersonation guard, which writes its own record (`browser_operation`, deny).
   Without that guard the service would answer them 503 and write no row, since an
   impersonated session cannot record `open_secrets`.
+- **One token reads the names, and none a hint.** A person's own `mb` with
+  `secrets:read` may be decided on for `open` and `list` (S9). The scope has the
+  rules of `access:write` (`RESTRICTED_SCOPES` in `apps/api/src/auth/oauth.ts`):
+  the fixed `mb-cli` client and the device flow alone, at most one hour, no
+  `offline_access` and no refresh. The code flow, registration, a metadata
+  document, a declared app and a service account are refused it, and a signed
+  token that names it for another client gets a 401. It comes with
+  `metrics:read` and nothing else: `access:write` does not include it. A grant
+  without it, expired or longer than an hour is refused as `scope_required`,
+  `grant_expired` or `grant_too_long`.
+- **The checks read what the provider reads.** Better Auth reads some fields
+  again from the raw text when the content type names a form, so a repeated empty
+  field, JSON under such a content type or a byte order mark could show the
+  guards one scope, client or signed assertion and the provider another.
+  `requireOneReading` (`apps/api/src/auth/oauth.ts`) refuses those fields at the
+  device code and token endpoints unless both read the same. Better Auth also
+  trims `grant_type` after the guards, so the token endpoint refuses one with
+  space around it: padded, it would skip the refresh and device code checks.
 - **Three levels, each after the one before.** Cerbos decides `open` for the
   section, then `list` and `hint` for each secret. The shipped policies allow
   admins alone, as people. A policy that grants `hint` alone shows nothing.
 - **Two routes, no parameters.** The names read never selects the hint column.
   Neither takes a name, so no answer says whether a guessed one exists.
-- **The profile says whether the section opens** (`may_open_secrets`), under the
-  same floor, so the app never tries the route to find out.
+- **The profile says whether the section opens** (`may_open_secrets`), for a
+  browser session alone, so the app never tries the route to find out.
 - Search, the catalog, lineage and every MCP tool know nothing of it.
 
-Tests: `apps/api/src/services/secrets_security_test.ts` (each level, and each
-refused caller under a policy that allows everyone),
+Tests: `apps/api/src/services/secrets_security_test.ts` (each level, each
+refused caller under a policy that allows everyone, and what `mb` reads with the
+scope), `apps/api/src/auth/device_security_test.ts`,
+`apps/api/src/auth/oauth_security_test.ts`,
+`apps/api/src/auth/declared-apps_security_test.ts` and
+`apps/api/src/auth/service-account_security_test.ts` (who cannot get the scope),
 `apps/api/src/auth/impersonation_security_test.ts` and
 `apps/api/src/mcp/tools_security_test.ts`.
 
@@ -8248,7 +8270,7 @@ and person review remain necessary; rendering is not an instruction firewall.
   connection or credential, remove dataset access or delete the result to
   stop subsequent requests; there is no link-revoke tool today.
 - `mb secrets` gives an agent hints, never values. `Bash(mb *)` is allowed in
-  a project, so `set`, `copy`, `generate`, `run` and `remove` have ask rules in
+  a project, so `set`, `copy`, `generate`, `run`, `remove` and `status` have ask rules in
   Claude Code, `prompt` rules in Codex, and no allow rule in Cursor, whose CLI asks
   for any shell command its allow list does not name. The person approving
   each of those is the control. `run` can run any command, so the exclusion
@@ -9526,6 +9548,7 @@ every way of naming a hidden object.
 | B2: a person-chosen password marked `hint: last4` shows its last four characters | no rule can tell every made-up value from a generated one | `secrets.yml` needs a code owner's review; `mb check` refuses names that say password, login, key file or address; a value that does not look generated gives no hint |
 | B2: a leaked `AUTH_SECRET` or jobs `DATABASE_URL`, with the marks, narrows a guess at a secret | a mark is 16 bits of an HMAC under a key derived from that secret | `api_rw` and `backup_reader` cannot read a mark; each mark narrows a guess by at most 16 bits. `jobs_rw` cannot read one either, but whether a second report is refused within a minute tells it if the whole report matched, so a lane that holds every other value could confirm one mark |
 | B2: a person who may list secrets learns which vendors, databases, pipelines, syncs and connections the project uses | the level is defined as that, and it helps phishing | admins alone by default; a project widens it by area in a reviewed policy change; each read is audited |
+| B9: an agent that holds a person's one-hour `secrets:read` grant reads the names and states that person may list, and can repeat them | the person asked for it in the browser, and the api cannot tell the agent's process from that person | never a value or a hint; the data login and `access:write` do not include it; one hour, no refresh, and it ends with the session that approved it; `mb login --scopes` and `mb secrets status` each ask the person first; each read is audited |
 | B2: anyone who may open the section or read Ops learns how many secrets are missing or due | the counts are that level, and Ops needs them | counts and report times only; someone who lists some secrets can subtract theirs and learn that one they may not see is missing |
 | B4: anything that holds jobs' database login can forge jobs' secret report | the lanes and restore share `jobs_rw` | it cannot touch api's report; nothing automatic reads one |
 | B9: text in data steers an agent into repeating `csv_url`                                                               | a transcript, client log or receiving tool can expose the whole result; a repeated URL can reach anfra in `aql` or the embedding provider in `search`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          | the 15-minute bearer link works from any address except a service account's source ranges, while the owner's access holds; revoke its credential or dataset access, delete the result, or set the link's `revoked_at`; audit attributes the download only as `via: download_link`, not to the actual holder                                                                                                                                                                                                                                                                                                                                                                                                                       |

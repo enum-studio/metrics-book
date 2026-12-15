@@ -4600,6 +4600,7 @@
               "access.admin_required",
               "access.owner_cannot_query",
               "access.scope_required",
+              "secrets.scope_required",
               "access.assignment_exists",
               "access.stale_revision",
               "access.last_admin",
@@ -6266,7 +6267,7 @@
         "type": "http"
       },
       "cliToken": {
-        "description": "The Metrics Book CLI's access token for a person, from the device flow (mb login), sent as Authorization: Bearer <token>. It holds metrics:read, and for at most one hour access:write (Invite people, change their roles and change team curation. At most one hour, no refresh token. Never granted to a declared app.) or ops:write (Queue operational jobs, including rolling back what the stack serves. Never granted to a declared app or a service account.), with no refresh token. An operation lists the scope it needs.",
+        "description": "The Metrics Book CLI's access token for a person, from the device flow (mb login), sent as Authorization: Bearer <token>. It holds metrics:read, and for at most one hour access:write (Invite people, change their roles and change team curation. At most one hour, no refresh token. Never granted to a declared app.), ops:write (Queue operational jobs, including rolling back what the stack serves. Never granted to a declared app or a service account.) or secrets:read (Read the names and states of the stack's secrets, never a value or its last characters. At most one hour, no refresh token. Never granted to a declared app or a service account.), with no refresh token. An operation lists the scope it needs.",
         "scheme": "bearer",
         "type": "http"
       },
@@ -9917,7 +9918,7 @@
     },
     "/api/v1/admin/secrets": {
       "get": {
-        "description": "A person with the open permission on secrets gets the counts and when each container last reported, and a row for each secret they may list. No value and no hint is ever in it.",
+        "description": "A person with the open permission on secrets gets the counts and when each container last reported, and a row for each secret they may list. No value and no hint is ever in it. Takes the person's own browser session, or the CLI with secrets:read, which the device flow grants for at most one hour with no refresh. A report can be forged by a process that holds the jobs database login, so show the states to people and let nothing act on them.",
         "operationId": "list_secrets",
         "responses": {
           "200": {
@@ -10034,6 +10035,9 @@
         },
         "security": [
           {
+            "cliToken": ["metrics:read", "secrets:read"]
+          },
+          {
             "sessionCookie": []
           }
         ],
@@ -10043,7 +10047,7 @@
     },
     "/api/v1/admin/secrets/hints": {
       "get": {
-        "description": "For each secret the person may see hints of: the last four characters of the value in each container that may show them, or an empty list where there is no hint to show. Containers can hold different values, so their hints can differ.",
+        "description": "For each secret the person may see hints of: the last four characters of the value in each container that may show them, or an empty list where there is no hint to show. Containers can hold different values, so their hints can differ. Takes the person's own browser session alone: no token reads a hint.",
         "operationId": "read_secret_hints",
         "responses": {
           "200": {
