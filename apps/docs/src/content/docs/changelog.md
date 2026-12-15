@@ -16,6 +16,10 @@ metric. Readers who may see the number notice no change, and the check that
 refuses masked numbers is the same. The Markdown export (`get_page`) still
 leaves such a block out whole.
 
+## 0.5.15 (2026-12-15)
+
+Project format 4. To upgrade: `mb upgrade 0.5.15`.
+
 In the catalog, the panel under the sidebar's main list shows only the section
 you are in: the metric folders on Metrics, the term folders on Terms, the
 datasets on Datasets. It no longer repeats the other sections under Reference.
@@ -23,9 +27,30 @@ That list also said `dbt models 0` until its folder was opened, because the
 models had not been read yet. dbt models keeps its own folder panel.
 
 With `rail.items: large`, the team menu and its choices have the rail's text
-size and row height, and icon-only buttons draw their icon at its full 20 px.
-The bell, the collapse arrow, help and the collapsed rail's icons had shrunk to
-8 px.
+size and row height, and every icon is 20 px. Sub pages and catalog folders are
+14 px instead of 13. Icon-only buttons such as the bell, the collapse arrow and
+help had shrunk their icon to as little as 8 px, and the collapsed rail drew its
+page and team icons at 16 or 17 px.
+
+On the home, a pinned page is a card with its icon, as under Recent. It was a
+plain link in a line.
+
+Resources now runs Metrics, Terms, Guides, Datasets, dbt models, Data sources,
+Reverse ETL and Catalog.
+
+Pages is no longer an entry under Resources, since the sidebar already lists the
+pages of the team you picked. The list of every team's pages is in the Catalog,
+under Reference.
+
+A page keeps its place when you switch a trend between chart and table, sort,
+search or page a table, change a filter or open a metric. It used to jump to the
+top.
+
+The team menu sits above Home in the sidebar, because the team it names decides
+what Home and the pages below show.
+
+A folder in the catalog panel stays open when you go to another section and come
+back.
 
 ## 0.5.14 (2026-12-15)
 

@@ -55,6 +55,7 @@ function useSetFilter() {
           ? { ...rest, [filter.name]: "" }
           : rest;
       },
+      resetScroll: false,
     });
 }
 

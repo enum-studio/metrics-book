@@ -181,12 +181,18 @@ it("names an area's groups and lists them in full on the area's own page", async
   await open(nested);
   expect(
     [...document.querySelectorAll("h3")].map((title) => title.textContent),
-  ).toEqual(["Sales3 metrics", "dbt models"]);
+  ).toEqual(["Sales3 metrics", "Pages", "dbt models"]);
   expect(
     document.querySelector(
       'section[aria-label="Reference"] a[href="/catalog/models"]',
     )?.textContent,
   ).toBe("dbt models");
+  // The list of every team's pages opens from here, not from the sidebar.
+  expect(
+    document.querySelector(
+      'section[aria-label="Reference"] a[href="/catalog/pages"]',
+    )?.textContent,
+  ).toBe("Pages");
   expect(document.body.textContent).toContain("Orders · Refunds");
   act(() => root?.unmount());
   await open(nested, undefined, "/catalog?area=sales");
