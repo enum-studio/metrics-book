@@ -253,6 +253,27 @@ def test_a_term_is_listed_under_a_declared_domain(tmp_path: Path) -> None:
     assert check_root(root) == []
 
 
+def test_a_linked_folder_of_terms_is_refused(tmp_path: Path) -> None:
+    root = project(tmp_path, {"elsewhere/cohort.md": term("peple.hiring")})
+    (root / "terms").mkdir(exist_ok=True)
+    (root / "terms/linked").symlink_to(root / "elsewhere")
+
+    found = only(check_root(root))
+
+    assert found["code"] == codes.SEMANTIC_FILE_LINKED
+    assert str(root / "terms/linked") in str(found["what"])
+    # The link alone, as a commit adds it, selects this check.
+    assert is_domain_input(root / "terms/linked")
+
+
+def test_a_broken_link_hides_no_other_term(tmp_path: Path) -> None:
+    root = project(tmp_path, {"terms/cohort.md": term("peple.hiring")})
+    (root / "terms/broken.md").symlink_to(root / "gone.md")
+
+    # The semantic check refuses the link; this one still reads the rest.
+    assert only(check_root(root))["field"] == "terms/cohort.md:domain"
+
+
 def test_a_dbt_group_and_a_source_domain_must_be_declared(tmp_path: Path) -> None:
     root = project(
         tmp_path,
@@ -704,6 +725,25 @@ def test_a_domain_that_moved_since_the_merge_base_is_listed(
     ]
     assert changed[0]["field"] == "dataset sales"
     assert "domain sales -> people" in render_finding(changed[0])
+
+
+def test_a_stale_local_main_lists_no_domain_change_origin_already_holds(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = project(tmp_path)
+    git = _git_repository(root, monkeypatch)
+    git("init", "-b", "main")
+    git("add", "-A")
+    git("commit", "-m", "base")
+    git("checkout", "-b", "change")
+    sales = root / "semantic/datasets/sales.dataset.aml"
+    sales.write_text(sales.read_text().replace("domain:sales", "domain:people"))
+    git("commit", "-a", "-m", "merged by someone else")
+    assert changes_against_base(root)
+    # No origin/HEAD, as in a project made here and pushed.
+    git("update-ref", "refs/remotes/origin/main", "HEAD")
+
+    assert changes_against_base(root) == []
 
 
 def test_changes_that_cannot_be_listed_say_so_instead_of_vanishing(
