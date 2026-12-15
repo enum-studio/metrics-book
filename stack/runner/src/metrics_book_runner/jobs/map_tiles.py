@@ -35,9 +35,9 @@ NAMES_ZOOM = 12
 DEADLINE_SECONDS = 480.0
 CHECK_SECONDS = 60.0
 
-# A request waits only after a real failure of the same places under the same
-# byte limit, as that step recorded them. A stopped, skipped or passed run never
-# blocks: a stop leaves the step's default error, map_tiles.failed, or no step.
+# A request waits after a failure of the same places under the same byte limit,
+# a crash included. A stopped, skipped or passed run never blocks: a deploy or a
+# shutdown leaves the run's error as records.STOPPED_BY or STOPPED_MID_RUN.
 DUE = """insert into job_request(job,args,trigger,requested_by)
     select 'map_tiles',jsonb_build_object('places_digest',%(digest)s::text),
       'schedule','map_tiles'
@@ -49,15 +49,14 @@ DUE = """insert into job_request(job,args,trigger,requested_by)
         and completed_at is null)
       and not exists (select from job_request request
         join run on run.id=request.run_id
-        join run_step step on step.run_id=run.id and step.name='map_tiles'
+        left join run_step step on step.run_id=run.id and step.name='map_tiles'
         where request.job='map_tiles'
           and request.requested_at>now()-interval '6 hours'
           and request.args->>'places_digest' is not distinct from %(digest)s::text
           and run.status='failed' and run.error is distinct from %(stopped)s
-          and step.status='failed'
-          and coalesce(step.detail->>'error','map_tiles.failed')
-            <> 'map_tiles.failed'
-          and step.detail->>'max_bytes' is not distinct from %(limit)s::text)"""
+          and not starts_with(coalesce(run.error,''),%(stopped_by)s)
+          and coalesce(step.detail->>'max_bytes',%(limit)s::text)
+            =%(limit)s::text)"""
 
 
 def limit_text(environ: Mapping[str, str]) -> str:
@@ -75,6 +74,7 @@ def enqueue_due(connection: records.Connection, places: tuple[Bounds, ...]) -> N
         connection.execute(
             DUE,
             {
+                "stopped_by": records.STOPPED_BY,
                 "digest": digest,
                 "limit": limit_text(os.environ),
                 "stopped": records.STOPPED_MID_RUN,
