@@ -59,7 +59,24 @@ a guide figure and a statement line show as not visible on their own. A table
 keeps the column with empty, marked cells, and a pivot opens on its next
 metric. Readers who may see the number notice no change, and the check that
 refuses masked numbers is the same. The Markdown export (`get_page`) still
-leaves such a block out whole.
+leaves such a block out whole, and names it.
+
+One number that cannot be read no longer fills the sidebar with an error or hides
+the rest of a page. A sidebar entry whose badge fails still opens its page and
+shows only a small dash. A badge shows no number while the open page is filtered
+by a dimension the badge's dataset does not have: it was sent the filter, and the
+query was refused. A sidebar list that cannot be read says "Not available right
+now", without the refusal. A number locked by the policy tag check says "Locked
+until your data team confirms who may see this data." in its own block, with the
+column and the fix under Details for admins. The api still answers with both. The Markdown export and
+`get_page` now say which blocks are missing and why, such as `_Not shown: trend._`,
+where they left them out or refused the whole page.
+
+A custom block may name a variable `drawing` at the top of its script. The app
+used that name in the same frame, so the browser refused the script and the block
+stayed an empty box. A custom block whose script fails before it has drawn now
+shows that it is not available, instead of nothing. `mb page preview` already
+fails on such a script, with `preview_script_failed`.
 
 `mb templates copy` leaves out a term's domain when the project does not declare
 it, and says so in `left_out_domains`. The copied term used to fail `mb check`.

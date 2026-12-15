@@ -594,7 +594,11 @@ file and grants no read or write operation.
   the version; its answers keep the default window in memory and are asked
   again after a reload. A badge or
   block naming a dataset the person may not describe is left out, and a
-  section it empties. The home's key numbers (shell.yml `home.metrics`) are
+  section it empties. In a page's Markdown, a block refused when its data is
+  read leaves a line that names its kind and one fixed reason, for a locked
+  column and for a block the reader may not see. Another refusal brings the
+  service's own message, which that reader got before as the answer to the whole
+  export. An anonymous export says so only for a locked column (`missingBlock`). The home's key numbers (shell.yml `home.metrics`) are
   filtered by the same describe decision as the catalog tree, so the shell
   names no metric of a hidden dataset. Each home tile with a number makes
   one read through the values route, the anonymous visitor's included, and

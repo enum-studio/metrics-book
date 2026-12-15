@@ -662,6 +662,25 @@ it("shows a tile loading until its answer arrives, and a refusal in that tile on
   expect(tiles[1]?.textContent).toContain("Orders");
 });
 
+it("names the number a locked tile would show, beside the tiles that answer", async () => {
+  await show([{ kpi_tiles: { metrics: [SALES, ORDERS] } }], (client) => {
+    reject(
+      client,
+      tileQuery(SALES, FILTERS, null, false).queryKey,
+      new ApiError(403, "policy_tags.lineage_untagged", "shop.amount is pii"),
+    );
+    client.setQueryData(tileQuery(ORDERS, FILTERS, null, false).queryKey, {
+      ...TILE,
+      label: "Orders",
+    });
+  });
+  const tiles = [...block("kpi_tiles").querySelectorAll("[data-kpi-tile]")];
+  expect(tiles[0]?.textContent).toBe(
+    "Net salesLocked until your data team confirms who may see this data.",
+  );
+  expect(tiles[1]?.textContent).toContain("Orders");
+});
+
 it("shows a tile's loading state before the answer", async () => {
   await show([{ kpi_tiles: { metrics: [SALES] } }], () => undefined);
   expect(block("kpi_tiles").querySelector("[data-loading]")).not.toBeNull();
