@@ -717,6 +717,48 @@ Policy tags are then the review. It is off by default.
 This stops being right when someone who does not review the project's dbt code
 can change it, or when those three cases need to be refused too.
 
+### Model samples are read side by side
+
+Decided 15 December 2026. `limit 50` on a view still computes every window
+function, join and group by under it, so the samples of a few hundred models
+took minutes after publish, and no step recorded them.
+
+On an invented DuckDB project of 266 relations (181 of them views or tables over
+5 and 12 million rows, 85 marts) in a jobs container with 8 CPUs and 12 GiB,
+reading one after another took 61 seconds and left 23 models without a sample,
+because the slow views shared one batch's 30 seconds. 87% of that time was the
+queries and 13% opening, attaching and closing a connection per model. Tracing
+the models' columns and proving their SQL, in Python, took 2 seconds.
+
+- **As many sessions as fit.** One for each CPU, as DuckDB counts the
+  container's, while 1,792 MiB for each (DuckDB's 1,536 and 256 for Python) fits
+  in the memory a build's DuckDB may use: the container's limit less
+  `DUCKDB_HEADROOM_BYTES`. That is six at 12 GiB and one at the default 2,560
+  MiB, which reads as before. The build lock keeps a build from running beside
+  them. The same project took 14 to 17 seconds with six sessions, 21 with four,
+  and every model got its sample.
+- **What bounds a session has not changed.** Each is its own child, with its own
+  30 seconds and memory limit, and the read stops after four refused sessions.
+  Sessions take models from one shared round of batches, so a refused one loses
+  the sample it was reading. The children start and end together, under one
+  hold of the child lock: a process left behind cannot be told from another
+  child's, so cleanup takes them all.
+- **One thread per query.** Eight threads in one session took 20 seconds, and
+  the rows of an unordered view then differed from run to run, so an unchanged
+  catalog would look changed.
+- **No sample of an earlier run is reused.** It could hold a value that a new
+  tag masks.
+
+The job's own time is recorded in four steps of kind `lineage`: `read catalog
+graph`, `read model samples`, `prepare catalog` and `replace catalog`. The
+samples step's `detail` says how many models were to be read, how many were, how
+many gave no sample, and the slowest five by name in milliseconds, which the
+worker measures itself. It is `skipped`, with the error's class, when the read
+failed and the catalog went on without samples.
+
+This stops being right when a sample no longer runs its model's view, such as
+when the build stores it.
+
 ### Policy tags decide preview, profile and test details per reader
 
 Decided 29 November 2026 (task 4A of the column policy tags spec, decision 5).

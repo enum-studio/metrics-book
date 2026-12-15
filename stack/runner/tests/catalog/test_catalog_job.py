@@ -20,6 +20,11 @@ from metrics_book_runner.catalog.search_text import search_text
 from metrics_book_runner.context import JobContext
 from metrics_book_runner.jobs import catalog
 
+# The job's steps in order: the embed step joins them before the last one.
+READ = ["dbt docs generate", "read catalog graph", "read model samples"]
+PREPARED = [*READ, "prepare catalog"]
+WORDS_ONLY = [*PREPARED, "replace catalog"]
+
 
 class CountingEmbedder(FakeEmbedder):
     model = "text-embedding-3-large"
@@ -83,13 +88,17 @@ def test_unchanged_inputs_skip_and_changed_description_embeds_only_its_node(
     assert status == "passed"
     assert max(map(len, embedder.batches)) == 64
     assert all(len(batch) <= 64 for batch in embedder.batches)
-    assert [step.kind for step in steps(first.run_id)] == ["lineage", "embed"]
+    assert [step.name for step in steps(first.run_id)] == [
+        *PREPARED,
+        "embed catalog",
+        "replace catalog",
+    ]
     batches = len(embedder.batches)
 
     second, status = sync(built)
     assert status == "skipped"
     assert len(embedder.batches) == batches
-    assert [step.kind for step in steps(second.run_id)] == ["lineage"]
+    assert [step.name for step in steps(second.run_id)] == WORDS_ONLY
 
     term = built.project.root / "terms/concept_0.md"
     term.write_text(term.read_text().replace("An original", "A changed"))
@@ -146,7 +155,7 @@ def test_changed_model_embeds_every_searchable_node(
 def test_no_key_records_words_without_an_embed_step(built: Runs) -> None:
     context, status = sync(built)
     assert status == "passed"
-    assert [step.kind for step in steps(context.run_id)] == ["lineage"]
+    assert [step.name for step in steps(context.run_id)] == WORDS_ONLY
     assert built.connection.execute(
         "select search_text, embedding from catalog_node where id = %s",
         ("term:concept_0",),
@@ -166,7 +175,7 @@ def test_no_provider_records_words_without_an_embed_step(built: Runs) -> None:
     no_provider = replace(built, project=project)
     context, status = sync(no_provider)
     assert status == "passed"
-    assert [step.kind for step in steps(context.run_id)] == ["lineage"]
+    assert [step.name for step in steps(context.run_id)] == WORDS_ONLY
     assert built.connection.execute(
         "select search_text, embedding from catalog_node where id = %s",
         ("term:concept_0",),
@@ -264,7 +273,7 @@ def test_removing_the_key_replaces_vectors_with_words_only(
     monkeypatch.setattr(catalog, "load_embedder", load_embedder)
     context, status = sync(built)
     assert status == "passed"
-    assert [step.kind for step in steps(context.run_id)] == ["lineage"]
+    assert [step.name for step in steps(context.run_id)] == WORDS_ONLY
     assert built.connection.execute(
         "select count(*) from catalog_node where embedding is not null"
     ).fetchone() == (0,)
@@ -322,9 +331,9 @@ def test_provider_failure_fails_the_step_and_run_and_preserves_the_graph(
 
     assert outcome.status == "failed"
     assert outcome.error == "EmbeddingError: openai: HTTP 503"
-    assert [(s.kind, s.status) for s in steps(outcome.run_id)] == [
-        ("lineage", "passed"),
-        ("embed", "failed"),
+    assert [(s.name, s.status) for s in steps(outcome.run_id)] == [
+        *((name, "passed") for name in PREPARED),
+        ("embed catalog", "failed"),
     ]
     assert (
         built.connection.execute(

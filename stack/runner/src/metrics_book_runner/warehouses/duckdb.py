@@ -23,10 +23,12 @@ import sys
 import tempfile
 import threading
 import time
+from collections import deque
 from collections.abc import Collection, Iterable, Iterator, Mapping
 from contextlib import contextmanager, suppress
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
+from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 from uuid import UUID, uuid4
@@ -43,6 +45,7 @@ from metrics_book.dbt_profile import (
     DUCKDB_HEADROOM_SETTING,
     DUCKDB_LOCK,
     DUCKDB_MEMORY_LIMIT,
+    container_memory_limit,
     duckdb_memory_limit,
 )
 from metrics_book.output.codes import (
@@ -52,6 +55,7 @@ from metrics_book.output.codes import (
     SERVING_MANIFEST_UNSUPPORTED,
     SERVING_RETIREMENT_UNREADABLE,
 )
+from metrics_book.output.refusal import RefusalError
 from metrics_book.project import WarehouseConfig
 from metrics_book_runner import identity
 from metrics_book_runner.artifacts import (
@@ -188,6 +192,11 @@ PRUNE_TIMEOUT_SECONDS = 600
 # for at most two minutes; sessions that answer hold it as long as they read.
 PREVIEW_BATCH = 32
 PREVIEW_REFUSALS = 4
+# What one of the sessions read side by side can take of the container: DuckDB's
+# DUCKDB_MEMORY_LIMIT and 256 MiB for the Python process around it.
+PREVIEW_SESSION_MIB = int(DUCKDB_MEMORY_LIMIT.removesuffix("MiB")) + 256
+# The fewest previews worth starting another child for.
+PREVIEW_SHARE = 8
 
 
 @dataclass
@@ -944,6 +953,47 @@ def _decode_profile_batches(
     return result
 
 
+def preview_sessions(cgroup: Path) -> int:
+    """How many preview sessions run side by side: one for each CPU, as DuckDB
+    counts them, as long as together they stay inside the memory a build's DuckDB
+    may use. One where the container has no readable memory limit."""
+    try:
+        if container_memory_limit(cgroup) is None:
+            return 1
+        memory = int(duckdb_memory_limit(cgroup).removesuffix("MiB"))
+    except RefusalError:
+        # A build refuses this setting; a preview must not fail the catalog.
+        return 1
+    with duckdb.connect() as connection:
+        row = connection.execute("select current_setting('threads')").fetchone()
+    assert row is not None
+    return max(1, min(int(row[0]), memory // PREVIEW_SESSION_MIB))
+
+
+def read_waiting_previews(
+    waiting: deque[tuple[str, ModelPreviewRelation]],
+    result: dict[str, PreviewRows],
+    milliseconds: dict[str, int],
+    child: native.NativeSession,
+) -> None:
+    while True:
+        try:
+            model_id, relation = waiting.popleft()
+        except IndexError:
+            return
+        started = time.monotonic()
+        try:
+            value = child.call(
+                "model_preview", relation.descriptor, relation.publication_run
+            )
+        finally:
+            # Timed here, so the child has no number of its own to send.
+            milliseconds[model_id] = round((time.monotonic() - started) * 1000)
+        rows = preview_rows(value, len(relation.columns))
+        if rows is not None:
+            result[model_id] = rows
+
+
 class DuckdbWarehouse(PruningWarehouse):
     type = "duckdb"
     sql_dialect = "duckdb"
@@ -985,28 +1035,28 @@ class DuckdbWarehouse(PruningWarehouse):
             return child.call("sources", packages)
 
     def read_model_previews(
-        self, relations: Mapping[str, ModelPreviewRelation]
+        self,
+        relations: Mapping[str, ModelPreviewRelation],
+        milliseconds: dict[str, int] | None = None,
     ) -> dict[str, PreviewRows]:
         # One child session has one deadline, so a project that previews every
         # model reads in batches, and a slow sample costs only its own batch.
+        # Sessions side by side share the batches of one round: a session that
+        # is refused loses the sample it was reading, and the others read on.
         result: dict[str, PreviewRows] = {}
+        took = {} if milliseconds is None else milliseconds
         pending = list(relations.items())
+        at_once = preview_sessions(CGROUP_ROOT)
         refused = 0
         while pending and refused < PREVIEW_REFUSALS:
-            batch, pending = pending[:PREVIEW_BATCH], pending[PREVIEW_BATCH:]
-            try:
-                with native.session(self.native_configuration()) as child:
-                    for model_id, relation in batch:
-                        value = child.call(
-                            "model_preview",
-                            relation.descriptor,
-                            relation.publication_run,
-                        )
-                        rows = preview_rows(value, len(relation.columns))
-                        if rows is not None:
-                            result[model_id] = rows
-            except (native.WarehouseRefusalError, WarehouseError):
-                refused += 1
+            sessions = min(at_once, math.ceil(len(pending) / PREVIEW_SHARE))
+            size = sessions * PREVIEW_BATCH
+            waiting, pending = deque(pending[:size]), pending[size:]
+            refused += native.side_by_side(
+                self.native_configuration(),
+                sessions,
+                partial(read_waiting_previews, waiting, result, took),
+            )
         return result
 
     def defined_functions(self) -> frozenset[str] | None:

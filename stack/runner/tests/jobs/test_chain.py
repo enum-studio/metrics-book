@@ -65,6 +65,10 @@ def test_successful_chain_prunes_after_catalog(
         ("publish", "publish"),
         ("alert_check", "ops"),
         ("dbt docs generate", "lineage"),
+        ("read catalog graph", "lineage"),
+        ("read model samples", "lineage"),
+        ("prepare catalog", "lineage"),
+        ("replace catalog", "lineage"),
         ("prune", "prune"),
     ]
     assert served_run(warehouse) == outcome.run_id
