@@ -1,4 +1,5 @@
 import { eachRun } from "../../test/engine-runs.js";
+import { mapTiles, storeTile, TILE_PATH } from "../../test/map-tiles.js";
 import { DEFAULT_UI } from "../services/ui.js";
 import { execFileSync } from "node:child_process";
 import { resourcesFor } from "../auth/authenticate.js";
@@ -702,6 +703,67 @@ it("keeps a signed-in person's assets outside both anonymous allowances", async 
     (await send("/api/v1/me", { headers: { cookie } }, "203.0.113.33", app))
       .status,
   ).toBe(200);
+});
+const withTiles = (settings = ANONYMOUS_LIMITS) =>
+  start(settings, anfra.engine, apiKeyRuntime(pool), {
+    mapTiles: mapTiles(data),
+  });
+it("charges map tiles to the asset allowance, and the index to the request allowance", async () => {
+  await storeTile(migrator);
+  const app = withTiles({ ...ANONYMOUS_LIMITS, requests: 3, assets: 5 });
+  const address = "203.0.113.36";
+  for (const method of ["GET", "HEAD", "GET", "HEAD"])
+    expect((await send(TILE_PATH, { method }, address, app)).status).toBe(200);
+  expect((await send(ASSET, {}, address, app)).status).toBe(200);
+  await limited(await send(TILE_PATH, {}, address, app));
+  for (let index = 0; index < 3; index++)
+    expect((await send("/api/v1/map-tiles", {}, address, app)).status).toBe(
+      200,
+    );
+  await limited(await send("/api/v1/map-tiles", {}, address, app));
+  expect((await send(TILE_PATH, {}, "203.0.113.37", app)).status).toBe(200);
+});
+it("charges a path that only looks like a tile to the request allowance", async () => {
+  await storeTile(migrator);
+  const app = withTiles({ ...ANONYMOUS_LIMITS, requests: 1, assets: 1 });
+  for (const [index, path] of [
+    `${TILE_PATH}/extra`,
+    `${TILE_PATH}.pbf`,
+    TILE_PATH.replace("/10/", "/16/"),
+    TILE_PATH.replace("/10/", "/010/"),
+  ].entries()) {
+    const address = `198.51.100.${String(index + 150)}`;
+    expect((await send(path, {}, address, app)).status, path).not.toBe(200);
+    await limited(await send("/", {}, address, app));
+    expect((await send(TILE_PATH, {}, address, app)).status, path).toBe(200);
+  }
+});
+it("answers a whole map view's tiles at once while data admission is full", async () => {
+  await storeTile(migrator);
+  const app = withTiles();
+  const limits = auth.anonymousLimits;
+  if (limits === null) throw new Error("No limits");
+  const address = "203.0.113.38";
+  const held = Promise.withResolvers<undefined>();
+  const running = Array.from({ length: ANONYMOUS_LIMITS.concurrent }, (_, at) =>
+    limits.run(
+      `tiles${String(at)}`,
+      false,
+      new AbortController().signal,
+      () => held.promise,
+    ),
+  );
+  try {
+    const answers = await Promise.all(
+      Array.from({ length: 40 }, () => send(TILE_PATH, {}, address, app)),
+    );
+    expect(answers.map(({ status }) => status)).toEqual(
+      Array.from({ length: 40 }, () => 200),
+    );
+  } finally {
+    held.resolve(undefined);
+    await Promise.all(running);
+  }
 });
 it("searches without an outbound request or a spend row", async () => {
   expect(() =>

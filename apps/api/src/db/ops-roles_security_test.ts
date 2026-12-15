@@ -219,6 +219,8 @@ it("backup reader dumps noncredential app data but cannot read credentials or wr
           { relation: "device_code" },
           { relation: "jwks" },
           { relation: "kept_answer" },
+          { relation: "map_tile" },
+          { relation: "map_tile_set" },
           { relation: "oauth_access_token" },
           { relation: "oauth_refresh_token" },
           { relation: "page_preview" },
@@ -257,6 +259,9 @@ it("backup reader dumps noncredential app data but cannot read credentials or wr
           // never backed up (backup.py leaves their rows out).
           "select * from compiled_sql",
           "select * from kept_answer",
+          // Public map tiles the map_tiles job fetches again.
+          "select * from map_tile",
+          "select * from map_tile_set",
           "select * from page_preview_catalog_scope",
           "select * from page_preview",
           "select * from sync_caller",
@@ -312,6 +317,8 @@ it("backup reader dumps noncredential app data but cannot read credentials or wr
           "--exclude-table-data=password_credential",
           "--exclude-table-data=compiled_sql",
           "--exclude-table-data=kept_answer",
+          "--exclude-table-data=map_tile",
+          "--exclude-table-data=map_tile_set",
         ],
         {
           encoding: "utf8",

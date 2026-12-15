@@ -66,6 +66,110 @@ it.each(["report_preview", "page_preview"])(
   },
 );
 
+it("lets the jobs replace the map tile set, the api read it and no one change a tile", async () => {
+  await asRole("migrator", async (session) => {
+    const rights = async (table: string) =>
+      (
+        await session.query<{ right: string }>(
+          `select role || ' ' || privilege as right
+             from unnest(array['api_rw','jobs_rw','audit_writer','warehouse','warehouse_reader','backup_reader','access_owner']) role
+             cross join unnest(array['SELECT','INSERT','UPDATE','DELETE','TRUNCATE','REFERENCES','TRIGGER','MAINTAIN']) privilege
+             where has_table_privilege(role,$1,privilege) order by 1`,
+          [table],
+        )
+      ).rows.map((row) => row.right);
+    expect(await rights("map_tile")).toEqual([
+      "api_rw SELECT",
+      "backup_reader MAINTAIN",
+      "jobs_rw INSERT",
+    ]);
+    expect(await rights("map_tile_set")).toEqual([
+      "api_rw SELECT",
+      "backup_reader MAINTAIN",
+      "jobs_rw DELETE",
+      "jobs_rw INSERT",
+      "jobs_rw SELECT",
+    ]);
+    const columns = await session.query<{ name: string }>(
+      `select attname as name from pg_attribute
+        where attrelid = 'public.map_tile_set'::regclass and attnum > 0
+          and has_column_privilege('jobs_rw', attrelid, attnum, 'update')
+        order by 1`,
+    );
+    expect(columns.rows.map((row) => row.name)).toEqual([
+      "fetched_at",
+      "names",
+      "places_digest",
+      "run_id",
+    ]);
+  });
+});
+
+it("holds one map tile set, its tiles in range, gzip and under 4 MiB", async () => {
+  await asRole("jobs_rw", async (session) => {
+    const run = await session.query<{ id: string }>(INSERT_RUN, [
+      "map_tiles",
+      "manual",
+      "sample",
+      "passed",
+    ]);
+    const version = "a".repeat(64);
+    // A refused statement aborts the transaction, so each runs in a savepoint.
+    const refusal = async (attempt: () => Promise<unknown>) => {
+      await session.query("savepoint attempt");
+      const error: unknown = await attempt().then(
+        () => null,
+        (caught: unknown) => caught,
+      );
+      await session.query("rollback to savepoint attempt");
+      return error;
+    };
+    const insertSet = (
+      value: string,
+      { areas = "[]", build = "20261214" } = {},
+    ) =>
+      session.query(
+        "insert into map_tile_set(version,places_digest,build,areas,names,tiles,bytes,run_id) values($1,$2,$3,$4,'[]',1,20,$5)",
+        [value, "b".repeat(64), build, areas, run.rows[0]?.id],
+      );
+    const gzip = Buffer.from("1f8b0800", "hex");
+    const insertTile = (z: number, x: number, y: number, data = gzip) =>
+      session.query(
+        "insert into map_tile(version,z,x,y,data) values($1,$2,$3,$4,$5)",
+        [version, z, x, y, data],
+      );
+    const code = CHECK_VIOLATION;
+    for (const refused of [
+      () => insertSet("../x"),
+      () => insertSet("A".repeat(64)),
+      () => insertSet(version, { areas: "{}" }),
+      () => insertSet(version, { build: "2026-12" }),
+    ])
+      expect(await refusal(refused)).toMatchObject({ code });
+    await insertSet(version);
+    expect(await refusal(() => insertSet("c".repeat(64)))).toMatchObject({
+      code: "23505",
+      constraint: "map_tile_set_one_uidx",
+    });
+    await insertTile(15, 32767, 0);
+    for (const refused of [
+      () => insertTile(16, 0, 0),
+      () => insertTile(-1, 0, 0),
+      () => insertTile(3, 8, 0),
+      () => insertTile(3, 0, -1),
+      () => insertTile(3, 0, 0, Buffer.alloc(0)),
+      () => insertTile(3, 0, 0, Buffer.from("<html>")),
+      () =>
+        insertTile(3, 0, 0, Buffer.concat([gzip, Buffer.alloc(4 * 1024 ** 2)])),
+    ])
+      expect(await refusal(refused)).toMatchObject({ code });
+    await session.query("delete from map_tile_set");
+    await insertSet(version);
+    // The old set's tiles went with it: the same place is free again.
+    await insertTile(15, 32767, 0);
+  });
+});
+
 it("constrains preview themes, size, identity and run references in Postgres", async () => {
   await asRole("jobs_rw", async (session) => {
     const run = await session.query<{ id: string }>(INSERT_RUN, [

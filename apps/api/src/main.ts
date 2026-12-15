@@ -12,6 +12,7 @@ import {
 } from "./services/model-tests.js";
 import { loadReverseEtlCatalog } from "./services/pipeline-catalog.js";
 import { projectSourceSettings } from "./access/project-source.js";
+import { createMapTiles } from "./services/map-tiles.js";
 import { createModelPreviews } from "./services/model-previews.js";
 import { createModelProfiles } from "./services/model-profiles.js";
 import { deliveryConfiguration } from "./db/delivery-configuration.js";
@@ -916,6 +917,7 @@ const app = createApp({
   search,
   reports: reportService,
   pageService,
+  mapTiles: createMapTiles({ pool }),
   modelPreviews: createModelPreviews({
     ...services,
     gitSha: config.gitSha,
