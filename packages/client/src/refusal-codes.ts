@@ -57,6 +57,7 @@ export const REFUSAL_CODES: readonly components["schemas"]["Refusal"]["error"][]
     "sync.quota_exceeded",
     "curation.invalid_home",
     "curation.item_replaced",
+    "curation.unknown_team",
     "views.person_required",
     "views.name_exists",
     "views.limit_reached",

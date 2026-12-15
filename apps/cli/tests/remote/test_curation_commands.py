@@ -167,6 +167,7 @@ def test_alert_editors_round_trip(write: bool) -> None:
                         {"id": "ana", "name": "Ana", "email": "ana@example.com"}
                     ],
                     "member_count": 12,
+                    "declared": True,
                     "team_alert_count": 1,
                 }
             ]

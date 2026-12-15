@@ -319,6 +319,7 @@ it("groups team alerts with their editors and member-only controls", async () =>
         {
           role: "finance",
           member_count: 12,
+          declared: true,
           editors: [{ id: "ana", name: "Ana" }],
           can_edit: false,
         },
@@ -379,6 +380,7 @@ const TEAM_DATA: Alerts = {
     {
       role: "finance",
       member_count: 12,
+      declared: true,
       editors: [{ id: "viewer", name: "Viewer" }],
       can_edit: true,
     },

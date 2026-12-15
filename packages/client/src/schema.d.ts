@@ -3871,6 +3871,7 @@ export interface components {
         | "sync.quota_exceeded"
         | "curation.invalid_home"
         | "curation.item_replaced"
+        | "curation.unknown_team"
         | "views.person_required"
         | "views.name_exists"
         | "views.limit_reached"
@@ -4203,6 +4204,8 @@ export interface components {
       source_run_id?: string;
     };
     TeamHome: {
+      /** @description False for a role that shell.yml does not declare as a team. Its saved home still shows to the people who hold the role, and an admin can only clear it. */
+      declared: boolean;
       heading: string | null;
       item_count: number;
       items: components["schemas"]["CurationSlot"][];
@@ -11330,6 +11333,8 @@ export interface operations {
         content: {
           "application/json": {
             teams: {
+              /** @description False for a role that shell.yml does not declare as a team. It is listed while it has editors or alerts, and gets new editors only while it has alerts, which only an editor can remove. */
+              declared: boolean;
               editors: {
                 email: string;
                 id: string;
@@ -13925,6 +13930,8 @@ export interface operations {
             }[];
             teams: {
               can_edit: boolean;
+              /** @description False for a role that shell.yml does not declare as a team. It is listed while it has alerts, and gets no new ones. */
+              declared: boolean;
               editors: {
                 id: string;
                 name: string | null;
@@ -27085,6 +27092,9 @@ export interface operations {
                 dataset: string;
                 metric: string;
               }[];
+            };
+            team_names?: {
+              [key: string]: string;
             };
             ui: {
               enabled: boolean;

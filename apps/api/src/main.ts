@@ -46,6 +46,7 @@ import {
 } from "./services/metric-owners.js";
 import {
   catalogUi,
+  declaredTeams,
   loadPageCatalog,
   type PageCatalog,
 } from "./access/page-catalog.js";
@@ -285,6 +286,7 @@ try {
 }
 // What the web app serves, as mb build compiled it; every link follows it.
 const ui = catalogUi(pages);
+const teams = declaredTeams(pages);
 // The brand mb build baked is read once too, and a file that is not what the
 // build made stops the start rather than being served.
 let brand: Brand;
@@ -554,6 +556,7 @@ const deliveryReconciliation = createDeliveryReconciliation(
 await deliveryReconciliation.start().catch(refuseToStart);
 const enabledNotifications = notificationChannels(config.projectRoot);
 const questions = createQuestions({
+  teams,
   pool: limiterPool,
   audit,
   authorizer,
@@ -597,6 +600,7 @@ const alertChecks = createAlertChecks({
 });
 await alertChecks.start().catch(refuseToStart);
 const teamCuration = createTeamCuration({
+  teams,
   pool: limiterPool,
   authorizer,
   baseUrl: config.publicBaseUrl,
@@ -840,6 +844,7 @@ const app = createApp({
   reportPreview: loadReportPreview(join(readSpaDir(process.env), "preview")),
   queries,
   teamAlerts: createTeamAlerts({
+    teams,
     pool: limiterPool,
     audit,
     catalog: catalogService,
@@ -848,6 +853,7 @@ const app = createApp({
     authorizer,
   }),
   alertEditors: createAlertEditors({
+    teams,
     pool: limiterPool,
     authorizer,
     baseUrl: config.publicBaseUrl,
@@ -863,11 +869,13 @@ const app = createApp({
   }),
   savedViews: createSavedViews({ pool: limiterPool, audit }),
   resourceUsage: createResourceUsage({
+    teams,
     pool: limiterPool,
     audit,
     visibility: usageVisibility,
   }),
   usageReport: createUsageReport({
+    teams,
     pool: limiterPool,
     act,
     audit,

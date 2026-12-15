@@ -206,6 +206,7 @@ conventions.unknown
 curation.invalid_home
 curation.item_replaced
 curation.target_unavailable
+curation.unknown_team
 currency_unknown
 data_source_environment_reference
 dbt_child_timeout

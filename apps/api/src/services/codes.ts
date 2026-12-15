@@ -226,6 +226,7 @@ export const SERVICE_CODES = [
   "sync.quota_exceeded",
   "curation.invalid_home",
   "curation.item_replaced",
+  "curation.unknown_team",
   "views.person_required",
   "views.name_exists",
   "views.limit_reached",

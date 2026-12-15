@@ -8,7 +8,7 @@ description: Find settings for a running workspace and set DuckDB profiling limi
 | To change | Where to go |
 | --- | --- |
 | Product name, colours, logo, fonts and available themes | Edit the project's brand settings and rebuild the images. [Brand your workspace](/docs/guides/appearance/) |
-| Sidebar groups and team shortcuts | Edit `shell.yml` for sidebar groups. Use **Settings > Access > Team homes** for a team's saved links. [Build Pages and team navigation](/docs/guides/pages/) |
+| Sidebar groups and team shortcuts | Edit `shell.yml` for sidebar groups. Use **Settings > Access > Teams** for a team's saved links. [Build Pages and team navigation](/docs/guides/pages/) |
 | Who can sign in and what they can read | Use **Settings > Access > People** for assignments. Review changes to the Cerbos policies in `access/policies/` in git. [Access policies](/docs/guides/access-policies/) |
 | What readers can see in the catalog | Set the SQL publishing switches and preview column lists in `stack.yml`. [Document metrics and models](/docs/guides/catalog/) |
 | Where alerts go | Operators enable delivery providers for the deployment. Each person chooses their channels, quiet hours and digest in **Settings > Notifications**. [Alerts and notifications](/docs/guides/notifications/) |
