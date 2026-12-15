@@ -10,13 +10,8 @@ import { ChevronRight } from "lucide-react";
 import { type KeyboardEvent, useEffect, useRef, useState } from "react";
 import { byTier } from "@metrics-book/charts";
 import { treeQuery, type Tree } from "../api/catalog";
-import {
-  directoryQuery,
-  folderTree,
-  filename,
-  type Folder,
-  type Model,
-} from "../catalog/models/directory";
+import { type Domain, nestedDomains, REST } from "../catalog/folders";
+import { termFolders, title } from "../catalog/terms/data";
 import { reportsQuery, type Report } from "../reports/data";
 import { ErrorState, Loading } from "./states";
 import { sentence } from "./text";
@@ -29,59 +24,16 @@ type Group = {
   label: string;
   groups: Group[];
   leaves: Leaf[];
-  status?: string;
 };
-type Metric = Tree["domains"][number]["metrics"][number];
-/** A folder of the catalog, with the metrics or the terms directly in it. */
-export type Domain<Item = Metric> = {
-  key: string;
-  label: string;
-  domains: Domain<Item>[];
-  items: Item[];
-};
+/** What a tree starts with: folders, rows outside any folder, or both. */
+type Level = Pick<Group, "groups" | "leaves">;
+type Term = Tree["terms"][number];
 
 // `nav-row` lets the look's nav_item style fill the current row (navigation.css).
 export const NAV_ROW =
   "nav-row flex min-h-8 items-center gap-2.5 rounded-nav-item px-2 py-1 leading-snug text-ink-secondary hover:bg-state-hover hover:text-ink aria-[current=page]:bg-nav-highlight aria-[current=page]:font-medium aria-[current=page]:text-ink pointer-coarse:min-h-(--tap)";
 export const NAV_HEADING =
   "navigation-heading look-label px-2 pt-4 pb-1 text-meta font-medium text-ink-muted";
-const INDEX_OF_TERMS = "term-index";
-const INDEX_OF_MODELS = "dbt-model-directory";
-const DBT_MODELS = "dbt-models";
-
-/**
- * Domains nest by a dot, to any depth: the tag domain:sales.orders is Orders
- * inside Sales. The api lists names in order and the null domain last, which
- * stays last here as Other.
- */
-export function nested<Item>(
-  folders: readonly { name: string | null; items: readonly Item[] }[],
-): Domain<Item>[] {
-  const top: Domain<Item>[] = [];
-  for (const { name, items } of folders) {
-    const parts = name?.split(".").filter(Boolean) ?? [];
-    let level = top;
-    let domain: Domain<Item> | undefined;
-    for (const [depth, part] of (parts.length > 0
-      ? parts
-      : ["Other"]
-    ).entries()) {
-      const key = `domain:${parts.slice(0, depth + 1).join(".")}`;
-      domain = level.find((each) => each.key === key);
-      if (domain === undefined) {
-        domain = { key, label: sentence(part), domains: [], items: [] };
-        level.push(domain);
-      }
-      level = domain.domains;
-    }
-    domain?.items.push(...items);
-  }
-  return top;
-}
-
-/** The metrics' folders. */
-export const nestedDomains = (domains: Tree["domains"]) =>
-  nested(domains.map(({ name, metrics }) => ({ name, items: metrics })));
 
 const domainGroup = ({ key, label, domains, items }: Domain): Group => ({
   key,
@@ -97,78 +49,53 @@ const domainGroup = ({ key, label, domains, items }: Domain): Group => ({
   })),
 });
 
-const modelLeaf = (model: Model): Leaf => ({
-  key: model.id,
-  label: filename(model),
-  link: linkOptions({
-    to: "/catalog/lineage/$node",
-    params: { node: model.id },
-  }),
+/** A term's folders, named and ordered as the Terms page lists them. */
+const termGroup = ({ key, label, domains, items }: Domain<Term>): Group => ({
+  key,
+  label,
+  groups: domains.map(termGroup),
+  // By id: a name may belong to more than one term, an id to one.
+  leaves: items.map((term) => ({
+    key: `term:${term.id}`,
+    label: title(term),
+    link: linkOptions({
+      to: "/catalog/terms/$name",
+      params: { name: term.id },
+    }),
+  })),
 });
 
-const modelFolder = (folder: Folder): Group => ({
-  key: `dbt-folder:${folder.path}`,
-  label: folder.name,
-  groups: folder.folders.map(modelFolder),
-  leaves: folder.models.map(modelLeaf),
-});
+/** When nothing names a folder, the rows stand alone, as on the section's page. */
+const inFolders = (groups: Group[]): Level => {
+  const [only] = groups;
+  return groups.length === 1 && only?.key === REST
+    ? only
+    : { groups, leaves: [] };
+};
 
-function modelDirectory(models: Model[] | undefined, status?: string): Group {
-  const tree = models === undefined ? undefined : folderTree(models);
-  return {
-    key: DBT_MODELS,
-    label: "dbt models",
-    groups: tree?.folders.map(modelFolder) ?? [],
-    leaves: [
-      {
-        key: INDEX_OF_MODELS,
-        label: "All dbt models",
-        link: linkOptions({ to: "/catalog/models" }),
-      },
-      ...(tree?.models.map(modelLeaf) ?? []),
-    ],
-    status,
-  };
-}
-
-/** The caller's catalog as groups: the domains with their metrics, then datasets and terms. */
-function catalogGroups(tree: Tree, models: Group): Group[] {
-  return [
-    ...nestedDomains(tree.domains).map(domainGroup),
-    {
-      key: "datasets",
-      label: "Datasets",
+/** The sections of the catalog whose side panel reads the catalog's tree. */
+const PANELS = {
+  metrics: {
+    label: "Metrics",
+    level: (tree: Tree) =>
+      inFolders(nestedDomains(tree.domains).map(domainGroup)),
+  },
+  datasets: {
+    label: "Datasets",
+    level: (tree: Tree): Level => ({
       groups: [],
       leaves: tree.datasets.map(({ name, label }) => ({
         key: `dataset:${name}`,
         label: label ?? sentence(name),
         link: linkOptions({ to: "/catalog/datasets/$name", params: { name } }),
       })),
-    },
-    {
-      key: "terms",
-      label: "Terms",
-      groups: [],
-      // By id: a name may belong to more than one term, an id to one.
-      leaves: [
-        {
-          key: INDEX_OF_TERMS,
-          label: "All terms",
-          link: linkOptions({ to: "/catalog/terms" }),
-        },
-        ...tree.terms.map(({ id, name, label }) => ({
-          key: `term:${id}`,
-          label: label ?? name,
-          link: linkOptions({
-            to: "/catalog/terms/$name",
-            params: { name: id },
-          }),
-        })),
-      ],
-    },
-    models,
-  ];
-}
+    }),
+  },
+  terms: {
+    label: "Terms",
+    level: (tree: Tree) => inFolders(termFolders(tree.terms).map(termGroup)),
+  },
+} satisfies Record<string, { label: string; level: (tree: Tree) => Level }>;
 
 /** The reports the caller may open, by folder, in the overview's order. */
 function reportGroups(reports: readonly Report[]): Group[] {
@@ -201,17 +128,10 @@ function reportGroups(reports: readonly Report[]): Group[] {
 
 /** The catalog node the current route shows, as a leaf key, or undefined off a node's page. */
 function useCurrentNode() {
-  const { dataset, metric, name, node } = useParams({ strict: false });
+  const { dataset, metric, name } = useParams({ strict: false });
   const path = useLocation({ select: (location) => location.pathname });
   if (dataset !== undefined && metric !== undefined)
     return `metric:${dataset}/${metric}`;
-  if (path === "/catalog/models") return INDEX_OF_MODELS;
-  if (
-    node !== undefined &&
-    (!node.includes(":") || node.startsWith("dbt_model:"))
-  )
-    return node.includes(":") ? node : `dbt_model:${node}`;
-  if (path === "/catalog/terms") return INDEX_OF_TERMS;
   if (name === undefined) return undefined;
   return `${path.startsWith("/catalog/terms/") ? "term" : "dataset"}:${name}`;
 }
@@ -230,9 +150,10 @@ const allGroups = (groups: Group[]): Group[] =>
   groups.flatMap((group) => [group, ...allGroups(group.groups)]);
 
 const leafCount = (group: Group): number =>
-  group.leaves.filter(
-    ({ key }) => key !== INDEX_OF_TERMS && key !== INDEX_OF_MODELS,
-  ).length + group.groups.reduce((total, each) => total + leafCount(each), 0);
+  group.groups.reduce(
+    (total, each) => total + leafCount(each),
+    group.leaves.length,
+  );
 
 /**
  * The tree in a section's left column, after Power BI Metrics Book's catalog
@@ -244,26 +165,16 @@ function SectionTree({
   label,
   shown,
   current,
-  openingGroup,
-  onToggle,
-  headings = {},
 }: {
   label: string;
-  shown: Group[];
+  shown: Level;
   current: string | undefined;
-  openingGroup?: string;
-  onToggle?: (key: string, open: boolean) => void;
-  /** A small label above a group, by the group's key, as the sections of a side column. */
-  headings?: Readonly<Record<string, string>>;
 }) {
   const [toggled, setToggled] = useState<Record<string, boolean>>({});
   const [focused, setFocused] = useState<string>();
   const root = useRef<HTMLUListElement>(null);
-  const ancestors = holdersOf(shown, current);
-  const holders =
-    ancestors.length === 0 && openingGroup ? [openingGroup] : ancestors;
+  const holders = holdersOf(shown.groups, current);
   const holderPath = holders.join("\0");
-  // A deep link may get its containing folders after the directory finishes.
   useEffect(() => {
     if (holderPath)
       setToggled((now) => ({
@@ -278,18 +189,14 @@ function SectionTree({
     toggled[group.key] ?? holders.includes(group.key);
   const toggle = (group: Group, open = !isOpen(group)) => {
     setToggled((now) => ({ ...now, [group.key]: open }));
-    onToggle?.(group.key, open);
   };
-  const visibleKeys = (groups: Group[]): string[] =>
-    groups.flatMap((group) => [
+  const visibleKeys = ({ groups, leaves }: Level): string[] => [
+    ...groups.flatMap((group) => [
       group.key,
-      ...(isOpen(group)
-        ? [
-            ...visibleKeys(group.groups),
-            ...group.leaves.map((leaf) => leaf.key),
-          ]
-        : []),
-    ]);
+      ...(isOpen(group) ? visibleKeys(group) : []),
+    ]),
+    ...leaves.map((leaf) => leaf.key),
+  ];
   const visible = visibleKeys(shown);
   // The one item Tab reaches: the last focused, else the current node, else the first.
   const active = [focused, current].find((key) => visible.includes(key ?? ""));
@@ -304,7 +211,7 @@ function SectionTree({
       item.contains(document.activeElement),
     );
     const item = items[at];
-    const group = allGroups(shown).find(
+    const group = allGroups(shown.groups).find(
       (each) => each.key === item?.dataset.key,
     );
     const keys: Record<string, () => void> = {
@@ -332,6 +239,24 @@ function SectionTree({
     action();
   };
 
+  const row = (leaf: Leaf) => (
+    <li key={leaf.key} role="none">
+      <Link
+        {...leaf.link}
+        activeOptions={{ exact: true }}
+        activeProps={{}}
+        role="treeitem"
+        title={leaf.label}
+        data-key={leaf.key}
+        tabIndex={reachable(leaf.key)}
+        aria-current={leaf.key === current ? "page" : undefined}
+        className={`${NAV_ROW} outline-none focus-visible:ring-2 focus-visible:ring-accent`}
+      >
+        <span className="truncate">{leaf.label}</span>
+      </Link>
+    </li>
+  );
+
   const branch = (group: Group) => {
     return (
       <li
@@ -343,9 +268,6 @@ function SectionTree({
         tabIndex={reachable(group.key)}
         className="outline-none [&:focus-visible>[data-row]]:ring-2 [&:focus-visible>[data-row]]:ring-accent"
       >
-        {headings[group.key] !== undefined && (
-          <p className={NAV_HEADING}>{headings[group.key]}</p>
-        )}
         <span
           data-row
           className={`${NAV_ROW} cursor-pointer select-none`}
@@ -372,33 +294,7 @@ function SectionTree({
             className="mt-px mb-1 ml-3.75 flex flex-col gap-px border-l border-border pl-1.5"
           >
             {group.groups.map(branch)}
-            {group.status && (
-              <li role="none">
-                <span
-                  role="status"
-                  className="block px-2 py-1 text-meta text-ink-muted"
-                >
-                  {group.status}
-                </span>
-              </li>
-            )}
-            {group.leaves.map((leaf) => (
-              <li key={leaf.key} role="none">
-                <Link
-                  {...leaf.link}
-                  activeOptions={{ exact: true }}
-                  activeProps={{}}
-                  role="treeitem"
-                  title={leaf.label}
-                  data-key={leaf.key}
-                  tabIndex={reachable(leaf.key)}
-                  aria-current={leaf.key === current ? "page" : undefined}
-                  className={`${NAV_ROW} outline-none focus-visible:ring-2 focus-visible:ring-accent`}
-                >
-                  <span className="truncate">{leaf.label}</span>
-                </Link>
-              </li>
-            ))}
+            {group.leaves.map(row)}
           </ul>
         )}
       </li>
@@ -416,22 +312,20 @@ function SectionTree({
         setFocused(event.target.dataset.key);
       }}
     >
-      {shown.map(branch)}
+      {shown.groups.map(branch)}
+      {shown.leaves.map(row)}
     </ul>
   );
 }
 
-/** The catalog's own navigation: it shows only inside the catalog. */
-export function CatalogTree() {
+/**
+ * The open section's own list, and no other's: the main list above it already
+ * links to every section. dbt models, Data sources and Reverse ETL have panels
+ * of their own (nav.tsx).
+ */
+export function CatalogTree({ section }: { section: keyof typeof PANELS }) {
   const tree = useQuery(treeQuery);
   const current = useCurrentNode();
-  const modelLocation =
-    current === INDEX_OF_MODELS || current?.startsWith("dbt_model:") === true;
-  const [modelsRequested, requestModels] = useState(false);
-  const models = useQuery({
-    ...directoryQuery,
-    enabled: modelsRequested || modelLocation,
-  });
   // A failed background refetch keeps the tree already drawn.
   if (tree.data === undefined)
     return tree.error === null ? (
@@ -439,28 +333,20 @@ export function CatalogTree() {
     ) : (
       <ErrorState error={tree.error} />
     );
-  const status =
-    models.data === undefined
-      ? models.isError
-        ? "Model folders could not load."
-        : "Loading model folders…"
-      : undefined;
-  const shown = catalogGroups(tree.data, modelDirectory(models.data, status));
-  const firstDomain = shown[0]?.key === "datasets" ? undefined : shown[0]?.key;
+  const { label, level } = PANELS[section];
+  const shown = level(tree.data);
+  // An empty list leaves the panel out; the page says there are none.
+  if (shown.groups.length + shown.leaves.length === 0) return null;
   return (
-    <nav aria-label="Catalog">
+    <nav aria-label={`${label} navigation`}>
+      <p className={NAV_HEADING}>
+        {shown.groups.length > 0 ? "Folders" : label}
+      </p>
       <SectionTree
-        label="Catalog"
+        key={section}
+        label={label}
         shown={shown}
         current={current}
-        openingGroup={modelLocation ? DBT_MODELS : undefined}
-        onToggle={(key, open) => {
-          if (key === DBT_MODELS && open) requestModels(true);
-        }}
-        headings={{
-          ...(firstDomain === undefined ? {} : { [firstDomain]: "Metrics" }),
-          datasets: "Reference",
-        }}
       />
       {tree.data.truncated && (
         <p className="px-2 pt-2 text-meta text-ink-muted">
@@ -485,7 +371,7 @@ export function ReportsTree() {
     <nav aria-label="Reports">
       <SectionTree
         label="Reports"
-        shown={reportGroups(reports.data)}
+        shown={{ groups: reportGroups(reports.data), leaves: [] }}
         current={`report:${path}`}
       />
     </nav>
