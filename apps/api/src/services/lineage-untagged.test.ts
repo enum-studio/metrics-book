@@ -3,7 +3,9 @@ import {
   LINEAGE_UNTAGGED,
   lineageFlags,
   lineageUntaggedRefusal,
+  nameRefusal,
 } from "./lineage-untagged.js";
+import type { ServiceError } from "./service-error.js";
 
 describe("lineageFlags", () => {
   it("reads each flagged tag with its code, upstream column and suggestion", () => {
@@ -68,7 +70,8 @@ describe("lineageUntaggedRefusal", () => {
       },
     });
     if (!flag) throw new Error("no flag");
-    const refusal = lineageUntaggedRefusal(flag);
+    const all = { shows: () => true, namesHidden: () => false };
+    const refusal = lineageUntaggedRefusal(flag, undefined, all);
     expect(refusal).toMatchObject({
       status: 403,
       code: "policy_tags.lineage_untagged",
@@ -77,6 +80,43 @@ describe("lineageUntaggedRefusal", () => {
       suggestion: "mb tags apply pii shop.customers.email --downstream",
     });
     expect(refusal.message).toContain("shop.customers.email");
-    expect(lineageUntaggedRefusal(flag, "result_id").field).toBe("result_id");
+    expect(lineageUntaggedRefusal(flag, "result_id", all).field).toBe(
+      "result_id",
+    );
+  });
+
+  it("names nothing until it is named for a reader, and only what they may see", async () => {
+    const [flag] = lineageFlags("payroll.email", ["pii"], {
+      pii: {
+        origin: "shop.customers.email",
+        suggestion: "mb tags apply pii payroll.email --upstream",
+      },
+    });
+    if (!flag) throw new Error("no flag");
+    const text = (error: ServiceError) =>
+      JSON.stringify([
+        error.message,
+        error.field,
+        error.rule,
+        error.suggestion,
+      ]);
+    const thrown = lineageUntaggedRefusal(flag);
+    expect(thrown).toMatchObject({ field: "aql", value: "pii" });
+    expect(text(thrown)).not.toMatch(/payroll|customers/u);
+    // The upstream is visible, the flagged column is not.
+    const named = await nameRefusal(thrown, () =>
+      Promise.resolve({
+        shows: (name: string) => name === "shop.customers.email",
+        namesHidden: () => false,
+      }),
+    );
+    expect(named.message).toContain("shop.customers.email");
+    expect(text(named)).not.toContain("payroll");
+    // The names could not be read: it stays as it was thrown.
+    expect(
+      await nameRefusal(thrown, () => Promise.reject(new Error("down"))),
+    ).toBe(thrown);
+    const other = new Error("another");
+    expect(await nameRefusal(other, () => Promise.reject(other))).toBe(other);
   });
 });

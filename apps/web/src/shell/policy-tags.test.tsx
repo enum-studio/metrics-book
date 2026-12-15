@@ -229,6 +229,22 @@ it("writes the lock in the body font and keeps the fix behind a disclosure", () 
   expect(lock?.querySelectorAll("code")).toHaveLength(1);
 });
 
+it("says a lock comes from a column the reader can't see, with the fix in words", () => {
+  const hidden = {
+    ...LOCK,
+    origin: null,
+    suggestion: "The project's own check names it.",
+  };
+  const body = show(<PolicyTags lineage={[hidden]} />);
+  const lock = body.querySelector('[data-policy-tag-lock="pii"]');
+  expect(lock?.textContent).toContain("derived from a column you can't see");
+  expect(lock?.textContent).toContain(hidden.suggestion);
+  expect(lock?.textContent).not.toContain("null");
+  // No command to run, so nothing is shown as one.
+  expect(lock?.textContent).not.toContain("Run:");
+  expect(lock?.querySelector("code")).toBeNull();
+});
+
 it("shows the lock instead of its tag's masked chip", () => {
   const body = show(
     <PolicyTags

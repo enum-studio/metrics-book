@@ -11,6 +11,7 @@ import {
 import { ApiError } from "../../api/client";
 import { utcDateTime } from "../../shell/dates";
 import { DataGroup, DataRow, DataTable } from "../../shell/data-table";
+import { lockOrigin } from "../../shell/policy-tags";
 import { EmptyState, ErrorState, Loading } from "../../shell/states";
 import { WithheldNote, type WithheldField } from "./material";
 import "./models.css";
@@ -230,7 +231,7 @@ export function withheldReasons(data: ModelTests): Map<string, string> {
   return new Map(
     [...withheldHits(data)].map(([id, hit]) => [
       id,
-      `${hit.field} is derived from ${hit.origin}, which carries ${hit.tag}, without declaring it`,
+      `${hit.field} is derived from ${lockOrigin(hit.origin)}, which carries ${hit.tag}, without declaring it`,
     ]),
   );
 }

@@ -13808,7 +13808,7 @@
                       "type": "array"
                     },
                     "withheld_fields": {
-                      "description": "Columns left out for every caller because the project's lineage check flags them (policy_tags.lineage_untagged): one entry per flagged tag, with the upstream column carrying it (origin) and the command that fixes it (suggestion). Absent when nothing is flagged.",
+                      "description": "Columns left out for every caller because the project's lineage check flags them (policy_tags.lineage_untagged): one entry per flagged tag, with the upstream column carrying it (origin, null when you may not see it) and how to fix it (suggestion). Absent when nothing is flagged.",
                       "items": {
                         "additionalProperties": false,
                         "properties": {
@@ -13821,8 +13821,15 @@
                             "type": "string"
                           },
                           "origin": {
-                            "maxLength": 1024,
-                            "type": "string"
+                            "anyOf": [
+                              {
+                                "maxLength": 1024,
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
                           },
                           "suggestion": {
                             "maxLength": 1024,
@@ -14842,7 +14849,7 @@
                       "type": "string"
                     },
                     "withheld_fields": {
-                      "description": "Columns left out for every caller because the project's lineage check flags them (policy_tags.lineage_untagged): one entry per flagged tag, with the upstream column carrying it (origin) and the command that fixes it (suggestion). Absent when nothing is flagged.",
+                      "description": "Columns left out for every caller because the project's lineage check flags them (policy_tags.lineage_untagged): one entry per flagged tag, with the upstream column carrying it (origin, null when you may not see it) and how to fix it (suggestion). Absent when nothing is flagged.",
                       "items": {
                         "additionalProperties": false,
                         "properties": {
@@ -14855,8 +14862,15 @@
                             "type": "string"
                           },
                           "origin": {
-                            "maxLength": 1024,
-                            "type": "string"
+                            "anyOf": [
+                              {
+                                "maxLength": 1024,
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
                           },
                           "suggestion": {
                             "maxLength": 1024,
@@ -15825,7 +15839,7 @@
                       "type": "array"
                     },
                     "withheld_fields": {
-                      "description": "Columns left out for every caller because the project's lineage check flags them (policy_tags.lineage_untagged): one entry per flagged tag, with the upstream column carrying it (origin) and the command that fixes it (suggestion). Absent when nothing is flagged.",
+                      "description": "Columns left out for every caller because the project's lineage check flags them (policy_tags.lineage_untagged): one entry per flagged tag, with the upstream column carrying it (origin, null when you may not see it) and how to fix it (suggestion). Absent when nothing is flagged.",
                       "items": {
                         "additionalProperties": false,
                         "properties": {
@@ -15838,8 +15852,15 @@
                             "type": "string"
                           },
                           "origin": {
-                            "maxLength": 1024,
-                            "type": "string"
+                            "anyOf": [
+                              {
+                                "maxLength": 1024,
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
                           },
                           "suggestion": {
                             "maxLength": 1024,
@@ -17054,7 +17075,7 @@
                       "type": "array"
                     },
                     "withheld_fields": {
-                      "description": "Columns left out for every caller because the project's lineage check flags them (policy_tags.lineage_untagged): one entry per flagged tag, with the upstream column carrying it (origin) and the command that fixes it (suggestion). Absent when nothing is flagged.",
+                      "description": "Columns left out for every caller because the project's lineage check flags them (policy_tags.lineage_untagged): one entry per flagged tag, with the upstream column carrying it (origin, null when you may not see it) and how to fix it (suggestion). Absent when nothing is flagged.",
                       "items": {
                         "additionalProperties": false,
                         "properties": {
@@ -17067,8 +17088,15 @@
                             "type": "string"
                           },
                           "origin": {
-                            "maxLength": 1024,
-                            "type": "string"
+                            "anyOf": [
+                              {
+                                "maxLength": 1024,
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
                           },
                           "suggestion": {
                             "maxLength": 1024,
@@ -18088,7 +18116,7 @@
                       "type": "string"
                     },
                     "withheld_fields": {
-                      "description": "Columns left out for every caller because the project's lineage check flags them (policy_tags.lineage_untagged): one entry per flagged tag, with the upstream column carrying it (origin) and the command that fixes it (suggestion). Absent when nothing is flagged.",
+                      "description": "Columns left out for every caller because the project's lineage check flags them (policy_tags.lineage_untagged): one entry per flagged tag, with the upstream column carrying it (origin, null when you may not see it) and how to fix it (suggestion). Absent when nothing is flagged.",
                       "items": {
                         "additionalProperties": false,
                         "properties": {
@@ -18101,8 +18129,15 @@
                             "type": "string"
                           },
                           "origin": {
-                            "maxLength": 1024,
-                            "type": "string"
+                            "anyOf": [
+                              {
+                                "maxLength": 1024,
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
                           },
                           "suggestion": {
                             "maxLength": 1024,
@@ -20893,7 +20928,7 @@
                                         "type": "string"
                                       },
                                       "origin": {
-                                        "type": "string"
+                                        "type": ["string", "null"]
                                       },
                                       "suggestion": {
                                         "type": "string"
@@ -22435,7 +22470,7 @@
                                             "type": "string"
                                           },
                                           "origin": {
-                                            "type": "string"
+                                            "type": ["string", "null"]
                                           },
                                           "suggestion": {
                                             "type": "string"
@@ -22755,7 +22790,7 @@
                                       "type": "string"
                                     },
                                     "origin": {
-                                      "type": "string"
+                                      "type": ["string", "null"]
                                     },
                                     "suggestion": {
                                       "type": "string"
@@ -22950,7 +22985,7 @@
                                                   "type": "string"
                                                 },
                                                 "origin": {
-                                                  "type": "string"
+                                                  "type": ["string", "null"]
                                                 },
                                                 "suggestion": {
                                                   "type": "string"
@@ -23270,7 +23305,7 @@
                                             "type": "string"
                                           },
                                           "origin": {
-                                            "type": "string"
+                                            "type": ["string", "null"]
                                           },
                                           "suggestion": {
                                             "type": "string"
@@ -23464,7 +23499,7 @@
                                       "type": "string"
                                     },
                                     "origin": {
-                                      "type": "string"
+                                      "type": ["string", "null"]
                                     },
                                     "suggestion": {
                                       "type": "string"
@@ -23772,7 +23807,7 @@
                                 "type": "string"
                               },
                               "origin": {
-                                "type": "string"
+                                "type": ["string", "null"]
                               },
                               "suggestion": {
                                 "type": "string"
@@ -34933,7 +34968,7 @@
                             "type": "string"
                           },
                           "origin": {
-                            "type": "string"
+                            "type": ["string", "null"]
                           },
                           "suggestion": {
                             "type": "string"

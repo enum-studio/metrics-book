@@ -2474,8 +2474,14 @@ policies sync` writes the core's copy, all or none, and refuses to replace a
   or metric. A declassify reason that names one is left out the same way. A
   reason can still describe a hidden thing in other words, so authors are told
   that reasons are readable by whoever sees the column, the anonymous demo
-  included. Whether a tag is masked for the caller is Cerbos's decision for
-  that caller. The roles that see the real values are asked of Cerbos one role
+  included. The same rule (`flagShownTo` in `services/lineage-untagged.ts`)
+  covers every other answer that says why a column is locked: the lineage
+  walks, the dataset and metric reads, `withheld_fields`, and the refusal of a
+  query, a stored result or a page export. A refusal is thrown naming nothing
+  and gets its names where the reader is known, so a path that forgets that
+  step withholds names instead of leaking them. An upstream the catalog does
+  not know is shown to nobody, admins included. Whether a tag is masked for
+  the caller is Cerbos's decision for that caller. The roles that see the real values are asked of Cerbos one role
   at a time, as for a principal holding only that role, so the answer says what
   each role's policy allows and not what an account attribute adds. Signed-in
   callers see the names of those roles and never who holds them: a role's name
@@ -3671,7 +3677,8 @@ from runtime resolution to the merge.
   before anfra runs; a stored answer, CSV or page export file read after a
   flag appears is refused, since the placement digest covers flags; previews
   and profiles withhold the column, at capture and at read, and list it under
-  `withheld_fields` with its code, origin and suggestion; test details stay
+  `withheld_fields` with its code, origin and suggestion, the last two only
+  as far as the reader may see what they name; test details stay
   at status; a sync over it is refused with the same code, which migration
   0094 lets `sync_decide` record. A column only the warehouse reports that the
   check cannot trace takes every project tag, not only those above its model.

@@ -1,5 +1,6 @@
 import { z } from "zod";
 
+import type { CatalogNames } from "./catalog-names.js";
 import { ServiceError } from "./service-error.js";
 
 /**
@@ -89,6 +90,55 @@ export function lineageFlags(
   });
 }
 
+/** Of a reader nothing is known about: shows no reference, and any text may name a hidden thing. */
+export const NO_NAMES: CatalogNames = {
+  shows: () => false,
+  namesHidden: () => true,
+};
+
+/** What one reader is told of a flag. */
+export const shownFlag = z.object({
+  tag: z.string(),
+  /** policy_tags.lineage_untagged or policy_tags.upstream_untagged. */
+  code: z.string(),
+  /** The upstream column carrying the tag; null when you may not see it. */
+  origin: z.string().nullable(),
+  /** The mb tags apply command that fixes it, or who can name it. */
+  suggestion: z.string(),
+});
+export type ShownFlag = z.infer<typeof shownFlag>;
+
+/** Given in place of a suggestion that would name something the reader may not see. */
+const hiddenOrigin = (tag: string) =>
+  `This column is built from one that carries ${tag} and is not shown to you here. The project's own check names it: declare the tag on this column, or declassify it with a reason.`;
+
+/**
+ * A flag as one reader may read it. A column may be visible while what it
+ * reads is not, or is a relation the catalog does not know: the flag then
+ * keeps its tag and drops the names. Every answer that says why a column is
+ * locked goes through here. `column` is named with the flag where the reader
+ * has not already been shown it, as in a refusal.
+ */
+export function flagShownTo(
+  flag: Pick<LineageFlag, "tag" | "code" | "origin" | "suggestion">,
+  names: CatalogNames,
+  column?: string,
+): ShownFlag {
+  const suggestion = flag.suggestion.toLowerCase();
+  const hidden = [flag.origin, ...(column === undefined ? [] : [column])].some(
+    (name) => !names.shows(name) && suggestion.includes(name.toLowerCase()),
+  );
+  return {
+    tag: flag.tag,
+    code: flag.code,
+    origin: names.shows(flag.origin) ? flag.origin : null,
+    suggestion:
+      hidden || names.namesHidden(flag.suggestion)
+        ? hiddenOrigin(flag.tag)
+        : flag.suggestion,
+  };
+}
+
 /**
  * A column an answer leaves out because the lineage check flags it, with
  * what an agent needs to clear it. Listed so a preview, a profile or a test
@@ -98,7 +148,7 @@ export const withheldField = z.strictObject({
   field: z.string().max(256),
   tag: z.string().max(1024),
   code: z.string().max(1024),
-  origin: z.string().max(1024),
+  origin: z.string().max(1024).nullable(),
   suggestion: z.string().max(1024),
 });
 export type WithheldField = z.infer<typeof withheldField>;
@@ -107,39 +157,68 @@ export const withheldFields = z
   .array(withheldField)
   .optional()
   .describe(
-    "Columns left out for every caller because the project's lineage check flags them (policy_tags.lineage_untagged): one entry per flagged tag, with the upstream column carrying it (origin) and the command that fixes it (suggestion). Absent when nothing is flagged.",
+    "Columns left out for every caller because the project's lineage check flags them (policy_tags.lineage_untagged): one entry per flagged tag, with the upstream column carrying it (origin, null when you may not see it) and how to fix it (suggestion). Absent when nothing is flagged.",
   );
 
 /** The withheld entries of flagged columns, by field. */
 export function withheldEntries(
   flags: ReadonlyMap<string, readonly LineageFlag[]>,
+  names: CatalogNames,
 ): WithheldField[] {
   return [...flags].flatMap(([field, each]) =>
-    each.map((flag) => ({
-      field,
-      tag: flag.tag,
-      code: flag.code,
-      origin: flag.origin,
-      suggestion: flag.suggestion,
-    })),
+    each.map((flag) => ({ field, ...flagShownTo(flag, names) })),
   );
 }
 
-/** The refusal of a request that would read a flagged column. */
+/** The flag behind each refusal that still names nothing (nameRefusal). */
+const unnamed = new WeakMap<
+  ServiceError,
+  { flag: LineageFlag; field: string | undefined }
+>();
+
+/**
+ * The refusal of a request that would read a flagged column. What refuses a
+ * plan knows no reader, and the flag may sit on a model of a dataset they may
+ * not see, so without `names` it names neither the column nor its upstream.
+ * Whoever answers the request names them with nameRefusal.
+ */
 export function lineageUntaggedRefusal(
   flag: LineageFlag,
-  field: string = flag.column,
+  field?: string,
+  names: CatalogNames = NO_NAMES,
 ): ServiceError {
-  return new ServiceError(
+  const { origin, suggestion } = flagShownTo(flag, names, flag.column);
+  const column = names.shows(flag.column) ? flag.column : null;
+  const refusal = new ServiceError(
     403,
     LINEAGE_UNTAGGED,
-    `${flag.column} is derived from ${flag.origin}, which carries the policy tag ${flag.tag}, and does not declare it, so it is denied for everyone until the project declares it.`,
+    `${column ?? "A column this request reads"} is derived from ${origin ?? "an upstream column"}, which carries the policy tag ${flag.tag}, and does not declare it, so it is denied for everyone until the project declares it.`,
     undefined,
     {
-      field,
+      field: field ?? column ?? "aql",
       value: flag.tag,
-      rule: `A column whose lineage reaches a column carrying a tag carries the tag too or declassifies it with a reason (${flag.code}, upstream ${flag.origin}). Masking applies only declared tags, so an undeclared path is denied for every caller, admins included.`,
-      suggestion: flag.suggestion,
+      rule: `A column whose lineage reaches a column carrying a tag carries the tag too or declassifies it with a reason (${flag.code}${origin === null ? "" : `, upstream ${origin}`}). Masking applies only declared tags, so an undeclared path is denied for every caller, admins included.`,
+      suggestion,
     },
   );
+  if (names === NO_NAMES) unnamed.set(refusal, { flag, field });
+  return refusal;
+}
+
+/**
+ * `error` with the names its reader may see, when it is the refusal above;
+ * any other error as it is. The names are read only then, and a read of them
+ * that fails leaves the refusal naming nothing.
+ */
+export async function nameRefusal<E>(
+  error: E,
+  names: () => Promise<CatalogNames>,
+): Promise<E | ServiceError> {
+  const about = error instanceof ServiceError ? unnamed.get(error) : undefined;
+  if (about === undefined) return error;
+  try {
+    return lineageUntaggedRefusal(about.flag, about.field, await names());
+  } catch {
+    return error;
+  }
 }
