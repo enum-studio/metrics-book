@@ -582,6 +582,12 @@ def metric_links(text: str) -> set[str]:
     return _token_metric_links(text)
 
 
+def hint_links(text: str) -> set[str]:
+    """Every `[[key]]` a hint holds, as written or as Markdown reads it, in code
+    too. The api decides who may see a hint by these, so none may be missed."""
+    return _token_metric_links(text) | set(METRIC_LINK.findall(text))
+
+
 def _token_metric_links(text: str) -> set[str]:
     return {
         key

@@ -191,12 +191,52 @@ it("shows one at a time, and closes when the keyboard moves on", () => {
   expect(shown()).toBeUndefined();
 });
 
-it("closes when its link is followed", () => {
+it("closes when its link is followed, and hovers as before after that", () => {
+  const target = button("Retention");
   act(() => {
-    button("Retention").focus();
+    target.focus();
+  });
+  const link = document.querySelector<HTMLElement>("[data-hint-text] a");
+  act(() => {
+    link?.focus();
   });
   act(() => {
-    document.querySelector<HTMLElement>("[data-hint-text] a")?.click();
+    link?.click();
   });
+  expect(shown()).toBeUndefined();
+  expect(document.activeElement).toBe(target);
+  pointer(target, "pointerover");
+  expect(shown()).toBeDefined();
+  pointer(target, "pointerout");
+  act(() => {
+    vi.advanceTimersByTime(1000);
+  });
+  expect(shown()).toBeUndefined();
+});
+
+it("keeps the text while it is being selected", () => {
+  const target = button("Returns");
+  pointer(target, "pointerover");
+  const text = document.querySelector("[data-hint-text]");
+  if (text === null) throw new Error("not open");
+  pointer(text, "pointerdown");
+  pointer(text, "pointerout");
+  act(() => {
+    vi.advanceTimersByTime(1000);
+  });
+  expect(shown()).toBeDefined();
+});
+
+it("stays closed when its window comes back with the focus still on it", () => {
+  const target = button("Returns");
+  press(target);
+  press(target);
+  expect(shown()).toBeUndefined();
+  // A window that loses the focus blurs the button and leaves it the active element.
+  act(() => {
+    target.dispatchEvent(new FocusEvent("focusout", { bubbles: true }));
+    target.dispatchEvent(new FocusEvent("focusin", { bubbles: true }));
+  });
+  expect(document.activeElement).toBe(target);
   expect(shown()).toBeUndefined();
 });

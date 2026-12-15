@@ -14,6 +14,7 @@ const html = `<!doctype html><html lang="en"><meta name="viewport" content="widt
 <body><main style="padding:16px"></main><script type="module">
   import "/src/styles.css";
   import "/src/pages/dashboard.css";
+  import "/src/space/space.css";
   import { createElement as h, useState } from "react";
   import { createRoot } from "react-dom/client";
   import { Hint } from "/src/shell/hint.tsx";
@@ -32,7 +33,11 @@ const html = `<!doctype html><html lang="en"><meta name="viewport" content="widt
   createRoot(document.querySelector("main")).render(h("div", null,
     h(Section, { title: "Plain" }, h("p", null, "Short.")),
     h(Section, { title: "Retention", hinted: true }, h("p", null, "Short.")),
-    h("button", { type: "button", id: "after" }, "After")));
+    h("button", { type: "button", id: "after" }, "After"),
+    h("div", { className: "block-host", style: { marginTop: "48px" } },
+      h("button", { type: "button", className: "space-add", "aria-label": "Add" }, "+"),
+      h("div", { className: "block-hint" }, h(Hint, { about: "this table" }, "Short.")),
+      h("p", null, "A table"))));
 </script></body></html>`;
 
 let vite: Awaited<ReturnType<typeof startTestVite>> | undefined;
@@ -172,3 +177,22 @@ it("opens on a tap at 375 px from a full touch target, inside the screen, withou
   await text.waitFor({ state: "detached" });
   await page.context().close();
 }, 60_000);
+
+it.each([
+  [1280, false],
+  [375, false],
+  [375, true],
+])(
+  "keeps a block's (?) clear of Add to Your space at %i px, touch %s",
+  async (width, touch) => {
+    const page = await open(width, touch);
+    const target = await page
+      .getByRole("button", { name: "About this table" })
+      .boundingBox();
+    const add = await page.getByRole("button", { name: "Add" }).boundingBox();
+    if (target === null || add === null) throw new Error("not drawn");
+    expect(target.x + target.width).toBeLessThanOrEqual(add.x);
+    await page.context().close();
+  },
+  60_000,
+);

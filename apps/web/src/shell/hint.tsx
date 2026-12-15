@@ -43,6 +43,8 @@ export function Hint({
   const pressing = useRef(false);
   /** The keyboard is on the button or in the text, so the pointer does not close it. */
   const keyboard = useRef(false);
+  /** The button kept its focus when the window lost it: coming back opens nothing. */
+  const away = useRef(false);
   const leaving = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const wrapper = useRef<HTMLSpanElement>(null);
   const button = useRef<HTMLButtonElement>(null);
@@ -54,6 +56,13 @@ export function Hint({
   const close = useCallback(() => {
     clearTimeout(leaving.current);
     pinned.current = false;
+    keyboard.current = false;
+    // Focus in the text goes back to the button, not lost with the text.
+    if (panel.current?.contains(document.activeElement) === true) {
+      pressing.current = true;
+      button.current?.focus({ preventScroll: true });
+      pressing.current = false;
+    }
     setOpen(false);
   }, []);
   const show = () => {
@@ -96,11 +105,6 @@ export function Hint({
       if (event.key !== "Escape") return;
       event.preventDefault();
       event.stopPropagation();
-      if (element.contains(document.activeElement)) {
-        pressing.current = true;
-        button.current?.focus({ preventScroll: true });
-        pressing.current = false;
-      }
       close();
     };
     window.addEventListener("resize", follow);
@@ -135,10 +139,17 @@ export function Hint({
       onBlur={(event) => {
         const next = event.relatedTarget;
         pressing.current = false;
+        away.current =
+          next === null && document.activeElement === button.current;
+        if (away.current) return;
         if (next instanceof Node && event.currentTarget.contains(next)) return;
         keyboard.current = false;
         // No next element is another window or a press, which closes it itself.
-        if (next instanceof Node) close();
+        if (next instanceof Node) {
+          clearTimeout(leaving.current);
+          pinned.current = false;
+          setOpen(false);
+        }
       }}
     >
       <button
@@ -154,7 +165,9 @@ export function Hint({
           pressing.current = true;
         }}
         onFocus={() => {
-          if (pressing.current) return;
+          const back = away.current;
+          away.current = false;
+          if (pressing.current || back) return;
           keyboard.current = true;
           show();
         }}
@@ -184,8 +197,11 @@ export function Hint({
           id={`${id}-text`}
           popover="manual"
           role="note"
-          // A press on the text keeps it open, to select or copy it.
           tabIndex={-1}
+          // A press on the text keeps it open, to select or copy it.
+          onPointerDown={() => {
+            pinned.current = true;
+          }}
           data-hint-text
           className="mb-tooltip hint-panel"
           onClick={(event) => {

@@ -33,7 +33,7 @@ from metrics_book.semantic_rules.pages import (
     table_metrics,
     where_values,
 )
-from metrics_book.semantic_rules.rules import metric_links
+from metrics_book.semantic_rules.rules import hint_links, metric_links
 from metrics_book.semantic_rules.writes import target_metrics
 
 EXPORTS = ["present", "markdown", "pdf", "pptx"]
@@ -196,7 +196,7 @@ def page_catalog_json(project_root: Path) -> str:
         reader who may not see one of them, and keeps what it explains."""
         if "hint" not in value:
             return {}
-        links = sorted(metric_links(value["hint"]))
+        links = sorted(hint_links(value["hint"]))
         return {
             "hint": value["hint"],
             **({"hint_metrics": [metric(name) for name in links]} if links else {}),

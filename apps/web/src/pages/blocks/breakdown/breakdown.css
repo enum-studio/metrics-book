@@ -189,7 +189,9 @@
   flex: 0 1 auto;
 }
 
-:root[data-kpi-layout="joined"] .dashboard-metrics .kpi-hinted {
+:root[data-kpi-layout="joined"]
+  .dashboard-metrics
+  :is(.kpi-hinted, .block-hint) {
   background: var(--mb-surface);
 }
 

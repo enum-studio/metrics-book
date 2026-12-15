@@ -53,6 +53,7 @@ from metrics_book.semantic_rules.apps import ReportHead
 from metrics_book.semantic_rules.guides import guide_problems
 from metrics_book.semantic_rules.rules import (
     Problem,
+    hint_links,
     markdown_safety_sentences,
     markdown_tokens,
     metric_links,
@@ -334,7 +335,11 @@ def check_pages(
         return DEFAULTS if document.path.absolute() in default_paths else conventions
 
     def check_markdown(
-        document: Document, where: tuple[str | int, ...], text: str, noun: str
+        document: Document,
+        where: tuple[str | int, ...],
+        text: str,
+        noun: str,
+        links: set[str],
     ) -> None:
         """A page's Markdown: safe to draw, and every link names something."""
         for sentence in markdown_safety_sentences(
@@ -348,7 +353,7 @@ def check_pages(
                 f"{noun} must follow the metric Markdown safety rules",
                 sentence,
             )
-        for metric in sorted(metric_links(text)):
+        for metric in sorted(links):
             reference(document, where, metric, metrics, codes.PAGES_UNKNOWN_METRIC)
         for token in markdown_tokens(text):
             if token.type != "link_open":
@@ -371,7 +376,7 @@ def check_pages(
                     )
 
     def check_hint(document: Document, where: tuple[str | int, ...], hint: str) -> None:
-        check_markdown(document, where, hint, "A hint")
+        check_markdown(document, where, hint, "A hint", hint_links(hint))
         if len(hint) > HINT_MAX:
             refuse_at(
                 document,
@@ -1466,7 +1471,10 @@ def check_pages(
                             else "Names must exist in the project",
                         )
                 if name == "prose":
-                    check_markdown(document, (*where, "text"), inputs["text"], "Prose")
+                    text = inputs["text"]
+                    check_markdown(
+                        document, (*where, "text"), text, "Prose", metric_links(text)
+                    )
                     if guides_only:
                         refuse_prose(document, i, section, where)
                 if "hint" in inputs:

@@ -283,7 +283,7 @@ function ReportSection({
     return (
       <section>
         {title && (
-          <Hinted about={title} hint={hint}>
+          <Hinted about={title} hint={hint} className="section-hinted">
             <h2 id={anchor ?? sectionAnchor(title)}>{title}</h2>
           </Hinted>
         )}
@@ -551,7 +551,7 @@ function PageBody({
   ) : (
     <>
       {print !== null && <PrintLogo theme={theme} />}
-      <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
+      <div className="page-title-line flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
         <Hinted about={page.title} hint={page.hint}>
           <h1 className="page-title">
             {tabs !== undefined && page.family !== null

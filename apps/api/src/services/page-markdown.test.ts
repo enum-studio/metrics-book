@@ -768,7 +768,9 @@ it("leaves out a hint that links a metric the caller may not see, and keeps what
       {
         title: "Sales",
         hint: "Leaves out [[secret_margin]].",
-        blocks: [{ kpi_tiles: { metrics: [ref] } }],
+        blocks: [
+          { kpi_tiles: { metrics: [ref], hint: "Not [[secret_margin]]." } },
+        ],
       },
     ],
   });

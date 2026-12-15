@@ -2154,12 +2154,16 @@ export function createPageMarkdown(deps: Deps) {
       try {
         const drawn = await renderBlock(kind, inputs, named);
         if (drawn === null) return null;
-        // A block that shows nothing now, such as a quiet notice, has nothing to explain.
-        const text =
-          inputs.hint === undefined || drawn === ""
-            ? drawn
-            : `${hintText(inputs.hint)}\n\n${drawn}`;
-        return await defined(text, named);
+        const rendered = await defined(drawn, named);
+        // A block that shows nothing now has nothing to explain. A refused
+        // hint leaves the block's numbers standing.
+        const hint = drawn === "" ? null : await readHint(inputs.hint);
+        return hint === null
+          ? rendered
+          : {
+              text: `${hint.text}\n\n${rendered.text}`,
+              definitions: [...hint.definitions, ...rendered.definitions],
+            };
       } catch (error) {
         if (refusedBlock(error)) return null;
         throw error;
@@ -2169,7 +2173,7 @@ export function createPageMarkdown(deps: Deps) {
     async function defined(
       text: string,
       named: { dataset: string; metric: string }[],
-    ): Promise<Rendered> {
+    ): Promise<NonNullable<Rendered>> {
       for (const match of text.matchAll(/\[\[([^\[\]\n]+)\]\]/g)) {
         const name = match[1];
         if (!name) continue;
@@ -2188,16 +2192,20 @@ export function createPageMarkdown(deps: Deps) {
       }));
       return { text, definitions };
     }
-    /** The hint of the page or a section, left out when it links a metric this reader may not see. */
-    async function readHint(hint: string | undefined) {
-      if (hint === undefined) return undefined;
-      const kept: string[] = [];
+    /** A hint as a quote, or null when it links a metric this reader may not see. */
+    async function readHint(hint: string | undefined): Promise<Rendered> {
+      if (hint === undefined) return null;
       try {
-        keep(await defined(hintText(hint), []), kept);
+        return await defined(hintText(hint), []);
       } catch (error) {
-        if (refusedBlock(error)) return undefined;
+        if (refusedBlock(error)) return null;
         throw error;
       }
+    }
+    /** The page's or a section's hint, with its metrics among the page's definitions. */
+    async function keptHint(hint: string | undefined) {
+      const kept: string[] = [];
+      keep(await readHint(hint), kept);
       return kept[0];
     }
     /** Definitions join only after the whole block succeeds. A refused block leaves no trace. */
@@ -2244,7 +2252,7 @@ export function createPageMarkdown(deps: Deps) {
     if (settled !== null) await Promise.all(settled.flat());
     // Every block has its answers: what the read still runs, nothing reads.
     shared?.stop();
-    const pageHint = await readHint(page.hint);
+    const pageHint = await keptHint(page.hint);
     const sections = [];
     for (const [at, section] of page.sections.entries()) {
       const blocks: string[] = [];
@@ -2260,7 +2268,7 @@ export function createPageMarkdown(deps: Deps) {
       if (blocks.length)
         sections.push({
           title: section.title,
-          hint: await readHint(section.hint),
+          hint: await keptHint(section.hint),
           blocks,
         });
     }

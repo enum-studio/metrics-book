@@ -44,6 +44,19 @@
   margin-top: 0;
 }
 
+/* A title with a (?) beside it: the line takes the heading's space above. */
+.guide-reading .prose .section-hinted {
+  margin-top: calc(2 * var(--space-6));
+}
+
+.guide-reading .prose .section-hinted > h2 {
+  margin-top: 0;
+}
+
+.guide-reading .prose > section:first-child > .section-hinted:first-child {
+  margin-top: 0;
+}
+
 .guide-eyebrow {
   margin-bottom: var(--space-2);
   color: var(--mb-ink-secondary);

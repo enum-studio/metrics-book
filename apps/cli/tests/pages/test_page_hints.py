@@ -151,6 +151,29 @@ def test_a_hint_follows_the_prose_rules(
     assert suggestion in problem.suggestion
 
 
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Leaves out [[{}]], see [orders](https://example.com/?a%5B0%5D=1).",
+        r"Leaves out [[{}]] \[draft\].",
+        "Leaves out [[{}]] &#91;a&#93;.",
+        "Leaves out `[[{}]]`.",
+        "Leaves out [[{0}]].\n\n[{0}]: https://example.com",
+    ],
+)
+def test_no_spelling_hides_a_link_from_the_list_the_api_decides_by(
+    page_project: Path, text: str
+) -> None:
+    """The api shows a hint without linked metrics to everyone who may open the
+    page, so a link this list misses would name a metric they may not see."""
+    write(page_project, hint=text.format("number_of_partners"))
+    linked = [{"metric": "number_of_partners", "dataset": "sales"}]
+    assert compiled(page_project)["hint_metrics"] == linked
+
+    write(page_project, hint=text.format("not_a_metric"))
+    assert "pages.unknown_metric" in {each.code for each in findings(page_project)}
+
+
 PROSE = {"prose": {"text": "This page explains itself."}}
 
 
