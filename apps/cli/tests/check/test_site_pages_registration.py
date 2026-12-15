@@ -47,6 +47,19 @@ def test_other_changes_leave_it_out(path: str, monkeypatch: pytest.MonkeyPatch) 
     assert "site_pages" not in planned([path])
 
 
+def test_the_changelog_page_alone_leaves_it_out_but_every_other_page_and_all_keep_it(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.chdir(ROOT)
+    changelog = "apps/docs/src/content/docs/changelog.md"
+    assert "site_pages" not in planned([changelog])
+    assert "site_pages" in planned([changelog, "apps/docs/src/content/docs/faq.md"])
+    assert "site_pages" in planned([changelog, "apps/docs/astro.config.mjs"])
+    # --all and the release gate pass every file, the other docs pages with it.
+    every = [changelog, "apps/docs/src/content/docs/index.mdx"]
+    assert "site_pages" in planned(every, all=True)
+
+
 def test_a_project_never_plans_it(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

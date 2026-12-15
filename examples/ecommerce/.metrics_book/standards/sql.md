@@ -605,6 +605,36 @@ unit_tests:
         - {order_line_id: oli_00000042, net_sales_excl_vat_eur: 170.00}
 ```
 
+dbt refuses a unit test of a model whose SQL calls `is_incremental()` unless the
+test says which run it means. Set `is_incremental: false` in the test you have.
+Such a model builds something else on every later run, so add a second test that
+sets it to `true` and says what the stored table holds:
+
+```yaml
+unit_tests:
+  - name: a_late_line_brings_its_whole_day_back
+    description: A later run builds each day a new line belongs to, and no other.
+    model: fct_orders_base__customer_days
+    overrides:
+      macros: {is_incremental: true}
+    given:
+      - input: this
+        format: sql
+        rows: select timestamp '2026-10-02 01:00:00' as last_loaded_timestamp
+      - input: ref('int_orders_base__order_lines')
+        rows:
+          - {order_date: 2026-10-01, customer_id: cus_1, net_sales_eur: 5.00, loaded_timestamp: 2026-10-02 01:00:00}
+          - {order_date: 2026-10-01, customer_id: cus_1, net_sales_eur: 2.00, loaded_timestamp: 2026-10-03 01:00:00}
+          - {order_date: 2026-09-30, customer_id: cus_1, net_sales_eur: 9.00, loaded_timestamp: 2026-10-01 01:00:00}
+    expect:
+      rows:
+        - {order_date: 2026-10-01, customer_id: cus_1, net_sales_eur: 7.00}
+```
+
+- `expect` is what the run writes, not the table after it.
+- Give `this` with `format: sql`. With plain rows dbt reads the column types
+  from the model's table, so the test fails wherever the table is not built yet.
+
 Mark a selection-and-renaming model like this:
 
 ```yaml
@@ -982,6 +1012,29 @@ rather than the entire project:
 - Invoke dbt with `uv run`. For the template,
   `scripts/dev_build.sh --warehouse duckdb "<selector>"` runs the complete
   sample-data loop.
+
+## Proving an incremental model
+
+A first build always looks right. Prove a later run before you merge a model
+that became `incremental`, or that is and whose SQL, `unique_key` or strategy
+changed:
+
+1. Give it the unit test above, if its SQL calls `is_incremental()`.
+2. Run `mb check`. It compiles the SQL of a first build and of a later run, and
+   judges both against the policy tags.
+3. Build it twice on the local stack, with data in its sources:
+   `mb dev run chain --wait`, then the same again. Between the two, let the
+   source bring new rows, a late row and a changed one. Two runs over the same
+   rows prove only that nothing breaks.
+4. Ask the local stack for its totals by day, with `mb query` or on its page,
+   as a test person who lacks the tags' roles. Change nobody's roles for this.
+   Right rows in a column that a run has locked still show nobody a number.
+5. Build it from nothing on the local stack, never on a deployment: set
+   `materialized` to `table`, run the chain, ask again and set it back. Every
+   answer is the same. A difference is a row the later run missed, one an older
+   version of the SQL built, or one the source no longer has.
+
+Until step 5 agrees, the model stays a `table`.
 
 ## Checks
 

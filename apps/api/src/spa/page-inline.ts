@@ -1,3 +1,7 @@
+import {
+  openFilters,
+  type ShellFilter,
+} from "@metrics-book/charts/page-filters";
 import { noEntity, pageReadRequest } from "@metrics-book/charts/page-queries";
 
 /**
@@ -49,6 +53,12 @@ export function personReadBody(answer: unknown): string | undefined {
   // With no entity chosen the app offers the entities and reads no page.
   if (value !== null && noEntity({ name: String(name), value }))
     return undefined;
+  // With a needed filter unset the app offers its values and reads no page.
+  const filters =
+    "filter_definitions" in answer && Array.isArray(answer.filter_definitions)
+      ? (answer.filter_definitions as ShellFilter[])
+      : [];
+  if (openFilters(filters, {}).length > 0) return undefined;
   return pageReadRequest({
     // The id is not in the body: any person's body is the same text.
     viewer: "person:",

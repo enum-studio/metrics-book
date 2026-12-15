@@ -336,6 +336,13 @@ On Linux, full runs and Docker proofs can run inside the test image,
 (`stack/dev/README.md`). A tool the tests need goes in `stack/dev/setup.sh`,
 not on the host by hand.
 
+Test budget: a branch tests only what it changes, a few minutes. Name the
+test files your change touches. A pull request gets one server run
+(`test-vm.sh proof`, stopped after 10 minutes; `--minutes N` sets up to 60),
+and merging `main` is no reason for another unless it conflicted in your own
+code. Never run `mb check` on a server. The full suite runs once, at the
+release.
+
 Tests run against real Postgres, never a mock. A skipped test is a failed
 test. Nothing is done before its area's check passes.
 

@@ -49,6 +49,12 @@ on their import path. pytest's `pythonpath` setting does not set their
   build's output or failure, an image unique to the call, its cleanup, or
   the product's `mb build`. List it in `docs/build/test-cuts.md` with the
   reason.
+- `testkit.planted.planted(name)` and `traces(value)`: a made-up secret value, and
+  every piece of it to look for where it must not appear.
+- `testkit.providers`: an encrypted sops file, or a stand-in Infisical CLI and its
+  folder, for a container that starts through `with_secrets.sh`.
+- `testkit.postgres.planted_database(name)`: a server of its own whose passwords
+  are planted values.
 - `testkit.project(destination, name="acme", *, template=None,
   code_owner="@test-operator")`: a copy of the project `mb init` makes,
   optionally with a template installed and left uncommitted.
@@ -65,6 +71,13 @@ on their import path. pytest's `pythonpath` setting does not set their
   no network to `docker exec` into; yields its name. `testkit.anfra.server(
   image, repo, mounts, name)`: `anfra serve` answering `core.status`; yields
   its URL. Both remove the container on exit. Tests never `docker run` anfra.
+- `testkit.api.server(project, database, cerbos_url=, anfra_url=, git_sha=)`:
+  the api from this checkout's source, for a Python test that asks what a person
+  reads without a whole stack. `testkit.api.bake(project, destination)` makes the
+  project it serves, with the catalogs `mb build` writes. `add_person(email,
+  roles)` and `client(email)` add and sign in a person through the api itself.
+  People stay in the database, so give it a server of the test's own. It needs
+  `pnpm install`.
 - `testkit.postgres.Database.url(role)`: the selected test role's connection
   URL, with the local socket relay used for operator access when supplied.
 - `Database.container_url(role)`: the URL a container uses instead, by the

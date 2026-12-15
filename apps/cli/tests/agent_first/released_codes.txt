@@ -364,6 +364,8 @@ pages.export_not_yet
 pages.export_off
 pages.figure_label
 pages.figure_repeated
+pages.filter_conflict
+pages.filter_repeated
 pages.link_parameter
 pages.map_dataset
 pages.notice_value
@@ -447,6 +449,7 @@ policy_tags.later_run_unread
 policy_tags.lineage_untagged
 policy_tags.mask_type
 policy_tags.narrow_by_tagged
+policy_tags.new_locks_held
 policy_tags.package_hook
 policy_tags.rollback_unrecorded
 policy_tags.split_by_tagged

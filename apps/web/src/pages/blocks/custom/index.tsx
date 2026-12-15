@@ -23,6 +23,7 @@ import { usePageMetricDescriptors, usePageViewer } from "../../viewer";
 import { scopedInput, type BlockProps } from "../types";
 import { PreviewFrame, PreviewIdentity } from "../../preview-context";
 import { blockPlugin } from "./bridge";
+import { PageDefinition } from "../../definition-context";
 import { useBlockRead } from "../../page-read";
 import { customDataQuery } from "./data";
 import { frameHead, NO_LOOK, parseLook, type FrameLook } from "./look";
@@ -34,7 +35,9 @@ export function blockDefinition(
   const source = JSON.stringify(script).replaceAll("<", "\\u003c");
   // The theme carries colours only, and the sandbox cannot load the app's
   // fonts, so without a fallback every block draws in the browser's serif.
-  return `<!doctype html><html><head><meta charset="utf-8"><style>html,body{margin:0;background:var(--anfra-color-bg);color:var(--anfra-color-fg);font:var(--anfra-type-body,400 13px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif)}svg{max-width:100%}</style>${frameHead(look)}</head><body><script>const drawing = document.createElement('script'); drawing.textContent = ${source}; document.body.append(drawing);</script></body></html>`;
+  // The script runs in the frame's global scope, so nothing else may name
+  // anything there: a script with a name already taken is refused whole.
+  return `<!doctype html><html><head><meta charset="utf-8"><style>html,body{margin:0;background:var(--anfra-color-bg);color:var(--anfra-color-fg);font:var(--anfra-type-body,400 13px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif)}svg{max-width:100%}</style>${frameHead(look)}</head><body><script>(() => {const drawing = document.createElement('script'); drawing.textContent = ${source}; document.body.append(drawing);})()</script></body></html>`;
 }
 
 /** The block's `height` input; a drawing without one keeps 320 px. */
@@ -65,6 +68,9 @@ export function CustomFrame({
   dateConditions?: Readonly<Record<string, { expr: string }[]>>;
 }) {
   const framePath = useContext(PreviewFrame);
+  const page = useContext(PageDefinition)?.title ?? "Drawing";
+  const { title } = props.inputs;
+  const name = typeof title === "string" ? title : page;
   const frame = useRef<HTMLIFrameElement>(null);
   const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState<Error>();
@@ -94,6 +100,8 @@ export function CustomFrame({
   scheme.current = props.theme;
   useEffect(() => {
     if (!loaded) return;
+    setError(undefined);
+    let drawn = false;
     const body = frame.current?.contentDocument?.body;
     if (!body) {
       setError(new Error("Custom block frame unavailable"));
@@ -113,7 +121,7 @@ export function CustomFrame({
       definition,
       datasets,
       scheme.current,
-      "Custom block",
+      name,
       false,
       brand,
       {
@@ -127,19 +135,30 @@ export function CustomFrame({
             ...(dateConditions?.[dataset] ?? []),
           ],
         }),
+        onFailure() {
+          // A fault after the block has drawn leaves the drawing standing.
+          if (!drawn) setError(new Error("Custom block script failed"));
+        },
         onSettled(state) {
+          if (state === "passed") drawn = true;
           frame.current?.setAttribute("data-custom-settled", state);
           // Loading until it has drawn, which an export checks (pages/settled.ts).
           frame.current?.toggleAttribute("data-loading", state === "pending");
         },
       },
     );
+    // Named for a screen reader without `title`, which a browser also shows as
+    // a tooltip over whatever the frame is under.
+    const drawing = mounted.current.frame;
+    drawing.setAttribute("aria-label", name);
+    drawing.removeAttribute("title");
     return () => {
       mounted.current?.unmount();
       mounted.current = undefined;
     };
   }, [
     loaded,
+    name,
     script,
     look,
     fonts,
@@ -160,7 +179,7 @@ export function CustomFrame({
       <iframe
         ref={frame}
         hidden={error !== undefined}
-        title="Custom block host"
+        aria-label={name}
         src={framePath}
         data-custom-settled={error ? "failed" : "pending"}
         data-loading={error ? undefined : ""}

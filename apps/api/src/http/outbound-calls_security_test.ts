@@ -84,6 +84,9 @@ const FILE_IMPORTS = new Set(
     ["@metrics-book/charts/page-filters", "services/book-values.ts", "rangeFilter"],
     ["@metrics-book/charts/page-filters", "services/metric-explain.ts", "guideRanges"],
     ["@metrics-book/charts/page-filters", "services/metric-explain.ts", "rangeFilter"],
+    // Reads the address's filters against the page's: no transport either.
+    ["@metrics-book/charts/page-filters", "services/needed-filters.ts", "openFilters"],
+    ["@metrics-book/charts/page-filters", "spa/page-inline.ts", "openFilters"],
     ["@metrics-book/charts/page-filters", "services/page-markdown.ts", "guideRanges"],
     // The page read's planner. page-queries.ts builds AQL text and imports
     // only page-filters.ts; this test scans both files for network calls too.

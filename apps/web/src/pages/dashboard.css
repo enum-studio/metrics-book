@@ -337,29 +337,13 @@
   border-radius: var(--radius-card);
 }
 
-/* A dashboard table keeps its tinted header in view: where the table shows
-   columns, not cards (styles.css), its frame scrolls inside one screen and
-   the header sticks. */
-@container data-table (width >= 56rem) {
-  @media (min-width: 1024px) {
-    .dashboard-section [data-block="table"] .table-frame {
-      max-block-size: calc(100dvh - var(--viewing-bar) - 8rem);
-      overflow: auto;
-    }
-
-    .dashboard-section [data-block="table"] .table thead th {
-      position: sticky;
-      top: 0;
-      z-index: 1;
-    }
-  }
-}
-
-/* A matrix (shell/data-matrix.css) shows its columns at every width, so on a
-   desktop its header stays in view in a narrow column too, above the held
-   first column. */
+/* A dashboard table keeps its tinted header in view, above the held first
+   column: its frame scrolls inside one screen and the header sticks. */
 @media (min-width: 1024px) {
-  .dashboard-section [data-block="table"] .data-matrix > .table-frame {
+  .dashboard-section
+    [data-block="table"]
+    .data-matrix:not(dialog *)
+    > .table-frame {
     max-block-size: calc(100dvh - var(--viewing-bar) - 8rem);
     overflow: auto;
   }

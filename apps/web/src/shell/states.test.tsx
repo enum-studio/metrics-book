@@ -1,6 +1,8 @@
 import { act, type ReactElement } from "react";
 import { createRoot } from "react-dom/client";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, expect, it } from "vitest";
+import { accountQueryReference } from "../api/account-reference";
 import { ApiError, failed } from "../api/client";
 import { EmptyState, ErrorState, Loading, RefusalState } from "./states";
 import { Refused } from "../admin/ui";
@@ -115,6 +117,51 @@ it("gives a refusal's rule and the suggestion that would pass", () => {
   expect(refusal?.getAttribute("role")).toBe("alert");
   expect(refusal?.textContent).toContain("Badges follow the metric's access.");
   expect(refusal?.textContent).toContain("Ask an admin for the sales role.");
+});
+
+it("says a locked number in one plain sentence, with the fix for an admin alone", () => {
+  const locked = new ApiError(
+    403,
+    "policy_tags.lineage_untagged",
+    "orders.email may hold pii from raw.orders.email.",
+    undefined,
+    undefined,
+    {
+      field: "orders.email",
+      value: "pii",
+      rule: "A column carries the tags above it.",
+      suggestion: "mb tags apply pii raw.orders.email --downstream",
+    },
+  );
+  const read = (may_admin?: boolean) => {
+    const client = new QueryClient();
+    if (may_admin !== undefined)
+      client.setQueryData(accountQueryReference.queryKey, {
+        may_admin,
+      } as never);
+    const body = show(
+      <QueryClientProvider client={client}>
+        <RefusalState error={locked} />
+      </QueryClientProvider>,
+    );
+    const found = {
+      text: body.textContent,
+      details: body.querySelector("details"),
+      alert: body.querySelector("[role=alert]"),
+    };
+    document.body.replaceChildren();
+    return found;
+  };
+  const sentence =
+    "Locked until your data team confirms who may see this data.";
+  for (const reader of [read(), read(false)]) {
+    expect(reader.text).toBe(sentence);
+    expect(reader.alert).toBeNull();
+  }
+  const admin = read(true);
+  expect(admin.text).toContain(sentence);
+  expect(admin.details?.open).toBe(false);
+  expect(admin.details?.textContent).toContain("mb tags apply pii");
 });
 
 it("shows the demo retry window and retries the current search in place", () => {

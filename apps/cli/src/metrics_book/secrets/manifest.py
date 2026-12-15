@@ -24,6 +24,7 @@ from metrics_book.project.syncs import SyncDefinition, load_syncs
 from metrics_book.project.warehouse_traits import warehouse_traits
 from metrics_book.project.writes import connection_names
 from metrics_book.secrets.errors import SecretsError
+from metrics_book.secrets.screen_hint import forbidden_word
 
 MANIFEST_FILE = "secrets.yml"
 CORE_MANIFEST = Path(__file__).with_name("core.yml")
@@ -349,8 +350,12 @@ class SecretSpec:
     format: str = ""
     # The number of random bytes mb makes the value of; 0 for a name a person sets.
     generate: int = 0
-    # False: the hint is the value's length only.
+    # False: mb's hint is the value's length only.
     show_hint: bool = True
+    # `hint: last4`: the container's report may hold the last four characters.
+    last4: bool = False
+    # What a core secret is for; empty for a project's own.
+    area: str = ""
 
     def applies_to(self, stack: StackConfig) -> bool:
         return all(
@@ -436,7 +441,7 @@ def load_manifest(project_root: Path) -> SecretsManifest:
                 name=secret.name,
                 field="used_by",
             )
-        for core_only in ("only_when", "per_container", "held_by"):
+        for core_only in ("only_when", "per_container", "held_by", "area"):
             if getattr(secret, core_only):
                 raise SecretsError(
                     f"{path}: item {number}: {core_only} is for the core's own "
@@ -605,6 +610,8 @@ def read_entries(path: Path, *, core: bool = False) -> tuple[SecretSpec, ...]:
             format=entry.get("format", ""),
             generate=entry.get("generate", 0),
             show_hint=entry.get("hint") != "none",
+            last4=entry.get("hint") == "last4",
+            area=entry.get("area", ""),
         )
         for entry in document
     )
@@ -617,6 +624,16 @@ def read_entries(path: Path, *, core: bool = False) -> tuple[SecretSpec, ...]:
                 f"{path}: item {number}, field format: not a regular expression "
                 f"({broken.msg})."
             ) from None
+        if secret.last4 and (word := forbidden_word(secret.name)):
+            raise ManifestNameError(
+                path,
+                number,
+                f"last4 is for a token a vendor generated, and {word} in the name "
+                "says the value is a password, a login, a key file or an address",
+                name=secret.name,
+                field="hint",
+                suggestion="Remove hint: last4 from this entry.",
+            )
     names = [secret.name for secret in secrets]
     duplicates = sorted({name for name in names if names.count(name) > 1})
     if duplicates:
