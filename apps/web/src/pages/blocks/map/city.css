@@ -22,6 +22,23 @@
   height: clamp(32rem, 82svh, 46rem);
 }
 
+/* The whole screen, or the whole window where a browser has no full screen. */
+.city[data-full] {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  max-width: none;
+  height: 100dvh;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-none);
+}
+.city[data-full] .city-scroll {
+  overscroll-behavior: contain;
+}
+
 .city-map {
   position: relative;
   height: 26rem;
@@ -55,6 +72,7 @@
 /* Everything that floats on the map shares one ground and one shadow. */
 .city-zoom,
 .city-views,
+.city-screen,
 .city-chip,
 .city-missing {
   background: var(--mb-surface-raised, var(--mb-surface));
@@ -80,6 +98,18 @@
   bottom: 126px;
   flex-direction: column;
 }
+.city-screen {
+  position: absolute;
+  z-index: 2;
+  top: 10px;
+  right: var(--space-3);
+  border-radius: var(--radius-control);
+}
+/* On one line with the city and the types. */
+.city[data-layout="beside"] .city-screen {
+  top: 14px;
+}
+.city-screen,
 .city-zoom button,
 .city-views button {
   display: grid;
@@ -92,6 +122,7 @@
 .city-views button + button {
   border-top: 1px solid var(--mb-border);
 }
+.city-screen:hover,
 .city-zoom button:hover,
 .city-views button:hover {
   background: var(--mb-sunken);
@@ -159,14 +190,20 @@
   position: absolute;
   z-index: 2;
   top: 0;
-  right: 0;
+  right: 60px;
   left: 0;
   display: flex;
   align-items: center;
   gap: var(--space-2);
-  padding: var(--space-3);
+  padding: var(--space-3) var(--space-6) var(--space-3) var(--space-3);
   overflow-x: auto;
   scrollbar-width: none;
+  /* The row fades before the full-screen button instead of being cut. */
+  mask-image: linear-gradient(
+    to left,
+    transparent,
+    var(--mb-ink) var(--space-6)
+  );
 }
 .city[data-layout="beside"] .city-bar {
   left: 408px;
@@ -654,11 +691,11 @@
   border-top: 1px solid var(--mb-border);
 }
 
+/* Above what scrolls, not sticky in it: Chrome left a strip of the map undrawn
+   behind a sticky bar here. */
 .city-back {
-  position: sticky;
-  z-index: 1;
-  top: 0;
   display: flex;
+  flex: none;
   align-items: center;
   gap: var(--space-2);
   padding: var(--space-3) var(--space-4) var(--space-1) var(--space-2);

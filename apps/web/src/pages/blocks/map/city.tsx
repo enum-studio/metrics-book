@@ -6,6 +6,8 @@ import {
   ChevronRight,
   Flame,
   MapPin,
+  Maximize,
+  Minimize,
   Search,
   SlidersHorizontal,
   Boxes,
@@ -42,6 +44,7 @@ import { Select } from "../../../shell/page";
 import { Loading } from "../../../shell/states";
 import { readable } from "../../../shell/text";
 import { Photo, type Photos } from "./photo";
+import { useFullScreen } from "./full-screen";
 import { Range, type Limit } from "./range";
 import { Grip, sheetHeight, type Stand } from "./sheet";
 import { placeCounts, shownPlace, type Place } from "./place";
@@ -219,6 +222,8 @@ export function City({
   const [hot, setHot] = useState<string | null>(null);
   const [most, setMost] = useState(LISTED);
   const [missing, setMissing] = useState(false);
+  const { full, enter, leave } = useFullScreen(root);
+  const screenName = full ? "Leave full screen" : "Full screen";
 
   useLayoutEffect(() => {
     const element = root.current;
@@ -278,6 +283,13 @@ export function City({
     stood.current = standing;
     map.current?.show(start);
   }, [standing, start]);
+
+  // A full screen can put the list beside the map, over land the reader saw.
+  const saw = useRef<Bounds | null>(null);
+  useEffect(() => {
+    if (beside && saw.current !== null) map.current?.show(saw.current);
+    saw.current = null;
+  }, [beside]);
 
   // The category filter belongs to the points on the map now.
   const kinds = useMemo(
@@ -475,6 +487,7 @@ export function City({
       data-still={still ? "" : undefined}
       data-sheet={sheet ? "" : undefined}
       data-folded={beside && folded ? "" : undefined}
+      data-full={full ? "" : undefined}
       aria-busy={busy}
     >
       <div className="city-map">
@@ -508,6 +521,28 @@ export function City({
           />
         </Suspense>
         {bar}
+        {!still && (
+          <button
+            type="button"
+            className="city-screen"
+            data-full-screen
+            aria-label={screenName}
+            title={screenName}
+            onClick={() => {
+              if (full) leave();
+              else {
+                saw.current = beside ? null : bounds;
+                enter();
+              }
+            }}
+          >
+            {full ? (
+              <Minimize size={18} aria-hidden="true" />
+            ) : (
+              <Maximize size={18} aria-hidden="true" />
+            )}
+          </button>
+        )}
         {views.length > 1 && (
           <div className="city-views" role="group" aria-label="View">
             {views.map((each) => {
@@ -613,7 +648,11 @@ export function City({
                     const first = listed[0];
                     if (event.key === "Enter" && words !== "" && first)
                       openPoint(first);
-                    if (event.key === "Escape") setSearch("");
+                    if (event.key === "Escape" && search !== "") {
+                      // Clears the search first, and leaves full screen next.
+                      event.preventDefault();
+                      setSearch("");
+                    }
                   }}
                 />
                 {search !== "" && (
@@ -818,7 +857,7 @@ export function City({
             </footer>
           </div>
         ) : (
-          <div className="city-scroll" data-open>
+          <>
             <div className="city-back">
               <button
                 type="button"
@@ -832,14 +871,16 @@ export function City({
               </button>
               <h3>{open.label}</h3>
             </div>
-            <p className="city-open-value">
-              <strong>{text(open.value)}</strong> {metricName}
-              {((change) => change !== null && <Change {...change} />)(
-                changeOf(open),
-              )}
-            </p>
-            {page?.(open)}
-          </div>
+            <div className="city-scroll" data-open>
+              <p className="city-open-value">
+                <strong>{text(open.value)}</strong> {metricName}
+                {((change) => change !== null && <Change {...change} />)(
+                  changeOf(open),
+                )}
+              </p>
+              {page?.(open)}
+            </div>
+          </>
         )}
       </section>
     </div>

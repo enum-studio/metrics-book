@@ -423,6 +423,8 @@ export default function CityMap({
     ref,
     () => ({
       show: (bounds) => {
+        // The block may have grown since the last frame.
+        map?.resize();
         map?.fitBounds(boxOf(bounds), {
           duration: 1400,
         });
