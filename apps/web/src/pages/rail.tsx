@@ -481,7 +481,7 @@ function TeamSwitcher({
     );
   return (
     <Select
-      className={`${NAV_ROW} w-full justify-center`}
+      className={`team-switcher ${NAV_ROW} w-full justify-center`}
       triggerIcon={<UsersRound size={16} strokeWidth={1.75} />}
       aria-label="Team"
       title={teams.get(selected) ?? first}

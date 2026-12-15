@@ -11,11 +11,24 @@ A chain no longer takes working pages down by locking their columns. When the
 policy tag check would lock a column that the served run answers and a field,
 metric, page or sync reads, the chain stops before publish with
 `policy_tags.new_locks_held`, and the served run keeps serving. The run's error
-names the column, what reads it and the fix, and `mb ops doctor` and the Ops page
-show it. The data stays as old as that run
-until you make it. A chain still publishes with its locks when the project
-protects more than it did: a column gained a tag or lost a declassify. This starts
-with the second chain after the upgrade.
+names the column, how many readers it has and the fix, and `mb ops doctor` and the
+Ops page show it. The data stays as old as that run until you fix every column it
+names. A chain still publishes with its locks when it may protect more than the
+served run: a column gained a tag or lost a declassify, or a mart column is gone.
+If you hide values in a model's SQL and keep the column's name, tag the column
+too, or a stopped chain keeps showing the old values. This starts with the second
+chain after the upgrade.
+
+In the catalog, the panel under the sidebar's main list shows only the section
+you are in: the metric folders on Metrics, the term folders on Terms, the
+datasets on Datasets. It no longer repeats the other sections under Reference.
+That list also said `dbt models 0` until its folder was opened, because the
+models had not been read yet. dbt models keeps its own folder panel.
+
+With `rail.items: large`, the team menu and its choices have the rail's text
+size and row height, and every icon is 20 px. Icon-only buttons such as the bell,
+the collapse arrow and help had shrunk theirs to as little as 8 px, and the
+collapsed rail drew its page and team icons at 16 or 17 px.
 
 ## 0.5.14 (2026-12-15)
 

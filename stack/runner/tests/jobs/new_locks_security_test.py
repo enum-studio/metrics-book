@@ -13,6 +13,7 @@ import pytest
 from psycopg.types.json import Jsonb
 from testkit.postgres import Database
 
+from metrics_book import __version__
 from metrics_book.output.refusal import RefusalError
 from metrics_book_runner import records
 from metrics_book_runner.catalog.policy_tags import Flags
@@ -96,17 +97,31 @@ class Stack:
         flags: Flags | None = None,
         columns: tuple[str, ...] = (VISITS, ORDERS),
         declares: bool = True,
+        marts: tuple[str, ...] = (),
         **detail: object,
     ) -> str:
         self.start()
-        self.step("dbt build", "dbt_build", {})
-        write_flags(
-            self.context, declares, flags or {}, {id: ([], []) for id in columns}, {}
-        )
+        self.record(columns, marts, flags, declares)
         known = {**check_detail({}, {}), "declared": TAGGED}
         self.step(STEP, "lineage", {**known, **detail})
         self.step("publish", "publish", {"run_id": self.context.run_id})
         return self.context.run_id
+
+    def record(
+        self,
+        columns: tuple[str, ...],
+        marts: tuple[str, ...],
+        flags: Flags | None = None,
+        declares: bool = True,
+    ) -> None:
+        self.step("dbt build", "dbt_build", {})
+        write_flags(
+            self.context,
+            declares,
+            flags or {},
+            {id: ([], []) for id in columns},
+            {model: model for model in marts},
+        )
 
     def judge(self, flags: Flags, declared: Declarations = TAGGED) -> None:
         refuse_new_locks(
@@ -134,9 +149,35 @@ def test_a_new_lock_on_a_column_readers_use_stops_the_run(stack: Stack) -> None:
         "visits.is_test",
         "pii",
     )
-    for part in (run, "raw.visits.email", "Tag it.", "metric:shop.visits", "traffic"):
+    for part in (run, "raw.visits.email", "Tag it.", "1 field, 1 metric and 1 page"):
         assert part in str(held.value)
-    assert "orders" not in str(held.value)
+    # Who sees the error may not see every page, so it names none of them.
+    for part in ("traffic", "shop.visits", "orders"):
+        assert part not in str(held.value)
+
+
+def test_several_locks_are_to_be_fixed_in_one_change(stack: Stack) -> None:
+    """One new tag releases the run, with the locks that are left."""
+    stack.serve()
+    with pytest.raises(RefusalError, match="Fix them all in one change"):
+        stack.next({VISITS: lock(), ORDERS: lock()})
+
+
+def test_a_run_that_drops_a_served_mart_column_publishes_with_its_locks(
+    stack: Stack,
+) -> None:
+    """The served run shows the raw email, and this run took it out: holding it
+    for another column's lock would keep showing the email."""
+    email, staged = "dbt_column:visits.email", "dbt_column:stg_visits.email"
+    flags, marts = {VISITS: lock()}, ("visits",)
+    stack.serve(columns=(VISITS, email, staged), marts=marts)
+    stack.start()
+    stack.record((VISITS, email), marts)
+    with pytest.raises(RefusalError):  # only a staging column is gone
+        stack.judge(flags)
+    stack.start()
+    stack.record((VISITS, staged), marts)
+    stack.judge(flags)
 
 
 def test_a_lock_not_carried_down_stops_readers_of_its_name(stack: Stack) -> None:
@@ -144,7 +185,10 @@ def test_a_lock_not_carried_down_stops_readers_of_its_name(stack: Stack) -> None
     stack.serve()
     new = "dbt_column:sessions.is_test"
     stack.next({new: lock()})
-    with pytest.raises(RefusalError, match=r"orders\.is_test"):
+    with pytest.raises(
+        RefusalError,
+        match=r"sessions\.is_test: .*read by 2 fields, 1 metric and 1 page",
+    ):
         stack.next({new: lock(carried=False)})
 
 
@@ -163,7 +207,7 @@ def test_a_sync_counts_as_a_reader(stack: Stack) -> None:
     stack.serve(columns=(note,))
     sync: Any = SimpleNamespace(name="crm", model="visits", columns={"note": "note"})
     stack.context.project = replace(stack.context.project, syncs=(sync,))
-    with pytest.raises(RefusalError, match="sync:crm"):
+    with pytest.raises(RefusalError, match="read by 1 sync"):
         stack.next({note: lock()})
 
 
@@ -192,7 +236,7 @@ def test_a_run_whose_served_run_is_in_doubt_publishes_with_its_locks(
 ) -> None:
     flags = {VISITS: lock()}
     stack.next(flags)  # nothing serves
-    stack.serve(core="0.0.1")  # judged by another check
+    stack.serve(core=__version__)  # judged by another build of this version
     stack.next(flags)
     stack.serve(core=None, declared=None)  # from before the step recorded them
     stack.next(flags)

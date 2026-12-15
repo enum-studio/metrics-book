@@ -1,9 +1,11 @@
 // @vitest-environment node
-// The look's nav_item `filled` fills one row, the current page's, in the real shell.
+// A brand's choices for the rail, in the real shell: nav_item `filled` fills one row,
+// the current page's, and rail.items `large` sizes every row and icon alike.
 import { chromium, type Browser, type Page } from "@playwright/test";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { brandJson } from "../../../api/test/brand";
 import { startTestApi } from "./test-api";
+import type { Shell } from "../pages/data";
 import { NAV_ROW } from "./tree";
 
 let api: Awaited<ReturnType<typeof startTestApi>>;
@@ -17,12 +19,28 @@ afterAll(async () => {
   await api.close();
 });
 
-const components = {
-  ...brandJson().components,
-  nav_item: { style: "filled" },
+const regular = brandJson().components;
+/** What a brand changes, and the mark it leaves on the page once drawn. */
+const FILLED = {
+  components: { ...regular, nav_item: { style: "filled" } },
+  mark: '[data-nav-item="filled"]',
+};
+const LARGE = {
+  components: { ...regular, rail: { ...regular.rail, items: "large" } },
+  mark: '[data-rail-items="large"]',
 };
 
-async function open(path: string): Promise<Page> {
+async function open(
+  path: string,
+  look: typeof FILLED | typeof LARGE = FILLED,
+  {
+    collapsed = false,
+    groups,
+  }: {
+    collapsed?: boolean;
+    groups?: Shell["groups"];
+  } = {},
+): Promise<Page> {
   const cookie = await (
     await fetch(`${api.origin}/__test/person`, {
       method: "POST",
@@ -36,17 +54,32 @@ async function open(path: string): Promise<Page> {
   await context.route("**/brand/brand.json", (route) =>
     route.fulfill({
       contentType: "application/json",
-      body: JSON.stringify(brandJson({ components })),
+      body: JSON.stringify(brandJson({ components: look.components })),
     }),
   );
+  if (groups)
+    await context.route("**/api/v1/shell", (route) =>
+      route.fulfill({
+        json: {
+          guides: [],
+          guide_jobs: [],
+          filters: [],
+          groups,
+          exports: [],
+          csv: true,
+          ui: { enabled: true, sections: { off: [] }, links: {} },
+        } satisfies Shell,
+      }),
+    );
   const page = await context.newPage();
+  if (collapsed)
+    await page.addInitScript(() => {
+      localStorage.setItem("mb-nav-collapsed", "1");
+    });
   await page.goto(`${api.origin}${path}`);
-  await page.waitForSelector(
-    ':root[data-nav-item="filled"] .navigation-sidebar',
-    {
-      state: "attached",
-    },
-  );
+  await page.waitForSelector(`:root${look.mark} .navigation-sidebar`, {
+    state: "attached",
+  });
   return page;
 }
 
@@ -165,3 +198,70 @@ it("leaves the search field unfilled on the search page", async () => {
   expect(await filled(page)).toEqual([]);
   await page.context().close();
 });
+
+/** The sidebar's pages: one group for everyone, and a team's, which brings the team menu. */
+const page = (path: string, title: string) => ({
+  path,
+  title,
+  kind: "dashboard" as const,
+  subpages: [],
+  badge: null,
+  icon: null,
+});
+const GROUPS: Shell["groups"] = [
+  { name: "Management", pages: [page("sales/overview", "Sales overview")] },
+  {
+    name: "Finance",
+    teams: ["finance"],
+    pages: [page("finance/overview", "Finance overview")],
+  },
+];
+
+it.each([false, true])(
+  "draws large items and the team menu alike, collapsed: %s",
+  async (collapsed) => {
+    const page = await open("/catalog", LARGE, { collapsed, groups: GROUPS });
+    await page.waitForSelector(CURRENT_ITEM);
+    const rail = page.locator("aside.navigation-sidebar");
+    await rail.getByRole("link", { name: "Sales overview" }).waitFor();
+    const menu = rail.getByRole("combobox", { name: "Team" });
+    await menu.waitFor();
+
+    // Collapsed, a page's row is no .nav-item and the team menu is an icon.
+    const icons = await rail
+      .locator(".nav-item > svg, .nav-row > svg, .select-trigger-icon > svg")
+      .evaluateAll((found) =>
+        found.map((icon) => {
+          const { width, height } = icon.getBoundingClientRect();
+          return `${String(width)}x${String(height)}`;
+        }),
+      );
+    expect(icons.length).toBeGreaterThan(8);
+    expect([...new Set(icons)]).toEqual(["20x20"]);
+    expect(await rail.locator(".select-trigger-icon > svg").count()).toBe(
+      collapsed ? 1 : 0,
+    );
+
+    const item = await page.locator(`aside${CURRENT_ITEM}`).evaluate((row) => ({
+      font: getComputedStyle(row).fontSize,
+      row: row.getBoundingClientRect().height,
+    }));
+    expect(
+      await menu.evaluate((select) => ({
+        font: getComputedStyle(select).fontSize,
+        row: select.getBoundingClientRect().height,
+      })),
+    ).toEqual(item);
+    // A closed picker's choices have no box, only their least height.
+    expect(
+      await menu
+        .locator("option")
+        .first()
+        .evaluate((choice) => ({
+          font: getComputedStyle(choice).fontSize,
+          row: parseFloat(getComputedStyle(choice).minBlockSize),
+        })),
+    ).toEqual(item);
+    await page.context().close();
+  },
+);

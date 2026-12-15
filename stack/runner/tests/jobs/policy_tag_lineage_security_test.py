@@ -162,7 +162,7 @@ def test_a_run_that_would_lock_a_column_a_page_reads_is_not_published(
     for part in (
         "policy_tags.new_locks_held",
         "fct_orders.net_sales_excl_vat_eur",
-        "report:sales",
+        "1 page",
         f"run {served} still serves",
     ):
         assert part in str(held.error)

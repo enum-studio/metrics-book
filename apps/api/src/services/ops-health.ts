@@ -279,7 +279,7 @@ const EVIDENCE = `select distinct on(job) job,status,finished_at,
   exists(select 1 from run_step where run_id=run.id and kind=case when job='backup' then 'backup' else 'restore' end and status='passed') as recorded
 from run where job in ('backup','restore_test') and status not in ('running','skipped') and started_at <= $1 order by job,started_at desc,id desc`;
 // `held`: why the lineage step stopped a run before publish. The runner writes
-// that text from column, field and tag names (new_locks.py), never from a value.
+// that text from column and tag names (new_locks.py), never a page or a value.
 const SCHEDULED = `select distinct on(job) job,status,finished_at,
   (select left(detail->>'message',2048) from run_step where run_id=run.id and kind='lineage' and name='new_locks' and status='failed' order by id desc limit 1) as held
 from run where trigger='schedule' and status not in ('running','skipped')

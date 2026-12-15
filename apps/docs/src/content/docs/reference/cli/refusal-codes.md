@@ -848,13 +848,15 @@ or to keep it when masked narrows are what you want.
 `policy_tags.new_locks_held`: field `<model>.<column>`, value the tags. A chain
 stopped before publish, because publishing would lock a column that fields,
 metrics, pages or syncs read today, and the served run keeps serving. The run's
-error names the column, where the tag comes from, what reads the column and the
-fix: the `mb tags apply` command, a declassify with a reason, or a chain with
+error names the column, where the tag comes from, how many fields, metrics, pages
+and syncs read it and the fix: the `mb tags apply` command, a declassify with a reason, or a chain with
 `full_refresh` where the rows a model kept are the cause. Every later chain stops
 the same way until then, so the data stays as old as the served run. The run is
 published with its locks instead when the project protects more than the served
-run did, because a column gained a tag or lost a declassify, and when another
-core version judged the served run.
+run did, because a column gained a tag or lost a declassify, when a mart column
+the served run shows is gone, and when another build of the core judged the served
+run. Fix every column it names in one change: one new tag releases the run with
+the locks that are left.
 
 `policy_tags.package_hook`: field `transform/package-lock.yml:<package>`, value
 the hook's node and key. A pre-hook, post-hook or on-run hook from a dbt
