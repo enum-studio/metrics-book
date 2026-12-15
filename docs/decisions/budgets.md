@@ -175,6 +175,37 @@ so the action's file lists its role itself.
 Stops being right when reading follows folders too. Then one role on a folder
 should be able to name both.
 
+## A target follows its metric's value
+
+**A person sees and sets a metric's targets only where they may see the
+metric's own value.** A target says about as much as the value it is set for,
+so a policy tag that withholds the value withholds the target with the same
+code. Being the target's owner does not open it: setting a number blind is
+refused too, and the answer of a write would show the value it replaces.
+
+`metricReading` in `apps/api/src/services/query-masking.ts` is the one
+decision. A tag that denies every aggregate refuses. Any other masked tag is
+decided by the proof a query of the metric passes, on the SQL anfra compiles
+for it, which never runs. So the target of a count of a masked key is shown and
+the target of a sum is not, as their values are. It fails closed when the
+catalog, Cerbos or anfra cannot answer.
+
+A target is set on the metric's bare name, so the value must be open in every
+dataset that holds the name. Records ask through `target-access.ts`. A query
+that names `plan_<metric>` or `plan_variance_of_<metric>` asks too, before
+anfra compiles it, since no column of the plan carries the metric's tag. A
+record named by its id alone answers like a missing one, so the refusal
+confirms no id.
+
+The published targets of every metric share one value column. Only the tag on
+that column decides who reads it directly, in a query written against the plan
+mart or in the mart's preview. A project that tags a metric it sets targets for
+gives those targets a column of their own in the plan and tags it.
+
+Stops being right when a target may be shown to people who may not see the
+value, such as a public goal on a private number. That is then a setting of the
+record type.
+
 ## The template budgets five metrics
 
 **`records/budget.yml` lists the five metrics that have `plan_<metric>`:

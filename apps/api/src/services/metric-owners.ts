@@ -6,6 +6,9 @@ import { createPersonAccess } from "./access-management.js";
 import { catalogTag } from "./catalog-tree.js";
 import { metricRecipients, type MetricNotify } from "./metric-recipients.js";
 import { type DatasetCatalog, notFound, ServiceError } from "./query.js";
+import type { QueryService } from "./query.js";
+import type { TagPolicies } from "./query-masking.js";
+import { createTargetAccess, type TargetAccess } from "./target-access.js";
 import { authorizeInChunks, visibleDatasets } from "./visibility.js";
 import { grantShape } from "../access/database-access.js";
 import {
@@ -135,7 +138,8 @@ function ownerEmailChannel(principal: Principal): boolean {
 
 export function createMetricBudget(
   authorizer: Authorizer,
-  records: RecordCatalog = { actions: [], record_types: [] },
+  records: RecordCatalog | undefined = { actions: [], record_types: [] },
+  targetAccess: TargetAccess,
 ) {
   /**
    * The budget block of one metric. The record type is the owner-edited
@@ -146,6 +150,7 @@ export function createMetricBudget(
    * the person may run set_budget, which a project can keep for fewer people,
    * and owner_closed says when that alone stops an owner.
    * Impersonation is read only, so it sets nothing, as the write refuses it.
+   * Nor does a person the metric's own value is withheld from.
    */
   return async function budgetOf(
     client: Pick<Pool, "query">,
@@ -190,6 +195,9 @@ export function createMetricBudget(
     };
     if (person.impersonation)
       return { ...block, can_set: false, owner_closed: false };
+    // The write refuses a target whose metric's value is withheld.
+    if ((await targetAccess(person, node.name)).refusal !== null)
+      return { ...block, can_set: false, owner_closed: false };
     const { resource } = await recordWriteInput(
       client,
       records,
@@ -230,10 +238,23 @@ export function createMetricOwners(deps: {
   authorizer: Authorizer;
   baseUrl: URL;
   catalog: DatasetCatalog;
+  /** Decides whether a metric's value, and so its targets, reach the person. */
+  queries?: Pick<QueryService, "metricReading">;
+  /** The published policies of policy tags; the catalog's by default. */
+  tagPolicies?: TagPolicies;
   /** The pages catalog's record types and actions, which decide a budget's setters. */
   records?: RecordCatalog;
 }) {
-  const budgetOf = createMetricBudget(deps.authorizer, deps.records);
+  const budgetOf = createMetricBudget(
+    deps.authorizer,
+    deps.records,
+    createTargetAccess({
+      pool: deps.pool,
+      authorizer: deps.authorizer,
+      ...(deps.tagPolicies && { tagPolicies: deps.tagPolicies }),
+      ...(deps.queries && { queries: deps.queries }),
+    }),
+  );
   const run = createPersonAccess(deps);
   const rate = databaseRateLimitStorage(deps.pool, deps.logger);
   async function resources(

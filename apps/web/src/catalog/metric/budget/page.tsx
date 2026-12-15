@@ -84,6 +84,16 @@ const route = getRouteApi(
   "/shell/tree/catalog/metrics/$dataset/$metric/budget",
 );
 
+/**
+ * What to tell a person whom the metric's own value, and so its targets, are
+ * withheld from; null for every other error. It is a rule, not a fault.
+ */
+const withheldText = (error: unknown) =>
+  error instanceof ApiError &&
+  (error.kind === "masked_field_use" || error.kind === "masked_field_denied")
+    ? error.message
+    : null;
+
 /** The refusal's own words for a cell: code, rule and the suggestion. */
 function refusalText(error: ApiError) {
   const { detail } = error;
@@ -129,7 +139,7 @@ const howTo = (budget: BudgetBlock, hasPlan: boolean, percent: boolean) =>
             : "A month has one target or a target for every day. A level holds on each day and is never added up.",
         ]
       : []),
-    "Closed periods change through a pull request that names the metric in expected_changes.",
+    "A target for a closed period changes through a pull request that says the number will change.",
     ...(hasPlan ? ["A saved target is in the plan after the next run."] : []),
   ].join(" ");
 
@@ -1336,7 +1346,13 @@ export function BudgetView({
   // A failed refresh keeps the grid the person is editing.
   if (records.data === undefined)
     return records.isError ? (
-      <ErrorState error={records.error} />
+      withheldText(records.error) !== null ? (
+        <p data-withheld className="mt-4 max-w-(--measure) text-ink-secondary">
+          {withheldText(records.error)}
+        </p>
+      ) : (
+        <ErrorState error={records.error} />
+      )
     ) : (
       <Loading what="the targets" />
     );

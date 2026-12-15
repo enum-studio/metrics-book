@@ -98,6 +98,9 @@ const SET_BUDGET: CatalogAction = {
 const SCALE =
   BUDGET.fields.find((field) => field.name === "value")?.scale ?? Number.NaN;
 const real = createAuthorizer(cerbosUrl());
+// These cases are about who owns a budget. Whose metric is withheld is
+// target-access_security_test.ts's.
+const visible = () => Promise.resolve({ refusal: null });
 const CATALOG = {
   actions: [...RECORD_ACTIONS, SET_BUDGET],
   record_types: [...RECORD_TYPES, BUDGET],
@@ -481,7 +484,7 @@ describe("the budget block of a metric's owners answer", () => {
   // The web shows the Budget tab and unlocks cells from this block, so it must
   // agree with the write rule it previews: the same Cerbos input. The owners
   // route keys a metric as the runner does, <dataset>.<metric>.
-  const budget = createMetricBudget(real, CATALOG);
+  const budget = createMetricBudget(real, CATALOG, visible);
   const key = (metric: string) => `orders.${metric}`;
 
   it("lets a finance budget owner set SALES and not SPEND, and lists the type's grains and splits", async () => {
@@ -521,10 +524,14 @@ describe("the budget block of a metric's owners answer", () => {
   });
 
   it("is false for an owner where the action is kept for admin, and true for admin", async () => {
-    const closed = createMetricBudget(real, {
-      ...CATALOG,
-      actions: [...RECORD_ACTIONS, { ...SET_BUDGET, roles: ["admin"] }],
-    });
+    const closed = createMetricBudget(
+      real,
+      {
+        ...CATALOG,
+        actions: [...RECORD_ACTIONS, { ...SET_BUDGET, roles: ["admin"] }],
+      },
+      visible,
+    );
     expect(await closed(api, finance(), key(SALES))).toMatchObject({
       can_set: false,
       owner_closed: true,
@@ -545,7 +552,11 @@ describe("the budget block of a metric's owners answer", () => {
       [...RECORD_ACTIONS],
       [...RECORD_ACTIONS, elsewhere],
     ]) {
-      const missing = createMetricBudget(real, { ...CATALOG, actions });
+      const missing = createMetricBudget(
+        real,
+        { ...CATALOG, actions },
+        visible,
+      );
       expect(await missing(api, as(2, ["admin"]), key(SALES))).toMatchObject({
         can_set: false,
         owner_closed: true,
@@ -642,7 +653,7 @@ describe("the budget block of a metric's owners answer", () => {
       metric: SALES,
       metric_tags: [],
     });
-    const anyBudget = createMetricBudget(real, any);
+    const anyBudget = createMetricBudget(real, any, visible);
     expect((await anyBudget(api, finance(), key(SALES)))?.can_set).toBe(false);
     expect((await anyBudget(api, as(2, ["admin"]), key(SALES)))?.can_set).toBe(
       true,
@@ -671,7 +682,7 @@ describe("the budget block of a metric's owners answer", () => {
       authorize: (...args) => real.authorize(...args),
       hasAdminPermission: real.hasAdminPermission,
     };
-    const quiet = createMetricBudget(silent, CATALOG);
+    const quiet = createMetricBudget(silent, CATALOG, visible);
     expect((await quiet(api, as(3, ["admin"]), key(SALES)))?.can_set).toBe(
       false,
     );
@@ -702,7 +713,7 @@ describe("owners from the metric's folder", () => {
     record_types: [...RECORD_TYPES, FOLDERS],
   };
   const folderStore = createRecordStore(api, real, catalog);
-  const folderBudget = createMetricBudget(real, catalog);
+  const folderBudget = createMetricBudget(real, catalog, visible);
 
   beforeAll(async () => {
     await deployRecordTypes(roleUrl("migrator"), [...RECORD_TYPES, FOLDERS]);

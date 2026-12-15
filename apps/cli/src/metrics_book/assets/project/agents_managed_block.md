@@ -472,6 +472,11 @@ description, `applies_when`, examples, `mask` and `aggregates`.
   (`policy_tags.upstream_untagged`). Each refusal's suggestion is the
   `mb tags apply` command that fixes it, and `mb tags --json` lists them under
   `lineage_refusals`.
+- A metric's targets follow its value: a person the metric is withheld from
+  reads none of its targets and sets none, whatever role sets targets. The
+  targets of all metrics share one column in the plan mart, which keeps its own
+  tag. Tag a metric that has targets, and give its targets a tagged column of
+  their own there.
 - The catalog sync runs the same check after each build. A column it refuses
   is locked in the catalog and refused to every caller, admins included, with
   `policy_tags.lineage_untagged`, the column, the upstream tagged column and

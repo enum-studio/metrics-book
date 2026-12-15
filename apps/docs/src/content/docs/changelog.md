@@ -36,6 +36,15 @@ model a query reads, or the check cannot say that it locked every column below
 the one at fault, the query is still refused by the name. The lineage step
 records which is which, so this starts with the first chain after the upgrade.
 
+A metric's targets follow its value. Where a policy tag withholds a metric from
+you, its targets are now withheld too, with the same refusal: on the Targets
+tab, in `mb budgets list`, over the API and MCP, and in every figure that reads
+`plan_<metric>` or `plan_variance_of_<metric>`. Setting a target for such a
+metric is refused, also for its target owner. People who may see the metric
+notice no change. The targets of all metrics share one column in the plan mart,
+and a query written against that column follows the column's own tag. If you tag
+a metric that has targets, give its targets a tagged column of their own there.
+
 ## 0.5.15 (2026-12-15)
 
 Project format 4. To upgrade: `mb upgrade 0.5.15`.
