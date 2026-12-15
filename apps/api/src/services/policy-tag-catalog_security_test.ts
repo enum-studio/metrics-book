@@ -282,6 +282,61 @@ describe("what the catalog flagged", () => {
     expect(admin.shown.problems[0]).toMatchObject({ origin, suggestion });
   });
 
+  it("shows an upstream only when it is exactly something the reader sees, in every form the lineage check writes", async () => {
+    const { id, prefix } = fixture;
+    const flag = (origin: string, suggestion = `Fix ${origin}.`) =>
+      give([id.martSalesNet], {
+        policy_tags_lineage_untagged: [tag],
+        policy_tags_lineage: {
+          [tag]: { code: "policy_tags.lineage_untagged", origin, suggestion },
+        },
+      });
+    const hidden = `${prefix}_fct_finance`;
+    for (const origin of [
+      hidden,
+      `${hidden}.*`,
+      `dbt_model:${hidden}`,
+      hidden.toUpperCase(),
+      `${hidden}, whose SQL mb check cannot read`,
+      `"warehouse"."marts"."${hidden}"`,
+      // A relation no catalog node stands for: nobody can tell whose it is.
+      '"warehouse"."private"."payroll_2026"',
+      "payroll_2026",
+    ]) {
+      await flag(origin);
+      for (const principal of [who(["viewer"]), visitor()]) {
+        const { shown, text } = await read(principal);
+        expect(shown.problems, origin).toHaveLength(1);
+        expect(shown.problems[0]?.origin, origin).toBeNull();
+        expect(text.toLowerCase(), origin).not.toContain("fct_finance");
+        expect(text, origin).not.toContain("payroll");
+      }
+    }
+    // A suggestion that names only this column stays, whatever the origin.
+    await flag("payroll_2026", `mb tags apply ${tag} ${prefix}_fct_sales.net`);
+    expect((await read(who(["viewer"]))).shown.problems[0]).toMatchObject({
+      origin: null,
+      suggestion: `mb tags apply ${tag} ${prefix}_fct_sales.net`,
+    });
+    // One that names a hidden model beside a visible origin does not.
+    await flag(`${prefix}_fct_sales.net`, `Compare it with ${hidden}.`);
+    const beside = await read(who(["viewer"]));
+    expect(beside.shown.problems[0]?.origin).toBe(`${prefix}_fct_sales.net`);
+    expect(beside.text).not.toContain("fct_finance");
+    // dbt names a raw column by its source, the catalog by its schema, and
+    // only one of the two starts with raw_.
+    for (const origin of [
+      `${prefix}_shop.orders.net`,
+      `raw_${prefix}_shop.orders.net`,
+    ]) {
+      await flag(origin);
+      expect(
+        (await read(who(["viewer"]))).shown.problems[0],
+        origin,
+      ).toMatchObject({ origin, suggestion: `Fix ${origin}.` });
+    }
+  });
+
   it("lists a fallback field and an unfit mask with a suggestion, and none of a hidden field's", async () => {
     const { id } = fixture;
     await give([id.customerKey], {
@@ -303,24 +358,42 @@ describe("what the catalog flagged", () => {
     expect(text).not.toContain("margin");
   });
 
-  it("gives a declassified column's reason without the hidden metric it names", async () => {
+  it("leaves out a declassified column's reason that names something hidden, and shows any other", async () => {
     const { id, prefix } = fixture;
-    await give([id.martSalesNet], {
-      declassified: {
-        [tag]: `Summed by day, as in metric:${fixture.finance}.${prefix}_margin.`,
-      },
-    });
     await give([id.martFinanceNet], { declassified: { [tag]: "Hidden." } });
-    const { shown, summary, text } = await read(who(["viewer"]));
-    expect(summary?.declassified_count).toBe(1);
-    expect(shown.declassified).toEqual([
-      expect.objectContaining({
-        id: id.martSalesNet,
-        reason: "Summed by day, as in another metric.",
-      }),
-    ]);
-    expect(text).not.toContain(fixture.finance);
-    expect(shown.carriers).toEqual([]);
+    for (const reason of [
+      `Summed by day, as in metric:${fixture.finance}.${prefix}_margin.`,
+      `Hashed in ${prefix}_fct_finance with the project salt.`,
+      `Hashed in ${prefix}_FCT_FINANCE.`,
+    ]) {
+      await give([id.martSalesNet], { declassified: { [tag]: reason } });
+      for (const principal of [who(["viewer"]), visitor()]) {
+        const { shown, summary, text } = await read(principal);
+        expect(summary?.declassified_count).toBe(1);
+        expect(shown.declassified, reason).toEqual([
+          expect.objectContaining({
+            id: id.martSalesNet,
+            reason:
+              "The reason names something you may not see, so it is left out.",
+          }),
+        ]);
+        expect(text).not.toContain(fixture.finance);
+        expect(text.toLowerCase()).not.toContain("fct_finance");
+        expect(shown.carriers).toEqual([]);
+      }
+      const admin = await read(who(["admin"]));
+      expect(
+        admin.shown.declassified.find((each) => each.id === id.martSalesNet)
+          ?.reason,
+      ).toBe(reason);
+    }
+    const plain = `A yearly total in ${prefix}_fct_sales, for nobody in particular.`;
+    await give([id.martSalesNet], { declassified: { [tag]: plain } });
+    expect(
+      (await read(who(["viewer"]))).shown.declassified.map(
+        ({ reason }) => reason,
+      ),
+    ).toEqual([plain]);
   });
 });
 
@@ -352,6 +425,66 @@ describe("who sees the real values", () => {
       examples: ["email"],
       not_examples: ["country"],
     });
+  });
+
+  it("gives the owner's email only to a person's own browser session and mb, and a team name to everyone signed in", async () => {
+    const session = { kind: "session" as const, id: "s1" };
+    const grant = (id: string) => ({
+      kind: "oauth" as const,
+      id,
+      sessionId: "s1",
+      issuedAt: 0,
+      expiresAt: Number.MAX_SAFE_INTEGER,
+    });
+    const signedIn = (overrides: Partial<Principal>): Principal => ({
+      ...who(["viewer"]),
+      ...overrides,
+    });
+    const own = [
+      signedIn({ via: "browser", client_id: null, connection: session }),
+      signedIn({
+        via: "api",
+        client_id: "mb-cli",
+        connection: grant("mb-cli"),
+      }),
+    ];
+    const others = [
+      signedIn({ via: "mcp", client_id: "c1", connection: grant("c1") }),
+      signedIn({ via: "api", client_id: "app", connection: grant("app") }),
+      signedIn({
+        via: "api",
+        client_id: "mb-cli",
+        connection: { kind: "api_key", id: "k1" },
+      }),
+      signedIn({ kind: "service_account", via: "api", client_id: null }),
+    ];
+    for (const principal of own)
+      expect((await read(principal)).shown.owner).toBe("privacy@example.com");
+    for (const principal of others) {
+      const { shown, text } = await read(principal);
+      expect(shown.owner).toBeNull();
+      expect(text).not.toContain("privacy@example.com");
+    }
+    await fixture.db.query(
+      'update catalog_node set attrs = attrs || \'{"owner":"Privacy team"}\' where id = $1',
+      [`policy_tag:${tag}`],
+    );
+    for (const principal of [...own, ...others])
+      expect((await read(principal)).shown.owner).toBe("Privacy team");
+    expect((await read(visitor())).shown.owner).toBeNull();
+  });
+
+  it("refuses a tag's page when a role cannot be decided, and never leaves it out silently", async () => {
+    const down: Authorizer = {
+      hasAdminPermission: cerbos.hasAdminPermission,
+      authorize: (principal, action, resources, options) =>
+        principal.id === "policy-tag-readers"
+          ? Promise.reject(new Error("cerbos unreachable"))
+          : cerbos.authorize(principal, action, resources, options),
+    };
+    await expect(
+      service(down).getPolicyTag(who(["viewer"]), { name: tag }),
+    ).rejects.toMatchObject({ status: 503 });
   });
 
   it("refuses the read when a tag cannot be decided, and never answers unmasked", async () => {

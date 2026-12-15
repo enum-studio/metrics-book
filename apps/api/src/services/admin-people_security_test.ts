@@ -15,6 +15,8 @@ let owner: pg.Pool;
 let pool: pg.Pool;
 let auditPool: pg.Pool;
 let people: ReturnType<typeof createAdminPeople>;
+/** The same service where a tag's readers cannot be decided. */
+let undecided: ReturnType<typeof createAdminPeople>;
 const admin: Principal = {
   kind: "person",
   id: "admin",
@@ -39,8 +41,16 @@ beforeAll(async () => {
     values ('person','person@example.com','browser',gen_random_uuid(),'sign_in','person','sign_in','allow'),
     ('person','missing@example.com','browser',gen_random_uuid(),'sign_in','person','sign_in','deny')`);
   const audit = createAuditLog(auditPool, pool);
-  people = createAdminPeople({
-    authorizer: createAuthorizer(cerbosUrl()),
+  const account = (name: string, roles: string[]) => ({
+    name,
+    owner: "admin@example.com",
+    purpose: "Test.",
+    roles,
+    attributes: {},
+  });
+  const cerbos = createAuthorizer(cerbosUrl());
+  const deps: Parameters<typeof createAdminPeople>[0] = {
+    authorizer: cerbos,
     metricOwners: createMetricOwners({
       pool,
       logger,
@@ -49,7 +59,15 @@ beforeAll(async () => {
       catalog: { names: () => [], attributes: () => Promise.resolve(null) },
     }),
     pool,
-    access: { assignments: [], serviceAccounts: new Map(), apps: new Map() },
+    access: {
+      assignments: [],
+      serviceAccounts: new Map(
+        [account("crm", ["pii_reader"]), account("dashboard", ["viewer"])].map(
+          (each) => [each.name, each],
+        ),
+      ) as never,
+      apps: new Map(),
+    },
     logger,
     audit,
     act: createAdminActions({
@@ -57,6 +75,14 @@ beforeAll(async () => {
       authorizer: createAuthorizer(cerbosUrl()),
       audit,
     }),
+  };
+  people = createAdminPeople(deps);
+  undecided = createAdminPeople({
+    ...deps,
+    authorizer: {
+      hasAdminPermission: cerbos.hasAdminPermission,
+      authorize: () => Promise.reject(new Error("cerbos unreachable")),
+    },
   });
 });
 
@@ -143,9 +169,20 @@ it("lists who sees a policy tag's real values by Cerbos's decision on each grant
         roles: ["pii_reader", "viewer"],
       },
     ],
-    service_accounts: [],
+    service_accounts: [
+      { name: "crm", owner: "admin@example.com", roles: ["pii_reader"] },
+    ],
     truncated: false,
   });
+  // The audit says which tag's readers were listed.
+  const { rows } = await owner.query<{ reason: string | null }>(
+    "select reason from audit_event where action = 'list_policy_tag_people' order by at, id",
+  );
+  expect(rows.map(({ reason }) => reason)).toContain("policy_tag:pii");
+  // A grant that cannot be decided refuses the whole list.
+  await expect(
+    undecided.policyTagPeople(admin, randomUUID(), "pii"),
+  ).rejects.toThrow();
   for (const refused of [
     { ...admin, roles: ["viewer"] },
     { ...admin, roles: ["pii_reader"] },

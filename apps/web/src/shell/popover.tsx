@@ -273,8 +273,11 @@ export function Popover({
   );
 }
 
-/** Under the anchor, or above it when there is no room below, inside the viewport. */
-function place(element: HTMLElement, anchor: HTMLElement | null) {
+/**
+ * Under the anchor, or above it when there is no room below, inside the
+ * viewport: the element's CSS reads --pop-left and --pop-top.
+ */
+export function placeUnder(element: HTMLElement, anchor: HTMLElement | null) {
   if (anchor === null) return;
   const box = anchor.getBoundingClientRect();
   const width = element.offsetWidth;
@@ -290,6 +293,11 @@ function place(element: HTMLElement, anchor: HTMLElement | null) {
       : below;
   element.style.setProperty("--pop-left", `${String(left)}px`);
   element.style.setProperty("--pop-top", `${String(top)}px`);
+}
+
+function place(element: HTMLElement, anchor: HTMLElement | null) {
+  if (anchor === null) return;
+  placeUnder(element, anchor);
   // Only the outermost floating thing is glass (K10): a panel opened from a glass
   // surface, such as the stuck filter bar, is solid. material.css draws the rest.
   if (anchor.closest("[data-material-layer]") === null)

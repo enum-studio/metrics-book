@@ -1,11 +1,11 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { DataRow, DataTable } from "../../shell/data-table";
-import { Hint } from "../metric/budget/hint";
+import { Hint } from "../../shell/hint";
 import { maskResult, sentenceCase, TOTALS } from "../../shell/mask-words";
 import { Breadcrumbs, catalogCrumb, Section } from "../../shell/page";
 import { EmptyState, ErrorState, Loading } from "../../shell/states";
-import { CUT, REPOSITORY_HINT, WITHOUT_HINT, TOTALS_HINT } from "./words";
+import { CUT, WITHOUT_HINT, TOTALS_HINT } from "./words";
 import {
   carriedBy,
   policyTagsQuery,
@@ -22,7 +22,7 @@ const HEAD = [
     heading: (
       <span className="inline-flex items-center gap-1">
         Without access
-        <Hint text={WITHOUT_HINT} />
+        <Hint about="Without access">{WITHOUT_HINT}</Hint>
       </span>
     ),
   },
@@ -31,7 +31,7 @@ const HEAD = [
     heading: (
       <span className="inline-flex items-center gap-1">
         Totals
-        <Hint text={TOTALS_HINT} />
+        <Hint about="Totals">{TOTALS_HINT}</Hint>
       </span>
     ),
   },
@@ -51,10 +51,10 @@ export function PolicyTagListContent({ answer }: { answer: PolicyTags }) {
   return (
     <>
       <Breadcrumbs trail={[catalogCrumb]} />
-      <div className="flex items-center gap-2">
-        <h1 className="page-title">Policy tags</h1>
-        <Hint text={REPOSITORY_HINT} />
-      </div>
+      <h1 className="page-title">Policy tags</h1>
+      <p className="page-note">
+        Changed in the project, through a reviewed pull request.
+      </p>
       {tags.length === 0 ? (
         <EmptyState title="No policy tags yet">
           Declare one in the project through a pull request, and every column

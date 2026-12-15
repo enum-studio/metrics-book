@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Hint } from "../metric/budget/hint";
+import { Hint } from "../../shell/hint";
 import { DataGroup, DataRow, DataTable } from "../../shell/data-table";
 import { PolicyTagChip } from "../../shell/policy-tags";
 import { CarrierLink, ParentLink } from "./carrier-link";
@@ -22,6 +22,11 @@ export function Problems({
   return (
     <DataTable
       label="Problems"
+      columnWidths={
+        declared === undefined
+          ? ["w-1/4", "w-1/5", ""]
+          : ["w-1/5", "w-1/6", "w-1/6", ""]
+      }
       grouped
       head={[
         "Where",
@@ -42,7 +47,7 @@ export function Problems({
             heading={
               <span className="inline-flex flex-wrap items-center gap-x-2 gap-y-1">
                 {label}
-                <Hint text={meaning} />
+                <Hint about={label}>{meaning}</Hint>
                 {shown.length < rows.length && (
                   <button
                     type="button"

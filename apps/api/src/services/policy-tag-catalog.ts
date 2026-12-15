@@ -16,6 +16,8 @@ import {
 import { catalogSync, type Queryable } from "./freshness.js";
 import { lineageFlags } from "./lineage-untagged.js";
 import { AGGREGATES, MASKS, tagPolicy, type TagPolicy } from "./masking.js";
+import { catalogNames, type CatalogNames } from "./catalog-names.js";
+import { technicalOwnerFor } from "./metric-facts.js";
 import { metricText } from "./metric-text.js";
 import type { CatalogVisibility } from "./visibility.js";
 
@@ -36,7 +38,7 @@ export const CARRIER_LIST_LIMIT = 500;
 /** Most roles one answer asks Cerbos about. */
 export const ROLE_LIMIT = 100;
 /** Roles asked at once: Cerbos keeps a few checks in flight and queues the rest. */
-const ROLE_BATCH = 8;
+const ROLE_BATCH = 4;
 
 /** Every statement that reads a carrier or its parent holds the catalog's VISIBLE rule. */
 export const POLICY_TAG_STATEMENTS = {
@@ -172,7 +174,10 @@ export const policyTagAnswer = summary.extend({
   applies_when: z.string().nullable(),
   examples: z.array(z.string()),
   not_examples: z.array(z.string()),
-  /** Who looks after the tag; null without one, and for an anonymous reader. */
+  /**
+   * Who looks after the tag; null without one and for an anonymous reader. An
+   * email crosses only a person's own browser session and mb.
+   */
   owner: z.string().nullable(),
   carriers: z.array(carrier),
   declassified: z.array(carrier.extend({ reason: z.string() })),
@@ -219,16 +224,18 @@ const FALLBACK_SUGGESTION =
   "Write the field's definition so that every reference names a column of its model or a field, then run mb check. Until then it carries every tag of its model.";
 const unfitSuggestion = (tags: readonly string[]) =>
   `Give ${tags.join(", ")} a mask that fits any type (sha256, null, constant or deny), or change the column's type. Until then the value is blocked for anyone who does not see it in the clear.`;
-/** Given in place of a suggestion that would name a column the caller may not see. */
+/** Given in place of a suggestion that would name something the caller may not see. */
 const hiddenOrigin = (tag: string) =>
-  `An upstream column you may not see carries ${tag}. Someone who may see it can declare the tag on this column, or declassify it with a reason.`;
+  `This column is built from one that carries ${tag} and is not shown to you here. The project's own check names it: declare the tag on this column, or declassify it with a reason.`;
+/** Given in place of a reason that would. */
+const HIDDEN_REASON =
+  "The reason names something you may not see, so it is left out.";
 
 type Text = Awaited<ReturnType<typeof metricText>>;
 
 /** What the catalog flagged on one node, each with the suggestion it carries. */
 function problemsOf(
   at: PolicyTagCarrier,
-  nodeId: string,
   attrs: Pick<
     NodeAttrs,
     | "policy_tags"
@@ -237,24 +244,25 @@ function problemsOf(
     | "policy_tags_lineage_untagged"
     | "policy_tags_lineage"
   >,
-  text: Text,
+  names: CatalogNames,
 ): PolicyTagProblem[] {
   const found: PolicyTagProblem[] = lineageFlags(
     "",
     attrs.policy_tags_lineage_untagged,
     attrs.policy_tags_lineage,
   ).map((flag) => {
-    // A column may be visible while one it reads is not: the flag then keeps
-    // its tag and drops the names.
-    const shown =
-      text(flag.origin, nodeId) === flag.origin &&
-      text(flag.suggestion, nodeId) === flag.suggestion;
+    // A column may be visible while what it reads is not, or is a relation the
+    // catalog does not know: the flag then keeps its tag and drops the names.
+    const origin = names.shows(flag.origin) ? flag.origin : null;
+    const suggestion =
+      (origin !== null || !flag.suggestion.includes(flag.origin)) &&
+      !names.namesHidden(flag.suggestion);
     return {
       ...at,
       code: "policy_tags.lineage_untagged",
       tags: [flag.tag],
-      origin: shown ? flag.origin : null,
-      suggestion: shown ? flag.suggestion : hiddenOrigin(flag.tag),
+      origin,
+      suggestion: suggestion ? flag.suggestion : hiddenOrigin(flag.tag),
     };
   });
   if (attrs.policy_tags_fallback && attrs.policy_tags.length > 0)
@@ -285,6 +293,7 @@ async function visibleTagged(
   db: Queryable,
   allowed: CatalogVisibility,
   text: Text,
+  names: CatalogNames,
 ): Promise<{ tagged: Tagged[]; truncated: boolean }> {
   const { rows } = await db.query<CarrierRow>(POLICY_TAG_STATEMENTS.carriers, [
     ...allowed,
@@ -339,7 +348,6 @@ async function visibleTagged(
           declassified: {},
           problems: problemsOf(
             at,
-            id,
             {
               policy_tags: tags,
               policy_tags_fallback: false,
@@ -347,7 +355,7 @@ async function visibleTagged(
               policy_tags_lineage_untagged: null,
               policy_tags_lineage: null,
             },
-            text,
+            names,
           ),
         });
       }
@@ -371,10 +379,12 @@ async function visibleTagged(
       declassified: Object.fromEntries(
         Object.entries(attrs.declassified).map(([tag, reason]) => [
           tag,
-          text(reason, node.id) ?? "",
+          names.namesHidden(reason)
+            ? HIDDEN_REASON
+            : (text(reason, node.id) ?? ""),
         ]),
       ),
-      problems: problemsOf(at, node.id, attrs, text),
+      problems: problemsOf(at, attrs, names),
     });
   }
   const order = (one: Tagged) =>
@@ -447,6 +457,7 @@ export async function listPolicyTags(
     db,
     allowed,
     await metricText(db, allowed),
+    await catalogNames(db, allowed),
   );
   const problems = tagged.flatMap((one) => one.problems);
   return policyTagsAnswer.parse({
@@ -484,6 +495,7 @@ export async function getPolicyTag(
     db,
     allowed,
     await metricText(db, allowed),
+    await catalogNames(db, allowed),
   );
   const attrs =
     row.attrs !== null && typeof row.attrs === "object"
@@ -502,7 +514,10 @@ export async function getPolicyTag(
     applies_when: optionalText.parse(attrs.applies_when),
     examples: words.parse(attrs.examples),
     not_examples: words.parse(attrs.not_examples),
-    owner: anonymous ? null : optionalText.parse(attrs.owner),
+    owner: anonymous
+      ? null
+      : (technicalOwnerFor(caller.principal, optionalText.parse(attrs.owner)) ??
+        null),
     carriers: carriers.slice(0, CARRIER_LIST_LIMIT).map((one) => one.carrier),
     declassified: declassified.slice(0, CARRIER_LIST_LIMIT).map((one) => ({
       ...one.carrier,

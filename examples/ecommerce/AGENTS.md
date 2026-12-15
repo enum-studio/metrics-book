@@ -440,7 +440,8 @@ A policy tag such as `pii` marks columns whose values not everyone may see.
 Every tag is the project's own, declared in `access/policy_tags.yml` with its
 description, `applies_when`, examples, `mask` and `aggregates`. The app's
 Policy tags pages show that text to every caller, the anonymous demo included,
-so write no secret or private detail in it.
+and a `declassify` reason to whoever sees its column, so write no secret or
+private detail in either.
 
 - Read `mb tags show <tag> --json` before you tag a column, and follow its
   `applies_when` and `not_examples`.

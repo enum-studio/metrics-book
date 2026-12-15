@@ -142,7 +142,7 @@ export const serviceAccountsResult = z.object({
 export const TAG_READER_LIMIT = 200;
 /** Most different grants one answer asks Cerbos about, a few at a time. */
 const TAG_GRANT_LIMIT = 400;
-const TAG_GRANT_BATCH = 8;
+const TAG_GRANT_BATCH = 4;
 export const policyTagPeople = z.object({
   /** People who can sign in and see the tag's real values. */
   people: z.array(
@@ -201,6 +201,7 @@ export function createAdminPeople(deps: {
     requestId: string,
     action: string,
     work: () => Promise<T>,
+    detail?: string,
   ) =>
     guarded(() =>
       act({
@@ -211,7 +212,7 @@ export function createAdminPeople(deps: {
         resourceId: action,
         forbidden:
           "This operation needs a person with the admin role. Ask an admin.",
-        detail: () => Promise.resolve(undefined),
+        detail: () => Promise.resolve(detail),
         work,
         reasonOf: () => "completed",
       }),
@@ -474,12 +475,13 @@ export function createAdminPeople(deps: {
         const unmasked = new Set<string>();
         for (let start = 0; start < asked.length; start += TAG_GRANT_BATCH)
           await Promise.all(
-            asked
-              .slice(start, start + TAG_GRANT_BATCH)
-              .map(async ([key, { kind, grant }]) => {
+            asked.slice(start, start + TAG_GRANT_BATCH).map(
+              async ([key, { kind, grant }]) => {
                 if (await unmasks(deps.authorizer, tag, { kind, ...grant }))
                   unmasked.add(key);
-              }),
+              },
+              validPolicyTag(tag) ? `policy_tag:${tag}` : undefined,
+            ),
           );
         const seeing = holders.filter((each) => unmasked.has(keyOf(each)));
         const people = seeing.flatMap((each) =>

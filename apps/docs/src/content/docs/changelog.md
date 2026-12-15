@@ -28,8 +28,9 @@ elsewhere in the app now opens its page. The same reads are
 `GET /api/v1/catalog/policy-tags`, `GET /api/v1/catalog/policy-tags/{name}` and
 the MCP tools `list_policy_tags` and `get_policy_tag`. The description, when to
 use it and examples in `access/policy_tags.yml` are shown to everyone who may
-open the catalog, the visitors of an open demo included, so keep private detail
-out of them.
+open the catalog, the visitors of an open demo included, and a column's
+`declassify` reason to everyone who sees the column, so keep private detail out
+of them.
 
 ## 0.5.14 (2026-12-15)
 
