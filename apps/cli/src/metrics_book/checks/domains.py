@@ -62,6 +62,7 @@ from metrics_book.project.domains import (
     wanted_groups,
 )
 from metrics_book.project.model_domains import Manifest, effective_domains
+from metrics_book.semantic_roots import TERMS_FOLDER
 from metrics_book.semantic_rules.aml import AmlBlock, AmlReadError
 
 GROUPS_CHECK = "domains_groups"
@@ -202,9 +203,15 @@ def check_root(root: Path, manifest: Manifest | None = None) -> list[dict[str, o
             findings.append(_misplaced(root, use))
         elif _declared_part(use) not in domains:
             findings.append(_undeclared(root, use, names))
+    try:
+        terms = term_uses(root, blocks)
+    except AmlReadError as error:
+        # Reported here: a changed link to a folder does not select the semantic check.
+        terms = []
+        findings.append(_linked_terms(root, error))
     findings.extend(
         _undeclared(root, use, names)
-        for use in term_uses(root, blocks)
+        for use in terms
         if first_segment(use.domain) not in domains
     )
     declared = dataset_domains(blocks)
@@ -280,6 +287,21 @@ def _undeclared(root: Path, use: Use, names: list[str]) -> dict[str, object]:
         "not declare",
         suggestion_for(use.domain, names),
     )
+
+
+def _linked_terms(root: Path, error: AmlReadError) -> dict[str, object]:
+    found = _finding(
+        root,
+        TERMS_FOLDER,
+        codes.SEMANTIC_FILE_LINKED,
+        TERMS_FOLDER,
+        str(error),
+        f"Every folder in {TERMS_FOLDER}/ is a real folder: nothing reads the terms "
+        "behind a link",
+        "Replace the linked folder with a real one that holds its term files.",
+    )
+    # The text output shows `what` and no value, so `what` names the folder.
+    return found | {"what": str(error)}
 
 
 def _misplaced(root: Path, use: Use) -> dict[str, object]:
