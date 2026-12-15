@@ -46,9 +46,14 @@ import { createAnonymousLimits } from "../http/anonymous-limits.js";
 import { streamedQueryResponse } from "../http/query-response.js";
 import { apiKeyRuntime } from "../auth/api-keys.js";
 import type { SemanticEngine } from "../semantic/engine.js";
-import { scalarAql } from "@metrics-book/charts/page-queries";
+import {
+  scalarAql,
+  tableRowsFilter,
+  tableTotalQuery,
+} from "@metrics-book/charts/page-queries";
 import { createQueryAdmission } from "../semantic/query-admission.js";
 import { verifyRowPlan } from "../semantic/row-plan.js";
+import { clearerThan } from "../services/clear-evidence.js";
 import { maskingKey, tagPolicy } from "../services/masking.js";
 import type { AlertService } from "../services/alerts.js";
 import {
@@ -286,6 +291,18 @@ const DIRECT_PAGE: PageCatalog["pages"][number] = {
     },
   ],
 };
+// Gross sales by country with a Total of the shown rows: the read plans the
+// rows alone, and the browser asks for the total once it has their keys.
+const ROWS_TOTAL: PageCatalog["pages"][number] = {
+  ...page("sales/rows-total", "everyone", []),
+  sections: [
+    {
+      blocks: [
+        { table: { rows: COUNTRY_FIELD, columns: [GROSS], totals: "rows" } },
+      ],
+    },
+  ],
+};
 // An entity page for one market, finance's, with a tab open to everyone:
 // the tab is read for the same market and decided with its parent.
 const MARKET = "markets/[market]";
@@ -359,6 +376,7 @@ const pages: PageCatalog = {
       ],
     },
     page("sales/gross", "everyone", [GROSS]),
+    ROWS_TOTAL,
     {
       ...page("sales/gross-country", "everyone", [GROSS]),
       filters: ["period", "compare", "country"],
@@ -733,7 +751,7 @@ function services(
         limiter: createRateLimiter(pool),
       }),
     });
-  return { pageRead, pageService, app, sql, resultStore };
+  return { pageRead, pageService, app, sql, resultStore, queries };
 }
 
 /** Reads a page through the service, as the route runs it: its plan and every line. */
@@ -2814,6 +2832,117 @@ describe("each planned query", () => {
       ).resolves.toBeUndefined();
   });
 
+  it("plans no part of a total of the shown rows, whose query narrowed to their keys is decided, audited and row-ruled as any other", async () => {
+    await migrator.query(
+      "update catalog_node set attrs=jsonb_set(attrs,'{row_scoped}','true'::jsonb) where id='dataset:ecommerce_sales'",
+    );
+    const denmark = { ...person(["viewer"]), attributes: { markets: ["DK"] } };
+    const dimension = `dimension:${COUNTRY_FIELD}`;
+    await migrator.query(
+      "insert into catalog_node(id,kind,layer,name,attrs,datasets) values ($1,'dimension','semantic',$2,'{}'::jsonb,array['ecommerce_sales'])",
+      [dimension, COUNTRY_FIELD],
+    );
+    const { plan, lines } = await readLines(
+      denmark,
+      ROWS_TOTAL.path,
+      randomUUID(),
+      [COUNTRY],
+    ).finally(() =>
+      migrator.query("delete from catalog_node where id=$1", [dimension]),
+    );
+    // The total needs the rows' keys, so the read plans the rows alone.
+    expect(
+      plan.queries.flatMap((query) => query.parts.map(({ part }) => part)),
+    ).toEqual(["table"]);
+    const [table] = parts(lines);
+    if (table === undefined || !("answer" in table))
+      throw new Error("The table was not answered");
+    const { fields, records } = table.answer.result;
+    const keys = records.map(
+      (row) => row[fields.indexOf("shipping_country_code")],
+    );
+    expect(keys).toEqual(["DK"]);
+    // The browser's own query of the total: the page's input with the keys
+    // as one filter more. A key the rule hides adds nothing to it.
+    const { queries, sql } = services([COUNTRY]);
+    const { aql } = tableTotalQuery([GROSS.metric], {
+      date: null,
+      range: { start: "2026-01-01", end: "2026-12-31" },
+    });
+    const total = (values: string[]) =>
+      queries.queryDataset(denmark, {
+        dataset: GROSS.dataset,
+        aql,
+        input: {
+          filters: [{ field: COUNTRY_FIELD, operator: "is", values }],
+          conditions: [],
+          sorts: [],
+          dateDrills: [],
+        },
+      });
+    const shown = await total(["DK"]);
+    const widened = await total(["DK", "SE", "NO"]);
+    expect(shown.result.records[0]?.[0]).not.toBeNull();
+    expect(widened.result).toEqual(shown.result);
+    for (const answer of [shown, widened]) {
+      const audited = await migrator.query<{ status: string }>(
+        "select status from audit_event where request_id::text=$1 and action='query' order by at",
+        [answer.request_id],
+      );
+      expect(audited.rows.map((row) => row.status)).toEqual(["decided", "ok"]);
+    }
+    expect(sql).toHaveLength(2);
+    for (const each of sql)
+      await expect(
+        verifyRowPlan(each, [{ ...COUNTRY, values: ["DK"] }], JOINS),
+      ).resolves.toBeUndefined();
+  });
+
+  it.each([
+    ["text", COUNTRY_FIELD],
+    ["truefalse", "fct_orders_base__order_lines.is_gift_card"],
+    ["number", "fct_orders_base__order_lines.quantity"],
+  ])(
+    "matches a %s key of the shown rows on real anfra: each row's key totals that row",
+    async (type, field) => {
+      const { queries } = services([]);
+      const reader = person(["viewer"]);
+      const sent = { filters: [], conditions: [], sorts: [], dateDrills: [] };
+      const name = field.slice(field.indexOf(".") + 1);
+      const { result, columns } = await queries.queryDataset(reader, {
+        dataset: GROSS.dataset,
+        aql: `explore { dimensions { ${name}: ${field} } measures { ${GROSS.metric} } }`,
+        input: sent,
+      });
+      expect(columns[0]?.semantic_type).toBe(type);
+      const rows = result.records
+        .map(([id, value]) => ({ id, value }))
+        .filter(({ id }) => id !== null)
+        .slice(0, 3);
+      expect(rows.length).toBeGreaterThan(0);
+      const total = async (shown: typeof rows) => {
+        const narrowed = tableRowsFilter("id", shown, { masked: false, type });
+        if (!("filter" in narrowed)) throw new Error(narrowed.missing);
+        const { aql } = tableTotalQuery([GROSS.metric], {
+          date: null,
+          range: { start: "2026-01-01", end: "2026-12-31" },
+        });
+        const answer = await queries.queryDataset(reader, {
+          dataset: GROSS.dataset,
+          aql,
+          input: { ...sent, filters: [{ ...narrowed.filter, field }] },
+        });
+        return Number(answer.result.records[0]?.[0] ?? 0);
+      };
+      for (const row of rows)
+        expect(await total([row])).toBeCloseTo(Number(row.value ?? 0), 2);
+      expect(await total(rows)).toBeCloseTo(
+        rows.reduce((sum, { value }) => sum + Number(value ?? 0), 0),
+        2,
+      );
+    },
+  );
+
   it("decides a merged query's masking per reader exactly as each part's own query", async () => {
     // A merged scalar query holds only measures. Over a masked column an
     // aggregate the tag allows runs unmasked and any other is refused, so
@@ -3623,6 +3752,34 @@ describe("a pivot's parts", () => {
           },
         }),
       ).rejects.toMatchObject({ status: 403, field: CUSTOMER });
+    });
+  });
+
+  it("hides the SQL of a total narrowed to a tagged key from a reader masked for the tag", async () => {
+    policies = new Map([[pii.tag, pii]]);
+    await withTaggedCustomer(async () => {
+      const viewer = person(["viewer"]);
+      const reader = person(["viewer", "pii_reader"]);
+      const narrowed = tableRowsFilter(CUSTOMER, [{ [CUSTOMER]: "c_1" }], {
+        masked: false,
+        type: "text",
+      });
+      if (!("filter" in narrowed)) throw new Error(narrowed.missing);
+      // The key is only in the filter: the total selects no tagged column.
+      const { request_id } = await ownQueries().queryDataset(reader, {
+        dataset: SALES.dataset,
+        aql: `explore { measures { value: ${SALES.metric} } }`,
+        input: {
+          filters: [narrowed.filter],
+          conditions: [],
+          sorts: [],
+          dateDrills: [],
+        },
+      });
+      const hidden = (who: Principal) =>
+        clearerThan(pool, authorizer, who, [request_id]);
+      expect(await hidden(viewer)).toEqual(new Set([request_id]));
+      expect(await hidden(reader)).toEqual(new Set());
     });
   });
 

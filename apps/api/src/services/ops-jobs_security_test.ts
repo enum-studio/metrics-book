@@ -1058,6 +1058,24 @@ it("hides historical plans at release and refuses new plans when a source become
     }),
   ).rejects.toMatchObject({ status: 404 });
 });
+it("hides the plan of a query whose caller saw a tag in the clear that this reader sees masked", async () => {
+  const signed = await person(["ops_reader", "viewer"]);
+  const unmasked = await person(["ops_reader", "viewer", "pii_reader"]);
+  const id = await trace();
+  const explain = (who: OpsContext) =>
+    jobs.enqueue(context(who), "ops_explain", { target: `query:${id}` });
+  const request = await explain(signed.who);
+  await complete(request, "passed", report("plan"));
+  await migrator.query("update audit_event set after=$2 where request_id=$1", [
+    id,
+    JSON.stringify({ unmasked: ["pii"], masked: [] }),
+  ]);
+  await expect(
+    jobs.request(context(signed.who), request.request_id),
+  ).rejects.toMatchObject({ status: 404 });
+  await expect(explain(signed.who)).rejects.toMatchObject({ status: 404 });
+  expect((await explain(unmasked.who)).request_id).toEqual(expect.any(String));
+});
 it("completed query plan disappears after dataset access is revoked", async () => {
   const signed = await person(["ops_reader", "viewer"]);
   const id = await trace();

@@ -19,6 +19,7 @@ import {
   tableSortKey,
   tableSortName,
   tableText as text,
+  tableTotalLabel,
   type TableColumn,
 } from "@metrics-book/charts/page-queries";
 import { brandQuery } from "../../../shell/brand";
@@ -345,6 +346,9 @@ export default function Table(props: BlockProps) {
           ? column.show === "count"
           : rows.every((row) => text(row[column.name]).length <= SHORT_TEXT)),
     );
+  // Bars start on one line and so do the amounts beside them, so every bar in
+  // a column is the same width and the total's amount keeps that room free.
+  const barWidth = `h-2 w-20 min-w-6 shrink ${matrix ? "@max-[56rem]/data-table:w-10" : ""}`;
   const csv =
     typeof inputs.csv === "boolean" ? inputs.csv : (page?.csv ?? true);
   const cell = (
@@ -391,14 +395,14 @@ export default function Table(props: BlockProps) {
           : Math.min(100, ((Number(value) || 0) / maximum) * 100),
       );
       return (
-        <div className="flex min-w-0 items-center justify-end gap-2 tabular-nums">
+        <div className="flex min-w-0 items-center gap-2 tabular-nums">
           {/* The bar gives way first, so a narrow card never pushes the
               amount over its heading. */}
           <svg
             data-bar
             role="img"
             aria-label={`${column.where === undefined ? label(column.name) : heading(column, index)}: ${formatted}`}
-            className={`h-2 w-20 min-w-6 shrink ${matrix ? "@max-[56rem]/data-table:w-10" : ""}`}
+            className={barWidth}
           >
             <rect width="100%" height="100%" className="fill-(--mb-border)" />
             <rect
@@ -431,18 +435,23 @@ export default function Table(props: BlockProps) {
       formatted
     );
   };
-  // A total comes from its own query over every row, whatever the search. Only
-  // a metric column has one; a text or date metric's is empty.
-  const { totals } = answer.data;
+  // A total comes from its own query, over every row the filters select or,
+  // with `totals: rows`, over the rows the table read, whatever the search.
+  // Only a metric column has one; a text or date metric's is empty.
+  const { totals, totalsOf, totalsMissing } = answer.data;
   const total = (column: TableColumn, index: number) => {
-    if (index === 0) return "Total";
+    if (index === 0) return tableTotalLabel(totalsOf);
     const value = column.kind === "metric" ? totals?.[column.name] : null;
     if (!numeric(value)) return "";
     const format = answer.data.formats[column.name] ?? null;
-    return (
-      <span className="block text-right tabular-nums">
-        {formatValue(value, format, brand.data)}
-      </span>
+    const formatted = formatValue(value, format, brand.data);
+    return column.bar ? (
+      <div className="flex min-w-0 items-center gap-2 tabular-nums">
+        <span aria-hidden="true" className={barWidth} />
+        <span className="shrink-0 whitespace-nowrap">{formatted}</span>
+      </div>
+    ) : (
+      <span className="block text-right tabular-nums">{formatted}</span>
     );
   };
   if (print !== null) {
@@ -450,18 +459,20 @@ export default function Table(props: BlockProps) {
     if (declared.length > 1 && printed.length === 1) return null;
     // A date reads on one line: a break at its hyphens would split it.
     const kept = (column: TableColumn) =>
-      column.kind === "metric" || column.show === "count"
-        ? "print-num"
-        : column.kind === "dimension" &&
-            shown.length > 0 &&
-            shown.every((row) =>
-              /^\d{4}-\d{2}(?:-\d{2})?(?:[ T][\d:.]+Z?)?$/u.test(
-                text(row[column.name]),
-              ),
-            )
-          ? "print-nowrap"
-          : undefined;
-    return (
+      column.bar
+        ? "print-nowrap"
+        : column.kind === "metric" || column.show === "count"
+          ? "print-num"
+          : column.kind === "dimension" &&
+              shown.length > 0 &&
+              shown.every((row) =>
+                /^\d{4}-\d{2}(?:-\d{2})?(?:[ T][\d:.]+Z?)?$/u.test(
+                  text(row[column.name]),
+                ),
+              )
+            ? "print-nowrap"
+            : undefined;
+    const table = (
       <table className="print-table" aria-label="Rows">
         <thead>
           <tr>
@@ -493,6 +504,16 @@ export default function Table(props: BlockProps) {
           )}
         </tbody>
       </table>
+    );
+    return totalsMissing === undefined ? (
+      table
+    ) : (
+      <>
+        {table}
+        <p className="text-meta text-ink-secondary" data-table-total-missing>
+          {totalsMissing}
+        </p>
+      </>
     );
   }
   return (
@@ -535,6 +556,11 @@ export default function Table(props: BlockProps) {
             <DownloadCsv csv={answer.data.csv} />
           ))}
       </div>
+      {totalsMissing !== undefined && (
+        <p className="text-meta text-ink-secondary" data-table-total-missing>
+          {totalsMissing}
+        </p>
+      )}
       {answer.data.capped && (
         <p className="text-meta text-ink-secondary" data-table-capped>
           The public demo shows {ANONYMOUS_TABLE_ROWS.toLocaleString()} of these
@@ -579,8 +605,9 @@ export default function Table(props: BlockProps) {
             const name = sortName(column, index);
             return {
               label: heading(column, index),
-              className:
-                column.kind === "metric" || column.show === "count"
+              className: column.bar
+                ? "whitespace-nowrap"
+                : column.kind === "metric" || column.show === "count"
                   ? "mb-table-num"
                   : undefined,
               sort:

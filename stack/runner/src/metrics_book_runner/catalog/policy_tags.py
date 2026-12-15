@@ -13,14 +13,16 @@ Masking reads these tags, so the sync fails closed wherever it cannot name
 what a field reads:
 - A semantic field with any reference that does not land on an existing node,
   or with no definition, takes every tag of its model's mart. So does one
-  calling a function `FUNCTIONS` does not name, which may be a column
-  written `email (1)`, and one holding `//`, which divides in DuckDB though
-  AML reads it as a comment. A double-quoted identifier is read as the name
-  inside it. A model that reads no mart the catalog links takes every tag
-  the columns of the relation whose whole name, schema included, it names
-  declare, plus every tag above a seed, snapshot or package model, which
-  `mb check` does not guard; when there is none, every tag in the project.
-  A field in a reference cycle takes every tag in the project.
+  calling a function `FUNCTIONS` does not name, which may be a column written
+  `email (1)`, and one holding `//`, which divides in DuckDB though AML reads
+  it as a comment. A double-quoted identifier is read as the name inside it. A
+  name a `select(name: ...)` gives is read where the steps after that select
+  use it, since its expression is read there too, and a date literal
+  (`@2026-06-01`) names nothing. A model that reads no mart the catalog links
+  takes every tag the columns of the relation whose whole name, schema
+  included, it names declare, plus every tag above a seed, snapshot or package
+  model, which `mb check` does not guard; when there is none, every tag in the
+  project. A field in a reference cycle takes every tag in the project.
 That last resort over-masks on purpose: masking too much is the safe failure.
 
 Masking does not depend on `mb check` alone. The policy_tag_lineage step runs
@@ -97,6 +99,10 @@ SOURCE_COLUMN = re.compile(r"#SOURCE\.(\w+)")
 NAME = re.compile(r"\w+")
 DOTTED = re.compile(r"\w+\.\w+")
 NUMBER = re.compile(r"\d+\.?\d*|\.\d+")
+# A date or time literal, `@2026-06-01` or `@2026-06-01 10:00:00`: no name.
+DATE_LITERAL = re.compile(
+    r"@\d{4}(?:-\d{2}(?:-\d{2}(?:[T ]\d{2}:\d{2}(?::\d{2})?)?)?)?\b"
+)
 # A double-quoted identifier the reader names like a bare or dotted word, and
 # the characters that glue it to a neighbour into a name it cannot read.
 QUOTED = re.compile(r"\w+(?:\.\w+)*")
@@ -117,15 +123,17 @@ KEYWORDS = frozenset(
 # written `email (1)`, may be read as that column, so the field falls back.
 FUNCTIONS = frozenset(
     {
-        "abs", "avg", "case", "cast", "ceil", "ceiling", "coalesce", "concat",
-        "count", "count_distinct", "date_diff", "date_part", "date_trunc", "day",
-        "dimensionalize", "exp", "extract", "floor", "greatest", "hour",
-        "interval", "least", "length", "ln", "log", "lower", "max", "median",
-        "min", "minute", "mod", "month", "nullif", "of_all", "percent_of_total",
+        "abs", "average", "avg", "case", "cast", "ceil", "ceiling", "coalesce",
+        "concat", "count", "count_distinct", "date_diff", "date_part",
+        "date_trunc", "day", "dimensionalize", "exp", "extract", "filter",
+        "floor", "greatest", "group", "hour", "interval", "keep_grains",
+        "least", "length", "ln", "log", "lower", "max", "median", "min",
+        "minute", "mod", "month", "nullif", "of_all", "percent_of_total",
         "percentile_cont", "percentile_disc", "power", "quarter",
-        "relative_period", "replace", "round", "safe_divide", "select", "sign",
-        "sqrt", "stddev", "substring", "sum", "trim", "trunc", "unique",
-        "upper", "variance", "week", "where", "with_relationships", "year",
+        "relationship", "relative_period", "replace", "round", "safe_divide",
+        "select", "sign", "sqrt", "stddev", "substring", "sum", "trim", "trunc",
+        "unique", "upper", "variance", "week", "where", "with_relationships",
+        "year",
     }
 )  # fmt: skip
 # Characters left outside a template only where the definition holds syntax
@@ -682,9 +690,12 @@ def _semantic_tags(
                 resolved = False
             unresolved = unresolved or not resolved
         # `//` divides in DuckDB, though the AML tokenizer reads it as a comment.
-        names, quoted_unresolved = _unquote(TEMPLATE.sub(" ", text))
+        names, quoted_unresolved = _unquote(
+            DATE_LITERAL.sub(" ", TEMPLATE.sub(" ", text))
+        )
         unresolved = unresolved or quoted_unresolved or "//" in text
         tokens = [token for token in TOKEN.finditer(names) if token.lastgroup != "skip"]
+        labels, given = _select_names(tokens)
         for index, token in enumerate(tokens):
             group, word = token.lastgroup, token[0]
             following = tokens[index + 1][0] if index + 1 < len(tokens) else ""
@@ -696,8 +707,19 @@ def _semantic_tags(
                 unresolved = True
             elif "." in word:
                 unresolved = not dotted(word) or unresolved
+            elif index in labels:
+                continue
             elif following != "(":
-                unresolved = not bare(word) or unresolved
+                named = bare(word)
+                if index in given:
+                    # It reads what its expression reads, and that expression
+                    # is read here too. A field or column of the same name
+                    # still adds its tags: that masks more, never less.
+                    for owner in block.models:
+                        field_reference(owner, word)
+                        column_reference(owner, word)
+                    named = True
+                unresolved = not named or unresolved
             elif word.lower() not in FUNCTIONS and word.lower() not in KEYWORDS:
                 unresolved = True
         if cycle:
@@ -754,6 +776,51 @@ def _semantic_tags(
             if model in unfit:
                 attrs[MEASURES_UNFIT] = dict(sorted(unfit[model].items()))
             graph.nodes[id] = replace(node, attrs=attrs)
+
+
+def _select_names(tokens: list[re.Match[str]]) -> tuple[set[int], set[int]]:
+    """Where a definition writes the labels of its `select(name: ...)` calls,
+    and where it reads a name one of them gives.
+
+    A name is given only in the steps piped after its `select`, such as
+    `| sum(name)`. Inside its own expression, before the select, or past the
+    end of that pipe (a comma, an operator, the closing parenthesis), the same
+    word names something else. A cast, `select(name::text)`, is no label."""
+    labels: set[int] = set()
+    given: set[int] = set()
+    # Each open parenthesis: whether it holds a select's arguments, the labels
+    # written directly in it, and the names the selects closed in it give.
+    frames: list[tuple[bool, set[str], set[str]]] = [(False, set(), set())]
+    for index, token in enumerate(tokens):
+        word = token[0].lower()
+        before = tokens[index - 1][0].lower() if index else ""
+        following = [each[0] for each in tokens[index + 1 : index + 3]]
+        selects, named, piped = frames[-1]
+        if word == "(":
+            # A parenthesis that opens no step's arguments ends the pipe.
+            if index < 2 or tokens[index - 2][0] != "|":
+                piped.clear()
+            frames.append((before == "select", set(), set()))
+            continue
+        if word == ")" and len(frames) > 1:
+            frames.pop()
+            if selects:
+                frames[-1][2].update(named)
+            continue
+        # Only one `|` and the step it names carry a pipe on; `||` joins text.
+        pipe = word == "|" and "|" not in (before, *following[:1])
+        step = before == "|" and following[:1] == ["("]
+        if not pipe and not step:
+            piped.clear()
+        if token.lastgroup != "word" or "." in word:
+            continue
+        label = following[:1] == [":"] and following != [":", ":"]
+        if selects and label and before in ("(", ","):
+            labels.add(index)
+            named.add(word)
+        elif any(word in names for _, _, names in frames):
+            given.add(index)
+    return labels, given
 
 
 def _unquote(text: str) -> tuple[str, bool]:

@@ -35,6 +35,30 @@ Right after you upgrade, run one chain with `{"full_refresh": true}` if a projec
 has policy tags and an incremental model that reads its own table. It clears each
 column 0.5.13 locked this way, and records the rebuild that later runs rely on.
 
+A table's Total row can cover the rows it shows: `totals: rows`. Each metric is
+worked out again over those rows, by one query per dataset narrowed to their
+keys, so a rate or a distinct count over the rows is right, and the row is
+headed `Total of 16 rows`. It covers at most 1,000 rows; past that, or when the
+row key is masked for the reader, is a date or is missing on a row, the table
+says why it has no total. `totals: true` keeps its meaning, everything the page's filters
+select, so existing pages show the same numbers. The screen, the CSV and
+`get_page` name which total they show.
+
+A table column with `bar: true` starts on the left, with its amounts right
+after the bars, so bars and amounts line up down the column.
+
+`mb ops queries` and a query's plan no longer show the SQL of a query whose
+caller saw a policy tag in the clear that you see masked, since the SQL can
+hold values of the tagged column. They show it as redacted, as they do for a
+dataset with row rules.
+
+A metric that reads a name its own `select` gives, a date literal such as
+`@2026-06-01`, or `filter`, `group`, `keep_grains`, `relationship` or
+`average` now keeps only the policy tags of the columns it reads. It used to
+take every tag of its models, so a reader who sees any of them masked was
+refused the metric. Masked readers can now read such metrics after the next
+catalog sync.
+
 ## 0.5.13 (2026-12-15)
 
 Project format 4. To upgrade: `mb upgrade 0.5.13`.

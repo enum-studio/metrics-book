@@ -591,9 +591,9 @@
           "default": 50
         },
         "totals": {
-          "type": "boolean",
+          "enum": [false, true, "rows"],
           "default": false,
-          "description": "Add a Total row: each metric over every row, its own query per dataset, never a sum of the rows. Search does not change it, and a text or date metric has none. Not with segments."
+          "description": "Add a Total row, each metric its own query per dataset and never a sum of the rows. true: over everything the page's filters select, rows or not. rows: over the rows the table shows, at most 1,000, headed Total of N rows. Search does not change either, and a text or date metric has none. Not with segments."
         },
         "exports": {
           "$ref": "#/properties/exports"
@@ -614,6 +614,14 @@
           "rows": "partners.partner",
           "columns": ["number_of_partners"],
           "totals": true
+        },
+        {
+          "rows": "partners.partner",
+          "columns": [
+            "number_of_new_partners",
+            { "metric": "number_of_visits", "dataset": "usage" }
+          ],
+          "totals": "rows"
         }
       ]
     },

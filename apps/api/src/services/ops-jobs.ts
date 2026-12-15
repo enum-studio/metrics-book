@@ -1,3 +1,4 @@
+import { clearerThan } from "./clear-evidence.js";
 import { publishedRowPolicies } from "./row-scope.js";
 import { randomUUID } from "node:crypto";
 import pg, { type Pool, type PoolClient } from "pg";
@@ -236,8 +237,24 @@ export function createOpsJobs({
       throw unavailable(cause);
     }
     const policies = await publishedRowPolicies(readPool, catalog, datasets);
+    // A query's plan holds its filter literals, as its SQL does.
+    const request = target.startsWith("query:") ? target.slice(6) : null;
+    let clearer = false;
+    if (request !== null)
+      try {
+        clearer =
+          (
+            await clearerThan(readPool, authorizer, context.principal, [
+              request,
+            ])
+          ).size > 0;
+      } catch (cause) {
+        for (const dataset of datasets)
+          await record(dataset, false, "unavailable");
+        throw unavailable(cause);
+      }
     for (const [index, dataset] of datasets.entries()) {
-      if (policies.get(dataset)?.protected) decisions[index] = false;
+      if (clearer || policies.get(dataset)?.protected) decisions[index] = false;
       await record(dataset, decisions[index] === true);
     }
     if (

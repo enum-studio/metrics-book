@@ -65,7 +65,9 @@ that an answer reached the caller.
 
 SQL and plans require current dataset query permission at enqueue and every
 inspection as well as ops permission. An allowed reader can see another person's
-literals. Hidden query evidence is indistinguishable from missing evidence.
+literals, except in a query whose caller saw a policy tag in the clear that this
+reader sees masked: its SQL, hash and plan are withheld, as for a dataset with
+row rules (`apps/api/src/services/clear-evidence.ts`). Hidden query evidence is indistinguishable from missing evidence.
 Model inspection checks the latest passed catalog SHA first. With a stale
 catalog, an exact hidden model request id can return 409 with the sync id where
 a random request id returns 404; it still requires `ops/read`.

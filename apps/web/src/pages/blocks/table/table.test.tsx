@@ -294,13 +294,10 @@ it("formats currency cells and aligns the metric header and values", async () =>
   expect(document.querySelectorAll(".data-row")[1]?.textContent).toContain(
     "€0.00",
   );
-  // A number column is the kit's: right aligned in tabular figures.
+  // A column with bars starts on the left, so the bars line up.
   expect(
     document.querySelector("th[aria-sort=descending]")?.className,
-  ).toContain("mb-table-num");
-  expect(
-    document.querySelector("[data-bar]")?.parentElement?.className,
-  ).toContain("justify-end");
+  ).not.toContain("mb-table-num");
   expect(
     document.querySelector("select[aria-label='Sort rows']")?.closest("label")
       ?.className,
@@ -476,6 +473,42 @@ it("draws text and date metrics as text instead of failing the page", async () =
   expect(document.querySelector("[data-bar]")).toBeNull();
 });
 
+it("starts the bars and their amounts on one line, the total's amount included", async () => {
+  await showTables(
+    [
+      {
+        rows: "shop.name",
+        columns: [
+          { metric: "sales", dataset: "shop", bar: true },
+          { metric: "cost", dataset: "shop" },
+        ],
+        totals: true,
+      },
+    ],
+    () => ({
+      ...answerOf([
+        { "shop.name": "Amber", sales: 1030, cost: 1 },
+        { "shop.name": "Birch", sales: 997, cost: 2 },
+      ]),
+      totals: { sales: "2027", cost: 3 },
+      formats: { sales: "#,##0", cost: "#,##0" },
+    }),
+  );
+  const bars = [...document.querySelectorAll("[data-bar]")];
+  expect(bars).toHaveLength(2);
+  for (const bar of bars) {
+    expect(bar.parentElement?.className).not.toContain("justify-end");
+    expect(bar.closest("td")?.className).not.toContain("mb-table-num");
+  }
+  const [barred, plain] = document.querySelectorAll("tr.table-total td");
+  // The total has no bar, but leaves its room so the amounts line up.
+  expect(barred?.textContent).toBe("2,027");
+  expect(barred?.querySelector("[aria-hidden]")?.getAttribute("class")).toBe(
+    bars[0]?.getAttribute("class"),
+  );
+  expect(plain?.className).toContain("mb-table-num");
+});
+
 it("ends with the total of every metric column, which a search does not change", async () => {
   const table: Inputs = {
     rows: "shop.name",
@@ -513,6 +546,48 @@ it("ends with the total of every metric column, which a search does not change",
   // One file for the joined rows, written here: no stored result to link.
   expect(document.querySelector("a[download]")).toBeNull();
   expect(document.body.textContent).toContain("CSV");
+});
+
+it("heads a total of the shown rows with their count, and says why when there is none", async () => {
+  const table: Inputs = {
+    rows: "shop.name",
+    columns: [{ metric: "sales", dataset: "shop" }],
+    totals: "rows",
+  };
+  const rows = [
+    { "shop.name": "Amber", sales: 20 },
+    { "shop.name": "Birch", sales: 40 },
+  ];
+  const base = {
+    ...answerOf(rows),
+    formats: { sales: "#,##0" },
+    csv: null as unknown as string,
+  };
+  const total = () =>
+    [
+      ...(document
+        .querySelector("tr.table-total")
+        ?.querySelectorAll("th, td") ?? []),
+    ].map((each) => each.textContent);
+  await showTables([table], () => ({
+    ...base,
+    totals: { sales: "60" },
+    totalsOf: 2,
+  }));
+  expect(total()).toEqual(["Total of 2 rows", "60"]);
+  expect(document.querySelector("[data-table-total-missing]")).toBeNull();
+  close();
+  const missing =
+    "No total: it covers at most 1,000 rows, and this table has more. Narrow the period or a filter.";
+  await showTables([table], () => ({
+    ...base,
+    totalsOf: 2,
+    totalsMissing: missing,
+  }));
+  expect(document.querySelector("tr.table-total")).toBeNull();
+  expect(
+    document.querySelector("[data-table-total-missing]")?.textContent,
+  ).toBe(missing);
 });
 
 it("opens on the declared sort and direction, and keeps each table's sort its own", async () => {
