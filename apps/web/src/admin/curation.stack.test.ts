@@ -35,9 +35,10 @@ beforeAll(async () => {
   });
   context.setDefaultTimeout(10_000);
   database = deadlinedPool(roleUrl("migrator"), 5000);
-  // check:ui seeds an Admins home so its team switcher shows; these tests
+  // check:ui seeds a Finance home so the dev person has a team; these tests
   // start from no homes, where /catalog falls back to the catalog overview.
   await database.query("delete from team_home");
+  await assign(["admin", "finance"]);
 }, 600_000);
 afterAll(async () => {
   await database.end();
@@ -57,6 +58,24 @@ const post = (path: string, data: unknown) =>
     headers: { origin: stack.baseURL },
     data,
   });
+/** Membership comes from the same access assignment that People edits. */
+async function assign(roles: string[]) {
+  const rules = (await (
+    await context.request.get("/api/v1/admin/access/assignments")
+  ).json()) as { assignments: components["schemas"]["AccessAssignment"][] };
+  const own = rules.assignments.find(
+    (rule) => rule.email === "dev@metrics-book.test",
+  );
+  expect(own).toBeDefined();
+  const assigned = await post("/api/v1/admin/access/changes", {
+    kind: "update",
+    id: own?.id,
+    revision: own?.revision,
+    roles,
+    attributes: {},
+  });
+  expect(assigned.status()).toBe(200);
+}
 async function change(
   role: string,
   items: { kind: "metric" | "area" | "report"; target_name: string }[],
@@ -76,6 +95,12 @@ async function change(
   });
   expect(answer.status()).toBe(200);
 }
+/** A team's row on the Teams page, whatever its heading says now. */
+const teamLink = (page: Page, role: string) =>
+  page
+    .getByRole("main")
+    .locator(`table a[href="/admin/curation?team=${role}"]`)
+    .filter({ visible: true });
 /** The bar that says whose view this is; the shell's notice region is a status too. */
 function viewingBar(page: Page) {
   return page.getByRole("status").filter({ hasText: "Viewing as" });
@@ -143,7 +168,15 @@ it("edits, orders and clears homes, keeps stale edits and unavailable slots, and
   await check(
     page.getByRole("heading", { name: "Teams", exact: true }),
   ).toBeVisible();
-  await page.getByRole("link", { name: "Edit Admin", exact: true }).click();
+  // The teams shell.yml declares, in its order, and no access role.
+  const listed = page.getByRole("table", { name: "Teams" });
+  await check(listed.getByRole("link", { name: /^[A-Z][a-z]+$/u })).toHaveText([
+    "Finance",
+    "Marketing",
+  ]);
+  await shots(page, "teams");
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await teamLink(page, "finance").click();
   await check(page.getByText("No items yet", { exact: true })).toBeVisible();
   await check(page.getByRole("table", { name: "Home items" })).toHaveCount(0);
   await check(
@@ -203,10 +236,10 @@ it("edits, orders and clears homes, keeps stale edits and unavailable slots, and
   // A removed definition retains its slot for management, without its old name.
   await database.query(
     "update team_home_item set target_name=$1 where home_role=$2 and kind='metric'",
-    ["removed.metric", "admin"],
+    ["removed.metric", "finance"],
   );
   await page.goto("/admin/curation");
-  await page.getByRole("link", { name: "Edit Admin", exact: true }).click();
+  await teamLink(page, "finance").click();
   await check(page.getByRole("table", { name: "Home items" })).toContainText(
     "Unavailable",
   );
@@ -218,7 +251,7 @@ it("edits, orders and clears homes, keeps stale edits and unavailable slots, and
   await page.getByRole("button", { name: "Add item" }).click();
   const other = await context.newPage();
   await other.goto("/admin/curation");
-  await other.getByRole("link", { name: "Edit Admin", exact: true }).click();
+  await teamLink(other, "finance").click();
   await other.getByLabel("Heading", { exact: true }).fill("Newer heading");
   await other.getByRole("button", { name: "Save", exact: true }).click();
   await check(other.getByRole("main").getByRole("status")).toContainText(
@@ -285,25 +318,14 @@ it("edits, orders and clears homes, keeps stale edits and unavailable slots, and
   await check(
     page.getByRole("heading", { name: "Home", exact: true }),
   ).toBeVisible();
-  await change("admin", [{ kind: "area", target_name: "sales" }], "Leadership");
-  // Membership comes from the same access assignment that People edits.
-  const rules = (await (
-    await context.request.get("/api/v1/admin/access/assignments")
-  ).json()) as { assignments: components["schemas"]["AccessAssignment"][] };
-  const own = rules.assignments.find(
-    (rule) => rule.email === "dev@metrics-book.test",
-  );
-  expect(own).toBeDefined();
-  const assigned = await post("/api/v1/admin/access/changes", {
-    kind: "update",
-    id: own?.id,
-    revision: own?.revision,
-    roles: ["admin", "viewer"],
-    attributes: {},
-  });
-  expect(assigned.status()).toBe(200);
   await change(
-    "viewer",
+    "finance",
+    [{ kind: "area", target_name: "sales" }],
+    "Leadership",
+  );
+  await assign(["admin", "finance", "marketing"]);
+  await change(
+    "marketing",
     [{ kind: "metric", target_name: METRIC }],
     "Sales team",
   );
@@ -328,12 +350,16 @@ it("edits, orders and clears homes, keeps stale edits and unavailable slots, and
 }, 120_000);
 
 it("saves the kept edit after another session replaces item IDs and Reload", async () => {
-  await change("admin", [{ kind: "metric", target_name: METRIC }], "Original");
+  await change(
+    "finance",
+    [{ kind: "metric", target_name: METRIC }],
+    "Original",
+  );
   const page = await context.newPage();
-  await page.goto("/admin/curation?team=admin");
+  await page.goto("/admin/curation?team=finance");
   await page.getByLabel("Heading", { exact: true }).fill("My edit");
   await change(
-    "admin",
+    "finance",
     [{ kind: "area", target_name: "sales" }],
     "Replacement",
   );
@@ -363,7 +389,7 @@ it("saves the kept edit after another session replaces item IDs and Reload", asy
 
 it("shows loading and a real API failure, then a read-only team home while viewing as a member", async () => {
   await change(
-    "viewer",
+    "marketing",
     [{ kind: "metric", target_name: METRIC }],
     "Sales team",
   );
@@ -381,9 +407,7 @@ it("shows loading and a real API failure, then a read-only team home while viewi
     await lock.query("rollback");
     lock.release();
   }
-  await check(
-    page.getByRole("link", { name: "Edit Admin", exact: true }),
-  ).toBeVisible();
+  await check(teamLink(page, "finance")).toBeVisible();
   await database.query("revoke select on team_home from api_rw");
   try {
     await page.reload();
@@ -396,7 +420,7 @@ it("shows loading and a real API failure, then a read-only team home while viewi
     kind: "create",
     email: "team@example.com",
     provider: "dev",
-    roles: ["viewer"],
+    roles: ["viewer", "marketing"],
     attributes: {},
   });
   expect(invited.status()).toBe(200);
@@ -411,7 +435,10 @@ it("shows loading and a real API failure, then a read-only team home while viewi
   ).toBe(200);
   await member.close();
   await page.goto("/admin/people");
-  await page.getByRole("button", { name: "View as team@example.com" }).click();
+  await page
+    .getByRole("button", { name: "team@example.com", exact: true })
+    .click();
+  await page.getByRole("button", { name: "View as", exact: true }).click();
   await page.waitForURL((url) => url.pathname === "/");
   await check(
     page.getByRole("heading", { name: "Your team · Sales team", exact: true }),
@@ -485,3 +512,53 @@ it("shows loading and a real API failure, then a read-only team home while viewi
   await page.getByRole("button", { name: "Return to your account" }).click();
   await page.waitForURL("**/catalog");
 }, 90_000);
+
+it("lists a home saved for an access role apart from the teams, and only clears it", async () => {
+  await database.query("delete from team_home");
+  await database.query(
+    "insert into team_home(role,heading,updated_by) values('admin','Everything','test')",
+  );
+  await database.query(
+    "insert into team_home_item(home_role,position,kind,target_name) values('admin',0,'metric',$1)",
+    [METRIC],
+  );
+  const page = await context.newPage();
+  await page.goto("/admin/curation");
+  const left = page.getByRole("table", { name: "Not a team" });
+  // A new page loads the whole app first, which a busy machine is slow at.
+  await check(left.getByRole("link", { name: "Everything" })).toBeVisible({
+    timeout: 30_000,
+  });
+  await check(
+    page.getByRole("table", { name: "Teams" }).getByText("Everything"),
+  ).toHaveCount(0);
+  await shots(page, "not-a-team");
+  // Nothing saved is lost: the person who holds the role still sees it.
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto("/");
+  await check(
+    page.getByRole("heading", { name: "Everything", exact: true }),
+  ).toBeVisible();
+  await page.goto("/admin/curation?team=admin");
+  await check(page.getByLabel("Heading", { exact: true })).toHaveCount(0);
+  await check(page.getByRole("list", { name: "Home items" })).toContainText(
+    "Total net sales excl VAT",
+  );
+  await shots(page, "not-a-team-home");
+  await page.setViewportSize({ width: 1280, height: 900 });
+  const refused = await post("/api/v1/curation/changes", {
+    kind: "replace",
+    role: "admin",
+    revision: "1",
+    heading: "Again",
+    items: [],
+  });
+  expect(refused.status()).toBe(400);
+  expect(await refused.json()).toMatchObject({
+    error: "curation.unknown_team",
+  });
+  await page.getByRole("button", { name: "Clear home" }).click();
+  await page.waitForURL("**/admin/curation");
+  await check(left).toHaveCount(0);
+  await page.close();
+}, 60_000);

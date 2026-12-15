@@ -165,7 +165,7 @@ function service(withTests = false, setup: Setup = {}) {
       groups: [
         {
           name: "Book",
-          pages: ["open", "finance_only", "dashboard"],
+          pages: ["open", "finance_only", "dashboard", "limited"],
         },
       ],
       filters: [],
@@ -183,6 +183,32 @@ function service(withTests = false, setup: Setup = {}) {
         "dashboard",
         "everyone",
         [{ kpi_tiles: { metrics: [metric] } }],
+        "dashboard",
+      ),
+      // Only a limited figure names the metric: a mask may keep it from a
+      // reader, so it lists the page for no one.
+      guide(
+        "limited",
+        "everyone",
+        [
+          {
+            kpi_tiles: {
+              metrics: [
+                {
+                  ...metric,
+                  label: "Net sales, one channel",
+                  where: [
+                    {
+                      field: `${sales}.channel`,
+                      label: "Channel",
+                      values: ["web"],
+                    },
+                  ],
+                },
+              ],
+            },
+          },
+        ],
         "dashboard",
       ),
       // Not in the shell: never listed, whoever asks.
@@ -278,6 +304,52 @@ it("lists only the guides this reader may see, and the metric's area", async () 
   expect(
     JSON.stringify((await net(["sales_viewer"])).explained_in),
   ).not.toContain("finance_only");
+});
+
+/** The pages that use a model, as `GET /catalog/models/{name}/pages` answers. */
+const pagesOf = async (roles: string[], id: string) =>
+  (
+    await service().modelPages(caller(roles), {
+      name: id.slice("dbt_model:".length),
+    })
+  ).pages;
+
+it("lists the pages showing a metric the model feeds, only to whoever may see both", async () => {
+  const { martSales, martFinance } = fixture.id;
+  expect(await pagesOf(["sales_viewer"], martSales)).toEqual([
+    { path: "open", title: "Title of open", kind: "guide" },
+    { path: "dashboard", title: "Title of dashboard", kind: "dashboard" },
+  ]);
+  expect((await pagesOf(["admin"], martSales)).map(({ path }) => path)).toEqual(
+    ["open", "finance_only", "dashboard"],
+  );
+  // No page names a metric of this model.
+  expect(await pagesOf(["admin"], martFinance)).toEqual([]);
+  // A metric the reader may not see leads to no page, though the model shows.
+  await fixture.db.query(
+    "update catalog_node set attrs = attrs || '{\"hidden\": true}'::jsonb where id = $1",
+    [fixture.id.netSales],
+  );
+  expect(await pagesOf(["sales_viewer"], martSales)).toEqual([]);
+});
+
+it("refuses the pages of a model the reader may not see as it does one that is not there", async () => {
+  const refusal = async (roles: string[], id: string) =>
+    pagesOf(roles, id).then(
+      () => "answered",
+      (error: unknown) => (error as { code?: string }).code,
+    );
+  const { martSales, martFinance } = fixture.id;
+  expect(await refusal(["sales_viewer"], martFinance)).toBe("node_not_found");
+  expect(await refusal(["admin"], "dbt_model:no_such_model")).toBe(
+    "node_not_found",
+  );
+  expect(await refusal(["no_such_role"], martSales)).toBe("node_not_found");
+  await fixture.db.query(
+    "update catalog_node set attrs = attrs || '{\"hidden\": true}'::jsonb where id = $1",
+    [martSales],
+  );
+  expect(await refusal(["admin"], martSales)).toBe("node_not_found");
 });
 
 it("names the budget owner from the budget tag", async () => {

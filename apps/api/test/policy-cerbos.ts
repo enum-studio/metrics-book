@@ -26,6 +26,8 @@ export type PolicyCerbos = {
   close(): void;
   /** Makes Cerbos reread the policy folder now; needs `adminReload`. */
   reload(): Promise<void>;
+  /** All it has written: an access line and the whole decision for each check. */
+  logs(): string;
 };
 
 // Cerbos takes the admin password only as a bcrypt hash, and nothing in the
@@ -166,7 +168,16 @@ export function startPolicyCerbos(options: {
           `Cerbos reload failed: ${String(response.status)} ${await response.text()}`,
         );
     };
-    return { url, close, reload };
+    const logs = () => {
+      const written = spawnSync("docker", ["logs", name], {
+        encoding: "utf8",
+        maxBuffer: 2 ** 28,
+      });
+      if (written.status !== 0)
+        throw new Error(`docker logs failed: ${written.stderr}`);
+      return written.stdout + written.stderr;
+    };
+    return { url, close, reload, logs };
   } catch (error) {
     close();
     throw error;

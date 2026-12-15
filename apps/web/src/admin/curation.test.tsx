@@ -1,7 +1,8 @@
+import type { QueryClient } from "@tanstack/react-query";
 import { afterEach, expect, it, vi } from "vitest";
-import { close, openAt } from "../pages/test-open";
-import { teamsQuery } from "../api/curation";
-import { assignmentsQuery } from "./access";
+import { shellQuery } from "../pages/data";
+import { close, openAt, SHELL } from "../pages/test-open";
+import { ownHomeQuery, teamsQuery } from "../api/curation";
 import { alertEditorsQuery } from "./alert-editor-data";
 import { act } from "react";
 import { reportsQuery } from "../reports/data";
@@ -21,12 +22,9 @@ it.each(["empty", "loading", "error", "refusal", "ready"])(
           revision: "1",
           items: [],
           item_count: 0,
+          declared: true,
         },
       ]);
-      client.setQueryData(assignmentsQuery.queryKey, {
-        assignments: [],
-        complete: true,
-      });
       if (state === "ready" || state === "empty")
         client.setQueryData(alertEditorsQuery.queryKey, {
           teams: [
@@ -34,6 +32,7 @@ it.each(["empty", "loading", "error", "refusal", "ready"])(
               role: "finance",
               revision: "0",
               member_count: 12,
+              declared: true,
               team_alert_count: 2,
               editors:
                 state === "empty"
@@ -93,6 +92,7 @@ const EDITORS = {
       role: "finance",
       revision: "4",
       member_count: 1,
+      declared: true,
       team_alert_count: 0,
       editors: [{ id: "ana", name: "Ana", email: "ana@example.test" }],
     },
@@ -114,12 +114,9 @@ async function openTeam(state: string, labelsFail = false) {
       revision: "1",
       items: [],
       item_count: 0,
+      declared: true,
     };
     client.setQueryData(teamsQuery.queryKey, [home]);
-    client.setQueryData(assignmentsQuery.queryKey, {
-      assignments: [],
-      complete: true,
-    });
     client.setQueryData(["curation", "team", "finance"], { sections: [home] });
     client.setQueryData(reportsQuery.queryKey, []);
     if (state !== "loading")
@@ -418,4 +415,94 @@ it("shows a non-member refusal from the api as a refusal", async () => {
   );
   expect(alert?.textContent).toContain("alert_editors.not_member");
   expect(alert?.textContent).toContain("Only members of this team");
+});
+
+const home = (
+  role: string,
+  declared: boolean,
+  heading: string | null = null,
+) => ({
+  role,
+  heading,
+  revision: "1",
+  items: [],
+  item_count: 0,
+  declared,
+});
+const links = (table: string) =>
+  [
+    ...document.querySelectorAll(`table[aria-label="${table}"] a.link[title]`),
+  ].map((link) => link.textContent);
+it("lists the declared teams in the sidebar's order and by its names, and other roles apart", async () => {
+  vi.spyOn(window, "scrollTo").mockImplementation(() => undefined);
+  const seed = (client: QueryClient) => {
+    client.setQueryData(teamsQuery.queryKey, [
+      home("supply", true, "Supply chain"),
+      home("finance", true),
+      home("admin", false, "Everything"),
+    ]);
+    const [group, ...groups] = SHELL.groups;
+    if (group === undefined) throw new Error("no group");
+    client.setQueryData(shellQuery.queryKey, {
+      ...SHELL,
+      groups: [{ ...group, teams: ["supply", "finance"] }, ...groups],
+      team_names: { supply: "Supply chain" },
+    });
+    // The admin is in one of the teams and holds the old role, too.
+    client.setQueryData(ownHomeQuery.queryKey, {
+      fallback: false,
+      sections: [home("admin", false, "Everything"), home("finance", true)],
+      next_cursor: null,
+    });
+    client.setQueryData(alertEditorsQuery.queryKey, {
+      teams: ["admin", "viewer"].map((role) => ({
+        role,
+        declared: false,
+        revision: "1",
+        member_count: 1,
+        team_alert_count: 0,
+        editors: [{ id: "ana", name: "Ana", email: "ana@example.test" }],
+      })),
+    });
+  };
+  await openAt("/admin/curation", seed);
+  expect(links("Teams")).toEqual(["Supply chain", "Finance"]);
+  // A role with editors but no home is there too, once.
+  expect(links("Not a team")).toEqual(["Everything", "Viewer"]);
+
+  close();
+  await openAt("/pages/sales/overview", seed);
+  const switcher = document.querySelector<HTMLSelectElement>(
+    'select[aria-label="Team"]',
+  );
+  expect(
+    [...(switcher?.options ?? [])].slice(1).map((option) => option.text),
+  ).toEqual(["Supply chain", "Finance"]);
+});
+it("says where to declare teams when the project has none", async () => {
+  vi.spyOn(window, "scrollTo").mockImplementation(() => undefined);
+  await openAt("/admin/curation", (client) => {
+    client.setQueryData(teamsQuery.queryKey, []);
+    client.setQueryData(alertEditorsQuery.queryKey, { teams: [] });
+  });
+  const main = document.querySelector("main");
+  expect(main?.textContent).toContain("No teams yet");
+  expect(main?.textContent).toContain("shell.yml");
+  expect(main?.querySelector("table")).toBeNull();
+});
+it("lets a home of a role that is no team only be cleared", async () => {
+  vi.spyOn(window, "scrollTo").mockImplementation(() => undefined);
+  await openAt("/admin/curation?team=admin", (client) => {
+    const left = home("admin", false, "Everything");
+    client.setQueryData(teamsQuery.queryKey, [left]);
+    client.setQueryData(["curation", "team", "admin"], { sections: [left] });
+    client.setQueryData(alertEditorsQuery.queryKey, { teams: [] });
+  });
+  const main = document.querySelector("main");
+  expect(main?.querySelector("input")).toBeNull();
+  expect(
+    [...(main?.querySelectorAll("button") ?? [])].map(
+      (button) => button.textContent,
+    ),
+  ).toEqual(["Clear home"]);
 });

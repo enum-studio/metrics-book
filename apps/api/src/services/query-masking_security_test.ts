@@ -11,9 +11,19 @@ import {
   tableColumnsQuery,
   tableTotalQuery,
 } from "@metrics-book/charts/page-queries";
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+} from "vitest";
 import { alertFixture } from "../../test/alerts-fixture.js";
 import {
+  catalogColumn,
+  catalogModel,
   type ColumnTags,
   FIXTURE_COLUMNS,
   serveFlaggedRun,
@@ -2328,7 +2338,8 @@ describe("a computed field over a metric with its own tag", () => {
   });
 
   it("reads a longer metric's name as its own", async () => {
-    const longer = `plan_${metric}`;
+    // Not plan_: that names the metric's targets, which follow its value.
+    const longer = `net_${metric}`;
     await withNodes([...nodes, node(longer, [])], edges, async () => {
       const { queries } = services(open, [pay()]);
       const named = (name: string) =>
@@ -2528,6 +2539,7 @@ describe("a column the served run's lineage step flags (policy tags safety net)"
       origin: "shop.customers.email",
       suggestion:
         "mb tags apply pii shop.customers.email --downstream; or declassify it.",
+      relations: [orders],
     },
   };
   const denied = {
@@ -2537,6 +2549,28 @@ describe("a column the served run's lineage step flags (policy tags safety net)"
     suggestion:
       "mb tags apply pii shop.customers.email --downstream; or declassify it.",
   };
+  // The reader sees the flagged column, its model and what it derives from.
+  let upstream: Awaited<ReturnType<typeof catalogColumn>>;
+  let column: Awaited<ReturnType<typeof catalogColumn>>;
+  let model: Awaited<ReturnType<typeof catalogModel>>;
+  beforeAll(async () => {
+    model = await catalogModel(migrator, orders, [dataset]);
+    upstream = await catalogColumn(migrator, "raw", "shop.customers.email", [
+      dataset,
+    ]);
+    column = await catalogColumn(
+      migrator,
+      "dbt",
+      `${orders}.shipping_country_code`,
+      [dataset],
+    );
+  });
+  afterAll(async () => {
+    await upstream.drop();
+    await column.drop();
+    await model.drop();
+  });
+
   const catalogNodes = async () =>
     (
       await migrator.query<{ n: number }>(
@@ -2572,6 +2606,76 @@ describe("a column the served run's lineage step flags (policy tags safety net)"
     }
   });
 
+  it("names neither an upstream nor a flagged column the reader may not see, in a query's refusal and a stored answer's", async () => {
+    const before = await serveFlaggedRun(migrator);
+    const { queries } = services();
+    const principal = viewer();
+    const stored = await queries.queryDataset(principal, {
+      dataset,
+      aql: byCountry,
+      page_size: 2,
+    });
+    const said = (error: unknown) => {
+      expect(error).toBeInstanceOf(ServiceError);
+      const { message, code, field, value, rule, suggestion } =
+        error as ServiceError;
+      expect({ code, value }).toEqual({ code: denied.code, value: "pii" });
+      return {
+        field,
+        text: JSON.stringify([message, field, rule, suggestion]),
+      };
+    };
+    const refusals = async () => [
+      said(
+        await refusal(
+          services().queries.queryDataset(viewer(), {
+            dataset,
+            aql: byCountry,
+          }),
+        ),
+      ),
+      said(
+        await refusal(queries.downloadQueryResult(principal, stored.result_id)),
+      ),
+    ];
+    // The upstream sits in a dataset this reader may not describe.
+    await upstream.show(["another_dataset"]);
+    const flagged = await serveFlaggedRun(migrator, { [FLAGGED]: DETAIL });
+    try {
+      const [asked, read] = await refusals();
+      expect(asked?.field).toBe(`${orders}.shipping_country_code`);
+      expect(read?.field).toBe("result_id");
+      for (const each of [asked, read])
+        expect(each?.text).not.toContain("customers");
+    } finally {
+      await flagged.drop();
+    }
+    // A flag that counts by its column's name may sit on a model of any
+    // dataset: that model is not named either.
+    const elsewhere = await serveFlaggedRun(migrator, {
+      "dbt_column:payroll_2026.shipping_country_code": {
+        pii: {
+          ...DETAIL.pii,
+          suggestion:
+            "mb tags apply pii payroll_2026.shipping_country_code --upstream",
+        },
+      },
+    });
+    try {
+      const [asked, read] = await refusals();
+      expect(asked?.field).toBe("aql");
+      expect(read?.field).toBe("result_id");
+      for (const each of [asked, read]) {
+        expect(each?.text).not.toContain("payroll");
+        expect(each?.text).not.toContain("customers");
+      }
+    } finally {
+      await elsewhere.drop();
+      await upstream.show([dataset]);
+      await before.drop();
+    }
+  });
+
   it("answers a query on another model while a column of the same name is flagged", async () => {
     // 15 December 2026: one flagged model refused every query that read any
     // column of one of its names (locked-reads_security_test.ts).
@@ -2587,6 +2691,14 @@ describe("a column the served run's lineage step flags (policy tags safety net)"
           },
         },
       );
+    // The refusals below name that column, which the reader sees.
+    const visits = await catalogColumn(
+      migrator,
+      "dbt",
+      "other_visits.shipping_country_code",
+      [dataset],
+    );
+    onTestFinished(() => visits.drop());
     const served = await serve("other_visits", "down");
     try {
       for (const principal of [viewer(), admin()])

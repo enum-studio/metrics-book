@@ -151,7 +151,7 @@ Sections and blocks appear in file order. A section has a `blocks` list and can 
 - For a guide, set `kind: guide` and combine `prose`, `areas`, `metrics`, `metric_card`, `metric_list`, `equation`, `naming` or `glossary`. The default kind is `dashboard`.
 - For entity details, use `statement` to show a display label and `records` to show attached notes and their history.
 - For a custom chart, add `draw: step_chart` to a supported built-in block and create `blocks/step_chart.js`. The script draws the data supplied by that block. For SDK queries, use a `custom` block with `script` and an explicit `datasets` list. The frame receives `Anfra.block` and `Anfra.theme`. The host checks reads and only bridges actions declared on that Page.
-- To let a `custom` block open an entity Page, such as a row's full profile, give it `link: stores/[store]`. When a person clicks, the script calls `Anfra.block.open(key)`, and the app opens that Page for the key at its own address, with the current filters, so the address can be copied and Back returns. The script chooses the key and never the Page or an address. A `table` or `map` with a `link` and `draw` has the same call.
+- To let a `custom` block open an entity Page, such as a row's full profile, give it `link: stores/[store]`. When a person clicks, the script calls `Anfra.block.open(key)`, and the app opens that Page for the key at its own address, with the current filters, so the address can be copied and Back returns. The script chooses the key and never the Page or an address. To open more than one kind of Page, list the others in `links:` and call `Anfra.block.open(key, "people/[member]")`, the Page written exactly as declared; any other Page is refused. A `table` or `map` with a `link` and `draw` has the same call.
 - For a report drawn as one sheet, give the `custom` block a `height` in pixels (160 to 2000, 320 without one) and set `exports: [pdf]` on the Page. Its header then shows a `Download PDF` button in place of the Export menu. The PDF is A4 with 24 px around the Page, so under a one-line Page title a block of 1008 px fills the first page and nothing runs over.
 
   ```yaml
@@ -274,7 +274,7 @@ Link kinds are `metric` ({dataset}, {name}), `dataset`, `term` and `model` ({nam
 
 ## Curate a team's home
 
-An admin can add a Page to a team's shortcuts as soon as it is deployed. Open **Team homes** in **Settings** or from **People**, select the team role and enter a **Heading**. Choose **Page** under **Item kind**, enter `sales/overview` in **Target**, then select **Add item**. Use **Up** and **Down** to order links and **Save** to apply the change. You can also pin areas, metrics and HTML reports. Link to an entity Page from its table using the row's key. If another admin saves first, use **Reload team** before saving.
+The teams are the names under `teams:` on the groups in `shell.yml`, in that order. Each is also a role: give it to the team's people in **People**. A role that no group names as a team gives access only, so it has no home and no alert editors. An admin can add a Page to a team's shortcuts as soon as it is deployed. Open **Teams** in **Settings**, select the team and enter a **Heading**. Choose **Page** under **Item kind**, enter `sales/overview` in **Target**, then select **Add item**. Use **Up** and **Down** to order links and **Save** to apply the change. You can also pin areas, metrics and HTML reports. Link to an entity Page from its table using the row's key. If another admin saves first, use **Reload team** before saving.
 
 A curated home can hold up to 50 items. It resolves links using the current reader's access. Use **View as** in **People** to check what the team member sees under Your team on their home and in the sidebar. The CLI can also read a resolved home with `mb curation home --json`. See the [team curation commands](/docs/reference/cli/commands/#curation).
 
@@ -305,7 +305,7 @@ A table shows one row per entity, with metric columns from more than one dataset
 
 `totals: rows` adds a Total of the rows the table shows instead. Use it when the table's rows are fewer than its filters select, such as the partners that signed this month: the total then covers those partners, not every partner. Each metric is worked out again over the rows, by one query per dataset narrowed to the rows' keys, so a rate or a distinct count over the rows is right. A share of the grand total (`percent_of_total`) reads 100% there, since its whole is narrowed to the same rows. The row is headed `Total of 16 rows`, and the CSV and the Markdown export head it the same way. The queries go out once the rows are read, so they do not count toward the Page's limit of 40. It covers at most 1,000 rows. Past that, or when the row key is masked for the reader, is a date or is missing on a row, or when the keys are too long or too large to send exactly, the table shows no Total row and says why. A total the server refuses does the same, and the rows stay. Search does not change it, and `mb check` refuses it with `segments` as it does `totals: true`.
 
-When a policy tag denies a reader every aggregate of a column's metric, the table keeps its other columns and shows that column with empty, marked cells. The same holds for the Page's other blocks: only the withheld tile, trend tab or statement line is not visible, and a pivot opens on its next metric.
+When a policy tag denies a reader every aggregate of a column's metric, the table keeps its other columns and shows that column with empty, marked cells. The same holds for the Page's other blocks: only the withheld tile, trend tab or statement line is not visible, a pivot opens on its next metric, and a street map leaves the metric out of its picker and filters.
 
 The CSV, the Markdown export, `get_page`, PDF and PowerPoint hold the joined columns and the Total row. The Page's CSV is one file, written from the rows on the screen. Markdown links the stored CSV of each dataset instead, since the server stores one result per query.
 
@@ -330,7 +330,44 @@ The reader picks a metric, or the category to colour points by it, and a view. P
 
 Set `dataset` when several datasets hold the points and metrics. `mb check` refuses a map that no one dataset can answer with `pages.map_dataset`, and suggests the dataset to use. Markdown exports and the MCP tool `get_page` show the map as a table of its top 50 points by its first metric, with a link to the CSV of every point the query read when the page allows CSV.
 
-The basemap is Natural Earth's world countries at 1:50m, bundled with the web app. The app's content policy allows no outside tile server, so a map never fetches anything from another site. The basemap has no streets or city detail, so zoom stops where it has no more: two pixels to each step of its grid, so the limit depends on the map's width: a narrow map of Europe stops near zoom 40, a wider one sooner. Street-level detail would need a self-hosted vector tile file, which Metrics Book does not ship today.
+Without `places`, the basemap is Natural Earth's world countries at 1:50m, bundled with the web app. It has no streets or city detail, so zoom stops where it has no more: two pixels to each step of its grid, so the limit depends on the map's width: a narrow map of Europe stops near zoom 40, a wider one sooner.
+
+### Show streets
+
+List the places the map is about in `places`, and the map shows their streets, water, parks and district names:
+
+```yaml
+- map:
+    points: stores.location_id
+    latitude: stores.latitude
+    longitude: stores.longitude
+    metrics: [number_of_store_visits]
+    places:
+      - name: Lisbon
+        bounds: {west: -9.25, south: 38.68, east: -9.08, north: 38.80}
+      - name: Porto
+        bounds: {west: -8.70, south: 41.12, east: -8.55, north: 41.19}
+```
+
+The map opens on the first place, and a picker flies to the others. When the page's filters leave the open place empty, the map moves to where the points are. The chosen place is kept in the page's address, and a PDF or PowerPoint opens on it.
+
+Beside the map, or in a sheet over it on a phone, a list shows the points in the area on screen and changes as the reader pans and zooms. The reader can search it by name, choose a category, sort it by any of the block's metrics, and set a lowest and highest value for each. Opening a point shows its numbers and, with `link`, the linked page's own blocks in the same panel. The button in its top right corner opens the map in full screen; the same button or Escape brings the page back. A browser without WebGL 2 shows the plain map instead.
+
+Set `image` to show a small photo of each point in the list:
+
+```yaml
+    image: store_photos.thumbnail_image
+```
+
+It names a dimension of the map's dataset whose value is the picture itself as text: `data:image/webp;base64,` and the image, or the same with `png` or `jpeg`. A thumbnail of 120 by 90 pixels takes a few thousand characters; the map ignores anything past 200,000. The photo may sit in a model of its own with one row per point, so other queries never read it. The browser reads photos only for the points the list shows. A point without one shows an icon for its category.
+
+Give 1 to 30 places, each with its own name of at most 60 characters and bounds of 0.01 to 5 degrees on a side. `mb check` refuses a name used twice, bounds that are turned around and a side outside those limits with `pages.map_places`.
+
+The tiles are cut from OpenStreetMap by the `map_tiles` job and served by your own stack, so opening a page never loads anything from another site. After a deploy that adds or moves a place, the running worker fetches them when it is next idle, which takes seconds for a city. Until then, the map shows no streets. The job keeps the set for 90 days and then fetches a newer one. All the pages' places share one set, up to `MAP_TILES_MAX_BYTES` ([settings](/docs/deploy/vm/)) and 1,000,000 tiles; `mb check` counts the tiles and refuses places that need more with `pages.map_places`.
+
+Every street map shows "Protomaps © OpenStreetMap" in a corner, with a link to each, in PDF and PowerPoint exports too. The credit cannot be turned off: OpenStreetMap's contributors made the map and its license requires the credit, and Protomaps builds the tiles.
+
+Anyone who can sign in, and any visitor where you allow anonymous access, can read the tiles and district names of every place you list, whether or not they can open the page. They hold only public map data, but do not list a place whose location is secret. Protomaps, whose server the tiles come from, can also see which areas your project downloads.
 
 ## Let a reader act on a row
 

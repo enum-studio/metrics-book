@@ -106,6 +106,7 @@ const answer = (
   capped: false,
   label: "Number of store visits",
   format: "#,##0",
+  direction: null,
   dated: true,
   csv: "/api/v1/query-results/map.csv",
   data: { columns: [], rows: [] },

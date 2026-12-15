@@ -236,6 +236,7 @@ REMOTE_ARGV = {
     "access invitations revoke": (
         "access invitations revoke 12345678-1234-4234-9234-123456789abc --revision 1"
     ),
+    "access roles": "access roles",
     "access test": "access test --email first@example.com",
     "access password-link": "access password-link first@example.com",
     "auth login": "auth login",
@@ -275,6 +276,7 @@ REMOTE_ARGV = {
     "sa revoke": "sa revoke missing --kid missing",
     "sa api-key create": "sa api-key create missing --output /nonexistent/mb-key",
     "sa api-key revoke": "sa api-key revoke missing --id missing",
+    "secrets status": "secrets status",
     "connections list": "connections list",
     "connections revoke": "connections revoke missing",
     "verify": "verify --sha aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa --first-deploy",

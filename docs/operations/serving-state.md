@@ -94,10 +94,12 @@ on the build volume, and publish seals a copy of each file under
 writes the marts volume, so none can change served bytes or the SQL anfra runs.
 A file no later build changed is a hardlink shared with the older generations.
 Anfra reads the run's marts as DuckDB tables, `MARTS_URI/<run>/.serve/serve.duckdb`.
-The record holds that file's size and SHA-256, and a start or a rollback hashes
-the whole file before the manifest names it. `serve-<run>.duckdb` in the config
+The record holds that file's size, SHA-256 and inode state. A start or a rollback
+serves an untouched file at once, and hashes one whose inode state differs, such as
+a restored file, before the manifest names it. `serve-<run>.duckdb` in the config
 volume holds views over the sealed Parquet and answers when the tables do not
-match. A start takes about a second longer for each 1 to 2 GB of tables.
+match. After a restore, or after the upgrade to this version, every start takes a few
+seconds longer for each GB of tables, until the next publish.
 Project Python jobs still run in the worker with its privileges and reach
 production only through a reviewed pull request.
 
@@ -119,7 +121,7 @@ run on the Docker host. `marts_mount` and `build_mount` are the marts and build
 volumes' Mountpoints, identified by this project's Docker volume labels.
 
 **`served_tables_refused` in the worker's log.** The run's tables are missing or
-are not the ones its record names, which a restore or a damaged disk can cause.
+are not the ones its record names, which a restore or a changed file can cause.
 Nothing wrong is served: the run answers from its sealed Parquet, slower. If its
 views are missing too, it serves empty marts and `serving_catalog_missing` is logged. Run
 the chain to publish a new run, which writes its tables again.

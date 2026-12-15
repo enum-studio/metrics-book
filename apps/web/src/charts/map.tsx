@@ -2,6 +2,7 @@ import { color } from "echarts/core";
 import { useEffect, useRef } from "react";
 import { BASEMAP, echarts, type GeoOption } from "./geo";
 import {
+  categoryColours,
   clusterPoints,
   HEAT,
   heatCells,
@@ -58,17 +59,6 @@ function sequentialRamp(theme: ChartTheme): string[] {
     style.getPropertyValue(`--mb-seq-${String(index + 1)}`).trim(),
   ).filter(Boolean);
   return ramp.length === 0 ? [theme.roles.current] : ramp;
-}
-
-/** Each category's colour in name order, so a category keeps its colour as the view changes; past eight, the quiet comparison colour. */
-export function categoryColours(
-  names: readonly string[],
-  categorical: readonly string[],
-  other: string,
-): Map<string, string> {
-  return new Map(
-    names.map((name, index) => [name, categorical[index] ?? other]),
-  );
 }
 
 /** Warehouse text for a rich-text tooltip, where braces would open a style. */

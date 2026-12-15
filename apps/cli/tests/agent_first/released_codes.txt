@@ -206,6 +206,7 @@ conventions.unknown
 curation.invalid_home
 curation.item_replaced
 curation.target_unavailable
+curation.unknown_team
 currency_unknown
 data_source_environment_reference
 dbt_child_timeout
@@ -321,6 +322,11 @@ load.disk_floor
 load.scratch_ceiling
 local_uri_invalid
 locale_invalid
+map_tiles.archive_invalid
+map_tiles.fetch_refused
+map_tiles.places_invalid
+map_tiles.setting_invalid
+map_tiles.too_large
 mark_not_square
 marts.build_failed
 marts.date_unordered
@@ -374,6 +380,7 @@ pages.hint_needs_title
 pages.hint_too_long
 pages.link_parameter
 pages.map_dataset
+pages.map_places
 pages.notice_value
 pages.pivot_dataset
 pages.pivot_same_dimension
@@ -458,8 +465,10 @@ policy_tags.mask_type
 policy_tags.narrow_by_tagged
 policy_tags.new_locks_held
 policy_tags.package_hook
+policy_tags.query_name_capital
 policy_tags.rollback_unrecorded
 policy_tags.split_by_tagged
+policy_tags.target_untagged
 policy_tags.undeclared
 policy_tags.upstream_untagged
 policy_tags.value_order_tagged
@@ -573,6 +582,7 @@ secrets.provision_path_inside
 secrets.provision_unsupported
 secrets.refused
 secrets.run_failed
+secrets.scope_required
 secrets.shared_split
 secrets.unknown_name
 secrets.value_on_command_line

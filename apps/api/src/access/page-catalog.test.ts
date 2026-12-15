@@ -707,6 +707,35 @@ it("loads a figure limited by where on tiles, trends and table columns, and refu
     );
 });
 
+it("passes a map's places to the browser and refuses what mb check refuses", () => {
+  const withPlaces = (places: unknown) =>
+    load({
+      ...empty,
+      shell: {
+        ...empty.shell,
+        groups: [{ name: "Metrics Book", book: true, pages: ["guides/start"] }],
+      },
+      pages: [{ ...guide, sections: [{ blocks: [{ map: { places } }] }] }],
+    });
+  const bounds = { west: -9.25, south: 38.68, east: -9.08, north: 38.8 };
+  const lisbon = { name: "Lisbon", bounds };
+  expect(withPlaces([lisbon]).pages[0]?.sections[0]?.blocks).toEqual([
+    { map: { places: [lisbon] } },
+  ]);
+  for (const places of [
+    [],
+    [lisbon, lisbon],
+    [{ ...lisbon, name: "a\u0007" }],
+    [{ ...lisbon, name: "a".repeat(61) }],
+    [{ ...lisbon, zoom: 12 }],
+    [{ ...lisbon, bounds: { ...bounds, west: -9 } }],
+    [{ ...lisbon, bounds: { ...bounds, north: 86 } }],
+  ])
+    expect(() => withPlaces(places), JSON.stringify(places)).toThrow(
+      "rebuild the api image",
+    );
+});
+
 it.each([
   [{ above: 50, at_most: 100 }, true],
   [{ below: 100, at_least: 50 }, true],

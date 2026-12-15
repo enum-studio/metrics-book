@@ -55,7 +55,8 @@ export type AdminAction<T> = {
   /** What the audit rows call the action. */
   action: string;
   /** The action asked of Cerbos on the `admin` resource (the admin policy). */
-  permission: "manage_credentials" | "revoke_connection" | "read_audit";
+  permission:
+    "manage_credentials" | "revoke_connection" | "read_access" | "read_audit";
   /** What the audit rows say the action is about. */
   resourceId: string;
   /** What a refusal tells the caller to do next. */
@@ -123,12 +124,12 @@ export function createAdminActions(deps: {
       throw forbidden();
     }
     // Every admin action takes a browser session or mb's own token. Reading
-    // the audit log needs no write grant, but no other client's token reads
+    // access or the audit log needs no write grant, but no other client's token reads
     // it either: not a connector's, not a declared app's.
     try {
       requireOAuthGrant(principal, forbidden, {
         baseUrl: deps.baseUrl,
-        write: permission !== "read_audit",
+        write: permission !== "read_audit" && permission !== "read_access",
       });
     } catch (error) {
       await record(

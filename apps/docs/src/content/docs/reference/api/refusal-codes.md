@@ -39,7 +39,7 @@ An ambiguous name lists only visible candidates.
 | `actions.field_required` | 400 | Send a value for every field the action requires. |
 | `actions.field_unknown` | 400 | Send only the fields the action declares. When a nearest field exists: `Send "<field>", the nearest field.` |
 | `alert_editors.not_member` | 400 | Name only existing members of the team as editors. |
-| `alert_editors.unknown_team` | 400 | List the teams and choose one with active members. |
+| `alert_editors.unknown_team` | 400 | Use a team `shell.yml` declares that has active members; `suggestion` lists them. |
 | `alerts.no_change` | 400 | Send at least one changed field. |
 | `alerts.not_team_editor` | 403 | Ask one of the team's alert editors, which `suggestion` names when there are any. |
 | `alerts.stale_revision` | 409 | Read the alert and send its current revision. |
@@ -56,6 +56,7 @@ An ambiguous name lists only visible candidates.
 | `curation.invalid_home` | 400 | Fix the field named in `field` (`heading`, `role` or `items`), which the database refused. |
 | `curation.item_replaced` | 409 | Read the team home again and add the item by name. |
 | `curation.target_unavailable` | 404 | Use a team role, dataset.metric, an area name or a report path available to you. |
+| `curation.unknown_team` | 400 | Use a team `shell.yml` declares; `suggestion` lists them. A home of another role can only be cleared. |
 | `dataset_not_found` | 404 | Search for datasets you can use, then use a returned name. |
 | `demo_auth_limited` | 429 | Wait for `Retry-After`; stop sending failed credentials from this address. |
 | `demo_busy` | 429 or 503 | Wait for `Retry-After`, then retry when demo capacity recovers. |
@@ -93,6 +94,7 @@ An ambiguous name lists only visible candidates.
 | `key_pair_not_allowed` | 400 | Declare `key_pair` in the account's `credential_kinds` in git and deploy. |
 | `key_set_refused` | 400 | Send one public JWK at the top level, not a key set. |
 | `label_not_found` | 404 | List the labels with `GET /api/v1/labels`, then use a returned name. |
+| `map_tile_not_found` | 404 | Read `GET /api/v1/map-tiles` again, then ask for a tile of that version inside its areas. |
 | `masked_field_denied` | 403 | Leave the field out: its policy tag (`value`) blocks it, and `rule` carries the tag's description. |
 | `masked_field_filter` | 403 | Remove the filter on the masked field. Select it as a plain column, or use an aggregate its tag allows, as `suggestion` says; under `aggregates: deny` no aggregate passes. A record write narrowed by a masked key: leave `narrow.<key>` out, or ask for the tag. |
 | `masked_field_passthrough` | 403 | Rewrite the AQL or query input without `sql_*`, `agg_*` or `ai_*` passthrough functions: `field` names where the call sits and `value` the function. Use AQL functions instead. |
@@ -131,7 +133,7 @@ An ambiguous name lists only visible candidates.
 | `pins.order_invalid` | 400 | List each of your pins once, as `GET /api/v1/me/pins` shows them. |
 | `pins.revision_conflict` | 409 | Read `GET /api/v1/me/pins` again and send its `revision`. |
 | `policy_tag_not_found` | 404 | List the policy tags with `GET /api/v1/catalog/policy-tags`, then use a returned name. |
-| `policy_tags.lineage_untagged` | 403 | Run the `suggestion`, usually `mb tags apply <tag> <upstream column> --downstream`, in the project and deploy. The column in `field` derives from a column carrying the tag `value` and declares neither the tag nor a declassify, so the catalog sync flagged it and every caller, admins included, is refused it. A stored answer or page export file read after the flag is refused on `result_id` or `id`. A sync over it is refused with the same code. |
+| `policy_tags.lineage_untagged` | 403 | Run the `suggestion`, usually `mb tags apply <tag> <upstream column> --downstream`, in the project and deploy. The column in `field` derives from a column carrying the tag `value` and declares neither the tag nor a declassify, so the catalog sync flagged it and every caller, admins included, is refused it. The message, `field` and `suggestion` name a column only when the caller may see it; otherwise `field` is `aql` and the suggestion says who can find the name. A stored answer or page export file read after the flag is refused on `result_id` or `id`. A sync over it is refused with the same code. |
 | `preview_not_found` | 404 | Use a report and audience role available to you, with a rendered preview. |
 | `private_key_refused` | 400 | Keep private material local; send only a new pair's public JWK. |
 | `query_sql_too_large` | 400 | Select fewer measures or simplify the AQL: compiled SQL is at most 256 KiB. |
@@ -188,6 +190,7 @@ An ambiguous name lists only visible candidates.
 | `saved.person_required` | 403 | Sign in with your own account in the browser or the CLI to pin or save. |
 | `saved.restore_conflict` | 409 | Read your saved folders and file the items again by hand. |
 | `saved.target_unavailable` | 404 | Read your pins or saved items, then use a kind and target they list. |
+| `secrets.scope_required` | 403 | Sign in again with the `secrets:read` scope, as `suggestion` shows (`mb login --scopes secrets:read --url ...`). |
 | `service_account_disabled` | 409 | Review the account declaration in git and deploy before adding keys. |
 | `service_account_not_found` | 404 | Declare the account in `access/service_accounts.yml` and deploy. |
 | `stored_result_masking_changed` | 403 | Run the query again, or export the page again when `field` is `id`. The stored answer or rendered file shows the policy tag `value` unmasked, which is masked for you now, and stored values are never masked again. |

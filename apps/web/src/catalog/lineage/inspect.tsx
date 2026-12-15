@@ -283,7 +283,12 @@ export function InspectNode({
           </section>
         )}
       {view === "preview" && (
-        <ModelPreview name={node.name} columns={node.columns} />
+        <>
+          <ModelPreview name={node.name} columns={node.columns} />
+          <div className="mt-8">
+            <ModelColumns node={node} profiling />
+          </div>
+        </>
       )}
       {view === "sql" && <ModelSql key={node.id} name={node.name} />}
       {!view &&

@@ -49,9 +49,46 @@ export function maskedValueTitle(
 export const MASKED_VALUE =
   "inline-block max-w-full rounded border border-dashed border-border bg-sunken px-1 font-mono text-ink-secondary";
 
+/** The column a lock comes from, in words: the API names only one the reader may see. */
+export const lockOrigin = (origin: string | null) =>
+  origin ?? "a column you can't see";
+
 /** What a lock means, in words, without the command that fixes it. */
 export function lockSentence(lock: LineageLock): string {
-  return `Locked for everyone: derived from ${lock.origin}, which carries ${lock.tag}, without declaring it.`;
+  return `Locked for everyone: derived from ${lockOrigin(lock.origin)}, which carries ${lock.tag}, without declaring it.`;
+}
+
+/**
+ * How to clear a lock: the commands as code, or the API's own words where it
+ * names no command because the column behind the lock is hidden from the reader.
+ */
+export function LockFix({
+  lock,
+  fixes = [lock.suggestion],
+}: {
+  lock: Pick<LineageLock, "code" | "origin" | "suggestion">;
+  fixes?: readonly string[];
+}) {
+  return (
+    <details className="mt-0.5">
+      <summary className="cursor-pointer text-ink">How to fix</summary>
+      <span className="mt-1 block">
+        The lineage check refuses it ({lock.code}).
+        {lock.origin === null ? "" : " Run:"}
+      </span>
+      {fixes.map((fix) =>
+        lock.origin === null ? (
+          <span key={fix} className="mt-1 block">
+            {fix}
+          </span>
+        ) : (
+          <code key={fix} className="mt-1 block whitespace-pre-wrap">
+            {fix}
+          </code>
+        ),
+      )}
+    </details>
+  );
 }
 
 function LockIcon() {
@@ -84,7 +121,6 @@ export function LockNote({
   fixes?: readonly string[];
   className?: string;
 }) {
-  const commands = fixes ?? [lock.suggestion];
   return (
     <span
       className={`block font-sans text-meta text-ink-secondary [overflow-wrap:anywhere] ${className}`}
@@ -94,17 +130,7 @@ export function LockNote({
     >
       <LockIcon />
       {lockSentence(lock)}
-      <details className="mt-0.5">
-        <summary className="cursor-pointer text-ink">How to fix</summary>
-        <span className="mt-1 block">
-          The lineage check refuses it ({lock.code}). Run:
-        </span>
-        {commands.map((command) => (
-          <code key={command} className="mt-1 block whitespace-pre-wrap">
-            {command}
-          </code>
-        ))}
-      </details>
+      <LockFix lock={lock} {...(fixes && { fixes })} />
     </span>
   );
 }

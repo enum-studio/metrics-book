@@ -96,6 +96,7 @@ def page_catalog_json(project_root: Path) -> str:
             codes.PAGES_HINT_TOO_LONG,
             codes.PAGES_HINT_NEEDS_TITLE,
             codes.PAGES_MAP_DATASET,
+            codes.PAGES_MAP_PLACES,
             codes.PAGES_PIVOT_DATASET,
             codes.PAGES_PIVOT_SAME_DIMENSION,
             codes.PAGES_BOOK_GROUP_REPEATED,

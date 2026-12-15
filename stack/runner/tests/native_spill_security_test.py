@@ -122,3 +122,46 @@ def test_real_spill_cannot_write_worker_configuration(
         assert report["spill_file"], report
         if plant == "file":
             assert report["default_spill_file"]
+
+
+NOWHERE = """
+import duckdb, json, os
+with duckdb.connect(config={'threads': 1, 'memory_limit': '64MB'}) as connection:
+    setting = "select current_setting('temp_directory')"
+    (folder,) = connection.execute(setting).fetchone()
+    try:
+        connection.execute(
+            "select * from (select repeat(md5(i::varchar), 8) as value "
+            "from range(600000) t(i) order by value offset 500000) limit 50").fetchall()
+    except duckdb.Error as error:
+        refusal = str(error)
+    else:
+        refusal = None
+print(json.dumps({'uid': os.getuid(), 'folder': folder, 'refusal': refusal}))
+"""
+
+
+def test_an_in_memory_duckdb_has_nowhere_to_spill_in_the_jobs_container(
+    uid_image: str,
+) -> None:
+    """Model samples turn spilling off: here it never worked (compose.yml gives
+    jobs a read-only root, and no volume holds the working directory)."""
+    report = json.loads(
+        docker(
+            "run",
+            "--rm",
+            f"--name={container_name()}-native-spill-nowhere",
+            "--user=1000:1000",
+            "--cap-drop=ALL",
+            "--security-opt=no-new-privileges:true",
+            "--read-only",
+            "--tmpfs=/tmp:size=512m",
+            "--entrypoint=/app/.venv/bin/python3",
+            uid_image,
+            "-I",
+            "-c",
+            NOWHERE,
+        )
+    )
+    assert (report["uid"], report["folder"]) == (1000, ".tmp")
+    assert "Read-only file system" in report["refusal"], report

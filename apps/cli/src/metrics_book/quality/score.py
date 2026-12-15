@@ -197,15 +197,20 @@ FIXES = {
         {"metric": "Ask a person to set the owner in the app (mb owners)"},
     ),
     "key_tested": (
-        "The primary key is tested unique and not null.",
+        "The primary key, of one or several columns, is tested.",
         {
-            "model": "Add data_tests unique and not_null to the primary key column",
+            "model": "Add data_tests unique and not_null to the key column, or "
+            "unique_combination_of_columns over the key's columns",
             "source": "Add data_tests unique and not_null to the key column",
         },
     ),
     "foreign_keys_tested": (
-        "Each foreign key has a relationships test.",
-        {"model": "Add a relationships data_test to each *_id column named"},
+        "Each foreign key of a mart has a relationships test, in the mart or in a "
+        "model it takes the column from.",
+        {
+            "model": "Add one relationships data_test for each column named, in the "
+            "first model that holds it, if bad data could break it"
+        },
     ),
     "tests_pass": (
         "The tests of the models it reads pass.",
@@ -236,7 +241,8 @@ DOCUMENTATION_FIXES = {
     "grain": "Start the description with 'One row per ...'",
     "columns_described": "Describe every column in the model's yml",
     "primary_key_named": "Declare primary_key: true on the key in the model's AML, "
-    "a primary_key constraint, or unique and not_null tests on one column",
+    "a primary_key constraint, or test the key: unique and not_null on one column, "
+    "or unique_combination_of_columns over several",
     "loader_and_schedule": "Add a ## Schedule section to the README of the pipeline "
     "that loads the source",
 }

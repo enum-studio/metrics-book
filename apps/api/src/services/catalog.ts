@@ -93,6 +93,8 @@ import {
   type FolderReadme,
   type ModelFolderAnswer,
   type ModelListAnswer,
+  type ModelPagesAnswer,
+  modelMetrics,
   metricsByModel,
   type ModelBuildRow,
   type ModelNodeRow,
@@ -101,6 +103,7 @@ import {
   placeModels,
 } from "./catalog-models.js";
 import { mayReadModelData } from "./model-preview-access.js";
+import { flagNames } from "./catalog-names.js";
 import { anyMasked, policyTagNotes, policyTagState } from "./policy-tags.js";
 import { GROUPABLE_MASKS } from "./masking.js";
 import { publishedRowPolicies } from "./row-scope.js";
@@ -478,6 +481,11 @@ export interface CatalogService {
       limit: number;
     },
   ): Promise<ModelListAnswer>;
+  /** The pages the caller may see that show a metric the model feeds. */
+  modelPages(
+    principal: Principal,
+    input: { name: string },
+  ): Promise<ModelPagesAnswer>;
   /** Every declared label, with what the caller may see that carries it. */
   listLabels(
     principal: Principal,
@@ -1188,6 +1196,7 @@ function catalogService(
             CATALOG_STATEMENTS.marts,
             [...allowed, shown.map((model) => model.id)],
           );
+          const names = await flagNames(db, allowed, fieldsShown);
           const modelAnswers = shown.map((model) => {
             const own = byModel.get(model.id) ?? [];
             const attrs = model.attrs;
@@ -1219,7 +1228,7 @@ function catalogService(
                         notes(attrs.policy_tags, attrs.policy_tags_unfit),
                       ),
                     }),
-                    ...policyTagState(attrs),
+                    ...policyTagState(attrs, names),
                   };
                 }),
               ...(measures.length > 0 && {
@@ -1584,8 +1593,7 @@ function catalogService(
                 const naming = await pagesNaming(
                   { pages: deps.pages, authorizer, catalog: deps.catalog },
                   principal,
-                  row.dataset,
-                  row.name,
+                  [{ dataset: row.dataset, metric: row.name }],
                 );
                 pagesNamed = naming.length;
                 explainedIn = {
@@ -1678,6 +1686,10 @@ function catalogService(
               ],
               caller,
             );
+            const names = await flagNames(db, allowed, [
+              { attrs },
+              ...(dimensionRows ?? []),
+            ]);
             const metricNotes = notesOf(
               attrs.policy_tags,
               attrs.policy_tags_unfit,
@@ -1687,7 +1699,7 @@ function catalogService(
             const splitBy = dimensionRows
               ?.filter(
                 ({ attrs: own }) =>
-                  policyTagState(own).policy_tags_lineage_untagged ===
+                  policyTagState(own, names).policy_tags_lineage_untagged ===
                     undefined &&
                   (notesOf(own.policy_tags, own.policy_tags_unfit) ?? []).every(
                     (note) => !note.masked || GROUPABLE_MASKS.has(note.mask),
@@ -1730,7 +1742,7 @@ function catalogService(
                 policy_tags: metricNotes,
                 masked: anyMasked(metricNotes),
               }),
-              ...policyTagState(attrs),
+              ...policyTagState(attrs, names),
               values,
               tree_edges: treeEdges,
               ...(explainedIn !== undefined && { explained_in: explainedIn }),
@@ -2307,6 +2319,46 @@ function catalogService(
               id: "models",
               dataset: null,
               rows: answer.models.length,
+            };
+          }),
+        "datasets",
+      ),
+
+    modelPages: (principal, { name }) =>
+      serve<ModelPagesAnswer>(
+        principal,
+        `dbt_model:${name}`,
+        (allowed) =>
+          snapshot(async (db) => {
+            const id = `dbt_model:${name}`;
+            const graph = await catalogGraph(db);
+            const model = graph.visible(allowed).find((node) => node.id === id);
+            if (model === undefined || model.hidden)
+              return {
+                error: notFound("node_not_found"),
+                id,
+                reason: "not_found",
+              };
+            const metrics = [
+              ...(modelMetrics(graph, allowed).get(id) ?? []),
+            ].flatMap((metric) =>
+              metric.dataset === null
+                ? []
+                : [{ dataset: metric.dataset, metric: metric.name }],
+            );
+            const pages =
+              deps.pages === undefined || metrics.length === 0
+                ? []
+                : await pagesNaming(
+                    { pages: deps.pages, authorizer, catalog: deps.catalog },
+                    principal,
+                    metrics,
+                  );
+            return {
+              answer: { pages },
+              id,
+              dataset: null,
+              rows: pages.length,
             };
           }),
         "datasets",

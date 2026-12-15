@@ -428,6 +428,8 @@ describe("catalog lineage masking for the caller", () => {
     "shows every caller the lock and the fix of a column the lineage check flags, expanded=%s",
     async (expanded) => {
       // No declared tag: the catalog sync's lineage check flags the column.
+      const origin = `${fixture.prefix}_shop.orders.net`;
+      const suggestion = `mb tags apply ${fixture.prefix} ${origin} --downstream`;
       await fixture.db.query(
         `update catalog_node set attrs = attrs || $2::jsonb where id = $1`,
         [
@@ -437,8 +439,9 @@ describe("catalog lineage masking for the caller", () => {
             policy_tags_lineage: {
               [fixture.prefix]: {
                 code: "policy_tags.lineage_untagged",
-                origin: "shop.customers.email",
-                suggestion: `mb tags apply ${fixture.prefix} shop.customers.email --downstream`,
+                origin,
+                suggestion,
+                relations: [`${fixture.prefix}_stg_orders`],
               },
             },
           }),
@@ -452,8 +455,8 @@ describe("catalog lineage masking for the caller", () => {
           {
             tag: fixture.prefix,
             code: "policy_tags.lineage_untagged",
-            origin: "shop.customers.email",
-            suggestion: `mb tags apply ${fixture.prefix} shop.customers.email --downstream`,
+            origin,
+            suggestion,
           },
         ]);
       }

@@ -174,7 +174,7 @@ For a shared alert, select any combination of the metric business owner, yoursel
 | DELETE | `/api/v1/teams/{role}/alerts/{id}` | Query parameter `revision` (UUID); no body | `{applied, removed, id}` |
 | GET | `/api/v1/teams/{role}/alerts/{id}/history` | None | `{history: [{actor: {id, name}, action, at, before, after, withheld}]}`; newest 100 |
 | PUT | `/api/v1/me/team-alerts/{id}/mute` | `{muted: boolean}` | `{applied, id, muted}` |
-| GET | `/api/v1/curation/alert-editors` | None | `{teams: [{role, revision, editors: [{id, name, email}], member_count, team_alert_count}]}` |
+| GET | `/api/v1/curation/alert-editors` | None | `{teams: [{role, declared, revision, editors: [{id, name, email}], member_count, team_alert_count}]}` |
 | POST | `/api/v1/curation/alert-editors` | `{role, revision, people: [id_or_email]}` | `{applied, actor, revision, diff: {before, after}}`; snapshots contain `role`, `revision`, `people` |
 
 Team alert writes accept `?dry_run=true`, validate without saving and return
@@ -202,6 +202,13 @@ records pause or resume; other changes record update. An unchanged body returns
 `alerts.no_change`. Every edit rechecks the editor's metric permission and date
 metadata, returning hidden `metric_not_found` when unavailable. Editor curation
 returns `alert_editors.unknown_team` for a new set with no active team member.
+
+A team is a role named under `teams:` on a group in `shell.yml`. Adding a team
+alert or an editor for another role returns `alert_editors.unknown_team`, and
+saving a home for one returns `curation.unknown_team`. Alerts, editors and homes
+such a role has from before are returned with `declared: false`. They can be
+removed, and its alerts can still be changed. While it has alerts, an admin can
+appoint one of its members as editor, since only an editor removes an alert.
 
 Notification settings include team rules with `source: "team"`, `team`,
 `withheld`, and nullable `label`, `metric` and `when`. Their names can be used in

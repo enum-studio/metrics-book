@@ -3,9 +3,9 @@ import {
   useMutation,
   useQueryClient,
 } from "@tanstack/react-query";
-import { api, ApiError, read } from "../api/client";
+import { api, read } from "../api/client";
 import { ownHomeQuery } from "../api/curation";
-import type { Pin } from "../saved/queries";
+import { type Pin, PIN_LIMIT, pinLimitReached } from "../saved/queries";
 
 /** One visible metric with its assigned owner and whether the reader follows it. */
 export type MetricOwnership = Awaited<
@@ -80,9 +80,6 @@ export function useReorderPins() {
   });
 }
 
-/** The pins the api keeps for one person (PIN_LIMIT in its services/pins.ts). */
-const PIN_LIMIT = 50;
-
 /**
  * Makes these metrics the person's metric pins, in this order; none leaves
  * the home to the project's key numbers. The api changes one pin at a time,
@@ -104,11 +101,7 @@ export function useKeyNumberChoice() {
       const added = chosen.filter((target) => !held.includes(target));
       const removed = held.filter((target) => !chosen.includes(target));
       if (pins.items.length + added.length - removed.length > PIN_LIMIT)
-        throw new ApiError(
-          409,
-          "pins.limit",
-          `You can keep up to ${String(PIN_LIMIT)} pins. Unpin something from your home first.`,
-        );
+        throw pinLimitReached();
       let { revision } = pins;
       const add = async () => {
         for (const target of added)

@@ -27,6 +27,10 @@ const text = (max: number) =>
       "Use non-empty, well-formed text.",
     );
 export const nameInput = z.object({ name: text(1024) });
+/** A dbt model, by the name dbt gives it. */
+export const modelNameInput = z.object({
+  name: z.string().regex(/^[a-z][a-z0-9_]{0,127}$/u),
+});
 export const nodeInput = z.object({ node: text(1024) });
 export const reportInput = z.object({ path: text(1024) });
 export const emptyQuery = z.strictObject({});
@@ -291,7 +295,7 @@ export const derivedErrors = new Map<string, readonly ExtraStatus[]>();
 
 /**
  * The OAuth scopes an operation needs besides the resource's own, by
- * operation id: the write scope its service checks. The document lists them
+ * operation id: the restricted scope its service checks. The document lists them
  * on the operation's `oauth2` requirement (openapi-contract.ts).
  */
 export const operationScopes = new Map<string, readonly string[]>();

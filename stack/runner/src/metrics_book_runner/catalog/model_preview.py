@@ -532,6 +532,10 @@ def collect_demo_profile_bindings(
     )
 
 
+# How many of the slowest samples a run's step names.
+SLOWEST = 5
+
+
 def collect_model_previews(
     context: JobContext,
     manifest: Artifact,
@@ -540,7 +544,12 @@ def collect_model_previews(
     model_scopes: Mapping[str, tuple[str, ...]],
     *,
     synthetic: bool,
+    detail: dict[str, object],
 ) -> dict[str, ModelPreview]:
+    """The samples to store. detail receives what reading them measured, for the
+    run's step: counts, milliseconds and model names, never a row or its SQL."""
+    milliseconds: dict[str, int] = {}
+    detail["models"] = 0
     configured = configured_models(
         context.project.stack.model_previews, synthetic=synthetic
     )
@@ -619,12 +628,25 @@ def collect_model_previews(
         relations.update(raw_relations)
         if not relations:
             return {}
-        rows = context.warehouse.read_model_previews(relations)
+        detail["models"] = len(relations)
+        rows = context.warehouse.read_model_previews(relations, milliseconds)
+        detail["without_sample"] = len(relations) - len(rows)
         if context.warehouse.current_run() != current:
+            detail["superseded"] = True
             return {}
-    except (WarehouseError, TimeoutError, OSError):
-        # A preview refusal is ancillary and must not abort publication.
+    except (WarehouseError, TimeoutError, OSError) as error:
+        # A preview refusal is ancillary and must not abort publication. Its
+        # class alone is recorded: a message could quote a value.
+        detail["cause"] = type(error).__name__
         return {}
+    finally:
+        detail["read"] = len(milliseconds)
+        detail["slowest"] = [
+            {"model": id, "ms": milliseconds[id]}
+            for id in sorted(milliseconds, key=lambda id: (-milliseconds[id], id))[
+                :SLOWEST
+            ]
+        ]
     return {
         key: ModelPreview(
             relations[key],

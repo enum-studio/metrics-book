@@ -26,6 +26,7 @@ export const NOT_FOUND_CODES = [
   "model_profile_not_found",
   "ops_not_found",
   "question_not_found",
+  "map_tile_not_found",
 ] as const;
 
 export type NotFoundCode = (typeof NOT_FOUND_CODES)[number];
@@ -148,6 +149,12 @@ export const NOT_FOUND_REFUSALS: Record<
     field: "name",
     suggestion: "Use the model documentation and lineage available to you.",
   },
+  map_tile_not_found: {
+    message: "The stored street map has no such tile.",
+    field: "version",
+    suggestion:
+      "Read GET /api/v1/map-tiles again, then ask for a tile of that version inside its areas.",
+  },
   ops_not_found: {
     message:
       "No operational resource is available to you. Use an authorized request id.",
@@ -219,6 +226,7 @@ export const SERVICE_CODES = [
   "sync.quota_exceeded",
   "curation.invalid_home",
   "curation.item_replaced",
+  "curation.unknown_team",
   "views.person_required",
   "views.name_exists",
   "views.limit_reached",
@@ -246,6 +254,7 @@ export const SERVICE_CODES = [
   "access.admin_required",
   "access.owner_cannot_query",
   "access.scope_required",
+  "secrets.scope_required",
   "access.assignment_exists",
   "access.stale_revision",
   "access.last_admin",

@@ -36,7 +36,7 @@ export function appOfClient(clientId: string): string | null {
 
 /**
  * Every scope a declared app may hold: read only. Never ops:write,
- * access:write or an MCP write scope. apps/cli/src/metrics_book/project/apps.py
+ * access:write, secrets:read or an MCP write scope. apps/cli/src/metrics_book/project/apps.py
  * holds the same list for mb check.
  */
 export const APP_SCOPE_CEILING: readonly string[] = [
@@ -44,6 +44,13 @@ export const APP_SCOPE_CEILING: readonly string[] = [
   "offline_access",
   "metrics:read",
 ];
+
+/**
+ * The scope that lets the CLI read the names and states of the stack's secrets,
+ * never a hint (services/secrets.ts). It reads, and is restricted as a write
+ * scope is all the same: RESTRICTED_SCOPES in oauth.ts.
+ */
+export const SECRETS_READ_SCOPE = "secrets:read";
 
 /**
  * Whether tokens of this client rest on a consent a person gave. The CLI's

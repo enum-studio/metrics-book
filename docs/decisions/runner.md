@@ -831,7 +831,9 @@ leaves no room for an override.
 
 Model previews and profiles open their own DuckDB sessions with one thread and
 keep 1,536 MiB, or their profile budget: they read one relation, may run beside
-a build in the same container, and do not grow with it.
+a build in the same container, and do not grow with it. How many preview
+sessions run side by side does grow with the container
+(`docs/decisions/catalog.md`, "Model samples are read side by side").
 
 ## Found by the end-to-end test
 

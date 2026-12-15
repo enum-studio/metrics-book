@@ -311,9 +311,11 @@ class PostgresWarehouse(PruningWarehouse):
         )
 
     def read_model_previews(
-        self, relations: Mapping[str, ModelPreviewRelation]
+        self,
+        relations: Mapping[str, ModelPreviewRelation],
+        milliseconds: dict[str, int] | None = None,
     ) -> dict[str, PreviewRows]:
-        values = self._read_model_values(relations)
+        values = self._read_model_values(relations, milliseconds=milliseconds)
         return {
             model_id: decoded
             for model_id, value in values.items()
@@ -363,6 +365,7 @@ class PostgresWarehouse(PruningWarehouse):
         relations: Mapping[str, ModelPreviewRelation],
         *,
         profile: bool = False,
+        milliseconds: dict[str, int] | None = None,
     ) -> dict[str, list[tuple[object, ...]]]:
         result: dict[str, list[tuple[object, ...]]] = {}
         deadline = time.monotonic() + 30
@@ -374,7 +377,8 @@ class PostgresWarehouse(PruningWarehouse):
             connection.execute("set local statement_timeout='1s'")
             connection.execute("set local lock_timeout='250ms'")
             for model_id, relation in relations.items():
-                if time.monotonic() >= deadline:
+                started = time.monotonic()
+                if started >= deadline:
                     break
                 schema = (
                     run_schema(relation.publication_run)
@@ -433,6 +437,11 @@ class PostgresWarehouse(PruningWarehouse):
                 except psycopg.Error:
                     # Never embed a query error carrying a source value or name.
                     continue
+                finally:
+                    if milliseconds is not None:
+                        milliseconds[model_id] = round(
+                            (time.monotonic() - started) * 1000
+                        )
         return result
 
     def orphaned_keys(

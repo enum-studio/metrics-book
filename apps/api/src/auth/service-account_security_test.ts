@@ -24,6 +24,7 @@ import { CLIENT_REFUSED } from "./service-accounts.js";
 import { createAuthenticate, resourcesFor } from "./authenticate.js";
 import { authorizer } from "../../test/service-account.js";
 import { connect, forge, rest } from "../../test/mcp-harness.js";
+import { twoReadings } from "../../test/two-readings.js";
 
 type World = Awaited<ReturnType<typeof enrolled>>;
 
@@ -45,6 +46,8 @@ describe("a service token narrowed to one role", () => {
   it.each([
     "session:role:undeclared",
     "session:role:viewer session:role:admin",
+    "secrets:read",
+    "session:role:admin secrets:read",
   ])("refuses %s without issuing a token", async (scope) => {
     const w = await enrolled({ roles: ["viewer", "admin"] });
     const response = await w.token(undefined, {
@@ -293,6 +296,55 @@ describe("a service account with a key pair", () => {
     const response = await w.token(undefined, fields);
     expect(response.status).toBe(400);
     expect(await body(response)).toMatchObject({ error });
+  });
+
+  it("gives no token when the provider would verify another assertion than the checks read", async () => {
+    const w = await enrolled();
+    const forged = await assertion(w.name, w.pair, {
+      signWith: await newKey(),
+    });
+    const shown = {
+      grant_type: "client_credentials",
+      client_assertion_type:
+        "urn:ietf:params:oauth:client-assertion-type:jwt-bearer",
+      client_assertion: forged,
+      resource: API,
+    };
+    const ask = async (type: string, sent: string) =>
+      body(
+        await from(w.built.app, "/api/auth/oauth2/token", {
+          method: "POST",
+          headers: { "content-type": type },
+          body: sent,
+        }),
+      );
+    // A fresh assertion each time: the provider takes each one once.
+    for (const at of [0, 1]) {
+      const request = twoReadings(
+        shown,
+        "client_assertion",
+        await assertion(w.name, w.pair),
+      )[at];
+      expect(await ask(request?.type ?? "", request?.body ?? "")).toMatchObject(
+        {
+          error: "invalid_request",
+          error_description:
+            "client_assertion must read the same in the body and its content type.",
+        },
+      );
+    }
+    // The checks would read the empty value and skip the account altogether.
+    const repeated = new URLSearchParams({
+      ...shown,
+      client_assertion: await assertion(w.name, w.pair),
+    });
+    repeated.append("client_assertion", "");
+    expect(
+      await ask("application/x-www-form-urlencoded", repeated.toString()),
+    ).toMatchObject({
+      error: "invalid_request",
+      error_description: "client_assertion must not be repeated.",
+    });
   });
 
   it("refuses an assertion that does not name its type", async () => {

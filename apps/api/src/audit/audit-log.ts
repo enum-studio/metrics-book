@@ -35,7 +35,14 @@ export type AuditEvent = {
    * masked. Kept in the row's `after` column as {unmasked, masked}.
    */
   masking?: { unmasked: readonly string[]; masked: readonly string[] };
+  /**
+   * The secrets an answer held, by their positions in catalog/secrets.json at
+   * this commit, never a name. Kept in the row's `after` column as {commit,
+   * secrets}, and taken with the two SECRET_ACTIONS alone.
+   */
+  secrets?: { commit: string; positions: readonly number[] };
 };
+const SECRET_ACTIONS = ["list_secrets", "read_secret_hints"];
 
 export interface AuditLog {
   record(event: AuditEvent): Promise<void>;
@@ -228,6 +235,10 @@ export function createAuditLog(auditPool: Pool, accessPool: Pool): AuditLog {
     async record(event) {
       const { principal } = event;
       if (principal.impersonation) {
+        // No such answer reaches someone viewing as another person, and this
+        // path has no place for the positions.
+        if (event.secrets !== undefined)
+          throw new Error("An impersonated read cannot hold secrets");
         if (principal.connection?.kind !== "session")
           throw new AuditUnavailable({
             cause: new Error("Impersonation requires the access audit path"),
@@ -273,6 +284,21 @@ export function createAuditLog(auditPool: Pool, accessPool: Pool): AuditLog {
   return log;
 }
 
+/** What a row keeps in `after`: the tags a query read, or the positions of the secrets an answer held. */
+function after({ action, masking, secrets }: AuditEvent): string | null {
+  if (secrets !== undefined) {
+    if (!SECRET_ACTIONS.includes(action))
+      throw new Error("Only a read of secrets records their positions");
+    return JSON.stringify({
+      commit: secrets.commit,
+      secrets: secrets.positions,
+    });
+  }
+  return masking === undefined
+    ? null
+    : JSON.stringify({ unmasked: masking.unmasked, masked: masking.masked });
+}
+
 /** One row's values, in the insert's column order. */
 function valuesOf(event: AuditEvent): unknown[] {
   const { principal } = event;
@@ -299,12 +325,7 @@ function valuesOf(event: AuditEvent): unknown[] {
     event.error ?? null,
     principal.roles,
     principal.alert_test?.actor.id ?? null,
-    event.masking
-      ? JSON.stringify({
-          unmasked: event.masking.unmasked,
-          masked: event.masking.masked,
-        })
-      : null,
+    after(event),
     principal.prefetch?.id ?? null,
   ].map(auditValue);
 }

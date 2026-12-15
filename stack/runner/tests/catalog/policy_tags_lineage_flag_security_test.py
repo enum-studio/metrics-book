@@ -199,6 +199,54 @@ def test_a_tagged_column_over_an_untagged_parent_flags_the_parent() -> None:
     assert built.nodes[raw_id].attrs[LINEAGE_UNTAGGED] == [PII]
 
 
+def test_a_flag_lists_every_relation_its_suggestion_names() -> None:
+    """The API shows a suggestion only to who may see each of them. A snapshot
+    has no catalog node, and a source's dbt name may differ from its table's."""
+    built = graph()
+    read = manifest(
+        {"contact": {"name": "contact", "meta": {"policy_tags": [PII]}}},
+    )
+    source = read["sources"][SOURCE_ID]  # type: ignore[index]
+    source["name"] = "people"
+    source["columns"] = {"email": {"name": "email"}, "id": {"name": "id"}}
+    snapshot = "snapshot.p.payroll_snapshot"
+    nodes: dict[str, Any] = read["nodes"]  # type: ignore[assignment]
+    nodes[snapshot] = {
+        "resource_type": "snapshot",
+        "package_name": "p",
+        "name": "payroll_snapshot",
+        "depends_on": {"nodes": [SOURCE_ID]},
+        "relation_name": '"db"."snapshots"."payroll_snapshot"',
+        "compiled_code": 'select id from "db"."shop"."customers"',
+        "columns": {},
+    }
+    nodes[MODEL_ID]["depends_on"] = {"nodes": [SOURCE_ID, snapshot]}
+    nodes[MODEL_ID]["compiled_code"] = (
+        'select my_udf(c.id) as contact from "db"."shop"."customers" c '
+        'join "db"."snapshots"."payroll_snapshot" s on s.id = c.id'
+    )
+    flags = lineage_flags(built, read, None, POLICIES, "duckdb")
+    detail = flags[raw_column_id("shop", "customers", "id")][PII]
+    assert detail["code"] == "policy_tags.upstream_untagged"
+    assert "in shop.people, payroll_snapshot, with" in detail["suggestion"]
+    assert detail["relations"] == ["customer_orders", "shop.customers", snapshot]
+
+
+def test_every_flag_lists_its_relations() -> None:
+    # A flag without the list is one an older core wrote: its fix is withheld.
+    for built in (
+        synced(),
+        synced({"customer_email": {"name": "customer_email"}}),
+        synced(
+            {"customer_id": {"name": "customer_id", "meta": {"policy_tags": [PII]}}}
+        ),
+    ):
+        flagged = [n for n in built.nodes.values() if LINEAGE in n.attrs]
+        assert flagged
+        for node in flagged:
+            assert node.attrs[LINEAGE][PII]["relations"][0] == "customer_orders"
+
+
 def siblings(staged: str, fct: str = "email") -> Flags:
     """stg reads the untagged email; dim.email tags it and fct.email does not.
     The warehouse reports every column, and the flags are by graph id."""

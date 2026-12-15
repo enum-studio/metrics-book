@@ -5,6 +5,7 @@ import { createAlertEditors } from "../services/alert-editors.js";
 import { brandJson } from "../../test/brand.js";
 import { grantAccess } from "../../test/database-grants.js";
 import { createPreferences } from "../services/preferences.js";
+import { createSecrets } from "../services/secrets.js";
 import { generateOpenApiDocument } from "../../scripts/openapi.js";
 import { createQueryResultStore } from "../services/query-results-store.js";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -137,6 +138,27 @@ beforeEach(async () => {
   writeFileSync(
     join(root, "semantic/apps/folder/sales.html"),
     "<script>alert('project HTML')</script>",
+  );
+  writeFileSync(
+    join(root, "catalog/secrets.json"),
+    JSON.stringify({
+      secrets: [
+        {
+          position: 1,
+          name: "SOURCES__SHOP__TOKEN",
+          description: "Made up.",
+          how_to_get: "",
+          required: true,
+          rotate_days: 90,
+          containers: ["jobs"],
+          held_by: "",
+          hint_allowed: true,
+          origin: "project",
+          area: "pipelines",
+          used_by: ["shop"],
+        },
+      ],
+    }),
   );
   writeFileSync(
     join(root, "catalog/reports.json"),
@@ -409,6 +431,7 @@ function appWith(audit: AuditLog, auth = account.built.auth) {
       audit,
     }),
     teamAlerts: createTeamAlerts({
+      teams: [],
       pool: teamPool,
       audit,
       authorizer,
@@ -421,12 +444,21 @@ function appWith(audit: AuditLog, auth = account.built.auth) {
       }),
     }),
     alertEditors: createAlertEditors({
+      teams: [],
       pool: teamPool,
       authorizer,
       baseUrl: new URL(BASE),
     }),
     brand: loadBrand(root),
     preferences: createPreferences({ pool: api, authorizer, audit }),
+    secrets: createSecrets({
+      pool: api,
+      authorizer,
+      audit,
+      projectRoot: root,
+      gitSha: "a".repeat(40),
+      baseUrl: new URL(BASE),
+    }),
     auth,
     apiKeys: apiKeyRuntime(api),
     gitSha: "910b92c",
@@ -585,6 +617,9 @@ function routes(): ({
       allowed: ["viewer", "sales_viewer", "admin", "none"],
       forbidden: true,
     },
+    // Admins alone, as people, by the shipped policy (services/secrets_security_test.ts).
+    { path: "/admin/secrets", allowed: ["admin"], forbidden: true },
+    { path: "/admin/secrets/hints", allowed: ["admin"], forbidden: true },
     // Everyone signed in gets a tree; what is in it is the caller's (catalog-tree_security_test.ts).
     {
       path: "/catalog/tree",
@@ -621,6 +656,12 @@ function routes(): ({
     {
       path: "/catalog/models?q=orders&only=failing",
       allowed: ["viewer", "sales_viewer", "admin", "none", "service"],
+    },
+    {
+      path: `/catalog/models/${fixture.prefix}_fct_sales/pages`,
+      hidden: `/catalog/models/${fixture.prefix}_fct_finance/pages`,
+      missing: "/catalog/models/missing/pages",
+      allowed: ["viewer", "sales_viewer", "admin", "service"],
     },
     {
       path: "/catalog/sources",
@@ -1137,7 +1178,7 @@ it("generates the catalog, query, report and export routes from their validated 
   const spec = await generateSpecs(app, {
     exclude: [/^(?!\/api\/v1\/).*/, /\/admin\//],
   });
-  expect(Object.keys(spec.paths)).toHaveLength(38);
+  expect(Object.keys(spec.paths)).toHaveLength(39);
   expect(spec.paths["/api/v1/catalog/sources"]?.get?.operationId).toBe(
     "list_catalog_sources",
   );
@@ -1242,6 +1283,7 @@ it.each(["viewer", "sales_viewer", "admin", "none", "service"])(
 
 it.each([
   ["GET", "/admin/people"],
+  ["GET", "/admin/access/roles"],
   ["POST", "/admin/access-test"],
   ["GET", "/admin/service-accounts"],
   ["GET", "/me/connections"],

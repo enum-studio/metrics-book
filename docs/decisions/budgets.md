@@ -208,6 +208,31 @@ the column or a plan metric under another name, in a sync, and in the mart's
 preview. A project that tags a metric it sets targets for gives those targets a
 column of their own in the plan and tags it.
 
+`mb check` warns where it can trace both the metric and its plan column
+(`policy_tags.target_untagged`). It reads the files alone: the tags of the
+columns a metric's definition reaches and the metric's own, against the column
+`plan_<metric>` takes its value from. It stays silent where the tag leaves the
+value open, as `aggregates: allowed` does for a total and `count_only` for a
+count. The API may withhold a metric it says nothing about: one that only joins
+on a tagged key, reads a column no dbt YAML declares or a `type: 'query'` model,
+or calls a function the catalog does not know, which gives it every tag of its
+models. It is a warning because the split is the project's own model to change,
+and an upgrade should not fail a project for it.
+
+The new column's tag must hide a sum of numbers. One with `aggregates: allowed`,
+or a mask that fits no number, leaves the targets readable there or cannot sit on
+the column, so such a metric needs a second tag for its targets.
+
+The new column is split off in a thin plan mart over an `int_` model that holds
+the old SQL. The template's plan spreads a period with a date spine `mb check`
+cannot trace, and a tagged column made inside that SQL is refused. The shared
+column is then null on the metric's rows, so the tests on targets move to the
+`int_` model too: `not_null`, the unit tests, and the tests that compare a
+period's sum with its record. Left on the mart, the first fails the build and the
+last compare with null and prove nothing. The marts and
+models the plan reads keep every target in one column: keep them out of datasets
+and syncs, and that column out of their previews.
+
 Two more limits. A metric added by a publish is known only from the next catalog
 sync, so until then its `plan_` metrics follow their own columns. And a plan
 metric published in another dataset than its metric is open to that dataset's

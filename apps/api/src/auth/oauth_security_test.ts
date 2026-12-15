@@ -1667,34 +1667,62 @@ it("no-scope registration, consent, silent authorization, CIMD and refresh never
     ).toBe(true);
   }
 });
-it("registration and CIMD cannot request the CLI write scope", async () => {
-  const registration = await send("/api/auth/oauth2/register", {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({
-      client_name: "Refused scope",
-      redirect_uris: [WEB_REDIRECT],
-      token_endpoint_auth_method: "none",
-      scope: "metrics:read ops:write",
-    }),
-  });
-  expect(registration.status).toBe(400);
-  expect(await json(registration)).toMatchObject({ error: "invalid_scope" });
-  const path = `/write-${randomUUID()}.json`;
-  const client = `https://client.test${path}`;
-  DOCUMENTS[path] = {
-    ...document(client, WEB_REDIRECT),
-    scope: "metrics:read ops:write",
-  };
+it.each(["ops:write", "secrets:read"])(
+  "registration and CIMD cannot request the CLI's %s scope",
+  async (restricted) => {
+    const registration = await send("/api/auth/oauth2/register", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        client_name: "Refused scope",
+        redirect_uris: [WEB_REDIRECT],
+        token_endpoint_auth_method: "none",
+        scope: `metrics:read ${restricted}`,
+      }),
+    });
+    expect(registration.status).toBe(400);
+    expect(await json(registration)).toMatchObject({ error: "invalid_scope" });
+    const path = `/write-${randomUUID()}.json`;
+    const client = `https://client.test${path}`;
+    DOCUMENTS[path] = {
+      ...document(client, WEB_REDIRECT),
+      scope: `metrics:read ${restricted}`,
+    };
+    const { cookie } = await signIn();
+    const url = new URL(
+      authorizeUrl({ client, redirect: WEB_REDIRECT }, pkce().challenge),
+      BASE,
+    );
+    url.searchParams.delete("scope");
+    const response = await send(url.pathname + url.search, {
+      headers: { cookie },
+    });
+    expect(response.status).toBe(400);
+    expect((await json(response)).error).toBeDefined();
+  },
+);
+
+it("the code flow never asks a person for secrets:read, whichever client and resource names it", async () => {
   const { cookie } = await signIn();
-  const url = new URL(
-    authorizeUrl({ client, redirect: WEB_REDIRECT }, pkce().challenge),
-    BASE,
-  );
-  url.searchParams.delete("scope");
-  const response = await send(url.pathname + url.search, {
-    headers: { cookie },
-  });
-  expect(response.status).toBe(400);
-  expect((await json(response)).error).toBeDefined();
+  for (const client of [NATIVE, "mb-cli"])
+    for (const resource of [MCP, API]) {
+      const refused = await send(
+        authorizeUrl(
+          {
+            client,
+            redirect: NATIVE_REDIRECT,
+            scope: "metrics:read secrets:read",
+            resource,
+          },
+          pkce().challenge,
+        ),
+        { headers: { cookie } },
+      );
+      expect(refused.status, `${client} ${resource}`).toBe(400);
+      expect(await json(refused)).toMatchObject({
+        error: "invalid_scope",
+        error_description:
+          "secrets:read is available only through the CLI device flow.",
+      });
+    }
 });

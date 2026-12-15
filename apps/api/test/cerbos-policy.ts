@@ -20,14 +20,19 @@ type PolicyFile =
   | "metric.yaml"
   | "record_type.yaml"
   | "policy_tag.yaml"
-  | "admin.yaml";
+  | "admin.yaml"
+  | "secret.yaml";
 
 const repository = fileURLToPath(new URL("../../../", import.meta.url));
 const shippedPolicies = join(repository, "examples/ecommerce/access/policies");
 
-/** A policy Cerbos serving the shipped policies with rules appended. */
+/**
+ * A policy Cerbos serving the shipped policies with rules appended, and the
+ * files of `replaced` written whole, as a project edits its own copy.
+ */
 export function startCerbosPolicy(
   extraRules: Partial<Record<PolicyFile, string>>,
+  replaced: { "secret_readers.yaml"?: string } = {},
 ): PolicyCerbos {
   const directory = mkdtempSync(join(tmpdir(), "mb-cerbos-policies-"));
   chmodSync(directory, 0o755);
@@ -38,11 +43,14 @@ export function startCerbosPolicy(
     const path = join(directory, file);
     writeFileSync(path, readFileSync(path, "utf8") + rule);
   }
+  for (const [file, text] of Object.entries(replaced))
+    writeFileSync(join(directory, file), text);
   try {
     const cerbos = startPolicyCerbos({ policies: directory });
     return {
       url: cerbos.url,
       reload: () => cerbos.reload(),
+      logs: () => cerbos.logs(),
       close() {
         cerbos.close();
         rmSync(directory, { recursive: true, force: true });

@@ -15,7 +15,7 @@ jobs: [{ title: Save a view, line: Keep a dashboard's filters to open again late
 
 Press Customize beside Key numbers on your home. Search for a metric by its name, its area or another name it goes by, and press Enter to add it. Drag a row by its handle to move it, or use the arrow keys while the handle has focus. Nothing changes until you press Save.
 
-Until you have pinned a metric, your list starts as the numbers your project chose. "Back to the standard numbers" brings those back. Home shows 8 numbers, so with 8 chosen you remove one before you add another. A metric you pin from its own page joins your list, and after the eighth it shows its name only. If it is your first, it takes the place of your project's numbers.
+Until you have pinned a metric, your list starts as the numbers your project chose. "Back to the standard numbers" brings those back. Home shows 8 numbers, so with 8 chosen you remove one before you add another. A metric you pin from its own page joins your list, last. If it is your first, your project's numbers stay before it, unless it is one of them already. After the eighth, a metric shows its name only, and the page says so when you pin it.
 
 ## Add a whole page or one block of it
 

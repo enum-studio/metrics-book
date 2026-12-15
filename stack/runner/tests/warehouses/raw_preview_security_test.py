@@ -31,9 +31,11 @@ def test_preview_reads_only_named_raw_table(
         synthetic=True,
         raw=True,
     )
-    assert postgres_warehouse.read_model_previews({"orders": reviewed}) == {
+    took: dict[str, int] = {}
+    assert postgres_warehouse.read_model_previews({"orders": reviewed}, took) == {
         "orders": [["open"]]
     }
+    assert list(took) == ["orders"] and type(took["orders"]) is int
 
 
 def test_postgres_names_the_functions_a_schema_holds(

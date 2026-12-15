@@ -83,6 +83,11 @@ const shellAnswer = z.object({
     }),
   ),
   /**
+   * The headings admins gave these teams' homes, by team: those the reader is
+   * in, or every one shown for an admin. A team without one goes by its name.
+   */
+  team_names: z.record(z.string(), z.string()).optional(),
+  /**
    * The Guides tree: the sections in a fixed order (start, book, read, plan,
    * follow), each with the guides the reader may open, the project's own
    * first. A section with no guide is left out. The book section holds only

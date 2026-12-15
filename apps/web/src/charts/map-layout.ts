@@ -21,6 +21,10 @@ export type Bounds = {
   north: number;
 };
 
+/** A point's id: two points can share a key where a row splits by place or category. */
+export const pointId = ({ key, latitude, longitude, category }: MapPoint) =>
+  JSON.stringify([key, latitude, longitude, category]);
+
 export const numeric = (value: MapPoint["value"]): value is number =>
   typeof value === "number" && Number.isFinite(value);
 
@@ -415,5 +419,16 @@ export function clampCenter(
 export function categoryNames(points: readonly MapPoint[]): string[] {
   return [...new Set(points.map((point) => point.category ?? ""))].sort(
     (left, right) => left.localeCompare(right),
+  );
+}
+
+/** Each category's colour in name order, so a category keeps its colour as the view changes; past eight, the quiet comparison colour. */
+export function categoryColours(
+  names: readonly string[],
+  categorical: readonly string[],
+  other: string,
+): Map<string, string> {
+  return new Map(
+    names.map((name, index) => [name, categorical[index] ?? other]),
   );
 }
