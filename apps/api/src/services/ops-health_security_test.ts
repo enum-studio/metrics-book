@@ -973,13 +973,17 @@ it("a version still being set up is named beside its failing checks, never inste
     const retry = await seed("chain", "running", 35);
     await lock(retry);
     expect(await read()).toMatchObject({ status: "running", run_id: retry });
-    // A passed chain ends the setup: what fails from then on speaks for itself.
-    await seed("chain", "passed", 30);
-    expect(
-      (await health().doctor(reader)).items.filter(
-        (entry) => entry.kind === "version_setup",
-      ),
-    ).toEqual([]);
+    // A passed transform or chain ends the setup: what fails from then on
+    // speaks for itself.
+    const built = await seed("transform", "passed", 30);
+    for (const job of ["transform", "chain"]) {
+      await migrator.query("update run set job=$2 where id=$1", [built, job]);
+      expect(
+        (await health().doctor(reader)).items.filter(
+          (entry) => entry.kind === "version_setup",
+        ),
+      ).toEqual([]);
+    }
   } finally {
     await runner.query("select pg_advisory_unlock_all()");
     runner.release();

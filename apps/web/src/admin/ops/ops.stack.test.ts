@@ -224,8 +224,9 @@ it("reads usage, navigates ranges, downloads chart numbers and saves seeded scre
         await measure("CPU");
         if (width === 1280) {
           // A failing check is one amber block; the passing ones one line.
+          // The version's row speaks for several checks, so it may say more.
           const failing = await page
-            .locator(".ops-fail")
+            .locator(".ops-fail:not([data-check=version])")
             .evaluateAll((rows) =>
               rows.map((row) => row.getBoundingClientRect().height),
             );
@@ -302,3 +303,97 @@ it("keeps the navigation and its account row in the window while the page scroll
     await context.close();
   }
 }, 60_000);
+it("shows a new version's first jobs as calm progress, and a failed one as a warning", async () => {
+  if (!stack || !browser) throw new Error("Operations stack did not start");
+  const output = resolve("../../.metrics_book/state/i-2kki");
+  await mkdir(output, { recursive: true });
+  for (const colorScheme of ["light", "dark"] as const)
+    for (const [state, setup] of [
+      ["running", { status: "running", error: null, step: null }],
+      [
+        "failed",
+        {
+          status: "failed",
+          error: "dbt_build_failed",
+          step: "model.ecommerce.fct_order_lines",
+        },
+      ],
+    ] as const) {
+      const context = await browser.newContext({
+        baseURL: stack.baseURL,
+        storageState: stack.storageState,
+        colorScheme,
+      });
+      try {
+        const page = await context.newPage();
+        // The stack's own answer, with where the version stands replaced.
+        await page.route("**/api/v1/ops/doctor", async (route) => {
+          const answer = await route.fetch();
+          const report = (await answer.json()) as {
+            git_sha: string;
+            items: { kind: string }[];
+            checks: { field: string; passed: boolean }[];
+          };
+          const waiting = report.checks
+            .map((check) => check.field)
+            .filter((field) =>
+              /^(catalog|deployment|first_job|transform_.*)$/.test(field),
+            );
+          await route.fulfill({
+            response: answer,
+            json: {
+              ...report,
+              checks: report.checks.map((check) =>
+                waiting.includes(check.field)
+                  ? {
+                      ...check,
+                      passed: false,
+                      evidence: "missing",
+                      value: null,
+                    }
+                  : check,
+              ),
+              items: [
+                ...report.items.filter((item) => item.kind !== "version_setup"),
+                {
+                  kind: "version_setup",
+                  name: report.git_sha,
+                  values: {
+                    ...setup,
+                    job: "chain",
+                    run_id: null,
+                    since: new Date().toISOString(),
+                    checks: waiting.join(","),
+                  },
+                },
+              ],
+            },
+          });
+        });
+        for (const width of [1920, 1280, 768, 375]) {
+          await page.setViewportSize({ width, height: 1600 });
+          await page.goto("/admin/ops?range=24h");
+          const row = page.locator("[data-check=version]");
+          await browserExpect(row).toBeVisible();
+          await browserExpect(row).toHaveClass(
+            state === "running" ? /ops-busy/ : /ops-fail/,
+          );
+          for (const field of ["catalog", "deployment", "first_job"])
+            await browserExpect(
+              page.locator(`[data-check=${field}]`),
+            ).toHaveCount(0);
+          expect(
+            await page.evaluate(() => document.documentElement.scrollWidth),
+          ).toBeLessThanOrEqual(width);
+          await page.locator(".ops-checks").screenshot({
+            path: resolve(
+              output,
+              `version-${state}-${String(width)}-${colorScheme}.png`,
+            ),
+          });
+        }
+      } finally {
+        await context.close();
+      }
+    }
+}, 120_000);

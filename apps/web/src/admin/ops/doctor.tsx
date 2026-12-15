@@ -143,6 +143,19 @@ const JOBS: Record<string, string> = {
   catalog: "catalog job",
   noop: "first deploy job",
 };
+/** The other waiting checks are time budgets of the same jobs. */
+function waitingNames(waiting: Checks) {
+  const named = waiting.filter(
+    (check) => check.field in SHA_RUNS || check.field === "transform_freshness",
+  );
+  const budgets = waiting.length - named.length;
+  return new Intl.ListFormat("en-GB").format([
+    ...named.map((check) => name(check).toLowerCase()),
+    ...(budgets > 0
+      ? [budgets === 1 ? "1 time budget" : `${String(budgets)} time budgets`]
+      : []),
+  ]);
+}
 /**
  * One row for every check that only waits for a new version's first jobs:
  * calm while they are on their way, and a warning once one fails or none
@@ -151,16 +164,15 @@ const JOBS: Record<string, string> = {
 function versionRow(setup: Setup, waiting: Checks): Row {
   const job = setup.job === null ? "first job" : (JOBS[setup.job] ?? setup.job);
   const since = dateTime(setup.since);
-  const also = ` Waiting for it: ${list(waiting)}.`;
+  const also = ` Waiting for it: ${waitingNames(waiting)}.`;
   const lost = setup.error === "runner_stopped";
   const row = { field: "version", title: "A new version is being set up" };
-  const calm =
-    "Nothing to do. If a job fails, or none starts, this becomes a warning.";
+  const calm = `Nothing to do.${also}`;
   switch (setup.status) {
     case "running":
       return {
         ...row,
-        text: `The ${job} has been under way since ${since}.${also}`,
+        text: `The ${job} has been under way since ${since}.`,
         fix: calm,
       };
     case "overdue":
@@ -175,13 +187,13 @@ function versionRow(setup: Setup, waiting: Checks): Row {
     case "queued":
       return {
         ...row,
-        text: `The ${job} has been queued since ${since}.${also}`,
+        text: `The ${job} has been queued since ${since}.`,
         fix: calm,
       };
     case "starting":
       return {
         ...row,
-        text: `Its next job should start within 5 minutes of ${since}.${also}`,
+        text: `Its next job should start within 5 minutes of ${since}.`,
         fix: calm,
       };
     case "not_started":
@@ -195,7 +207,7 @@ function versionRow(setup: Setup, waiting: Checks): Row {
         }${also}`,
         fix: withCode(
           setup.job === null
-            ? "Start a chain, or wait for the next scheduled one. If it does not start, the jobs container's `docker logs` on the server say why"
+            ? "Start a chain, or wait for the next scheduled one. If none starts, the jobs container's `docker logs` say why"
             : "Another job may be running. On the server, the jobs container's `docker logs` say why",
         ),
       };
@@ -429,9 +441,9 @@ function Rows({
 
 /**
  * What needs attention first, in amber; then a new version still being set
- * up and what this server never had set up, in grey; then the passing checks in one line naming them, which opens
- * to each one's rule and value. A check that had nothing to measure is
- * listed there and never counted as passed.
+ * up and what this server never had set up, in grey; then the passing checks
+ * in one line naming them, which opens to each one's rule and value. A check
+ * that had nothing to measure is listed there and never counted as passed.
  */
 export function Doctor({
   checks,

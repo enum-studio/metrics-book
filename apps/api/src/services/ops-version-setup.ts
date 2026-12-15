@@ -32,21 +32,22 @@ export type SetupRequest = { job: string; requested_at: Date };
  * code or exception name does, such as PublishError, and the one fixed
  * sentence records.py writes for a run whose runner is gone.
  */
-const RUNS = `select * from (
-  select distinct on (run.job) run.id,run.job,run.status,run.started_at,run.finished_at,
-    run.status='running' and not exists(select from pg_catalog.pg_locks
-      where locktype='advisory' and granted and objsubid=2
-        and (classid::int,objid::int)=(hashtext('metrics_book.run'),hashtext(run.id::text))) as abandoned,
-    case when run.error='the runner stopped mid-run' then 'runner_stopped'
-      else substring(run.error from '^([A-Za-z][A-Za-z0-9_.]{0,79})(?::|$)') end as error,
-    case when run.status='failed' then (
-      select name from run_step where run_id=run.id and run_step.status='failed'
-        and name not like 'source_proof:%'
-      order by kind in ('dbt_build','dlt_pipeline'),started_at,id limit 1
-    ) end as step
-  from run where run.git_sha=$1 and run.trigger != 'bench' and run.status != 'skipped'
-    and (run.trigger='deploy' or run.job in ('catalog','transform','chain'))
-  order by run.job,run.started_at desc,run.id desc
+const RUNS = `select id,job,status,started_at,finished_at,
+  status='running' and not exists(select from pg_catalog.pg_locks
+    where locktype='advisory' and granted and objsubid=2
+      and (classid::int,objid::int)=(hashtext('metrics_book.run'),hashtext(newest.id::text))) as abandoned,
+  case when error='the runner stopped mid-run' then 'runner_stopped'
+    else substring(error from '^([A-Za-z][A-Za-z0-9_.]{0,79})(?::|$)') end as error,
+  case when status='failed' then (
+    select name from run_step where run_id=newest.id and run_step.status='failed'
+      and name not like 'source_proof:%'
+    order by kind in ('dbt_build','dlt_pipeline'),started_at,id limit 1
+  ) end as step
+from (
+  select distinct on (job) id,job,status,started_at,finished_at,error from run
+  where git_sha=$1 and trigger != 'bench' and status != 'skipped'
+    and (trigger='deploy' or job in ('catalog','transform','chain'))
+  order by job,started_at desc,id desc
 ) newest order by started_at desc,id desc`;
 /** A chain or transform names no SHA: the worker of the version takes it. */
 const REQUESTS = `select job,requested_at from job_request
