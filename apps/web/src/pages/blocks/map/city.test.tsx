@@ -348,9 +348,13 @@ it("opens a point beside the map with a way to its own page, and goes back", asy
     "Cedar Gym",
   );
   expect(map.last?.open?.label).toBe("Cedar Gym");
-  expect(named("Open the full page").getAttribute("href")).toBe(
-    "/pages/stores/3",
-  );
+  // The page's own code loads the first time a point is opened.
+  await vi.waitFor(async () => {
+    await settle();
+    expect(named("Open the full page").getAttribute("href")).toBe(
+      "/pages/stores/3",
+    );
+  });
   await press("Back to the list");
   expect(cards()).toHaveLength(3);
   expect(map.last?.open).toBeNull();
