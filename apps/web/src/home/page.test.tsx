@@ -405,12 +405,13 @@ it("shows the demo's visitor only the team the sidebar chose", async () => {
   }
 });
 
-it("gives a new person their team's home and one line on pinning", async () => {
+it("gives a new person Customize beside the key numbers, then their team's home", async () => {
   await open(asPerson({ team: [TEAM] }));
-  expect(sections()).toEqual(["team-finance"]);
-  expect(document.querySelector("[data-home-pin-hint]")?.textContent).toContain(
-    "Pin a metric or a page",
-  );
+  expect(sections()).toEqual(["key-numbers", "team-finance"]);
+  expect(
+    document.querySelector("[data-home-section=key-numbers] button")
+      ?.textContent,
+  ).toBe("Customize");
   expect(document.querySelector("#home-team-finance")?.textContent).toBe(
     "Your team · Finance",
   );
@@ -471,7 +472,7 @@ it("says nothing about connecting once a person has connected an app", async () 
 
 it("falls back to the project's pages when nobody curated a home", async () => {
   await open(asPerson());
-  expect(sections()).toEqual(["team"]);
+  expect(sections()).toEqual(["key-numbers", "team"]);
   expect(hrefs("[data-team-item]")).toEqual([
     "/pages/finance/profit",
     "/goals",
@@ -565,12 +566,12 @@ it("shows each section in order, each thing once", async () => {
   );
   expect(sections()).toEqual([
     "attention",
+    "key-numbers",
     "pins",
     "yours",
     "following",
     "team-finance",
   ]);
-  expect(document.querySelector("[data-home-pin-hint]")).toBeNull();
 
   const attention = document.querySelector("[data-home-section=attention]");
   expect(
@@ -586,23 +587,30 @@ it("shows each section in order, each thing once", async () => {
     "/inbox",
   ]);
 
-  // Metric tiles first, the moved one as a tile with its menu, then the page as a card like Recent's.
-  const pins = document.querySelector("[data-home-section=pins]");
+  // The pinned metrics are the key numbers, the moved one as a tile with its
+  // menu; the page is pinned as a card like Recent's.
+  const numbers = document.querySelector("[data-home-section=key-numbers]");
   expect(
-    [...(pins?.querySelectorAll("[data-pin]") ?? [])].map((tile) =>
+    [...(numbers?.querySelectorAll("[data-pin]") ?? [])].map((tile) =>
       tile.getAttribute("data-pin"),
     ),
   ).toEqual(["metric", "metric"]);
-  expect(pins?.textContent).toContain("Sales · Orders");
-  expect(pins?.textContent).toContain("What the shop sold.");
-  expect(pins?.querySelector("[data-pin-gone]")?.textContent).toContain(
+  expect(numbers?.querySelector("[data-key-number]")).toBeNull();
+  expect(numbers?.textContent).toContain("Sales · Orders");
+  expect(numbers?.textContent).toContain("What the shop sold.");
+  expect(numbers?.querySelector("[data-pin-gone]")?.textContent).toContain(
     "No longer available",
   );
+  expect(
+    numbers?.querySelectorAll("li button[aria-haspopup=dialog]"),
+  ).toHaveLength(2);
+  const pins = document.querySelector("[data-home-section=pins]");
+  expect(pins?.querySelector("[data-pin]")).toBeNull();
   const page = pins?.querySelector("[data-also-pinned] li a");
   expect(page?.textContent).toBe("Profit");
   expect(page?.querySelector("svg")).not.toBeNull();
   expect(pins?.querySelectorAll("button[aria-haspopup=dialog]")).toHaveLength(
-    3,
+    1,
   );
 
   // Yours: five of seven, the email matched without case, and All opens the rest.
@@ -779,7 +787,7 @@ const metricPin = (name: string, position: number): Pin => ({
 });
 const tile = (name: string) =>
   document.querySelector(
-    `[data-home-section=pins] [data-pin] a[href$="/${name}"]`,
+    `[data-home-section=key-numbers] [data-pin] a[href$="/${name}"]`,
   );
 
 it.each([
@@ -928,7 +936,7 @@ it("says No value, and leaves a tile without a number while its read is pending 
     expect(tile(name)?.querySelector("[data-home-change]")).toBeNull();
   }
   expect(
-    document.querySelector("[data-home-section=pins] [role=alert]"),
+    document.querySelector("[data-home-section=key-numbers] [role=alert]"),
   ).toBeNull();
 });
 
@@ -1300,7 +1308,9 @@ it("reads definitions and values for the first 8 metric tiles only, and neither 
   expect(reads).toEqual(names.slice(0, 8));
   expect(definitions).toEqual(names.slice(0, 8));
   expect(
-    document.querySelectorAll("[data-home-section=pins] [data-home-value]"),
+    document.querySelectorAll(
+      "[data-home-section=key-numbers] [data-home-value]",
+    ),
   ).toHaveLength(8);
   expect(tile("m9")?.querySelector("[data-home-value]")).toBeNull();
   expect(tile("m9")?.textContent).toContain("Metric m9");
@@ -1659,17 +1669,18 @@ describe("Key numbers", () => {
     });
   });
 
-  it("shows a person with no pins the key numbers between the line on pinning and the team", async () => {
+  it("shows a person with no pins the project's key numbers with Customize, and no menu on a tile", async () => {
     await open((cache) => {
       asPerson({ team: [TEAM] })(cache);
       withLeads(cache);
     });
     expect(sections()).toEqual(["key-numbers", "team-finance"]);
-    expect(document.querySelector("[data-home-pin-hint]")).not.toBeNull();
     expect(keyHrefs()).toHaveLength(8);
     expect(
-      document.querySelector("[data-home-section=key-numbers] button"),
-    ).toBeNull();
+      [
+        ...document.querySelectorAll("[data-home-section=key-numbers] button"),
+      ].map((button) => button.textContent),
+    ).toEqual(["Customize"]);
   });
 
   it("shows a person whose pins hold no metric the key numbers above Pinned", async () => {
@@ -1692,16 +1703,45 @@ describe("Key numbers", () => {
     expect(sections()).toEqual(["key-numbers", "pins", "team"]);
   });
 
-  it("leaves them out for a person with a pinned metric", async () => {
+  it("offers Customize to no admin viewing as someone", async () => {
+    await open((cache) => {
+      asPerson({ team: [TEAM] })(cache);
+      withLeads(cache);
+      cache.setQueryData(viewingQuery.queryKey, {
+        user: { id: "other", name: "Other", email: "other@example.test" },
+        expires_at: "2026-12-01T12:15:00Z",
+      } as never);
+    });
+    expect(sections()).toContain("key-numbers");
+    expect(document.body.textContent).not.toContain("Customize");
+  });
+
+  it("keeps a pinned metric's number where the stack serves no metric pages", async () => {
+    await open((cache) => {
+      asPerson({ pins: [{ ...metricPin("m0", 0), href: null }] })(cache);
+      withLeads(cache);
+    });
+    const section = document.querySelector("[data-home-section=key-numbers]");
+    expect(section?.querySelectorAll("[data-pin]")).toHaveLength(1);
+    expect(section?.querySelector("[data-key-number]")).toBeNull();
+    expect(section?.querySelector("[data-pin-gone]")).toBeNull();
+    expect(section?.textContent).toContain("Metric m0");
+    expect(section?.querySelector("[data-home-value]")).not.toBeNull();
+  });
+
+  it("shows a person's pinned metrics in their place, under the same heading", async () => {
     await open((cache) => {
       asPerson({ pins: [metricPin("m0", 0)] })(cache);
       withLeads(cache);
     });
-    expect(sections()).not.toContain("key-numbers");
-    expect(sections()).toContain("pins");
+    expect(sections()).toEqual(["key-numbers", "team"]);
+    expect(document.querySelector("#home-key-numbers")?.textContent).toBe(
+      "Key numbers",
+    );
+    expect(keyHrefs()).toEqual(["/catalog/metrics/shop/m0"]);
   });
 
-  it("leaves them out when no metric is a north star", async () => {
+  it("leaves a visitor without them when no metric is a north star, and a person with only Customize", async () => {
     await open((cache) => {
       cache.setQueryData(meQuery.queryKey, DEMO);
       cache.setQueryData(treeQuery.queryKey, {
@@ -1719,7 +1759,8 @@ describe("Key numbers", () => {
     act(() => root?.unmount());
     document.body.replaceChildren();
     await open(asPerson());
-    expect(sections()).toEqual(["team"]);
+    expect(sections()).toEqual(["key-numbers", "team"]);
+    expect(keyHrefs()).toEqual([]);
   });
 });
 
@@ -1786,7 +1827,7 @@ const attentionRows = () =>
   ].map((row) => row.getAttribute("data-attention"));
 
 describe("Recent", () => {
-  it("shows the newest 6 visits as links, between Pinned and Yours, with no kind label", async () => {
+  it("shows the newest 6 visits as links, between the key numbers and Yours, with no kind label", async () => {
     await open(
       asPerson({
         pins: [metricPin("m5", 0)],
@@ -1794,7 +1835,7 @@ describe("Recent", () => {
         recent: RECENT,
       }),
     );
-    expect(sections()).toEqual(["pins", "recent", "yours", "team"]);
+    expect(sections()).toEqual(["key-numbers", "recent", "yours", "team"]);
     expect(hrefs("[data-home-section=recent] a")).toEqual(
       RECENT.slice(0, 6).map((item) => item.href),
     );
@@ -1802,12 +1843,11 @@ describe("Recent", () => {
     expect(recent?.textContent).toBe(
       "RecentMetric m0ProfitBoard packShopFct ordersNet sales",
     );
-    expect(document.querySelector("[data-home-pin-hint]")).toBeNull();
   });
 
   it("is absent when the home read sends no recents", async () => {
     await open(asPerson({ recent: null, team: [TEAM] }));
-    expect(sections()).toEqual(["team-finance"]);
+    expect(sections()).toEqual(["key-numbers", "team-finance"]);
     closeHome();
     await open(asPerson({ recent: [], team: [TEAM] }));
     expect(document.querySelector("[data-home-section=recent]")).toBeNull();
@@ -1879,7 +1919,7 @@ describe("data health", () => {
 
   it("keeps the menu within reach when Needs attention is empty because a kind is off", async () => {
     await open(asPerson({ attention: [], health: HEALTH }));
-    expect(sections()).toEqual(["team"]);
+    expect(sections()).toEqual(["key-numbers", "team"]);
     expect(document.querySelector("[data-attention-hidden]")?.textContent).toBe(
       "Alerts and data health are hidden from your home.",
     );
@@ -2170,7 +2210,7 @@ describe("when one read fails", () => {
     await act(async () => {
       await new Promise((resolve) => setTimeout(resolve, 100));
     });
-    expect(sections()).toEqual(["attention", "yours", "team"]);
+    expect(sections()).toEqual(["attention", "key-numbers", "yours", "team"]);
     expect(alertIn("team")).toContain("The home could not be read.");
     expect(attentionRows()).toEqual(["alerts"]);
     expect(
@@ -2187,7 +2227,7 @@ describe("when one read fails", () => {
         "The owners could not be read.",
       );
     });
-    expect(sections()).toEqual(["yours", "following", "team"]);
+    expect(sections()).toEqual(["key-numbers", "yours", "following", "team"]);
     expect(alertIn("yours")).toContain("The owners could not be read.");
     expect(
       document.querySelector("[data-home-section=following] a")?.textContent,
@@ -2199,7 +2239,7 @@ describe("when one read fails", () => {
       asPerson({ owners: [owner("shop.m0", "viewer@example.test")] })(client);
       fail(client, followsQuery.queryKey, "The follows could not be read.");
     });
-    expect(sections()).toEqual(["yours", "following", "team"]);
+    expect(sections()).toEqual(["key-numbers", "yours", "following", "team"]);
     expect(alertIn("following")).toContain("The follows could not be read.");
     expect(
       document

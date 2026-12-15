@@ -236,7 +236,7 @@ home:
     - ecommerce_profit.total_expected_contribution_profit_excl_vat
 ```
 
-A reader sees only the metrics their access lets them see, and a person who has pinned a metric sees their pins instead. Without `home`, the home shows the project's `tier:north_star` metrics. `mb check` refuses a metric the catalog does not list, a repeat and more than 8, and suggests the nearest metric name.
+A reader sees only the metrics their access lets them see, and a person who has chosen key numbers of their own sees those instead. Without `home`, the home shows the project's `tier:north_star` metrics. `mb check` refuses a metric the catalog does not list, a repeat and more than 8, and suggests the nearest metric name.
 
 ## Choose what the web app serves
 

@@ -159,7 +159,8 @@ type Row = {
 };
 type Group = { title: string; rows: Row[] };
 
-const metricSearch = (q: string) =>
+/** The metrics the app's search finds for `q`: by name, alias and meaning. */
+export const metricSearch = (q: string) =>
   queryOptions({
     queryKey: ["search", "command-menu", q],
     queryFn: ({ signal }) =>

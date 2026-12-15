@@ -89,7 +89,6 @@ it("takes the container from the login and leaves the other's report alone", asy
   await write(jobs, [set("DATABASE_URL", "0002")], "0002");
   expect(Object.keys(await stored("api"))).toEqual(["AUTH_SECRET"]);
   expect(Object.keys(await stored("jobs"))).toEqual(["DATABASE_URL"]);
-  // Another role inside the same login changes nothing: the login decides.
   await age("1 day");
   await write(jobs, [], "0002");
   expect(Object.keys(await stored("api"))).toEqual(["AUTH_SECRET"]);

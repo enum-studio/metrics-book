@@ -8,6 +8,9 @@ from metrics_book.remote.display import cell
 
 # The doctor row that says no check outside the VM watches it; --strict fails it.
 EXTERNAL_CHECK_CODE = "external_check"
+# The doctor's two rows on secrets. Whatever holds jobs' database login can forge
+# the reports they count, so they are printed and never decide the exit code.
+SECRET_REPORT_CODE = "secret_report"
 
 
 def report_result(
@@ -61,7 +64,7 @@ def report_result(
             suggestion=check.suggestion,
         ).refusals[0]
         for check in checks
-        if not check.passed
+        if not check.passed and check.code != SECRET_REPORT_CODE
     )
     return replace(result, checks=tuple(checks), refusals=refusals)
 

@@ -1,8 +1,6 @@
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import type pg from "pg";
-import { z } from "zod";
 import type { Logger } from "../log.js";
+import { readSecretCatalog } from "./catalog.js";
 import { changeMark, screenHint } from "./screen-hint.js";
 
 // What the api says of its own secrets: which are set, four characters where
@@ -34,27 +32,13 @@ export interface SecretReport {
   items: Item[];
 }
 
-// metrics_book/secret_catalog.py writes it; the report needs these fields only.
-const catalog = z.object({
-  secrets: z.array(
-    z.object({
-      name: z.string(),
-      containers: z.array(z.string()),
-      held_by: z.string(),
-      hint_allowed: z.boolean(),
-    }),
-  ),
-});
-
 /** Throws when mb build's list of names is missing or malformed: no report then. */
 export function secretReport(
   projectRoot: string,
   commit: string,
   environment: NodeJS.ProcessEnv,
 ): SecretReport {
-  const { secrets } = catalog.parse(
-    JSON.parse(readFileSync(join(projectRoot, "catalog/secrets.json"), "utf8")),
-  );
+  const secrets = readSecretCatalog(projectRoot);
   const key = environment[KEY_NAME];
   if (!key) throw new Error(`${KEY_NAME} is not set`);
   return {

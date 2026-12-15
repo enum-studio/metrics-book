@@ -336,6 +336,34 @@ it("folds what monitoring never reported into one quiet row and keeps the real f
     "Not checked without it: job deadlines, host collector, containers and schedule chain (last run ended 2 Nov 2026, 19:33).",
   );
 });
+it("says in one quiet row how many secrets are missing or due, and names the checks when they pass", async () => {
+  const secrets = async (
+    evidence: string,
+    missing: string | null,
+    due: string | null,
+  ) =>
+    read([
+      { ...row("secret_manifest", evidence, missing), passed: missing === "0" },
+      { ...row("secret_rotation", evidence, due), passed: due === "0" },
+    ]);
+  const due = await secrets("measured", "2", "1");
+  expect(due.fail).toEqual([]);
+  expect(due.off).toEqual([
+    {
+      field: "secret_rotation",
+      text: "Secrets2 required secrets are not set. 1 secret is due for rotation within 14 days, or past the date.Whoever runs the server sets and replaces them in the secrets provider.",
+    },
+  ]);
+  const none = await secrets("missing", null, null);
+  expect(none.off[0]?.text).toBe(
+    "SecretsA container has not reported on its secrets yet, so nothing says which are missing or due.fix secret_manifest.",
+  );
+  const pass = await secrets("measured", "0", "0");
+  expect([...pass.fail, ...pass.off]).toEqual([]);
+  expect(pass.text).toContain(
+    "2 of 2 checks pass · Required secrets, Secret rotation",
+  );
+});
 it("warns when monitoring that was set up stops, and never hides a fault it folds around", async () => {
   const { fail, off } = await read([
     row("monitoring.images", "failed"),

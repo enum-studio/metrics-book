@@ -60,6 +60,7 @@ import {
   RowList,
   TAP,
 } from "./parts";
+import { CustomizeKeyNumbers } from "./customize";
 import { ConnectNudge } from "./connect-nudge";
 import { TeamSection } from "./team";
 
@@ -160,7 +161,7 @@ function PersonHome({ email }: { email: string }) {
     useQuery(personalCountQuery),
     useQuery(inboxCountQuery()),
   ];
-  const { owners, follows, mine, followed } = useOwnership(email);
+  const { mine, followed } = useOwnership(email);
   const notice = useUndoNotice();
   // Only a read's first answer is waited for. A section mounting on a failed
   // read retries it, which makes it pending again; waiting for that too would
@@ -169,27 +170,10 @@ function PersonHome({ email }: { email: string }) {
     return <Loading what="your home" />;
   const recent = home.data?.recent?.items ?? [];
   const health = home.data?.health?.items ?? [];
-  const fresh =
-    pins.data?.items.length === 0 &&
-    recent.length === 0 &&
-    owners.isSuccess &&
-    follows.isSuccess &&
-    mine.length === 0 &&
-    followed.length === 0;
   // Yours and Following share a row from 1280 px; either alone takes the width.
   const pair = mine.length > 0 && followed.length > 0;
-  // A metric pin draws a number; without one, the project's key numbers do.
-  const numbered = (pins.data?.items ?? []).some(
-    (pin) => pin.kind === "metric" && pin.state === "ok" && pin.href !== null,
-  );
   return (
     <>
-      {fresh && (
-        <p className="page-note" data-home-pin-hint>
-          Pin a metric or a page and it stays at the top of this page. Use Save
-          in its header, or press P.
-        </p>
-      )}
       {notice.element}
       <SectionOnly section="settings">
         <ConnectNudge />
@@ -199,7 +183,7 @@ function PersonHome({ email }: { email: string }) {
           kinds={home.data?.attention ?? DEFAULT_ATTENTION}
           health={health}
         />
-        {!numbered && <KeyNumbers />}
+        <OwnKeyNumbers onUnpinned={notice.show} />
         <Pinned onUnpinned={notice.show} />
         <Recent items={recent} />
         <Yours email={email} wide={!pair} health={health} />
@@ -482,6 +466,22 @@ function Glyph({ icon: Icon }: { icon: typeof Bell }) {
 /** Metric tiles: two to a row up to 1279 px, four from 1280 px, so eight are 4 + 4. */
 const TILE_GRID = "grid grid-cols-2 gap-3 min-w-0 xl:grid-cols-4 [&>*]:min-w-0";
 
+type OnUnpinned = (message: string, undo?: () => Promise<unknown>) => void;
+
+/** The metrics the project leads its home with, as far as the reader's catalog lists them. */
+function useStandard() {
+  const tree = useQuery(treeQuery);
+  const shell = useQuery(shellQuery);
+  const where = tree.data && locate(tree.data);
+  return {
+    where,
+    leads:
+      where === undefined || shell.isPending
+        ? undefined
+        : keyNumbers([...where.values()], shell.data?.home?.metrics),
+  };
+}
+
 /**
  * Key numbers: what the project leads its home with, as tiles with a value,
  * its change on last year and a trend. It gives a home with no pinned metric
@@ -491,73 +491,144 @@ const TILE_GRID = "grid grid-cols-2 gap-3 min-w-0 xl:grid-cols-4 [&>*]:min-w-0";
  * Absent when there is no key number to show.
  */
 function KeyNumbers() {
-  const tree = useQuery(treeQuery);
-  const shell = useQuery(shellQuery);
-  if (tree.data === undefined || shell.isPending) return null;
-  const leads = keyNumbers(
-    [...locate(tree.data).values()],
-    shell.data?.home?.metrics,
-  );
+  const { leads = [] } = useStandard();
   if (leads.length === 0) return null;
   return (
     <HomeSection id="key-numbers" title="Key numbers">
       <ul className={TILE_GRID}>
-        {leads.map((metric, place) => {
-          const target = `${metric.dataset}.${metric.name}`;
-          return (
-            <li key={target} className="flex min-w-0" data-key-number={target}>
-              <MetricTile
-                label={metricLabel(metric)}
-                target={target}
-                href={`/catalog/metrics/${encodeURIComponent(metric.dataset)}/${encodeURIComponent(metric.name)}`}
-                metric={metric}
-                value={place}
-              />
-            </li>
-          );
-        })}
+        <StandardTiles leads={leads} />
       </ul>
     </HomeSection>
   );
 }
 
+function StandardTiles({ leads }: { leads: readonly Located[] }) {
+  return leads.map((metric, place) => {
+    const target = `${metric.dataset}.${metric.name}`;
+    return (
+      <li key={target} className="flex min-w-0" data-key-number={target}>
+        <MetricTile
+          label={metricLabel(metric)}
+          target={target}
+          href={`/catalog/metrics/${encodeURIComponent(metric.dataset)}/${encodeURIComponent(metric.name)}`}
+          metric={metric}
+          value={place}
+        />
+      </li>
+    );
+  });
+}
+
 /**
- * Pinned (H1a): metric tiles in a grid, a pin the person may no longer
- * open as a "No longer available" tile with Remove, then every other pin as a
- * card like Recent's. Each has its pin menu.
+ * The person's key numbers: the metrics they pinned, in their order, else the
+ * project's, always under the same heading with Customize beside it. A
+ * metric they may no longer open is a "No longer available" tile with Remove.
+ * The first tiles draw a number and the rest are plain, so a long list reads
+ * no more than the project's own does.
  */
-function Pinned({
-  onUnpinned,
-}: {
-  onUnpinned: (message: string, undo?: () => Promise<unknown>) => void;
-}) {
+function OwnKeyNumbers({ onUnpinned }: { onUnpinned: OnUnpinned }) {
   const answer = useQuery(pinsQuery);
-  const tree = useQuery(treeQuery);
+  const { where, leads } = useStandard();
+  const [opener, setOpener] = useState<HTMLElement | null>(null);
+  const pins = (answer.data?.items ?? [])
+    .filter((pin) => pin.kind === "metric")
+    .toSorted((a, b) => a.position - b.position);
+  const open = pins.filter((pin) => pin.state === "ok");
+  const places = new Map(
+    open.slice(0, VALUE_TILES).map((pin, index) => [pin, index]),
+  );
+  const choices = [...(where ?? [])].map(([target, metric]) => ({
+    target,
+    label: metricLabel(metric),
+    area: metric.area,
+  }));
+  if (pins.length === 0 && choices.length === 0) return null;
+  // A choice starts from the person's pins or the project's numbers, so both
+  // are read before it can.
+  const customize =
+    answer.data !== undefined && leads !== undefined && choices.length > 0;
+  return (
+    <HomeSection
+      id="key-numbers"
+      title="Key numbers"
+      aside={
+        customize ? (
+          <button
+            type="button"
+            className={`link ${TAP}`}
+            aria-haspopup="dialog"
+            onClick={(event) => {
+              setOpener(event.currentTarget);
+            }}
+          >
+            Customize
+          </button>
+        ) : undefined
+      }
+    >
+      <ul className={TILE_GRID}>
+        {open.length === 0 && <StandardTiles leads={leads ?? []} />}
+        {pins.map((pin) => (
+          <li
+            key={pin.target}
+            className="relative flex min-w-0"
+            data-pin={pin.kind}
+          >
+            {pin.state === "ok" ? (
+              <MetricTile
+                label={pin.label}
+                target={pin.target}
+                href={pin.href}
+                metric={where?.get(pin.target)}
+                value={places.get(pin) ?? null}
+                menu
+              />
+            ) : (
+              <GoneTile pin={pin} onUnpinned={onUnpinned} />
+            )}
+            <PinMenu
+              pin={pin}
+              pins={pins}
+              revision={answer.data?.revision ?? ""}
+              onUnpinned={onUnpinned}
+            />
+          </li>
+        ))}
+      </ul>
+      {opener !== null && leads !== undefined && (
+        <CustomizeKeyNumbers
+          standard={leads.map((metric) => `${metric.dataset}.${metric.name}`)}
+          metrics={choices}
+          opener={opener}
+          onClose={() => {
+            setOpener(null);
+          }}
+        />
+      )}
+    </HomeSection>
+  );
+}
+
+/**
+ * Pinned (H1a): every pin but a metric, as a card like Recent's, and one the
+ * person may no longer open as a "No longer available" tile with Remove. Each
+ * has its pin menu. Pinned metrics are the person's key numbers.
+ */
+function Pinned({ onUnpinned }: { onUnpinned: OnUnpinned }) {
+  const answer = useQuery(pinsQuery);
   if (answer.isError)
     return (
       <HomeSection id="pins" title="Pinned">
         <ErrorState error={answer.error} />
       </HomeSection>
     );
-  const pins = answer.data?.items ?? [];
-  if (pins.length === 0) return null;
+  const ordered = (answer.data?.items ?? [])
+    .filter((pin) => pin.kind !== "metric")
+    .toSorted((a, b) => a.position - b.position);
+  if (ordered.length === 0) return null;
   const revision = answer.data?.revision ?? "";
-  const where = tree.data ? locate(tree.data) : undefined;
-  const ordered = pins.toSorted((a, b) => a.position - b.position);
-  const tiles = ordered.filter(
-    (pin) => pin.state !== "ok" || pin.kind === "metric",
-  );
-  // The first metric tiles in pin order draw a number; the rest are plain.
-  // Their reads queue after the key numbers', which stand above them.
-  const valued = new Map(
-    tiles
-      .filter((pin) => pin.state === "ok" && pin.href !== null)
-      .slice(0, VALUE_TILES)
-      .map((pin, index) => [pin, VALUE_TILES + index]),
-  );
-  const links = ordered.filter(
-    (pin) => pin.state === "ok" && pin.kind !== "metric",
-  );
+  const tiles = ordered.filter((pin) => pin.state !== "ok");
+  const links = ordered.filter((pin) => pin.state === "ok");
   const menu = (pin: Pin) => (
     <PinMenu
       pin={pin}
@@ -567,7 +638,7 @@ function Pinned({
     />
   );
   return (
-    <HomeSection id="pins" title="Pinned" count={pins.length}>
+    <HomeSection id="pins" title="Pinned" count={ordered.length}>
       {tiles.length > 0 && (
         <ul className={TILE_GRID}>
           {tiles.map((pin) => (
@@ -576,18 +647,7 @@ function Pinned({
               className="relative flex min-w-0"
               data-pin={pin.kind}
             >
-              {pin.state === "ok" && pin.href !== null ? (
-                <MetricTile
-                  label={pin.label}
-                  target={pin.target}
-                  href={pin.href}
-                  metric={where?.get(pin.target)}
-                  value={valued.get(pin) ?? null}
-                  menu
-                />
-              ) : (
-                <GoneTile pin={pin} onUnpinned={onUnpinned} />
-              )}
+              <GoneTile pin={pin} onUnpinned={onUnpinned} />
               {menu(pin)}
             </li>
           ))}
@@ -635,7 +695,8 @@ function MetricTile({
   label: string;
   /** `dataset.name`, as pins name a metric. */
   target: string;
-  href: string;
+  /** Null where the stack serves no metric pages: the tile is no link. */
+  href: string | null;
   metric?: Located;
   /** The tile's place in the home's read order; null draws no number. */
   value: number | null;
@@ -672,13 +733,7 @@ function MetricTile({
  * the name they pinned it under, and Remove. It cannot be pinned back, so
  * there is no Undo.
  */
-function GoneTile({
-  pin,
-  onUnpinned,
-}: {
-  pin: Pin;
-  onUnpinned: (message: string, undo?: () => Promise<unknown>) => void;
-}) {
+function GoneTile({ pin, onUnpinned }: { pin: Pin; onUnpinned: OnUnpinned }) {
   const { unpin } = useSavedActions();
   return (
     <div
@@ -716,7 +771,10 @@ function GoneTile({
   );
 }
 
-/** Move a pin earlier, later or to the front, or unpin it. */
+/**
+ * Move a pin earlier, later or to the front of its section, or unpin it. The
+ * api keeps the other section's pins in their order after the ones it is given.
+ */
 function PinMenu({
   pin,
   pins,
@@ -726,7 +784,7 @@ function PinMenu({
   pin: Pin;
   pins: Pin[];
   revision: string;
-  onUnpinned: (message: string, undo?: () => Promise<unknown>) => void;
+  onUnpinned: OnUnpinned;
 }) {
   const anchor = useRef<HTMLButtonElement | null>(null);
   const [open, setOpen] = useState(false);

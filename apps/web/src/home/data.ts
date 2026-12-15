@@ -5,7 +5,7 @@ import {
 } from "@tanstack/react-query";
 import { api, read } from "../api/client";
 import { ownHomeQuery } from "../api/curation";
-import type { Pin } from "../saved/queries";
+import { type Pin, PIN_LIMIT, pinLimitReached } from "../saved/queries";
 
 /** One visible metric with its assigned owner and whether the reader follows it. */
 export type MetricOwnership = Awaited<
@@ -77,6 +77,67 @@ export function useReorderPins() {
         }),
       ),
     onSettled: () => client.invalidateQueries({ queryKey: ["pins"] }),
+  });
+}
+
+/**
+ * Makes these metrics the person's metric pins, in this order; none leaves
+ * the home to the project's key numbers. The api changes one pin at a time,
+ * so a choice is added first, then what it left out is removed and the order
+ * is set; the other way around where adding first would pass the limit. A
+ * choice that cannot fit is refused before the first write. A failure on the
+ * way keeps what was done, and the same choice saved again finishes it. Other
+ * pins stay, after the metrics.
+ */
+export function useKeyNumberChoice() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: async (chosen: readonly string[]) => {
+      const pins = await read(api.GET("/api/v1/me/pins"));
+      const held = pins.items
+        .filter((pin) => pin.kind === "metric")
+        .toSorted((a, b) => a.position - b.position)
+        .map((pin) => pin.target);
+      const added = chosen.filter((target) => !held.includes(target));
+      const removed = held.filter((target) => !chosen.includes(target));
+      if (pins.items.length + added.length - removed.length > PIN_LIMIT)
+        throw pinLimitReached();
+      let { revision } = pins;
+      const add = async () => {
+        for (const target of added)
+          ({ revision } = await read(
+            api.POST("/api/v1/me/pins", { body: { kind: "metric", target } }),
+          ));
+      };
+      const remove = async () => {
+        for (const target of removed)
+          ({ revision } = await read(
+            api.DELETE("/api/v1/me/pins", {
+              params: { query: { kind: "metric", target } },
+            }),
+          ));
+      };
+      const crowded = pins.items.length + added.length > PIN_LIMIT;
+      for (const step of crowded ? [remove, add] : [add, remove]) await step();
+      const now = [...held, ...added].filter((each) => chosen.includes(each));
+      if (chosen.every((target, index) => target === now[index])) return;
+      await read(
+        api.PUT("/api/v1/me/pins", {
+          body: {
+            order: chosen.map((target) => ({
+              kind: "metric" as const,
+              target,
+            })),
+            revision,
+          },
+        }),
+      );
+    },
+    onSettled: () =>
+      Promise.all([
+        client.invalidateQueries({ queryKey: ["pins"] }),
+        client.invalidateQueries({ queryKey: ["saved"] }),
+      ]),
   });
 }
 

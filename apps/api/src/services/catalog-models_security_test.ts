@@ -469,6 +469,52 @@ it("ignores a bench run for the last run and for built", async () => {
   expect(after.not_built_count).toBe(before.not_built_count);
 });
 
+it("counts a model a later run failed or skipped as not built, never one it left alone", async () => {
+  const admin = caller(["admin"]);
+  const { db, prefix } = fixture;
+  const before = await folder(admin, root);
+  const run = (
+    await db.query<{ id: string }>(
+      "insert into run (job, trigger, git_sha, started_at, status) values ('transform', 'manual', $1, '2200-01-01', 'failed') returning id",
+      [fixture.gitSha],
+    )
+  ).rows[0]?.id;
+  const step = (name: string, kind: string, status: string, detail: string) =>
+    db.query(
+      "insert into run_step (run_id, name, kind, started_at, wall_ms, status, detail) values ($1, $2, $3, '2200-01-01T00:01:00Z', 10, $4, $5::jsonb)",
+      [run, name, kind, status, detail],
+    );
+  await step("dbt build", "dbt_build", "failed", "{}");
+  const state = async (path: string) =>
+    (await folder(admin, `${root}/marts/${path}`)).models[0];
+  // The run built neither mart: both keep their last build and its tests.
+  for (const path of ["sales", "finance"])
+    expect(await state(path)).toMatchObject({
+      built_in_last_run: false,
+      not_built: false,
+      failing: true,
+    });
+  expect((await folder(admin, root)).not_built_count).toBe(
+    before.not_built_count,
+  );
+  const sales = `model.${prefix}.sales`;
+  await step(sales, "dbt_model", "failed", '{"dbt_status": "error"}');
+  await step(
+    `model.${prefix}.finance`,
+    "dbt_model",
+    "skipped",
+    '{"dbt_status": "skipped"}',
+  );
+  for (const path of ["sales", "finance"])
+    expect(await state(path)).toMatchObject({
+      built_in_last_run: false,
+      not_built: true,
+    });
+  expect((await folder(admin, root)).not_built_count).toBe(
+    before.not_built_count + 2,
+  );
+});
+
 it("counts neither an AML-hidden model nor an AML-hidden metric", async () => {
   const admin = caller(["admin"]);
   const { db, id } = fixture;
