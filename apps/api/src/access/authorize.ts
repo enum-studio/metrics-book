@@ -32,7 +32,8 @@ export type AccessResource = {
     | "record_type"
     | "metric"
     | "action"
-    | "policy_tag";
+    | "policy_tag"
+    | "secret";
   id: string;
   attr: Record<string, AttributeValue>;
 };

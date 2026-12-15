@@ -286,6 +286,46 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/admin/secrets": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * List the stack's secrets by name and state
+     * @description A person with the open permission on secrets gets the counts and when each container last reported, and a row for each secret they may list. No value and no hint is ever in it.
+     */
+    get: operations["list_secrets"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/admin/secrets/hints": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Get the last four characters of secrets
+     * @description For each secret the person may see hints of: the last four characters of the value in each container that may show them, or an empty list where there is no hint to show. Containers can hold different values, so their hints can differ.
+     */
+    get: operations["read_secret_hints"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v1/admin/service-accounts": {
     parameters: {
       query?: never;
@@ -3951,6 +3991,58 @@ export interface components {
       page: string;
       place: string;
     };
+    Secret: {
+      area: string;
+      containers: {
+        container: string;
+        due: boolean;
+        maybe_since: string | null;
+        rotate_by: string | null;
+        since: string | null;
+        since_exact: boolean;
+        /** @enum {string} */
+        state: "set" | "missing" | "not_reported";
+      }[];
+      description: string;
+      how_to_get: string;
+      name: string;
+      /** @enum {string} */
+      origin: "core" | "project";
+      required: boolean;
+      rotate_days: number;
+      /** @enum {string} */
+      state: "set" | "missing" | "not_set" | "not_reported" | "held_on_server";
+      used_by: string[];
+    };
+    SecretHints: {
+      hints: {
+        [key: string]: {
+          container: string;
+          hint: string;
+        }[];
+      };
+    };
+    SecretList: {
+      containers: components["schemas"]["SecretReporter"][];
+      not_shown: number;
+      secrets: components["schemas"]["Secret"][];
+      summary: components["schemas"]["SecretSummary"];
+    };
+    SecretReporter: {
+      container: string;
+      other_version: boolean;
+      reported_at: string | null;
+      stale: boolean;
+    };
+    SecretSummary: {
+      due: number;
+      held_on_server: number;
+      missing: number;
+      not_reported: number;
+      not_set: number;
+      set: number;
+      total: number;
+    };
     SyncDiscardBody: {
       /** @default false */
       dry_run: boolean;
@@ -6095,6 +6187,190 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["UriTooLongRefusal"];
+        };
+      };
+      /** @description The request limit was reached. */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthMessageRefusal"];
+        };
+      };
+      /** @description The request failed. */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthRefusal"];
+        };
+      };
+      /** @description A required service failed. */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description A required service is unavailable. */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthMessageRefusal"];
+        };
+      };
+    };
+  };
+  list_secrets: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The authorized result. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["SecretList"];
+        };
+      };
+      /** @description The request is invalid. */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description A valid API credential is required. */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AuthRefusal"];
+        };
+      };
+      /** @description The caller is not allowed. */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthRefusal"]
+            | components["schemas"]["OriginRefusal"];
+        };
+      };
+      /** @description The request limit was reached. */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthMessageRefusal"];
+        };
+      };
+      /** @description The request failed. */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthRefusal"];
+        };
+      };
+      /** @description A required service failed. */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description A required service is unavailable. */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthMessageRefusal"];
+        };
+      };
+    };
+  };
+  read_secret_hints: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The authorized result. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["SecretHints"];
+        };
+      };
+      /** @description The request is invalid. */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description A valid API credential is required. */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AuthRefusal"];
+        };
+      };
+      /** @description The caller is not allowed. */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthRefusal"]
+            | components["schemas"]["OriginRefusal"];
         };
       };
       /** @description The request limit was reached. */
@@ -12410,6 +12686,7 @@ export interface operations {
             /** @enum {string} */
             kind: "person" | "anonymous";
             may_admin: boolean;
+            may_open_secrets?: boolean;
             name: string;
             page_read_concurrency?: number;
             /** @enum {string} */
@@ -15513,6 +15790,7 @@ export interface operations {
             /** @enum {string} */
             kind: "person" | "anonymous";
             may_admin: boolean;
+            may_open_secrets?: boolean;
             name: string;
             page_read_concurrency?: number;
             /** @enum {string} */

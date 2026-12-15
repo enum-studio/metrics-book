@@ -15,7 +15,7 @@ from metrics_book.brand.assets import ensure_inside
 from metrics_book.commands import project_unusable
 from metrics_book.conventions.load import load_conventions
 from metrics_book.conventions.render import render
-from metrics_book.init import COPIED, managed_files, write_file
+from metrics_book.init import COPIED, access_files, managed_files, write_file
 from metrics_book.init.agent_configs import agent_config_files
 from metrics_book.init.agents import ManagedBlockError, with_managed_block
 from metrics_book.init.managed_lock import (
@@ -41,6 +41,14 @@ from metrics_book.upgrade.stack_file import set_top_level
 # Core macro files mb init copies and the core owns: mb upgrade writes each one
 # a project lacks and rewrites one it has to the core's version.
 ADDED_MACROS = ("transform/macros/json_values.sql",)
+# The policies of the Secrets section and their test (docs/decisions/access.md).
+# A project from before them has no rule for a secret, so Cerbos refuses
+# everyone, admins included.
+SECRET_POLICIES = (
+    "access/policies/secret.yaml",
+    "access/policies/secret_readers.yaml",
+    "access/tests/secret_test.yaml",
+)
 MACRO_NAME = re.compile(r"{%[-+]?\s*macro\s+(\w+)")
 JINJA_COMMENT = re.compile(r"{#.*?#}", re.DOTALL)
 
@@ -109,6 +117,49 @@ def project_macro_files(root: Path) -> list[Path]:
     return sorted(found)
 
 
+def has_secret_policy(root: Path) -> bool:
+    """Whether a policy file of any name holds the rules for secrets or the
+    secret_readers roles. One that cannot be read here may hold them, so it counts:
+    nothing is written beside it. That is a file that does not parse, which mb
+    check refuses, and a link out of the project, which the staged copy breaks."""
+    for path in sorted((root / "access/policies").rglob("*")):
+        if path.suffix not in (".yaml", ".yml", ".json"):
+            continue
+        if path.is_symlink() and not path.exists():
+            return True
+        if not path.is_file():
+            continue
+        try:
+            document = parse_yaml(path.name, path.read_text(newline=""))
+        except (ProjectError, OSError, UnicodeError):
+            return True
+        for key, field, name in (
+            ("resourcePolicy", "resource", "secret"),
+            ("derivedRoles", "name", "secret_readers"),
+        ):
+            policy = document.get(key) if isinstance(document, dict) else None
+            if isinstance(policy, dict) and policy.get(field) == name:
+                return True
+    return False
+
+
+def add_secret_policies(root: Path) -> tuple[str, ...]:
+    """Writes the Secrets section's policies and their test into a project that has
+    no file of any of those names, and names them. A project that has one decides
+    for itself, so nothing is written beside it and nothing is replaced."""
+    policies = root / "access/policies"
+    names = {Path(relative).stem for relative in SECRET_POLICIES}
+    if not policies.is_dir() or any(
+        path.stem in names for path in (root / "access").rglob("*.y*ml")
+    ):
+        return ()
+    shipped = access_files()
+    for relative in SECRET_POLICIES:
+        ensure_inside(root, root / relative)
+        write_file(root / relative, shipped[relative])
+    return SECRET_POLICIES
+
+
 def refuse_macro_conflicts(root: Path) -> None:
     """Refuses before any write when a project macro in another file takes the
     name of a macro a core macro file defines, which dbt would reject as a
@@ -142,6 +193,9 @@ class UpgradePlan:
     changelog: tuple[ChangelogEntry, ...]
     tracked_managed: tuple[str, ...]
     git_directory: Path | None = None
+    # The project has had a Secrets policy, so one that is gone was deleted. Also
+    # true for a shallow clone, whose history cannot show that it has not.
+    had_secret_policy: bool = False
 
 
 @dataclass(frozen=True)
@@ -149,6 +203,10 @@ class UpgradeOutcome:
     kept: tuple[str, ...]
     # What each migration did and left for the agent, by from_format.
     migrated: tuple[dict[str, object], ...] = ()
+    # The policy files it added, for the person who reviews who may do what.
+    policies: tuple[str, ...] = ()
+    # The Secrets policies the project lacks and did not get.
+    policies_missing: tuple[str, ...] = ()
 
 
 def plan_upgrade(
@@ -265,6 +323,13 @@ def plan_upgrade(
     tracked = _git(
         root, "ls-files", "-z", ".metrics_book/standards", ".metrics_book/stack"
     )
+    shallow = _git(root, "rev-parse", "--is-shallow-repository").strip() == "true"
+    # --full-history: without it git skips a merged side that added and deleted one.
+    had_secret_policy = shallow or bool(
+        _git(
+            root, "rev-list", "-1", "--full-history", "HEAD", "--", *SECRET_POLICIES[:2]
+        )
+    )
     return UpgradePlan(
         core,
         target,
@@ -274,6 +339,7 @@ def plan_upgrade(
         entries,
         tuple(filter(None, tracked.split("\0"))),
         Path(_git(root, "rev-parse", "--absolute-git-dir").strip()),
+        had_secret_policy,
     )
 
 
@@ -470,4 +536,11 @@ def apply_upgrade(
     for target in kept:
         document["files"][target] = f"sha256:{sha256(generated[target].encode())}"
     path.write_text(HEADER + yaml.safe_dump(document, sort_keys=False))
-    return UpgradeOutcome(tuple(kept), tuple(migrated))
+    present = has_secret_policy(root)
+    added = () if present or plan.had_secret_policy else add_secret_policies(root)
+    return UpgradeOutcome(
+        tuple(kept),
+        tuple(migrated),
+        added,
+        () if present or added else SECRET_POLICIES[:2],
+    )

@@ -391,8 +391,10 @@ Two routes, both `GET`, with no parameters:
 
 - `/api/v1/admin/secrets` answers `summary`, `containers` and `secrets` (the
   rows the person may list), and `not_shown`, how many more there are.
-- `/api/v1/admin/secrets/hints` answers `{hints: {NAME: "k3P9"}}` for the names
-  the person may see hints of.
+- `/api/v1/admin/secrets/hints` answers
+  `{hints: {NAME: [{container: "jobs", hint: "k3P9"}]}}` for the names the person
+  may see hints of: one entry for each container that has a hint to show, in the
+  order of the secret's `containers`, and an empty list when none has.
 
 They are separate so that the first one's SQL never selects the hint column:
 a person without Hints cannot be sent one by a mistake in a filter. No route
@@ -440,8 +442,8 @@ log that cannot be written is a 503, as for other admin reads.
 |---|---|
 | Open allowed or refused | `open_secrets`, resource `secret/section` |
 | Names answered | `list_secrets`: the project commit and the positions of the secrets listed, such as `{commit, secrets: [3, 17]}`, in `after` (a new field of the audit writer, limited to these two actions) |
-| Hints answered | `read_secret_hints`: the same, for the secrets whose hints were sent |
-| A caller refused by S6 | `deny`, with the reason code, such as `service_account` |
+| Hints answered | `list_secrets` for every name in the answer, then `read_secret_hints`: the same, for the secrets whose hints were sent |
+| A caller refused by S6 | `open_secrets`, `deny`, with the reason code, such as `service_account`. Two are stopped before the service: an anonymous visitor gets a 401 and no row here, and someone viewing as another person gets the impersonation guard's own row |
 
 **No audit row holds a name or a hint.** A position is the secret's place in
 `catalog/secrets.json`, whose order is fixed by the commit: the core's names
@@ -530,9 +532,11 @@ from the other containers, and testing whether a credential still works.
 - **Policies.** A project owns its copy, so an upgraded one has no rule for
   `secret`, and Cerbos refuses what no rule allows: the page stays hidden from
   everyone, admins included. `mb upgrade` writes `secret.yaml`,
-  `secret_readers.yaml` and their tests when the project has no file of those
-  names, says so, and replaces nothing. `mb access policies sync` is the manual
-  way. The first person to see the page is then an admin, after that pull
+  `secret_readers.yaml` and their tests when the project has never had them and no
+  file of its own holds such a policy under another name. It says so, and
+  replaces nothing. A project that deleted them, and a shallow clone, whose
+  history cannot tell, get nothing and are told. `mb access policies sync` is
+  the manual way. The first person to see the page is then an admin, after that pull
   request is merged.
 - **Database.** One migration adds the tables and the function. An older jobs
   image sends no report, and the page says jobs has not reported.
