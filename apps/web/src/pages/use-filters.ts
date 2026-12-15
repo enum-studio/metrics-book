@@ -219,6 +219,7 @@ export function useSharedFilters({
       void navigate({
         search: (previous: FilterSearch) => ({ ...previous, ...fill }),
         replace: true,
+        resetScroll: false,
       });
       return;
     }
@@ -237,6 +238,7 @@ export function useSharedFilters({
       void navigate({
         search: (previous: FilterSearch) =>
           clearedSearch(pagesSearch({ ...previous }), declared),
+        resetScroll: false,
       });
     },
   };

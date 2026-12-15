@@ -69,6 +69,7 @@ function useFilterAddress() {
         ),
         ...(value !== undefined && { [name]: value }),
       }),
+      resetScroll: false,
     });
 }
 
