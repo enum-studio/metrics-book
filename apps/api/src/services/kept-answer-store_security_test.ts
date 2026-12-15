@@ -5,6 +5,7 @@ import { createLogger } from "../log.js";
 import {
   keptAnswerStore,
   maskKeyId,
+  MASKING_RULES,
   STORED_ANSWER_BYTES,
   type StoredRowsParts,
 } from "./kept-answer-store.js";
@@ -44,7 +45,12 @@ const PARTS: StoredRowsParts = {
 };
 
 const apiProcess = (
-  options: { compiler?: string | null; key?: Buffer; totalBytes?: number } = {},
+  options: {
+    compiler?: string | null;
+    key?: Buffer;
+    totalBytes?: number;
+    maskingRules?: number;
+  } = {},
 ) =>
   keptAnswerStore({
     pool,
@@ -57,6 +63,9 @@ const apiProcess = (
     maskingKey: options.key ?? Buffer.from("0f".repeat(32), "hex"),
     logger,
     ...(options.totalBytes !== undefined && { totalBytes: options.totalBytes }),
+    ...(options.maskingRules !== undefined && {
+      maskingRules: options.maskingRules,
+    }),
   });
 
 describe("the kept answer store", () => {
@@ -69,7 +78,7 @@ describe("the kept answer store", () => {
     expect(await next.rows(PARTS)).toEqual([[["1"]], [["2"]]]);
   });
 
-  it("reads nothing under another compiler, mask set, masking key, runs or day", async () => {
+  it("reads nothing under another compiler, mask set, masking key, masking rules, runs or day", async () => {
     const first = apiProcess();
     first.keep(KEY, HEADER, PARTS, [[["1"]]]);
     await first.flush();
@@ -84,6 +93,9 @@ describe("the kept answer store", () => {
     expect(await next.rows({ ...PARTS, sql: "select 2 as n" })).toBeUndefined();
     const rekeyed = apiProcess({ key: Buffer.from("1e".repeat(32), "hex") });
     expect(await rekeyed.rows(PARTS)).toBeUndefined();
+    // A release that masks more never finds a row an earlier one masked.
+    const stricter = apiProcess({ maskingRules: MASKING_RULES + 1 });
+    expect(await stricter.rows(PARTS)).toBeUndefined();
     expect(await next.rows(PARTS)).toEqual([[["1"]]]);
   });
 

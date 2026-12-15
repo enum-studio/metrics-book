@@ -4086,10 +4086,11 @@ only the warehouse run is skipped.
   exposure as `query_result`'s stored answers, which are kept masked for
   their owner for 24 hours.
 - **Rows are masked once.** A stored row is sent as stored: masking it again
-  would hash a keyed hash. Its key holds the mask set and a fingerprint of
-  the masking key (a SHA-256 over a fixed prefix and the key, never the
-  key), so rows masked under another key, or for another mask set, are never
-  found. `query-masking_security_test.ts` proves a replay in the next
+  would hash a keyed hash. Its key holds the mask set, a fingerprint of the
+  masking key (a SHA-256 over a fixed prefix and the key, never the key) and
+  the version of the masking rules (`MASKING_RULES`, raised by each change
+  that masks more), so rows masked under another key, for another mask set or
+  by an earlier release's rules are never found. `query-masking_security_test.ts` proves a replay in the next
   process gives a viewer the same keyed hashes as a run, and a clear reader
   no masked rows.
 - **Found only as memory finds them.** A header is found by the request's
@@ -4844,11 +4845,24 @@ passthrough_not_allowed` with the field and the function, after Cerbos and
   `count_only` and `deny` only. An ad hoc field, and a field the
   catalog does not list, such as a measure its model's map leaves out, takes
   every tag of the models it reads, or of the whole catalog for a model whose
-  mart the catalog cannot name. One ad hoc measure does not: a listed metric
-  limited to dates, `m0: metric | where(f >= @a, f <= @b)`, is the number the
-  metric answers under those filters, so it takes the metric's tags and those
-  of each field in the `where`. The api reads that only from the exact text
-  the page planner and goals write (`filtered-metrics.ts`). Beside it the
+  mart the catalog cannot name. One made by an aggregate or a window, or that
+  reads no column, also takes the tags of every field the query names that sit
+  on no column it reads, such as a metric's own `policy:` tag, and is denied
+  where one does not fit. The plan checker says which those are: every call
+  off its list of plain functions (`PLAIN_FUNCTIONS`, `masked-plan.ts`), a
+  median included. No aggregate may be filtered or sorted on while the query
+  names a field with such a masked tag, unless the tag's `aggregates` is
+  `allowed`. A name counts in the AQL and in the parts of the structured input
+  anfra reads as AQL, never in a filter's values. It counts at the end of a
+  longer word too, unless that word is itself a listed field joined by an
+  underscore (`plan_x` is no `x`); a field of another model with the same name
+  counts, which masks more. One ad hoc
+  measure takes neither: a listed metric limited to dates,
+  `m0: metric | where(f >= @a, f <= @b)`, is the number the metric answers
+  under those filters, so it takes the metric's tags and those of each field
+  in the `where` and in the query's own `filters`. The api reads that only
+  from the exact text the page planner and goals write
+  (`filtered-metrics.ts`). Beside it the
   query's structured input may hold only what a page and its export write:
   `is` filters on a plain `model.field`, with a value and no modifier or
   aggregation, and an export's pinned periods of one date field as a

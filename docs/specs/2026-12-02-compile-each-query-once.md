@@ -199,8 +199,8 @@ Kept answers are now also kept in Postgres (`kept_answer`, beside
 `compiled_sql`), read when memory misses:
 
 - A header under the request's key and the compiler; rows under the proved
-  SQL, the runs in force, the UTC day, the limits, the mask set and the
-  masking key's fingerprint.
+  SQL, the runs in force, the UTC day, the limits, the mask set, the
+  masking key's fingerprint and the version of the masking rules.
 - Rows are kept masked for their mask set, and only for a mask set that
   unmasks no tag. A replay of stored rows is not masked again, so every row
   carries an HMAC under a key derived from the masking key, checked before

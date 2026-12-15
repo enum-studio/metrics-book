@@ -68,6 +68,12 @@ export type MaskedOutput = {
   reads: string[];
   /** The column is the year of a `year`-masked column, which its mask equals. */
   yearKey: boolean;
+  /**
+   * A call other than a plain function of its arguments (PLAIN_FUNCTIONS) made
+   * the value, through every CTE: an aggregate `aggregates` names or not, such
+   * as a median, or a window.
+   */
+  computed: boolean;
 };
 
 class MaskRefusal extends Error {
@@ -96,6 +102,8 @@ type Value = {
   year: boolean;
   /** Unattributed semantic tags an aggregate may carry, each with its field. */
   sem: Map<string, string>;
+  /** See MaskedOutput. */
+  computed: boolean;
 };
 type Relation =
   | {
@@ -140,6 +148,50 @@ const OTHER_AGGREGATES = new Set([
   "bool_or",
   ...ORDERED_PICKS,
 ]);
+// The functions of the list below that give one value for each row they read.
+// Any other call counts as an aggregate, so one this list misses is masked.
+const PLAIN_FUNCTIONS: ReadonlySet<string> = new Set([
+  // Numbers.
+  "abs",
+  "ceil",
+  "floor",
+  "round",
+  "trunc",
+  "sign",
+  "sqrt",
+  "power",
+  "pow",
+  "exp",
+  "ln",
+  "log",
+  "log10",
+  "log2",
+  "mod",
+  // Text.
+  "lower",
+  "upper",
+  "length",
+  "trim",
+  "ltrim",
+  "rtrim",
+  "concat",
+  "substring",
+  "substr",
+  "left",
+  "right",
+  "replace",
+  "lpad",
+  "rpad",
+  "strpos",
+  // Dates and times.
+  "date_trunc",
+  "date_part",
+  "extract",
+  "timezone",
+  "strftime",
+  "to_char",
+  "date_diff",
+]);
 /**
  * The only functions a plan may call while a tag is masked (P-C1). Each reads
  * nothing but its arguments, so the checker sees every column whose value
@@ -181,46 +233,7 @@ const OTHER_AGGREGATES = new Set([
 export const MASKED_PLAN_FUNCTIONS: ReadonlySet<string> = new Set([
   ...AGGREGATE_FUNCTIONS,
   ...OTHER_AGGREGATES,
-  // Numbers.
-  "abs",
-  "ceil",
-  "floor",
-  "round",
-  "trunc",
-  "sign",
-  "sqrt",
-  "power",
-  "pow",
-  "exp",
-  "ln",
-  "log",
-  "log10",
-  "log2",
-  "mod",
-  // Text.
-  "lower",
-  "upper",
-  "length",
-  "trim",
-  "ltrim",
-  "rtrim",
-  "concat",
-  "substring",
-  "substr",
-  "left",
-  "right",
-  "replace",
-  "lpad",
-  "rpad",
-  "strpos",
-  // Dates and times.
-  "date_trunc",
-  "date_part",
-  "extract",
-  "timezone",
-  "strftime",
-  "to_char",
-  "date_diff",
+  ...PLAIN_FUNCTIONS,
   // Windows.
   "row_number",
   "rank",
@@ -249,6 +262,7 @@ const emptyValue = (): Value => ({
   cols: new Set(),
   year: false,
   sem: new Map(),
+  computed: false,
 });
 // A merge stays a year key only when every value carrying a masked tag is one.
 const merge = (values: readonly Value[]): Value => {
@@ -260,6 +274,7 @@ const merge = (values: readonly Value[]): Value => {
     for (const fn of value.fns) out.fns.add(fn);
     for (const col of value.cols) out.cols.add(col);
     for (const [tag, field] of value.sem) out.sem.set(tag, field);
+    out.computed ||= value.computed;
   }
   out.year = carrying.length > 0 && carrying.every((value) => value.year);
   return out;
@@ -652,6 +667,7 @@ function aggregate(
   for (const [tag, field] of c.tags.unattributed ?? []) out.sem.set(tag, field);
   // An aggregate over an aggregated CTE column only carries it through.
   if (!carried) out.fns.add(fn);
+  out.computed = true;
   return out;
 }
 // A string constant, folded: a time zone's name or a format.
@@ -848,7 +864,13 @@ function evaluate(
         windowField,
         `Leave the masked field out of the window function. ${windowField} is masked for you.`,
       );
-    return { ...inside, bare: false, year: false };
+    return {
+      ...inside,
+      bare: false,
+      year: false,
+      computed:
+        inside.computed || !!call.over || !builtin || !PLAIN_FUNCTIONS.has(fn),
+    };
   }
   if (node.NullTest && context === "having") {
     const inside = evaluate(
@@ -1234,6 +1256,7 @@ export async function verifyMaskedPlan(
       aggregates: [...value.fns].sort(),
       reads: [...value.cols].sort(),
       yearKey: value.raw.size > 0 && yearOnly(c, value),
+      computed: value.computed,
     }));
   } catch (error) {
     if (!(error instanceof MaskRefusal) || error.tag === "")

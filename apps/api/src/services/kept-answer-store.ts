@@ -38,6 +38,14 @@ const DROPPED_MS = 60_000;
 /** Writes waiting at most; past this an answer is not kept here. */
 const PENDING_WRITES = 32;
 
+/**
+ * The version of the rules that mask a row. Kept rows are masked once and
+ * outlive the process, so add one whenever query-masking.ts or masked-plan.ts
+ * masks or refuses more than before: rows masked by older rules are then
+ * never found.
+ */
+export const MASKING_RULES = 2;
+
 /** What finds one mask set's rows: keptRowsKey's parts. */
 export type StoredRowsParts = Parameters<typeof keptRowsKey>[0];
 
@@ -105,11 +113,13 @@ export function keptAnswerStore(options: {
   now?: () => number;
   /** For tests: the byte bound of all rows together. */
   totalBytes?: number;
+  /** For tests: the masking rules of another release. */
+  maskingRules?: number;
 }) {
   const { pool, compiler, logger } = options;
   const now = options.now ?? Date.now;
   const totalBytes = options.totalBytes ?? STORED_ANSWERS_BYTES;
-  const keyId = maskKeyId(options.maskingKey);
+  const masked = `${maskKeyId(options.maskingKey)}|${String(options.maskingRules ?? MASKING_RULES)}`;
   // Without a masking key nothing is kept or read here: no row could be MACed.
   const macKey =
     options.maskingKey === undefined ? undefined : macKeyOf(options.maskingKey);
@@ -148,7 +158,7 @@ export function keptAnswerStore(options: {
       .catch(failed("delete"));
   };
   const rowsKey = (parts: StoredRowsParts) =>
-    keptRowsKey({ ...parts, mask: `${parts.mask}|${keyId}` });
+    keptRowsKey({ ...parts, mask: `${parts.mask}|${masked}` });
   const read = async (
     kind: "header" | "rows",
     key: string,

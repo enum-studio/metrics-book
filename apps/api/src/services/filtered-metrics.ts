@@ -84,6 +84,7 @@ export function filteredMetrics(
   const [, dimension, probe, measures, clause = ""] = EXPLORE.exec(aql) ?? [];
   if (measures === undefined) return none;
   for (const [, field = ""] of clause.matchAll(BOUNDS)) filtered.push(field);
+  const shared = [...new Set(filtered)];
   const found = new Map<string, FilteredMetric>();
   const aliases = new Set([
     ...(dimension === undefined ? [] : [dimension]),
@@ -98,7 +99,7 @@ export function filteredMetrics(
   ] of measures.matchAll(MEASURES)) {
     if (aliases.has(alias)) return none;
     aliases.add(alias);
-    found.set(alias, { metric, fields: [...new Set([from, to, ...filtered])] });
+    found.set(alias, { metric, fields: [...new Set([from, to, ...shared])] });
   }
   for (const { metric } of found.values())
     if (aliases.has(metric.toLowerCase())) return none;

@@ -321,6 +321,7 @@ describe("the checker", () => {
         aggregates: [],
         reads: [`${orders}.customer_id`],
         yearKey: false,
+        computed: false,
       },
     ]);
     // The outer MAX over each CTE's aggregate carries the inner function only.
@@ -331,6 +332,7 @@ describe("the checker", () => {
         aggregates: [],
         reads: [`${orders}.shipping_country_code`],
         yearKey: false,
+        computed: false,
       },
       {
         name: "n",
@@ -338,6 +340,7 @@ describe("the checker", () => {
         aggregates: ["count"],
         reads: [`${orders}.customer_id`],
         yearKey: false,
+        computed: true,
       },
       {
         name: "q",
@@ -345,8 +348,43 @@ describe("the checker", () => {
         aggregates: ["sum"],
         reads: [`${lines}.quantity`],
         yearKey: false,
+        computed: true,
       },
     ]);
+  });
+  it("says which output an aggregate or window made, through a CTE and around it", async () => {
+    const from = `from ${orders} as o`;
+    const made: [string, boolean][] = [
+      [`select o.order_id as c ${from}`, false],
+      [`select upper(o.shipping_country_code) as c ${from}`, false],
+      [
+        `select date_trunc('month', cast(o.order_created_date as timestamp)) as c ${from}`,
+        false,
+      ],
+      [`select sum(o.order_total) * 2 as c ${from}`, true],
+      [
+        `select percentile_cont(0.5) within group (order by o.order_total) as c ${from}`,
+        true,
+      ],
+      [`select coalesce(median(o.order_total), 0) as c ${from}`, true],
+      [`select stddev(o.order_total) as c ${from}`, true],
+      [
+        `select lag(o.order_total) over (order by o.order_id) as c ${from}`,
+        true,
+      ],
+      [
+        `with a as (select median(o.order_total) as m ${from}) select a.m * 1 as c from a`,
+        true,
+      ],
+      [
+        `with a as (select median(o.order_total) as m ${from}) select max(a.m) as c from a`,
+        true,
+      ],
+    ];
+    for (const [text, computed] of made) {
+      const [output] = await verifyMaskedPlan(text, tagged(sha));
+      expect(output?.computed, text).toBe(computed);
+    }
   });
   it("passes every plan when the caller may unmask the tag", async () => {
     for (const name of sql.keys())
