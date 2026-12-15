@@ -159,6 +159,10 @@ model a query reads, or the check cannot say that it locked every column below
 the one at fault, the query is still refused by the name. The lineage step
 records which is which, so this starts with the first chain after the upgrade.
 
+A question about a metric or dataset that a team owns reaches that team again when its
+people joined by invitation. It went to the admins instead once the invitations' dates
+had passed, unless the team had a curated home.
+
 A metric's targets follow its value. Where a policy tag withholds a metric from
 you, its targets are now withheld too, with the same refusal: on the Targets
 tab, in `mb budgets list`, over the API and MCP, and in every figure that reads
