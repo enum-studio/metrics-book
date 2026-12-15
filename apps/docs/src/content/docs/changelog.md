@@ -16,6 +16,9 @@ says why it has no total. `totals: true` keeps its meaning, everything the page'
 select, so existing pages show the same numbers. The screen, the CSV and
 `get_page` name which total they show.
 
+`mb pages plan` works again. Since 0.5.13 it stopped with `KeyError: 'content'`
+before it asked the API for the plan.
+
 A table column with `bar: true` starts on the left, with its amounts right
 after the bars, so bars and amounts line up down the column.
 
