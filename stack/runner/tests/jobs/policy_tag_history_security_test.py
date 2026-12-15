@@ -251,6 +251,27 @@ def test_a_rollback_past_the_rebuild_brings_the_older_rows_back(
     assert found[MART].columns == {"id": {"salary"}}
 
 
+def test_a_rollback_that_names_no_run_leaves_no_rebuild(history: History) -> None:
+    history.build(kept=())
+    assert MART not in history.found()
+    history.start()
+    history.step("rollback", "rollback")
+    assert unknown(history.found(), MART)
+
+
+def test_an_older_cores_rebuild_of_the_table_by_another_model_is_not_this_models(
+    history: History,
+) -> None:
+    run = history.build(kept=None, full_refresh=True)
+    assert MART not in history.found()
+    history.owner.execute(
+        "update policy_tag_lineage_column set node_id = 'dbt_column:fct_sales.id' "
+        "where run_id = %s and relation = 'fct_orders'",
+        (run,),
+    )
+    assert unknown(history.found(), MART)
+
+
 def test_a_build_without_a_record_counts_for_a_table_it_may_have_left(
     history: History,
 ) -> None:
