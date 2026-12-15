@@ -421,13 +421,15 @@ const figureName = (ref: FigureRef, metric = ref.metric) => {
 
 /**
  * Limits and faults that answer below 429: an answer over its size, a mart that
- * is not built or a full disk, and a result that could not be kept.
+ * is not built or a full disk, a result that could not be kept, and a warehouse
+ * limit that stops every query.
  */
 const ENDS_THE_READ = new Set([
   "answer_over_share",
   "answer_too_large",
   "engine_query_failed",
   "result_publication_failed",
+  "warehouse_resources.unbounded",
 ]);
 
 /** A request refused for what it asks, not for a limit, an outage or a failed audit. */

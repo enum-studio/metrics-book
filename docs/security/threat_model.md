@@ -1963,6 +1963,8 @@ Passed reports require exactly one ops/result step, at most 1 MiB, the run's
 git_sha and a matching report kind. There is no content hash of this database
 report. The API trusts jobs_rw and does not scrub scalar strings a second time.
 Failed/skipped requests expose fixed metadata, not run.error or log_tail.
+The doctor's version_setup item names a failed run's step and only the leading
+code or exception name of run.error, cut in SQL, never its message.
 
 Budget checks use createOpsAction for ops/read on budgets. Their read-only,
 repeatable-read transaction has a 5-second statement timeout. They disclose
@@ -3621,10 +3623,24 @@ from runtime resolution to the merge.
   runner's session could still set the setting. A compromised runner
   session holding those locks can still write a false record for the run it
   is building; the catalog_node tags it already writes carry the same trust.
-  A query matches flags
-  by column name across marts, so it may deny a same-named column of another
-  mart: over-denial is the safe failure. A disagreement with `mb check`
-  (another dialect, more warehouse columns) can only add flags.
+  A query matches a flag to its own model and column where the plan binds in
+  full (`refuseLockedReads`, 15 December 2026): `bindPlan` proves which recorded
+  relation each reference reads, as DuckDB and Postgres both bind it, so a flag
+  no longer refuses another mart's column of the same name. Wherever that proof
+  is missing the flag still counts by column name across marts: a star of a
+  served relation, a plan the binder refuses or cannot read, a served run that
+  recorded no columns or not which model a relation is, and a dimension whose
+  catalog was not synced since the served run or names a column that run did
+  not record. So does a flag the lineage step does not mark `carried`, such as
+  one on a column that lacks a tag declared below it
+  (`policy_tags.upstream_untagged`), one on a model whose columns it cannot
+  name, or any an older core wrote: another model that reads the column may hold
+  the value with no flag, so only the name gives that model away, and a renamed
+  copy there is not caught. A name an aliased join offers counts for
+  every relation behind the join. Over-denial stays the safe failure. Tests:
+  `locked-reads_security_test.ts`, `query-masking_security_test.ts`. A
+  disagreement with `mb check` (another dialect, more warehouse columns) can
+  only add flags.
 - **Flags exist before a generation is served, 29 November 2026.** The check
   runs as its own step, `policy_tag_lineage`, so a run is load, transform,
   policy tag lineage, publish, catalog. The step reads this run's own
@@ -10071,7 +10087,15 @@ Entity previews query the first
 ascending value from the page's declared datasets as that account and role.
 No visible value records `preview_entity_empty`. A slash, backslash, control
 character, "." or ".." records `preview_entity_invalid`. Both skip the render
-and remove its PNG.
+and remove its PNG. A page with a needed filter is drawn with that filter's
+first value, read the same way and from the page's own datasets alone: the
+first that is not empty or overlong among the first five of each dataset. None
+records `preview_filter_empty` and skips it too, and so does a role that sees
+the dimension masked: a masked text is never taken as the value. The stored
+PNG may then show the figures of one named person or customer, as an entity
+page's does. Downloading it takes the same role, the page, and query access to
+every dataset the page declares. The value travels in the `/page-preview`
+address, which the request log keeps as a route pattern only.
 
 The internal `report_preview` network has exactly `api` and `jobs`. It adds
 no access to Cerbos or Postgres beyond jobs' existing `data` network.

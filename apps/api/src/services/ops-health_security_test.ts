@@ -278,8 +278,9 @@ const server = createServer((request, response) => {
   );
 });
 let origin: URL;
-const health = (url: URL | null = origin) =>
+const health = (url: URL | null = origin, startedAt?: Date) =>
   createOpsHealth({
+    startedAt,
     externalCheckUrl: null,
     corePattern: () => Promise.resolve(corePattern),
     pool,
@@ -887,6 +888,110 @@ it.each(["catalog", "first_job", "restore_test"])(
     expect(field(await health().doctor(reader), name)?.passed).toBe(false);
   },
 );
+it("a version still being set up is named beside its failing checks, never instead of them", async () => {
+  await record("backup");
+  await record("restore_test");
+  const WAITING = ["catalog", "deployment", "first_job", "transform_freshness"];
+  // Its many reads would use up the shared reader's request limit.
+  const own = await person(["ops_reader"]);
+  const runner = await migrator.connect();
+  const lock = (id: string) =>
+    runner.query(
+      "select pg_advisory_lock(hashtext('metrics_book.run'),hashtext($1))",
+      [id],
+    );
+  const request = randomUUID();
+  const read = async (startedAt?: Date) => {
+    const report = await health(origin, startedAt).doctor(own);
+    for (const name of WAITING)
+      expect(field(report, name)).toMatchObject({ passed: false });
+    expect(JSON.stringify(report)).not.toContain("PRIVATE");
+    const item = report.items.find((entry) => entry.kind === "version_setup");
+    expect(item?.name).toBe(SHA);
+    expect(String(item?.values.checks).split(",")).toEqual(
+      expect.arrayContaining(WAITING),
+    );
+    return item?.values;
+  };
+  try {
+    expect(await read()).toMatchObject({ status: "starting", job: null });
+    expect(await read(new Date(Date.now() - 600_000))).toMatchObject({
+      status: "not_started",
+    });
+    await migrator.query(
+      "insert into job_request(id,job,args,trigger,requested_by) values($1,'catalog',$2,'deploy','worker')",
+      [request, { git_sha: "b".repeat(40) }],
+    );
+    // Another version's deploy request is not this one's.
+    expect(await read()).toMatchObject({ status: "starting" });
+    await migrator.query("update job_request set args=$2 where id=$1", [
+      request,
+      { git_sha: SHA },
+    ]);
+    expect(await read()).toMatchObject({ status: "queued", job: "catalog" });
+    await migrator.query("delete from job_request where id=$1", [request]);
+    const chain = await seed("chain", "running", 1200);
+    await lock(chain);
+    expect(await read()).toMatchObject({
+      status: "running",
+      job: "chain",
+      run_id: chain,
+    });
+    // The runner is gone, so the run will never end.
+    await runner.query("select pg_advisory_unlock_all()");
+    expect(await read()).toMatchObject({
+      status: "failed",
+      error: "runner_stopped",
+    });
+    // Only the error's own name leaves the database, with the step it was in.
+    await migrator.query(
+      "update run set status='failed',finished_at=now(),error='dbt_build_failed: PRIVATE value 42' where id=$1",
+      [chain],
+    );
+    await migrator.query(
+      "insert into run_step(run_id,name,kind,started_at,wall_ms,status,log_tail) values($1,'build','dbt_build',now(),1,'failed','PRIVATE'),($1,'model.shop.orders','dbt_model',now(),1,'failed','PRIVATE')",
+      [chain],
+    );
+    expect(await read()).toMatchObject({
+      status: "failed",
+      job: "chain",
+      error: "dbt_build_failed",
+      step: "model.shop.orders",
+    });
+    for (const [error, shown] of [
+      ["PRIVATE value 42", null],
+      ["the runner stopped mid-run", "runner_stopped"],
+    ]) {
+      await migrator.query("update run set error=$2 where id=$1", [
+        chain,
+        error,
+      ]);
+      expect(await read()).toMatchObject({ status: "failed", error: shown });
+    }
+    // A later skip says nothing about the version.
+    await seed("chain", "skipped", 40);
+    expect(await read()).toMatchObject({ status: "failed", run_id: chain });
+    // The same job tried again leaves its failure behind while it runs.
+    const retry = await seed("chain", "running", 35);
+    await lock(retry);
+    expect(await read()).toMatchObject({ status: "running", run_id: retry });
+    // A passed transform or chain ends the setup: what fails from then on
+    // speaks for itself.
+    const built = await seed("transform", "passed", 30);
+    for (const job of ["transform", "chain"]) {
+      await migrator.query("update run set job=$2 where id=$1", [built, job]);
+      expect(
+        (await health().doctor(own)).items.filter(
+          (entry) => entry.kind === "version_setup",
+        ),
+      ).toEqual([]);
+    }
+  } finally {
+    await runner.query("select pg_advisory_unlock_all()");
+    runner.release();
+    await migrator.query("delete from job_request where id=$1", [request]);
+  }
+});
 it.each(["backup", "restore_test"] as const)(
   "%s needs recorded run evidence",
   async (job) => {

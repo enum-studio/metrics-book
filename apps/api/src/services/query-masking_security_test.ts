@@ -2354,6 +2354,55 @@ describe("a column the served run's lineage step flags (policy tags safety net)"
     }
   });
 
+  it("answers a query on another model while a column of the same name is flagged", async () => {
+    // 15 December 2026: one flagged model refused every query that read any
+    // column of one of its names (locked-reads_security_test.ts).
+    const other = "dbt_column:other_visits.shipping_country_code";
+    const serve = (relation?: string, carried?: string) =>
+      serveFlaggedRun(
+        migrator,
+        { [other]: { pii: { ...DETAIL.pii, ...(carried && { carried }) } } },
+        {
+          columns: {
+            [other]: { tags: [], ...(relation && { relation }) },
+            [FLAGGED]: { tags: [] },
+          },
+        },
+      );
+    const served = await serve("other_visits", "down");
+    try {
+      for (const principal of [viewer(), admin()])
+        await expect(
+          services().queries.queryDataset(principal, {
+            dataset,
+            aql: byCountry,
+          }),
+        ).resolves.toBeDefined();
+    } finally {
+      await served.drop();
+    }
+    for (const uncertain of [
+      // A run that names no relation may serve any model under any name.
+      () => serve(undefined, "down"),
+      // A flag not carried down may leave another model's column unflagged.
+      () => serve("other_visits"),
+    ]) {
+      const run = await uncertain();
+      try {
+        expect(
+          await refusal(
+            services().queries.queryDataset(admin(), {
+              dataset,
+              aql: byCountry,
+            }),
+          ),
+        ).toMatchObject(denied);
+      } finally {
+        await run.drop();
+      }
+    }
+  });
+
   it("refuses a stored answer's pages and CSV once a column is flagged after it was stored", async () => {
     const before = await serveFlaggedRun(migrator);
     const { queries } = services();

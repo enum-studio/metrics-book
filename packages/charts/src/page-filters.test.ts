@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   entityPagePath,
   guideRanges,
+  openFilters,
   pageFilters,
   segmentKey,
   trendComparisonName,
@@ -203,4 +204,30 @@ it("writes an entity's key as one segment of its page's path and reads it back",
     expect(segmentKey(entityPagePath("[store]", each))).toBe(each);
   // An address written by hand may leave a lone percent sign as it is.
   expect(segmentKey("50% off")).toBe("50% off");
+});
+
+it("leaves a needed filter open until it has the values the page takes", () => {
+  const customer: ShellFilter = {
+    name: "customer",
+    kind: "dimension",
+    dimension: "orders.customer",
+  };
+  const open = (filter: ShellFilter, search: FilterSearch) =>
+    openFilters([filter, { ...customer, name: "market" }], search).length > 0;
+  const one: ShellFilter = { ...customer, needed: "one" };
+  expect(open(one, {})).toBe(true);
+  expect(open(one, { customer: [] })).toBe(true);
+  expect(open(one, { customer: "" })).toBe(true);
+  expect(open(one, { customer: "Acme" })).toBe(false);
+  expect(open(one, { customer: ["Acme"] })).toBe(false);
+  expect(open(one, { customer: ["Acme", "Globex"] })).toBe(true);
+  const several: ShellFilter = { ...customer, needed: "several" };
+  expect(open(several, {})).toBe(true);
+  expect(open(several, { customer: ["Acme", "Globex"] })).toBe(false);
+  // A default is a value, until the address clears it.
+  expect(open({ ...one, default: "Acme" }, {})).toBe(false);
+  expect(open({ ...one, default: "Acme" }, { customer: [] })).toBe(true);
+  // A filter that is only listed or shown never holds the page back.
+  expect(open(customer, {})).toBe(false);
+  expect(open({ ...customer, show: "always" }, {})).toBe(false);
 });

@@ -65,6 +65,13 @@ on their import path. pytest's `pythonpath` setting does not set their
   no network to `docker exec` into; yields its name. `testkit.anfra.server(
   image, repo, mounts, name)`: `anfra serve` answering `core.status`; yields
   its URL. Both remove the container on exit. Tests never `docker run` anfra.
+- `testkit.api.server(project, database, cerbos_url=, anfra_url=, git_sha=)`:
+  the api from this checkout's source, for a Python test that asks what a person
+  reads without a whole stack. `testkit.api.bake(project, destination)` makes the
+  project it serves, with the catalogs `mb build` writes. `add_person(email,
+  roles)` and `client(email)` add and sign in a person through the api itself.
+  People stay in the database, so give it a server of the test's own. It needs
+  `pnpm install`.
 - `testkit.postgres.Database.url(role)`: the selected test role's connection
   URL, with the local socket relay used for operator access when supplied.
 - `Database.container_url(role)`: the URL a container uses instead, by the

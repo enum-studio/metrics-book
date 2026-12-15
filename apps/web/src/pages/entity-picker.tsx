@@ -1,7 +1,13 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { Check, ChevronsUpDown } from "lucide-react";
-import { type KeyboardEvent, useEffect, useRef, useState } from "react";
+import {
+  type KeyboardEvent,
+  type ReactNode,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 import { ApiError } from "../api/client";
 import { meQuery } from "../shell/theme";
 import { moveBetweenRows, Popover } from "../shell/popover";
@@ -10,8 +16,10 @@ import { readable, sentence } from "../shell/text";
 import type { Page } from "./data";
 import {
   entitiesQuery,
+  type Entity,
   entityHead,
   entityQuery,
+  openable,
   type EntityParameter,
   useEntityName,
   withEntity,
@@ -43,16 +51,28 @@ function usePaused(text: string) {
 }
 
 /**
- * The entities of a page by name, searched by name or key. Each row is a link
- * to the same page, or the same tab, for that entity. Enter opens the first.
+ * A dimension's values by name, searched by name or key, however many there
+ * are: past the first 1,000 a search asks the warehouse. `row` draws each one,
+ * told whether another shares its name. Enter takes the first.
  */
-function EntityList({
-  page,
+export function ChoiceList({
   parameter,
-  filters,
-  picked,
-}: PickerProps & { picked?: () => void }) {
-  const client = useQueryClient();
+  placeholder,
+  hidden,
+  accepts = () => true,
+  chosen = [],
+  row,
+}: {
+  parameter: EntityParameter;
+  placeholder: string;
+  /** What a reader whose values are masked is told. */
+  hidden: string;
+  /** Which of the values may be chosen here. */
+  accepts?: (key: string) => boolean;
+  /** Values already chosen: listed too when the data no longer holds them. */
+  chosen?: readonly string[];
+  row: (entity: Entity, shared: boolean) => ReactNode;
+}) {
   const rows = useRef<HTMLDivElement>(null);
   const [text, setText] = useState("");
   const search = text.trim();
@@ -77,6 +97,9 @@ function EntityList({
   const found = [
     ...new Map(
       [
+        ...(all.data === undefined || all.data.masked
+          ? []
+          : chosen.map((key) => ({ key, name: key }))),
         ...(all.data?.entities ?? []),
         ...(asks
           ? [...(rest.data?.entities ?? []), ...(exact.data?.entities ?? [])]
@@ -86,8 +109,9 @@ function EntityList({
   ]
     .filter(
       ({ key, name }) =>
-        name.toLowerCase().includes(sought) ||
-        key.toLowerCase().includes(sought),
+        accepts(key) &&
+        (name.toLowerCase().includes(sought) ||
+          key.toLowerCase().includes(sought)),
     )
     .sort((a, b) => a.name.localeCompare(b.name));
   // Two entities may share a name; their keys tell them apart.
@@ -105,7 +129,7 @@ function EntityList({
         type="search"
         className="field pop-search"
         aria-label={`Search ${what}`}
-        placeholder="Search by name or key"
+        placeholder={placeholder}
         autoComplete="off"
         value={text}
         onChange={(event) => {
@@ -114,7 +138,7 @@ function EntityList({
         onKeyDown={(event) => {
           if (event.key !== "Enter") return;
           event.preventDefault();
-          rows.current?.querySelector("a")?.click();
+          rows.current?.querySelector<HTMLElement>("a, button, input")?.click();
         }}
       />
       <RequestFailure error={error} />
@@ -126,44 +150,16 @@ function EntityList({
       {error === null && !all.isPending && !searching && found.length === 0 && (
         <p role="status" className="pop-note">
           {all.data?.masked === true
-            ? `The ${what} keys are hidden from you, so none can be opened here.`
+            ? hidden
             : search === ""
               ? "Nothing to choose from."
               : "Nothing matches."}
         </p>
       )}
       <div ref={rows} className="contents">
-        {found.map((each) => (
-          <Link
-            key={each.key}
-            to="/pages/$"
-            params={{
-              _splat: withEntity(page.path, parameter.name, each.key),
-            }}
-            search={filters}
-            className="opt-row no-underline"
-            title={each.key}
-            activeOptions={{ exact: true, includeSearch: false }}
-            activeProps={{}}
-            onClick={() => {
-              client.setQueryData(entityQuery(parameter, each.key).queryKey, {
-                entities: [each],
-                cut: false,
-                masked: false,
-              });
-              picked?.();
-            }}
-          >
-            <span className="min-w-0 truncate">{each.name}</span>
-            {each.key === parameter.value ? (
-              <Check size={16} aria-hidden="true" className="opt-check" />
-            ) : (
-              (names.get(each.name)?.length ?? 0) > 1 && (
-                <span className="opt-meta min-w-0 truncate">{each.key}</span>
-              )
-            )}
-          </Link>
-        ))}
+        {found.map((each) =>
+          row(each, (names.get(each.name)?.length ?? 0) > 1),
+        )}
       </div>
       {all.data?.cut === true && search === "" && (
         <p className="pop-note">
@@ -171,6 +167,59 @@ function EntityList({
         </p>
       )}
     </>
+  );
+}
+
+/**
+ * The entities of a page. Each row is a link to the same page, or the same
+ * tab, for that entity.
+ */
+function EntityList({
+  page,
+  parameter,
+  filters,
+  picked,
+}: PickerProps & { picked?: () => void }) {
+  const client = useQueryClient();
+  const what = readable(parameter.name).toLowerCase();
+  return (
+    <ChoiceList
+      parameter={parameter}
+      placeholder="Search by name or key"
+      hidden={`The ${what} keys are hidden from you, so none can be opened here.`}
+      accepts={openable}
+      row={(each, shared) => (
+        <Link
+          key={each.key}
+          to="/pages/$"
+          params={{
+            _splat: withEntity(page.path, parameter.name, each.key),
+          }}
+          search={filters}
+          className="opt-row no-underline"
+          title={each.key}
+          activeOptions={{ exact: true, includeSearch: false }}
+          activeProps={{}}
+          onClick={() => {
+            client.setQueryData(entityQuery(parameter, each.key).queryKey, {
+              entities: [each],
+              cut: false,
+              masked: false,
+            });
+            picked?.();
+          }}
+        >
+          <span className="min-w-0 truncate">{each.name}</span>
+          {each.key === parameter.value ? (
+            <Check size={16} aria-hidden="true" className="opt-check" />
+          ) : (
+            shared && (
+              <span className="opt-meta min-w-0 truncate">{each.key}</span>
+            )
+          )}
+        </Link>
+      )}
+    />
   );
 }
 

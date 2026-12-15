@@ -334,6 +334,8 @@ mart's config is `incremental_strategy: changed_rows`, its `unique_key`, and
   The template sets `materialized` to `incremental` on `duckdb` and `table`
   elsewhere.
 - **A sync** reads only a `table` mart. Build a small one over the fact.
+- **Prove a later run before you merge one.** A first build always looks right
+  (`sql.md`, Proving an incremental model).
 - **When you change one, rebuild it.** An incremental model keeps the rows
   earlier runs built, so your change reaches only the rows a later run writes.
   Rebuild it from scratch after you change its SQL, a seed or macro whose values

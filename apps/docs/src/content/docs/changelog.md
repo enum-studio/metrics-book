@@ -7,11 +7,38 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 ## Unreleased
 
+A trend's table and a `table` block are tables on every screen but a phone. In
+half a page they used to turn into a card per row. Now a narrow block keeps its
+rows and hides columns that do not fit, the last ones first, and a `table` block says how
+many it shows, such as `6 rows · 5 of 8 columns`. The first column always
+stays, and the column the table is sorted by goes last. On a phone, and where a
+table has no room on a slide or in an exported picture, each row is a card with
+every value.
+
+`trend`, `table`, `pivot` and `profit_and_loss` blocks have a View large button.
+It opens the same chart or table over the page with every column, from the
+numbers the block already read. In a trend you can switch between chart and
+table there too.
+
+A line chart no longer prints its range, first, last, lowest and highest number
+above the drawing. Screen readers still read that line.
+
 A dimension written without a `definition` keeps only the policy tags of the
 column of its own name, which is the column it reads. It used to take every tag
 of its model, so one tagged column hid every count and share built on the
 model's other columns from readers who see the tag masked. This applies after
 the next catalog sync.
+
+While the first jobs of a new version run, the Ops page shows one calm row, "A
+new version is being set up", with the job that is queued or running and since
+when. Catalog, Deployment, First job and Transform freshness used to stand
+under "Needs attention" until the first chain had passed, though nothing was
+wrong. If a job fails, runs for 6 hours, or none starts within 5 minutes, the
+row becomes a warning. It names a failed step and the kind of error. `mb ops doctor`,
+with `--strict` too, and `mb verify` still report those checks as failing until
+they pass. The doctor's answer has a new item, `version_setup`, that says where
+the version stands. Transform freshness past its limit now says how old the
+last load is, not that it has not finished.
 
 A number you may not see no longer takes the rest of its block with it. When a
 policy tag with `aggregates: deny` is masked for a reader, an open Page leaves
@@ -42,9 +69,35 @@ fails on such a script, with `preview_script_failed`.
 `mb templates copy` leaves out a term's domain when the project does not declare
 it, and says so in `left_out_domains`. The copied term used to fail `mb check`.
 
+A page can show its important filters on the bar. `{name: country, show: always}`
+in a page's `filters` keeps a dimension there at "All", one click from its
+values, instead of under "+ Filter". A reader can put it away with its cross,
+and the Default tab brings it back. `{name: customer, needed: one}`, or
+`needed: several`, marks one the page means nothing without: the page first
+offers its values to pick from and sends no query, and the choice can be
+changed but not removed. A page read, an export or `get_page` without it is
+refused with `pages.filter_needed`, which says what to pass, and
+`mb page list --json` lists it under `needed_filters`. Plain names keep their
+meaning. On every page "+ Filter" now goes away once it has nothing left to add.
+
+A drawn block no longer shows the browser's "Custom block" tooltip. Screen
+readers hear the block's title, or the page's.
+
 A linked folder in `terms/` is refused by the domains check and by
 `mb templates remove`, with what to do about it. Both ended with a traceback, as
 the domains check did on a broken link there.
+
+A PowerPoint export holds its page again. Since 0.5.0 every one came out as a
+single title slide without a title, because the exporter no longer found the
+page's sections. An export that cannot read the page now fails instead of
+giving an empty file.
+
+A column the policy tag check locks no longer takes other models down with it. A
+query is refused only when it reads the locked column of that model, and not when
+it reads another model's column of the same name. Where the api cannot tell which
+model a query reads, or the check cannot say that it locked every column below
+the one at fault, the query is still refused by the name. The lineage step
+records which is which, so this starts with the first chain after the upgrade.
 
 ## 0.5.15 (2026-12-15)
 

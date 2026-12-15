@@ -3,6 +3,12 @@ export type ShellFilter = {
   kind: "period" | "compare" | "currency" | "dimension";
   dimension?: string;
   default?: unknown;
+  /** The page keeps this dimension on its bar, with or without a value. */
+  show?: "always" | undefined;
+  /** The page reads nothing until this dimension has a value: one, or one or more. */
+  needed?: "one" | "several" | undefined;
+  /** Where a needed filter's values are listed, when the reader may query it. */
+  choices?: { dataset: string } | undefined;
 };
 export type QueryInput = {
   filters: {
@@ -189,6 +195,24 @@ export const dimensionDefault = ({
     typeof value === "boolean")
     ? list(String(value))
     : [];
+
+/**
+ * The needed filters a search leaves open: one with no value, or with several
+ * where the page takes one. Until there is none the page reads nothing, so the
+ * screen, the page read, the exports and the previews all ask here.
+ */
+export const openFilters = <T extends ShellFilter>(
+  filters: readonly T[],
+  search: FilterSearch,
+): T[] =>
+  filters.filter((filter) => {
+    if (filter.needed === undefined) return false;
+    const asked = search[filter.name];
+    const values = asked === undefined ? dimensionDefault(filter) : list(asked);
+    return (
+      values.length === 0 || (filter.needed === "one" && values.length > 1)
+    );
+  });
 
 /**
  * The one place a filter bar's URL becomes the query service's input.

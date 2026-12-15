@@ -1,9 +1,10 @@
 /*
  * A list whose rows are compared column by column (`DataTable` with
  * `matrix`): it stays a table at every width. Where its columns do not fit,
- * its frame scrolls sideways with the first column held at the left edge, as
- * the pivot does (pages/blocks/pivot/pivot.css), so a narrow list never
- * turns into cards and never widens the page.
+ * the ones it may `give` leave one by one (fit-columns.ts), and a phone gets
+ * a card per row. A matrix that gives none, such as a block's large view,
+ * scrolls sideways in its frame with the first column held at the left edge,
+ * as the pivot does (pages/blocks/pivot/pivot.css).
  */
 @layer theme, base, kit, components, utilities;
 
@@ -87,6 +88,31 @@
     text-align: right;
   }
 
+  /* A column with no room. While the table is measured it shows every column
+     at its least width. */
+  .data-matrix tr > [data-away] {
+    display: none;
+  }
+
+  .data-matrix table[data-measure] {
+    width: min-content;
+  }
+
+  .data-matrix table[data-measure] tr > [data-away] {
+    display: table-cell;
+  }
+
+  /* Columns leave before a value breaks over two lines. */
+  .data-matrix[data-fits] tbody td {
+    white-space: nowrap;
+  }
+
+  /* A long text wraps in a readable width of its own. */
+  .data-matrix tbody tr > .data-long {
+    min-width: 14rem;
+    white-space: normal;
+  }
+
   /* A heading breaks between words, so a column is as wide as its values. */
   .data-matrix thead th,
   .data-matrix thead th button {
@@ -125,6 +151,15 @@
 
   .data-matrix tbody tr > :first-child {
     background: inherit;
+  }
+
+  /* A row's name keeps one line too, up to a readable width, so columns leave
+     before names break at every word. */
+  @container data-table (width >= 56rem) {
+    .data-matrix[data-fits] .data-title-text {
+      width: max-content;
+      max-width: 16rem;
+    }
   }
 
   /* Short of room, values keep one line and the rows' names wrap in less

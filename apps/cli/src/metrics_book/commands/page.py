@@ -21,10 +21,12 @@ from metrics_book.output.result import Result, emit, refusing
 from metrics_book.page_catalog import EXPORTS
 from metrics_book.project import ProjectError, load_project, parse_yaml, validate
 from metrics_book.project.pages import (
+    Page,
     entity_label,
     entity_parameter,
     load_pages,
     load_shell,
+    page_filters,
 )
 from metrics_book.remote.client import remote_client
 from metrics_book.remote.contracts import JsonObject, json_value
@@ -291,17 +293,36 @@ def list_pages(json_output: JsonOption = False) -> None:
     names, such as product in products/[product]; pass a key of it with
     --parameter. Its entity_label is the display dimension that names each key
     in the page's picker, read from the page's statement or a table's label, or
-    null when no block names one.
+    null when no block names one. needed_filters are the filters the page reads
+    nothing without, with how many values each takes (one or several); pass one
+    with --filter, such as --filter customer=Acme.
     Example: mb page list --json
     """
     root = _root()
-    defaults = load_shell(root).get("exports", EXPORTS)
+    shell = load_shell(root)
+    defaults = shell.get("exports", EXPORTS)
+    declared = {f["name"]: f for f in shell.get("filters", [])}
     loaded = load_pages(root)
+
+    def needed(page: Page) -> list[dict[str, str | None]]:
+        _, options = page_filters(page.document, declared)
+        return [
+            {
+                "name": name,
+                "values": option["needed"],
+                "dimension": declared.get(name, {}).get("dimension"),
+            }
+            for name, option in options.items()
+            # One with a default is never open: the page starts on it.
+            if "needed" in option and declared.get(name, {}).get("default") is None
+        ]
+
     pages = [
         {
             **asdict(page),
             "exports": page.document.get("exports", defaults),
             "entity_label": (entity_label(page, loaded) or {}).get("dimension"),
+            "needed_filters": needed(page),
         }
         for page in loaded
     ]

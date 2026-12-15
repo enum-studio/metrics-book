@@ -398,7 +398,13 @@ def lineage_flags(
             continue
         for tag in sorted(every):
             extra.append(Gap(column, tag, column.file_owner))
-    for gap in [*lineage.gaps, *extra]:
+    # A gap on one named column is written first: the check gives its tag to
+    # every column that reads it, so each has its own tag, declassify or flag
+    # (`carried`, read by lineage-untagged.ts). A gap on a model whose columns
+    # have no names, or an extra one, says nothing of the columns below.
+    exact = [gap for gap in lineage.gaps if gap.column.name != EVERY_COLUMN]
+    whole = [gap for gap in lineage.gaps if gap.column.name == EVERY_COLUMN]
+    for at, gap in enumerate([*exact, *whole, *extra]):
         _, suggestion = gap_text(gap)
         code = codes.POLICY_TAGS_LINEAGE_UNTAGGED
         through = lineage.declassify_unchanged.get(
@@ -415,8 +421,10 @@ def lineage_flags(
         )
         # Says that kept rows may hold the tag, not that this column did
         # (jobs/policy_tag_lineage.KEPT_TAGS).
-        rows = {"rows": "kept"} if gap.earlier else {}
-        flag(ids, gap.tag, code, gap.origin, suggestion, **rows)
+        more = {"rows": "kept"} if gap.earlier else {}
+        if at < len(exact):
+            more["carried"] = "down"
+        flag(ids, gap.tag, code, gap.origin, suggestion, **more)
     for upward in lineage.upward:
         _, suggestion = upward_text(upward)
         above = upward.parent_column
@@ -435,6 +443,10 @@ def lineage_flags(
             upward.column.address,
             suggestion,
         )
+        # A tag found below is carried to no other column that reads this one.
+        for id in ids:
+            if id is not None:
+                flags[id][upward.tag].pop("carried", None)
     return flags
 
 

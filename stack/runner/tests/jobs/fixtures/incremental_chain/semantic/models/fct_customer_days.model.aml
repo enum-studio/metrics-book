@@ -1,0 +1,43 @@
+Model fct_customer_days {
+  type: 'table'
+  label: 'Customer days'
+  description: '''One row for each customer and day.'''
+  data_source_name: 'serve'
+  table_name: 'marts.fct_customer_days'
+
+  dimension order_date {
+    label: 'Order date'
+    type: 'date'
+    definition: @sql {{ #SOURCE.order_date }};;
+  }
+  dimension customer_id {
+    label: 'Customer ID'
+    type: 'text'
+    definition: @sql {{ #SOURCE.customer_id }};;
+  }
+  dimension customer_email {
+    label: 'Customer email'
+    type: 'text'
+    definition: @sql {{ #SOURCE.customer_email }};;
+  }
+  dimension city {
+    label: 'City'
+    type: 'text'
+    definition: @sql {{ #SOURCE.city }};;
+  }
+  dimension number_of_lines {
+    label: 'Number of lines'
+    type: 'number'
+    definition: @sql {{ #SOURCE.number_of_lines }};;
+  }
+  dimension net_sales_eur {
+    label: 'Net sales'
+    type: 'number'
+    definition: @sql {{ #SOURCE.net_sales_eur }};;
+  }
+  dimension cost_eur {
+    label: 'Cost'
+    type: 'number'
+    definition: @sql {{ #SOURCE.cost_eur }};;
+  }
+}
