@@ -166,7 +166,7 @@ web reads `place`, never the stored one.
   they are not listed twice. Groups that name teams show only under their teams. A visitor
   who cannot have a space (the demo, a service account, viewing as
   someone) keeps All teams as today.
-- **Every page stays one click away**: Resources gains Pages
+- **Every page stays in reach**: the Catalog links Pages under Reference
   (`/catalog/pages`), every page the reader may open, by group, with the
   teams each group names. The catalog's reports list stays where it is.
 

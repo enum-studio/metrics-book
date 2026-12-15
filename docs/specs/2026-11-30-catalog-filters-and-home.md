@@ -170,7 +170,7 @@ prototype is the reference. These amend H1:
 - **Questions for you to answer** join Needs attention as rows. The separate
   Questions card goes.
 - **Pinned** shows metric tiles in the grid. Pinned pages and catalog lists
-  follow as one line of named links, "Also pinned", each with its pin menu.
+  follow as cards like Recent's, each with its pin menu.
 - **Yours** shows 5 rows with "All 10" in its head. A row says its area and
   shows a state only when something is wrong (Behind, Tests failing). "Fresh,
   tests pass" is not written.

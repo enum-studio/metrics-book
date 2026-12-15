@@ -59,7 +59,6 @@ import {
   ROW_LINK,
   RowList,
   TAP,
-  TAP_LINE,
 } from "./parts";
 import { ConnectNudge } from "./connect-nudge";
 import { TeamSection } from "./team";
@@ -524,8 +523,8 @@ function KeyNumbers() {
 
 /**
  * Pinned (H1a): metric tiles in a grid, a pin the person may no longer
- * open as a "No longer available" tile with Remove, then every other pin as one line of named
- * links. Each has its pin menu.
+ * open as a "No longer available" tile with Remove, then every other pin as a
+ * card like Recent's. Each has its pin menu.
  */
 function Pinned({
   onUnpinned,
@@ -595,32 +594,25 @@ function Pinned({
         </ul>
       )}
       {links.length > 0 && (
-        <div
-          className={`flex flex-wrap items-center gap-x-4 gap-y-1 ${tiles.length > 0 ? "mt-3" : ""}`}
+        <ul
+          className={`${OPENED_GRID} ${tiles.length > 0 ? "mt-3" : ""}`}
           data-also-pinned
         >
-          <span className="text-meta text-ink-muted">
-            {tiles.length > 0 ? "Also pinned" : "Pinned pages"}
-          </span>
           {links.map((pin) => (
-            <span
+            <li
               key={`${pin.kind}:${pin.target}`}
-              className="inline-flex min-w-0 items-center"
+              className="relative flex min-w-0"
             >
-              {pin.href === null ? (
-                <span className="truncate">{pin.label}</span>
-              ) : (
-                <HrefLink
-                  href={pin.href}
-                  className={`link truncate ${TAP_LINE}`}
-                >
-                  {pin.label}
-                </HrefLink>
-              )}
+              <OpenedCard
+                kind={pin.kind}
+                label={pin.label}
+                href={pin.href}
+                menu
+              />
               {menu(pin)}
-            </span>
+            </li>
           ))}
-        </div>
+        </ul>
       )}
     </HomeSection>
   );
@@ -784,7 +776,7 @@ function PinMenu({
         aria-haspopup="dialog"
         aria-expanded={open}
         title="Pin options"
-        className={`${ICON_BUTTON} ${pin.kind === "metric" || pin.state !== "ok" ? "absolute top-2 right-2" : "ml-0.5"}`}
+        className={`${ICON_BUTTON} ${pin.kind === "metric" || pin.state !== "ok" ? "top-2" : "top-1/2 -translate-y-1/2"} absolute right-2`}
         onClick={() => {
           setFailure(null);
           setOpen(!open);
@@ -861,10 +853,11 @@ const RECENT_SHOWN = 6;
 /** On a phone Recent shows this many. */
 const RECENT_PHONE = 4;
 
-/** Each kind's icon on a Recent card; the icon stands in for a kind label. */
-const RECENT_ICONS: Record<RecentItem["kind"], LucideIcon> = {
+/** Each kind's icon on a Recent or pinned card; it stands in for a kind label. */
+const KIND_ICONS: Record<Pin["kind"], LucideIcon> = {
   metric: ChartLine,
   page: LayoutDashboard,
+  view: LayoutDashboard,
   report: FileText,
   dataset: Database,
   model: Table2,
@@ -872,36 +865,63 @@ const RECENT_ICONS: Record<RecentItem["kind"], LucideIcon> = {
   source: Database,
 };
 
+/** Compact cards: three to a row from 1280 px, two from 640 px, one on a phone. */
+const OPENED_GRID = "grid gap-2 sm:grid-cols-2 xl:grid-cols-3";
+
+/** What Recent and the pinned pages show alike: an icon and a name that opens. */
+function OpenedCard({
+  kind,
+  label,
+  href,
+  menu = false,
+}: {
+  kind: Pin["kind"];
+  label: string;
+  /** Null when nothing opens it: the card is plain text. */
+  href: string | null;
+  /** Leaves room for a pin menu. */
+  menu?: boolean;
+}) {
+  const Icon = KIND_ICONS[kind];
+  const content = (
+    <>
+      <span className="grid size-7 shrink-0 place-items-center rounded-nav-item bg-sunken text-ink-secondary">
+        <Icon size={15} strokeWidth={1.75} aria-hidden="true" />
+      </span>
+      <span className="min-w-0 flex-1 truncate" title={label}>
+        {label}
+      </span>
+    </>
+  );
+  const className = `${CARD} py-2 ${menu ? "pr-11" : ""}`;
+  return href === null ? (
+    <span className={className}>{content}</span>
+  ) : (
+    <HrefLink href={href} className={className}>
+      {content}
+    </HrefLink>
+  );
+}
+
 /**
  * Recent (H1, H1a, H3): the last pages the person opened, newest first, as
- * compact cards across the width: three to a row from 1280 px, two from
- * 640 px, one on a phone. Hidden when there is none.
+ * compact cards across the width. Hidden when there is none.
  */
 function Recent({ items }: { items: RecentItem[] }) {
   if (items.length === 0) return null;
   return (
     <HomeSection id="recent" title="Recent">
-      <ul className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
-        {items.slice(0, RECENT_SHOWN).map((item, index) => {
-          const Icon = RECENT_ICONS[item.kind];
-          return (
-            <li
-              key={`${item.kind}:${item.target}`}
-              // A phone shows the newest four, so Recent stays short.
-              className={`flex min-w-0 ${index >= RECENT_PHONE ? "max-sm:hidden" : ""}`}
-              data-recent={item.kind}
-            >
-              <HrefLink href={item.href} className={`${CARD} py-2`}>
-                <span className="grid size-7 shrink-0 place-items-center rounded-nav-item bg-sunken text-ink-secondary">
-                  <Icon size={15} strokeWidth={1.75} aria-hidden="true" />
-                </span>
-                <span className="min-w-0 flex-1 truncate" title={item.label}>
-                  {item.label}
-                </span>
-              </HrefLink>
-            </li>
-          );
-        })}
+      <ul className={OPENED_GRID}>
+        {items.slice(0, RECENT_SHOWN).map((item, index) => (
+          <li
+            key={`${item.kind}:${item.target}`}
+            // A phone shows the newest four, so Recent stays short.
+            className={`flex min-w-0 ${index >= RECENT_PHONE ? "max-sm:hidden" : ""}`}
+            data-recent={item.kind}
+          >
+            <OpenedCard kind={item.kind} label={item.label} href={item.href} />
+          </li>
+        ))}
       </ul>
     </HomeSection>
   );
