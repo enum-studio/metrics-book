@@ -45,6 +45,7 @@ export const SPEC_ROUTES: readonly string[] = [
   "/settings/alerts",
   "/settings/following",
   "/settings/quality",
+  "/settings/secrets",
   "/admin/people",
   "/admin/curation",
   "/admin/service-accounts",

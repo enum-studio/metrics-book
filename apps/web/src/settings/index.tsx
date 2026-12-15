@@ -170,16 +170,18 @@ export default function Settings() {
             ))}
         </div>
         <div className="settings-directory">
-          {settingsGroups(anonymous || person.data.may_admin, anonymous).map(
-            ({ heading, pages }) => (
-              <SettingsGroup
-                key={heading}
-                title={heading}
-                pages={pages.filter(({ to }) => to !== "/settings")}
-                facts={!anonymous}
-              />
-            ),
-          )}
+          {settingsGroups(
+            anonymous || person.data.may_admin,
+            anonymous,
+            person.data.may_open_secrets === true,
+          ).map(({ heading, pages }) => (
+            <SettingsGroup
+              key={heading}
+              title={heading}
+              pages={pages.filter(({ to }) => to !== "/settings")}
+              facts={!anonymous}
+            />
+          ))}
         </div>
       </div>
     </Page>
