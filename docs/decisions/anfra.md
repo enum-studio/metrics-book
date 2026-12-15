@@ -1181,7 +1181,7 @@ captured text to the test first.
 
 | Criterion | Result |
 |---|---|
-| `select version()` names the DuckDB in anfra's query runner, and it opens a views-only file DuckDB 1.5.6 wrote | Pass. DuckDB v1.4.2. The file has storage version 64, DuckDB 1.5.6's default; anfra counts the same 16,975 orders the build loaded. Keep that default: a file written for a newer storage version is one 1.4.2 cannot be expected to open. |
+| `select version()` names the DuckDB in anfra's query runner, and it opens a views-only file DuckDB 1.5.6 wrote | Pass. DuckDB v1.5.6, since anfra 0.25.1. The file of views has storage version 64, the default of 1.5.6; anfra counts the same 16,975 orders the build loaded. The file of tables is written for 1.5.0 (`serve_storage.md`), so an anfra on an older DuckDB cannot open it. |
 | A view over a Parquet file not yet written can be created, or an empty file with the model's columns stands in | Pass, through the empty file. DuckDB 1.5.6 refuses the view: "No files found that match the pattern". Over an empty file it answers 0 rows, and 1,095 once a run with the rows is current. A run without the file fails the query with the same message. |
 | Queries see new data after the `current` switch, with no restart | Pass. A run with every amount doubled showed on the first query after the switch, with anfra's start time unchanged. |
 | `core.lineage`, `core.search` and `core.show` answers recorded | Pass, in `anfra/answers/`, with `core.query`, `core.validate` and `core.status`. Search answered with no `core.ingest` first. `core.validate.broken.json` is the answer for a repo with one metric missing its label and one over a column the model lacks: a compile error in `diagnostics`, an `aql-typecheck` error in `reports`. |

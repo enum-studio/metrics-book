@@ -20,6 +20,7 @@ import {
 } from "../catalog/values/queries";
 import { comparisonLabel, periodLabel } from "../catalog/values/breakdown";
 import { LineView } from "../charts/line";
+import { valuesToDate } from "../charts/to-date";
 import { compactValue } from "../pages/blocks/kpi-tiles";
 import { brandQuery } from "../shell/brand";
 import { tileReads } from "./tile-reads";
@@ -223,6 +224,10 @@ function Trend({
     ],
     [current, label],
   );
+  const toDate = useMemo(
+    () => valuesToDate(answer, new Date().toISOString().slice(0, 10)),
+    [answer],
+  );
   const drawn = lines[0]?.values.filter((value) => value !== null).length ?? 0;
   if (drawn < 2) return null;
   return (
@@ -234,6 +239,7 @@ function Trend({
       brand={brand}
       label={`${label} over the period`}
       dateGrain={answer.grain}
+      toDate={toDate}
       // Inside the row's link: no second tab stop within it.
       steppable={false}
     />

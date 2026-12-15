@@ -6,6 +6,9 @@ import { createPersonAccess } from "./access-management.js";
 import { catalogTag } from "./catalog-tree.js";
 import { metricRecipients, type MetricNotify } from "./metric-recipients.js";
 import { type DatasetCatalog, notFound, ServiceError } from "./query.js";
+import type { QueryService } from "./query.js";
+import type { TagPolicies } from "./query-masking.js";
+import { createTargetAccess, type TargetAccess } from "./target-access.js";
 import { authorizeInChunks, visibleDatasets } from "./visibility.js";
 import { grantShape } from "../access/database-access.js";
 import {
@@ -146,6 +149,8 @@ export function createMetricBudget(
    * the person may run set_budget, which a project can keep for fewer people,
    * and owner_closed says when that alone stops an owner.
    * Impersonation is read only, so it sets nothing, as the write refuses it.
+   * A person the metric's value is withheld from sets nothing either, which
+   * openBudget decides once no database client is held.
    */
   return async function budgetOf(
     client: Pick<Pool, "query">,
@@ -224,16 +229,53 @@ export function createMetricBudget(
   };
 }
 
+/**
+ * The budget block as the person may use it: a write refuses a target whose
+ * metric's value is withheld from them, so it is not offered. This only saves
+ * a refused write, so a value nobody can decide right now offers nothing and
+ * leaves the rest of the answer standing.
+ */
+export async function openBudget(
+  targetAccess: TargetAccess,
+  logger: Logger,
+  person: Principal,
+  metric: string,
+  budget: z.infer<typeof metricBudget> | null,
+): Promise<z.infer<typeof metricBudget> | null> {
+  if (budget === null || !(budget.can_set || budget.owner_closed))
+    return budget;
+  const open = await targetAccess(person, metric).then(
+    ({ refusal }) => refusal === null,
+    (error: unknown) => {
+      logger.warn("Whether a metric's target may be set could not be decided", {
+        error: error instanceof Error ? error.name : typeof error,
+      });
+      return false;
+    },
+  );
+  return open ? budget : { ...budget, can_set: false, owner_closed: false };
+}
+
 export function createMetricOwners(deps: {
   pool: Pool;
   logger: Logger;
   authorizer: Authorizer;
   baseUrl: URL;
   catalog: DatasetCatalog;
+  /** Decides whether a metric's value, and so its targets, reach the person. */
+  queries?: Pick<QueryService, "metricReading">;
+  /** The published policies of policy tags; the catalog's by default. */
+  tagPolicies?: TagPolicies;
   /** The pages catalog's record types and actions, which decide a budget's setters. */
   records?: RecordCatalog;
 }) {
   const budgetOf = createMetricBudget(deps.authorizer, deps.records);
+  const targetAccess = createTargetAccess({
+    pool: deps.pool,
+    authorizer: deps.authorizer,
+    ...(deps.tagPolicies && { tagPolicies: deps.tagPolicies }),
+    ...(deps.queries && { queries: deps.queries }),
+  });
   const run = createPersonAccess(deps);
   const rate = databaseRateLimitStorage(deps.pool, deps.logger);
   async function resources(
@@ -390,13 +432,15 @@ export function createMetricOwners(deps: {
     return metricPeopleResult.parse(rows[0]?.result);
   }
   return {
-    read: (principal: Principal, requestId: string, metric: string) =>
-      run(
+    read: async (principal: Principal, requestId: string, metric: string) => {
+      let reader = principal;
+      const answer = await run(
         principal,
         requestId,
         "metric_read",
         () => metric,
         async (client, person, session, channel) => {
+          reader = person;
           await visible(client, person, metric);
           const row = (await snapshots(client, person, [metric]))[0];
           if (!row) throw new Error("Owner snapshot missing");
@@ -407,7 +451,20 @@ export function createMetricOwners(deps: {
           });
         },
         false,
-      ),
+      );
+      // After the transaction: it may compile in anfra, and takes a client of
+      // the pool this read held one of.
+      return {
+        ...answer,
+        budget: await openBudget(
+          targetAccess,
+          deps.logger,
+          reader,
+          metric.slice(metric.indexOf(".") + 1),
+          answer.budget,
+        ),
+      };
+    },
     list: (principal: Principal, requestId: string, query: unknown) =>
       run(
         principal,

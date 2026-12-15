@@ -67,7 +67,7 @@ Admins keep their access, because `secret.yaml` names them beside each role. Che
 
 Someone who may list a secret also reads its description and the names of the pipelines, syncs or connections that use it. Service accounts, API keys, connectors, apps and CLI logins get nothing here, whatever the policy says. Each read is in the audit log.
 
-To close Secrets to everyone, admins included, keep `secret.yaml` and change each effect in it to `EFFECT_DENY`. Deleting the files closes it too, and `mb upgrade` leaves it closed, but `mb access policies sync` writes every missing file back.
+To close Secrets to everyone, admins included, keep `secret.yaml` and change each effect in it to `EFFECT_DENY`. Change what `access/tests/secret_test.yaml` expects for an admin to `EFFECT_DENY` too. Deleting the files closes it too, and `mb upgrade` leaves it closed, but `mb access policies sync` writes every missing file back.
 
 ## Test both allowed and refused requests
 

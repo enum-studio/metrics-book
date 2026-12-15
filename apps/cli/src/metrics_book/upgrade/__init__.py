@@ -323,7 +323,7 @@ def plan_upgrade(
     tracked = _git(
         root, "ls-files", "-z", ".metrics_book/standards", ".metrics_book/stack"
     )
-    shallow = _git(root, "rev-parse", "--is-shallow-repository").strip() == "true"
+    shallow = _git(root, "rev-parse", "--is-shallow-repository").strip() != "false"
     # --full-history: without it git skips a merged side that added and deleted one.
     had_secret_policy = shallow or bool(
         _git(

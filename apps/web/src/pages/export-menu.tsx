@@ -219,7 +219,7 @@ function ContextExportMenu({
         }}
       >
         Export
-        <ChevronDown size={14} aria-hidden="true" />
+        <ChevronDown size={16} aria-hidden="true" />
       </button>
       <Popover
         anchor={trigger}

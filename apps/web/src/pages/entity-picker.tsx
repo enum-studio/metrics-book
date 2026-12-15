@@ -260,7 +260,7 @@ export function EntitySwitcher(props: PickerProps) {
       >
         <span className="chip-k">{what}</span>
         <span className="chip-v">{name}</span>
-        <ChevronsUpDown size={14} aria-hidden="true" />
+        <ChevronsUpDown size={16} aria-hidden="true" />
       </button>
       <Popover
         anchor={anchor}

@@ -223,8 +223,9 @@ def command(
     open it. A project that has such a policy under any name, or a file of any of
     those names, keeps what it has. One that git history shows has had secret.yaml
     or secret_readers.yaml gets nothing, so a section closed by deleting them stays
-    closed. policies_missing lists the two when the project is left without any:
-    mb access policies sync adds them.
+    closed. A shallow clone gets nothing either, since its history cannot tell: run
+    the upgrade in a full one. policies_missing lists the two when the project is
+    left without any: mb access policies sync adds them.
     Never commits. A dry run shows the diff and changelog and runs no check.
     Files are staged before installation. SIGINT and SIGTERM during installation
     are deferred through cleanup. The upgrade stays installed and stops before

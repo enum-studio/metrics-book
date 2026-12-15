@@ -55,6 +55,7 @@ const service = createMetricOwners({
 });
 const built = build([]);
 const adminPeople = createAdminPeople({
+  authorizer,
   pool,
   access: built.access,
   logger,

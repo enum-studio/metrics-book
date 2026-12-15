@@ -4,6 +4,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import type { ChartOption } from "./echarts";
 import { publishHover, useHoveredPoint } from "./hover-sync";
 import { LineView } from "./line";
+import type { ToDate } from "./to-date";
 
 const chart = vi.hoisted(() => ({
   setOption: vi.fn<(option: ChartOption) => void>(),
@@ -378,6 +379,7 @@ it("draws a plan line dashed in the plan role and adds the variance to the toolt
         format="#,##0"
         brand={{ locale: "en-US", currency: "GBP" }}
         label="Actual and plan"
+        toDate={{ category: "Feb", words: "to date" }}
       />,
     );
   });
@@ -397,7 +399,7 @@ it("draws a plan line dashed in the plan role and adds the variance to the toolt
     (tooltip.formatter as (raw: unknown) => string)([{ dataIndex: index }]);
   expect(text(0)).toBe("Jan\nActual: 1,000\nPlan: 900\nVariance: 100");
   // No actual in Feb, so there is no variance to show.
-  expect(text(1)).toBe("Feb\nActual: No value\nPlan: 900");
+  expect(text(1)).toBe("Feb\nActual to date: No value\nPlan: 900");
 });
 
 it("names a chart's series in a legend, and a single line needs none", () => {
@@ -435,7 +437,7 @@ it("names a chart's series in a legend, and a single line needs none", () => {
   expect(render([{ name: "Actual", values: [1, 2] }])?.legend).toBeUndefined();
 });
 
-function renderSparkline(steppable = true) {
+function renderSparkline(steppable = true, toDate?: ToDate) {
   vi.stubGlobal(
     "ResizeObserver",
     class {
@@ -449,6 +451,7 @@ function renderSparkline(steppable = true) {
       <LineView
         sparkline
         steppable={steppable}
+        toDate={toDate}
         categories={WEEKS}
         dateGrain="week"
         lines={[{ name: "Net sales", values: [1200, 1300, null, 900, 1000] }]}
@@ -538,6 +541,49 @@ it("labels the sparkline with its range and steps through its points with the ar
   });
   press("Escape");
   expect(chart.dispatchAction).toHaveBeenLastCalledWith({ type: "hideTip" });
+});
+
+it("dashes the piece that leads to a step still running, and says so in words", () => {
+  const { option, formatter, element } = renderSparkline(true, {
+    category: "2026-11-30",
+    words: "to date",
+  });
+  expect(option.series).toMatchObject([
+    {
+      name: "Net sales",
+      data: [1200, 1300, null, 900, null],
+      lineStyle: { type: "solid", width: 2, color: "current-role" },
+    },
+    {
+      name: "Net sales",
+      data: [null, null, null, 900, 1000],
+      lineStyle: { type: "dashed", width: 2, color: "current-role" },
+    },
+  ]);
+  const content = formatter(
+    [{ dataIndex: 4 }] as Parameters<typeof formatter>[0],
+    "",
+    () => undefined,
+  );
+  if (!(content instanceof HTMLElement)) throw new Error("Not an element");
+  expect([...content.children].map((row) => row.textContent)).toEqual([
+    "30 Nov 2026 to date",
+    "Net sales: €1,000",
+  ]);
+  expect(element.getAttribute("aria-label")).toContain(
+    "to 30 Nov 2026 to date, from €1,200 to €1,000",
+  );
+  // The last point sits on the dashed piece, so its tooltip opens there.
+  act(() => {
+    element.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "End", bubbles: true }),
+    );
+  });
+  expect(chart.dispatchAction).toHaveBeenLastCalledWith({
+    type: "showTip",
+    seriesIndex: 1,
+    dataIndex: 4,
+  });
 });
 
 it("takes no tab stop when the sparkline sits inside a link", () => {

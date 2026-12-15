@@ -1161,6 +1161,224 @@ describe("a measure's own tag (S3a-H4)", () => {
   });
 });
 
+// docs/decisions/budgets.md, "A target follows its metric's value": no column
+// of the plan's mart carries the tag of the metric a target is set for, so a
+// query of the targets is decided by that metric's own value.
+describe("a metric that shows targets", () => {
+  const SALES = "total_net_sales_excl_vat";
+  const ORDERS = "number_of_orders";
+  const metric = (name: string, tags: string[] = []) => ({
+    id: `metric:${dataset}.${name}`,
+    kind: "metric",
+    name,
+    attrs: { policy_tags: tags },
+  });
+  const cost = (aggregates: "deny" | "count_only" | "allowed") =>
+    tagPolicy("cost", "What the company pays.", {
+      mask: aggregates === "deny" ? null : "sha256",
+      aggregates,
+    });
+  const nodes = (tagged: string) =>
+    [SALES, ORDERS].flatMap((name) => [
+      metric(name, name === tagged ? ["cost"] : []),
+      metric(`plan_${name}`),
+      metric(`plan_variance_of_${name}`),
+      // The template library lists its own copy of a metric, which holds no
+      // target and decides nothing.
+      {
+        ...metric(name),
+        id: `template:ecommerce@1/metric:another_dataset.${name}`,
+      },
+    ]);
+  const explore = (name: string) => `explore { measures { v: ${name} } }`;
+  const costReader = () => caller(["viewer", "cost_reader"]);
+
+  it("is refused wherever a query names it, and only where its metric is withheld", async () => {
+    await withNodes(nodes(SALES), [], async () => {
+      const { queries, asked } = services(sha256, [cost("deny")]);
+      const before = { ...asked };
+      for (const aql of [
+        explore(`plan_${SALES}`),
+        explore(`plan_variance_of_${SALES}`),
+        `explore { measures { v: plan_${SALES} * 1 } }`,
+        `explore { measures { n: ${ORDERS} } filters { plan_${SALES} > 100 } }`,
+      ])
+        expect(
+          await refusal(queries.queryDataset(viewer(), { dataset, aql })),
+          aql,
+        ).toMatchObject({
+          status: 403,
+          code: "masked_field_use",
+          value: "cost",
+        });
+      // Refused before anfra compiled or ran anything.
+      expect(asked).toEqual(before);
+      for (const principal of [costReader(), admin()])
+        await expect(
+          queries.queryDataset(principal, {
+            dataset,
+            aql: explore(`plan_${SALES}`),
+          }),
+        ).resolves.toBeDefined();
+      await expect(
+        queries.queryDataset(viewer(), {
+          dataset,
+          aql: explore(`plan_${ORDERS}`),
+        }),
+      ).resolves.toBeDefined();
+    });
+  });
+
+  it("is refused when either metric its name may stand for is withheld", async () => {
+    // plan_variance_of_<orders> is also the plan of a metric so named.
+    const other = metric(`variance_of_${ORDERS}`);
+    await withNodes([...nodes(ORDERS), other], [], async () => {
+      const { queries } = services(sha256, [cost("deny")]);
+      expect(
+        await refusal(
+          queries.queryDataset(viewer(), {
+            dataset,
+            aql: explore(`plan_variance_of_${ORDERS}`),
+          }),
+        ),
+      ).toMatchObject({ status: 403, code: "masked_field_use" });
+    });
+  });
+
+  it("is withheld on a page as the query refuses it", async () => {
+    await withNodes(nodes(SALES), [], async () => {
+      const { queries } = services(sha256, [cost("deny")]);
+      const metrics = queries.metricWithholding?.(viewer());
+      if (!metrics) throw new Error("Missing withheld metrics");
+      const name = `plan_${SALES}`;
+      const refused = await refusal(
+        queries.queryDataset(viewer(), { dataset, aql: explore(name) }),
+      );
+      expect(await metrics.withheld(dataset, name)).toMatchObject({
+        code: (refused as ServiceError).code,
+        message: (refused as ServiceError).message,
+      });
+      expect(await metrics.withheld(dataset, `plan_${ORDERS}`)).toBeNull();
+      expect(
+        await queries.metricWithholding?.(costReader()).withheld(dataset, name),
+      ).toBeNull();
+    });
+  });
+
+  it("decides the value by the proof a query of it passes: a count is shown and a sum is not", async () => {
+    const reading = (name: string, principal: Principal, policy: TagPolicy) =>
+      services(sha256, [policy]).queries.metricReading?.(
+        principal,
+        dataset,
+        name,
+      );
+    for (const [name, shown] of [
+      [ORDERS, true],
+      [SALES, false],
+    ] as const)
+      await withNodes(nodes(name), [], async () => {
+        const policy = cost("count_only");
+        const value = await refusal(
+          services(sha256, [policy]).queries.queryDataset(viewer(), {
+            dataset,
+            aql: explore(name),
+          }),
+        );
+        // The metric's own query is the judge this decision copies.
+        expect(value === undefined, name).toBe(shown);
+        const decided = await reading(name, viewer(), policy);
+        expect(decided?.refusal === null, name).toBe(shown);
+        expect(decided?.masking).toMatchObject({ masked: ["cost"] });
+        expect((await reading(name, costReader(), policy))?.refusal).toBeNull();
+        // Its targets follow, in a query as in a record.
+        for (const prefix of ["plan_", "plan_variance_of_"]) {
+          const target = await refusal(
+            services(sha256, [policy]).queries.queryDataset(viewer(), {
+              dataset,
+              aql: explore(`${prefix}${name}`),
+            }),
+          );
+          expect(target === undefined, `${prefix}${name}`).toBe(shown);
+        }
+      });
+  });
+
+  it("is refused where only the metric's SQL shows the masked column, as its own query is", async () => {
+    // The catalog lists the metric without the tag of a column it sums, as a
+    // join key or a definition newer than the last sync leaves it. It does not
+    // list the plan metric either.
+    const column = {
+      id: "dbt_column:fct_orders_base__order_lines.net_sales_excl_vat_eur",
+      kind: "dbt_column",
+      name: "net_sales_excl_vat_eur",
+      attrs: { policy_tags: ["cost"] },
+    };
+    await withNodes([column, metric(SALES), metric(ORDERS)], [], async () => {
+      const { queries } = services(sha256, [cost("count_only")]);
+      for (const name of [SALES, `plan_${SALES}`])
+        expect(
+          await refusal(
+            queries.queryDataset(viewer(), { dataset, aql: explore(name) }),
+          ),
+          name,
+        ).toMatchObject({ status: 403, code: "masked_field_use" });
+      expect(
+        (await queries.metricReading?.(viewer(), dataset, SALES))?.refusal,
+      ).toMatchObject({ code: "masked_field_use", value: "cost" });
+      expect(
+        (await queries.metricReading?.(costReader(), dataset, SALES))?.refusal,
+      ).toBeNull();
+    });
+  });
+
+  it("is refused when anfra cannot compile the metric", async () => {
+    await withNodes(nodes(SALES), [], async () => {
+      const { queries } = services(
+        sha256,
+        [cost("count_only")],
+        false,
+        undefined,
+        {
+          ...engine,
+          compile: () => Promise.reject(new Error("anfra is down")),
+        },
+      );
+      expect(
+        await refusal(
+          queries.metricReading?.(viewer(), dataset, SALES) ??
+            Promise.resolve(),
+        ),
+      ).toBeInstanceOf(Error);
+    });
+  });
+
+  it("asks the tag again when a stored answer of it is read later", async () => {
+    await withNodes(nodes(SALES), [], async () => {
+      const { queries } = services(sha256, [cost("deny")]);
+      // The fixture's catalog lists no date, so the split takes pii as well.
+      const principal = caller(["viewer", "cost_reader", "pii_reader"]);
+      const answer = await queries.queryDataset(principal, {
+        dataset,
+        aql: `explore { dimensions { d: dim_ecommerce_high_level__dates.calendar_date } measures { v: plan_${SALES} } }`,
+        page_size: 1,
+      });
+      const next = { cursor: answer.next_cursor ?? "", page_size: 1 };
+      await expect(
+        queries.readQueryPage(principal, answer.result_id, next),
+      ).resolves.toBeDefined();
+      expect(
+        await refusal(
+          queries.readQueryPage(
+            { ...principal, roles: ["viewer", "pii_reader"] },
+            answer.result_id,
+            next,
+          ),
+        ),
+      ).toBeInstanceOf(ServiceError);
+    });
+  });
+});
+
 // R3a-H1: a measure's tag holds where the measure is not selected, and ad
 // hoc or unlisted fields fail closed.
 describe("a semantic tag decided before anfra runs the plan (R3a-H1)", () => {

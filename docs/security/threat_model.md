@@ -594,7 +594,11 @@ file and grants no read or write operation.
   the version; its answers keep the default window in memory and are asked
   again after a reload. A badge or
   block naming a dataset the person may not describe is left out, and a
-  section it empties. The home's key numbers (shell.yml `home.metrics`) are
+  section it empties. In a page's Markdown, a block refused when its data is
+  read leaves a line that names its kind and one fixed reason, for a locked
+  column and for a block the reader may not see. Another refusal brings the
+  service's own message, which that reader got before as the answer to the whole
+  export. An anonymous export says so only for a locked column (`missingBlock`). The home's key numbers (shell.yml `home.metrics`) are
   filtered by the same describe decision as the catalog tree, so the shell
   names no metric of a hidden dataset. Each home tile with a number makes
   one read through the values route, the anonymous visitor's included, and
@@ -2486,6 +2490,38 @@ policies sync` writes the core's copy, all or none, and refuses to replace a
   label, is therefore readable by every caller who may call the route,
   including an anonymous demo caller: it must hold no secret or private
   detail, and the managed block tells agents so.
+- Policy tag reads. `GET /api/v1/catalog/policy-tags`, `GET
+/api/v1/catalog/policy-tags/{name}` and the MCP tools `list_policy_tags` and
+  `get_policy_tag` read the tags and the carriers the catalog sync already
+  publishes; there is no new table. A carrier, a count, a problem or a
+  declassified column appears only when the catalog's own visibility rule shows
+  the caller that node, so a hidden model adds no name and no number. The
+  lineage check names an upstream as a column, a whole model or a relation the
+  catalog does not know. `services/catalog-names.ts` shows that origin only when
+  it is exactly a model, table or column the caller sees, and replaces a
+  suggestion that names the withheld origin or any hidden model, table, dataset
+  or metric. A declassify reason that names one is left out the same way. A
+  reason can still describe a hidden thing in other words, so authors are told
+  that reasons are readable by whoever sees the column, the anonymous demo
+  included. Whether a tag is masked for the caller is Cerbos's decision for
+  that caller. The roles that see the real values are asked of Cerbos one role
+  at a time, as for a principal holding only that role, so the answer says what
+  each role's policy allows and not what an account attribute adds. Signed-in
+  callers see the names of those roles and never who holds them: a role's name
+  must hold no private detail. The tag's owner follows the rule of a metric's
+  technical owner: a team name crosses every signed-in channel, an email only a
+  person's own browser session and `mb`. Each read writes one `catalog` audit
+  row. An anonymous demo caller may call both reads and gets `null` for the
+  roles and the owner. The description, `applies_when`, examples and
+  not-examples of every tag are readable by every caller who may call the
+  route, an anonymous one included: they must hold no secret or private detail.
+  `GET /api/v1/admin/policy-tags/{tag}/people` names the people and service
+  accounts who see a tag's real values. It is an admin people read like the
+  others: a person's browser session or CLI sign-in, `read_audit` decided by
+  Cerbos, a decision row that names the tag and a result row in the audit,
+  never a connector, a service account or an anonymous caller.
+  `policy-tag-catalog_security_test.ts` and `admin-people_security_test.ts`
+  prove it.
 - Model folder READMEs. `catalog_model_folder` holds the `README.md` of each
   dbt model folder and its first paragraph, copied in the sync transaction:
   `jobs_rw` inserts and deletes rows, `api_rw` only selects, and every sync
@@ -3762,7 +3798,7 @@ from runtime resolution to the merge.
   itself (`earlier_tags`, `KEPT_BUILDS` in `jobs/policy_tag_lineage.py`). What
   the records cannot prove brings every tag: no rebuild of the model's present
   table on record, another model's build into it since, a build that
-  stopped before the lineage step on a commit no recorded build ran, a rollback
+  stopped before anything judged it on a commit no recorded build ran, a rollback
   past the rebuild, a tag the project no longer knows. The records are run
   steps, which jobs_rw writes, so this trusts the runner as the lineage record
   itself does. They say nothing of rows written by hand, of a warehouse and
@@ -3774,6 +3810,23 @@ from runtime resolution to the merge.
   even where that model's column of the same name carried the tag. Rebuild the
   model in each case. An incremental model that never names its own table is
   judged by its present SQL alone.
+- **A failed dbt build is judged for the rows it left, 15 December 2026.** dbt
+  writes a model before it tests it, so the chain runs the same check on the
+  failed build, with the SQL that build ran and never a new compile of it, and
+  keeps each column's tags in that run's own step
+  (`policy_tag_lineage_failed_build`, `record_failed_build`). It only narrows
+  what the next run assumes of those rows, from every tag to the tags found. The
+  step is no lineage record: `policy_tag_lineage_record` still refuses a run
+  whose last build failed, no data exit reads the step, and `publish` refuses the
+  run. Without the step, or where it failed, the rows still may hold every tag: a
+  run that was killed, a build that stopped before dbt wrote its results, a
+  build of a selection, whose parents another commit may have built, and
+  `transform` run on its own. The step speaks for its own build alone. A lineage
+  record still speaks for every run of its commit, as before: a selection that
+  failed on tables an earlier commit built counts as known once the same commit
+  passes, though its rows may hold what those tables held. The step judges with
+  the same rule, so a whole build that fails after such a selection, at the same
+  commit, can record as clean what a model below it copied from those rows.
 - **Column traces are kept between runs, flags never are, 14 December 2026.**
   The check runs in full in front of every publish, partial runs too: hooks,
   package hooks, declared tags, declassifies, gaps and flags are worked out
@@ -6743,6 +6796,11 @@ guard in Phase 7.
     connection may open only the generation's staging folder and its own work
     folder, has external access and extension loading off, and its configuration
     locked, before any statement reads a file.
+    One statement runs before that: it writes a Parquet file of no rows into the
+    work folder, which lets DuckDB read a mart of one file on every thread. The
+    child's environment is `PATH` and the image's `DUCKDB_JE_MALLOC_CONF`. A
+    writer that ran out of memory or died is started once more, with one table on
+    one thread, within the same deadline and under the same checks.
   - Its output is untrusted. The worker opens it without following links,
     requires a regular file with one link, uid 1000's, of the size it reported,
     and copies it into the sealed staging folder through the same bounded copy
@@ -6766,8 +6824,9 @@ guard in Phase 7.
     misparses, for the writer and the lister alike. A step already had anfra's
     DuckDB parse its Parquet, in the same read-only container; the native file
     reader is other code in the same library. The worker's checks run on the
-    pinned DuckDB 1.5.6, and anfra opens the file with its own 1.4.2, so a file
-    only the older one misreads passes them.
+    pinned DuckDB 1.5.6, the version anfra 0.25.1 runs too. The file is in
+    DuckDB's 1.5 format, and a test refuses a format newer than the version
+    anfra's probe recorded.
   - The record holds the copy's size and SHA-256, worked out over the bytes the
     worker wrote. Start and rollback hash the whole file against it before the
     manifest names it, outside the serving lock, then check under the lock that
@@ -9857,6 +9916,45 @@ Extends "Period records and budget owners". The design is
   though an admin still assigns the role. It is a reviewed change to
   `semantic/`, not to `access/`, so a project with target owners needs code
   owners on `semantic/` and `actions/` too.
+
+### Targets follow the metric's value, 15 December 2026
+
+Extends "Period records and budget owners". The decision is in
+`docs/decisions/budgets.md`, "A target follows its metric's value".
+
+- **The gap.** A read of a metric's targets asked for dataset access alone. A
+  person a policy tag hides the metric from could read its target, and an owner
+  of its targets could set one blind and read the value it replaced.
+- **One decision (rule 5).** `metricReading` decides a metric's value as a
+  query of it is decided: the same tag catalog, the same Cerbos decision on each
+  tag and the same plan proof, on SQL anfra compiled and never ran. It never
+  trusts the metric's published tags to say nothing is masked, since they leave
+  out join keys and a definition newer than the last sync. A publish or rollback
+  in between refuses, and the kept SQL is keyed by the runs in force.
+- **Every way out.** The records list and history, `set_budget` by metric, in a
+  batch and by record id, and `can_set` ask it through `target-access.ts`, so
+  the Targets tab, REST, `mb budgets` and MCP do too. Every query that names
+  `plan_<metric>` or `plan_variance_of_<metric>` asks it before anfra compiles,
+  which covers pages, goals, exports and stored answers. A stored answer keeps
+  the tags and is decided again when it is read.
+- **No oracle.** A write is refused before its body is read. A record named by
+  id alone answers like a missing one. The refusal names the metric and the tag,
+  as a query of the metric does, never a target.
+- **Fails closed.** A tag Cerbos cannot decide and SQL anfra cannot compile
+  refuse, never allow. So does a record read or a write for a metric the catalog
+  does not hold; for a query of its plan, see the residual. `can_set` is a
+  preview: undecided, it is false, and the write decides again.
+- **Residual.** The published targets of all metrics share one value column, so
+  no tag of one metric sits on it. Any reader of the dataset can write a query
+  against that column and filter it to one metric. That query, a metric that
+  reads the column or a plan metric under another name, a sync and the mart's
+  preview follow the column's tag alone. A project that restricts a metric with
+  targets puts its targets in a column of their own and tags it. A metric
+  added by a publish is covered from the next catalog sync. A plan metric in
+  another dataset than its metric is open to that dataset's readers, unless a
+  policy tag withholds the metric.
+- **Tests.** `target-access_security_test.ts` on real Postgres and Cerbos, and
+  "a metric that shows targets" in `query-masking_security_test.ts` with anfra.
 
 ### Approved access boundary, 7 November 2026
 

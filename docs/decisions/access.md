@@ -372,7 +372,8 @@ No action shows a value.
   leaves it closed. A shallow clone can lack the commits that show the deletion,
   so an upgrade in one adds nothing and says so. `mb access policies sync` writes
   every shipped file that is missing, these two included. To keep the section
-  closed for good, keep `secret.yaml` and make its effects `EFFECT_DENY`.
+  closed for good, keep `secret.yaml`, make its effects `EFFECT_DENY` and expect
+  the same for an admin in `access/tests/secret_test.yaml`.
 
 Stops being right when a project needs a grant for one secret. Then Cerbos must
 see something that stands for the name, and its log with it.
