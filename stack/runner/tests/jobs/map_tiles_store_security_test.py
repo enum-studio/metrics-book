@@ -1,5 +1,6 @@
 """The map tiles job against Postgres: one set, replaced whole or not at all."""
 
+import os
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 
@@ -45,6 +46,45 @@ def places(monkeypatch: pytest.MonkeyPatch, *named: Bounds) -> None:
 def read(database: Database, query: str) -> list[tuple[object, ...]]:
     with psycopg.connect(database.url("api_rw")) as reader:
         return reader.execute(query).fetchall()
+
+
+def asked_of(jobs: records.Connection) -> int:
+    row = jobs.execute(
+        "select count(*) from job_request where job='map_tiles'"
+    ).fetchone()
+    assert row is not None
+    return int(row[0])
+
+
+def settle(
+    jobs: records.Connection,
+    status: records.Finished,
+    code: str | None,
+    *,
+    step_error: str | None = None,
+    limit: str | None = None,
+    step: bool = True,
+) -> None:
+    """Takes the pending request and ends its run as the job would, with the
+    step the job records: its error code, and the byte limit it ran under."""
+    request = records.take_request(jobs, SHA)
+    assert request is not None and request.job == "map_tiles"
+    if step:
+        detail: dict[str, object] = {
+            "max_bytes": limit or map_tiles.limit_text(os.environ),
+            "error": step_error or code or "map_tiles.failed",
+        }
+        records.insert_step(
+            jobs,
+            run_id=request.run_id,
+            name="map_tiles",
+            kind="ops",
+            started_at=datetime.now(UTC),
+            wall_ms=1,
+            status=status,
+            detail=detail if status == "failed" else {},
+        )
+    records.finish_run(jobs, request.run_id, status, code)
 
 
 def test_stores_the_set_the_api_reads_and_records_its_size(
@@ -185,9 +225,7 @@ def test_asks_once_for_new_places_an_old_set_and_dropped_places(
         return int(row[0])
 
     def finish() -> None:
-        request = records.take_request(jobs, SHA)
-        assert request is not None and request.job == "map_tiles"
-        records.finish_run(jobs, request.run_id, "failed", "map_tiles.fetch_refused")
+        settle(jobs, "failed", "map_tiles.fetch_refused")
 
     def age(statement: str) -> None:
         with psycopg.connect(database.url("migrator")) as owner:
@@ -236,3 +274,51 @@ def test_the_job_can_change_no_stored_tile(
     ):
         with pytest.raises(psycopg.errors.InsufficientPrivilege):
             context.connection.execute(statement)
+
+
+def test_places_that_come_back_are_fetched_again_within_six_hours(
+    context: JobContext, host: Host, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    jobs = context.connection
+    map_tiles.enqueue_due(jobs, (LISBON,))
+    settle(jobs, "passed", None)
+    map_tiles.run(context)  # The first deploy: Lisbon's set is stored.
+    places(monkeypatch, PORTO)
+    map_tiles.enqueue_due(jobs, (PORTO,))
+    assert asked_of(jobs) == 2
+    settle(jobs, "passed", None)
+    map_tiles.run(context)  # Another deploy moved to Porto and replaced it.
+    places(monkeypatch, LISBON)
+    map_tiles.enqueue_due(jobs, (LISBON,))
+    assert asked_of(jobs) == 3, "a passed run never blocks the way back"
+
+
+def test_a_stopped_or_skipped_run_never_blocks(context: JobContext) -> None:
+    jobs = context.connection
+    map_tiles.enqueue_due(jobs, (LISBON,))
+    settle(jobs, "failed", records.STOPPED_MID_RUN, step=False)
+    map_tiles.enqueue_due(jobs, (LISBON,))
+    assert asked_of(jobs) == 2, "the runner stopped before it recorded a step"
+    settle(jobs, "failed", records.STOPPED_MID_RUN, step_error="map_tiles.failed")
+    map_tiles.enqueue_due(jobs, (LISBON,))
+    assert asked_of(jobs) == 3, "a stop leaves the step's default error"
+    settle(jobs, "skipped", None)
+    map_tiles.enqueue_due(jobs, (LISBON,))
+    assert asked_of(jobs) == 4
+    settle(jobs, "failed", "map_tiles.fetch_refused")
+    map_tiles.enqueue_due(jobs, (LISBON,))
+    assert asked_of(jobs) == 4, "a real failure of the same places waits"
+
+
+def test_a_raised_limit_asks_again_after_too_large(
+    context: JobContext, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    jobs = context.connection
+    monkeypatch.delenv("MAP_TILES_MAX_BYTES", raising=False)
+    map_tiles.enqueue_due(jobs, (LISBON,))
+    settle(jobs, "failed", "map_tiles.too_large")
+    map_tiles.enqueue_due(jobs, (LISBON,))
+    assert asked_of(jobs) == 1
+    monkeypatch.setenv("MAP_TILES_MAX_BYTES", str(2 * 1024**3))
+    map_tiles.enqueue_due(jobs, (LISBON,))
+    assert asked_of(jobs) == 2

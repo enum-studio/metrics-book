@@ -36,6 +36,9 @@ NAMES_ZOOM = 12
 DEADLINE_SECONDS = 480.0
 CHECK_SECONDS = 60.0
 
+# A request waits only after a real failure of the same places under the same
+# byte limit, as that step recorded them. A stopped, skipped or passed run never
+# blocks: a stop leaves the step's default error, map_tiles.failed, or no step.
 DUE = """insert into job_request(job,args,trigger,requested_by)
     select 'map_tiles',jsonb_build_object('places_digest',%(digest)s::text),
       'schedule','map_tiles'
@@ -43,16 +46,41 @@ DUE = """insert into job_request(job,args,trigger,requested_by)
         then exists (select from map_tile_set)
         else not exists (select from map_tile_set
           where places_digest=%(digest)s and fetched_at>now()-interval '90 days') end
-      and not exists (select from job_request where job='map_tiles' and (
-        completed_at is null or (requested_at>now()-interval '6 hours'
-          and args->>'places_digest' is not distinct from %(digest)s::text)))"""
+      and not exists (select from job_request where job='map_tiles'
+        and completed_at is null)
+      and not exists (select from job_request request
+        join run on run.id=request.run_id
+        join run_step step on step.run_id=run.id and step.name='map_tiles'
+        where request.job='map_tiles'
+          and request.requested_at>now()-interval '6 hours'
+          and request.args->>'places_digest' is not distinct from %(digest)s::text
+          and run.status='failed' and run.error is distinct from %(stopped)s
+          and step.status='failed'
+          and coalesce(step.detail->>'error','map_tiles.failed')
+            <> 'map_tiles.failed'
+          and step.detail->>'max_bytes' is not distinct from %(limit)s::text)"""
+
+
+def limit_text(environ: Mapping[str, str]) -> str:
+    """The byte limit as a step records it: a refused setting as it was typed."""
+    try:
+        return str(max_bytes(environ))
+    except StepRefusal:
+        return environ.get(MAX_BYTES_SETTING, "").strip()[:40]
 
 
 def enqueue_due(connection: records.Connection, places: tuple[Bounds, ...]) -> None:
     """Asks for a run when the stored set is not these places', or is old."""
     digest = areas.places_digest(places) if places else None
     try:
-        connection.execute(DUE, {"digest": digest})
+        connection.execute(
+            DUE,
+            {
+                "digest": digest,
+                "limit": limit_text(os.environ),
+                "stopped": records.STOPPED_MID_RUN,
+            },
+        )
     except psycopg.errors.UndefinedTable:
         return  # The api has not migrated this database yet.
 
@@ -157,6 +185,7 @@ class _Fetch:
             self.detail = {"places": 0, "removed": removed}
             self.tiles = self.bytes = 0
             return
+        self.detail["max_bytes"] = limit_text(os.environ)
         limit = max_bytes(os.environ)
         wanted = areas.areas_of(places)
         ranges = areas.tile_ranges(wanted)
@@ -174,6 +203,7 @@ class _Fetch:
             build = archive.newest_build(client, datetime.now(UTC).date(), deadline)
             version = areas.set_version(build.build, wanted)
             self.detail = {
+                "max_bytes": self.detail["max_bytes"],
                 "places": len(places),
                 "build": build.build,
                 "version": version,
