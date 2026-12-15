@@ -7,6 +7,20 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 ## Unreleased
 
+A table's Total row can cover the rows it shows: `totals: rows`. Each metric is
+worked out again over those rows, by one query per dataset narrowed to their
+keys, so a rate or a distinct count over the rows is right, and the row is
+headed `Total of 16 rows`. It covers at most 1,000 rows; past that, or when the
+row key is masked for the reader, is a date or is missing on a row, the table
+says why it has no total. `totals: true` keeps its meaning, everything the page's filters
+select, so existing pages show the same numbers. The screen, the CSV and
+`get_page` name which total they show.
+
+`mb ops queries` and a query's plan no longer show the SQL of a query whose
+caller saw a policy tag in the clear that you see masked, since the SQL can
+hold values of the tagged column. They show it as redacted, as they do for a
+dataset with row rules.
+
 A metric that reads a name its own `select` gives, a date literal such as
 `@2026-06-01`, or `filter`, `group`, `keep_grains`, `relationship` or
 `average` now keeps only the policy tags of the columns it reads. It used to

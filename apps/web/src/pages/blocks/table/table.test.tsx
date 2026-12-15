@@ -515,6 +515,48 @@ it("ends with the total of every metric column, which a search does not change",
   expect(document.body.textContent).toContain("CSV");
 });
 
+it("heads a total of the shown rows with their count, and says why when there is none", async () => {
+  const table: Inputs = {
+    rows: "shop.name",
+    columns: [{ metric: "sales", dataset: "shop" }],
+    totals: "rows",
+  };
+  const rows = [
+    { "shop.name": "Amber", sales: 20 },
+    { "shop.name": "Birch", sales: 40 },
+  ];
+  const base = {
+    ...answerOf(rows),
+    formats: { sales: "#,##0" },
+    csv: null as unknown as string,
+  };
+  const total = () =>
+    [
+      ...(document
+        .querySelector("tr.table-total")
+        ?.querySelectorAll("th, td") ?? []),
+    ].map((each) => each.textContent);
+  await showTables([table], () => ({
+    ...base,
+    totals: { sales: "60" },
+    totalsOf: 2,
+  }));
+  expect(total()).toEqual(["Total of 2 rows", "60"]);
+  expect(document.querySelector("[data-table-total-missing]")).toBeNull();
+  close();
+  const missing =
+    "No total: it covers at most 1,000 rows, and this table has more. Narrow the period or a filter.";
+  await showTables([table], () => ({
+    ...base,
+    totalsOf: 2,
+    totalsMissing: missing,
+  }));
+  expect(document.querySelector("tr.table-total")).toBeNull();
+  expect(
+    document.querySelector("[data-table-total-missing]")?.textContent,
+  ).toBe(missing);
+});
+
 it("opens on the declared sort and direction, and keeps each table's sort its own", async () => {
   const rows = [
     { "shop.name": "Amber", sales: 20 },

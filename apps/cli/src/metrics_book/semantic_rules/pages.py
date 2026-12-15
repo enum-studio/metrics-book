@@ -1824,7 +1824,7 @@ def table_problems(
             "as written in the table, and by a column with a where by its label",
             nearest[0] if nearest else rows,
         )
-    if inputs.get("totals") is True and inputs.get("segments"):
+    if inputs.get("totals") in (True, "rows") and inputs.get("segments"):
         flag(
             (*where, "totals"),
             codes.PAGES_TABLE_TOTALS,
