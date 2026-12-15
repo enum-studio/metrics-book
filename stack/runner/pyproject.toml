@@ -24,6 +24,7 @@ dependencies = [
   "pillow==13.0.0",
   "python-pptx==1.0.2",
   "regex==2026.9.29",
+  "pmtiles==3.8.2",
 ]
 
 [project.optional-dependencies]
