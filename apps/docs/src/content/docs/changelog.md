@@ -109,6 +109,10 @@ ticks the chosen one. Closed, it is a box with a small "Team" above the name.
 The key hint in the search field is drawn as a key, and the arrows and small
 icons of the sidebar and the top of a page are as large as their neighbours.
 
+The bars of the Quality tab and of Settings, Quality have round ends instead of
+pointed ones. A full bar is quieter than one with points missing, and an empty one
+is easier to see.
+
 A linked folder in `terms/` is refused by the domains check and by
 `mb templates remove`, with what to do about it. Both ended with a traceback, as
 the domains check did on a broken link there.
