@@ -35,6 +35,14 @@ table there too.
 A line chart no longer prints its range, first, last, lowest and highest number
 above the drawing. Screen readers still read that line.
 
+The last point of a line no longer looks like a drop when its day, week or
+month is not over. The piece of the line that leads to it is dashed, and its
+tooltip and its row in the table say `to date`. Where the page's period is over
+and ends inside a week, they name the last day it counts, such as
+`to 30 Nov 2026`. A tile on the home does the same when its data ends before
+today. This covers `trend` blocks, the lines in tiles on a Page and
+on the home, and the actual on a metric's budget page.
+
 A dimension written without a `definition` keeps only the policy tags of the
 column of its own name, which is the column it reads. It used to take every tag
 of its model, so one tagged column hid every count and share built on the

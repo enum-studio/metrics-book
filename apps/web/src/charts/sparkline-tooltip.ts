@@ -1,5 +1,6 @@
 import { formatValue, type NumberBrand } from "@metrics-book/charts";
 import { calendarDate } from "../shell/dates";
+import { withToDate, type ToDate } from "./to-date";
 
 type Grain = Parameters<typeof calendarDate>[1];
 
@@ -73,6 +74,7 @@ export function pointLines({
   dateGrain,
   format,
   brand,
+  toDate,
 }: {
   category: string;
   name: string;
@@ -80,10 +82,14 @@ export function pointLines({
   dateGrain?: Grain;
   format: string | null;
   brand: NumberBrand;
+  toDate?: ToDate;
 }): string[] {
   const date =
     dateGrain === undefined ? category : calendarDate(category, dateGrain);
-  return [date, `${name}: ${formatValue(value, format, brand)}`];
+  return [
+    withToDate(date, category, toDate),
+    `${name}: ${formatValue(value, format, brand)}`,
+  ];
 }
 
 /**
@@ -111,6 +117,7 @@ export function rangeSummary({
   dateGrain,
   format,
   brand,
+  toDate,
 }: {
   label: string;
   categories: readonly string[];
@@ -118,6 +125,7 @@ export function rangeSummary({
   dateGrain?: Grain;
   format: string | null;
   brand: NumberBrand;
+  toDate?: ToDate;
 }): string {
   const shown = values.flatMap((value, index) =>
     value === null ? [] : [{ value, category: categories[index] ?? "" }],
@@ -126,7 +134,11 @@ export function rangeSummary({
   const last = shown.at(-1);
   if (first === undefined || last === undefined) return label;
   const date = (category: string) =>
-    dateGrain === undefined ? category : calendarDate(category, dateGrain);
+    withToDate(
+      dateGrain === undefined ? category : calendarDate(category, dateGrain),
+      category,
+      toDate,
+    );
   const money = (value: number) => formatValue(value, format, brand);
   const numbers = shown.map((point) => point.value);
   return `${label}: ${date(first.category)} to ${date(last.category)}, from ${money(first.value)} to ${money(last.value)}, low ${money(Math.min(...numbers))}, high ${money(Math.max(...numbers))}`;

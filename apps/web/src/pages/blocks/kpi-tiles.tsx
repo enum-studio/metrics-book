@@ -30,6 +30,7 @@ import {
   type SeriesScope,
 } from "../../charts/hover-sync";
 import { changeArrow, verdict } from "../../charts/change";
+import { lastToDate, withToDate, type ToDate } from "../../charts/to-date";
 import { ReportLine } from "./deferred";
 import { arriveMorph, morphKey, startMorph } from "../../charts/morph";
 import { calendarDate } from "../../shell/dates";
@@ -278,6 +279,12 @@ function TileView({
     hover,
     scope,
     spark.map((point) => point.date),
+  );
+  const { period, range } = filters;
+  const weeks = data?.spark;
+  const toDate = useMemo(
+    () => lastToDate(weeks ?? [], "week", { period, range }),
+    [weeks, period, range],
   );
   const [pointer, setPointer] = useState(false);
   const [focused, setFocused] = useState(false);
@@ -537,14 +544,20 @@ function TileView({
         )}
         {atPoint !== undefined && (
           <span data-kpi-at className="text-meta text-ink-secondary">
-            {`Week of ${calendarDate(atPoint.date, "week")}`}
+            {`Week of ${withToDate(calendarDate(atPoint.date, "week"), atPoint.date, toDate)}`}
           </span>
         )}
       </KindLink>
       {weekly?.error != null && <BlockFailure error={weekly.error} />}
       {value === null && <FilteredNoData />}
       {spark.length > 1 && (
-        <Sparkline spark={spark} label={label} format={format} brand={brand} />
+        <Sparkline
+          spark={spark}
+          label={label}
+          format={format}
+          brand={brand}
+          toDate={toDate}
+        />
       )}
       {breakdown !== undefined && (
         <TileBreakdown
@@ -567,11 +580,13 @@ function Sparkline({
   label,
   format,
   brand,
+  toDate,
 }: {
   spark: readonly Point[];
   label: string;
   format: string | null;
   brand: NumberBrand;
+  toDate?: ToDate;
 }) {
   const categories = useMemo(() => spark.map((point) => point.date), [spark]);
   const lines = useMemo(
@@ -587,6 +602,7 @@ function Sparkline({
       brand={brand}
       label={`${label} over the period`}
       dateGrain="week"
+      toDate={toDate}
     />
   );
 }
