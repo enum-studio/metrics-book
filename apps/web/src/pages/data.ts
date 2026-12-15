@@ -42,8 +42,7 @@ export function isGuidePage(shell: Shell | undefined, path: string) {
   );
 }
 
-// Pure, so the page preview's split bundle drops it unused (preview-bundle.test.ts).
-export const shellQuery = /* @__PURE__ */ queryOptions({
+export const shellQuery = queryOptions({
   queryKey: shellQueryKey,
   queryFn: () => read(api.GET("/api/v1/shell")),
   staleTime: Infinity,
