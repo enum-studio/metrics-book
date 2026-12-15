@@ -61,7 +61,7 @@ function readOperation(method: string, path: string, ui: Ui) {
       "/api/v1/search",
       "/api/v1/reports",
     ].includes(path) ||
-    /^\/api\/v1\/(?:metrics\/[^/]+(?:\/values)?|datasets\/[^/]+|terms\/[^/]+|lineage\/[^/]+|curation\/teams\/[^/]+|reports\/.+\.html(?:\/(?:definition|preview))?|query-results\/[^/]+)$/.test(
+    /^\/api\/v1\/(?:metrics\/[^/]+(?:\/values)?|datasets\/[^/]+|terms\/[^/]+|lineage\/[^/]+|catalog\/models\/[^/]+\/pages|curation\/teams\/[^/]+|reports\/.+\.html(?:\/(?:definition|preview))?|query-results\/[^/]+)$/.test(
       path,
     ) ||
     // The usage chips and questions the person would see; the usage report,

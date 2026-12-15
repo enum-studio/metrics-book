@@ -795,6 +795,7 @@ const PINNED_REST_PATHS: readonly string[] = [
   "/api/v1/brand.schema.json",
   "/api/v1/cache",
   "/api/v1/catalog/models",
+  "/api/v1/catalog/models/:name/pages",
   "/api/v1/catalog/models/:name/preview",
   "/api/v1/catalog/models/:name/profile",
   "/api/v1/catalog/models/:name/sql",

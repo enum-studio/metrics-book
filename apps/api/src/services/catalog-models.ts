@@ -1,5 +1,9 @@
 import { z } from "zod";
-import { type CatalogGraph, visibilityKey } from "./catalog-graph.js";
+import {
+  type CatalogGraph,
+  type GraphNode,
+  visibilityKey,
+} from "./catalog-graph.js";
 import { catalogStamp, type CatalogStamp } from "./catalog-shapes.js";
 import type { CatalogVisibility } from "./visibility.js";
 
@@ -138,6 +142,18 @@ export const modelListAnswer = z.object({
   catalog: catalogStamp,
 });
 export type ModelListAnswer = z.infer<typeof modelListAnswer>;
+
+/** The pages of the book that show a metric this model feeds. */
+export const modelPagesAnswer = z.object({
+  pages: z.array(
+    z.object({
+      path: z.string(),
+      title: z.string(),
+      kind: z.enum(["dashboard", "guide"]),
+    }),
+  ),
+});
+export type ModelPagesAnswer = z.infer<typeof modelPagesAnswer>;
 
 /** A model the caller sees, with its file when the caller may see it. */
 export type PlacedModel = CatalogModel & {
@@ -356,16 +372,16 @@ export function modelList(
 }
 
 /**
- * How many metrics the caller sees read each dbt model: through a semantic
+ * The metrics the caller sees that read each dbt model: through a semantic
  * model that reads it, by the model or one of its fields. Read from the kept
  * graph, once per visibility.
  */
-export function metricsByModel(
+export function modelMetrics(
   graph: CatalogGraph,
   allowed: CatalogVisibility,
-): ReadonlyMap<string, number> {
+): ReadonlyMap<string, ReadonlySet<GraphNode>> {
   return graph.kept(`metrics by model\u0000${visibilityKey(allowed)}`, () => {
-    const metrics = new Set(
+    const metrics = new Map(
       graph
         .visible(allowed)
         .filter(
@@ -374,28 +390,39 @@ export function metricsByModel(
             !node.hidden &&
             !node.id.startsWith("template:"),
         )
-        .map((node) => node.id),
+        .map((node) => [node.id, node]),
     );
     const below = (id: string, type: string) =>
       (graph.down.get(id) ?? []).filter((edge) => edge.type === type);
-    const counts = new Map<string, number>();
+    const read = new Map<string, ReadonlySet<GraphNode>>();
     for (const model of graph.nodes) {
       if (model.kind !== "dbt_model") continue;
-      const found = new Set<string>();
+      const found = new Set<GraphNode>();
       for (const reads of below(model.id, "reads")) {
         if (reads.level !== "table") continue;
         for (const owner of [
           reads.child,
           ...below(reads.child, "contains").map((edge) => edge.child),
         ])
-          for (const uses of below(owner, "uses"))
-            if (metrics.has(uses.child)) found.add(uses.child);
+          for (const uses of below(owner, "uses")) {
+            const metric = metrics.get(uses.child);
+            if (metric !== undefined) found.add(metric);
+          }
       }
-      if (found.size > 0) counts.set(model.id, found.size);
+      if (found.size > 0) read.set(model.id, found);
     }
-    return counts;
+    return read;
   });
 }
+
+/** How many metrics the caller sees read each dbt model. */
+export const metricsByModel = (
+  graph: CatalogGraph,
+  allowed: CatalogVisibility,
+): ReadonlyMap<string, number> =>
+  new Map(
+    [...modelMetrics(graph, allowed)].map(([id, found]) => [id, found.size]),
+  );
 
 /** The caller's placed models from MODELS_STATEMENT rows, and how many it sees but may not place. */
 export function placeModels(

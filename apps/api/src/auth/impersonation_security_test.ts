@@ -644,6 +644,7 @@ it.each(["timeout", "ban", "role_change", "session_end"])(
       ["GET", "/api/v1/catalog/tree"],
       ["GET", "/api/v1/catalog/models/folders"],
       ["GET", "/api/v1/catalog/models"],
+      ["GET", "/api/v1/catalog/models/fct_orders/pages"],
       ["GET", "/api/v1/search"],
       ["GET", "/api/v1/metrics/sales/values"],
       ["GET", "/api/v1/datasets/sales"],

@@ -73,6 +73,7 @@ function catalogStub(call: () => Promise<never>): CatalogService {
     getPolicyTag: call,
     traceLineage: call,
     catalogTree: call,
+    modelPages: call,
     modelFolder: call,
     listModels: call,
     catalogSources: call,

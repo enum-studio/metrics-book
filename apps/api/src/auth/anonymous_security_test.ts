@@ -1418,6 +1418,7 @@ it("walks every registered route and refuses every non-allowlisted route before 
       "GET /api/mcp",
       "GET /api/v1/catalog/models",
       "GET /api/v1/catalog/models/folders",
+      "GET /api/v1/catalog/models/:name/pages",
       "GET /api/v1/catalog/models/:name/preview",
       "GET /api/v1/catalog/models/:name/profile",
       "GET /api/v1/catalog/models/:name/sql",

@@ -2,7 +2,7 @@ import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { Fragment, useState, type ReactNode } from "react";
 import ReactMarkdown from "react-markdown";
-import { modelTestsQuery } from "../../api/catalog";
+import { modelPagesQuery, modelTestsQuery } from "../../api/catalog";
 import { calendarDate } from "../../shell/dates";
 import { Fact, SideGroup } from "../../shell/facts";
 import { DetailColumns, ReadableName, Section } from "../../shell/page";
@@ -159,6 +159,8 @@ function Flow({
   state: LineageState;
 }) {
   const graph = useQuery(lineageQuery(address, nextTo(state)));
+  const shown = useQuery(modelPagesQuery(node.name));
+  const pages = shown.data?.pages ?? [];
   const ids = (up: boolean) =>
     new Set(
       (graph.data?.edges ?? []).flatMap((edge) =>
@@ -177,8 +179,13 @@ function Flow({
   const datasets = node.datasets ?? [];
   const metrics = of(below, "metric");
   const readers = of(below, "dbt_model");
-  const body = (filled: boolean, empty: string, children: ReactNode) =>
-    graph.isPending ? (
+  const body = (
+    filled: boolean,
+    empty: string,
+    children: ReactNode,
+    waiting = false,
+  ) =>
+    graph.isPending || waiting ? (
       <p className="text-ink-muted">Loading…</p>
     ) : graph.isError ? (
       <p className="text-ink-muted">Not available right now.</p>
@@ -212,9 +219,28 @@ function Flow({
       </Section>
       <Section title="Used by">
         {body(
-          metrics.length + readers.length > 0,
+          metrics.length + readers.length + pages.length > 0,
           "Nothing reads it yet.",
           <>
+            <Neighbours
+              one="page"
+              many="pages"
+              items={pages.map((page) => (
+                <Link
+                  className="link"
+                  to="/pages/$"
+                  params={{ _splat: page.path }}
+                >
+                  {page.title}
+                </Link>
+              ))}
+            />
+            {shown.isError && metrics.length > 0 && (
+              <div>
+                <dt>Pages</dt>
+                <dd className="text-ink-muted">Not available right now</dd>
+              </div>
+            )}
             <Neighbours
               one="metric"
               many="metrics"
@@ -251,6 +277,9 @@ function Flow({
             />
             <ByLayer models={readers} />
           </>,
+          // The pages come first, so the list waits for them rather than
+          // moving; a failed read is tried again without holding the rest.
+          shown.isPending && shown.failureCount === 0,
         )}
       </Section>
     </div>
@@ -323,6 +352,7 @@ export function ModelOverview({
   // the model's own.
   const name = nodeId(node).slice("dbt_model:".length);
   useQuery(lineageQuery(node, nextTo(state)));
+  useQuery(modelPagesQuery(name));
   useQuery(modelTestsQuery(name));
   useQuery(modelProfileQuery(name));
   const [all, setAll] = useState(false);

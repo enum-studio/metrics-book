@@ -1,5 +1,6 @@
 import { act } from "react";
 import { afterEach, expect, it } from "vitest";
+import { modelPagesQuery } from "../../api/catalog";
 import { close, openAt } from "../../pages/test-open";
 import { lineageQuery, nextTo, rootOnly } from "./queries";
 
@@ -76,6 +77,9 @@ const open = () =>
       truncated: false,
       root,
     } as never);
+    client.setQueryData(modelPagesQuery("fct_sales__invoices").queryKey, {
+      pages: [{ path: "finance/debtors", title: "Debtors", kind: "dashboard" }],
+    });
   });
 const section = (name: string) =>
   document.querySelector(`main section[aria-label="${name}"]`)?.textContent;
@@ -85,6 +89,10 @@ it("answers what a row is, what it is for, where it comes from and who uses it",
   expect(section("What one row is")).toContain("One row per invoice.");
   expect(section("What it is for")).toContain("What customers owe.");
   expect(section("Comes from")).toContain("1 staging model");
+  expect(section("Used by")).toMatch(/1 page.*Debtors/u);
+  expect(
+    document.querySelector('main a[href="/pages/finance/debtors"]'),
+  ).not.toBeNull();
   expect(section("Used by")).toMatch(/1 metric.*Amount owed/u);
   expect(section("Used by")).toMatch(/1 dataset.*Sales/u);
   expect(section("Used by")).toContain("1 mart");

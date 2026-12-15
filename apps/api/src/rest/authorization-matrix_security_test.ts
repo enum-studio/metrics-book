@@ -654,6 +654,12 @@ function routes(): ({
       allowed: ["viewer", "sales_viewer", "admin", "none", "service"],
     },
     {
+      path: `/catalog/models/${fixture.prefix}_fct_sales/pages`,
+      hidden: `/catalog/models/${fixture.prefix}_fct_finance/pages`,
+      missing: "/catalog/models/missing/pages",
+      allowed: ["viewer", "sales_viewer", "admin", "service"],
+    },
+    {
       path: "/catalog/sources",
       allowed: ["viewer", "sales_viewer", "admin", "none", "service"],
     },

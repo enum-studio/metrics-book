@@ -27,6 +27,10 @@ const text = (max: number) =>
       "Use non-empty, well-formed text.",
     );
 export const nameInput = z.object({ name: text(1024) });
+/** A dbt model, by the name dbt gives it. */
+export const modelNameInput = z.object({
+  name: z.string().regex(/^[a-z][a-z0-9_]{0,127}$/u),
+});
 export const nodeInput = z.object({ node: text(1024) });
 export const reportInput = z.object({ path: text(1024) });
 export const emptyQuery = z.strictObject({});
