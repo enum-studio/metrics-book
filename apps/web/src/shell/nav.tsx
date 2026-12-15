@@ -80,7 +80,8 @@ const CONTROL =
 const ITEM =
   CONTROL +
   " aria-[current=page]:bg-nav-highlight aria-[current=page]:font-medium aria-[current=page]:text-ink";
-const ICON_ONLY = "w-8 justify-center px-0 pointer-coarse:w-(--tap)";
+// `nav-icon` marks an item that is only its icon, which a brand's large items never pad.
+const ICON_ONLY = "nav-icon w-8 justify-center px-0 pointer-coarse:w-(--tap)";
 const MIN_WIDTH = 200;
 const MAX_WIDTH = 480;
 const WIDTH_KEY = "mb-nav-width";
@@ -446,18 +447,23 @@ function PrimaryLinks({ compact }: { compact: boolean }) {
   );
 }
 
-/** The navigation of the section the reader is in, and of no other. */
+/**
+ * The navigation of the section the reader is in, and of no other. What belongs
+ * to the catalog as a whole has none: its own page, which lists every area
+ * itself, a metric's or a dataset's lineage, and a report's page in the catalog.
+ */
 function SectionNav() {
   const path = useLocation({ select: ({ pathname }) => pathname });
   const { node, source } = useParams({ strict: false });
   const ui = useUi();
   if (!pathOn(ui, path)) return null;
   switch (resourceSection(path, node)?.to) {
-    case "/catalog":
     case "/catalog/metrics":
+      return <CatalogTree section="metrics" />;
     case "/catalog/datasets":
+      return <CatalogTree section="datasets" />;
     case "/catalog/terms":
-      return <CatalogTree />;
+      return <CatalogTree section="terms" />;
     case "/catalog/models":
       return <ModelFoldersNav />;
     case "/catalog/data-sources":

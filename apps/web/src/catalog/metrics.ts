@@ -1,6 +1,6 @@
 import type { Tree } from "../api/catalog";
 import { sentence } from "../shell/text";
-import { nestedDomains, type Domain } from "../shell/tree";
+import { nestedDomains, type Domain } from "./folders";
 
 export type Metric = Tree["domains"][number]["metrics"][number] & {
   area: string;

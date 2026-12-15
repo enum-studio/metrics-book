@@ -14,6 +14,17 @@ model a query reads, or the check cannot say that it locked every column below
 the one at fault, the query is still refused by the name. The lineage step
 records which is which, so this starts with the first chain after the upgrade.
 
+In the catalog, the panel under the sidebar's main list shows only the section
+you are in: the metric folders on Metrics, the term folders on Terms, the
+datasets on Datasets. It no longer repeats the other sections under Reference.
+That list also said `dbt models 0` until its folder was opened, because the
+models had not been read yet. dbt models keeps its own folder panel.
+
+With `rail.items: large`, the team menu and its choices have the rail's text
+size and row height, and every icon is 20 px. Icon-only buttons such as the bell,
+the collapse arrow and help had shrunk theirs to as little as 8 px, and the
+collapsed rail drew its page and team icons at 16 or 17 px.
+
 ## 0.5.14 (2026-12-15)
 
 Project format 4. To upgrade: `mb upgrade 0.5.14`.
