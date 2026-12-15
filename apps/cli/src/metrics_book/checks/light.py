@@ -9,20 +9,21 @@ project has no light set: there plain `mb check` stays the area run.
 A Python file under a src/ folder is source, whatever its name. A test beside a
 source file is one in the same folder, or for a Python package in its tests
 folder at the same place below src/<package>: test_<name>.py, <name>_test.py or
-<name>_security_test.py for Python, also with the package folder's name in
-front there (tests/remote/test_remote_device.py for remote/device.py),
+<name>_security_test.py for Python, also with the package folder's name in front
+there (tests/remote/test_remote_device.py for remote/device.py),
 <name>.test.ts(x) or <name>_security_test.ts(x) for TypeScript. A command's
 tests are the folder named for it: commands/check.py selects tests/check/, as
-the tests run the command through the CLI. TESTS_ELSEWHERE names the few
-modules whose tests sit in another folder. A changed conftest.py selects the
-tests of its own folder; one at the root or under apps/cli/tests also selects
-the tests in test_worker_isolation.py that read every fixture's scope and xdist
-group. A changed *_support.py selects the tests in or below its folder that name
-it, directly or through another support module there, and all tests of its own
-folder when a conftest.py there or above names it. A support module named like a test, such as
-test_rotation_support.py, is a test only when it defines one, since pytest
-given a file without tests collects nothing and fails. stack/e2e is left out,
-as --e2e runs it, and so is stack/e2e_real, the paid run on a real account.
+the tests run the command through the CLI. TESTS_ELSEWHERE names the few modules
+whose tests sit in another folder. A changed conftest.py selects the tests of
+its own folder; one at the root or under apps/cli/tests also selects the tests
+in test_worker_isolation.py that read every fixture's scope and xdist group. A
+changed *_support.py selects the tests in or below its folder that name it,
+directly or through another support module there, and all tests of its own
+folder when a conftest.py there or above names it. A support module named like a
+test, such as test_rotation_support.py, is a test only when it defines one,
+since pytest given a file without tests collects nothing and fails. stack/e2e is
+left out, as --e2e runs it, and so is stack/e2e_real, the paid run on a real
+account.
 """
 
 import ast
@@ -348,7 +349,7 @@ def _test_runs(
 
 
 def _sharing(path: Path) -> list[Path]:
-    """The tests in or below a support file's folder that a change to it can reach.
+    """The tests in or below a support file's folder that a change can reach.
 
     pytest loads a conftest.py without an import, so it reaches all of them. A
     support module reaches the files that name it, also as a script they start.
