@@ -1051,30 +1051,51 @@ it("refuses cross-site session queries and accepts a machine request without Ori
   expect((await request("/query", headers.service, "POST")).status).toBe(200);
 });
 
-it("fails closed with 503 when the audit database cannot answer any route", async () => {
-  const stalledAudit = deadlinedPool(roleUrl("audit_writer"), 300);
-  app = appWith(createAuditLog(stalledAudit, api));
-  const locker = await migrator.connect();
-  try {
-    await locker.query("begin");
-    await locker.query("lock table audit_event in access exclusive mode");
-    for (const route of routes()) {
-      const response = await request(
-        route.path,
-        headers.viewer,
-        route.method,
-        route.body,
-      );
-      expect(response.status, route.path).toBe(503);
-      expect(response.headers.get("cache-control")).toBe("no-store");
-      expect(await response.json()).toMatchObject({ error: "unavailable" });
+/**
+ * The routes of one part of the stalled-audit test. Each route waits out the
+ * audit pool's deadline, so the parts share the list and its time.
+ */
+const STALLED_PARTS = [1, 2, 3];
+function stalledPart(all: ReturnType<typeof routes>, part: number) {
+  return all.filter((_, index) => index % STALLED_PARTS.length === part - 1);
+}
+
+it("walks every route once across the stalled-audit parts", () => {
+  const all = routes();
+  const key = (route: (typeof all)[number]) => JSON.stringify(route);
+  const parts = STALLED_PARTS.map((part) => stalledPart(all, part));
+  for (const part of parts) expect(part.length).toBeGreaterThan(0);
+  expect(parts.flat().map(key).sort()).toEqual(all.map(key).sort());
+});
+
+it.each(STALLED_PARTS)(
+  "fails closed with 503 when the audit database cannot answer any route, part %i",
+  async (part) => {
+    const stalledAudit = deadlinedPool(roleUrl("audit_writer"), 300);
+    app = appWith(createAuditLog(stalledAudit, api));
+    const locker = await migrator.connect();
+    try {
+      await locker.query("begin");
+      await locker.query("lock table audit_event in access exclusive mode");
+      for (const route of stalledPart(routes(), part)) {
+        const response = await request(
+          route.path,
+          headers.viewer,
+          route.method,
+          route.body,
+        );
+        expect(response.status, route.path).toBe(503);
+        expect(response.headers.get("cache-control")).toBe("no-store");
+        expect(await response.json()).toMatchObject({ error: "unavailable" });
+      }
+    } finally {
+      await locker.query("rollback");
+      locker.release();
+      await stalledAudit.end();
     }
-  } finally {
-    await locker.query("rollback");
-    locker.release();
-    await stalledAudit.end();
-  }
-}, 30_000);
+  },
+  15_000,
+);
 
 it("does not distinguish hidden search hits from missing hits, and exposes standalone terms to signed-in callers", async () => {
   for (const role of ["viewer", "sales_viewer", "none", "service"]) {

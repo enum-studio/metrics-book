@@ -260,6 +260,24 @@
   :root[data-section-page] #main h1.page-title + .page-note {
     margin-block-start: 0;
   }
+
+  /* With the title in the top bar, its (?) stands at the end of the
+     description's first line instead of alone above it. */
+  :root[data-section-page]
+    #main
+    :is(.page-title-line, :not(.page-title-line) > .hinted):has(
+      h1.page-title + .hint
+    ) {
+    float: inline-end;
+    margin-inline-start: var(--space-3);
+  }
+
+  :root[data-section-page]
+    #main
+    :has(> h1.page-title + .hint, > .hinted > h1.page-title)
+    + .page-note {
+    margin-block-start: 0;
+  }
 }
 
 /* The drawer's search is a full touch target. */
