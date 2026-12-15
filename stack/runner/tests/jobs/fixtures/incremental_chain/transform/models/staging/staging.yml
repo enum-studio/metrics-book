@@ -1,0 +1,27 @@
+version: 2
+sources:
+  - name: fixture_shop
+    schema: raw_fixture_shop
+    tables:
+      - name: order_lines
+        columns:
+          - name: order_line_id
+          - name: order_date
+          - name: customer_id
+          - { name: customer_email, meta: { policy_tags: [pii] } }
+          - { name: city, meta: {} }
+          - name: net_sales_eur
+          - { name: cost_eur, meta: { policy_tags: [cost] } }
+          - name: loaded_timestamp
+models:
+  - name: stg_order_lines
+    config: { materialized: view }
+    columns:
+      - name: order_line_id
+      - name: order_date
+      - name: customer_id
+      - { name: customer_email, meta: { policy_tags: [pii] } }
+      - { name: city, meta: {} }
+      - name: net_sales_eur
+      - { name: cost_eur, meta: { policy_tags: [cost] } }
+      - name: loaded_timestamp

@@ -88,6 +88,37 @@ TESTS_ELSEWHERE: dict[Path, tuple[Path, ...]] = {
         Path("stack/runner/tests/catalog/test_template_lineage.py"),
     ),
 }
+# A change to a step of the chain can pass every test beside it and still lock or
+# lose a column on the second run of an incremental model. This one test runs
+# three chains and reads the mart as two people. The long one beside it, nine
+# chains, is for the full suite, a release and a change to the file itself.
+INCREMENTAL_CHAIN = Path("stack/runner/tests/jobs/incremental_chain_security_test.py")
+INCREMENTAL_NODE = "test_people_read_the_same_after_a_later_run"
+RUNNER = Path("stack/runner/src/metrics_book_runner")
+INCREMENTAL_SOURCES = (
+    RUNNER / "jobs/chain.py",
+    RUNNER / "jobs/transform.py",
+    RUNNER / "jobs/policy_tag_lineage.py",
+    RUNNER / "jobs/publish.py",
+    RUNNER / "artifacts.py",
+    RUNNER / "catalog/dbt.py",
+    RUNNER / "catalog/policy_tags.py",
+    RUNNER / "warehouses/duckdb.py",
+    RUNNER / "warehouses/lake.py",
+    RUNNER / "warehouses/lake_catalog.py",
+    RUNNER / "warehouses/lake_generation.py",
+    RUNNER / "warehouses/publish_copy.py",
+    RUNNER / "warehouses/serve_tables.py",
+    RUNNER / "warehouses/serve_tables_child.py",
+    # The lineage step's rules, which mb check shares.
+    Path("apps/cli/src/metrics_book/project/column_tags.py"),
+    Path("apps/cli/src/metrics_book/project/first_build.py"),
+    # The dbt macros mb init writes into a project.
+    Path("apps/cli/src/metrics_book/assets/project/generate_schema_name.sql"),
+    Path("apps/cli/src/metrics_book/assets/project/profiling.sql"),
+    Path("stack/runner/tests/jobs/fixtures/incremental_chain"),
+    Path("stack/testkit/src/testkit/api.py"),
+)
 COMMANDS = Path("apps/cli/src/metrics_book/commands")
 
 # These read the scope and xdist group of the fixtures every CLI conftest.py
@@ -221,6 +252,8 @@ def select_tests(paths: Sequence[Path]) -> list[Selected]:
         else:
             for test in _beside(path):
                 add(Selected(test, BESIDE, path))
+        if any(path.is_relative_to(source) for source in INCREMENTAL_SOURCES):
+            add(Selected(INCREMENTAL_CHAIN, BESIDE, path, INCREMENTAL_NODE))
     if any(path.is_relative_to("apps/api") for path in paths):
         for path in api_unit_tests():
             add(Selected(path, "api_unit_project"))
@@ -286,11 +319,12 @@ def light_invocations(
 def _test_runs(
     check: Check, tests: list[Path], nodes: dict[Path, list[str]]
 ) -> list[Invocation]:
-    if check.name != AGENT_EVALS_CHECK:
-        return invocations(check, tests, only_tests=True)
-
     def ids(test: Path) -> list[str]:
         return nodes.get(test, [test.as_posix()])
+
+    if check.name != AGENT_EVALS_CHECK:
+        named = [Path(each) for test in tests for each in ids(test)]
+        return invocations(check, named, only_tests=True)
 
     return [
         replace(
