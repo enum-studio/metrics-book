@@ -2270,6 +2270,13 @@ export function bindPlan(tree: unknown, recorded: RecordedColumns): Binding {
     });
   };
 
+  /** Whether this select or one around it has a source called `key`. */
+  const offers = (scope: BindScope | undefined, key: string): boolean => {
+    for (let at = scope; at; at = at.parent)
+      if (at.sources.some((source) => source.key === key)) return true;
+    return false;
+  };
+
   const reference = (node: Obj, scope: BindScope, clause: Clause): void => {
     const parts = items(node.fields).map((part) => object(part));
     // A star outside the select list reads every column, unnamed.
@@ -2291,8 +2298,9 @@ export function bindPlan(tree: unknown, recorded: RecordedColumns): Binding {
     for (let at: BindScope | undefined = scope; at; at = at.parent) {
       const named = at.sources.find((source) => source.key === first);
       if (named) {
-        // DuckDB binds here, Postgres to a source called q further out.
-        if (at.duckdbOnly)
+        // DuckDB binds here, Postgres to a source called q in an enclosing
+        // select, and it refuses the plan where none has one.
+        if (at.duckdbOnly && offers(at.parent, first))
           refuseBinding({
             reason: "source",
             relation: named.star ?? named.key,

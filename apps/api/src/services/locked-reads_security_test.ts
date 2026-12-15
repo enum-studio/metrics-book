@@ -11,13 +11,13 @@ const recording = (
   columns: Record<string, string[]>,
   locked: string[] = [],
   {
-    code = "policy_tags.lineage_untagged",
+    carried = true,
     served = Object.fromEntries(
       Object.keys(columns).map((model) => [model, model]),
     ),
     unrelated = false,
   }: {
-    code?: string;
+    carried?: boolean;
     served?: Record<string, string>;
     unrelated?: boolean;
   } = {},
@@ -30,9 +30,10 @@ const recording = (
           {
             column,
             tag: "pii",
-            code,
+            code: "policy_tags.lineage_untagged",
             origin: "raw.id",
             suggestion: "Tag it.",
+            carried,
           },
         ],
       ]),
@@ -119,15 +120,21 @@ it("refuses a name DuckDB and Postgres bind to different sources", async () => {
     "select o.id from marts.visits o where exists (select 1 from marts.orders o, (select 1 as k) a join (select 1 as j) b on o.is_test = 'x')",
   ])
     await expect(bind(locked, sql), sql).rejects.toMatchObject(refusal);
+  // With no source called o further out, Postgres refuses the plan, so only
+  // what DuckDB reads counts: the lock on visits.is_test, not its id.
+  const join = (column: string) =>
+    `select count(*) as n from marts.visits o, (select 1 as k) a join (select 1 as j) b on a.k = b.j and o.${column} = 'x'`;
+  await expect(bind(locked, join("id"))).resolves.toBeDefined();
+  await expect(bind(locked, join("is_test"))).rejects.toMatchObject(refusal);
 });
 
-it("counts a column whose tag is declared below it in every model of its name", async () => {
+it("counts a lock the lineage step did not carry down in every model of its name", async () => {
   // dim.email is tagged and reads stg.email, which is not. orders.email reads
   // stg.email too, and nothing flags it: only the name is left to judge by.
   const upstream = recording(
     { stg: ["email"], orders: ["id", "email"] },
     ["stg.email"],
-    { code: "policy_tags.upstream_untagged" },
+    { carried: false },
   );
   await expect(bind(upstream, reads("email"))).rejects.toMatchObject({
     field: "stg.email",

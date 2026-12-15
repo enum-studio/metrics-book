@@ -50,6 +50,7 @@ from metrics_book.column_lineage import KeptTraces
 from metrics_book.output import codes
 from metrics_book.project.column_tags import (
     EVERY_COLUMN,
+    Earlier,
     Gap,
     column_key,
     declared_columns,
@@ -314,6 +315,7 @@ def lineage_flags(
     dialect: str,
     packages: Mapping[str, str] | None = None,
     kept: KeptTraces | None = None,
+    earlier: Mapping[str, Earlier] | None = None,
 ) -> Flags:
     """Each raw and dbt column the lineage check of `mb check` refuses, by
     graph id: each tag it must carry, with the refusal code, the upstream
@@ -325,7 +327,9 @@ def lineage_flags(
     model untraced, so every column that does not declare every tag is
     flagged. Without `packages` every package hook counts as unlisted. `kept`
     holds the column traces of earlier calls (KeptTraces), never a tag or a
-    flag: both are worked out again here, for every column.
+    flag: both are worked out again here, for every column. `earlier` names the
+    tags the stored rows of a model may hold from earlier runs
+    (jobs/policy_tag_lineage.earlier_tags).
 
     It runs only when some column declares a tag, as `mb check` does. A model
     whose output columns it cannot name flags every column the warehouse
@@ -339,7 +343,12 @@ def lineage_flags(
     ):
         return {}
     lineage = trace_lineage(
-        with_warehouse_columns(manifest, catalog), policies, dialect, packages, kept
+        with_warehouse_columns(manifest, catalog),
+        policies,
+        dialect,
+        packages,
+        kept,
+        earlier,
     )
     # A column only the warehouse reports is one no YAML declares.
     for column in lineage.columns.values():
@@ -369,12 +378,13 @@ def lineage_flags(
 
     flags: Flags = {}
 
-    def flag(ids: Any, tag: str, code: str, origin: str, suggestion: str) -> None:
+    def flag(
+        ids: Any, tag: str, code: str, origin: str, suggestion: str, **more: str
+    ) -> None:
+        detail = {"code": code, "origin": origin, "suggestion": suggestion, **more}
         for id in ids:
             if id is not None:
-                flags.setdefault(id, {}).setdefault(
-                    tag, {"code": code, "origin": origin, "suggestion": suggestion}
-                )
+                flags.setdefault(id, {}).setdefault(tag, dict(detail))
 
     # A column only the warehouse reports that the check cannot trace may
     # carry any value, a hook's or one the query names differently, so it
@@ -386,7 +396,13 @@ def lineage_flags(
             continue
         for tag in sorted(every):
             extra.append(Gap(column, tag, column.file_owner))
-    for gap in [*lineage.gaps, *extra]:
+    # A gap on one named column is written first: the check gives its tag to
+    # every column that reads it, so each has its own tag, declassify or flag
+    # (`carried`, read by lineage-untagged.ts). A gap on a model whose columns
+    # have no names, or an extra one, says nothing of the columns below.
+    exact = [gap for gap in lineage.gaps if gap.column.name != EVERY_COLUMN]
+    whole = [gap for gap in lineage.gaps if gap.column.name == EVERY_COLUMN]
+    for at, gap in enumerate([*exact, *whole, *extra]):
         _, suggestion = gap_text(gap)
         code = codes.POLICY_TAGS_LINEAGE_UNTAGGED
         through = lineage.declassify_unchanged.get(
@@ -401,7 +417,12 @@ def lineage_flags(
             if gap.column.name == EVERY_COLUMN
             else [named.get(gap.column.name.lower())]
         )
-        flag(ids, gap.tag, code, gap.origin, suggestion)
+        # Says that kept rows may hold the tag, not that this column did
+        # (jobs/policy_tag_lineage.KEPT_TAGS).
+        more = {"rows": "kept"} if gap.earlier else {}
+        if at < len(exact):
+            more["carried"] = "down"
+        flag(ids, gap.tag, code, gap.origin, suggestion, **more)
     for upward in lineage.upward:
         _, suggestion = upward_text(upward)
         above = upward.parent_column
@@ -420,6 +441,10 @@ def lineage_flags(
             upward.column.address,
             suggestion,
         )
+        # A tag found below is carried to no other column that reads this one.
+        for id in ids:
+            if id is not None:
+                flags[id][upward.tag].pop("carried", None)
     return flags
 
 

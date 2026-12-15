@@ -17,20 +17,17 @@ export const LINEAGE_UNTAGGED = "policy_tags.lineage_untagged";
 
 /**
  * Whether a flag counts for `column` (`model.column`, folded), when it is
- * certain that a request reads exactly that column. The lineage step carries a
- * missing tag down to every column below (`policy_tags.lineage_untagged`), each
- * with a flag of its own, so such a flag counts for its own model alone. A
- * column that lacks a tag declared below it (`policy_tags.upstream_untagged`)
- * carries nothing down: another model that reads it may hold the value with no
- * flag. That flag, and one of a code this does not know, counts for every
- * column of its name.
+ * certain that a request reads exactly that column. One the lineage step
+ * carried down counts for its own model alone: every column below has a flag of
+ * its own. Any other flag, such as one on a column that lacks a tag declared
+ * below it or one an older core wrote, counts for every column of its name,
+ * since another model that reads the column may hold the value with no flag.
  */
 export const flagCounts = (flag: LineageFlag, column: string): boolean => {
   const flagged = flag.column.toLowerCase();
   const name = (of: string) => of.slice(of.indexOf(".") + 1);
   return (
-    flagged === column ||
-    (flag.code !== LINEAGE_UNTAGGED && name(flagged) === name(column))
+    flagged === column || (!flag.carried && name(flagged) === name(column))
   );
 };
 
@@ -42,6 +39,11 @@ export type LineageFlag = {
   /** The upstream column carrying the tag. */
   origin: string;
   suggestion: string;
+  /**
+   * The lineage step carried the tag down from this column: each column that
+   * reads it has the tag, a declassify or a flag of its own.
+   */
+  carried: boolean;
 };
 
 const text = (value: unknown, fallback: string) =>
@@ -82,6 +84,7 @@ export function lineageFlags(
         each.suggestion,
         `Run mb check in the project and apply the tag it names with mb tags apply ${tag} <column> --downstream.`,
       ),
+      carried: each.carried === "down",
     };
   });
 }

@@ -43,6 +43,7 @@ def read_terms(project_root: Path, semantic: Graph | None = None) -> Graph:
                 "aliases": entry["aliases"],
                 "owner": entry["owner"],
                 "group": entry.get("group"),
+                "domain": entry.get("domain"),
                 "labels": names(entry.get("labels")),
                 "path": path.relative_to(project_root).as_posix(),
             },

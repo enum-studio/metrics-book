@@ -4,6 +4,7 @@ import re
 from collections.abc import Mapping
 from pathlib import Path
 
+from metrics_book.project.domains import term_domain
 from metrics_book.project.labels import access_tags, tag_labels
 from metrics_book.semantic_rules.aml import (
     TOKEN,
@@ -17,6 +18,7 @@ from metrics_book.semantic_rules.links import METRIC_LINK
 from metrics_book.semantic_rules.row_permissions import validate_row_policy_sources
 from metrics_book.semantic_rules.rules import (
     LINE_LABEL,
+    is_term,
     metric_link_spelling,
     metric_links,
     metric_sections,
@@ -399,6 +401,7 @@ def _field_attrs(field: AmlField) -> dict[str, object]:
         "hidden": field.hidden,
         "primary_key": field.primary_key,
         "term": "term" in field.tags,
+        **({"domain": term_domain(field.tags)} if is_term(field) else {}),
         "searchable": not field.hidden,
     }
 

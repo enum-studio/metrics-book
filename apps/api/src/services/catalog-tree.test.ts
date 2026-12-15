@@ -22,7 +22,7 @@ it("carries reading metadata only for the supplied visible rows and redacts metr
     id: "term:cohort",
     kind: "term",
     name: "cohort",
-    attrs: { group: "customers" },
+    attrs: { group: "customers", domain: "customers.retention" },
     related_metrics: ["shop.sales", "hidden.sales"],
   };
   const answer = catalogTreeAnswer(
@@ -36,6 +36,7 @@ it("carries reading metadata only for the supplied visible rows and redacts metr
     summary: "Sales [restricted metric]",
   });
   expect(answer.terms[0]).toHaveProperty("group", "customers");
+  expect(answer.terms[0]).toHaveProperty("domain", "customers.retention");
   expect(answer.terms[0]).toHaveProperty("related_metrics", ["shop.sales"]);
 });
 

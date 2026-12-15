@@ -2358,10 +2358,10 @@ describe("a column the served run's lineage step flags (policy tags safety net)"
     // 15 December 2026: one flagged model refused every query that read any
     // column of one of its names (locked-reads_security_test.ts).
     const other = "dbt_column:other_visits.shipping_country_code";
-    const serve = (relation?: string) =>
+    const serve = (relation?: string, carried?: string) =>
       serveFlaggedRun(
         migrator,
-        { [other]: DETAIL },
+        { [other]: { pii: { ...DETAIL.pii, ...(carried && { carried }) } } },
         {
           columns: {
             [other]: { tags: [], ...(relation && { relation }) },
@@ -2369,7 +2369,7 @@ describe("a column the served run's lineage step flags (policy tags safety net)"
           },
         },
       );
-    const served = await serve("other_visits");
+    const served = await serve("other_visits", "down");
     try {
       for (const principal of [viewer(), admin()])
         await expect(
@@ -2381,16 +2381,25 @@ describe("a column the served run's lineage step flags (policy tags safety net)"
     } finally {
       await served.drop();
     }
-    // A run that names no relation may serve any model under any name.
-    const unnamed = await serve();
-    try {
-      expect(
-        await refusal(
-          services().queries.queryDataset(admin(), { dataset, aql: byCountry }),
-        ),
-      ).toMatchObject(denied);
-    } finally {
-      await unnamed.drop();
+    for (const uncertain of [
+      // A run that names no relation may serve any model under any name.
+      () => serve(undefined, "down"),
+      // A flag not carried down may leave another model's column unflagged.
+      () => serve("other_visits"),
+    ]) {
+      const run = await uncertain();
+      try {
+        expect(
+          await refusal(
+            services().queries.queryDataset(admin(), {
+              dataset,
+              aql: byCountry,
+            }),
+          ),
+        ).toMatchObject(denied);
+      } finally {
+        await run.drop();
+      }
     }
   });
 

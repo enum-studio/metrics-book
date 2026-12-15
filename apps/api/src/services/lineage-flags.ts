@@ -61,9 +61,11 @@ order by role desc, at, run_id`;
 export type RunsInForce = { runs: (string | null)[]; stamp: string };
 
 /**
- * Whether the catalog was synced after the one run in force was served: its
- * `reads` edges then describe the definitions of that run. False while a switch
- * is pending, and before the first publish.
+ * Whether the catalog was synced after the one run in force was served, so its
+ * `reads` edges are no older than that run. False while a switch is pending, and
+ * before the first publish. A deploy may still change a definition until its own
+ * catalog job has run: dimensionTags decides only stored narrow values and the
+ * filters of figures, and a query is checked on its own plan.
  */
 export async function catalogFollowsServedRun(db: Queryable): Promise<boolean> {
   const { rows } = await db.query<{ follows: boolean | null }>(
