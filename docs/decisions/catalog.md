@@ -109,7 +109,7 @@ describe the next build of those marts. So a mart that was not rebuilt keeps its
 earlier tags: what the lineage step of its last build recorded for each column,
 plus what a later run declared or locked (`earlier_tags` in
 `jobs/policy_tag_lineage.py`). A declassify starts to count when a run builds the
-model, from nothing where the model keeps its earlier rows.
+model, from nothing where the model reads its own table.
 
 The last build is enough. Asking for a rebuild from nothing, as for a model that
 reads its own table, would lock every column of a project that upgrades and then
