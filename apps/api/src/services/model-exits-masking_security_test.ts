@@ -370,6 +370,21 @@ describe("the column behind a withheld one", () => {
         expect(each, name).toMatchObject(LINEAGE_FLAG.policy_tags_lineage.pii);
     }
   });
+
+  it("leaves a flagged column the reader may not see out of the tests answer", async () => {
+    await tagColumns();
+    // `cost` has a test and is finance's alone; `secret` is hidden.
+    flagged = ["id", "cost", "secret"];
+    await publish();
+    const fields = async (datasets: string[]) =>
+      (
+        await tests(authorizing(datasets))(admin(), seed.model, 10, requestId())
+      ).withheld_fields?.map(({ field }) => field);
+    expect(await fields([fixture.sales, fixture.eu])).toEqual(["id"]);
+    expect(
+      (await fields([fixture.sales, fixture.eu, fixture.finance]))?.sort(),
+    ).toEqual(["cost", "id"]);
+  });
 });
 
 describe("model preview", () => {

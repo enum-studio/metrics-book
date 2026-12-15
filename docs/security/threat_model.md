@@ -2480,9 +2480,13 @@ policies sync` writes the core's copy, all or none, and refuses to replace a
   query, a stored result or a page export. A refusal is thrown naming nothing
   and gets its names where the reader is known, so a path that forgets that
   step withholds names instead of leaking them. An upstream the catalog does
-  not know is shown to nobody, admins included. Whether a tag is masked for
-  the caller is Cerbos's decision for that caller. The roles that see the real values are asked of Cerbos one role
-  at a time, as for a principal holding only that role, so the answer says what
+  not know is never shown as the origin, admins included. A suggestion that
+  lists several upstreams can still name a relation the catalog holds no node
+  for, such as a snapshot. The ops health read is not covered: it gives
+  `ops_reader` and administrators the lineage check's own message. Whether a
+  tag is masked for the caller is Cerbos's decision for that caller. The roles
+  that see the real values are asked of Cerbos one role at a time, as for a
+  principal holding only that role, so the answer says what
   each role's policy allows and not what an account attribute adds. Signed-in
   callers see the names of those roles and never who holds them: a role's name
   must hold no private detail. The tag's owner follows the rule of a metric's

@@ -1038,19 +1038,26 @@ export function createModelTestsService(deps: {
               ),
             ),
           );
-          const locked = new Map(
-            lineage
-              .filter(
-                (flag) =>
-                  flag.nodeId.startsWith("dbt_column:") &&
-                  named.has(flag.column),
-              )
-              .map((flag) => [flag.column.slice(prefix.length), flag.flags]),
+          const flagged = lineage.filter(
+            (flag) =>
+              flag.nodeId.startsWith("dbt_column:") && named.has(flag.column),
           );
-          const withheld =
-            locked.size === 0
-              ? []
-              : withheldEntries(locked, await catalogNames(db, [allowed, []]));
+          let withheld: WithheldField[] = [];
+          if (flagged.length > 0) {
+            // A reader may see the model and not each of its columns.
+            const names = await catalogNames(db, [allowed, []]);
+            withheld = withheldEntries(
+              new Map(
+                flagged
+                  .filter((flag) => names.shows(flag.column))
+                  .map((flag) => [
+                    flag.column.slice(prefix.length),
+                    flag.flags,
+                  ]),
+              ),
+              names,
+            );
+          }
           const reportUrl = (run: string) =>
             mayReport ? `/api/v1/ops/runs/${run}` : null;
 

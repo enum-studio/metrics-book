@@ -116,26 +116,26 @@ const hiddenOrigin = (tag: string) =>
  * A flag as one reader may read it. A column may be visible while what it
  * reads is not, or is a relation the catalog does not know: the flag then
  * keeps its tag and drops the names. Every answer that says why a column is
- * locked goes through here. `column` is named with the flag where the reader
- * has not already been shown it, as in a refusal.
+ * locked goes through here. `column` is the flagged column itself, given where
+ * the reader may not see it, as in a refusal: a suggestion can name it alone,
+ * as in "Declare cost under orders's columns", so it goes with the column.
  */
 export function flagShownTo(
   flag: Pick<LineageFlag, "tag" | "code" | "origin" | "suggestion">,
   names: CatalogNames,
   column?: string,
 ): ShownFlag {
-  const suggestion = flag.suggestion.toLowerCase();
-  const hidden = [flag.origin, ...(column === undefined ? [] : [column])].some(
-    (name) => !names.shows(name) && suggestion.includes(name.toLowerCase()),
-  );
+  const shown = names.shows(flag.origin);
+  const hidden =
+    (column !== undefined && !names.shows(column)) ||
+    (!shown &&
+      flag.suggestion.toLowerCase().includes(flag.origin.toLowerCase())) ||
+    names.namesHidden(flag.suggestion);
   return {
     tag: flag.tag,
     code: flag.code,
-    origin: names.shows(flag.origin) ? flag.origin : null,
-    suggestion:
-      hidden || names.namesHidden(flag.suggestion)
-        ? hiddenOrigin(flag.tag)
-        : flag.suggestion,
+    origin: shown ? flag.origin : null,
+    suggestion: hidden ? hiddenOrigin(flag.tag) : flag.suggestion,
   };
 }
 

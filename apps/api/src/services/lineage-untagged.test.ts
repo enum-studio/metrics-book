@@ -112,6 +112,22 @@ describe("lineageUntaggedRefusal", () => {
     );
     expect(named.message).toContain("shop.customers.email");
     expect(text(named)).not.toContain("payroll");
+    // A suggestion can name the hidden column without its model.
+    const [undeclared] = lineageFlags("orders.cost", ["pii"], {
+      pii: {
+        origin: "shop.customers.email",
+        suggestion: "Declare cost under orders's columns, then run mb check.",
+      },
+    });
+    if (!undeclared) throw new Error("no flag");
+    expect(
+      text(
+        lineageUntaggedRefusal(undeclared, "result_id", {
+          shows: (name: string) => name === "shop.customers.email",
+          namesHidden: () => false,
+        }),
+      ),
+    ).not.toContain("cost");
     // The names could not be read: it stays as it was thrown.
     expect(
       await nameRefusal(thrown, () => Promise.reject(new Error("down"))),
