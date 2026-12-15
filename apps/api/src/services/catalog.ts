@@ -101,6 +101,7 @@ import {
   placeModels,
 } from "./catalog-models.js";
 import { mayReadModelData } from "./model-preview-access.js";
+import { flagNames } from "./catalog-names.js";
 import { anyMasked, policyTagNotes, policyTagState } from "./policy-tags.js";
 import { GROUPABLE_MASKS } from "./masking.js";
 import { publishedRowPolicies } from "./row-scope.js";
@@ -1188,6 +1189,7 @@ function catalogService(
             CATALOG_STATEMENTS.marts,
             [...allowed, shown.map((model) => model.id)],
           );
+          const names = await flagNames(db, allowed, fieldsShown);
           const modelAnswers = shown.map((model) => {
             const own = byModel.get(model.id) ?? [];
             const attrs = model.attrs;
@@ -1219,7 +1221,7 @@ function catalogService(
                         notes(attrs.policy_tags, attrs.policy_tags_unfit),
                       ),
                     }),
-                    ...policyTagState(attrs),
+                    ...policyTagState(attrs, names),
                   };
                 }),
               ...(measures.length > 0 && {
@@ -1678,6 +1680,10 @@ function catalogService(
               ],
               caller,
             );
+            const names = await flagNames(db, allowed, [
+              { attrs },
+              ...(dimensionRows ?? []),
+            ]);
             const metricNotes = notesOf(
               attrs.policy_tags,
               attrs.policy_tags_unfit,
@@ -1687,7 +1693,7 @@ function catalogService(
             const splitBy = dimensionRows
               ?.filter(
                 ({ attrs: own }) =>
-                  policyTagState(own).policy_tags_lineage_untagged ===
+                  policyTagState(own, names).policy_tags_lineage_untagged ===
                     undefined &&
                   (notesOf(own.policy_tags, own.policy_tags_unfit) ?? []).every(
                     (note) => !note.masked || GROUPABLE_MASKS.has(note.mask),
@@ -1730,7 +1736,7 @@ function catalogService(
                 policy_tags: metricNotes,
                 masked: anyMasked(metricNotes),
               }),
-              ...policyTagState(attrs),
+              ...policyTagState(attrs, names),
               values,
               tree_edges: treeEdges,
               ...(explainedIn !== undefined && { explained_in: explainedIn }),

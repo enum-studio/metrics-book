@@ -117,6 +117,7 @@ export const REFUSAL_CODES: readonly components["schemas"]["Refusal"]["error"][]
     "model_profile_not_found",
     "ops_not_found",
     "question_not_found",
+    "map_tile_not_found",
     "ambiguous_name",
     "answer_too_large",
     "answer_budget_full",

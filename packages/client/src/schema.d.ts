@@ -1020,6 +1020,46 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/map-tiles": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Get the stored street map: its version, areas and districts
+     * @description The tiles are cut from the Protomaps daily build of OpenStreetMap for the places the project's map blocks name. Before the first set is stored, version is null and the lists are empty. Show credit on every map drawn from them.
+     */
+    get: operations["get_map_tiles"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/map-tiles/{version}/{z}/{x}/{y}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Get one tile of the stored street map
+     * @description A Mapbox vector tile, always sent as gzip, whatever Accept-Encoding says. A version's tiles never change, so a browser keeps them for a year.
+     */
+    get: operations["get_map_tile"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v1/me": {
     parameters: {
       query?: never;
@@ -3944,6 +3984,7 @@ export interface components {
         | "model_profile_not_found"
         | "ops_not_found"
         | "question_not_found"
+        | "map_tile_not_found"
         | "ambiguous_name"
         | "answer_too_large"
         | "answer_budget_full"
@@ -9126,11 +9167,11 @@ export interface operations {
               tag: string;
             }[];
             rows: (string | number | boolean | null)[][];
-            /** @description Columns left out for every caller because the project's lineage check flags them (policy_tags.lineage_untagged): one entry per flagged tag, with the upstream column carrying it (origin) and the command that fixes it (suggestion). Absent when nothing is flagged. */
+            /** @description Columns left out for every caller because the project's lineage check flags them (policy_tags.lineage_untagged): one entry per flagged tag, with the upstream column carrying it (origin, null when you may not see it) and how to fix it (suggestion). Absent when nothing is flagged. */
             withheld_fields?: {
               code: string;
               field: string;
-              origin: string;
+              origin: string | null;
               suggestion: string;
               tag: string;
             }[];
@@ -9479,11 +9520,11 @@ export interface operations {
             } | null;
             /** @enum {string} */
             status: "never" | "pending" | "passed" | "failed";
-            /** @description Columns left out for every caller because the project's lineage check flags them (policy_tags.lineage_untagged): one entry per flagged tag, with the upstream column carrying it (origin) and the command that fixes it (suggestion). Absent when nothing is flagged. */
+            /** @description Columns left out for every caller because the project's lineage check flags them (policy_tags.lineage_untagged): one entry per flagged tag, with the upstream column carrying it (origin, null when you may not see it) and how to fix it (suggestion). Absent when nothing is flagged. */
             withheld_fields?: {
               code: string;
               field: string;
-              origin: string;
+              origin: string | null;
               suggestion: string;
               tag: string;
             }[];
@@ -9927,11 +9968,11 @@ export interface operations {
                 model: string;
               } | null;
             }[];
-            /** @description Columns left out for every caller because the project's lineage check flags them (policy_tags.lineage_untagged): one entry per flagged tag, with the upstream column carrying it (origin) and the command that fixes it (suggestion). Absent when nothing is flagged. */
+            /** @description Columns left out for every caller because the project's lineage check flags them (policy_tags.lineage_untagged): one entry per flagged tag, with the upstream column carrying it (origin, null when you may not see it) and how to fix it (suggestion). Absent when nothing is flagged. */
             withheld_fields?: {
               code: string;
               field: string;
-              origin: string;
+              origin: string | null;
               suggestion: string;
               tag: string;
             }[];
@@ -10493,11 +10534,11 @@ export interface operations {
               tag: string;
             }[];
             rows: (string | number | boolean | null)[][];
-            /** @description Columns left out for every caller because the project's lineage check flags them (policy_tags.lineage_untagged): one entry per flagged tag, with the upstream column carrying it (origin) and the command that fixes it (suggestion). Absent when nothing is flagged. */
+            /** @description Columns left out for every caller because the project's lineage check flags them (policy_tags.lineage_untagged): one entry per flagged tag, with the upstream column carrying it (origin, null when you may not see it) and how to fix it (suggestion). Absent when nothing is flagged. */
             withheld_fields?: {
               code: string;
               field: string;
-              origin: string;
+              origin: string | null;
               suggestion: string;
               tag: string;
             }[];
@@ -10846,11 +10887,11 @@ export interface operations {
             } | null;
             /** @enum {string} */
             status: "never" | "pending" | "passed" | "failed";
-            /** @description Columns left out for every caller because the project's lineage check flags them (policy_tags.lineage_untagged): one entry per flagged tag, with the upstream column carrying it (origin) and the command that fixes it (suggestion). Absent when nothing is flagged. */
+            /** @description Columns left out for every caller because the project's lineage check flags them (policy_tags.lineage_untagged): one entry per flagged tag, with the upstream column carrying it (origin, null when you may not see it) and how to fix it (suggestion). Absent when nothing is flagged. */
             withheld_fields?: {
               code: string;
               field: string;
-              origin: string;
+              origin: string | null;
               suggestion: string;
               tag: string;
             }[];
@@ -12152,7 +12193,7 @@ export interface operations {
                 policy_tags_fallback?: true;
                 policy_tags_lineage_untagged?: {
                   code: string;
-                  origin: string;
+                  origin: string | null;
                   suggestion: string;
                   tag: string;
                 }[];
@@ -12911,7 +12952,7 @@ export interface operations {
                     policy_tags_fallback?: true;
                     policy_tags_lineage_untagged?: {
                       code: string;
-                      origin: string;
+                      origin: string | null;
                       suggestion: string;
                       tag: string;
                     }[];
@@ -13000,7 +13041,7 @@ export interface operations {
                   policy_tags_fallback?: true;
                   policy_tags_lineage_untagged?: {
                     code: string;
-                    origin: string;
+                    origin: string | null;
                     suggestion: string;
                     tag: string;
                   }[];
@@ -13068,7 +13109,7 @@ export interface operations {
                       policy_tags_fallback?: true;
                       policy_tags_lineage_untagged?: {
                         code: string;
-                        origin: string;
+                        origin: string | null;
                         suggestion: string;
                         tag: string;
                       }[];
@@ -13157,7 +13198,7 @@ export interface operations {
                     policy_tags_fallback?: true;
                     policy_tags_lineage_untagged?: {
                       code: string;
-                      origin: string;
+                      origin: string | null;
                       suggestion: string;
                       tag: string;
                     }[];
@@ -13221,7 +13262,7 @@ export interface operations {
                 policy_tags_fallback?: true;
                 policy_tags_lineage_untagged?: {
                   code: string;
-                  origin: string;
+                  origin: string | null;
                   suggestion: string;
                   tag: string;
                 }[];
@@ -13310,7 +13351,7 @@ export interface operations {
               policy_tags_fallback?: true;
               policy_tags_lineage_untagged?: {
                 code: string;
-                origin: string;
+                origin: string | null;
                 suggestion: string;
                 tag: string;
               }[];
@@ -13324,6 +13365,236 @@ export interface operations {
             };
             truncated: boolean;
           };
+        };
+      };
+      /** @description Invalid input. */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description A valid API credential is required. */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AuthRefusal"];
+        };
+      };
+      /** @description The caller is not allowed. */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthRefusal"]
+            | components["schemas"]["OriginRefusal"];
+        };
+      };
+      /** @description Missing or unavailable to this caller. */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description The request URL is too long. */
+      414: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["UriTooLongRefusal"];
+        };
+      };
+      /** @description The request limit was reached. */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthMessageRefusal"];
+        };
+      };
+      /** @description The request failed. */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthRefusal"];
+        };
+      };
+      /** @description A required service failed. */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description A required service is unavailable. */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthMessageRefusal"];
+        };
+      };
+    };
+  };
+  get_map_tiles: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The authorized result. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            /** @description Where the set has tiles, and for which zooms. */
+            areas: {
+              /** @description West, south, east, north, in degrees. */
+              bounds: [number, number, number, number];
+              maxzoom: number;
+              minzoom: number;
+            }[];
+            /** @description The credit a map drawn from these tiles must show. */
+            credit: {
+              label: string;
+              /** Format: uri */
+              url: string;
+            };
+            /** @description Districts of the places the pages name, the largest first. Rank 1 is a district, rank 2 a smaller neighbourhood. */
+            names: {
+              lat: number;
+              lon: number;
+              name: string;
+              rank: number;
+            }[];
+            /** @description The stored set, for the path of its tiles. Null until the map_tiles job has stored one. */
+            version: string | null;
+          };
+        };
+      };
+      /** @description Invalid input. */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description A valid API credential is required. */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AuthRefusal"];
+        };
+      };
+      /** @description The caller is not allowed. */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthRefusal"]
+            | components["schemas"]["OriginRefusal"];
+        };
+      };
+      /** @description The request limit was reached. */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthMessageRefusal"];
+        };
+      };
+      /** @description The request failed. */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthRefusal"];
+        };
+      };
+      /** @description A required service failed. */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description A required service is unavailable. */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthMessageRefusal"];
+        };
+      };
+    };
+  };
+  get_map_tile: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        version: string;
+        z: string;
+        x: string;
+        y: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The vector tile. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/vnd.mapbox-vector-tile": string;
         };
       };
       /** @description Invalid input. */
@@ -19509,7 +19780,7 @@ export interface operations {
             policy_tags_fallback?: true;
             policy_tags_lineage_untagged?: {
               code: string;
-              origin: string;
+              origin: string | null;
               suggestion: string;
               tag: string;
             }[];

@@ -2276,6 +2276,65 @@ export const pagePreviewCatalogScope = pgTable(
     index("page_preview_catalog_scope_expiry").on(table.expiresAt),
   ],
 );
+// The street map tiles of the places the project's pages name, fetched by the
+// map_tiles job (docs/decisions/map_tiles.md). One set at a time: the job
+// replaces it in one transaction. Public OpenStreetMap data, out of backups: a
+// restored database has none and the job fetches it again.
+export const mapTileSet = pgTable(
+  "map_tile_set",
+  {
+    version: text("version").primaryKey(),
+    /** The places and format the set was cut for; another one asks for a new set. */
+    placesDigest: text("places_digest").notNull(),
+    /** The archive's day, YYYYMMDD. */
+    build: text("build").notNull(),
+    areas: jsonb("areas").notNull(),
+    names: jsonb("names").notNull(),
+    tiles: integer("tiles").notNull(),
+    bytes: bigint("bytes", { mode: "number" }).notNull(),
+    fetchedAt: timestamp("fetched_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    runId: uuid("run_id")
+      .notNull()
+      .references(() => run.id),
+  },
+  (table) => [
+    uniqueIndex("map_tile_set_one_uidx").on(sql`(true)`),
+    check(
+      "map_tile_set_shape_check",
+      sql`${table.version} ~ '^[0-9a-f]{16,64}$' and ${table.placesDigest} ~ '^[0-9a-f]{64}$' and ${table.build} ~ '^[0-9]{8}$' and ${table.tiles} > 0 and ${table.bytes} > 0`,
+    ),
+    check(
+      "map_tile_set_lists_check",
+      sql`jsonb_typeof(${table.areas}) = 'array' and octet_length(${table.areas}::text) <= 1048576 and jsonb_typeof(${table.names}) = 'array' and octet_length(${table.names}::text) <= 1048576`,
+    ),
+  ],
+);
+export const mapTile = pgTable(
+  "map_tile",
+  {
+    version: text("version")
+      .notNull()
+      .references(() => mapTileSet.version, { onDelete: "cascade" }),
+    z: smallint("z").notNull(),
+    x: integer("x").notNull(),
+    y: integer("y").notNull(),
+    /** The tile as the archive holds it, gzip; STORAGE EXTERNAL in the migration. */
+    data: bytea("data").notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.version, table.z, table.x, table.y] }),
+    check(
+      "map_tile_place_check",
+      sql`${table.z} >= 0 and ${table.z} <= 15 and ${table.x} >= 0 and ${table.x} <= (1 << ${table.z}) - 1 and ${table.y} >= 0 and ${table.y} <= (1 << ${table.z}) - 1`,
+    ),
+    check(
+      "map_tile_data_check",
+      sql`octet_length(${table.data}) >= 1 and octet_length(${table.data}) <= 1048576 and substring(${table.data} from 1 for 2) = decode('1f8b', 'hex')`,
+    ),
+  ],
+);
 export const metricOwner = pgTable(
   "metric_owner",
   {

@@ -10,7 +10,9 @@ import {
   maskStoredCell,
   readColumnNodes,
 } from "./model-column-masking.js";
+import { catalogNames } from "./catalog-names.js";
 import { withheldFields } from "./lineage-untagged.js";
+import { visibleDatasets } from "./visibility.js";
 import { MASKS } from "./masking.js";
 import type { MaskingAudit } from "../access/policy-tags.js";
 import {
@@ -146,7 +148,12 @@ export function createModelPreviews(deps: Deps) {
         }),
       );
       const masked = maskedFields(views);
-      const withheld = withheldLineageFields(views);
+      const withheld = await withheldLineageFields(views, async () =>
+        catalogNames(client, [
+          await visibleDatasets(deps.authorizer, deps.catalog, principal),
+          [],
+        ]),
+      );
       const answer = modelPreviewAnswer.safeParse({
         columns,
         rows,

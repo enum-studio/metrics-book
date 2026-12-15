@@ -321,6 +321,87 @@ def test_matching_tables_are_served_again_after_a_start_and_a_rollback(
     assert served_path(warehouse) == path
 
 
+def unread(warehouse: DuckdbWarehouse, monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """Counts the times the warehouse reads a whole table file for its digest."""
+    reads: list[str] = []
+    copy = warehouse._copy
+
+    def counted(operation: str, *args: Any, **kwargs: Any) -> Any:
+        if operation == "hash":
+            reads.append(operation)
+        return copy(operation, *args, **kwargs)
+
+    monkeypatch.setattr(warehouse, "_copy", counted)
+    return reads
+
+
+def test_a_start_and_a_rollback_do_not_read_untouched_tables_again(
+    duckdb_warehouse: DuckdbWarehouse, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    warehouse = duckdb_warehouse
+    first = publish(warehouse, 7)
+    second = publish(warehouse, 11)
+    reads = unread(warehouse, monkeypatch)
+    start(warehouse, tmp_path)
+    assert served_path(warehouse) == tables_path(warehouse, second)
+    assert warehouse.rollback() == first
+    assert served_path(warehouse) == tables_path(warehouse, first)
+    assert served_rows(warehouse, QUERY) == [(7,)]
+    assert reads == []
+
+
+@pytest.mark.parametrize(
+    "state",
+    [None, "x", [], [1, 2, 3, 4, 5], [True] * 5, "as_restored"],
+    ids=["absent", "text", "short", "other", "booleans", "restored"],
+)
+def test_tables_without_their_sealed_state_are_read_whole(
+    duckdb_warehouse: DuckdbWarehouse,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    state: object,
+) -> None:
+    warehouse = duckdb_warehouse
+    run = publish(warehouse, 7)
+    path = tables_path(warehouse, run)
+    record = warehouse.marts / run / ".publication.json"
+    document = json.loads(record.read_text())
+    assert document["served_tables_state"] == list(serve_tables.inode_state(path))
+    if state == "as_restored":
+        # The same bytes, mode and times under another inode, as a restore leaves.
+        copy = path.parent.with_name("copy")
+        shutil.copy2(path, copy)
+        os.replace(copy, path)
+    else:
+        document["served_tables_state"] = state
+        if state is None:
+            del document["served_tables_state"]
+        record.write_text(json.dumps(document))
+    reads = unread(warehouse, monkeypatch)
+    start(warehouse, tmp_path)
+    assert reads == ["hash"]
+    assert served_path(warehouse) == path
+    flip(path)
+    start(warehouse, tmp_path)
+    assert served_path(warehouse) == views_path(warehouse, run)
+
+
+def test_tables_changed_between_their_digest_and_the_switch_are_not_trusted(
+    duckdb_warehouse: DuckdbWarehouse, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    warehouse = duckdb_warehouse
+    compare = serve_tables.refuse_other_contents
+
+    def changed(marts: Any, path: Path, resources: Any) -> None:
+        compare(marts, path, resources)
+        flip(path)
+
+    monkeypatch.setattr(serve_tables, "refuse_other_contents", changed)
+    run = publish(warehouse, 7)
+    start(warehouse, tmp_path)
+    assert served_path(warehouse) == views_path(warehouse, run)
+
+
 def test_tables_replaced_after_the_check_are_not_served(
     duckdb_warehouse: DuckdbWarehouse, monkeypatch: pytest.MonkeyPatch
 ) -> None:

@@ -3,8 +3,14 @@ import {
   visibilityKey,
   type CatalogGraph,
 } from "./catalog-graph.js";
+import type { Authorizer } from "../access/authorize.js";
+import type { Principal } from "../access/principal.js";
+import type { ReadPool } from "./catalog.js";
 import type { Queryable } from "./freshness.js";
-import type { CatalogVisibility } from "./visibility.js";
+import { NO_NAMES } from "./lineage-untagged.js";
+import type { DatasetCatalog } from "./query.js";
+import { readSnapshot } from "./read-snapshot.js";
+import { type CatalogVisibility, visibleDatasets } from "./visibility.js";
 
 /**
  * Which models, tables and columns a text may name for one reader. The lineage
@@ -60,6 +66,41 @@ export async function catalogNames(
   return graph.kept(`catalog names\u0000${visibilityKey(allowed)}`, () =>
     namesOf(graph, allowed),
   );
+}
+
+/**
+ * The names for the lineage flags of `nodes`. Few catalogs hold a flag, so the
+ * names are read only where a node carries one; without one nothing is shown.
+ */
+export async function flagNames(
+  db: Queryable,
+  allowed: CatalogVisibility,
+  nodes: readonly { attrs: unknown }[],
+): Promise<CatalogNames> {
+  return nodes.some(
+    ({ attrs }) =>
+      typeof attrs === "object" &&
+      attrs !== null &&
+      (attrs as Record<string, unknown>).policy_tags_lineage_untagged != null,
+  )
+    ? catalogNames(db, allowed)
+    : NO_NAMES;
+}
+
+/**
+ * The names a principal may read, for a service that holds no visibility yet:
+ * the datasets Cerbos lets them describe, over one snapshot of the catalog.
+ */
+export async function namesFor(
+  deps: { pool: ReadPool; authorizer: Authorizer; catalog: DatasetCatalog },
+  principal: Principal,
+): Promise<CatalogNames> {
+  const datasets = await visibleDatasets(
+    deps.authorizer,
+    deps.catalog,
+    principal,
+  );
+  return readSnapshot(deps.pool, (db) => catalogNames(db, [datasets, []]));
 }
 
 function namesOf(graph: CatalogGraph, allowed: CatalogVisibility) {

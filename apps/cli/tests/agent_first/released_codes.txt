@@ -322,6 +322,11 @@ load.disk_floor
 load.scratch_ceiling
 local_uri_invalid
 locale_invalid
+map_tiles.archive_invalid
+map_tiles.fetch_refused
+map_tiles.places_invalid
+map_tiles.setting_invalid
+map_tiles.too_large
 mark_not_square
 marts.build_failed
 marts.date_unordered
@@ -371,6 +376,7 @@ pages.hint_needs_title
 pages.hint_too_long
 pages.link_parameter
 pages.map_dataset
+pages.map_places
 pages.notice_value
 pages.pivot_dataset
 pages.pivot_same_dimension
@@ -455,6 +461,7 @@ policy_tags.mask_type
 policy_tags.narrow_by_tagged
 policy_tags.new_locks_held
 policy_tags.package_hook
+policy_tags.query_name_capital
 policy_tags.rollback_unrecorded
 policy_tags.split_by_tagged
 policy_tags.target_untagged

@@ -17,7 +17,9 @@ import {
   withheldLineageFields,
   readColumnNodes,
 } from "./model-column-masking.js";
+import { catalogNames } from "./catalog-names.js";
 import { withheldFields } from "./lineage-untagged.js";
+import { visibleDatasets } from "./visibility.js";
 import { MASKS } from "./masking.js";
 import type { MaskingAudit } from "../access/policy-tags.js";
 import { modelPreviewName } from "./model-previews.js";
@@ -756,6 +758,12 @@ export function createModelProfiles(deps: Deps) {
         const status =
           attempt.rows[0]?.status ??
           (publication === null ? "never" : "passed");
+        const withheld = await withheldLineageFields(scope.views, async () =>
+          catalogNames(db, [
+            await visibleDatasets(deps.authorizer, deps.catalog, principal),
+            [],
+          ]),
+        );
         await record(
           principal,
           modelId,
@@ -766,7 +774,6 @@ export function createModelProfiles(deps: Deps) {
           scope.masking,
         );
         const masked = maskedFields(scope.views);
-        const withheld = withheldLineageFields(scope.views);
         return {
           can_request: kind === "dbt_model" && canRequest(principal),
           pending: status === "pending",

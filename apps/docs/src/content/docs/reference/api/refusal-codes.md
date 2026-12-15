@@ -94,6 +94,7 @@ An ambiguous name lists only visible candidates.
 | `key_pair_not_allowed` | 400 | Declare `key_pair` in the account's `credential_kinds` in git and deploy. |
 | `key_set_refused` | 400 | Send one public JWK at the top level, not a key set. |
 | `label_not_found` | 404 | List the labels with `GET /api/v1/labels`, then use a returned name. |
+| `map_tile_not_found` | 404 | Read `GET /api/v1/map-tiles` again, then ask for a tile of that version inside its areas. |
 | `masked_field_denied` | 403 | Leave the field out: its policy tag (`value`) blocks it, and `rule` carries the tag's description. |
 | `masked_field_filter` | 403 | Remove the filter on the masked field. Select it as a plain column, or use an aggregate its tag allows, as `suggestion` says; under `aggregates: deny` no aggregate passes. A record write narrowed by a masked key: leave `narrow.<key>` out, or ask for the tag. |
 | `masked_field_passthrough` | 403 | Rewrite the AQL or query input without `sql_*`, `agg_*` or `ai_*` passthrough functions: `field` names where the call sits and `value` the function. Use AQL functions instead. |
@@ -132,7 +133,7 @@ An ambiguous name lists only visible candidates.
 | `pins.order_invalid` | 400 | List each of your pins once, as `GET /api/v1/me/pins` shows them. |
 | `pins.revision_conflict` | 409 | Read `GET /api/v1/me/pins` again and send its `revision`. |
 | `policy_tag_not_found` | 404 | List the policy tags with `GET /api/v1/catalog/policy-tags`, then use a returned name. |
-| `policy_tags.lineage_untagged` | 403 | Run the `suggestion`, usually `mb tags apply <tag> <upstream column> --downstream`, in the project and deploy. The column in `field` derives from a column carrying the tag `value` and declares neither the tag nor a declassify, so the catalog sync flagged it and every caller, admins included, is refused it. A stored answer or page export file read after the flag is refused on `result_id` or `id`. A sync over it is refused with the same code. |
+| `policy_tags.lineage_untagged` | 403 | Run the `suggestion`, usually `mb tags apply <tag> <upstream column> --downstream`, in the project and deploy. The column in `field` derives from a column carrying the tag `value` and declares neither the tag nor a declassify, so the catalog sync flagged it and every caller, admins included, is refused it. The message, `field` and `suggestion` name a column only when the caller may see it; otherwise `field` is `aql` and the suggestion says who can find the name. A stored answer or page export file read after the flag is refused on `result_id` or `id`. A sync over it is refused with the same code. |
 | `preview_not_found` | 404 | Use a report and audience role available to you, with a rendered preview. |
 | `private_key_refused` | 400 | Keep private material local; send only a new pair's public JWK. |
 | `query_sql_too_large` | 400 | Select fewer measures or simplify the AQL: compiled SQL is at most 256 KiB. |

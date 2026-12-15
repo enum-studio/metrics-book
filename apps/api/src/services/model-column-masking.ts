@@ -6,6 +6,7 @@ import {
   type MaskingAudit,
 } from "../access/policy-tags.js";
 import type { QueryColumn } from "../semantic/types.js";
+import type { CatalogNames } from "./catalog-names.js";
 import type { Queryable } from "./freshness.js";
 import {
   type Mask,
@@ -238,19 +239,22 @@ export type ColumnMaskedField = {
   mask: Exclude<Mask, "deny">;
 };
 
-/** The columns withheld because the lineage check flags them, listed. */
-export function withheldLineageFields(
+/**
+ * The columns withheld because the lineage check flags them, listed with what
+ * the reader may see of each flag; `names` is read only when there is one.
+ */
+export async function withheldLineageFields(
   views: ReadonlyMap<string, ColumnView>,
-): WithheldField[] {
-  return withheldEntries(
-    new Map(
-      [...views].flatMap(([field, view]) =>
-        view.access === "withheld" && view.lineage !== undefined
-          ? [[field, view.lineage] as const]
-          : [],
-      ),
+  names: () => Promise<CatalogNames>,
+): Promise<WithheldField[]> {
+  const flagged = new Map(
+    [...views].flatMap(([field, view]) =>
+      view.access === "withheld" && view.lineage !== undefined
+        ? [[field, view.lineage] as const]
+        : [],
     ),
   );
+  return flagged.size === 0 ? [] : withheldEntries(flagged, await names());
 }
 
 export function maskedFields(
