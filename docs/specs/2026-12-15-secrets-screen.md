@@ -1,9 +1,10 @@
 # Secrets in Settings, 15 December 2026
 
-Status: proposed. Nothing is built. The three decisions at the end wait for a
-maintainer. An independent security review ran twice on this text, on 15
-December 2026. Its four High findings are fixed here, and it approved the
-design with the wording changes since made.
+Status: approved by a maintainer on 15 December 2026, with the three
+recommendations at the end: no reveal, hints only where `secrets.yml` opts a
+secret in, and no setting of values from the browser yet. It is built in the
+order under "Build order". An independent security review ran twice on this
+text. Its four High findings are fixed here.
 
 ## The goal
 
@@ -606,7 +607,9 @@ the third.
    the guide for operators and `docs/decisions/secrets.md`. The threat model
    changes with each pull request that moves a boundary.
 
-## Decisions for a maintainer
+## Decisions a maintainer took
+
+All three were approved as recommended on 15 December 2026.
 
 1. **No reveal, at any level.** Recommended: yes, for good. A value is read in
    the provider.
