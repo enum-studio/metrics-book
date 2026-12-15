@@ -28,6 +28,15 @@ mostly on one CPU. It now uses every CPU the jobs container has and writes up to
 four marts at a time, as far as the container's memory goes round. Pages read the
 same tables as before. Nothing to do on upgrade.
 
+The policy tag check before publish no longer gets slower with every run kept. It
+looks up which tags the stored rows of each model may hold from earlier runs, and
+it asked the database once for each model, reading every run's columns each time.
+It now asks for all models at once. With 282 models and 49 recorded runs of 5,350
+columns each, invented data in a Postgres container on a busy laptop, the lookup
+took 17 to 19 seconds and now takes under half a second. With four times as many
+runs it takes about 1.5 seconds. It finds the same tags as before. Nothing to do
+on upgrade.
+
 A chain no longer takes working pages down by locking their columns. When the
 policy tag check would lock a column that the served run answers and a field,
 metric, page or sync reads, the chain stops before publish with

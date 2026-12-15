@@ -437,6 +437,140 @@ def test_a_whole_build_without_the_model_ends_what_is_known(history: History) ->
     assert MART not in history.found()
 
 
+def staging(*names: str) -> dict[str, Any]:
+    """A project of these models alone, each with a table of its own."""
+    nodes = {f"model.shop.{name}": node(name, "staging") for name in names}
+    for number, each in enumerate(nodes.values()):
+        each["relation_name"] = f'"lake"."main"."t{number}"'
+    return {"metadata": {"project_name": "shop"}, "nodes": nodes}
+
+
+def earlier(history: History, project: dict[str, Any]) -> dict[str, dict[str, Any]]:
+    """The tags certain of each column, for each model, by its name. No model
+    may have rows that nothing on record explains."""
+    history.start()
+    found = earlier_tags(history.context, project, KNOWN)
+    assert not [id for id in found if unknown(found, id)]
+    return {
+        id.removeprefix("model.shop."): {
+            column: set(tags) for column, tags in each.columns.items()
+        }
+        for id, each in found.items()
+    }
+
+
+def test_each_model_takes_only_the_tags_of_its_own_name(history: History) -> None:
+    """One statement asks for every model. Two names may begin alike, or hold
+    what a pattern would read as any letter."""
+    names = ("orders", "orders_v2", "order", "o_ders", "order%")
+    project = staging(*names)
+    tables = model_tables(project)
+    history.build(models=tuple(tables), tables=tables, kept=())
+    for name, tag in (("orders", "pii"), ("orders_v2", "salary"), ("order%", "pii")):
+        history.build(
+            {name.strip("%"): [tag]},
+            models=(f"model.shop.{name}",),
+            tables=tables,
+            kept=tuple(tables),
+            selection={"select": name},
+        )
+    assert earlier(history, project) == {
+        "orders": {"orders": {"pii"}},
+        "orders_v2": {"orders_v2": {"salary"}},
+        "order%": {"order": {"pii"}},
+    }
+
+
+def test_names_that_differ_only_in_case_share_their_tags(history: History) -> None:
+    """A node id is matched in any case, so each takes the other's too."""
+    project = staging("Orders", "orders", "stores")
+    tables = model_tables(project)
+    gap = {"code": "c", "origin": "o", "suggestion": "s"}
+    history.build(
+        models=tuple(tables),
+        tables=tables,
+        kept=(),
+        flags={
+            "dbt_column:Orders.Pay": {"pii": gap},
+            "dbt_column:orders.pay": {"salary": gap},
+        },
+    )
+    both = {"pay": {"pii", "salary"}}
+    assert earlier(history, project) == {"Orders": both, "orders": both}
+
+
+def test_a_name_with_a_dot_counts_for_the_model_named_before_it(
+    history: History,
+) -> None:
+    project = staging("orders", "orders.eu", "eu")
+    tables = model_tables(project)
+    gap = {"pii": {"code": "c", "origin": "o", "suggestion": "s"}}
+    history.build(
+        models=tuple(tables),
+        tables=tables,
+        kept=(),
+        flags={"dbt_column:orders.EU.id": gap},
+    )
+    assert earlier(history, project) == {
+        "orders": {"eu.id": {"pii"}},
+        "orders.eu": {"id": {"pii"}},
+    }
+
+
+def test_each_model_counts_a_shared_run_from_its_own_rebuild(
+    history: History,
+) -> None:
+    """Both models are in every run, and one was rebuilt in the second."""
+    history.build({"id": ["pii"]}, kept=())
+    history.build({"id": []}, kept=(STAGING,))
+    history.build({"pay": ["salary"]})
+    found = history.found()
+    assert found[MART].columns == {"pay": {"salary"}}
+    assert found[STAGING].columns == {"id": {"pii"}, "pay": {"salary"}}
+    assert found[MART].tags.keys() == {"salary"}
+
+
+def test_a_model_no_run_built_borrows_nothing_from_one_with_many(
+    history: History,
+) -> None:
+    history.build(models=(STAGING,), kept=())
+    for tag in ("salary", "pii", "salary"):
+        history.build({tag: [tag]}, models=(STAGING,))
+    found = history.found()
+    assert unknown(found, MART)
+    assert found[STAGING].columns == {"pii": {"pii"}, "salary": {"salary"}}
+
+
+def test_more_models_take_no_more_statements(
+    history: History, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """It runs before every publish: a query for each model made it slow."""
+
+    class Counted:
+        def __init__(self, connection: psycopg.Connection) -> None:
+            self.connection, self.statements = connection, 0
+
+        def execute(self, *arguments: Any) -> psycopg.Cursor:
+            self.statements += 1
+            return self.connection.execute(*arguments)
+
+    counts = []
+    for names in (["m0"], [f"m{number}" for number in range(12)]):
+        project = staging(*names)
+        tables = model_tables(project)
+        history.build({"id": ["pii"]}, models=tuple(tables), tables=tables, kept=())
+        history.start()
+        counted = Counted(history.context.connection)
+        with monkeypatch.context() as patch:
+            patch.setattr(history.context, "connection", counted)
+            found = earlier_tags(history.context, project, KNOWN)
+        assert {id: each.columns for id, each in found.items()} == {
+            id: {"id": {"pii"}} for id in tables
+        }
+        counts.append(counted.statements)
+    assert counts[0] == counts[1]
+
+
 @pytest.mark.parametrize(
     ("config", "sql", "kept"),
     [
