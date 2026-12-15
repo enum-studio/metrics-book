@@ -3,7 +3,7 @@ import { useLayoutEffect, useRef, useState, type RefObject } from "react";
 /**
  * The columns that leave a table `room` wide, given each column's least
  * width: the first of `give` first, until the rest fits or none is left to
- * give.
+ * give. One that left before a wider one comes back where it fits after all.
  */
 export function columnsAway(
   widths: readonly number[],
@@ -17,6 +17,12 @@ export function columnsAway(
     if (need <= room + 0.5) break;
     need -= widths[column] ?? 0;
     away.push(column);
+  }
+  for (const column of away.toReversed()) {
+    const width = widths[column] ?? 0;
+    if (need + width > room + 0.5) continue;
+    need += width;
+    away.splice(away.indexOf(column), 1);
   }
   return away;
 }
