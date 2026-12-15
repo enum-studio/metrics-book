@@ -46,7 +46,7 @@ main.preview-sheet:has([data-print]):has([data-statement-size="letter"]) {
   [data-print] [data-parameter-title],
   [data-print] [data-reading-time],
   /* A statement is the entity's own record: no change against a prior period. A status chip is the value itself and stays. */
-  [data-print] .mb-change {
+  [data-print] :is(.mb-change, .city-change) {
     display: none;
   }
 

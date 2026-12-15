@@ -71,7 +71,7 @@ function rankPoints(points: readonly MapPoint[], lowest: boolean) {
 
 /** How many points the list draws at first, and again each time the reader asks for more. */
 const LISTED = 40;
-/** A print holds one panel of them. */
+/** A print holds this many, each on two lines. */
 const PRINTED = 7;
 
 /** A category's pictogram in the line style of the app's icons. */
@@ -248,10 +248,22 @@ export function City({
   useLayoutEffect(() => {
     drawSheet(sheetHeight(stand, height), false);
   }, [drawSheet, stand, height]);
+  const raise = () => {
+    if (sheet) standAt("full");
+  };
 
   const counts = useMemo(() => placeCounts(places, points), [places, points]);
-  const everywhere = asked === EVERYWHERE;
-  const place = shownPlace(places, counts, asked);
+  // Another map on the page shares the address: a place of its own moves only it.
+  const [mine, setMine] = useState(asked);
+  if (
+    mine !== asked &&
+    (asked === undefined ||
+      asked === EVERYWHERE ||
+      places.some(({ name }) => name === asked))
+  )
+    setMine(asked);
+  const everywhere = mine === EVERYWHERE;
+  const place = shownPlace(places, counts, mine);
   const start = useMemo(
     () =>
       (everywhere ? fitBounds(points) : place?.bounds) ??
@@ -384,7 +396,15 @@ export function City({
     setHot(point === null ? null : pointId(point));
   }, []);
 
-  const bar = (
+  // Paper shows no button or select, so a print says the same in plain text.
+  const bar = still ? (
+    <div className="city-bar">
+      <p className="city-place">
+        <MapPin size={17} aria-hidden="true" />
+        {everywhere ? "Everywhere" : standing}
+      </p>
+    </div>
+  ) : (
     <div className="city-bar">
       <label className="city-place">
         <MapPin size={17} aria-hidden="true" />
@@ -392,6 +412,8 @@ export function City({
         <Select
           value={standing}
           onChange={(event) => {
+            // The reader is at the picker, so the closed point's card takes no focus.
+            left.current = null;
             setOpened(null);
             onPlace(event.target.value);
           }}
@@ -550,7 +572,7 @@ export function City({
             target.matches(".city-grip, .city-search button, .city-back button")
           )
             return;
-          if (target.matches("input[role=searchbox]")) standAt("full");
+          if (target.matches("input[role=searchbox]")) raise();
           else if (stand === "peek") standAt("half");
         }}
       >
@@ -566,7 +588,10 @@ export function City({
         )}
         {open === null ? (
           <div className="city-scroll">
-            <header className="city-head">
+            <header
+              className="city-head"
+              data-filtering={filtering ? "" : undefined}
+            >
               <label className="city-search">
                 <Search size={18} aria-hidden="true" />
                 <input
@@ -576,7 +601,11 @@ export function City({
                   placeholder="Search by name"
                   autoComplete="off"
                   value={search}
+                  // Lowering the sheet leaves the focus here, so a tap or a
+                  // letter raises it again.
+                  onClick={raise}
                   onChange={(event) => {
+                    raise();
                     setSearch(event.target.value);
                   }}
                   onKeyDown={(event) => {
@@ -687,60 +716,71 @@ export function City({
                 </p>
               )}
               <p className="city-count">
+                {still && <strong>{metricName}</strong>}
                 {count}
-                {notes !== "" && <Hint text={notes} />}
+                {notes !== "" && !still && <Hint text={notes} />}
               </p>
+              {notes !== "" && still && <p className="city-note">{notes}</p>}
             </header>
             <ol className="city-list" data-map-list>
               {listed.map((point) => {
                 const id = pointId(point);
                 const change = changeOf(point);
+                const card = (
+                  <>
+                    <span className="city-card-text">
+                      <span className="city-card-name">{point.label}</span>
+                      <span className="city-card-value">
+                        <strong>{text(point.value)}</strong>
+                        {change !== null && <Change {...change} />}
+                      </span>
+                      {point.category !== null && (
+                        <span className="city-card-kind">
+                          {readable(point.category)}
+                        </span>
+                      )}
+                    </span>
+                    <Photo
+                      source={photos.get(point.key)}
+                      colour={
+                        point.category === null
+                          ? undefined
+                          : categories.get(point.category)
+                      }
+                    >
+                      <CategoryIcon category={point.category} size={26} />
+                    </Photo>
+                  </>
+                );
                 return (
                   <li key={id}>
-                    <button
-                      type="button"
-                      className="city-card"
-                      data-point={id}
-                      data-hot={hot === id ? "" : undefined}
-                      onPointerEnter={() => {
-                        setHot(id);
-                      }}
-                      onPointerLeave={() => {
-                        setHot(null);
-                      }}
-                      onFocus={() => {
-                        setHot(id);
-                      }}
-                      onBlur={() => {
-                        setHot(null);
-                      }}
-                      onClick={() => {
-                        openPoint(point);
-                      }}
-                    >
-                      <span className="city-card-text">
-                        <span className="city-card-name">{point.label}</span>
-                        <span className="city-card-value">
-                          <strong>{text(point.value)}</strong>
-                          {change !== null && <Change {...change} />}
-                        </span>
-                        {point.category !== null && (
-                          <span className="city-card-kind">
-                            {readable(point.category)}
-                          </span>
-                        )}
-                      </span>
-                      <Photo
-                        source={photos.get(point.key)}
-                        colour={
-                          point.category === null
-                            ? undefined
-                            : categories.get(point.category)
-                        }
+                    {still ? (
+                      <div className="city-card">{card}</div>
+                    ) : (
+                      <button
+                        type="button"
+                        className="city-card"
+                        data-point={id}
+                        data-hot={hot === id ? "" : undefined}
+                        onPointerEnter={() => {
+                          setHot(id);
+                        }}
+                        onPointerLeave={() => {
+                          setHot(null);
+                        }}
+                        onFocus={() => {
+                          setHot(id);
+                        }}
+                        onBlur={() => {
+                          setHot(null);
+                        }}
+                        onClick={() => {
+                          openPoint(point);
+                        }}
                       >
-                        <CategoryIcon category={point.category} size={26} />
-                      </Photo>
-                    </button>
+                        {card}
+                      </button>
+                    )}
                   </li>
                 );
               })}
@@ -750,7 +790,7 @@ export function City({
                 {points.length === 0
                   ? "No points in this period."
                   : words === ""
-                    ? "Nothing here. Move the map or zoom out."
+                    ? "No points in view."
                     : "No match."}
               </p>
             )}

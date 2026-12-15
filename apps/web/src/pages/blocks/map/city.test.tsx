@@ -1,11 +1,13 @@
 import type { QueryClient } from "@tanstack/react-query";
 import { act, useEffect, useImperativeHandle } from "react";
+import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { CityMapProps } from "../../../charts/city/map";
 import type { MapPoint } from "../../../charts/map-layout";
 import { pageQuery, type Page } from "../../data";
 import { pageFilters } from "../../filters";
 import { close, openAt, PAGE, SHELL, TODAY } from "../../test-open";
+import { City, type CityProps } from "./city";
 import { mapQuery, type MapAnswer } from "./data";
 import { streetsQuery } from "./streets";
 
@@ -508,7 +510,103 @@ it("lowers the list on a narrow block to its search, and raises it for whoever g
       await Promise.resolve();
     });
     expect(sheet()).toBe("540px");
+    // Lowered again by hand, the search keeps the focus.
+    await press("Hide the list");
+    await press("Search by name");
+    expect(sheet()).toBe("540px");
+    await press("Hide the list");
+    await set("Search by name", "birch");
+    expect(sheet()).toBe("540px");
   } finally {
     height.mockRestore();
   }
+});
+
+it("keeps the keyboard at the picker when it closes a point", async () => {
+  await show();
+  await press(cards()[0] ?? "");
+  expect(map.last?.open?.label).toBe("Amber Gym");
+  act(() => {
+    named("City").focus();
+  });
+  await set("City", "Porto");
+  expect(map.last?.open).toBeNull();
+  expect(document.activeElement).toBe(named("City"));
+});
+
+it("stays where it is when the address names another map's place", async () => {
+  const { router } = await show(VISITED, { address: "?map_place=Porto" });
+  await act(async () => {
+    await router.navigate({
+      to: ".",
+      search: (before: Record<string, unknown>) => ({
+        ...before,
+        map_place: "Madrid",
+      }),
+    });
+  });
+  await settle();
+  expect((named("City") as HTMLSelectElement).value).toBe("Porto");
+});
+
+it("prints the place, the metric, every number and what is left out as plain text", async () => {
+  const nothing = () => undefined;
+  const props: CityProps = {
+    tiles: STREETS,
+    places: INPUTS.places,
+    asked: "Lisbon",
+    onPlace: nothing,
+    points: VISITED,
+    capped: false,
+    categories: new Map([["gym", "#336699"]]),
+    metrics: [
+      {
+        value: "0",
+        name: "Number of store visits",
+        text: String,
+        values: undefined,
+        capped: false,
+        failed: false,
+      },
+    ],
+    chosen: "0",
+    drawn: "0",
+    busy: false,
+    onMetric: nothing,
+    onFilters: nothing,
+    changeOf: () => null,
+    views: ["points", "clusters"],
+    photos: new Map(),
+    onListed: nothing,
+    notes: "2 points have no usable latitude.",
+    actions: null,
+    page: null,
+    still: true,
+    onUnable: nothing,
+  };
+  const host = document.createElement("div");
+  const root = createRoot(host);
+  act(() => {
+    root.render(<City {...props} />);
+  });
+  await settle();
+  // print.css hides these, whatever they say.
+  for (const pressed of host.querySelectorAll(
+    "button, select, input, label:has(select, input)",
+  ))
+    pressed.remove();
+  const text = host.textContent;
+  for (const said of [
+    "Lisbon",
+    "Number of store visits",
+    "3 in view",
+    "2 points have no usable latitude.",
+    "Amber Gym900",
+    "Cedar Gym600",
+    "Birch Hotel300",
+  ])
+    expect(text).toContain(said);
+  act(() => {
+    root.unmount();
+  });
 });

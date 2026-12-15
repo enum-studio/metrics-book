@@ -107,9 +107,11 @@ export function Grip({
       }}
       onPointerUp={release}
       onPointerCancel={release}
-      onClick={() => {
-        if (dragged.current) dragged.current = false;
-        else onStand(stand === "peek" ? "half" : "peek");
+      onClick={({ detail }) => {
+        // A finger's drag sends no click, and the keyboard's click has no count.
+        const after = dragged.current && detail > 0;
+        dragged.current = false;
+        if (!after) onStand(stand === "peek" ? "half" : "peek");
       }}
       onKeyDown={(event) => {
         const step =
