@@ -1,0 +1,339 @@
+import type * as apiClient from "../api/client";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import {
+  createMemoryHistory,
+  createRootRoute,
+  createRouter,
+  RouterProvider,
+} from "@tanstack/react-router";
+import { act, type ReactNode } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { DEFAULT_NUMBER_BRAND } from "@metrics-book/charts";
+import { statementValues } from "@metrics-book/charts/profit-and-loss";
+import { brandQuery, parseBrand } from "../shell/brand";
+import { DEFAULT_LOOK } from "../shell/brand-look.fixture";
+import Pivot from "./blocks/pivot";
+import { statementQuery } from "./blocks/profit-and-loss/data";
+import { tableCsv, tableQuery } from "./blocks/table/data";
+import { pageFilters } from "./filters";
+import { PreviewIdentity } from "./preview-context";
+import {
+  applyLine,
+  BlockIdContext,
+  PageReadContext,
+  pageReadQuery,
+  parseLine,
+  partSource,
+  startSnapshot,
+  type BlockRead,
+} from "./page-read";
+
+// A metric withheld from the reader: the page read asks for none of it and
+// refuses its parts alone, so each block shows its other numbers.
+
+vi.mock("../api/client", async (importOriginal) => {
+  const original = await importOriginal<typeof apiClient>();
+  return {
+    ...original,
+    api: original.createApi({
+      baseUrl: "http://api.test",
+      fetch: (request) => fetch(request),
+    }),
+  };
+});
+Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
+
+const VIEWER = "preview:person";
+const READ = pageReadQuery("sales/overview", {}, null, VIEWER);
+const FILTERS = pageFilters(
+  [],
+  { compare: "none" },
+  { today: "2026-11-24", weekStarts: "monday" },
+);
+const ERROR = {
+  status: 403,
+  code: "masked_field_use",
+  message: "The field is masked for you.",
+  field: "cost",
+  value: "supplier_terms",
+};
+const ref = (metric: string) => ({ metric, dataset: "shop" });
+const answer = (fields: string[], records: unknown[][]) => ({
+  result_id: "stored",
+  next_cursor: null,
+  has_more: false,
+  total_rows: records.length,
+  columns: fields.map((name) => ({ name, semantic_type: "number" })),
+  result: { fields, records },
+});
+
+/** Every query the browser sent on its own. */
+let sent: { dataset: string; aql: string }[] = [];
+beforeEach(() => {
+  sent = [];
+  vi.stubGlobal("fetch", async (request: Request) => {
+    const path = new URL(request.url).pathname;
+    if (path.includes("/metrics/"))
+      return Response.json({
+        label: null,
+        format: "#,##0",
+        tags: [],
+        values: { date: "dates.date" },
+      });
+    if (!path.endsWith("/query")) throw new Error(`Unexpected ${path}`);
+    sent.push((await request.json()) as (typeof sent)[number]);
+    return Response.json(answer(["sales"], [["40"]]));
+  });
+});
+let root: Root | undefined;
+afterEach(() => {
+  act(() => root?.unmount());
+  root = undefined;
+  document.body.replaceChildren();
+  vi.unstubAllGlobals();
+});
+
+/** A read that has landed these lines for block 0.0, and finished. */
+function landed(lines: object[]) {
+  const client = new QueryClient({
+    defaultOptions: { queries: { staleTime: Infinity, retry: false } },
+  });
+  client.setQueryData(
+    brandQuery.queryKey,
+    parseBrand({
+      name: "Acme",
+      paths: {},
+      ...DEFAULT_NUMBER_BRAND,
+      ...DEFAULT_LOOK,
+    }),
+  );
+  const snapshot = [
+    ...lines.map((line) => ({ block: "0.0", ...line })),
+    { done: true, queries: 1 },
+  ].reduce(
+    (before, line) => applyLine(before, parseLine(JSON.stringify(line))),
+    startSnapshot(),
+  );
+  client.setQueryData(READ.queryKey, snapshot);
+  const read: BlockRead = {
+    read: { key: READ.queryKey, generation: snapshot.generation },
+    block: "0.0",
+  };
+  return { client, read };
+}
+async function draw(client: QueryClient, block: ReactNode) {
+  const router = createRouter({
+    routeTree: createRootRoute({ component: () => block }),
+    history: createMemoryHistory({ initialEntries: ["/"] }),
+  });
+  await act(async () => {
+    root = createRoot(document.body.appendChild(document.createElement("div")));
+    root.render(
+      <QueryClientProvider client={client}>
+        <PreviewIdentity.Provider value="person">
+          <PageReadContext.Provider value={READ}>
+            <BlockIdContext.Provider value="0.0">
+              <RouterProvider router={router} />
+            </BlockIdContext.Provider>
+          </PageReadContext.Provider>
+        </PreviewIdentity.Provider>
+      </QueryClientProvider>,
+    );
+    await router.load();
+  });
+  await act(() =>
+    vi.waitFor(() => {
+      expect(document.querySelector("table, [role=alert]")).not.toBeNull();
+    }),
+  );
+}
+
+const PIVOT = {
+  rows: "shops.country",
+  columns: "shops.channel",
+  dataset: "shop",
+};
+const refused = (part: string) => ({ part, error: ERROR, withheld: true });
+const cells = answer(["country", "channel", "sales"], [["DK", "web", "7"]]);
+
+it("opens a pivot on the metric the read answered, without the withheld one in its picker", async () => {
+  const { client } = landed([
+    refused("pivot:0:cells"),
+    { part: "pivot:1:cells", answer: cells },
+  ]);
+  await draw(
+    client,
+    <Pivot
+      inputs={{ ...PIVOT, metrics: ["cost", "sales", "orders"].map(ref) }}
+      filters={FILTERS}
+      parameter={null}
+      width="full"
+      theme="light"
+    />,
+  );
+  expect(document.querySelector("tbody td")?.textContent).toBe("7");
+  expect(
+    [...document.querySelectorAll("[role=tab]")].map((tab) => [
+      tab.textContent,
+      tab.getAttribute("aria-selected"),
+    ]),
+  ).toEqual([
+    ["Sales", "true"],
+    ["Orders", "false"],
+  ]);
+  expect(sent).toEqual([]);
+});
+
+it("shows the refusal of a pivot whose every metric is withheld", async () => {
+  const { client } = landed([
+    refused("pivot:0:cells"),
+    refused("pivot:1:cells"),
+  ]);
+  await draw(
+    client,
+    <Pivot
+      inputs={{ ...PIVOT, metrics: ["cost", "margin"].map(ref) }}
+      filters={FILTERS}
+      parameter={null}
+      width="full"
+      theme="light"
+    />,
+  );
+  expect(document.querySelector("table")).toBeNull();
+  expect(sent).toEqual([]);
+});
+
+it.each([true, "rows"] as const)(
+  "keeps a table's withheld column empty in its rows, its CSV and its total (totals: %s)",
+  async (totals) => {
+    const { client, read } = landed([
+      {
+        part: "table",
+        answer: {
+          ...answer(["channel", "sales"], [["web", "40"]]),
+          table_layout: {
+            dataset: "shop",
+            key: "orders.channel",
+            fields: [
+              { name: "orders.channel", alias: "channel" },
+              { name: "sales", alias: "sales" },
+            ],
+            withheld: [{ name: "cost", error: ERROR }],
+          },
+        },
+      },
+      ...(totals === true
+        ? [{ part: "table_total:shop", answer: answer(["sales"], [["40"]]) }]
+        : []),
+    ]);
+    const table = await client.query(
+      tableQuery(
+        {
+          rows: "orders.channel",
+          // The first metric is the withheld one, and no dataset is named.
+          columns: [ref("cost"), ref("sales")],
+          totals,
+        },
+        FILTERS,
+        null,
+        undefined,
+        VIEWER,
+        undefined,
+        partSource(read, "table"),
+      ),
+    );
+    expect(table.rows).toEqual([{ "orders.channel": "web", sales: "40" }]);
+    expect(table.withheld).toEqual([{ name: "cost", error: ERROR }]);
+    expect(table.totals).toEqual({ sales: "40" });
+    expect(table.csv).toBeNull();
+    const label = totals === true ? "Total" : "Total of 1 row";
+    expect(tableCsv(table)).toBe(
+      `channel,sales,cost\r\nweb,40,\r\n${label},40,\r\n`,
+    );
+    // The total of the shown rows is the browser's own query: not of the cost.
+    expect(sent).toHaveLength(totals === true ? 0 : 1);
+    for (const { aql } of sent) expect(aql).not.toContain("cost");
+  },
+);
+
+it("puts each statement value on its own line when a withheld line is left out of the columns", async () => {
+  const { client, read } = landed([
+    refused("profit_and_loss:1:current"),
+    { part: "profit_and_loss:0:current", answer: answer(["value"], [["100"]]) },
+    { part: "profit_and_loss:3:current", answer: answer(["value"], [["8"]]) },
+    { part: "profit_and_loss:4:current", answer: answer(["value"], [["30"]]) },
+    {
+      part: "profit_and_loss:columns:0",
+      // The read's columns: lines 0, 3 and 4, by place.
+      answer: answer(
+        ["bucket", "value_0", "value_1", "value_2"],
+        [["2026-11-01", "100", "8", "30"]],
+      ),
+    },
+  ]);
+  const data = await client.query(
+    statementQuery(
+      {
+        compare: false,
+        lines: [
+          { metric: ref("sales") },
+          { metric: ref("cost"), sign: -1 },
+          {
+            label: "Other",
+            sign: -1,
+            lines: [{ metric: ref("rent") }],
+          },
+          { metric: ref("profit"), total: true },
+        ],
+      },
+      FILTERS,
+      null,
+      undefined,
+      VIEWER,
+      read,
+    ),
+  );
+  expect(data.current).toEqual([100, null, null, 8, 30]);
+  expect(data.cells.map((row) => row[0])).toEqual([100, null, null, 8, 30]);
+  expect(data.withheld).toEqual([1]);
+  expect(sent).toEqual([]);
+});
+
+it("gives a group that would sum a withheld line no value instead of the rest of it", async () => {
+  const { client, read } = landed([
+    refused("profit_and_loss:1:current"),
+    { part: "profit_and_loss:2:current", answer: answer(["value"], [["8"]]) },
+    {
+      part: "profit_and_loss:columns:0",
+      answer: answer(["bucket", "value_0"], [["2026-11-01", "8"]]),
+    },
+  ]);
+  const data = await client.query(
+    statementQuery(
+      {
+        compare: false,
+        lines: [
+          {
+            label: "Costs",
+            lines: [{ metric: ref("cost") }, { metric: ref("rent") }],
+          },
+        ],
+      },
+      FILTERS,
+      null,
+      undefined,
+      VIEWER,
+      read,
+    ),
+  );
+  expect(data.withheld).toEqual([0, 1]);
+  const raw = (index: number) => data.current[index] ?? null;
+  expect(statementValues(data.lines, raw, new Set(data.withheld))).toEqual([
+    null,
+    null,
+    8,
+  ]);
+  // Without the set the group would show the rest as its whole.
+  expect(statementValues(data.lines, raw)).toEqual([8, null, 8]);
+});

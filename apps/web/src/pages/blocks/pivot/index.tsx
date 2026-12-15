@@ -16,7 +16,7 @@ import { brandQuery } from "../../../shell/brand";
 import { Select } from "../../../shell/page";
 import { Loading } from "../../../shell/states";
 import { readable } from "../../../shell/text";
-import { partSource, useBlockRead } from "../../page-read";
+import { partSource, useBlockRead, useWithheldParts } from "../../page-read";
 import { usePageDefinition } from "../records/data";
 import { BlockEmpty, BlockFailure } from "../state";
 import type { BlockProps } from "../types";
@@ -42,11 +42,21 @@ export default function PivotBlock(props: BlockProps) {
   const descriptors = usePageMetricDescriptors(viewer);
   const read = useBlockRead();
   const brand = useQuery(brandQuery);
-  const [chosen, setChosen] = useState(0);
-  const index = Math.min(chosen, Math.max(0, (pivot?.metrics.length ?? 1) - 1));
+  const [chosen, setChosen] = useState<number>();
+  const metrics = pivot?.metrics ?? [];
+  const parts = metrics.map((_, at) => partNames.pivot(at, "cells"));
+  const held = useWithheldParts(read, parts);
+  const withheld = new Set(
+    parts.flatMap((part, at) => (held.has(part) ? [at] : [])),
+  );
+  // A metric withheld from this reader is left out of the picker; when every
+  // one is, the first one's refusal shows.
+  const open = metrics.flatMap((_, at) => (withheld.has(at) ? [] : [at]));
+  const index =
+    chosen !== undefined && open.includes(chosen) ? chosen : (open[0] ?? 0);
   // The page read answers the metric the pivot opens on; a picked one reads
   // its own, as a trend's other tabs do.
-  const planned = pivotMetricPlanned(index);
+  const planned = open.length === 0 || pivotMetricPlanned(index, withheld);
   const answers = useQueries({
     queries: pivotParts(pivot ?? { totals: false }).map((part) => {
       const query = pivotPartQuery(
@@ -87,7 +97,12 @@ export default function PivotBlock(props: BlockProps) {
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center gap-3">
-        <MetricPicker pivot={pivot} index={index} choose={setChosen} />
+        <MetricPicker
+          pivot={pivot}
+          open={open}
+          index={index}
+          choose={setChosen}
+        />
         {csv && cells.cells.length > 0 && <DownloadCsv csv={cells.csv} />}
       </div>
       {cells.cells.length === 0 ? (
@@ -119,14 +134,19 @@ export default function PivotBlock(props: BlockProps) {
 
 function MetricPicker({
   pivot,
+  open,
   index,
   choose,
 }: {
   pivot: Pivot;
+  /** The places of the metrics this reader may pick. */
+  open: readonly number[];
   index: number;
   choose: (index: number) => void;
 }) {
-  const { metrics } = pivot;
+  const metrics = pivot.metrics.flatMap((each, at) =>
+    open.includes(at) ? [{ ...each, at }] : [],
+  );
   if (metrics.length < 2) return null;
   if (metrics.length > 3)
     return (
@@ -139,7 +159,7 @@ function MetricPicker({
             choose(Number(event.target.value));
           }}
         >
-          {metrics.map((each, at) => (
+          {metrics.map(({ at, ...each }) => (
             <option key={each.metric} value={at}>
               {readable(each.metric)}
             </option>
@@ -153,7 +173,7 @@ function MetricPicker({
       aria-label="Metric"
       className="mb-segmented max-w-full flex-wrap"
     >
-      {metrics.map((each, at) => (
+      {metrics.map(({ at, ...each }) => (
         <button
           key={each.metric}
           type="button"

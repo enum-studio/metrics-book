@@ -28,6 +28,15 @@ take every tag of its models, so a reader who sees any of them masked was
 refused the metric. Masked readers can now read such metrics after the next
 catalog sync.
 
+A number you may not see no longer takes the rest of its block with it. When a
+policy tag with `aggregates: deny` is masked for a reader, an open Page leaves
+that metric out of its queries and answers everything else. A tile, a trend tab,
+a guide figure and a statement line show as not visible on their own. A table
+keeps the column with empty, marked cells, and a pivot opens on its next
+metric. Readers who may see the number notice no change, and the check that
+refuses masked numbers is the same. The Markdown export (`get_page`) still
+leaves such a block out whole.
+
 ## 0.5.13 (2026-12-15)
 
 Project format 4. To upgrade: `mb upgrade 0.5.13`.

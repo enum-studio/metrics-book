@@ -29,6 +29,7 @@ import {
   tableParts,
   tableQuery as tableAql,
   tableText,
+  tableWithout,
   tableRowsFilter,
   tableRowsRefused,
   tableTotal,
@@ -141,6 +142,10 @@ async function plannedTable(
 
 type Fields = readonly { name: string; alias: string }[];
 
+/** A total refused for what it asks, not for a limit, an outage or a broken connection. */
+const refusedTotal = (error: unknown): error is ApiError =>
+  error instanceof ApiError && [400, 403, 404, 409, 422].includes(error.status);
+
 type Input = ReturnType<typeof scopedInput>;
 /** The page's input with one filter more, when there is one. */
 const narrowed = (input: Input, narrow?: Input["filters"][number]): Input =>
@@ -214,13 +219,16 @@ export type TableAnswer = {
   totalsMissing?: string;
   formats: Record<string, string | null>;
   types: Record<string, string | null>;
+  /** The metric columns the read left out, each with its refusal: their cells are empty. */
+  withheld?: TableLayout["withheld"];
   /** The stored answer's CSV; null when `tableCsv` writes it from the rows. */
   csv: PageCsv | null;
 };
 
 /**
  * The CSV of a table the server holds no single result for: one that joins
- * datasets or has a Total row. Its columns read as the server's CSV writes
+ * datasets, has a Total row or has a column withheld from the reader, which
+ * stays empty. Its columns read as the server's CSV writes
  * them: the query's names as headings, and text that a spreadsheet would run
  * as a formula quoted.
  */
@@ -351,7 +359,15 @@ export const tableQuery = (
         layout: TableLayout,
         definitions: Definitions,
       ): Promise<TableAnswer> => {
-        const parts = tableParts(inputs, layout.dataset);
+        // The read left a withheld column out of every query of the table, so
+        // its parts here leave it out too. The column stays, with empty cells.
+        const withheld = layout.withheld ?? [];
+        const left = withheld.map(({ name }) => name);
+        const empty = Object.fromEntries(left.map((name) => [name, null]));
+        const parts = tableParts(
+          tableWithout(inputs, new Set(left), layout.dataset),
+          layout.dataset,
+        );
         const others = parts.slice(1).map(({ dataset, metrics }) => ({
           metrics,
           query: {
@@ -420,28 +436,32 @@ export const tableQuery = (
             : undefined;
         if (rowsFilter !== undefined)
           try {
+            const reads = await Promise.allSettled(
+              answering.map(({ dataset, metrics }) =>
+                readRows(false, {
+                  part: partNames.tableRowsTotal(dataset),
+                  dataset,
+                  ...totalQuery(metrics),
+                  narrow: rowsFilter,
+                }),
+              ),
+            );
+            const failed = reads.filter((each) => each.status === "rejected");
+            // One dataset's refusal never hides another's outage.
+            const first =
+              failed.find(({ reason }) => !refusedTotal(reason)) ?? failed[0];
+            if (first !== undefined) throw first.reason;
             summed.push(
-              ...(await Promise.all(
-                answering.map(({ dataset, metrics }) =>
-                  readRows(false, {
-                    part: partNames.tableRowsTotal(dataset),
-                    dataset,
-                    ...totalQuery(metrics),
-                    narrow: rowsFilter,
-                  }),
-                ),
-              )),
+              ...reads.flatMap((each) =>
+                each.status === "fulfilled" ? [each.value] : [],
+              ),
             );
           } catch (error) {
             // The rows stand without a refused total, which says why. A limit
             // or an outage fails the read instead, so it is tried again and
             // never kept as the table's answer.
             signal.throwIfAborted();
-            if (
-              !(error instanceof ApiError) ||
-              ![400, 403].includes(error.status)
-            )
-              throw error;
+            if (!refusedTotal(error)) throw error;
             totalsMissing = tableRowsRefused(error.message);
           }
         const formats = Object.fromEntries(
@@ -454,6 +474,7 @@ export const tableQuery = (
           capped,
           key: layout.key,
           formats,
+          ...(withheld.length > 0 && { withheld }),
           ...(over === "rows" && { totalsOf: main.rows.length }),
           ...(totalsMissing !== undefined && { totalsMissing }),
           ...((over === "all" ||
@@ -473,9 +494,9 @@ export const tableQuery = (
             ...answer,
             rows: main.rows,
             data: { columns: main.answer.columns, rows: main.rawRows },
-            types: main.types,
+            types: { ...main.types, ...empty },
             csv:
-              over !== null
+              over !== null || withheld.length > 0
                 ? null
                 : pageCsv(main.answer, source, partNames.table),
           };
@@ -516,6 +537,7 @@ export const tableQuery = (
                 metrics.map((name) => [name, types[name] ?? null]),
               ),
             ),
+            ...empty,
           },
           csv: null,
         };

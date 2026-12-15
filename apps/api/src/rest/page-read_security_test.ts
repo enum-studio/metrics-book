@@ -303,6 +303,33 @@ const ROWS_TOTAL: PageCatalog["pages"][number] = {
     },
   ],
 };
+// Gross sales first beside net sales on every kind of block that reads them
+// together: a reader who may not aggregate gross sales still gets the rest.
+const MIXED: PageCatalog["pages"][number] = {
+  ...page("sales/mixed", "everyone", []),
+  sections: [
+    {
+      blocks: [
+        { kpi_tiles: { metrics: [GROSS, SALES] } },
+        {
+          table: { rows: COUNTRY_FIELD, columns: [GROSS, SALES], totals: true },
+        },
+        {
+          pivot: {
+            rows: COUNTRY_FIELD,
+            columns: `${ORDERS}.channel`,
+            metrics: [GROSS, SALES],
+          },
+        },
+        {
+          profit_and_loss: {
+            lines: [{ metric: GROSS }, { metric: SALES }],
+          },
+        },
+      ],
+    },
+  ],
+};
 // An entity page for one market, finance's, with a tab open to everyone:
 // the tab is read for the same market and decided with its parent.
 const MARKET = "markets/[market]";
@@ -377,6 +404,7 @@ const pages: PageCatalog = {
     },
     page("sales/gross", "everyone", [GROSS]),
     ROWS_TOTAL,
+    MIXED,
     {
       ...page("sales/gross-country", "everyone", [GROSS]),
       filters: ["period", "compare", "country"],
@@ -635,6 +663,7 @@ function services(
     audit = fixture.audit,
     engineCalls,
     compiledSql,
+    withholding = true,
   }: {
     before?: (n: number) => Promise<unknown> | undefined;
     anonymousAnswerBytes?: number;
@@ -652,6 +681,8 @@ function services(
     engineCalls?: string[];
     /** Compiled SQL shared with other "processes"; the read's own otherwise. */
     compiledSql?: CompiledSql;
+    /** False plans as if no metric were withheld, so only the prover refuses. */
+    withholding?: boolean;
   } = {},
 ) {
   const datasets: DatasetCatalog = {
@@ -712,7 +743,15 @@ function services(
   const pageRead = createPageRead({
     pages: pageService,
     catalog: fixture.catalog,
-    queries,
+    queries: withholding
+      ? queries
+      : {
+          ...queries,
+          metricWithholding: () => ({
+            withheld: () => Promise.resolve(null),
+            adopt: () => undefined,
+          }),
+        },
     datasets,
     limiter,
     now: () => NOW,
@@ -3807,6 +3846,169 @@ describe("a pivot's parts", () => {
               field: CUSTOMER,
             },
           });
+      }
+    });
+  });
+});
+
+describe("a metric no aggregate of may reach the reader", () => {
+  const cost = tagPolicy("cost", "What a supplier is paid.", {
+    mask: null,
+    aggregates: "deny",
+  });
+  const METRIC_ID = `metric:${GROSS.dataset}.${GROSS.metric}`;
+  const COLUMN_ID =
+    "dbt_column:fct_orders_base__order_lines.gross_sales_excl_vat_eur";
+  async function withCost(run: () => Promise<void>) {
+    policies = new Map([[cost.tag, cost]]);
+    await migrator.query(
+      "insert into catalog_node(id,kind,layer,name,attrs,datasets) values ($1,'dbt_column','mart','gross_sales_excl_vat_eur','{\"policy_tags\":[\"cost\"]}'::jsonb,array['ecommerce_sales'])",
+      [COLUMN_ID],
+    );
+    await migrator.query(
+      `update catalog_node set attrs = attrs || '{"policy_tags":["cost"]}'::jsonb where id=$1`,
+      [METRIC_ID],
+    );
+    try {
+      await run();
+    } finally {
+      await migrator.query("delete from catalog_node where id=$1", [COLUMN_ID]);
+      await migrator.query(
+        "update catalog_node set attrs = attrs - 'policy_tags' where id=$1",
+        [METRIC_ID],
+      );
+    }
+  }
+  const byPart = (lines: readonly PageReadLine[]) =>
+    new Map(parts(lines).map((line) => [`${line.block} ${line.part}`, line]));
+
+  it("is left out of every query and refused alone, and the rest of each block answers", async () => {
+    await withCost(async () => {
+      const requestId = randomUUID();
+      const seen = await readLines(person(["viewer"]), MIXED.path, requestId);
+      expect(seen.sql.length).toBeGreaterThan(0);
+      // No query names the metric or reads its column, and no query audit does.
+      expect(JSON.stringify(seen.plan.queries)).not.toContain(GROSS.metric);
+      for (const each of seen.sql) expect(each).not.toContain("gross_sales");
+      const audited = await migrator.query<{ metrics: string[] | null }>(
+        `select query.metrics from audit_event link join audit_event query
+           on query.request_id::text=link.resource_id and query.action='query'
+         where link.request_id=$1 and link.action='link_query'`,
+        [requestId],
+      );
+      expect(audited.rows.length).toBeGreaterThan(0);
+      for (const { metrics } of audited.rows)
+        expect(metrics ?? []).not.toContain(GROSS.metric);
+      const lines = byPart(seen.lines);
+      const refused = [...lines].filter(([, line]) => "error" in line);
+      expect(refused.map(([part]) => part).sort()).toEqual([
+        "0.0 tile:0:current",
+        "0.2 pivot:0:cells",
+        "0.3 profit_and_loss:0:current",
+      ]);
+      for (const [, line] of refused)
+        expect(line).toMatchObject({
+          withheld: true,
+          error: {
+            status: 403,
+            code: "masked_field_use",
+            field: GROSS.metric,
+            value: cost.tag,
+          },
+        });
+      for (const part of [
+        "0.0 tile:1:current",
+        "0.1 table",
+        `0.1 table_total:${SALES.dataset}`,
+        "0.2 pivot:1:cells",
+        "0.3 profit_and_loss:1:current",
+        "0.3 profit_and_loss:columns:0",
+      ])
+        expect(lines.get(part), part).toHaveProperty("answer");
+      const table = lines.get("0.1 table");
+      if (table === undefined || !("answer" in table))
+        throw new Error("The table was not answered");
+      expect(table.answer.table_layout?.withheld).toMatchObject([
+        { name: GROSS.metric, error: { code: "masked_field_use" } },
+      ]);
+      // The same numbers a reader who may see gross sales gets beside it.
+      const open = await readLines(
+        person(["viewer", "cost_reader"]),
+        MIXED.path,
+      );
+      const all = byPart(open.lines);
+      for (const line of all.values()) expect(line).toHaveProperty("answer");
+      expect(all.has("0.0 tile:0:current")).toBe(true);
+      expect(all.has("0.2 pivot:0:cells")).toBe(true);
+      const value = (each: ReturnType<typeof byPart>) => {
+        const line = each.get("0.0 tile:1:current");
+        return line !== undefined && "answer" in line
+          ? line.answer.result.records
+          : undefined;
+      };
+      expect(value(lines)).toEqual(value(all));
+      expect(JSON.stringify(all.get("0.1 table")).includes('"withheld"')).toBe(
+        false,
+      );
+    });
+  });
+
+  it("is still refused by the plan proof, whole queries with it, when the read does not withhold it", async () => {
+    await withCost(async () => {
+      const { pageRead } = services([], { withholding: false });
+      const started = await pageRead.start(
+        person(["viewer"]),
+        MIXED.path,
+        {},
+        randomUUID(),
+      );
+      const lines: PageReadLine[] = [];
+      await started.run((line) => {
+        lines.push(line);
+      });
+      expect(JSON.stringify(started.plan.queries)).toContain(GROSS.metric);
+      for (const line of parts(lines)) {
+        expect(line).not.toHaveProperty("withheld");
+        if ("answer" in line)
+          expect(line.answer.result.fields.join()).not.toContain("gross");
+      }
+      for (const part of [
+        "0.0 tile:0:current",
+        "0.1 table",
+        "0.2 pivot:0:cells",
+        "0.3 profit_and_loss:0:current",
+        "0.3 profit_and_loss:columns:0",
+      ])
+        expect(byPart(lines).get(part), part).toMatchObject({
+          error: { status: 403 },
+        });
+    });
+  });
+
+  it("is withheld only by a tag that denies every aggregate, and by none when Cerbos or the catalog cannot answer", async () => {
+    await withCost(async () => {
+      const { queries } = services();
+      const withheld = (who: Principal) =>
+        queries.metricWithholding?.(who).withheld(GROSS.dataset, GROSS.metric);
+      const viewer = person(["viewer"]);
+      expect(await withheld(viewer)).toMatchObject({
+        code: "masked_field_use",
+      });
+      expect(await withheld(person(["viewer", "cost_reader"]))).toBeNull();
+      for (const aggregates of ["count_only", "allowed"] as const) {
+        policies = new Map([
+          [cost.tag, tagPolicy("cost", null, { mask: "sha256", aggregates })],
+        ]);
+        expect(await withheld(viewer)).toBeNull();
+      }
+      policies = new Map([[cost.tag, cost]]);
+      const down = vi
+        .spyOn(authorizer, "authorize")
+        .mockRejectedValue(new Error("down"));
+      try {
+        expect(await withheld(viewer)).toBeNull();
+      } finally {
+        down.mockRestore();
       }
     });
   });

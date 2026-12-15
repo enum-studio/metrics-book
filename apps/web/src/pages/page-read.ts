@@ -70,7 +70,13 @@ export type PageReadLine =
   | { kind: "deferred"; queries: ReadonlyMap<string, DeferredQuery> }
   | { kind: "answer"; block: string; part: string; answer: QueryAnswer }
   | { kind: "alerts"; block: string; part: string; alerts: AlertList }
-  | { kind: "refused"; block: string; part: string; error: ApiError }
+  | {
+      kind: "refused";
+      block: string;
+      part: string;
+      error: ApiError;
+      withheld?: true;
+    }
   /** The read stopped: every part still pending fails with this refusal. */
   | { kind: "stop"; error: ApiError }
   | { kind: "done"; queries: number; timing?: ServerTiming };
@@ -84,7 +90,11 @@ export type ServerTiming = Readonly<Record<string, unknown>>;
 type Landed =
   | { status: "answer"; answer: QueryAnswer }
   | { status: "alerts"; alerts: AlertList }
-  | { status: "error"; error: ApiError };
+  /**
+   * `withheld`: the part's metric is withheld from this reader, so the read
+   * asked for none of it and the block's other parts still land.
+   */
+  | { status: "error"; error: ApiError; withheld?: true };
 
 /** What a read has answered so far, kept as the read query's data. */
 export type PageReadSnapshot = {
@@ -147,7 +157,16 @@ function isQueryAnswer(value: unknown): value is QueryAnswer {
           isRecord(item) &&
           typeof item.name === "string" &&
           typeof item.alias === "string",
-      ))
+      ) ||
+      (layout.withheld !== undefined &&
+        (!Array.isArray(layout.withheld) ||
+          !layout.withheld.every(
+            (item: unknown) =>
+              isRecord(item) &&
+              typeof item.name === "string" &&
+              isRecord(item.error) &&
+              typeof item.error.message === "string",
+          ))))
   )
     return false;
   return (
@@ -295,7 +314,14 @@ export function parseLine(text: string): PageReadLine {
       return { kind: "answer", block, part, answer: value.answer };
     if (part === ALERTS_PART && isAlertList(value.alerts))
       return { kind: "alerts", block, part, alerts: value.alerts };
-    if (error !== undefined) return { kind: "refused", block, part, error };
+    if (error !== undefined)
+      return {
+        kind: "refused",
+        block,
+        part,
+        error,
+        ...(value.withheld === true && { withheld: true }),
+      };
   } else if (error !== undefined) return { kind: "stop", error };
   throw unreadable();
 }
@@ -321,7 +347,11 @@ export function applyLine(
           ? { status: "answer", answer: line.answer }
           : line.kind === "alerts"
             ? { status: "alerts", alerts: line.alerts }
-            : { status: "error", error: line.error },
+            : {
+                status: "error",
+                error: line.error,
+                ...(line.withheld && { withheld: true }),
+              },
       );
       return { ...snapshot, parts };
     }
@@ -686,6 +716,37 @@ export function useBlockRead(): BlockRead | null | undefined {
   };
 }
 const NO_READ = pageReadQuery("", {}, null, null);
+
+/** Whether the read refused this part because its metric is withheld from the reader. */
+export const partWithheld = (
+  snapshot: PageReadSnapshot | undefined,
+  source: BlockRead,
+  part: string,
+): boolean => {
+  if (snapshot?.generation !== source.read.generation) return false;
+  const landed = snapshot.parts.get(partKey(source.block, part));
+  return landed?.status === "error" && landed.withheld === true;
+};
+
+/**
+ * Which of this block's parts the read refused as withheld. The read sends
+ * them before any answer. Re-renders only when that changes.
+ */
+export function useWithheldParts(
+  read: BlockRead | null | undefined,
+  parts: readonly string[],
+): ReadonlySet<string> {
+  const options = useContext(PageReadContext);
+  const held = useQuery({
+    ...(options ?? NO_READ),
+    enabled: false,
+    select: (snapshot) =>
+      read == null
+        ? ""
+        : parts.filter((part) => partWithheld(snapshot, read, part)).join("\n"),
+  }).data;
+  return new Set(held ? held.split("\n") : []);
+}
 
 /** The source for one of the block's parts. */
 export const partSource = (

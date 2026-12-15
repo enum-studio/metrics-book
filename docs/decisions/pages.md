@@ -668,3 +668,45 @@ audit rows.
 This stops being right if tables routinely show more than 1,000 rows that
 need a total, or if anfra lets a query name the rows another query returned;
 then the read should plan the total as a dependent part on the server.
+
+## A number withheld from the reader
+
+A policy tag with `aggregates: deny` refuses every aggregate over its column
+for a reader who sees it masked, and the plan proof refuses the whole compiled
+query that asks for one. A page read merges numbers into shared queries, and a
+table is one query, so one such metric used to take a row of tiles or a whole
+table with it.
+
+The page read therefore decides first which metrics are withheld
+(`withheldMetric` in `apps/api/src/services/query-masking.ts`), from the
+catalog's tags and the same Cerbos decision its queries use, and asks for none
+of them. Only `aggregates: deny` and `mask: deny` withhold: under `count_only`
+some aggregates still pass, so those queries run as before. Each block shows
+what is left:
+
+- A tile, a trend's tab, a notice, a guide figure or a statement line is refused
+  alone, with `withheld: true` on its line. A statement's group that would sum a
+  withheld line shows no value, because the rest is not its sum.
+- A table leaves the column out of every query, its Total included, and
+  `table_layout.withheld` names it. The screen keeps the column with empty,
+  marked cells, and the CSV keeps it empty. Its rows still come from the same
+  dataset. When that dataset is left with no metric, its rows are every row it
+  holds, as for any table that lists no metric of it: the period no longer
+  narrows them.
+- A pivot opens on its first metric that is not withheld and leaves the others
+  out of its picker.
+
+The proof did not change and stays the only guard. When the catalog or Cerbos
+cannot answer, nothing is withheld and the query is decided as it always was, so
+a mistake here hides a number or brings back the refusal of the whole block. It
+never shows one.
+
+Queries outside the read are as before: a metric picked in the browser, a map, a
+tile's breakdown and a table the read leaves to the browser refuse as one
+query. A block a script draws still fails when one of its metrics is refused,
+except a table, whose script gets the rows and the withheld columns' names. The
+Markdown export (`get_page`) sends each block's own queries and leaves a refused
+block out, as before.
+
+This stops being right if the proof learns to drop one output of a query
+instead of refusing it; then the read needs no decision of its own.

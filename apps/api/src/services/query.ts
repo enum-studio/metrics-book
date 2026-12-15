@@ -16,6 +16,7 @@ import {
   StoredMaskingChanged,
   type StoredMasking,
   type TagPolicies,
+  withheldMetric,
 } from "./query-masking.js";
 import {
   publishedRowPolicies,
@@ -352,6 +353,16 @@ export interface QueryService {
    * failed, so a keeper backs off; that dataset's next reader reads it.
    */
   warmTagCatalogs?(datasets?: readonly string[]): Promise<number>;
+  /**
+   * Which metrics a page read leaves out for this reader before it plans
+   * (`withheldMetric`): `withheld` answers a metric's refusal, or null. Its
+   * tag decisions are made once for the read; `adopt` hands them to the
+   * read's queries once its receipt is open, so Cerbos decides each tag once.
+   */
+  metricWithholding?(principal: Principal): {
+    withheld(dataset: string, metric: string): Promise<ServiceError | null>;
+    adopt(prepaid: PrepaidRead): void;
+  };
   /**
    * Reads the definitions of `datasets` from anfra, as each one's first query
    * would, unless they are kept for the latest passed catalog sync. Without
@@ -2498,6 +2509,52 @@ export function createQueryService(deps: QueryDeps): QueryService {
       governedKept.clear();
       // A read in flight answers those who wait for it and is not kept.
       governedReads.clear();
+    },
+    metricWithholding(principal) {
+      const tags = readTagDecisions(authorizer, principal, tagPolicies);
+      const runs = readRunsInForceOnce(pool);
+      // The read's withheld lookups share one validated catalog per dataset.
+      const request = {};
+      return {
+        async withheld(dataset, metric) {
+          let runsInForce: RunsInForce;
+          try {
+            runsInForce = await runs.before();
+          } catch {
+            // Not withheld: the query is decided like every other.
+            return null;
+          }
+          return withheldMetric(
+            {
+              placements,
+              db: pool,
+              authorizer,
+              ...(tagPolicies !== undefined && { policies: tagPolicies }),
+              principal,
+              runsInForce,
+              request,
+              decisions: tags,
+            },
+            dataset,
+            metric,
+          );
+        },
+        adopt(prepaid) {
+          // Only the read's own receipt, for its own reader, before any of
+          // its queries made a share of their own.
+          if (
+            prepaidReads.get(prepaid)?.principal !== principal ||
+            readShares.has(prepaid)
+          )
+            return;
+          readShares.set(prepaid, {
+            runs: readRunsInForceOnce(pool),
+            tags,
+            sync: latestSyncOnce(),
+            rowPolicy: rowPolicyOnce(),
+          });
+        },
+      };
     },
     async warmTagCatalogs(datasets = placements.kept()) {
       if (datasets.length === 0) return 0;

@@ -1960,6 +1960,73 @@ async function readMasking(
   };
 }
 
+/** What deciding a withheld metric needs: a request masking's catalog and decision readers. */
+export type WithheldContext = Pick<
+  MaskingContext,
+  | "placements"
+  | "db"
+  | "authorizer"
+  | "policies"
+  | "principal"
+  | "runsInForce"
+  | "request"
+  | "decisions"
+>;
+
+/**
+ * Whether no aggregate of a dataset metric may reach this reader: the metric
+ * carries a tag masked for them whose policy denies every aggregate
+ * (`aggregates: deny`, or `mask: deny`), so the plan prover would refuse any
+ * query that asks for it. The refusal is the prover's `masked_field_use`,
+ * named for the metric; null otherwise, `count_only` and `allowed` included.
+ * A page read leaves such a metric out before it plans
+ * (docs/specs/2026-12-02-page-query-planner.md). It never throws: when the
+ * catalog or Cerbos cannot answer, the metric is not withheld, and its query
+ * runs and is refused or masked like every other query.
+ */
+export async function withheldMetric(
+  context: WithheldContext,
+  dataset: string,
+  metric: string,
+): Promise<ServiceError | null> {
+  try {
+    const catalog =
+      context.placements && context.runsInForce
+        ? await context.placements(
+            dataset,
+            context.runsInForce,
+            context.request,
+          )
+        : await tagCatalog(context.db, dataset, context.runsInForce);
+    const name = fold(metric);
+    if (!catalog.metrics.has(name)) return null;
+    const tags = [
+      ...new Set([
+        ...(catalog.fields.get(name) ?? []),
+        ...(catalog.own.get(name) ?? []),
+      ]),
+    ].sort();
+    if (tags.length === 0) return null;
+    const decisions =
+      context.decisions ??
+      readTagDecisions(context.authorizer, context.principal, context.policies);
+    const decided = await decisions(tags, catalog);
+    for (const tag of tags) {
+      const decision = decided.get(tag);
+      if (
+        decision !== undefined &&
+        !decision.unmasked &&
+        (decision.policy.aggregates === "deny" ||
+          decision.policy.mask === "deny")
+      )
+        return refusal("masked_field_use", metric, decision.policy);
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
 /** What a read of a stored answer or a rendered export needs to decide its tags again. */
 export type StoredReadContext = {
   /**

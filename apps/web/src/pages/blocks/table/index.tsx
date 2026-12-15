@@ -20,9 +20,11 @@ import {
   tableSortName,
   tableText as text,
   tableTotalLabel,
+  type PartRefusal,
   type TableColumn,
 } from "@metrics-book/charts/page-queries";
 import { brandQuery } from "../../../shell/brand";
+import { MASKED_VALUE, maskedValueTitle } from "../../../shell/policy-tags";
 import { DataRow, DataTable, type Column } from "../../../shell/data-table";
 import { LINK_CARD_TARGET } from "../../../shell/link-card";
 import { Loading } from "../../../shell/states";
@@ -66,6 +68,11 @@ const label = (name: string) => sentence(name.split(/[.:]/).at(-1) ?? name);
 const numeric = (value: unknown): value is number | `${number}` =>
   (typeof value === "number" && Number.isFinite(value)) ||
   (typeof value === "string" && isDecimal(value));
+/** A withheld column's title, in the words of a masked value that shows nothing. */
+const withheldTitle = (error: PartRefusal | undefined) =>
+  error?.value === undefined
+    ? (error?.message ?? "")
+    : maskedValueTitle([{ tag: String(error.value), mask: "deny" }]);
 /** The longest text a matrix cell holds on its one line, in characters. */
 const SHORT_TEXT = 40;
 export default function Table(props: BlockProps) {
@@ -132,11 +139,23 @@ export default function Table(props: BlockProps) {
       column,
     );
   };
-  const sortable = declared.map(sortName);
+  // A column withheld from this reader has no value to sort by.
+  const withheld = new Map(
+    answer.data?.withheld?.map(({ name, error }) => [name, error]),
+  );
+  const orderable = declared.filter((column) => !withheld.has(column.name));
+  const sortable = declared.flatMap((column, index) =>
+    withheld.has(column.name) ? [] : [sortName(column, index)],
+  );
   const requested = text(state[`${prefix}sort`]);
+  const sortsWithheld = withheld.has(
+    tableSortColumn(declared, requested)?.name ?? "",
+  );
   const requestedSort =
-    privateViewer === null && requested.startsWith("record:") ? "" : requested;
-  const firstMetric = declared.find((column) => column.kind === "metric");
+    sortsWithheld || (privateViewer === null && requested.startsWith("record:"))
+      ? ""
+      : requested;
+  const firstMetric = orderable.find((column) => column.kind === "metric");
   const declaredSort =
     typeof inputs.sort === "string" &&
     (sortable.includes(inputs.sort) || inputs.sort === inputs.rows)
@@ -358,6 +377,22 @@ export default function Table(props: BlockProps) {
       const name = text(row[shownLabel]);
       return name === "" ? text(row[column.name]) : name;
     }
+    const refused = withheld.get(column.name);
+    if (refused !== undefined) {
+      const title = withheldTitle(refused);
+      return (
+        <span className="block text-right">
+          <span
+            className={MASKED_VALUE}
+            title={title}
+            data-masked-value={refused.value}
+          >
+            <span className="sr-only">{title}</span>
+            <span aria-hidden="true" className="inline-block w-6" />
+          </span>
+        </span>
+      );
+    }
     const value =
       column.kind === "record"
         ? recordValues.get(`${column.name}:${text(row[key])}`)
@@ -572,11 +607,14 @@ export default function Table(props: BlockProps) {
             }}
           >
             <option value="">Default order</option>
-            {declared.map((column, index) => (
-              <option key={column.name} value={sortName(column, index)}>
-                {heading(column, index)}
-              </option>
-            ))}
+            {declared.map(
+              (column, index) =>
+                !withheld.has(column.name) && (
+                  <option key={column.name} value={sortName(column, index)}>
+                    {heading(column, index)}
+                  </option>
+                ),
+            )}
           </Select>
           <button
             className="mb-button"
@@ -606,7 +644,11 @@ export default function Table(props: BlockProps) {
                     ? "descending"
                     : "ascending"
                   : undefined,
-              heading: (
+              heading: withheld.has(column.name) ? (
+                <span title={withheldTitle(withheld.get(column.name))}>
+                  {heading(column, index)}
+                </span>
+              ) : (
                 <button
                   title={about(column)}
                   onClick={() => {
