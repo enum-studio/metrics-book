@@ -1078,6 +1078,257 @@ describe("a page's blocks as asks", () => {
   });
 });
 
+describe("a metric withheld from the reader", () => {
+  // A name no field or part shares, so the plan's text can be searched for it.
+  const PAID = { dataset: "sales", metric: "supplier_cost" };
+  const refusal = new ServiceError(
+    403,
+    "masked_field_use",
+    "The field is masked for you.",
+    undefined,
+    { field: PAID.metric, value: "cost", rule: "No aggregate." },
+  );
+  const held: PageLookups = {
+    ...lookups,
+    withheld: (ref) =>
+      Promise.resolve(ref.metric === PAID.metric ? refusal : null),
+  };
+  /** The plan, checked: the withheld metric is in no query of it. */
+  const plan = async (
+    block: PageReadContext["sections"][number]["blocks"][number],
+  ) => {
+    const planned = await pageAsks(context([block]), held);
+    for (const ask of planned.asks) {
+      // The layout names the column for the browser; no query does.
+      const sent = { ...ask, tableLayout: undefined };
+      expect(JSON.stringify(sent)).not.toContain(PAID.metric);
+    }
+    for (const part of planned.refused)
+      expect(part).toMatchObject({ withheld: true, error: refusal });
+    return {
+      asked: planned.asks.map(({ part }) => part),
+      refused: planned.refused.map(({ part }) => part),
+      asks: planned.asks,
+    };
+  };
+
+  it("refuses a tile alone, first or not, and asks the tiles after it", async () => {
+    const { asked, refused } = await plan({
+      kpi_tiles: { metrics: [PAID, SALES, COST], sparkline: true },
+    });
+    expect(refused).toEqual(["tile:0:current"]);
+    expect(asked.filter((part) => part.endsWith(":current"))).toEqual([
+      "tile:1:current",
+      "tile:2:current",
+    ]);
+    expect(asked).toHaveLength(8);
+  });
+
+  it("refuses a trend's tab, a notice and a guide figure alone", async () => {
+    expect(
+      await plan({ trend: { metrics: [PAID, SALES], draw: "lines" } }),
+    ).toMatchObject({
+      refused: ["trend:0:current"],
+      asked: ["trend:1:current", "trend:1:comparison"],
+    });
+    expect(
+      await plan({ notice: { metric: PAID, text: "{value}" } }),
+    ).toMatchObject({ refused: ["notice:current"], asked: [] });
+    const current = (ref: typeof SALES) =>
+      partNames.period(partNames.figure(ref), "current");
+    const equation = await pageAsks(
+      context([{ equation: { metric: SALES } }]),
+      { ...held, terms: () => Promise.resolve([PAID, COST]) },
+    );
+    expect(equation.refused).toMatchObject([
+      { part: current(PAID), withheld: true },
+    ]);
+    expect(
+      equation.asks
+        .map(({ part }) => part)
+        .filter((part) => part.endsWith(":current")),
+    ).toEqual([current(COST), current(SALES)]);
+  });
+
+  it("refuses a statement's line alone and leaves it out of the columns", async () => {
+    const { asked, refused, asks } = await plan({
+      profit_and_loss: {
+        lines: [
+          { metric: SALES },
+          { metric: PAID, sign: -1 },
+          { metric: SALES, label: "Again" },
+        ],
+      },
+    });
+    expect(refused).toEqual(["profit_and_loss:1:current"]);
+    expect(asked).toContain("profit_and_loss:0:current");
+    expect(asked).toContain("profit_and_loss:2:current");
+    const columns = asks.find(({ part }) => part.includes(":columns:"));
+    // Values are named by place among the lines asked: 0 and 2.
+    expect(columns).toMatchObject({
+      aql: expect.stringContaining(
+        "value_0: net_sales, value_1: net_sales",
+      ) as unknown,
+    });
+  });
+
+  it("leaves a table's column out of every query and names it in the layout", async () => {
+    const { asked, refused, asks } = await plan({
+      table: {
+        rows: "orders.channel",
+        // No dataset: the rows stay on the withheld first metric's.
+        columns: [PAID, SALES, COST],
+        sort: PAID.metric,
+        totals: true,
+      },
+    });
+    expect(refused).toEqual([]);
+    expect(asked).toEqual([
+      "table",
+      "table:profit",
+      "table_total:sales",
+      "table_total:profit",
+    ]);
+    expect(asks[0]).toMatchObject({
+      dataset: "sales",
+      tableLayout: {
+        dataset: "sales",
+        withheld: [
+          {
+            dataset: "sales",
+            name: PAID.metric,
+            error: { status: 403, code: "masked_field_use", value: "cost" },
+          },
+        ],
+      },
+    });
+  });
+
+  it("dates a dataset's other columns and total by its first metric, withheld or not", async () => {
+    const table = context([
+      {
+        table: {
+          rows: "orders.channel",
+          dataset: "sales",
+          columns: [PAID, SALES],
+          totals: true,
+        },
+      },
+    ]);
+    const date: PageLookups["date"] = (ref) =>
+      Promise.resolve(ref.metric === PAID.metric ? "dates.paid" : DATE);
+    const dates = async (by: PageLookups) =>
+      (await pageAsks(table, by)).asks.map(
+        (ask) => ask.kind === "own" && ask.aql.includes("dates.paid >= @"),
+      );
+    expect(await dates({ ...lookups, date })).toEqual([true, true]);
+    expect(await dates({ ...held, date })).toEqual([true, true]);
+  });
+
+  it("withholds one dataset's metric and keeps the other's of the same name", async () => {
+    const other = { dataset: "profit", metric: PAID.metric };
+    const { asks } = await pageAsks(
+      context([
+        {
+          table: {
+            rows: "orders.channel",
+            dataset: "sales",
+            columns: [SALES, PAID, other],
+          },
+        },
+      ]),
+      {
+        ...lookups,
+        withheld: (ref) =>
+          Promise.resolve(
+            ref.dataset === "sales" && ref.metric === PAID.metric
+              ? refusal
+              : null,
+          ),
+      },
+    );
+    expect(
+      asks.map((ask) => [
+        ask.dataset,
+        ask.kind === "own" && ask.aql.includes(PAID.metric),
+      ]),
+    ).toEqual([
+      ["sales", false],
+      ["profit", true],
+    ]);
+  });
+
+  it("still reads a table's rows when every metric is withheld, and drops a dataset that answered nothing else", async () => {
+    const rows = await plan({
+      table: { rows: "orders.channel", dataset: "sales", columns: [PAID] },
+    });
+    expect(rows.asked).toEqual(["table"]);
+    // The rows stay within the page's period.
+    expect(rows.asks[0]).toMatchObject({
+      aql: expect.stringContaining(`${DATE} >= @${range.start}`) as unknown,
+    });
+    const open = await pageAsks(
+      context([
+        {
+          table: {
+            rows: "orders.channel",
+            dataset: "sales",
+            columns: [SALES, COST],
+            totals: true,
+          },
+        },
+      ]),
+      {
+        ...lookups,
+        withheld: (ref) =>
+          Promise.resolve(ref.metric === COST.metric ? refusal : null),
+      },
+    );
+    expect(open.asks.map(({ part }) => part)).toEqual([
+      "table",
+      "table_total:sales",
+    ]);
+  });
+
+  it("opens a pivot on the first metric not withheld, and refuses it when every one is", async () => {
+    const pivot = {
+      rows: "orders.channel",
+      columns: "orders.id",
+      totals: true,
+    };
+    expect(
+      await plan({ pivot: { ...pivot, metrics: [PAID, SALES] } }),
+    ).toMatchObject({
+      asked: ["cells", "rows", "columns", "grand"].map(
+        (part) => `pivot:1:${part}`,
+      ),
+      refused: ["cells", "rows", "columns", "grand"].map(
+        (part) => `pivot:0:${part}`,
+      ),
+    });
+    expect(
+      await plan({ pivot: { ...pivot, totals: false, metrics: [PAID] } }),
+    ).toMatchObject({ asked: [], refused: ["pivot:0:cells"] });
+  });
+
+  it("plans a page as before for a reader no metric is withheld from", async () => {
+    const page = context([
+      { kpi_tiles: { metrics: [PAID, SALES], sparkline: true } },
+      { trend: { metrics: [PAID, SALES] } },
+      {
+        table: {
+          rows: "orders.channel",
+          columns: [PAID, COST],
+          totals: true,
+        },
+      },
+      { profit_and_loss: { lines: [{ metric: SALES }, { metric: PAID }] } },
+    ]);
+    const open = { ...lookups, withheld: () => Promise.resolve(null) };
+    expect(await pageAsks(page, open)).toEqual(await pageAsks(page, lookups));
+  });
+});
+
 describe("a windowed trend", () => {
   // The browser's trend block reads its series with `seriesAql` over
   // `trendRanges` (apps/web/src/pages/blocks/trend.tsx); the planner must ask

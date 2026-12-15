@@ -23,6 +23,7 @@ import { sqlKept } from "./compiled-sql.js";
 import { descriptorMetricNames } from "./page-metric-names.js";
 import {
   pageAsks,
+  partRefusal,
   type ListedMetric,
   type MetricRef,
   type PageLookups,
@@ -144,7 +145,13 @@ export const pagePlanAnswer = z.object({
     }),
   ),
   /** The parts refused before any query, such as a metric the reader may not see. */
-  refused: z.array(planPart.extend({ error: refusal })),
+  refused: z.array(
+    planPart.extend({
+      error: refusal,
+      /** The part's metric is withheld from this reader: no query asks for it. */
+      withheld: z.literal(true).optional(),
+    }),
+  ),
   /**
    * Whether this deployment keeps compiled SQL with dates in it. When it
    * does not, an AML token in the definitions stopped it, and every dated
@@ -173,7 +180,16 @@ export type PageReadLine =
       part: string;
       answer: QueryAnswer<string | null> & { table_layout?: TableLayout };
     }
-  | { block: string; part: string; error: z.infer<typeof refusal> }
+  | {
+      block: string;
+      part: string;
+      error: z.infer<typeof refusal>;
+      /**
+       * The part's metric is withheld from this reader, a tag masked for
+       * them denying every aggregate of it: the read asked for none of it.
+       */
+      withheld?: true;
+    }
   /** An alerts block's rules, as `GET /api/v1/alerts` answers them. */
   | { block: string; part: typeof ALERTS_PART; alerts: AlertAnswer[] }
   /**
@@ -232,17 +248,8 @@ const deadlineLine = (ms: number): PageReadLine => ({
 });
 
 /** A refusal as a part's line carries it: its status, code and why. */
-export const refusalOf = (error: ServiceError): z.infer<typeof refusal> => ({
-  status: error.status,
-  code: error.code,
-  message: error.message,
-  ...(error.field !== null && { field: error.field }),
-  ...(error.value !== null && { value: error.value }),
-  ...(error.rule !== null && { rule: error.rule }),
-  ...(error.suggestion !== null && { suggestion: error.suggestion }),
-  // Redacted when the query service built it (semantic/engine-errors.ts).
-  ...(error.detail !== undefined && { detail: error.detail }),
-});
+export const refusalOf = (error: ServiceError): z.infer<typeof refusal> =>
+  partRefusal(error);
 
 /** What the read needs of the page and catalog services, each as the reader may see it. */
 export type PageReadCatalog = {
@@ -300,7 +307,11 @@ type Deps = {
   catalog: { forPrincipal(principal: Principal): PageReadCatalog };
   queries: Pick<
     QueryService,
-    "queryDataset" | "queryPageDataset" | "readAuditFailure" | "weekStarts"
+    | "queryDataset"
+    | "queryPageDataset"
+    | "readAuditFailure"
+    | "weekStarts"
+    | "metricWithholding"
   >;
   datasets: Pick<
     DatasetCatalog,
@@ -387,7 +398,10 @@ export function createPageRead(deps: Deps) {
     );
     const entity = page.parameter;
     const sections = exportedSections(page, principal.page_export?.format);
-    const lookups = catalogLookups(principal, sections);
+    // Which metrics no aggregate of may reach this reader: the read leaves
+    // them out of its queries. The plan prover still checks every query.
+    const withholding = deps.queries.metricWithholding?.(principal);
+    const lookups = catalogLookups(principal, sections, withholding);
     const {
       asks: found,
       refused,
@@ -412,6 +426,7 @@ export function createPageRead(deps: Deps) {
       lookups,
       input.blocks === undefined ? undefined : new Set(input.blocks),
     );
+    await withholding?.record(requestId);
     const alerts =
       principal.kind === "anonymous" ||
       rendersAlertsApart(principal) ||
@@ -455,6 +470,7 @@ export function createPageRead(deps: Deps) {
         refused,
         alerts,
         closedTrends,
+        withholding,
       };
     }
     const { planned, outside } = exportScoped(scope, plan);
@@ -466,6 +482,7 @@ export function createPageRead(deps: Deps) {
       refused: [...refused, ...outside],
       alerts,
       closedTrends,
+      withholding,
     };
   }
 
@@ -473,6 +490,8 @@ export function createPageRead(deps: Deps) {
   function catalogLookups(
     principal: Principal,
     sections: Parameters<typeof descriptorMetricNames>[0],
+    withholding:
+      ReturnType<NonNullable<QueryService["metricWithholding"]>> | undefined,
   ): PageLookups {
     const catalog = deps.catalog.forPrincipal(principal);
     let descriptorNames: string[] | undefined;
@@ -520,6 +539,9 @@ export function createPageRead(deps: Deps) {
         return (await catalogTree()).datasets.map((dataset) => dataset.name);
       },
       schema: (name) => catalog.tableSchema(principal, { name }),
+      ...(withholding !== undefined && {
+        withheld: (ref) => withholding.withheld(ref.dataset, ref.metric),
+      }),
       async metrics() {
         const answer = await catalogTree();
         return answer.domains.flatMap(({ name, metrics: listed }) =>
@@ -561,8 +583,16 @@ export function createPageRead(deps: Deps) {
       opening?.catch(() => undefined);
       // A read ahead of a click plans nothing it may not run.
       if (principal.prefetch !== undefined) await opening;
-      const { input, asks, planned, refused, deferred, alerts, closedTrends } =
-        await prepare(principal, path, raw, requestId, options);
+      const {
+        input,
+        asks,
+        planned,
+        refused,
+        deferred,
+        alerts,
+        closedTrends,
+        withholding,
+      } = await prepare(principal, path, raw, requestId, options);
       const plan: PagePlanAnswer = {
         queries: planned.map((query) => ({
           dataset: query.dataset,
@@ -575,11 +605,12 @@ export function createPageRead(deps: Deps) {
           })),
           sql_kept: sqlKept(deps.datasets, query.aql, query.input),
         })),
-        refused: refused.map(({ block, part, priority, error }) => ({
+        refused: refused.map(({ block, part, priority, error, withheld }) => ({
           block,
           part,
           priority,
           error: refusalOf(error),
+          ...(withheld && { withheld }),
         })),
         dated_sql: datedSql(deps.datasets),
       };
@@ -588,6 +619,8 @@ export function createPageRead(deps: Deps) {
       const prepaid = input.plan
         ? undefined
         : await (opening ?? openPrepaidRead(deps.limiter, principal, true));
+      // The read's queries decide each tag as its withheld lookups did, once.
+      if (prepaid !== undefined) withholding?.adopt(prepaid);
       return {
         plan,
         /**
@@ -888,8 +921,13 @@ export function createPageRead(deps: Deps) {
     };
     try {
       if (deferred.length) await send({ deferred });
-      for (const { block, part, error } of refused)
-        await send({ block, part, error: refusalOf(error) });
+      for (const { block, part, error, withheld } of refused)
+        await send({
+          block,
+          part,
+          error: refusalOf(error),
+          ...(withheld && { withheld }),
+        });
       // Every planned dataset's batch is paid now, in plan order and together,
       // so a later batch's token is not a round trip on its first query's
       // path; its queries still wait for it to clear. A read stopped early

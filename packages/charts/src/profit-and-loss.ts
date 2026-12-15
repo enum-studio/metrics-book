@@ -200,14 +200,17 @@ export const statementParts = {
 /**
  * A line's raw values, and the values a reader sees: a line taken off shows
  * as a negative amount, so every column adds down to the bottom line. A
- * group with no metric of its own is the sum of its lines.
+ * group with no metric of its own is the sum of its lines, and has no value
+ * when one of them is `withheld` from the reader: the rest is not its sum.
  */
 export function statementValues(
   lines: readonly StatementLine[],
   raw: (index: number) => number | null,
+  withheld: ReadonlySet<number> = new Set(),
 ): (number | null)[] {
   const own: (number | null)[] = lines.map(() => null);
   const resolve = (line: StatementLine): number | null => {
+    if (withheld.has(line.index)) return null;
     if (line.ref !== null) return raw(line.index);
     let sum: number | null = null;
     for (const child of line.children) {
@@ -226,6 +229,24 @@ export function statementValues(
       ? null
       : line.effective * value;
   });
+}
+
+/**
+ * The withheld lines, and each group that would sum one: a group with no
+ * metric of its own holding a withheld line at any depth.
+ */
+export function statementWithheld(
+  lines: readonly StatementLine[],
+  refused: ReadonlySet<number>,
+): ReadonlySet<number> {
+  const holds = (index: number): boolean => {
+    const line = lines[index];
+    if (line === undefined) return false;
+    return line.ref === null
+      ? line.children.some(holds)
+      : refused.has(line.index);
+  };
+  return new Set(lines.flatMap(({ index }) => (holds(index) ? [index] : [])));
 }
 
 /** A line's share of the base line, both as a reader sees them; null without a base or a value. */
