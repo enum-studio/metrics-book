@@ -25,6 +25,26 @@ it("tells two blocks apart that differ only in the value they are limited to", (
   expect(blockKey(tiles(from("DK", "Danish orders")))).toBe(danish);
 });
 
+it("tells two blocks of one script apart by their settings, in any order", () => {
+  const split = (rows: string, turned = false) => {
+    const settings = [
+      { name: "rows", value: rows },
+      { name: "floors", value: [30, 60] },
+    ];
+    return {
+      custom: {
+        script: "split",
+        datasets: ["shop"],
+        settings: turned ? settings.reverse() : settings,
+      },
+    };
+  };
+  const country = blockKey(split("country"));
+  const sections = [{ blocks: [split("region"), split("country", true)] }];
+  expect(findBlock(sections, "0.0", country)).toBe("0.1");
+  expect(findBlock([{ blocks: [split("region")] }], "0.0", country)).toBeNull();
+});
+
 it("finds a block no more once its value changed in place", () => {
   const danish = blockKey(tiles(from("DK")));
   expect(findBlock(page(tiles(from("DK"))), "0.0", danish)).toBe("0.0");

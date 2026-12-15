@@ -7,8 +7,8 @@ import type { CatalogPage } from "../access/page-catalog.js";
  * the page as the reader sees it, `<section>.<block>`, which moves when the
  * page is edited and differs between readers. Its key is what the block is:
  * its kind and the metrics, what each is limited to, datasets and columns it
- * reads. Titles, hints, widths and draw options are left out, so a renamed tile is
- * still the same tile.
+ * reads, and the settings its script draws from. Titles, hints, widths and draw
+ * options are left out, so a renamed tile is still the same tile.
  */
 
 export type PageSections = CatalogPage["sections"];
@@ -76,6 +76,13 @@ export function blockKey(block: Block): string {
   const refs = [
     ...(inputs.datasets ?? []).map((dataset) => `dataset:${dataset}`),
     ...[inputs.metric, ...(inputs.metrics ?? []), ...columns].map(refOf),
+    // One script draws many blocks over the same datasets, told apart by these.
+    ...(inputs.settings === undefined
+      ? []
+      : [`script:${canonical(inputs.script ?? null)}`]),
+    ...(inputs.settings ?? []).map(
+      ({ name, value }) => `setting:${name}:${canonical(value)}`,
+    ),
   ].filter((ref): ref is string => ref !== null);
   // A block that names nothing, such as prose, is what its inputs say.
   const what =
