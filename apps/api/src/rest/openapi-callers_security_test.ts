@@ -372,6 +372,7 @@ const UNMOUNTED: string[] = [
   "list_metric_follows",
   "list_metric_owners",
   "list_model_folder",
+  "list_model_pages",
   "list_models",
   "list_personal_alerts",
   "list_policy_tags",

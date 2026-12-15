@@ -658,6 +658,12 @@ function routes(): ({
       allowed: ["viewer", "sales_viewer", "admin", "none", "service"],
     },
     {
+      path: `/catalog/models/${fixture.prefix}_fct_sales/pages`,
+      hidden: `/catalog/models/${fixture.prefix}_fct_finance/pages`,
+      missing: "/catalog/models/missing/pages",
+      allowed: ["viewer", "sales_viewer", "admin", "service"],
+    },
+    {
       path: "/catalog/sources",
       allowed: ["viewer", "sales_viewer", "admin", "none", "service"],
     },
@@ -1172,7 +1178,7 @@ it("generates the catalog, query, report and export routes from their validated 
   const spec = await generateSpecs(app, {
     exclude: [/^(?!\/api\/v1\/).*/, /\/admin\//],
   });
-  expect(Object.keys(spec.paths)).toHaveLength(38);
+  expect(Object.keys(spec.paths)).toHaveLength(39);
   expect(spec.paths["/api/v1/catalog/sources"]?.get?.operationId).toBe(
     "list_catalog_sources",
   );

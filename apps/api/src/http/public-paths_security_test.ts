@@ -798,6 +798,7 @@ const PINNED_REST_PATHS: readonly string[] = [
   "/api/v1/brand.schema.json",
   "/api/v1/cache",
   "/api/v1/catalog/models",
+  "/api/v1/catalog/models/:name/pages",
   "/api/v1/catalog/models/:name/preview",
   "/api/v1/catalog/models/:name/profile",
   "/api/v1/catalog/models/:name/sql",
@@ -969,7 +970,10 @@ describe("every REST endpoint", () => {
     // 146: /api/v1/admin/access/roles, the project's roles and what each opens.
     // The walk above proves it refuses without a credential, and
     // services/admin-people_security_test.ts that only an admin reads it.
-    expect(paths.size).toBe(146);
+    // 147: /api/v1/catalog/models/:name/pages, the pages that use a model. The
+    // walk above proves it refuses without a credential, and
+    // services/catalog-facts_security_test.ts which pages it names to whom.
+    expect(paths.size).toBe(147);
     for (const path of [
       "/api/v1/cache",
       "/api/v1/alerts",

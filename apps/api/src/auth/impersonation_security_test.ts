@@ -646,6 +646,7 @@ it.each(["timeout", "ban", "role_change", "session_end"])(
       ["GET", "/api/v1/catalog/tree"],
       ["GET", "/api/v1/catalog/models/folders"],
       ["GET", "/api/v1/catalog/models"],
+      ["GET", "/api/v1/catalog/models/fct_orders/pages"],
       ["GET", "/api/v1/search"],
       ["GET", "/api/v1/metrics/sales/values"],
       ["GET", "/api/v1/datasets/sales"],
@@ -845,6 +846,29 @@ it("places no model and shows no build or test result to an admin viewing as a r
       "insert into dbt_test_result (run_id, test_id, model_id, status, execution_ms) values ($1, $2, $3, 'fail', 5)",
       [run, `test.${prefix}.sales_bad`, id.martSales],
     );
+    const metric = {
+      dataset: fixture.sales,
+      metric: id.netSales.slice(`metric:${fixture.sales}.`.length),
+    };
+    const page = (
+      path: string,
+      audience: PageCatalog["pages"][number]["audience"],
+    ): PageCatalog["pages"][number] => ({
+      path,
+      title: path,
+      parent: null,
+      subpages: [],
+      tab: path,
+      subtitle: "",
+      kind: "dashboard",
+      parameter: null,
+      dimension: null,
+      filters: [],
+      exports: [],
+      csv: false,
+      audience,
+      sections: [{ blocks: [{ kpi_tiles: { metrics: [metric] } }] }],
+    });
     const catalogApp = createApp({
       pool,
       auth,
@@ -857,6 +881,20 @@ it("places no model and shows no build or test result to an admin viewing as a r
         catalog: fixture.datasetCatalog,
         // Impersonated reads are audited through the access path on this pool.
         audit: createAuditLog(auditPool, pool),
+        pages: {
+          shell: {
+            groups: [{ name: "Book", pages: ["for_all", "for_admins"] }],
+            filters: [],
+            exports: [],
+            csv: false,
+          },
+          pages: [page("for_all", "everyone"), page("for_admins", ["admin"])],
+          actions: [],
+          record_types: [],
+          connections: [],
+          alert_rules: [],
+          areas: [],
+        },
       }),
       // The catalog routes mount beside search; this case reads no search route.
       search: {} as ReturnType<typeof createSearchService>,
@@ -895,6 +933,21 @@ it("places no model and shows no build or test result to an admin viewing as a r
     expect(viewing.project?.unplaced_count).toBeGreaterThan(0);
     const listed = await read(search, cookie);
     expect(listed.models).toEqual([]);
+    // The pages using a model are the viewed person's, never the admin's own.
+    const using = async (cookie: string) => {
+      const name = id.martSales.slice("dbt_model:".length);
+      const response = await catalogApp.request(
+        `${origin}/api/v1/catalog/models/${name}/pages`,
+        { headers: { cookie, origin } },
+      );
+      expect(response.status).toBe(200);
+      return z
+        .object({ pages: z.array(z.object({ path: z.string() })) })
+        .parse(await response.json())
+        .pages.map(({ path }) => path);
+    };
+    expect(await using(actorCookie)).toEqual(["for_all", "for_admins"]);
+    expect(await using(cookie)).toEqual(["for_all"]);
     for (const body of [viewing, listed])
       expect(JSON.stringify(body)).not.toMatch(
         /fct_sales|stg_orders|sales_bad/u,

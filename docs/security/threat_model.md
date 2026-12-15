@@ -3080,6 +3080,18 @@ policies sync` writes the core's copy, all or none, and refuses to replace a
     counts only.
   - Tests: `apps/api/src/services/catalog-models_security_test.ts` and
     `apps/api/src/auth/anonymous_security_test.ts`.
+- `GET /api/v1/catalog/models/{name}/pages` names the pages that show a metric
+  the model feeds, as path, title and kind. It checks its own credential and
+  writes one `describe` row on the model in `audit_event`. A model the caller may
+  not see, or a hidden one, answers `node_not_found` as a missing one does.
+  Only metrics the caller may see are looked for. A page is listed only when
+  the shell holds it, Cerbos lets the caller view it, and the metric is named
+  in a block or text this caller is shown, as on the metric page. A figure
+  limited by a `where` names no page, because a mask or a row rule may keep it
+  from this caller. The public
+  demo and a view-as may read it, with the same decisions for their principal.
+  Tests: `catalog-facts_security_test.ts`,
+  `authorization-matrix_security_test.ts`, `impersonation_security_test.ts`.
 - Tests: `apps/api/src/services/catalog_security_test.ts`, which covers:
   - every role, against the real Cerbos image;
   - hidden answering the same as missing;
