@@ -8,7 +8,6 @@ import { mapMetricPlanned, partNames } from "@metrics-book/charts/page-queries";
 import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useLocation, useNavigate } from "@tanstack/react-router";
 import {
-  lazy,
   Suspense,
   useCallback,
   useContext,
@@ -42,13 +41,10 @@ import { metricRefs, type BlockProps } from "../types";
 import { City, type CityProps, type PointChange } from "./city";
 import { mapPhotos, mapQuery, type MapAnswer } from "./data";
 import { mapNotes, pointPage, valueText } from "./point";
-import { pointId, type Place } from "./place";
+import { MAP_PLACE, pointId, type Place } from "./place";
 import type { Photos } from "./photo";
+import { PointPages } from "./point-pages";
 
-const PointPage = lazy(() => import("./point-page"));
-
-/** The address key that keeps the chosen place. */
-const PLACE = "map_place";
 /** How long the list must rest before its photos are read, so a pan asks once. */
 const REST = 250;
 
@@ -118,6 +114,7 @@ export default function CityBlock({
   const [index, setIndex] = useState(0);
   const [filtering, setFiltering] = useState(false);
   const still = useContext(PreviewIdentity) !== undefined;
+  const PointPage = useContext(PointPages);
   const scope = usePageViewer(true);
   const viewerFailure = usePageViewerFailure();
   const descriptors = usePageMetricReads(scope, metrics);
@@ -128,7 +125,7 @@ export default function CityBlock({
   const client = useQueryClient();
   const navigate = useNavigate();
   const asked = useLocation({
-    select: ({ search }) => pagesSearch({ ...search })[PLACE],
+    select: ({ search }) => pagesSearch({ ...search })[MAP_PLACE],
   });
   const anonymous = scope === "anonymous";
   const compared = inputs.compare === true && filters.comparison !== null;
@@ -266,7 +263,7 @@ export default function CityBlock({
           replace: true,
           search: (previous: Record<string, unknown>) => ({
             ...previous,
-            [PLACE]: name,
+            [MAP_PLACE]: name,
           }),
         });
       }}
@@ -298,7 +295,7 @@ export default function CityBlock({
         held.now.points.length > 0 && <DownloadCsv csv={held.now.csv} />
       }
       page={
-        typeof link === "string"
+        typeof link === "string" && PointPage !== null
           ? (point) => {
               const path = pointPage(link, point);
               return (

@@ -1,4 +1,5 @@
 import type { AddProtocolAction } from "maplibre-gl";
+import { api } from "../../api/client";
 
 /** The streets the deployment holds (GET /api/v1/map-tiles): which tiles, and the district names the far zooms lack. */
 export type MapTiles = {
@@ -54,21 +55,24 @@ export function covered(
 export const loadTile =
   (areas: (version: string) => MapTiles["areas"]): AddProtocolAction =>
   async ({ url }, abort) => {
-    const [version = "", ...place] = url
+    const [version = "", z = "", x = "", y = ""] = url
       .slice(`${TILE_SCHEME}://`.length)
       .split("/");
-    const [zoom = 0, x = 0, y = 0] = place.map(Number);
-    if (!covered(areas(version), zoom, x, y))
+    if (!covered(areas(version), Number(z), Number(x), Number(y)))
       throw new Error("No streets here.");
-    const answer = await fetch(
-      `/api/v1/map-tiles/${version}/${String(zoom)}/${String(x)}/${String(y)}`,
-      { signal: abort.signal },
+    const { data, response } = await api.GET(
+      "/api/v1/map-tiles/{version}/{z}/{x}/{y}",
+      {
+        params: { path: { version, z, x, y } },
+        parseAs: "arrayBuffer",
+        signal: abort.signal,
+      },
     );
     // A tile the extract lacks is open sea; anything else is a failure to say.
-    if (!answer.ok)
+    if (data === undefined)
       throw Object.assign(
-        new Error(`The streets answered ${String(answer.status)}.`),
-        { name: answer.status === 404 ? "NoStreets" : "StreetsUnread" },
+        new Error(`The streets answered ${String(response.status)}.`),
+        { name: response.status === 404 ? "NoStreets" : "StreetsUnread" },
       );
-    return { data: await answer.arrayBuffer() };
+    return { data };
   };

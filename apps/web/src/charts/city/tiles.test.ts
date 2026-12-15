@@ -1,4 +1,5 @@
 import { afterEach, expect, it, vi } from "vitest";
+import { api } from "../../api/client";
 import { covered, loadTile, tileUrl } from "./tiles";
 
 const AREAS = [
@@ -6,8 +7,16 @@ const AREAS = [
   { minzoom: 11, maxzoom: 15, bounds: [-9.3, 38.6, -9, 38.9] as const },
 ];
 afterEach(() => {
-  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
 });
+/** What the api answers each tile with. */
+const answers = (status: number) =>
+  vi.spyOn(api, "GET").mockImplementation(() =>
+    Promise.resolve({
+      ...(status === 200 && { data: new ArrayBuffer(2) }),
+      response: new Response(null, { status }),
+    } as never),
+  );
 
 it("knows the tiles the extract holds", () => {
   expect(covered(AREAS, 3, 0, 0)).toBe(true);
@@ -29,26 +38,22 @@ const ask = (z: number, x: number, y: number) =>
   );
 
 it("reads a tile from the app's own api and asks for none the extract lacks", async () => {
-  const fetched = vi.fn<typeof fetch>(() =>
-    Promise.resolve(new Response(new Uint8Array([1, 2]))),
-  );
-  vi.stubGlobal("fetch", fetched);
+  const asked = answers(200);
   await ask(11, 971, 785);
-  expect(fetched.mock.calls.map(([url]) => url)).toEqual([
-    "/api/v1/map-tiles/abc/11/971/785",
-  ]);
+  expect(asked).toHaveBeenCalledWith(
+    "/api/v1/map-tiles/{version}/{z}/{x}/{y}",
+    expect.objectContaining({
+      params: { path: { version: "abc", z: "11", x: "971", y: "785" } },
+    }),
+  );
   await expect(ask(11, 900, 785)).rejects.toThrow("No streets here.");
-  expect(fetched).toHaveBeenCalledTimes(1);
+  expect(asked).toHaveBeenCalledTimes(1);
 });
 
 it("tells a tile that does not exist from streets that could not be read", async () => {
-  const status = (code: number) =>
-    vi.stubGlobal("fetch", () =>
-      Promise.resolve(new Response(null, { status: code })),
-    );
-  status(404);
+  answers(404);
   await expect(ask(11, 971, 785)).rejects.toMatchObject({ name: "NoStreets" });
-  status(503);
+  answers(503);
   await expect(ask(11, 971, 785)).rejects.toMatchObject({
     name: "StreetsUnread",
   });

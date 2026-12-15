@@ -12,6 +12,7 @@ import { BLOCKS } from "./blocks";
 import { figureFilters, periodWords } from "./blocks/guide/value";
 import { useGuidesPlace } from "../guides/place";
 import { useScrollToHash } from "../guides/scroll-spy";
+import { MAP_PLACE } from "./blocks/map/place";
 import { MetricSheetHost, useMetricSheetSearch } from "./blocks/metric-sheet";
 import { BlockControls, PageContent } from "./content";
 import { AddBlock } from "../space/add-block";
@@ -225,7 +226,12 @@ export default function PageScreen() {
       replace: true,
     });
   };
-  const exportFilters = ownFilters;
+  // An export opens its map on the place this page's map shows.
+  const { [MAP_PLACE]: mapPlace } = search;
+  const exportFilters =
+    typeof mapPlace === "string"
+      ? { ...ownFilters, [MAP_PLACE]: mapPlace }
+      : ownFilters;
   // A business guide's meta line names the period its figures read.
   const figures = figureFilters(values, page.data.filters.length > 0);
   const period =
