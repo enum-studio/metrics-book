@@ -25,8 +25,22 @@ export const clockTime = (value: number) =>
     hourCycle: "h23",
     timeZone: "UTC",
   }).format(value);
-export const duration = (value: number) =>
-  value < 1000 ? `${number(value)} ms` : `${number(value / 1000)} s`;
+export const duration = (value: number) => {
+  if (value < 1000) return `${number(value)} ms`;
+  if (value < 60_000) return `${number(value / 1000)} s`;
+  const seconds = Math.round(value / 1000);
+  const [large, small, units] =
+    seconds < 3600
+      ? [Math.floor(seconds / 60), seconds % 60, ["min", "s"]]
+      : [
+          Math.floor(seconds / 3600),
+          Math.floor((seconds % 3600) / 60),
+          ["h", "min"],
+        ];
+  return small === 0
+    ? `${String(large)} ${String(units[0])}`
+    : `${String(large)} ${String(units[0])} ${String(small)} ${String(units[1])}`;
+};
 export const bytes = (value: number) =>
   value >= 2 ** 30
     ? `${number(value / 2 ** 30)} GiB`

@@ -422,10 +422,12 @@ def test_the_lineage_step_writes_flags_for_the_run_before_its_publish(
     seen: dict[str, object] = {}
     real_flags, real_publish = policy_tag_lineage.lineage_flags, publish.run
 
-    def flags(graph, manifest, catalog, policies, dialect, packages, kept):  # type: ignore[no-untyped-def]
+    def flags(graph, manifest, catalog, policies, dialect, packages, kept, earlier):  # type: ignore[no-untyped-def]
         # The step passes the project lock's revisions (package_hooks.py).
         assert packages == locked_revisions(chained.root)
         assert kept is KEPT_TRACES
+        # No build before this one declared a tag.
+        assert earlier == {}
         found = real_flags(graph, manifest, catalog, policies, dialect, packages, kept)
         assert found == {}
         # The warehouse reported this run's built columns, not the served ones.

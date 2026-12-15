@@ -8,10 +8,11 @@ import { LINK_CARD_TARGET, LinkCard } from "../../shell/link-card";
 import { Breadcrumbs, catalogCrumb } from "../../shell/page";
 import { EmptyState, ErrorState, Loading } from "../../shell/states";
 import { sentence } from "../../shell/text";
-import { byTier, type Domain, nestedDomains } from "../../shell/tree";
+import { byTier } from "../../shell/tree";
+import { type Domain, nestedDomains } from "../folders";
 import { type Tree, treeQuery } from "../../api/catalog";
 
-type Metric = Domain["metrics"][number];
+type Metric = Domain["items"][number];
 
 const KEY_ROWS = 5;
 
@@ -237,9 +238,9 @@ function Overview({ tree }: { tree: Tree }) {
 function GroupRows({ domain }: { domain: Domain }) {
   return (
     <>
-      {domain.metrics.length > 0 && (
+      {domain.items.length > 0 && (
         <ul>
-          {byTier(domain.metrics).map((metric) => (
+          {byTier(domain.items).map((metric) => (
             <MetricRow
               key={`${metric.dataset}/${metric.name}`}
               metric={metric}
@@ -273,9 +274,9 @@ function Area({ domain }: { domain: Domain }) {
         {domain.domains.length > 0 &&
           ` in ${counted(domain.domains.length, "group")}`}
       </p>
-      {domain.metrics.length > 0 && (
+      {domain.items.length > 0 && (
         <ul className="mt-5">
-          {byTier(domain.metrics).map((metric) => (
+          {byTier(domain.items).map((metric) => (
             <MetricRow
               key={`${metric.dataset}/${metric.name}`}
               metric={metric}

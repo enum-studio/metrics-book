@@ -56,6 +56,7 @@ import { createAccessManagement } from "./services/access-management.js";
 import { join } from "node:path";
 import { loadReportPreview } from "./spa/report-preview.js";
 import { createAdminPeople } from "./services/admin-people.js";
+import { monitoringEverRead } from "./services/ops-health.js";
 import { createOpsUsage } from "./services/ops-usage.js";
 import { createPreferences } from "./services/preferences.js";
 import { serve } from "@hono/node-server";
@@ -335,7 +336,11 @@ const limiter = timeService(
   }),
   "rate_limit",
 );
-const monitoring = createMonitoringClient(config.victoriaMetricsUrl);
+const monitoring = createMonitoringClient(
+  config.victoriaMetricsUrl,
+  undefined,
+  () => monitoringEverRead(pool),
+);
 const warehouse = resourceWarehouse(config.projectRoot);
 const ops = createOpsRuntime({
   maskingKey: maskingKey(config.authSecret),

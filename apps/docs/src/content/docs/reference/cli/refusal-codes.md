@@ -228,6 +228,7 @@ and add a line under Changes. Do not delete the row.
 | `policy_tags.field_invalid` | current |
 | `policy_tags.field_missing` | current |
 | `policy_tags.invalid` | current |
+| `policy_tags.later_run_unread` | current |
 | `policy_tags.lineage_untagged` | current |
 | `policy_tags.mask_type` | current |
 | `policy_tags.narrow_by_tagged` | current |
@@ -817,12 +818,25 @@ and `mb sync` when the API refuses the sync: `sync.unmask_refused` (field
 `syncs.<name>.unmask`, value the tag Cerbos refused), `sync.field_denied` and
 `sync.key_masked`.
 
+`policy_tags.later_run_unread`, a warning that never fails the check: field
+`<file>:<model>`, value the model. A later run of this incremental model builds
+SQL that queries the warehouse while it renders, such as `run_query` or
+`adapter.get_relation`, and `mb check` compiles without one. It judged the first
+build's SQL only. The `policy_tag_lineage` step judges the rest on the server,
+before publish. The suggestion is to read `{{ this }}` in a subquery.
+
 `policy_tags.lineage_untagged`: field `<file>:<model>.<column>.meta.policy_tags`,
 value the tag. Masking applies only declared tags, so a column whose lineage
 reaches a column carrying a tag carries it too or declassifies it with a
 reason. `mb check` traces the SQL `dbt compile` writes offline, and fails
 closed: a column it cannot trace takes every tag upstream of its model, a model
 reading a relation outside its `depends_on` reaches every tag, and a model
+reading its own table, as an incremental one does, takes every tag above it and
+every tag its own columns declare. On the server such a model also takes each
+tag an earlier run recorded for it since its last rebuild, because its kept rows
+may hold the value, and every tag where no rebuild is on record. A declassify
+does not count on a column that carried the tag itself in those runs. The
+suggestion is then to rebuild it. A model
 whose output columns it cannot name is refused on `<model>.*` until its
 contract is enforced. The suggestion is the fix: `mb tags apply <tag> <origin
 column> --downstream` for a traced column, `mb tags apply <tag> <column>` for
@@ -1017,6 +1031,10 @@ owner and decides access; a label never does (`docs/decisions/access.md`).
 
 ## Changes
 
+- 2026-12-15: `policy_tags.later_run_unread` added, a warning. `mb check`
+  cannot compile the SQL a later run of an incremental model builds, so it judged
+  only the first build's. `policy_tags.lineage_untagged` now also reads that SQL,
+  and no longer refuses a model for reading its own table.
 - 2026-12-15: five `map_tiles.*` codes added, for the job that stores the
   street map. `map_tiles.places_invalid` and `map_tiles.setting_invalid`: the
   project's `places` or `MAP_TILES_MAX_BYTES` cannot be used.

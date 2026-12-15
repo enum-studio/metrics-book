@@ -456,7 +456,10 @@ export async function seedCatalog(migrator: pg.Pool): Promise<Fixture> {
       [],
       {
         description: "Customers by first order month.",
-        ...alias(`${prefix} cohort`),
+        attrs: {
+          aliases: [`${prefix} cohort`],
+          domain: "customers.retention",
+        },
       },
     ],
     [id.template, "semantic", [], { template: "ecommerce@1" }],

@@ -18,7 +18,7 @@ import type { AheadAdmission } from "./compile-ahead.js";
 import { deadlinedPool } from "./deadlined-pool.js";
 import { createOpsAction } from "./ops-action.js";
 import { createOpsBudgets } from "./ops-budgets.js";
-import { createOpsHealth } from "./ops-health.js";
+import { createOpsHealth, readCorePattern } from "./ops-health.js";
 import { createOpsJobs } from "./ops-jobs.js";
 import { createOpsQueries } from "./ops-queries.js";
 import { createOpsWork } from "./ops-work.js";
@@ -257,6 +257,7 @@ export function createOpsRuntime(deps: {
         budgets,
         monitoring: deps.monitoring,
         externalCheckUrl: deps.externalCheckUrl,
+        corePattern: readCorePattern,
       }),
     },
     opsJobs: createOpsJobs({ ...common, pool: jobPool, readPool: jobReadPool }),

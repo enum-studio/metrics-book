@@ -14,8 +14,10 @@ import pytest
 from metrics_book.column_lineage import CompiledModel, KeptTraces, trace_model
 from metrics_book.dbt_packages import PINS
 from metrics_book.project.column_tags import (
+    Earlier,
     Lineage,
     downstream,
+    gap_text,
     shipped_profiling_macro,
     trace_lineage,
     upstream,
@@ -1462,3 +1464,150 @@ def test_a_trace_is_kept_for_one_dialect() -> None:
         trace = trace_model(asked, schema, dialect, kept=kept)
         assert trace == trace_model(asked, schema, dialect)
     assert kept.reused == 0
+
+
+# An incremental model as a deployment's later runs compile it: it reads its
+# own table, past a guard that hides the branch from dbt compile.
+EVENTS_STG = '"db"."main"."stg"'
+EVENTS = '"db"."marts"."events"'
+GUARDED = (
+    "select id, kind from {{ ref('stg') }}"
+    '{% if is_incremental() and flags.WHICH != "compile" %}'
+    " where id > (select max(id) from {{ this }}){% endif %}"
+)
+LATER = f"select id, kind from {EVENTS_STG} where id > (select max(id) from {EVENTS})"
+
+
+def incremental(
+    *columns: dict[str, object], later: str = LATER, raw: str = GUARDED
+) -> dict[str, Any]:
+    """stg reads an untagged source beside a tag, `salary`, nothing upstream of
+    events carries."""
+    events = model("events", ["model.t.stg"], raw, *columns, contract=True)
+    events["relation_name"] = EVENTS
+    events["compiled_code"] = later
+    found: dict[str, Any] = manifest(
+        {
+            "model.t.stg": model(
+                "stg",
+                [SOURCE],
+                f"select id, 'x' as kind from {SRC}",
+                column("id"),
+                column("kind"),
+                contract=True,
+            ),
+            "model.t.events": events,
+        }
+    )
+    return found
+
+
+def event_gaps(
+    found: dict[str, Any], earlier: Mapping[str, Earlier] | None = None
+) -> set[tuple[str, str]]:
+    lineage = trace_lineage(found, {"pii", "salary"}, "duckdb", earlier=earlier)
+    return {(gap.column.address, gap.tag) for gap in lineage.gaps}
+
+
+def test_a_model_reading_its_own_table_is_not_flagged_with_every_tag() -> None:
+    """15 December 2026: every column of two incremental models was locked by
+    the first run whose compiled SQL read `{{ this }}`."""
+    assert event_gaps(incremental(column("id"), column("kind"))) == set()
+
+
+@pytest.mark.parametrize("raw", [GUARDED, "{{ package_macro() }}"])
+@pytest.mark.parametrize(
+    "outside", ['"db"."raw"."salaries"', "read_csv('/tmp/salaries.csv')"]
+)
+def test_a_relation_outside_beside_its_own_table_still_takes_every_tag(
+    raw: str, outside: str
+) -> None:
+    later = LATER + f" and id in (select id from {outside})"
+    found = incremental(column("id"), column("kind"), later=later, raw=raw)
+    every = {(f"events.{c}", t) for c in ("id", "kind") for t in ("pii", "salary")}
+
+    assert event_gaps(found) == every
+    # mb check reads the same SQL beside the first build's.
+    events = found["nodes"]["model.t.events"]
+    events["compiled_code"] = f"select id, kind from {EVENTS_STG}"
+    events["compiled_code_incremental"] = later
+    assert event_gaps(found) == every
+
+
+def test_another_models_table_read_without_ref_still_takes_every_tag() -> None:
+    """Only its own relation is let off, never one that looks like it."""
+    later = LATER.replace(EVENTS, '"db"."marts"."events_2"')
+    assert ("events.id", "salary") in event_gaps(
+        incremental(column("id"), column("kind"), later=later)
+    )
+
+
+def test_a_model_reading_its_own_table_takes_every_tag_above_it() -> None:
+    """Which column a kept row's value came from is not known, even where the
+    query's own columns trace clear of the tag."""
+    found = incremental(column("id"), column("kind"), raw="{{ package_macro() }}")
+    found["nodes"]["model.t.stg"]["columns"]["id"] = column("id", "pii")
+
+    assert event_gaps(found) == {("events.id", "pii"), ("events.kind", "pii")}
+
+
+def test_a_column_reading_a_tagged_column_of_its_own_table_takes_the_tag() -> None:
+    later = (
+        f"select id, coalesce(kind, (select max(pay) from {EVENTS})) from {EVENTS_STG}"
+    )
+    found = incremental(
+        column("id", declassify={"salary": "a key"}),
+        column("kind"),
+        column("pay", "salary"),
+        later=later,
+    )
+
+    assert ("events.kind", "salary") in event_gaps(found)
+    assert ("events.id", "salary") not in event_gaps(found)
+
+
+def test_rows_an_earlier_run_built_keep_the_tags_it_declared() -> None:
+    """The column dropped salary with its SQL, and the kept rows still hold it."""
+    found = incremental(column("id", declassify={"salary": "a key"}), column("kind"))
+    origin = "events.kind since 2026-12-01"
+    earlier = {"model.t.events": Earlier({"salary": origin}, {})}
+
+    lineage = trace_lineage(found, {"pii", "salary"}, "duckdb", earlier=earlier)
+    (gap,) = lineage.gaps
+    assert (gap.column.address, gap.tag) == ("events.kind", "salary")
+    what, suggestion = gap_text(gap)
+    assert origin in what
+    assert '{"full_refresh": true}' in suggestion
+    # A run that rebuilds the model reads no earlier rows.
+    rebuilt = f"select id, kind from {EVENTS_STG}"
+    found["nodes"]["model.t.events"]["compiled_code"] = rebuilt
+    found["nodes"]["model.t.events"]["raw_code"] = rebuilt
+    assert event_gaps(found, earlier) == set()
+
+
+def test_a_declassify_does_not_cover_rows_where_the_column_held_the_tag() -> None:
+    """The column's SQL now hashes the value, and the kept rows hold it raw."""
+    hashed = {"salary": "hashed"}
+    found = incremental(
+        column("id", declassify=hashed), column("kind", declassify=hashed)
+    )
+    tags = {"salary": "events.kind since 2026-12-01"}
+    earlier = {"model.t.events": Earlier(tags, {"kind": frozenset({"salary"})})}
+
+    lineage = trace_lineage(found, {"pii", "salary"}, "duckdb", earlier=earlier)
+    (gap,) = lineage.gaps
+    assert (gap.column.address, gap.tag) == ("events.kind", "salary")
+    assert '{"full_refresh": true}' in gap_text(gap)[1]
+
+
+def test_a_declassify_of_a_value_passed_through_still_does_not_count() -> None:
+    later = f"select id, kind from {EVENTS_STG} union all select id, kind from {EVENTS}"
+    found = incremental(
+        column("id", "pii"),
+        column("kind", declassify={"pii": "hashed"}),
+        later=later,
+        raw="{{ package_macro() }}",
+    )
+    found["nodes"]["model.t.stg"]["columns"]["kind"] = column("kind", "pii")
+
+    assert event_gaps(found) == {("events.kind", "pii")}

@@ -76,6 +76,7 @@ Model fct_orders_base__returns {
     definition: @sql {{ #SOURCE.return_received_timestamp }};;
   }
   @tag('term')
+  @tag('domain:returns.return_rates')
   @tag('template:ecommerce@1')
   dimension return_reason {
     label: 'Return reason'
@@ -96,6 +97,7 @@ Model fct_orders_base__returns {
     definition: @sql {{ #SOURCE.return_status }};;
   }
   @tag('term')
+  @tag('domain:returns.return_rates')
   @tag('template:ecommerce@1')
   dimension is_returned_item {
     label: 'Is returned item'
@@ -109,6 +111,7 @@ Model fct_orders_base__returns {
     definition: @sql {{ #SOURCE.is_returned_item }};;
   }
   @tag('term')
+  @tag('domain:returns.handling')
   @tag('template:ecommerce@1')
   dimension return_resolution {
     label: 'Return resolution'

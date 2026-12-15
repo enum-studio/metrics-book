@@ -7,6 +7,10 @@ domain before dbt parse refuses an undefined group. A model's own domain is what
 the files say; the manifest, which `project.model_domains` reads, adds what
 travels downstream.
 
+A term names a domain too, for the folder the catalog lists it in: `domain:` in
+its file, or the tag on its dimension. `term_uses` reads those apart from the
+rest, because they never decide access.
+
 A `meta: {domain: ...}` anywhere but a source or its tables is a `misplaced`
 use: a model takes its domain from `group` alone. A domain that is not a string
 is kept as its JSON, which no declared name matches, so it is refused.
@@ -21,7 +25,9 @@ from typing import Any
 from metrics_book.project import ProjectError, parse_yaml
 from metrics_book.project.domains import tag_domains
 from metrics_book.project.model_domains import domain_value
-from metrics_book.semantic_rules.aml import AmlBlock, read_repo
+from metrics_book.semantic_roots import TERM_SUFFIX, TERMS_FOLDER
+from metrics_book.semantic_rules.aml import AmlBlock, files_under, read_repo
+from metrics_book.semantic_rules.rules import is_term
 
 SEMANTIC = "semantic"
 DBT_FOLDER = "transform"
@@ -33,7 +39,7 @@ MISPLACED = "misplaced"
 
 @dataclass(frozen=True)
 class Use:
-    kind: str  # dataset, metric, dbt, source or misplaced
+    kind: str  # dataset, metric, dbt, source, misplaced or term
     name: str
     domain: str
     file: str
@@ -61,6 +67,35 @@ def aml_uses(root: Path, blocks: tuple[AmlBlock, ...]) -> list[Use]:
                     Use("metric", f"{each.owner}.{each.name}", domain, relative, "tags")
                     for domain in tag_domains(each.tags)
                 )
+    return found
+
+
+def term_uses(root: Path, blocks: tuple[AmlBlock, ...]) -> list[Use]:
+    """The domain each term file and each term-tagged dimension names. A file that
+    does not read is left to the semantic check."""
+    found = [
+        Use(
+            "term",
+            f"{each.owner}.{each.name}",
+            domain,
+            block.path.relative_to(root).as_posix(),
+            "tags",
+        )
+        for block in blocks
+        for each in block.fields
+        if is_term(each)
+        for domain in tag_domains(each.tags)
+    ]
+    folder = root / TERMS_FOLDER
+    for path in files_under(folder, missing_ok=True):
+        if path.suffix != TERM_SUFFIX:
+            continue
+        head = path.read_text(errors="replace").split("\n---\n", 1)[0]
+        relative = path.relative_to(root).as_posix()
+        entry = _load(relative, head.removeprefix("---\n"))
+        domain = entry.get("domain") if isinstance(entry, dict) else None
+        if isinstance(domain, str):
+            found.append(Use("term", path.stem, domain, relative, "domain"))
     return found
 
 

@@ -325,12 +325,18 @@ it("preserves the unavailable response and error audit when monitoring cannot co
     { headers: { cookie: fixture.reader() } },
   );
   expect(response.status).toBe(503);
-  expect(await body(response)).toMatchObject({ error: "unavailable" });
+  expect(await body(response)).toMatchObject({
+    error: "unavailable",
+    field: "monitoring",
+  });
   const audit = await migrator.query<{ status: string }>(
     "select status from audit_event where request_id=$1 order by at,id",
     [response.headers.get("x-request-id")],
   );
-  expect(audit.rows.map((row) => row.status)).toEqual(["decided", "error"]);
+  expect(audit.rows.map((row) => row.status)).toEqual([
+    "decided",
+    "unavailable",
+  ]);
 });
 
 it("uses the strictest dataset query budget and excludes other measures", async () => {
