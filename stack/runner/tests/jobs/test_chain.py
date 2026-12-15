@@ -55,6 +55,7 @@ def test_successful_chain_prunes_after_catalog(
         ("load_started", "ops"),
         ("fixture_orders", "dlt_pipeline"),
         ("fixture_orders.orders", "dlt_resource"),
+        ("dbt select", "dbt_build"),
         ("lake_prepare", "dbt_build"),
         ("dbt build", "dbt_build"),
         ("lake_maintain", "dbt_build"),

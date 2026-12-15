@@ -6766,14 +6766,25 @@ guard in Phase 7.
   digest-bound bundles: marts from the served run's, every other node from the
   latest build's (`baseline.py`). A node is left out, and so built, when its last
   build failed or was cut off, or when its upstream code is another version than
-  the one it was built on. The worker records the nodes a build is about to run
-  before dbt starts, so a killed run leaves exactly those in doubt. Without both
-  bundles the run refuses before it loads; it never falls back to another
-  selection. The manifest is written into the run's shared temporary directory,
-  where the step reads it; that step's project wrote it. The step also answers
-  which nodes a selector names (`dbt_select.py`, uid 1000), and the worker takes
-  from it a bounded list of names only. A project that lies there can leave its
-  own model unbuilt, as it can by lying in `run_results.json`.
+  the one it was built on. It is left out too when a macro it reaches, a parent or
+  a source is not the one the manifest of its own run has. So a mart is built
+  again when the macro that masks one of its columns is overridden, or when that
+  override is gone, also after a run that was never published or was rolled back
+  (`build_baseline_security_test.py`). The worker records the nodes a build is
+  about to run before dbt starts, on every run, so a killed run leaves exactly
+  those in doubt. Without both bundles the run refuses before it loads; it never
+  falls back to another selection. A manifest comes from a step, so its shape is
+  checked before a bundle is saved and again when it is read: one that cannot be
+  read refuses a `state:` run and never a whole build, which repairs it. What the
+  worker knows is written into the run's shared temporary directory before any
+  step of the build runs. The select step (`dbt_select.py`, uid 1000) parses the
+  project, makes that comparison and answers which nodes a selector names. Starting
+  the worker and its chain loads no dbt. The worker reads the answer without following a link or waiting
+  on a FIFO, up to 32 MiB, and takes from it only nodes that the run's validated
+  manifest has and a build runs. An unknown name, more names than nodes or a name
+  that holds a secret value fails the run before dbt builds and before anything
+  reaches Postgres. A project that lies there can leave its own model unbuilt, as
+  it can by lying in `run_results.json`.
   A selected run builds the marts a sync sends, and one whose `exclude` names
   such a mart is refused (`partial_build_synced_mart_skipped`), so a sync's
   evidence is always its mart's own build and tests.

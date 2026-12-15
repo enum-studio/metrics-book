@@ -1,0 +1,246 @@
+"""What a state: run may leave as it is served, and what the files a step with
+the project's code wrote can do to it (docs/security/threat_model.md).
+
+A mart is built again when a macro it calls, such as the one that masks a column,
+is not what it was built with, whatever ran since. A saved manifest of any shape
+refuses a state: run and no other. The select step's answer reaches Postgres only
+as nodes of the run's own manifest."""
+
+import hashlib
+import json
+import os
+from collections.abc import Callable
+from pathlib import Path
+from types import SimpleNamespace
+from typing import Any
+
+import duckdb
+import pytest
+from jobs_support import Runs, served_run, steps
+from partial_build_security_test import (
+    ended,
+    models_built,
+    published,
+    rewrite_bundle,
+    transformed,
+    write_model,
+)
+from runner_support import SECRET_VALUE
+
+from metrics_book.output.refusal import RefusalError
+from metrics_book.project import Project
+from metrics_book_runner import dbt_select
+from metrics_book_runner.artifacts import MAX_BYTES, ArtifactError
+from metrics_book_runner.jobs import policy_tag_lineage, publish, transform
+from metrics_book_runner.warehouses import Warehouse
+from metrics_book_runner.warehouses.duckdb import DuckdbWarehouse
+
+pytestmark = pytest.mark.parametrize("job_project", ["duckdb"], indirect=True)
+
+CHANGED = {"select": "state:modified+"}
+FCT_PEOPLE = "model.runner_fixture.fct_people"
+EMAIL = "ann@example.com"
+HASHED = hashlib.md5(EMAIL.encode(), usedforsecurity=False).hexdigest()
+TAGS = """tags:
+  pii:
+    description: Personal data.
+    applies_when: A column holds it.
+    examples: [email]
+    mask: deny
+    aggregates: deny
+"""
+MASK = """{% macro mask(text) %}
+{{ return(adapter.dispatch('mask', 'tools')(text)) }}{% endmacro %}
+{% macro default__mask(text) %}{{ text }}{% endmacro %}
+"""
+OVERRIDE = "{% macro default__mask(text) %}md5({{ text }}){% endmacro %}\n"
+
+
+def add_people(project: Project) -> Path:
+    """A mart whose email goes through a package's mask, which hides nothing.
+    Returns the file a project overrides that mask in."""
+    transform_dir = project.root / "transform"
+    package = transform_dir / "dbt_packages" / "tools"
+    (package / "macros").mkdir(parents=True)
+    (package / "dbt_project.yml").write_text("name: tools\n")
+    (package / "macros" / "mask.sql").write_text(MASK)
+    (transform_dir / "packages.yml").write_text("packages: [{local: tools}]\n")
+    write_model(
+        project,
+        "marts/fct_people",
+        f"select {{{{ tools.mask(\"'{EMAIL}'\") }}}} as email",
+    )
+    return transform_dir / "macros" / "mask.sql"
+
+
+def tag_email(project: Project) -> None:
+    (project.root / "access").mkdir(exist_ok=True)
+    (project.root / "access" / "policy_tags.yml").write_text(TAGS)
+    (project.root / "transform" / "models" / "marts" / "people.yml").write_text(
+        "version: 2\nmodels:\n  - name: fct_people\n    columns:\n"
+        "      - {name: email, meta: {policy_tags: [pii]}}\n"
+    )
+
+
+def served_emails(warehouse: Warehouse) -> list[str]:
+    assert isinstance(warehouse, DuckdbWarehouse)
+    files = warehouse.marts / served_run(warehouse) / "fct_people" / "*.parquet"
+    with duckdb.connect() as connection:
+        rows = connection.read_parquet(str(files)).fetchall()
+    return [str(email) for (email,) in rows]
+
+
+def chained(runs: Runs, arguments: dict[str, object]) -> set[str]:
+    """transform, the policy tag check and publish, as a chain runs them."""
+    context = transformed(runs, arguments)
+    policy_tag_lineage.run(context)
+    publish.run(context)
+    ended(context, None)
+    return models_built(context)
+
+
+@pytest.mark.parametrize("tag", ["existing", "new"])
+def test_a_mart_whose_mask_an_unpublished_run_overrode_is_never_served_unmasked(
+    runs: Runs, warehouse: Warehouse, tag: str
+) -> None:
+    override = add_people(runs.project)
+    if tag == "existing":
+        tag_email(runs.project)
+    chained(runs, {})
+    assert served_emails(warehouse) == [EMAIL]
+
+    tag_email(runs.project)
+    override.write_text(OVERRIDE)
+    # Passed and never published: the next build restores the unmasked mart, and
+    # the latest manifest already has the override.
+    ended(transformed(runs, dict(CHANGED)), "publish failed")
+    assert served_emails(warehouse) == [EMAIL]
+
+    assert FCT_PEOPLE in chained(runs, dict(CHANGED))
+    assert served_emails(warehouse) == [HASHED]
+
+    # And back: dbt itself sees no change where an override is gone.
+    override.unlink()
+    assert FCT_PEOPLE in chained(runs, dict(CHANGED))
+    assert served_emails(warehouse) == [EMAIL]
+
+
+def no_macro_sql(bundle: dict[str, Any]) -> None:
+    del next(iter(bundle["manifest"]["macros"].values()))["macro_sql"]
+
+
+def nameless_source(bundle: dict[str, Any]) -> None:
+    bundle["manifest"]["sources"] = {"source.a.b.c": {}}
+
+
+def stale_list(bundle: dict[str, Any]) -> None:
+    bundle["baseline"]["stale"] = [FCT_PEOPLE]
+
+
+@pytest.mark.usefixtures("built_runs")
+@pytest.mark.parametrize("edit", [no_macro_sql, nameless_source, stale_list])
+def test_a_malformed_saved_manifest_refuses_a_state_run_and_a_whole_build_repairs_it(
+    runs: Runs, warehouse: Warehouse, edit: Callable[[dict[str, Any]], None]
+) -> None:
+    served = runs.start("chain")
+    served.run_id = served_run(warehouse)
+    rewrite_bundle(served, edit)
+
+    context = runs.start("chain")
+    context.args = CHANGED
+    with pytest.raises(RefusalError) as refused:
+        transform.run(context)
+    assert refused.value.refusals[0].code == "state_baseline_unreadable"
+    assert steps(context.run_id) == []
+
+    published(runs, {})
+    assert models_built(published(runs, CHANGED)) == set()
+
+
+def unknown_id(request: dict[str, Any], answer: Path) -> None:
+    document = json.loads(answer.read_text())
+    document["nodes"]["building"].append("model.runner_fixture.elsewhere")
+    answer.write_text(json.dumps(document))
+
+
+def the_same_id_often(request: dict[str, Any], answer: Path) -> None:
+    document = json.loads(answer.read_text())
+    document["nodes"]["building"] = ["model.runner_fixture.fct_orders"] * 1000
+    answer.write_text(json.dumps(document))
+
+
+def secret_id(request: dict[str, Any], answer: Path) -> None:
+    document = json.loads(answer.read_text())
+    document["nodes"]["building"].append(SECRET_VALUE)
+    answer.write_text(json.dumps(document))
+
+
+def secret_node(request: dict[str, Any], answer: Path) -> None:
+    """The step writes the manifest too, so it can give it a node of any name."""
+    name = f"model.runner_fixture.{SECRET_VALUE}"
+    argv = request["argv"]
+    path = Path(argv[argv.index("--target-path") + 1]) / "manifest.json"
+    manifest = json.loads(path.read_text())
+    node = manifest["nodes"]["model.runner_fixture.fct_orders"]
+    manifest["nodes"][name] = node | {"unique_id": name}
+    path.write_text(json.dumps(manifest))
+    document = json.loads(answer.read_text())
+    document["nodes"]["building"].append(name)
+    answer.write_text(json.dumps(document))
+
+
+def symlink(request: dict[str, Any], answer: Path) -> None:
+    kept = answer.with_name("elsewhere.json")
+    answer.rename(kept)
+    answer.symlink_to(kept)
+
+
+def fifo(request: dict[str, Any], answer: Path) -> None:
+    answer.unlink()
+    os.mkfifo(answer)
+
+
+def too_large(request: dict[str, Any], answer: Path) -> None:
+    os.truncate(answer, MAX_BYTES + 1)
+
+
+@pytest.mark.usefixtures("built_runs")
+@pytest.mark.parametrize(
+    "planted",
+    [
+        unknown_id,
+        the_same_id_often,
+        secret_id,
+        secret_node,
+        symlink,
+        fifo,
+        too_large,
+    ],
+)
+def test_the_select_steps_answer_is_refused_before_any_of_it_is_kept(
+    runs: Runs,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    planted: Callable[[dict[str, Any], Path], None],
+) -> None:
+    """The real step runs, and the project's code in it then has the last word."""
+    child = tmp_path / "select_and_plant.py"
+    child.write_text(
+        "import json, runpy, sys\nfrom pathlib import Path\n"
+        f"sys.path.insert(0, {str(Path(__file__).parent)!r})\n"
+        f"sys.path.insert(0, {str(Path(__file__).parent.parent)!r})\n"
+        f"runpy.run_path({dbt_select.__file__!r}, run_name='__main__')\n"
+        "request = json.loads(Path(sys.argv[1]).read_text())\n"
+        "import build_baseline_security_test as planted\n"
+        f"planted.{planted.__name__}(request, Path(request['answer']))\n"
+    )
+    monkeypatch.setattr(transform, "dbt_select", SimpleNamespace(__file__=child))
+    context = runs.start("chain")
+    context.args = CHANGED
+    with pytest.raises(ArtifactError):
+        transform.run(context)
+
+    (selected,) = steps(context.run_id)
+    assert (selected.name, selected.status) == ("dbt select", "passed")
+    assert "building" not in selected.detail
+    assert SECRET_VALUE not in f"{selected.detail} {selected.log_tail}"

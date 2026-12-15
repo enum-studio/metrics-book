@@ -319,7 +319,8 @@ def test_reconcile_does_not_count_as_its_jobs_own_publish(runs: Runs) -> None:
     prune = runs.start("noop")
     with pytest.raises(PruneError, match="prune_requires_build_publish_catalog"):
         build_run(prune)
-    # Occupy the separate latest-failed-build retention slot.
+    # Occupy the separate retention slots of the latest failed build and of the
+    # latest one that saved a bundle.
     records.insert_step(
         prune.connection,
         run_id=prune.run_id,
@@ -328,6 +329,7 @@ def test_reconcile_does_not_count_as_its_jobs_own_publish(runs: Runs) -> None:
         started_at=datetime.now(UTC),
         wall_ms=0,
         status="failed",
+        detail={"artifact_sha256": "0" * 64},
     )
     records.finish_run(prune.connection, prune.run_id, "failed", "later build")
     assert take_build_lock(runs.connection, 0)

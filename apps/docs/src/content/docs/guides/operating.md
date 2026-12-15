@@ -92,11 +92,20 @@ A `state:` run never turns into a full one. It refuses before it loads or builds
 | --- | --- |
 | `state_baseline_missing` | Nothing has been published yet, or the last run by an older version built only part of the project. |
 | `state_baseline_unreadable` | The saved manifest of the served run or of the latest build cannot be read. |
-| `state_baseline_project_changed` | `dispatch` or `quoting` changed in `dbt_project.yml`. Either can change any model's SQL. |
+| `state_baseline_project_changed` | `dispatch`, `quoting` or an `on-run-start` hook changed in `dbt_project.yml`, or a macro or `var` such a hook reads. Each can change what any model returns. |
 
-Some changes dbt cannot see. Run a full chain after you change an environment variable a model reads, or a macro that replaces one of dbt's materializations or incremental strategies.
+A change to a macro or `var` that a hook reads is found when dbt has parsed the project. A chain has loaded its sources by then, and builds nothing.
 
-When the code of an incremental model changed, new rows use the new code and the rows it already has stay as they are. The run names each such model and prints the command that rebuilds it, also under `detail.incremental_code_changed`. It does not rebuild by itself.
+A macro counts for every model that calls it, directly or through another macro. That includes an override of a package's macro or of one of dbt's own, added or removed.
+
+Some changes neither dbt nor the chain can see. Run a full chain after you change:
+
+- an environment variable a model reads
+- a macro that replaces one of dbt's materializations or incremental strategies
+- a `+tags` setting that a macro reads
+- an `on-run-end` hook that rewrites a table
+
+When an incremental model changed, or something it reads did, new rows use the new code and the rows it already has stay as they are. The run names each such model and prints the command that rebuilds it, also under `detail.incremental_code_changed`. It does not rebuild by itself.
 
 A mart dbt skips is served as the served generation has it, so its data is only as fresh as its last build, and the catalog shows that build's time. A mart that reads another mart through `ref` reads the copy served now. A test that ran on a skipped mart keeps its last result unless a model it reads was rebuilt.
 

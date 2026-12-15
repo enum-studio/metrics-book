@@ -52,15 +52,18 @@ Rules that keep this right:
    once less.
 4. dbt does not compare `vars`. When the project's `vars` differ from the baseline's, the
    nodes whose code, or whose macros' code, reads `var(` join the selection.
-5. An edit to `dbt_project.yml` elsewhere needs no rule: dbt compares each node's
-   configuration itself. `dispatch` and `quoting` are the exceptions, and stop the run (D2).
+5. An edit to a node's configuration in `dbt_project.yml` needs no rule: dbt compares that
+   itself. It sees no edit to `dispatch`, `quoting` or `on-run-start`, and each can change
+   what any model returns, so these stop the run (D2). Nor does it see an edit to `+tags`
+   that a macro reads. The operator guide names that one among the changes that need a full
+   run.
 
 So the baseline is missing only before a project's first published build.
 
 ### As built
 
-`stack/runner/src/metrics_book_runner/baseline.py` holds this. Four things differ from
-the rules above:
+`baseline.py` and `dbt_select.py` in `stack/runner/src/metrics_book_runner/` hold this.
+These things differ from the rules above:
 
 - **A changed node that was not built is left out** of the baseline, where rule 1 kept its
   old entry. dbt builds a node it does not know, so the result is the same, except that a
@@ -73,10 +76,25 @@ the rules above:
   changed code, its own or upstream. A served mart whose upstream has another such run in
   the build file is left out. The same holds for a run that built a model without what is
   downstream of it.
-- **dbt says what changed.** Before a build, the `dbt select` step asks dbt for
-  `state:modified+` beside the run's own selection. The runner compares code itself only
-  between two saved manifests, after a rollback or an unpublished build, and to name
-  incremental models (D3).
+- **dbt says what changed in a node's own file and configuration.** Before a build, the
+  `dbt select` step asks dbt for `state:modified+` beside the run's own selection.
+- **The runner compares what a node calls and reads.** The step first lets dbt parse the
+  project. It then compares each node with itself in that manifest: the names and SQL of
+  every macro it reaches, its parents and its sources, as the manifest of the run that
+  built it has them. Where they differ the node is left out of the state manifest. dbt's own
+  comparison looks only at macros the node calls now, and only against one manifest. It
+  misses an override that is gone again, and one that a run added and never published: the
+  mart that run left behind stayed served with its column unmasked. One process parses,
+  compares and lists, so nothing is parsed twice.
+- **A macro called under `if execute`** is in the manifest of a build and not in that of a
+  parse. The names a node's code calls therefore count beside the ones dbt recorded.
+- **A hook's own text refuses before the load.** The macros and vars it reads are known once
+  dbt has parsed, so a change there refuses after a chain's load and before the build.
+- **Seeds have no size limit** in a run's dbt steps. dbt compares one over 1 MiB by its path
+  alone.
+- **The select step runs before every build** on a warehouse that takes partial builds, a
+  whole one too, so a killed run always says what it was building. A warehouse that always
+  builds everything has no use for it, and neither has a benchmark.
 - **A run dbt stopped before its first node**, such as on a parse error, changes nothing.
 
 ## D2. The run never chooses a full rebuild
@@ -91,8 +109,9 @@ chain was a full one notices nothing.
 
 ## D3. Incremental models whose SQL changed
 
-dbt runs such a model with its new code and leaves its old rows as they are. The run names
-each one and prints the command that rebuilds it with what is downstream of it. It does
+dbt runs such a model with its new code and leaves its old rows as they are. The same goes
+for one that reads something that changed. The run names each one that already has rows and
+prints the command that rebuilds it with what is downstream of it. It does
 not rebuild by itself.
 
 ## D4. Synced marts join the selection

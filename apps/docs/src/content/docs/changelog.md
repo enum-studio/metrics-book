@@ -11,7 +11,9 @@ A chain with `state:modified+` now builds only what changed, whatever ran
 before it. Each model is compared with the code its own data was built from, so
 a named selection, an `exclude`, a failed or stopped build, a rollback or an
 edit to `dbt_project.yml` no longer throws the comparison away. A changed `var`
-builds the models that read one.
+builds the models that read one. A macro that overrides another builds every
+model that calls it, also when the override is removed, which dbt itself does not
+see. An edit to a seed over 1 MiB counts too.
 
 Such a run no longer builds the whole project when it has nothing to compare
 with. It stops before it loads anything, with `state_baseline_missing`,
@@ -21,8 +23,8 @@ counts after the upgrade. If the last run built something else, run one full
 chain first.
 
 A partial run adds the marts a sync sends to its selection instead of refusing
-after dbt has built. It also names each incremental model whose code changed,
-with the command that rebuilds its old rows.
+after dbt has built. It also names each incremental model that changed, or that
+reads something that did, with the command that rebuilds its old rows.
 
 A number you may not see no longer takes the rest of its block with it. When a
 policy tag with `aggregates: deny` is masked for a reader, an open Page leaves
