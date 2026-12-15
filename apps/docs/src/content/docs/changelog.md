@@ -7,7 +7,12 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 ## Unreleased
 
-Nothing yet.
+A metric that reads a name its own `select` gives, a date literal such as
+`@2026-06-01`, or `filter`, `group`, `keep_grains`, `relationship` or
+`average` now keeps only the policy tags of the columns it reads. It used to
+take every tag of its models, so a reader who sees any of them masked was
+refused the metric. Masked readers can now read such metrics after the next
+catalog sync.
 
 ## 0.5.13 (2026-12-15)
 
