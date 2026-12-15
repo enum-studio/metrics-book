@@ -1121,6 +1121,12 @@ export function tableTotals(
  */
 export const TABLE_ROWS_TOTAL_MAX = 1_000;
 
+/**
+ * The most bytes those keys may hold together. The keys become literals of
+ * the compiled SQL, whose row and masking proofs read at most 120,000 bytes.
+ */
+export const TABLE_ROWS_TOTAL_BYTES = 64 * 1024;
+
 /** The heading of a table's Total row: `Total`, or the rows a shown-rows total covers. */
 export const tableTotalLabel = (rows?: number): string =>
   rows === undefined
@@ -1129,19 +1135,21 @@ export const tableTotalLabel = (rows?: number): string =>
 
 /**
  * The page filter that narrows a Total of the shown rows to them: the row
- * key is one of the shown rows' keys. Null, with the reason in words, when
- * no such filter holds the rows: more than `TABLE_ROWS_TOTAL_MAX` of them, a
- * row without a key, or a key masked for the reader, whose shown value is
- * not the value a filter compares with.
+ * key is one of the shown rows' keys. Instead the reason in words when no
+ * such filter holds the rows: more than `TABLE_ROWS_TOTAL_MAX` of them, keys
+ * past `TABLE_ROWS_TOTAL_BYTES`, a row without a key, or a key whose shown
+ * value is not the value a filter compares with: one masked for the reader,
+ * a date or time, or an integer JSON cannot hold exactly. `type` is the key
+ * column's semantic type in the answer.
  */
 export function tableRowsFilter(
   key: string,
   rows: TableRows,
-  keyMasked: boolean,
+  { masked, type }: { masked: boolean; type?: string | null },
 ):
   | { filter: { field: string; operator: "is"; values: (string | boolean)[] } }
   | { missing: string } {
-  if (keyMasked)
+  if (masked)
     return {
       missing:
         "No total of these rows: their key is masked for you. Ask for access to it.",
@@ -1150,13 +1158,21 @@ export function tableRowsFilter(
     return {
       missing: `No total: it covers at most ${TABLE_ROWS_TOTAL_MAX.toLocaleString("en")} rows, and this table has more. Narrow the period or a filter.`,
     };
+  if (type === "date" || type === "datetime" || type === "json")
+    return {
+      missing:
+        "No total of these rows: their key is a date or a structure, which names no row exactly. totals: true covers everything the filters select.",
+    };
   const values = new Map<string, string | boolean>();
+  let bytes = 0;
   for (const row of rows) {
     const value = row[key];
     if (typeof value === "boolean") values.set(JSON.stringify(value), value);
     else if (
-      typeof value === "string" ||
-      (typeof value === "number" && Number.isFinite(value))
+      (typeof value === "string" && value !== "") ||
+      (typeof value === "number" &&
+        Number.isFinite(value) &&
+        (!Number.isInteger(value) || Number.isSafeInteger(value)))
     )
       values.set(JSON.stringify(String(value)), String(value));
     else
@@ -1164,10 +1180,22 @@ export function tableRowsFilter(
         missing: "No total of these rows: a row has no key to narrow it by.",
       };
   }
+  const encoder = new TextEncoder();
+  for (const value of values.values())
+    bytes += encoder.encode(String(value)).length;
+  if (bytes > TABLE_ROWS_TOTAL_BYTES)
+    return {
+      missing:
+        "No total: the keys of these rows are too long to ask for together. Narrow the period or a filter.",
+    };
   return {
     filter: { field: key, operator: "is", values: [...values.values()] },
   };
 }
+
+/** What a table says when the query of its shown rows' Total was refused. */
+export const tableRowsRefused = (message: string): string =>
+  `No total of these rows: ${message}`;
 
 /** Why a table's datasets cannot be joined without showing a wrong number. */
 export class TableJoinError extends Error {}

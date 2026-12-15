@@ -5,7 +5,7 @@ import {
   queryOptions,
   type QueryClient,
 } from "@tanstack/react-query";
-import { api, read } from "../../../api/client";
+import { api, ApiError, read } from "../../../api/client";
 import { resultPage } from "../../../api/result-page";
 import { treeQuery } from "../../../api/catalog";
 import {
@@ -30,6 +30,7 @@ import {
   tableQuery as tableAql,
   tableText,
   tableRowsFilter,
+  tableRowsRefused,
   tableTotal,
   tableTotalLabel,
   tableTotalQuery,
@@ -401,31 +402,42 @@ export const tableQuery = (
           layout.fields.find(({ name }) => name === layout.key)?.alias ?? "";
         const narrowing =
           over === "rows"
-            ? tableRowsFilter(
-                layout.key,
-                main.rows,
-                main.answer.masked_fields?.some(
-                  ({ field }) => field === keyAlias,
-                ) ?? false,
-              )
+            ? tableRowsFilter(layout.key, main.rows, {
+                masked:
+                  main.answer.masked_fields?.some(
+                    ({ field }) => field === keyAlias,
+                  ) ?? false,
+                type: main.types[layout.key] ?? null,
+              })
             : null;
         const rowsFilter =
           narrowing !== null && "filter" in narrowing && main.rows.length > 0
             ? narrowing.filter
             : undefined;
+        let totalsMissing =
+          narrowing !== null && "missing" in narrowing
+            ? narrowing.missing
+            : undefined;
         if (rowsFilter !== undefined)
-          summed.push(
-            ...(await Promise.all(
-              answering.map(({ dataset, metrics }) =>
-                readRows(false, {
-                  part: partNames.tableRowsTotal(dataset),
-                  dataset,
-                  ...totalQuery(metrics),
-                  narrow: rowsFilter,
-                }),
-              ),
-            )),
-          );
+          try {
+            summed.push(
+              ...(await Promise.all(
+                answering.map(({ dataset, metrics }) =>
+                  readRows(false, {
+                    part: partNames.tableRowsTotal(dataset),
+                    dataset,
+                    ...totalQuery(metrics),
+                    narrow: rowsFilter,
+                  }),
+                ),
+              )),
+            );
+          } catch (error) {
+            // The rows are read and stand without their total, which says why.
+            signal.throwIfAborted();
+            if (!(error instanceof ApiError)) throw error;
+            totalsMissing = tableRowsRefused(error.message);
+          }
         const formats = Object.fromEntries(
           metrics.map((column, index) => [
             column.name,
@@ -437,9 +449,9 @@ export const tableQuery = (
           key: layout.key,
           formats,
           ...(over === "rows" && { totalsOf: main.rows.length }),
-          ...(narrowing !== null &&
-            "missing" in narrowing && { totalsMissing: narrowing.missing }),
-          ...((over === "all" || rowsFilter !== undefined) && {
+          ...(totalsMissing !== undefined && { totalsMissing }),
+          ...((over === "all" ||
+            (rowsFilter !== undefined && totalsMissing === undefined)) && {
             totals: Object.fromEntries(
               summed.flatMap(({ rows: [row] }) =>
                 Object.entries(row ?? {}).map(([name, value]) => [

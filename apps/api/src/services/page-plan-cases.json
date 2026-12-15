@@ -381,18 +381,9 @@
                 "dataset": "sales",
                 "totals": true,
                 "columns": [
-                  {
-                    "metric": "net_sales",
-                    "dataset": "sales"
-                  },
-                  {
-                    "metric": "cost",
-                    "dataset": "profit"
-                  },
-                  {
-                    "metric": "orders",
-                    "dataset": "sales"
-                  }
+                  { "metric": "net_sales", "dataset": "sales" },
+                  { "metric": "cost", "dataset": "profit" },
+                  { "metric": "orders", "dataset": "sales" }
                 ]
               }
             },
@@ -401,12 +392,7 @@
                 "rows": "orders.channel",
                 "dataset": "sales",
                 "totals": true,
-                "columns": [
-                  {
-                    "metric": "cost",
-                    "dataset": "profit"
-                  }
-                ]
+                "columns": [{ "metric": "cost", "dataset": "profit" }]
               }
             }
           ]

@@ -1044,8 +1044,8 @@ each metric over every row the page's filters select, by its own query, one
 per dataset, never a sum of the rows. `totals: rows` adds a Total of the rows
 the table shows instead, headed `Total of N rows`: each dataset's query is
 narrowed to those rows' keys, so a rate over the rows stays right. It covers at
-most 1,000 rows; past that, or when the row key is masked or empty, the table
-says why it has no total. Search changes neither. `mb check` refuses a dataset that lacks
+most 1,000 rows; past that, or when the row key is masked, empty or a date, the
+table says why it has no total. A `percent_of_total` metric reads 100% there. Search changes neither. `mb check` refuses a dataset that lacks
 the rows, a filter the page shows or the entity parameter
 (`pages.table_dataset`, naming the metric, dataset and field), `totals` with
 `segments` (`pages.table_totals`), a label outside the rows' model

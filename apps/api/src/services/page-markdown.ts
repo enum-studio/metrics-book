@@ -49,6 +49,7 @@ import {
   tableRecordKey,
   tableSortKey,
   tableRowsFilter,
+  tableRowsRefused,
   tableTotal,
   tableTotalLabel,
   tableTotalQuery,
@@ -1269,7 +1270,10 @@ export function createPageMarkdown(deps: Deps) {
       const keyMasked =
         main.answer.masked_fields?.some(({ field }) => field === keyAlias) ??
         false;
-      return { key, rows, csv, keyMasked };
+      const keyType = main.answer.columns.find(
+        ({ name }) => name === keyAlias,
+      )?.semantic_type;
+      return { key, rows, csv, masked: keyMasked, type: keyType ?? null };
     }
     /** The date field a table's query on one dataset filters: its first metric's. */
     async function tableDate({ dataset, metrics: [first] }: TablePart) {
@@ -1695,25 +1699,44 @@ export function createPageMarkdown(deps: Deps) {
           // ones past the first page included.
           const narrowing =
             over === "rows" && joined !== null
-              ? tableRowsFilter(joined.key, joined.rows, joined.keyMasked)
+              ? tableRowsFilter(joined.key, joined.rows, joined)
               : null;
           const rowsFilter =
             narrowing !== null && "filter" in narrowing && total > 0
               ? narrowing.filter
               : undefined;
-          if (over === "all" || rowsFilter !== undefined) {
-            const totals = await tableTotals(parts, rowsFilter);
+          let totalMissing =
+            narrowing !== null && "missing" in narrowing
+              ? narrowing.missing
+              : undefined;
+          let totals: Map<string, unknown> | undefined;
+          if (over === "all") totals = await tableTotals(parts);
+          else if (rowsFilter !== undefined)
+            try {
+              totals = await tableTotals(parts, rowsFilter);
+            } catch (error) {
+              // The rows stand without their total, which says why. A failed
+              // audit, a limit or an unavailable service still ends the block.
+              if (
+                !(error instanceof ServiceError) ||
+                ![400, 403].includes(error.status)
+              )
+                throw error;
+              totalMissing = tableRowsRefused(error.message);
+            }
+          if (totals !== undefined) {
+            const answered = totals;
             text += `\n${markdownRow(
               columns.map((column, index) =>
                 index === 0
                   ? tableTotalLabel(over === "rows" ? total : undefined)
                   : column.kind === "metric"
-                    ? totals.get(column.name)
+                    ? answered.get(column.name)
                     : "",
               ),
             )}`;
           }
-          text += `\n\nFirst ${String(shown.length)} of ${String(total)} rows.${shown.length < total ? (over === "all" ? " The total covers every row." : rowsFilter !== undefined ? ` The total covers all ${String(total)} rows.` : "") : ""}${narrowing !== null && "missing" in narrowing ? ` ${narrowing.missing}` : ""}${csv}`;
+          text += `\n\nFirst ${String(shown.length)} of ${String(total)} rows.${shown.length < total ? (totals === undefined ? "" : over === "all" ? " The total covers every row." : ` The total covers all ${String(total)} rows.`) : ""}${totalMissing === undefined ? "" : ` ${totalMissing}`}${csv}`;
           break;
         }
       } else if (kind === "profit_and_loss") {

@@ -46,7 +46,11 @@ import { createAnonymousLimits } from "../http/anonymous-limits.js";
 import { streamedQueryResponse } from "../http/query-response.js";
 import { apiKeyRuntime } from "../auth/api-keys.js";
 import type { SemanticEngine } from "../semantic/engine.js";
-import { scalarAql, tableTotalQuery } from "@metrics-book/charts/page-queries";
+import {
+  scalarAql,
+  tableRowsFilter,
+  tableTotalQuery,
+} from "@metrics-book/charts/page-queries";
 import { createQueryAdmission } from "../semantic/query-admission.js";
 import { verifyRowPlan } from "../semantic/row-plan.js";
 import { maskingKey, tagPolicy } from "../services/masking.js";
@@ -2892,6 +2896,51 @@ describe("each planned query", () => {
         verifyRowPlan(each, [{ ...COUNTRY, values: ["DK"] }], JOINS),
       ).resolves.toBeUndefined();
   });
+
+  it.each([
+    ["text", COUNTRY_FIELD],
+    ["truefalse", "fct_orders_base__order_lines.is_gift_card"],
+    ["number", "fct_orders_base__order_lines.quantity"],
+  ])(
+    "matches a %s key of the shown rows on real anfra: each row's key totals that row",
+    async (type, field) => {
+      const { queries } = services([]);
+      const reader = person(["viewer"]);
+      const sent = { filters: [], conditions: [], sorts: [], dateDrills: [] };
+      const name = field.slice(field.indexOf(".") + 1);
+      const { result, columns } = await queries.queryDataset(reader, {
+        dataset: GROSS.dataset,
+        aql: `explore { dimensions { ${name}: ${field} } measures { ${GROSS.metric} } }`,
+        input: sent,
+      });
+      expect(columns[0]?.semantic_type).toBe(type);
+      const rows = result.records
+        .map(([id, value]) => ({ id, value }))
+        .filter(({ id }) => id !== null)
+        .slice(0, 3);
+      expect(rows.length).toBeGreaterThan(0);
+      const total = async (shown: typeof rows) => {
+        const narrowed = tableRowsFilter("id", shown, { masked: false, type });
+        if (!("filter" in narrowed)) throw new Error(narrowed.missing);
+        const { aql } = tableTotalQuery([GROSS.metric], {
+          date: null,
+          range: { start: "2026-01-01", end: "2026-12-31" },
+        });
+        const answer = await queries.queryDataset(reader, {
+          dataset: GROSS.dataset,
+          aql,
+          input: { ...sent, filters: [{ ...narrowed.filter, field }] },
+        });
+        return Number(answer.result.records[0]?.[0] ?? 0);
+      };
+      for (const row of rows)
+        expect(await total([row])).toBeCloseTo(Number(row.value ?? 0), 2);
+      expect(await total(rows)).toBeCloseTo(
+        rows.reduce((sum, { value }) => sum + Number(value ?? 0), 0),
+        2,
+      );
+    },
+  );
 
   it("decides a merged query's masking per reader exactly as each part's own query", async () => {
     // A merged scalar query holds only measures. Over a masked column an

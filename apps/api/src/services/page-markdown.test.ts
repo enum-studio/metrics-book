@@ -1354,6 +1354,28 @@ describe("a table of several datasets", () => {
     ).toEqual([]);
   });
 
+  it("keeps the shown rows when the query of their total is refused, and fails when it could not be audited", async () => {
+    const refusing = (status: ServiceError["status"]) => {
+      const result = joinedReader(answers);
+      const ask = result.dependencies.queries.queryDataset;
+      result.dependencies.queries.queryDataset = (as, input) =>
+        input.aql.includes("dimensions")
+          ? ask(as, input)
+          : Promise.reject(
+              new ServiceError(status, "unavailable", "The plan was refused."),
+            );
+      return result.markdown(principal, joinedPage({ totals: "rows" }));
+    };
+    for (const status of [400, 403] as const) {
+      const text = await refusing(status);
+      expect(text).toContain("| d1 | 10 | 1000 |");
+      expect(text).not.toContain("| Total");
+      expect(text).toContain("No total of these rows: The plan was refused.");
+    }
+    for (const status of [429, 503] as const)
+      await expect(refusing(status)).rejects.toMatchObject({ status });
+  });
+
   it("says why it cannot join instead of showing a number twice", async () => {
     const { markdown } = joinedReader({
       ...answers,

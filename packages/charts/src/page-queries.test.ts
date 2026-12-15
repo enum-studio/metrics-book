@@ -50,6 +50,7 @@ import {
   tableHolds,
   TableJoinError,
   tableParts,
+  TABLE_ROWS_TOTAL_BYTES,
   TABLE_ROWS_TOTAL_MAX,
   tableRowsFilter,
   tableTotal,
@@ -706,32 +707,49 @@ describe("a table of several datasets", () => {
       { id: "a'; drop" },
       { id: true },
     ];
-    expect(tableRowsFilter("partners.id", [], false)).toEqual({
+    expect(tableRowsFilter("partners.id", [], { masked: false })).toEqual({
       filter: { field: "partners.id", operator: "is", values: [] },
     });
     expect(
       tableRowsFilter(
         "id",
         rows.map(({ id }) => ({ id })),
-        false,
+        { masked: false, type: "text" },
       ),
     ).toEqual({
       filter: { field: "id", operator: "is", values: ["a'; drop", "7", true] },
     });
-    expect(tableRowsFilter("id", rows, true)).toEqual({
+    expect(tableRowsFilter("id", rows, { masked: true })).toEqual({
       missing: expect.stringContaining("masked") as unknown,
     });
-    expect(tableRowsFilter("id", [{ id: "a" }, { id: null }], false)).toEqual({
-      missing: expect.stringContaining("no key") as unknown,
-    });
+    // No value, an empty one, and an integer JSON does not hold exactly.
+    for (const id of [null, "", 2 ** 53])
+      expect(
+        tableRowsFilter("id", [{ id: "a" }, { id }], { masked: false }),
+      ).toEqual({ missing: expect.stringContaining("no key") as unknown });
+    for (const type of ["date", "datetime", "json"])
+      expect(
+        tableRowsFilter("id", [{ id: "2026-08-01T00:00:00Z" }], {
+          masked: false,
+          type,
+        }),
+      ).toEqual({ missing: expect.stringContaining("is a date") as unknown });
+    const long = (length: number) => [{ id: "é".repeat(length / 2) }];
+    expect(
+      tableRowsFilter("id", long(TABLE_ROWS_TOTAL_BYTES), { masked: false }),
+    ).toHaveProperty("filter");
+    expect(
+      tableRowsFilter("id", long(TABLE_ROWS_TOTAL_BYTES + 2), {
+        masked: false,
+      }),
+    ).toEqual({ missing: expect.stringContaining("too long") as unknown });
     const many = Array.from({ length: TABLE_ROWS_TOTAL_MAX + 1 }, (_, id) => ({
       id,
     }));
-    expect(tableRowsFilter("id", many.slice(1), false)).toHaveProperty(
-      "filter.values.length",
-      TABLE_ROWS_TOTAL_MAX,
-    );
-    expect(tableRowsFilter("id", many, false)).toEqual({
+    expect(
+      tableRowsFilter("id", many.slice(1), { masked: false }),
+    ).toHaveProperty("filter.values.length", TABLE_ROWS_TOTAL_MAX);
+    expect(tableRowsFilter("id", many, { masked: false })).toEqual({
       missing: expect.stringContaining("at most 1,000 rows") as unknown,
     });
   });

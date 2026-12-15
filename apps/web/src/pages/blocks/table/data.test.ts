@@ -629,7 +629,7 @@ it.each([
 );
 
 /** Answers the two datasets of a joined table, and records each query sent. */
-function joinedDatasets(masked: object[] = []) {
+function joinedDatasets(masked: object[] = [], refused?: object) {
   const posts: {
     dataset: string;
     aql: string;
@@ -650,6 +650,8 @@ function joinedDatasets(masked: object[] = []) {
     posts.push(body);
     const metric = body.dataset === "sales" ? "net_sales" : "cost";
     const total = !body.aql.includes("dimensions");
+    if (total && refused !== undefined && metric === "cost")
+      return Response.json(refused, { status: 403 });
     const byShop =
       metric === "net_sales"
         ? [
@@ -761,6 +763,19 @@ it("shows no total of the shown rows, and says why, when their key is masked", a
   expect(answer.totals).toBeUndefined();
   expect(answer.totalsMissing).toContain("masked");
   expect(tableCsv(answer)).not.toContain("Total");
+});
+
+it("keeps the shown rows when the query of their total is refused, and says why", async () => {
+  joinedDatasets([], {
+    code: "row_rule_unprovable",
+    message: "The row rule could not be proved.",
+  });
+  const answer = await new QueryClient().query(joinedTable("rows"));
+  expect(answer.rows).toHaveLength(2);
+  expect(answer.totals).toBeUndefined();
+  expect(answer.totalsMissing).toBe(
+    "No total of these rows: The row rule could not be proved.",
+  );
 });
 
 it("reads no total unless the table asks for one", async () => {

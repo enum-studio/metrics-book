@@ -463,7 +463,7 @@ export default function Table(props: BlockProps) {
             )
           ? "print-nowrap"
           : undefined;
-    return (
+    const table = (
       <table className="print-table" aria-label="Rows">
         <thead>
           <tr>
@@ -495,6 +495,16 @@ export default function Table(props: BlockProps) {
           )}
         </tbody>
       </table>
+    );
+    return totalsMissing === undefined ? (
+      table
+    ) : (
+      <>
+        {table}
+        <p className="text-meta text-ink-secondary" data-table-total-missing>
+          {totalsMissing}
+        </p>
+      </>
     );
   }
   return (
