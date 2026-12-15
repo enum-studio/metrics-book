@@ -166,10 +166,12 @@ def offline_compile(
     check: bool = True,
     select: str | None = None,
     later_run: bool = False,
+    as_build: bool = False,
 ) -> subprocess.CompletedProcess[str]:
     """dbt compile of the project's own package, with every route to a warehouse
     closed and dbt's introspection and relation cache off. `later_run` renders
-    incremental models as a later run does (`offline_cli`)."""
+    incremental models as a later run does, and `as_build` as a later run of
+    `dbt build` does, past a guard on `flags.WHICH` (`offline_cli`)."""
     configuration = yaml.safe_load((original.project / "dbt_project.yml").read_text())
     harness = replace(
         original,
@@ -180,7 +182,7 @@ def offline_compile(
             "NO_PROXY": "",
             "DBT_POPULATE_CACHE": "false",
             "DBT_INTROSPECT": "false",
-            "MB_OFFLINE_LATER_RUN": "1" if later_run else "",
+            "MB_OFFLINE_LATER_RUN": "build" if as_build else "1" if later_run else "",
         },
     )
     return harness.run(
@@ -227,6 +229,40 @@ def compile_project(harness: Harness) -> Document:
             if code != node.get("compiled_code"):
                 node["compiled_code_incremental"] = code
     return manifest
+
+
+def add_later_runs(harness: Harness, manifest: Document) -> list[str]:
+    """Adds to each incremental model of an offline compile's manifest the SQL a
+    later run of `dbt build` compiles, as `compiled_code_incremental`, and
+    returns the unique ids of those it cannot compile: their later-run SQL asks
+    the warehouse a question while it renders, such as `run_query`."""
+    package = manifest["metadata"]["project_name"]
+    incremental = sorted(
+        unique_id
+        for unique_id, node in manifest["nodes"].items()
+        if node["package_name"] == package
+        and node["resource_type"] == "model"
+        and node["config"].get("materialized") == "incremental"
+    )
+    if not incremental:
+        return []
+    path = harness.target / "manifest.json"
+    path.unlink(missing_ok=True)
+    offline_compile(
+        harness,
+        check=False,
+        select=f"package:{package},config.materialized:incremental",
+        as_build=True,
+    )
+    later = json.loads(path.read_text())["nodes"] if path.is_file() else {}
+    unread = []
+    for unique_id in incremental:
+        code = later.get(unique_id, {}).get("compiled_code")
+        if isinstance(code, str) and code.strip():
+            manifest["nodes"][unique_id]["compiled_code_incremental"] = code
+        else:
+            unread.append(unique_id)
+    return unread
 
 
 def warehouse_switch_refusals(manifest: Document, project: Path) -> list[Refusal]:
