@@ -117,13 +117,14 @@ as `jsonl` and as `insert_values`, the format Postgres loads:
 | the same in an Arrow, pandas or Parquet table loaded as `jsonl`, or inside its struct and list columns as `insert_values` | null | the load fails | null |
 | the same in a float column of such a table loaded as `insert_values` | the load fails | the load fails | null |
 | the same in such a table loaded as Parquet | kept | kept | kept |
+| the same in a dictionary-encoded column (a pandas `Categorical`) loaded as `jsonl` | null | the load fails | the load fails |
 | `uuid.UUID` as a column | text | the load fails | text |
 | a date, UUID or Enum as a key | text | the load fails | text |
 | a dataclass's `_private` field | left out | loaded | left out |
 | a whole number outside 64 bits | the load fails | the load fails, or inside JSON DuckDB rounds it | the load fails |
 | a record nested deeper than 254 levels | the load fails | loaded | loaded |
 | a time with an offset in seconds, inside JSON (zones before about 1900) | rounded to the minute | exact | exact |
-| text in a `json` column with a number past the largest float (`1e999`), half of a surrogate pair, a byte order mark or more than 1,024 levels | null, and the text in a `__v_text` column | the load fails, or the text is read as JSON | as orjson |
+| text in a `json` column with a number past the largest float (`1e999`), half of a surrogate pair, a byte order mark or more than 1,024 levels | null, and the text in a `__v_text` column | the load fails, or the text is read as JSON | as orjson with `max_table_nesting=0` |
 | text in a `json` column with a whole number outside 64 bits | rounded | exact, and rounded by DuckDB | as simplejson |
 | the same number in a file dlt's own JSONL reader reads | rounded | rounded by DuckDB | the load fails |
 
@@ -133,21 +134,34 @@ non-ASCII text, key order, repeated keys and floats, whose JSON text differs
 
 `pipeline_values.py` puts such text in `__v_text` itself, because dlt's reader
 now accepts it. The column is a plain text column in dlt's schema, without the
-`variant` mark; only a `schema_contract` reads that mark, and a contract that
-freezes or discards new columns then applies to it.
+`variant` mark, and only a `schema_contract` reads that mark. A contract on
+`data_type` alone no longer stops or drops such text. `columns: freeze` now
+stops a load with such text in it, and `columns: discard_value` drops the text,
+where orjson's path kept it.
+
+It finds a `json` column by the resource's own top-level keys, which is every
+one where the source sets `max_table_nesting=0`, as `docs/standards/pipelines.md`
+requires. Without that setting, such text inside a flattened object or a child
+table still stops the load, and in a column that a nested row made text it moves
+to `__v_text`. It also stops the load in a column that only `preferred_types`
+makes `json`, and in the first load of a table two resources write.
 
 dlt also hashes rows as JSON: an `scd2` merge takes the hash as the row's
 version, and a cursor keeps the hashes of the rows at its last value, or of
 their `primary_key`. orjson spelled a float below 0.0001 its own way (`1e-7`,
 `0.00001`), so `pipeline_values.py` gives dlt that spelling where it hashes, and
 the hashes stay the same. Compared on 800,000 floats, and on a warehouse that
-orjson loaded first: no row is loaded or versioned a second time. Two cases are
+orjson loaded first: no row is loaded or versioned a second time. Four cases are
 out of its reach. Each appends the rows at the last cursor value a second time,
 once, in the first load after the upgrade:
 
 - a resource that yields Arrow or pandas tables, has a cursor and no
   `primary_key`, and whose row there holds a float below 0.0001;
-- a cursor or a table's `primary_key` that is itself such a float.
+- a cursor or a table's `primary_key` that is itself such a float;
+- a cursor inside an object, such as `data.updated_at`, that also holds such a
+  float;
+- rows yielded as pydantic models that hold such a float. Dataclass rows take
+  the same path and were not tested.
 
 dlt's own state changes once too. Its simplejson path does not sort keys when it
 hashes the pipeline's state, so the first load adds one row to

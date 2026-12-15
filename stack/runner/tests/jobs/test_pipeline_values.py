@@ -6,6 +6,7 @@ from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from decimal import Decimal
+from enum import Enum
 from pathlib import Path
 from typing import Any, NamedTuple
 from uuid import UUID
@@ -16,6 +17,7 @@ import pandas as pd
 import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
+import simplejson
 from dlt.common.configuration.container import Container
 from dlt.common.pipeline import StateInjectableContext
 from dlt.common.schema.typing import TColumnSchema
@@ -28,7 +30,7 @@ from metrics_book_runner.pipeline_privacy import (
     pseudonymize_key,
 )
 from metrics_book_runner.pipeline_privacy import apply as apply_column_maps
-from metrics_book_runner.pipeline_values import apply, plain
+from metrics_book_runner.pipeline_values import apply, orjson_floats, plain
 
 NAN = float("nan")
 KEY = UUID(int=5)
@@ -299,3 +301,10 @@ def test_a_row_with_nothing_to_replace_is_the_sources_own() -> None:
     assert plain(row) is row
     assert json.dumps(plain(changed)["body"]) == '{"rate": null}'
     assert str(changed["body"]) == "{'rate': nan}"
+
+
+def test_a_float_with_a_repr_of_its_own_is_spelled_by_its_number() -> None:
+    class Rate(float, Enum):
+        LOW = 1.5e-5
+
+    assert simplejson.dumps(orjson_floats({"rate": Rate.LOW})) == '{"rate": 0.000015}'

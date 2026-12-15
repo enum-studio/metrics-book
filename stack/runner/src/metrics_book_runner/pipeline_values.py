@@ -203,7 +203,8 @@ def orjson_floats(value: Any) -> Any:
     if type(value) in LEAVES:
         return value
     if isinstance(value, float):
-        if "e-" not in (text := repr(value)):
+        # A subclass, such as an Enum of floats, may have a repr of its own.
+        if "e-" not in (text := float.__repr__(value)):
             return value
         fixed = abs(value) >= 1e-5
         return simplejson.RawJSON(
