@@ -333,14 +333,15 @@ def lineage_flags(
     tags the stored rows of a model may hold from earlier runs
     (jobs/policy_tag_lineage.earlier_tags).
 
-    It runs only when some column declares a tag, as `mb check` does. A model
-    whose output columns it cannot name flags every column the warehouse
-    reports for it, and a tagged column it cannot trace to an upstream column
-    flags every column of each model or source it reads.
+    It runs only when some column declares a tag, as `mb check` does, or the
+    stored rows of a model may hold one. A model whose output columns it cannot
+    name flags every column the warehouse reports for it, and a tagged column it
+    cannot trace to an upstream column flags every column of each model or source
+    it reads.
     """
     sources: Mapping[str, Artifact] = manifest.get("sources", {})
     nodes: Mapping[str, Artifact] = manifest["nodes"]
-    if not any(
+    if not earlier and not any(
         own_tags(owner, policies) for owner in (*sources.values(), *nodes.values())
     ):
         return {}

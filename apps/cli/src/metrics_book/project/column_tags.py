@@ -28,6 +28,9 @@ It fails closed wherever it cannot trace:
   every tag one of its columns declares, and every tag `earlier` names, which
   an earlier run's SQL may have left in the rows it kept. A later run's SQL,
   in `compiled_code_incremental`, is judged beside the first build's.
+- A model the run did not build holds what earlier runs built, whatever its SQL
+  says now. Each of its columns takes every tag `earlier` has on record for that
+  column, beside what its SQL gives it, and no declassify clears one of them.
 - A model whose output columns it cannot name has a gap on `*` for each tag
   that reaches it, until its contract is enforced or its query names them.
 - A parent that is neither a project model, a source nor a seed (a snapshot,
@@ -377,6 +380,12 @@ class Earlier:
 
     tags: Mapping[str, str]
     columns: Mapping[str, frozenset[str]]
+    # For a model this run did not build: by column name folded, each tag its
+    # rows may hold, with where it came from. EVERY_COLUMN speaks for them all.
+    unbuilt: Mapping[str, Mapping[str, str]] = field(default_factory=dict)
+    # Whether those rows lie in a table. Nothing has read another model's rows
+    # into it since, where a view reads them again for each query.
+    stored: bool = False
 
 
 @dataclass(frozen=True)
@@ -394,6 +403,9 @@ class Gap:
     # Whether only rows an earlier run built may hold the tag, which a rebuild
     # of the model from scratch drops.
     earlier: bool = False
+    # The model this run did not build whose rows hold the tag; building it
+    # drops them.
+    unbuilt: str = ""
 
 
 @dataclass(frozen=True)
@@ -483,8 +495,9 @@ def trace_lineage(
     is ever taken from it, and every column's tags and findings are worked out
     again from this manifest. `earlier` names, for each model by unique id,
     the tags its stored rows may hold from earlier runs, each with where it
-    came from; only a model that reads its own relation takes them. `mb check`
-    has no runs to read them from, so only the runner passes it."""
+    came from; only a model that reads its own relation, or one the run did not
+    build, takes them. `mb check` has no runs to read them from, so only the
+    runner passes it."""
     # Imported here: sqlglot is slow to import, and most commands never trace.
     from metrics_book.column_lineage import CompiledModel, spelled, trace_model
 
@@ -505,6 +518,10 @@ def trace_lineage(
     complete: set[str] = set()
     # Sources and seeds: a column their YAML leaves out carries no tag.
     open_relations: set[str] = set()
+    # Where each tag of an unbuilt model's rows came from, with the model, and
+    # all such origins, those of a model that reads its own table included.
+    unbuilt: dict[str, str] = {}
+    old_rows: set[str] = set()
 
     def register(id: str, owner: Artifact, names: Iterable[str]) -> None:
         relation = owner.get("relation_name")
@@ -665,8 +682,22 @@ def trace_lineage(
         upstream: dict[str, str] = {}
         left_over: set[str] = set()
         before = Earlier({}, {})
+        unbuilt_rows = (earlier or {}).get(id, before).unbuilt
+        stored = (earlier or {}).get(id, before).stored
+
+        def reached(
+            tags: Mapping[str, str], stored: bool = stored
+        ) -> Iterable[tuple[str, str]]:
+            """What a parent gives this model, less what only a parent's old rows
+            hold where this run read none of them into the model."""
+            return [
+                (tag, origin)
+                for tag, origin in tags.items()
+                if not (stored and origin in old_rows)
+            ]
+
         for parent in depends:
-            for tag, origin in above(parent, frozenset()).items():
+            for tag, origin in reached(above(parent, frozenset())):
                 upstream.setdefault(tag, origin)
         sql = model_sql(model, manifest)
         listed = [c for c in result.columns.values() if c.owner == id]
@@ -779,6 +810,17 @@ def trace_lineage(
                 if tag not in upstream:
                     upstream[tag] = origin
                     left_over.add(tag)
+        whole = unbuilt_rows.get(EVERY_COLUMN, {})
+        for tag, origin in whole.items():
+            if tag not in upstream:
+                upstream[tag] = origin
+                if relation in reads:
+                    left_over.add(tag)
+        # One that reads its own table keeps those rows when it is built, too.
+        for by_tag in unbuilt_rows.values():
+            old_rows.update(by_tag.values())
+            if relation not in reads:
+                unbuilt |= dict.fromkeys(by_tag.values(), result.names[id])
         if outside:
             upstream = {tag: outside[0] for tag in every} | upstream
             left_over.clear()
@@ -801,16 +843,21 @@ def trace_lineage(
                     crossed if column.untraced == READS_ITSELF else ()
                 ):
                     if edge_type in UNCHANGED or (key, parent) in result.same_value:
-                        for tag, origin in gives(parent).items():
+                        for tag, origin in reached(gives(parent)):
                             unchanged.setdefault(tag, origin)
             else:
                 for parent, edge_type in result.parents.get(key, ()):
-                    for tag, origin in gives(parent).items():
+                    for tag, origin in reached(gives(parent)):
                         needed.setdefault(tag, origin)
                         if via(parent):
                             through.setdefault(tag, via(parent))
                         if edge_type in UNCHANGED or (key, parent) in result.same_value:
                             unchanged.setdefault(tag, origin)
+            # What the rows of a model this run did not build hold of their own.
+            old = {**whole, **unbuilt_rows.get(column.name.lower(), {})}
+            for tag, origin in old.items():
+                if tag not in needed or tag in column.declassify:
+                    needed[tag] = origin
             result.required[key] = needed
             # Only a declassify of a needed tag counts; mb check refuses the
             # rest. A value passed through unchanged was not made safe.
@@ -831,7 +878,7 @@ def trace_lineage(
             held = {
                 tag
                 for tag in column.declassify
-                if tag in before.columns.get(column.name.lower(), ())
+                if tag in before.columns.get(column.name.lower(), ()) or tag in old
             }
             for tag in held:
                 del column.declassify[tag]
@@ -842,7 +889,9 @@ def trace_lineage(
                         tag,
                         needed[tag],
                         through.get(tag, ""),
-                        (bool(column.untraced) and tag in left_over) or tag in held,
+                        (bool(column.untraced) and tag in left_over)
+                        or (tag in held and needed[tag] not in unbuilt),
+                        unbuilt.get(needed[tag], ""),
                     )
                 )
         if id in result.unlisted:
@@ -856,7 +905,13 @@ def trace_lineage(
             )
             for tag in sorted(upstream):
                 result.gaps.append(
-                    Gap(star, tag, upstream[tag], earlier=tag in left_over)
+                    Gap(
+                        star,
+                        tag,
+                        upstream[tag],
+                        earlier=tag in left_over,
+                        unbuilt=unbuilt.get(upstream[tag], ""),
+                    )
                 )
         found: dict[str, str] = {}
         for column in columns:
@@ -930,6 +985,14 @@ def gap_text(gap: Gap) -> tuple[str, str]:
             "reads now",
             f"Rebuild {column.file_owner} from scratch, which replaces those "
             "rows: mbr run chain --args '{\"full_refresh\": true}'.",
+        )
+    if gap.unbuilt:
+        return (
+            f"{column.address} may hold {gap.tag} in rows an earlier run built "
+            f"({gap.origin}), and this run did not build {gap.unbuilt}",
+            f"Build {gap.unbuilt} and what reads it in the same run: mbr run chain "
+            f'--args \'{{"select": "{gap.unbuilt}+"}}\', or run the chain with no '
+            "select and no exclude.",
         )
     if column.name == EVERY_COLUMN:
         return (

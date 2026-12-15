@@ -520,3 +520,46 @@ def test_people_read_what_a_clean_build_gives_after_every_other_kind_of_run(
     )
     chain(step)
     check(step, clean_build(shop.lines.values(), returns=True), fields=fields)
+
+
+def test_a_mart_that_was_not_rebuilt_keeps_its_earlier_tags(
+    shop: Shop, request: pytest.FixtureRequest
+) -> None:
+    """Whatever the project's files say by then, until a run builds it."""
+    runs = Runs(shop, request)
+    shop.holds(*FIRST_LINES)
+    shop.edit(
+        "marts/fct_customer_days.sql",
+        ('materialized="incremental"', 'materialized="table"'),
+    )
+    step = "a table"
+    runs.chain(step)
+    runs.check(step, clean_build(shop.lines.values()))
+
+    shop.edit(
+        "marts/fct_customer_days.sql",
+        ("max(customer_email) as", "sha256(max(customer_email)) as"),
+    )
+    shop.edit(
+        "marts/marts.yml",
+        (
+            "          policy_tags: [pii]\n          declassify: { cost: No price }",
+            "          declassify: { pii: Hashed, cost: No price }",
+        ),
+    )
+    shop.commit()
+    fields = ("order_date", "customer_id", "customer_email")
+    viewer = Reader(request.getfixturevalue("api"), VIEWER)
+    for arguments in ({"exclude": MART}, {"select": "int_order_lines"}):
+        held = shop.chain(**arguments)
+        emails = [email for *_, email in viewer.rows(*fields)]
+        assert emails and all(map(HASH.fullmatch, emails)), (arguments, emails)
+        # Publishing would lock the column, so the served run stays.
+        assert held.status == "failed", arguments
+        for part in ("new_locks_held", "customer_email in an earlier run", f"{MART}+"):
+            assert part in str(held.error), held.error
+
+    runs.chain("a run that builds it", select=MART)
+    emails = [email for *_, email in viewer.rows(*fields)]
+    assert emails
+    assert all(re.fullmatch(r"[0-9a-f]{64}", email) for email in emails)

@@ -3817,6 +3817,28 @@ from runtime resolution to the merge.
   even where that model's column of the same name carried the tag. Rebuild the
   model in each case. An incremental model that never names its own table is
   judged by its present SQL alone.
+- **A model a run did not build keeps its earlier tags, 15 December 2026.** A
+  selection, an `exclude`, a `state:` selector that matches little or a failed
+  build leaves a model's table or view as an earlier run built it, whatever the
+  project's files say by then. So each of its columns keeps every tag its last
+  build recorded for it, and every tag a run since declared on it or locked it
+  with, and no declassify clears one until a run builds the model
+  (`unbuilt_models`, `Earlier.unbuilt`). Models that read it in this run take those tags too. Its
+  last build is enough, from nothing or not, since that run's lineage step judged
+  all the rows the model had. A rollback past that build ends the trust in it,
+  and a mart counts only builds that were published. Where no record explains the
+  rows, every column may hold every tag, a declassified one included: the model
+  has a relation and no build on record, another model has had its table, or a
+  build that was stopped or that nothing judged may have written it since, at
+  this commit or another. A table this run did not build has read none of the
+  rows other such models hold, so it takes nothing from them; a view does. So
+  does a table whose last build was a selection by a core before this rule, which
+  took the tags of what it read from the files. The rule covers the project's own
+  models, whose builds the runs record, and not its snapshots or the models of a
+  package. A tag first declared after a model's last build is in no earlier
+  record, as above: in the run that declares it, build that model and every model
+  that reads it, views included. A project that removes its last policy tag
+  leaves doubt no tag to name: run a whole chain with that change.
 - **A failed dbt build is judged for the rows it left, 15 December 2026.** dbt
   writes a model before it tests it, so the chain runs the same check on the
   failed build, with the SQL that build ran and never a new compile of it, and

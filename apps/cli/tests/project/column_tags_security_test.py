@@ -1611,3 +1611,78 @@ def test_a_declassify_of_a_value_passed_through_still_does_not_count() -> None:
     found["nodes"]["model.t.stg"]["columns"]["kind"] = column("kind", "pii")
 
     assert event_gaps(found) == {("events.kind", "pii")}
+
+
+# A model a run did not build: its table or view is as an earlier run left it,
+# and the SQL and YAML beside it say nothing of those rows.
+
+
+def unbuilt(
+    *, stored: bool = False, **columns: Mapping[str, str]
+) -> Mapping[str, Earlier]:
+    rows = {name.replace("every", "*"): tags for name, tags in columns.items()}
+    return {"model.t.stg": Earlier({}, {}, rows, stored)}
+
+
+def stg_and_mart(*mart: dict[str, object]) -> dict[str, Any]:
+    """stg hashes the email now, and the mart reads both its columns."""
+    return manifest(
+        {
+            "model.t.stg": model(
+                "stg",
+                [SOURCE],
+                f"select id, md5(email) as email from {SRC}",
+                column("id"),
+                column("email", declassify={"pii": "hashed"}),
+            ),
+            "model.t.mart": model(
+                "mart", ["model.t.stg"], "select id, email from {{ ref('stg') }}", *mart
+            ),
+        }
+    )
+
+
+def test_a_model_no_run_built_keeps_the_tags_of_its_rows() -> None:
+    found = stg_and_mart(column("id"), column("email"))
+    assert event_gaps(found) == set()
+    earlier = unbuilt(email={"pii": "stg.email in an earlier run"})
+    lineage = trace_lineage(found, {"pii", "salary"}, "duckdb", earlier=earlier)
+    assert {(gap.column.address, gap.tag) for gap in lineage.gaps} == {
+        ("stg.email", "pii"),
+        ("mart.email", "pii"),
+    }
+    for gap in lineage.gaps:
+        what, suggestion = gap_text(gap)
+        assert "did not build stg" in what
+        assert '{"select": "stg+"}' in suggestion
+
+
+def test_rows_nothing_explains_hold_every_tag_whatever_is_declassified() -> None:
+    every = {"pii": "no record", "salary": "no record"}
+    found = stg_and_mart(column("id"), column("email", "pii"))
+    assert event_gaps(found, unbuilt(every=every)) == {
+        ("stg.id", "pii"),
+        ("stg.id", "salary"),
+        ("stg.email", "pii"),
+        ("stg.email", "salary"),
+        ("mart.id", "pii"),
+        ("mart.id", "salary"),
+        ("mart.email", "salary"),
+    }
+
+
+@pytest.mark.parametrize("stored", [True, False], ids=["table", "view"])
+def test_a_table_no_run_built_takes_nothing_from_another_models_old_rows(
+    stored: bool,
+) -> None:
+    """Its own record says what its rows hold. A view reads them each time."""
+    found = stg_and_mart(column("id"), column("email"))
+    earlier = {
+        **unbuilt(email={"pii": "stg.email in an earlier run"}),
+        "model.t.mart": Earlier({}, {}, {}, stored),
+    }
+    below = set() if stored else {("mart.email", "pii")}
+    assert event_gaps(found, earlier) == {("stg.email", "pii")} | below
+    # A tag its SQL of now reaches counts as it does without any record.
+    found["nodes"]["model.t.stg"]["columns"]["email"] = column("email", "pii")
+    assert event_gaps(found, earlier) == {("mart.email", "pii")}

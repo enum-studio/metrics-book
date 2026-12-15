@@ -102,6 +102,25 @@ compiled SQL means removing this exclusion.
 Stops being right when catalog must describe definitions from a different
 target than the published build, or dbt changes its no-compile artifact contract.
 
+## Judge a model a run did not build by its last build
+
+A partial run publishes marts it did not build, while the project's files
+describe the next build of those marts. So a mart that was not rebuilt keeps its
+earlier tags: what the lineage step of its last build recorded for each column,
+plus what a later run declared or locked (`earlier_tags` in `jobs/policy_tag_lineage.py`).
+A declassify starts to count when a run builds the model.
+
+The last build is enough. Asking for a rebuild from nothing, as for a model that
+reads its own table, would lock every column of a project that upgrades and then
+runs a selection, and it would prove nothing more: the last build's step judged
+all the rows. A core before this rule did not judge what a selection read, so
+its tables also take the tags of their sources. Refusing a selection that leaves a changed model out was rejected
+too, since it would stop runs whose tags did not change.
+
+Stops being right when something other than a recorded dbt build writes a model's
+rows, or when the runner keeps the SQL each relation was built from and can judge
+that instead.
+
 ## Trace a model's columns again only when something it reads changed
 
 A partial run builds a few models, yet the check in front of publish covers
