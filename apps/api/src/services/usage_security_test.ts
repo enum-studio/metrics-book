@@ -38,6 +38,8 @@ const PEOPLE = ["alice", "bob", "carol", "dave", "erin", "frank"].map(
 );
 const GROWTH = `growth_${tag}`;
 const SMALL = `small_${tag}`;
+/** An access role with an old home: no team, whatever the rollup stored. */
+const OLD = `old_${tag}`;
 
 const authorizer: Authorizer = {
   hasAdminPermission: () => Promise.resolve(true),
@@ -82,8 +84,19 @@ const app = createApp({
   engineHealth: () => Promise.resolve({ ok: true }),
   logger,
   auth,
-  resourceUsage: createResourceUsage({ pool, visibility, audit }),
-  usageReport: createUsageReport({ pool, act, audit, visibility }),
+  resourceUsage: createResourceUsage({
+    pool,
+    visibility,
+    audit,
+    teams: [GROWTH, SMALL],
+  }),
+  usageReport: createUsageReport({
+    pool,
+    act,
+    audit,
+    visibility,
+    teams: [GROWTH, SMALL],
+  }),
 });
 
 async function seedRead(
@@ -133,9 +146,13 @@ function seed() {
       ["usage".padEnd(40, "0")],
     );
     await migrator.query(
-      "insert into team_home (role, heading, updated_by) values ($1, $2, 'test')",
-      [GROWTH, "Growth team"],
+      "insert into team_home (role, heading, updated_by) values ($1, $2, 'test'), ($3, $4, 'test')",
+      [GROWTH, "Growth team", OLD, "Old lens"],
     );
+    for (const who of PEOPLE.slice(0, 3))
+      await seedRead(REPORT, who, "person", OLD, "report", "report");
+    // One of them read it through another door without a team: still one person.
+    await seedRead(REPORT, PEOPLE[0] ?? "", "person", null, "web", "report");
     // SEEN: three growth readers, two small-team readers and one without a team.
     for (const who of PEOPLE.slice(0, 3))
       await seedRead(SEEN, who, "person", GROWTH);
@@ -224,6 +241,19 @@ it("returns counts for one visible resource and never a principal id", async () 
   for (const id of [...PEOPLE, `mcp:${PEOPLE[0] ?? ""}`, `sa-bot-${tag}`])
     expect(seen(body)).not.toContain(id);
   expect(seen(body)).not.toContain("principal");
+});
+
+it("names no access role as a team, however many of its people read", async () => {
+  await seed();
+  const { cookie } = await signIn(["viewer"]);
+  const resource = await json(await get(cookie, `/usage/report/${REPORT}`));
+  expect(resource.teams).toEqual([
+    { team: "other", label: "Other", people: 3 },
+  ]);
+  const admin = await signIn(["admin"]);
+  const report = await json(await get(admin.cookie, "/admin/usage?range=90d"));
+  expect(seen(report.teams)).toContain(GROWTH);
+  expect(seen(report)).not.toContain(OLD);
 });
 
 it("folds teams under three readers into Other and drops an Other under three", async () => {
@@ -363,7 +393,13 @@ const person = (roles: string[]): Principal => ({
 });
 
 it("refuses the usage report to service accounts and to impersonation", async () => {
-  const report = createUsageReport({ pool, act, audit, visibility });
+  const report = createUsageReport({
+    pool,
+    act,
+    audit,
+    visibility,
+    teams: [GROWTH, SMALL],
+  });
   const query = new Map<string, string[]>();
   const service: Principal = { ...person(["admin"]), kind: "service_account" };
   await expect(report.read(service, randomUUID(), query)).rejects.toMatchObject(
@@ -630,6 +666,7 @@ const staffOnly: Authorizer = {
     ),
 };
 const subUsage = createResourceUsage({
+  teams: [],
   pool,
   audit,
   visibility: createUsageVisibility({

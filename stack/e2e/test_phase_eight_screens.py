@@ -81,7 +81,7 @@ def screens(request: pytest.FixtureRequest) -> E2eStack:
                 "kind": "create",
                 "email": MEMBER,
                 "provider": "dev",
-                "roles": ["viewer"],
+                "roles": ["viewer", "marketing"],
                 "attributes": {},
             },
         )
@@ -304,7 +304,7 @@ def test_team_home_matches_person_cli(
         admin.set_default_timeout(60_000)
         page = admin.new_page()
         sign_in(page, "dev@metrics-book.test")
-        page.goto("/admin/curation?team=viewer")
+        page.goto("/admin/curation?team=marketing")
         page.get_by_label("Heading", exact=True).fill("Our sample team")
         page.get_by_label("Item kind").select_option("metric")
         page.get_by_label("Target", exact=True).fill(METRIC)
@@ -320,7 +320,7 @@ def test_team_home_matches_person_cli(
         home = member.request.get("/api/v1/me/home")
         assert home.status == 200
         (section,) = home.json()["sections"]
-        assert section["role"] == "viewer"
+        assert section["role"] == "marketing"
         assert [item["target_name"] for item in section["items"]] == [METRIC]
         page.goto("/catalog")
         expect(page.get_by_role("heading", name="Our sample team")).to_have_count(0)

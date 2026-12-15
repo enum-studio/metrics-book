@@ -717,6 +717,8 @@ an access change too: an agent runs it only when a person tells them to, and
 gives the link to that person alone.
 
 Read team homes with `mb curation home --json` or `mb curation teams view ROLE`.
+A team is a role named under `teams:` on a group in `shell.yml`; only those have
+a home, alert editors and team alerts. Access roles such as viewer are no teams.
 Agents do not run curation-changing commands unless a person tells them to.
 Curation writes use the same explicit access:write grant and local dry-run.
 Restore requires fresh sign-in and resolves curation against served definitions.
@@ -1104,8 +1106,12 @@ dimension. `views: [points, heatmap, clusters]` adds a view picker,
 opens an entity page as on a table. Set `dataset` when several datasets hold
 the points; `mb check` refuses a map no one dataset answers
 (`pages.map_dataset`). The query leaves out points without a latitude or longitude, and the public
-demo shows at most 2,000 points. The basemap is Natural Earth's countries at 1:50m, bundled with the
-app, so a map never fetches tiles and has no street-level detail. Markdown and
+demo shows at most 2,000 points. Without `places` the basemap is Natural Earth's countries at 1:50m,
+with no street-level detail. `places` gives streets: 1 to 30 entries such as
+`{name: Lisbon, bounds: {west: -9.25, south: 38.68, east: -9.08, north: 38.80}}`, each side 0.01 to 5
+degrees (`pages.map_places`). The map opens on the first. The `map_tiles` job fetches the tiles from
+OpenStreetMap data after the deploy and the stack serves them, so a page loads nothing from another site.
+Every signed-in reader can read the bounds and district names of all listed places, so list no secret location. Markdown and
 `get_page` give the map's top 50 points by its first metric as a table, with a link to the CSV of
 every point read when the page allows CSV.
 

@@ -29,6 +29,31 @@ describe("slots", () => {
     expect([pool.held, pool.waiting]).toEqual([0, 0]);
   });
 
+  it("holds one owner to its own cap and serves another past its waiters", async () => {
+    const pool = slots(3, 1_000, 2);
+    const first = await pool.hold("a");
+    const second = await pool.hold("a");
+    const order: string[] = [];
+    const waiter = (owner: string) =>
+      pool.hold(owner).then((release) => {
+        order.push(owner);
+        return release;
+      });
+    const third = waiter("a");
+    const other = await pool.hold("b");
+    expect([pool.held, pool.waiting]).toEqual([3, 1]);
+    const another = waiter("c");
+    other();
+    // The slot goes past a's waiter, whose owner is at its cap.
+    (await another)();
+    expect(order).toEqual(["c"]);
+    first();
+    (await third)();
+    second();
+    expect([pool.held, pool.waiting]).toEqual([0, 0]);
+    expect(() => slots(3, 1, 0)).toThrow("at least 1");
+  });
+
   it("counts only the first call of a release", async () => {
     const pool = slots(1, 1_000);
     const release = await pool.hold();

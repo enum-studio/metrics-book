@@ -161,6 +161,7 @@ const curated = {
       heading: "Finance",
       items: [],
       item_count: 0,
+      declared: true,
       revision: "1",
     },
   ],

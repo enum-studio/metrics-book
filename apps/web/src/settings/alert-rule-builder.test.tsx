@@ -299,6 +299,7 @@ it("keeps the selected metric in a read-only example from the catalog", () => {
 const TEAM: AlertTeam = {
   role: "finance",
   member_count: 12,
+  declared: true,
   editors: [
     { id: "ana", name: "Ana" },
     { id: "bo", name: "Bo" },
@@ -310,6 +311,7 @@ it("offers one Who gets it chooser: only me, each team the person edits, then th
   const builder = renderBuilder(false, "sales.net_revenue", undefined, [
     TEAM,
     { ...TEAM, role: "marketing", can_edit: false },
+    { ...TEAM, role: "viewer", declared: false },
   ]);
   try {
     const choices = Array.from(

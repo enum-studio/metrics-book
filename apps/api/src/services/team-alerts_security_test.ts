@@ -37,9 +37,18 @@ const catalog = createCatalogService({
   catalog: datasets,
   reports: { visibleReportIds: () => Promise.resolve([]) },
 });
-const deps = { pool, audit, catalog, gitSha: "test", datasets, authorizer };
+const deps = {
+  pool,
+  audit,
+  catalog,
+  gitSha: "test",
+  datasets,
+  authorizer,
+  teams: ["finance", "partners"],
+};
 const service = createTeamAlerts(deps);
 const editors = createAlertEditors({
+  teams: deps.teams,
   pool,
   authorizer,
   baseUrl: new URL(BASE),
@@ -391,6 +400,7 @@ it("skips a denied team and records one list decision across all roles", async (
   try {
     const filtered = createTeamAlerts({
       ...deps,
+      teams: ["finance", "viewer"],
       authorizer: createAuthorizer(denied.url),
     });
     const listed = await filtered.list(editor, randomUUID());
@@ -712,4 +722,102 @@ it("rejects unsupported credentials and MCP without consent before a write", asy
       people: [],
     }),
   ).rejects.toMatchObject({ code: "access.scope_required" });
+});
+
+it("gives alerts and editors to declared teams only, and lets what an access role has left be removed", async () => {
+  const outsider = people.outsider?.principal;
+  if (!outsider) throw new Error("Missing outsider");
+  const asTeam = createAlertEditors({
+    teams: ["viewer"],
+    pool,
+    authorizer,
+    baseUrl: new URL(BASE),
+  });
+  const admin = people.admin?.principal;
+  if (!admin) throw new Error("Missing admin");
+  const set = (body: object, service = editors, request = randomUUID()) =>
+    service.change(admin, request, { role: "viewer", ...body });
+  const refused = async (body: object) => {
+    const request = randomUUID();
+    await expect(set(body, editors, request)).rejects.toMatchObject(unknown);
+    const { rows } = await pool.query(
+      "select decision,status from audit_event where request_id=$1",
+      [request],
+    );
+    expect(rows).toEqual([{ decision: "deny", status: unknown.code }]);
+  };
+  const unknown = { status: 400, code: "alert_editors.unknown_team" };
+  await refused({ revision: "0", people: [outsider.id] });
+  const rows = async () =>
+    (await editors.list(admin, randomUUID())).teams.map((team) => [
+      team.role,
+      team.declared,
+    ]);
+  expect(await rows()).toEqual([
+    ["finance", true],
+    ["partners", true],
+  ]);
+  const own = async () =>
+    (await service.list(outsider, randomUUID())).teams.map(({ role }) => role);
+  expect(await own()).toEqual([]);
+
+  // As if the role had been a team before: it has editors and an alert, and
+  // is listed last.
+  const asTeamAlerts = createTeamAlerts({ ...deps, teams: ["viewer"] });
+  await set({ revision: "0", people: [outsider.id] }, asTeam);
+  const left = [
+    ["finance", true],
+    ["partners", true],
+    ["viewer", false],
+  ];
+  expect(await rows()).toEqual(left);
+  const created = await request(
+    "outsider",
+    "POST",
+    "/teams/viewer/alerts",
+    body,
+  );
+  expect(created.status).toBe(400);
+  const refusal = await created.text();
+  expect(JSON.parse(refusal)).toMatchObject({
+    error: unknown.code,
+    value: "viewer",
+  });
+  // An editor is no admin: the refusal names no team they are not in.
+  expect(refusal).not.toMatch(/finance|partners/u);
+  await asTeamAlerts.change(
+    outsider,
+    randomUUID(),
+    "viewer",
+    null,
+    body,
+    "create",
+  );
+  // With the alert left and its last editor gone, an editor can be appointed
+  // again: nobody else can remove the alert.
+  await set({ revision: "1", people: [] });
+  expect(await rows()).toEqual(left);
+  await set({ revision: "2", people: [outsider.id] });
+  const { rows: alerts } = await pool.query<{ id: string; revision: string }>(
+    "select id,revision from team_alert_rule where role='viewer'",
+  );
+  expect(alerts).toHaveLength(1);
+  for (const alert of alerts)
+    await service.change(
+      outsider,
+      randomUUID(),
+      "viewer",
+      alert.id,
+      { revision: alert.revision },
+      "delete",
+    );
+  // Without one, editors only go: nobody new, then the last one.
+  const another = people.member?.principal;
+  if (!another) throw new Error("Missing member");
+  await refused({ revision: "3", people: [outsider.id, another.id] });
+  await set({ revision: "3", people: [] });
+  expect(await rows()).toEqual([
+    ["finance", true],
+    ["partners", true],
+  ]);
 });

@@ -47,6 +47,7 @@ const jobs = new pg.Pool({ connectionString: roleUrl("jobs_rw") });
 const audit = createAuditLog(auditPool, pool);
 const questionDeps: Parameters<typeof createQuestions>[0] = {
   ui: DEFAULT_UI,
+  teams: [TEAM, `ghost${tag}`, `qlate${tag}`],
   pool,
   audit,
   authorizer: createAuthorizer(cerbosUrl()),
@@ -943,6 +944,7 @@ it("audits each write with its change, and a refused write leaves a deny row and
   expect(rows).toEqual([{ decision: "deny", status: "invalid_body" }]);
   // A failing audit write keeps the change from landing.
   const broken = createQuestions({
+    teams: [TEAM],
     ui: DEFAULT_UI,
     pool,
     audit: { record: () => Promise.reject(new Error("audit down")) },
@@ -1315,6 +1317,34 @@ it("sends a question to the admins when the owner tag names no team anyone holds
     await migrator.query("delete from catalog_node where id=$1", [
       `metric:${ghost}`,
     ]);
+  }
+});
+
+it("sends a question to the admins when the owner tag names an access role, held or not", async () => {
+  const held = `access${tag}`;
+  await person([held]);
+  for (const role of [held, `unheld${tag}`]) {
+    const owned = `${open}.${role}`;
+    await migrator.query(
+      "insert into catalog_node(id,kind,layer,name,label,dataset,datasets,attrs) values($1,'metric','semantic',$4,'Role owned',$2,array[$2],$3::jsonb)",
+      [
+        `metric:${owned}`,
+        open,
+        JSON.stringify({ tags: [`owner:${role}`] }),
+        role,
+      ],
+    );
+    try {
+      const asked = await ask(await person(["viewer"]), "metric", owned);
+      expect(asked.routed_to).toEqual({ kind: "admins", label: "the admins" });
+    } finally {
+      await migrator.query("delete from question where resource_key=$1", [
+        owned,
+      ]);
+      await migrator.query("delete from catalog_node where id=$1", [
+        `metric:${owned}`,
+      ]);
+    }
   }
 });
 

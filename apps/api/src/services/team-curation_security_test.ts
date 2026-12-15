@@ -47,6 +47,27 @@ const edit = (role: string, revision = "0", items: object[] = [metric]) => ({
   heading: null,
   items,
 });
+/** The project's teams: each role these tests curate. */
+const TEAMS = [
+  "finance_viewer",
+  "sales_viewer",
+  "absent",
+  "denied",
+  "foreign",
+  "rollback",
+  "invalid_heading",
+  "report_home",
+  "refused_report",
+  "ordered_area",
+  "revoked",
+  "revoked_session",
+  "revoked_connection",
+  "deleted_session",
+  "new_home",
+  "extra_field",
+  "hidden_slots",
+  "over_cap",
+];
 const apply = (body: unknown, principal = actor) =>
   service.change(principal, randomUUID(), body);
 beforeAll(async () => {
@@ -98,6 +119,7 @@ beforeAll(async () => {
   };
   deps = {
     ui: DEFAULT_UI,
+    teams: TEAMS,
     pool,
     authorizer,
     baseUrl: new URL("http://localhost:3000"),
@@ -1094,6 +1116,7 @@ it("refuses a curated sub page whose parent the curator may not view", async () 
       audit: createAuditLog(auditPool, pool),
     });
     const curation = createTeamCuration({
+      teams: TEAMS,
       ui: DEFAULT_UI,
       pool,
       authorizer,
@@ -1133,4 +1156,88 @@ it("refuses a curated sub page whose parent the curator may not view", async () 
     await auditPool.end();
     policy.close();
   }
+});
+
+it("lists the declared teams in the project's order and refuses to curate any other role", async () => {
+  await owner.query(
+    "insert into team_home(role,heading,updated_by) values('viewer','Everyone','test'),('cleared',null,'test')",
+  );
+  const curation = createTeamCuration({
+    ...deps,
+    teams: ["zebra", "sales_viewer", "alpha"],
+  });
+  const list = async (query: object = {}) =>
+    await curation.read(actor, randomUUID(), null, {
+      manage: "true",
+      ...query,
+    });
+  const all = (await list()).sections;
+  // The project's order first, curated or not, then what is left of others.
+  expect(all.slice(0, 3).map(({ role }) => role)).toEqual([
+    "zebra",
+    "sales_viewer",
+    "alpha",
+  ]);
+  expect(all.slice(0, 3).every(({ declared }) => declared)).toBe(true);
+  expect(all[0]).toMatchObject({ revision: "0", item_count: 0, heading: null });
+  const left = all.slice(3);
+  expect(left.map(({ role }) => role)).toEqual(
+    left.map(({ role }) => role).toSorted(),
+  );
+  expect(left.some(({ declared }) => declared)).toBe(false);
+  expect(left.map(({ role }) => role)).toContain("viewer");
+  expect(left.map(({ role }) => role)).not.toContain("cleared");
+  // One section a page walks the same list.
+  const walked: string[] = [];
+  let cursor: string | undefined;
+  do {
+    const page = await list({ limit: "1", ...(cursor && { cursor }) });
+    walked.push(...page.sections.map(({ role }) => role));
+    cursor = page.next_cursor ?? undefined;
+  } while (cursor !== undefined);
+  expect(walked).toEqual(all.map(({ role }) => role));
+
+  const requestId = randomUUID();
+  await expect(
+    curation.change(actor, requestId, edit("viewer", "1")),
+  ).rejects.toMatchObject({
+    status: 400,
+    code: "curation.unknown_team",
+    field: "role",
+    value: "viewer",
+    suggestion:
+      "Use one of the project's teams: zebra, sales_viewer, alpha. Declare another as teams: [name] on a group in shell.yml.",
+  });
+  expect(
+    (
+      await owner.query(
+        "select decision,status from audit_event where request_id=$1",
+        [requestId],
+      )
+    ).rows,
+  ).toEqual([{ decision: "deny", status: "curation.unknown_team" }]);
+  // Nobody without the permission learns which roles are teams.
+  await expect(
+    curation.change(member, randomUUID(), edit("viewer", "1")),
+  ).rejects.toMatchObject({ code: "access.admin_required" });
+  await expect(
+    curation.read(actor, randomUUID(), "never_saved", { manage: "true" }),
+  ).rejects.toMatchObject({ code: "curation.unknown_team" });
+  await expect(
+    curation.read(member, randomUUID(), "never_saved", {}),
+  ).rejects.toMatchObject({ code: "curation.target_unavailable" });
+
+  // The home saved before can still be read and cleared, and is then gone.
+  expect(
+    (await curation.read(actor, randomUUID(), "viewer", { manage: "true" }))
+      .sections[0],
+  ).toMatchObject({ heading: "Everyone", declared: false });
+  await curation.change(actor, randomUUID(), {
+    kind: "clear",
+    role: "viewer",
+    revision: "1",
+  });
+  expect((await list()).sections.map(({ role }) => role)).not.toContain(
+    "viewer",
+  );
 });
