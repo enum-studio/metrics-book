@@ -524,7 +524,7 @@ Why this shape:
 - **A laptop keeps half.** `mb dev up` sizes to half the Docker host and never
   subtracts other containers, so parallel test stacks on one machine size
   alike and a developer's other work keeps the rest.
-- **anfra scales too.** Every query runs there, and anfra 0.25 documents no
+- **anfra scales too.** Every query runs there, and anfra 0.26 documents no
   memory, thread or worker setting of its own, only "at least 512 MB"
   (anfra.ai/docs/self-host), so its container limit is what bounds it. Builds
   usually run at night and queries in the day, but both limits are ceilings
@@ -632,7 +632,7 @@ Why each rule:
   api's memory, and the api refuses at start a count its heap cannot hold,
   naming the count that fits. At 2 GiB with 14 slots, 28 concurrent builds of
   about 7 MiB each peaked at 377 MiB with no OOM event. The cap of 6 comes
-  from anfra, not memory: anfra 0.25 compiles one query at a time, and one
+  from anfra, not memory: anfra 0.26 compiles one query at a time, and one
   cold page with 15 queries in flight ran slower than with 3 (a 13-table page
   65 to 110 ms slower, anfra CPU 960 to 1,420 ms). So one page read sends at
   most 3 to anfra at once (`PAGE_READ_ANFRA_LANES`, its gate), and 6 lets two

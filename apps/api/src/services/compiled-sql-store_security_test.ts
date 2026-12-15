@@ -84,7 +84,7 @@ function apiProcess(
     engine: {
       weekStarts: "monday",
       status: () =>
-        Promise.resolve({ ok: true, version: options.version?.() ?? "0.25.1" }),
+        Promise.resolve({ ok: true, version: options.version?.() ?? "0.26.0" }),
       compile: async ({ dataset, aql, input }) => {
         compiles.push(aql);
         const sql =
@@ -417,7 +417,7 @@ describe("held SQL that ran without a compile", () => {
   it("is dropped when anfra restarts or its version changes, a compile on its way in too", async () => {
     const asked = request();
     const key = compiledSqlKey(asked);
-    let version = "0.25.1";
+    let version = "0.26.0";
     const own = apiProcess({ version: () => version });
     const before = compiled(asked, SQL);
     own.store.set(key, before);

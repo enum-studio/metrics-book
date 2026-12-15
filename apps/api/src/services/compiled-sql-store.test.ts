@@ -82,7 +82,7 @@ function apiProcess(
     engine: {
       weekStarts: "monday",
       status: () =>
-        Promise.resolve({ ok: true, version: options.version ?? "0.25.1" }),
+        Promise.resolve({ ok: true, version: options.version ?? "0.26.0" }),
       compile: ({ dataset, aql, referenceTime }) => {
         compiles.push(
           aql === DATASET_PROBE
@@ -143,7 +143,7 @@ describe("compiled SQL shared across api processes", () => {
     expect(await stored(1)).toEqual([
       {
         key: sales.key,
-        compiler: "anfra 0.25.1; week monday",
+        compiler: "anfra 0.26.0; week monday",
         sql: "select 1",
       },
     ]);

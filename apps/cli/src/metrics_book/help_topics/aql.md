@@ -82,7 +82,7 @@ break it down by a field it modifies.
 A metric that calls `unique()` averages over a list of rows. With no
 breakdown, `unique(dim_ecommerce_high_level__dates.calendar_date)` lists every
 day of the dates model. Broken down by a second dimension that several facts
-share, anfra 0.25 lists the (dimension, day) pairs of one model: the one with
+share, anfra 0.26 lists the (dimension, day) pairs of one model: the one with
 the fewest joins, then the first in the dataset's `models:`, whichever fact
 the metric sums. A one_to_one join counts both ways, whichever side it is
 written from, and the dimensions compete too. A path through a
@@ -107,7 +107,9 @@ their pins together do not clear them all, it is one finding per breakdown
 instead, each with its own `own`, `candidates` and suggestion.
 Known limit: a `one_to_one` partner with missing rows narrows the list
 without a warning.
-anfra tracks the rule at https://github.com/holistics/anfra/issues/210.
+anfra's maintainers call two equally short paths ambiguous and advise
+switching the other fact's join off; naming the metric's own joins does not
+choose (https://github.com/holistics/anfra/issues/210).
 Fix the definition in git: start from the metric's fact, such as
 `fct_marketing_base__ad_spend | group(dim_ecommerce_high_level__dates.calendar_date) | select(x: sum(fct_marketing_base__ad_spend.marketing_spend_excl_vat_eur)) | avg(x)`,
 to average over that fact's own days, or switch the other fact's join to the

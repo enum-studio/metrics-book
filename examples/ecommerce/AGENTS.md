@@ -405,7 +405,7 @@ For the semantic layer:
 - `mb check` refuses a `tier:north_star` or `tier:driver` metric that no golden
   query asks for; add one to `semantic/golden_queries/<dataset>.yml`.
 - `unique(<dimension>.<field>)` broken down by a second dimension that several
-  facts share lists the rows of one fact: anfra 0.25 takes the fewest joins,
+  facts share lists the rows of one fact: anfra 0.26 takes the fewest joins,
   then the first in the dataset's `models:`, not the fact the metric sums.
   `mb check` warns with `semantic.unique_source_other_fact` and names both.
   Switch the other fact's joins off in the definition with
