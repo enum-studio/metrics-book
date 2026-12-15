@@ -7,6 +7,16 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 ## Unreleased
 
+A `map` block takes `places`, the places it shows in street detail:
+`{name: Lisbon, bounds: {west: -9.25, south: 38.68, east: -9.08, north: 38.80}}`.
+A new job, `map_tiles`, cuts their tiles from a daily build of OpenStreetMap
+and stores them in Postgres, and the api serves them at
+`GET /api/v1/map-tiles`, so a page still loads nothing from another site. A
+city takes about 8 to 45 MB. `MAP_TILES_MAX_BYTES` on the jobs container (1 GiB
+by default) bounds the set. The job reads `https://build.protomaps.com`: allow
+that host if you limit what the jobs container can reach. A project whose maps
+name no places fetches nothing.
+
 A table's Total row can cover the rows it shows: `totals: rows`. Each metric is
 worked out again over those rows, by one query per dataset narrowed to their
 keys, so a rate or a distinct count over the rows is right, and the row is

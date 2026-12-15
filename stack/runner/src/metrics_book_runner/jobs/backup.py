@@ -133,6 +133,8 @@ def run(context: JobContext) -> None:
                         "--exclude-table-data=query_execution",
                         "--exclude-table-data=compiled_sql",
                         "--exclude-table-data=kept_answer",
+                        "--exclude-table-data=map_tile",
+                        "--exclude-table-data=map_tile_set",
                         "--exclude-table-data=catalog_model_sql",
                         "--exclude-table-data=catalog_dbt_test_sql",
                         "--exclude-table-data=catalog_model_preview",

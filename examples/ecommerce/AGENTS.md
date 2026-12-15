@@ -1042,8 +1042,12 @@ from several datasets: the main one (`dataset`, else the first in column order
 that answers a metric and holds the rows, label, dimension columns and segments)
 decides the rows, and each other dataset is one more query joined on the row
 key, with an empty cell where nothing matches. `totals: true` adds a Total row:
-each metric over every row by its own query, one per dataset, never a sum of
-the rows; search does not change it. `mb check` refuses a dataset that lacks
+each metric over every row the page's filters select, by its own query, one
+per dataset, never a sum of the rows. `totals: rows` adds a Total of the rows
+the table shows instead, headed `Total of N rows`: each dataset's query is
+narrowed to those rows' keys, so a rate over the rows stays right. It covers at
+most 1,000 rows; past that, or when the row key is masked, empty or a date, the
+table says why it has no total. A `percent_of_total` metric reads 100% there. Search changes neither. `mb check` refuses a dataset that lacks
 the rows, a filter the page shows or the entity parameter
 (`pages.table_dataset`, naming the metric, dataset and field), `totals` with
 `segments` (`pages.table_totals`), a label outside the rows' model
@@ -1059,8 +1063,12 @@ dimension. `views: [points, heatmap, clusters]` adds a view picker,
 opens an entity page as on a table. Set `dataset` when several datasets hold
 the points; `mb check` refuses a map no one dataset answers
 (`pages.map_dataset`). The query leaves out points without a latitude or longitude, and the public
-demo shows at most 2,000 points. The basemap is Natural Earth's countries at 1:50m, bundled with the
-app, so a map never fetches tiles and has no street-level detail. Markdown and
+demo shows at most 2,000 points. Without `places` the basemap is Natural Earth's countries at 1:50m,
+with no street-level detail. `places` gives streets: 1 to 30 entries such as
+`{name: Lisbon, bounds: {west: -9.25, south: 38.68, east: -9.08, north: 38.80}}`, each side 0.01 to 5
+degrees (`pages.map_places`). The map opens on the first. The `map_tiles` job fetches the tiles from
+OpenStreetMap data after the deploy and the stack serves them, so a page loads nothing from another site.
+Every signed-in reader can read the bounds and district names of all listed places, so list no secret location. Markdown and
 `get_page` give the map's top 50 points by its first metric as a table, with a link to the CSV of
 every point read when the page allows CSV.
 

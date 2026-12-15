@@ -53,6 +53,7 @@ rules:
         - "/stack/runner/src/metrics_book_runner/entry.py" # Drop root to the worker uid through setpriv
         - "/stack/runner/src/metrics_book_runner/report.py" # Report API HTTP.
         - "/stack/runner/src/metrics_book_runner/catalog/embed.py" # Fixed embedding HTTP.
+        - "/stack/runner/src/metrics_book_runner/map_tiles/archive.py" # Range reads of one fixed map tile host.
         - "/stack/runner/src/metrics_book_runner/jobs/report_previews.py" # Preview HTTP and isolated renderer processes.
         - "/stack/runner/src/metrics_book_runner/cli.py" # Supervise runner processes.
         - "/stack/runner/src/metrics_book_runner/context.py" # Record isolated subprocess steps.

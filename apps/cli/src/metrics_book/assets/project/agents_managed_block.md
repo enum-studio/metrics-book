@@ -1061,8 +1061,12 @@ dimension. `views: [points, heatmap, clusters]` adds a view picker,
 opens an entity page as on a table. Set `dataset` when several datasets hold
 the points; `mb check` refuses a map no one dataset answers
 (`pages.map_dataset`). The query leaves out points without a latitude or longitude, and the public
-demo shows at most 2,000 points. The basemap is Natural Earth's countries at 1:50m, bundled with the
-app, so a map never fetches tiles and has no street-level detail. Markdown and
+demo shows at most 2,000 points. Without `places` the basemap is Natural Earth's countries at 1:50m,
+with no street-level detail. `places` gives streets: 1 to 30 entries such as
+`{name: Lisbon, bounds: {west: -9.25, south: 38.68, east: -9.08, north: 38.80}}`, each side 0.01 to 5
+degrees (`pages.map_places`). The map opens on the first. The `map_tiles` job fetches the tiles from
+OpenStreetMap data after the deploy and the stack serves them, so a page loads nothing from another site.
+Every signed-in reader can read the bounds and district names of all listed places, so list no secret location. Markdown and
 `get_page` give the map's top 50 points by its first metric as a table, with a link to the CSV of
 every point read when the page allows CSV.
 

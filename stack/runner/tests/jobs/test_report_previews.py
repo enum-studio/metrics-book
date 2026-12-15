@@ -210,6 +210,9 @@ def test_page_preview_allowlist_is_exact(tmp_path: Path) -> None:
         # A guide's bridge and drivers blocks read their metric's explanation.
         "/api/v1/metrics/orders/net_sales/bridge",
         "/api/v1/metrics/orders/net_sales/drivers",
+        # A map block's streets.
+        "/api/v1/map-tiles",
+        "/api/v1/map-tiles/0123456789abcdef/10/487/391",
     ):
         assert policy.allowed("GET", path), path
         assert not policy.allowed("POST", path), path
@@ -228,6 +231,11 @@ def test_page_preview_allowlist_is_exact(tmp_path: Path) -> None:
     assert not report.allowed("GET", "/api/v1/catalog/tree")
     for path in (
         "/api/v1/shell",
+        "/api/v1/map-tiles/0123456789abcdef",
+        "/api/v1/map-tiles/0123456789abcdef/10/487/391/extra",
+        "/api/v1/map-tiles/0123456789abcdef/10/487/391.pbf",
+        "/api/v1/map-tiles/latest/10/487/391",
+        "/api/v1/map-tiles/../me",
         "/api/v1/me",
         "/api/v1/me/preferences",
         "/api/v1/admin/people",

@@ -11881,3 +11881,67 @@ stored result's or download's.
 `apps/api/src/http/refusal-log_security_test.ts` feeds a refusal whose
 message, value, rule and causes quote a filter literal and a connection
 string, and proves neither reaches any log line, over REST and MCP.
+
+## Street map tiles, 15 December 2026
+
+A map block's `places` add one outbound fetch to B7, two tables to B3 and two
+read routes to B1. The choice of store and its sizes are in
+`docs/decisions/map_tiles.md`.
+
+**The fetch.** The worker's `map_tiles` job reads a Protomaps daily build.
+`map_tiles/archive.py` is the only module that does, and the semgrep rule
+`runner-network-confined` names it alone.
+
+- The host is a constant, `https://build.protomaps.com`. The path is a date
+  the job computes. No page, setting, caller or stored row forms any part of
+  the URL. Places only choose which byte ranges are read, so the host can
+  infer the area a project asks about. It learns no project name and gets no
+  credential.
+- Only GET with a `Range` header is sent, with certificate verification, no
+  redirects and no proxy from the environment. An answer counts only as a 206
+  with exactly the asked range and length, from an archive whose size and etag
+  did not change since its header was read.
+- The archive is untrusted input. Directories, tiles and names are read with
+  fixed limits on compressed size, opened size, entries and depth. Tiles and
+  bytes are counted from the directories before a tile is downloaded, and
+  `MAP_TILES_MAX_BYTES` bounds them.
+- A failed or refused run leaves the stored set as it was. The job retries the
+  same places at most every six hours.
+- Accepted: a hostile build could draw a false map. It could not run code: the
+  api sends a tile as `application/vnd.mapbox-vector-tile` with `nosniff`, and
+  district names are plain text without control or direction characters, at
+  most 80 characters each.
+
+**The tables.** `jobs_rw` writes, `api_rw` only selects. `jobs_rw` can add
+tiles but not read, change or delete one by itself: deleting the set removes
+them. `backup_reader` reads neither table, and backups leave their rows out.
+
+**The routes.** `GET /api/v1/map-tiles` and
+`GET /api/v1/map-tiles/{version}/{z}/{x}/{y}` check their own credential like
+every read route: a session, a bearer token, a service account, and the
+anonymous door only where it is open.
+
+- No Cerbos dataset decision is made and no audit row is written. This is not
+  a data request under rule 5: a tile holds public OpenStreetMap data and
+  nothing from the warehouse. Accepted: any signed-in reader can learn the
+  bounds and district names of every place the project's pages name, also
+  those of pages they cannot open. The pages guide says so.
+- A tile is one read by primary key, with a version, zoom, column and row
+  checked by shape and range before the query. Two run at once in each api
+  process, and one waits at most two seconds.
+- `isMapTileRequest` (`apps/api/src/access/map-tile-path.ts`) matches only a
+  GET or HEAD of a tile that can exist. On the public demo such a request
+  takes from the asset allowance and skips data admission; a look-alike is an
+  ordinary request. The index is always an ordinary request.
+- Impersonation reads both. The entry check runs in full for each; only the
+  record of an allowed tile read is left out. A refused one is recorded.
+- The page export's bearer (`mb_pr_`) and the renderer's browser allowlist
+  admit the same two GETs, so a PDF can draw the map. They carry no page, row
+  or person.
+- A tile is `private` and kept by the browser for a year. It outlives a
+  sign-out, and shows nothing but public map data.
+
+Tests: `map_tiles_security_test.py` and `map_tiles_store_security_test.py`
+(runner), `rest/map-tiles_security_test.ts`, `access/map-tile-path.test.ts`,
+`http/anonymous-limits_security_test.ts`, `auth/impersonation_security_test.ts`
+and `db/grants_security_test.ts` (api).
