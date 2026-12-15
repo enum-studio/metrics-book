@@ -359,6 +359,12 @@ export const partNames = {
   tableColumns: (dataset: string) => `table:${dataset}`,
   /** A table's Total row for the metrics one dataset answers. */
   tableTotal: (dataset: string) => `table_total:${dataset}`,
+  /**
+   * A table's Total of its shown rows for one dataset's metrics. It needs the
+   * rows' keys, so the browser sends it once they are read and the page read
+   * never plans it.
+   */
+  tableRowsTotal: (dataset: string) => `table_rows_total:${dataset}`,
   statement: "statement",
   /** A map block's metric at `index` in its list: `map:0:current`, `map:0:comparison`. */
   map: (index: number) => `map:${String(index)}`,
@@ -1093,6 +1099,106 @@ export const tableTotal = (value: unknown): number | string | null =>
   (typeof value === "string" && isDecimal(value))
     ? value
     : null;
+
+/**
+ * What a table's Total row covers, from its `totals`: `all` (`totals: true`)
+ * is each metric over everything the page's filters select, `rows`
+ * (`totals: rows`) each metric over the rows the table shows, and null is no
+ * Total row.
+ */
+export type TableTotals = "all" | "rows";
+export function tableTotals(
+  inputs: Readonly<Record<string, unknown>>,
+): TableTotals | null {
+  if (inputs.totals === true) return "all";
+  if (inputs.totals === "rows") return "rows";
+  return null;
+}
+
+/**
+ * The most rows a Total of the shown rows covers. Their keys go to each
+ * dataset as one page filter, which holds at most this many values.
+ */
+export const TABLE_ROWS_TOTAL_MAX = 1_000;
+
+/**
+ * The most bytes those keys may hold together. The keys become literals of
+ * the compiled SQL, whose row and masking proofs read at most 120,000 bytes.
+ */
+export const TABLE_ROWS_TOTAL_BYTES = 64 * 1024;
+
+/** The heading of a table's Total row: `Total`, or the rows a shown-rows total covers. */
+export const tableTotalLabel = (rows?: number): string =>
+  rows === undefined
+    ? "Total"
+    : `Total of ${rows === 1 ? "1 row" : `${rows.toLocaleString("en")} rows`}`;
+
+/**
+ * The page filter that narrows a Total of the shown rows to them: the row
+ * key is one of the shown rows' keys. Instead the reason in words when no
+ * such filter holds the rows: more than `TABLE_ROWS_TOTAL_MAX` of them, keys
+ * past `TABLE_ROWS_TOTAL_BYTES`, a row without a key, or a key whose shown
+ * value is not the value a filter compares with: one masked for the reader,
+ * a date or time, or an integer JSON cannot hold exactly. `type` is the key
+ * column's semantic type in the answer.
+ */
+export function tableRowsFilter(
+  key: string,
+  rows: TableRows,
+  { masked, type }: { masked: boolean; type?: string | null },
+):
+  | { filter: { field: string; operator: "is"; values: (string | boolean)[] } }
+  | { missing: string } {
+  if (masked)
+    return {
+      missing:
+        "No total of these rows: their key is masked for you. Ask for access to it.",
+    };
+  if (rows.length > TABLE_ROWS_TOTAL_MAX)
+    return {
+      missing: `No total: it covers at most ${TABLE_ROWS_TOTAL_MAX.toLocaleString("en")} rows, and this table has more. Narrow the period or a filter.`,
+    };
+  if (type === "date" || type === "datetime" || type === "json")
+    return {
+      missing:
+        "No total of these rows: their key is a date or a structure, which names no row exactly. totals: true covers everything the filters select.",
+    };
+  const values = new Map<string, string | boolean>();
+  let bytes = 0;
+  for (const row of rows) {
+    const value = row[key];
+    if (Number.isInteger(value) && !Number.isSafeInteger(value))
+      return {
+        missing:
+          "No total of these rows: a key is too large a number to name its row exactly.",
+      };
+    if (typeof value === "boolean") values.set(JSON.stringify(value), value);
+    else if (
+      (typeof value === "string" && value !== "") ||
+      (typeof value === "number" && Number.isFinite(value))
+    )
+      values.set(JSON.stringify(String(value)), String(value));
+    else
+      return {
+        missing: "No total of these rows: a row has no key to narrow it by.",
+      };
+  }
+  const encoder = new TextEncoder();
+  for (const value of values.values())
+    bytes += encoder.encode(String(value)).length;
+  if (bytes > TABLE_ROWS_TOTAL_BYTES)
+    return {
+      missing:
+        "No total: the keys of these rows are too long to ask for together. Narrow the period or a filter.",
+    };
+  return {
+    filter: { field: key, operator: "is", values: [...values.values()] },
+  };
+}
+
+/** What a table says when the query of its shown rows' Total was refused. */
+export const tableRowsRefused = (message: string): string =>
+  `No total of these rows: ${message}`;
 
 /** Why a table's datasets cannot be joined without showing a wrong number. */
 export class TableJoinError extends Error {}

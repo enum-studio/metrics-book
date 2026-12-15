@@ -180,6 +180,12 @@ const FILE_IMPORTS = new Set(
     ["@metrics-book/charts/page-queries", "services/page-markdown.ts", "tableRecordKey"],
     ["@metrics-book/charts/page-queries", "services/page-markdown.ts", "tableSortKey"],
     ["@metrics-book/charts/page-queries", "services/page-markdown.ts", "tableTotal"],
+    // A Total of the shown rows: each reads a page's own inputs or the keys of
+    // rows already read, and answers a filter value or a sentence.
+    ["@metrics-book/charts/page-queries", "services/page-markdown.ts", "tableRowsFilter"],
+    ["@metrics-book/charts/page-queries", "services/page-markdown.ts", "tableRowsRefused"],
+    ["@metrics-book/charts/page-queries", "services/page-markdown.ts", "tableTotalLabel"],
+    ["@metrics-book/charts/page-queries", "services/page-markdown.ts", "tableTotals"],
     ["@metrics-book/charts/page-queries", "services/page-markdown.ts", "tableTotalQuery"],
     // A figure limited by where: each reads a page's own inputs or writes AQL
     // text, a quoted literal or a sentence. None awaits or fetches.

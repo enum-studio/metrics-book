@@ -1924,7 +1924,13 @@ roles have no access. Deletion is
 not restricted to expired rows: a jobs credential can erase recent evidence.
 Audit remains append-only. Reads enforce 30-day expiry independently of cleanup.
 Ops/read plus current dataset query permission allows another person's compiled
-SQL and plan, literals included, on every inspection.
+SQL and plan, literals included, on every inspection. Since 15 December 2026 a
+query whose caller saw a policy tag in the clear is withheld, SQL, hash and
+plan, from a reader who sees that tag masked: its literals can be values of the
+tagged column. A table's Total of its shown rows (`totals: rows`) writes up to
+1,000 row keys into one query that way, without anyone typing them. The tags are
+those the query's own audit rows recorded, so a column tagged later does not
+withhold the SQL of queries that ran before.
 
 Compiled SQL in compiled_sql is shared by every api process. api_rw reads,
 inserts and deletes rows and updates only sql, columns, data_source, utc_day,

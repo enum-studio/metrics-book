@@ -265,6 +265,35 @@ it("redacts historical compiled SQL and its hash as soon as its source becomes r
   });
   expect(hidden?.name).toBe(queryId);
 });
+it("redacts SQL whose caller saw a tag in the clear that this reader sees masked", async () => {
+  // The SQL of a table's Total of its shown rows holds every shown key.
+  const tagged = (after: object | null) =>
+    migrator.query("update audit_event set after=$2 where request_id=$1", [
+      queryId,
+      after === null ? null : JSON.stringify(after),
+    ]);
+  const seen = async (context: OpsContext) =>
+    sqlRows(await service.queries(context, new Map()))[0];
+  const piiReader = await (
+    await identity(["ops_reader", "finance_viewer", "pii_reader"])
+  ).context();
+  try {
+    await tagged({ unmasked: ["pii"], masked: [] });
+    const hidden = await seen(permitted);
+    expect(hidden?.values).toMatchObject({
+      compiled_sql: null,
+      sql_hash: null,
+      sql_redacted: true,
+    });
+    expect(hidden?.name).toBe(queryId);
+    expect((await seen(piiReader))?.values.sql_redacted).toBe(false);
+    // A caller who saw the tag masked could filter on no value of it.
+    await tagged({ unmasked: [], masked: ["pii"] });
+    expect((await seen(permitted))?.values.sql_redacted).toBe(false);
+  } finally {
+    await tagged(null);
+  }
+});
 it("revoked dataset access or thirty-day expiry hides SQL immediately", async () => {
   const account = await identity(["ops_reader", "finance_viewer"]);
   expect(

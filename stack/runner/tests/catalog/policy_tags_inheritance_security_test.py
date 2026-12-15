@@ -693,6 +693,123 @@ def test_a_call_of_a_known_function_keeps_exactly_what_it_reads() -> None:
     assert attr(graph, "model:customers", "measure_policy_tags") == {"people": []}
 
 
+def test_a_metric_names_what_its_selects_group_and_relationships_read() -> None:
+    # A metric that reads a name its own `select` gives, a date literal, or
+    # `filter`, `group`, `keep_grains` and `relationship` names every column.
+    graph, found = linked_mart()
+    model = block(
+        "model",
+        "customers",
+        (field("measure", "people", "count_distinct(customers.id)"),),
+        table="marts.mart",
+    )
+    people = "customers.people"
+    ids = "unique(customers.id)"
+    metrics = {
+        "daily": f"{ids} | select(n: count(customers.id)) | sum(n)",
+        "mailed": f"{ids} | select(e: count_distinct(customers.email)) | sum(e)",
+        "latest": (
+            f"{people} | where(customers.id == (max(customers"
+            " | filter(customers.id > 0), customers.id) | keep_grains(customers)))"
+        ),
+        "levels": (
+            "customers | group(customers.id) | select(level: customers.people)"
+            " | select(c: case(when: level == 0, then: 1, else: 0)) | average(c)"
+        ),
+        "dated": (
+            f"{people} | where(coalesce(customers.id, @2026-01-01)"
+            " > @2026-06-01 10:00:00)"
+        ),
+        "joined": f"{people} | with_relationships(relationship('opened_on', true))",
+        "mailers": "count_distinct(customers.email)",
+        # A name a select gives that a field also has still adds its tags.
+        "shadow": f"{ids} | select(mailers: 1) | sum(mailers)",
+        # A name no select of this metric gives stays unnamed.
+        "unselected": f"{ids} | select(n: 1) | sum(m)",
+        "labelled": f"{people} | where(m: 1) | sum(m)",
+        # A select's name reads nothing in its own expression, before the
+        # select, or outside the parenthesis that holds it.
+        "itself": f"{ids} | select(m: m) | sum(m)",
+        "early": f"sum(m) + ({ids} | select(m: 1) | sum(m))",
+        "outside": f"({ids} | select(m: 1) | sum(m)) + sum(m)",
+        "after_operator": f"{ids} | select(m: 1) | sum(m) + m",
+        "after_word": f"{ids} | select(m: 1) | sum(m) or m",
+        "after_comma": f"coalesce({ids} | select(m: 1) | sum(m), m)",
+        "after_concat": f"{ids} | select(m: 1) | sum(m) || lower(m)",
+        "after_call": f"{ids} | select(m: 1) | sum(m) (m)",
+        "sibling": f"{ids} | select(a: customers.id | select(m: 1), b: m) | sum(b)",
+        # A cast is no label: what it casts is read.
+        "cast": f"{ids} | select(mailers::text)",
+        "cast_unknown": f"{ids} | select(m::text)",
+        # A name that is also a column of the dataset's models takes its tags.
+        "column": f"{ids} | select(email: 1) | sum(email)",
+    }
+    dataset = block(
+        "dataset",
+        "shop",
+        tuple(
+            field("metric", name, text, owner="shop") for name, text in metrics.items()
+        ),
+        models=("customers",),
+    )
+    semantic_nodes(graph, (model, dataset))
+    linked(graph)
+
+    apply_policy_tags(graph, found, POLICIES, (model, dataset))
+
+    def fallback(name: str) -> object:
+        return attr(graph, f"metric:shop.{name}", "policy_tags_fallback")
+
+    for name in ("daily", "latest", "levels", "dated", "joined"):
+        assert tags_of(graph, f"metric:shop.{name}") is None, name
+        assert fallback(name) is None, name
+    for name in ("mailed", "mailers", "shadow", "column", "cast"):
+        assert tags_of(graph, f"metric:shop.{name}") == [SECRET], name
+        assert fallback(name) is None, name
+    for name in (
+        "unselected", "labelled", "itself", "early", "outside", "after_operator",
+        "after_word", "after_comma", "after_concat", "after_call", "sibling",
+        "cast_unknown",
+    ):  # fmt: skip
+        assert tags_of(graph, f"metric:shop.{name}") == [SECRET], name
+        assert fallback(name) is True, name
+
+
+@pytest.mark.parametrize("mart", [True, False])
+@pytest.mark.parametrize(
+    ("definition", "named"),
+    [
+        ("(select(email::text))", True),
+        ('(select ("email"::text))', True),
+        ("{{ #SOURCE.id }} || (select(id::text, email::text))", True),
+        ("(select(nowhere::text))", False),
+    ],
+)
+def test_a_cast_in_a_sql_select_keeps_the_tags_of_what_it_casts(
+    definition: str, named: bool, mart: bool
+) -> None:
+    graph, found = linked_mart()
+    model = block(
+        "model",
+        "customers",
+        (
+            field("dimension", "cast", definition),
+            field("measure", "top", f"max({definition})"),
+        ),
+        table="marts.mart",
+    )
+    semantic_nodes(graph, (model,))
+    if mart:
+        linked(graph)
+
+    apply_policy_tags(graph, found, POLICIES, (model,))
+
+    assert tags_of(graph, "dimension:customers.cast") == [SECRET]
+    fell_back = attr(graph, "dimension:customers.cast", "policy_tags_fallback")
+    assert fell_back is (None if named and mart else True)
+    assert attr(graph, "model:customers", "measure_policy_tags") == {"top": [SECRET]}
+
+
 @pytest.mark.parametrize(
     "definition",
     ["{{ #SOURCE.id }} // email", "{{ #SOURCE.id }} //email", "{{ #SOURCE.id }}//2"],
