@@ -7,6 +7,17 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 ## Unreleased
 
+In the catalog, the panel under the sidebar's main list shows only the section
+you are in: the metric folders on Metrics, the term folders on Terms, the
+datasets on Datasets. It no longer repeats the other sections under Reference.
+That list also said `dbt models 0` until its folder was opened, because the
+models had not been read yet. dbt models keeps its own folder panel.
+
+With `rail.items: large`, the team menu and its choices have the rail's text
+size and row height, and icon-only buttons draw their icon at its full 20 px.
+The bell, the collapse arrow, help and the collapsed rail's icons had shrunk to
+8 px.
+
 A `map` block takes `places`, the places it shows in street detail:
 `{name: Lisbon, bounds: {west: -9.25, south: 38.68, east: -9.08, north: 38.80}}`.
 A new job, `map_tiles`, cuts their tiles from a daily build of OpenStreetMap
