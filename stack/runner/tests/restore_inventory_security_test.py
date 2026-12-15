@@ -160,6 +160,15 @@ def test_known_executable_definitions_are_skipped(description: str) -> None:
     ) == selected_toc(inventory)
 
 
+def test_a_not_valid_check_is_selected() -> None:
+    # pg_dump writes a NOT VALID check as its own entry, not inside its table.
+    entry = (
+        "9999; 2606 1 CHECK CONSTRAINT public audit_event "
+        "audit_event_open_prefetch_check migrator"
+    )
+    assert entry in selected_toc(current_inventory() + f"{entry}\n".encode()).decode()
+
+
 @pytest.mark.parametrize(
     "description",
     [
@@ -173,6 +182,10 @@ def test_known_executable_definitions_are_skipped(description: str) -> None:
         "FUNCTION other record_apply(text) migrator",
         "INDEX public notification_injected migrator",
         "CONSTRAINT public record injected_check migrator",
+        "CHECK CONSTRAINT public record injected_check migrator",
+        "CHECK CONSTRAINT public audit_event audit_event_open_prefetch_check postgres",
+        "CHECK CONSTRAINT drizzle __drizzle_migrations "
+        "__drizzle_migrations_pkey migrator",
         "TABLE public record migrator\t",
     ],
 )

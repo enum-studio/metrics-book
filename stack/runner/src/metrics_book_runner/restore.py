@@ -1047,9 +1047,10 @@ def selected_toc(data: bytes) -> bytes:
                 raise RestoreError("restore_toc_refused", "backup_id")
         if schema == "drizzle" and (
             (
-                kind in {"CONSTRAINT", "FK CONSTRAINT", "CHECK CONSTRAINT"}
+                kind in {"CONSTRAINT", "FK CONSTRAINT"}
                 and child != "__drizzle_migrations_pkey"
             )
+            or kind == "CHECK CONSTRAINT"
             or (kind == "DEFAULT" and child != "id")
         ):
             raise RestoreError("restore_toc_refused", "backup_id")
