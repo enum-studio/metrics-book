@@ -257,6 +257,7 @@ def check_pages(
     dimensions = [f for b in blocks for f in b.fields if f.kind == "dimension"]
     qualified = {f"{f.owner}.{f.name}" for f in dimensions}
     dimension_names = {f.name for f in dimensions}
+    named_fields = {b.name: {f"{b.name}.{f.name}" for f in b.fields} for b in blocks}
     areas = area_names(root, blocks)
     files = {
         kind: {p.stem for p in definition_inputs(home, kind)}
@@ -1527,6 +1528,33 @@ def check_pages(
                             codes.PAGES_UNKNOWN_PAGE,
                             "A custom block's links are entity pages of the project",
                         )
+                    for key, setting in inputs.get("settings", {}).items():
+                        listed = isinstance(setting, list)
+                        for k, value in enumerate(setting if listed else [setting]):
+                            at = (*where, "settings", key, *((k,) if listed else ()))
+                            # YAML's .nan passes every bound, and JSON has none.
+                            if isinstance(value, float) and not isfinite(value):
+                                refuse_at(
+                                    document,
+                                    at,
+                                    codes.BLOCKS_SETTING_VALUE,
+                                    str(value),
+                                    "A setting is text, a number, true or false",
+                                    "Write a number such as 0, or leave the key out",
+                                )
+                            owner, dot, _ = str(value).partition(".")
+                            # Text that names no model or dataset is only text.
+                            if not dot or owner not in named_fields:
+                                continue
+                            reference(
+                                document,
+                                at,
+                                value,
+                                named_fields[owner],
+                                codes.BLOCKS_UNKNOWN_FIELD,
+                                "A setting written as a model or dataset, a dot and "
+                                "a name must name a field or metric it has",
+                            )
                 references = {
                     "metric": (metrics, codes.PAGES_UNKNOWN_METRIC),
                     "metrics": (metrics, codes.PAGES_UNKNOWN_METRIC),

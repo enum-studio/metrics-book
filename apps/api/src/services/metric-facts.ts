@@ -98,13 +98,17 @@ export function budgetOwnerOf(tags: readonly string[]): string | null {
   return teams.length === 1 ? (teams[0] ?? null) : null;
 }
 
-/** Every string a block holds, however deep: prose text, titles, captions. */
+/**
+ * Every string a block holds, however deep: prose text, titles, captions. A
+ * custom block's settings are its script's own words, so they name nothing.
+ */
 function strings(value: unknown, found: string[] = []): string[] {
   if (typeof value === "string") found.push(value);
   else if (Array.isArray(value))
     for (const entry of value) strings(entry, found);
   else if (typeof value === "object" && value !== null)
-    for (const entry of Object.values(value)) strings(entry, found);
+    for (const [key, entry] of Object.entries(value))
+      if (key !== "settings") strings(entry, found);
   return found;
 }
 

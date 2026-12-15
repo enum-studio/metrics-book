@@ -136,6 +136,30 @@ export async function runBlockAction(
   }
 }
 
+/**
+ * A block's inputs as its script reads them: without the script itself, and
+ * with the catalog's pairs of settings as the map the page file holds.
+ */
+export function scriptInputs(inputs: BlockProps["inputs"]) {
+  const { settings } = inputs;
+  return Object.fromEntries(
+    Object.entries(inputs)
+      .filter(([key]) => key !== "code")
+      .map(([key, value]): [string, unknown] =>
+        key === "settings" && Array.isArray(settings)
+          ? [
+              key,
+              Object.fromEntries(
+                settings
+                  .filter(record)
+                  .map(({ name, value }) => [String(name), value]),
+              ),
+            ]
+          : [key, value],
+      ),
+  );
+}
+
 export function blockPlugin(
   props: Pick<BlockProps, "filters" | "parameter" | "width"> & {
     inputs?: BlockProps["inputs"];
