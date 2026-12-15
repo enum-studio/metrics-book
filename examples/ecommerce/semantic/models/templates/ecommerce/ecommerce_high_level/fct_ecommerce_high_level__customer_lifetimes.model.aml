@@ -83,6 +83,7 @@ Model fct_ecommerce_high_level__customer_lifetimes {
     definition: @sql {{ #SOURCE.has_finished_365_days }};;
   }
   @tag('term')
+  @tag('domain:customers.customer_base')
   @tag('template:ecommerce@1')
   dimension lifecycle_stage {
     label: 'Lifecycle stage'
@@ -97,6 +98,7 @@ Model fct_ecommerce_high_level__customer_lifetimes {
     definition: @sql {{ #SOURCE.lifecycle_stage }};;
   }
   @tag('term')
+  @tag('domain:customers.customer_base')
   @tag('template:ecommerce@1')
   dimension rfm_segment {
     label: 'RFM segment'

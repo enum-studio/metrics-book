@@ -24,6 +24,14 @@ def test_term_groups_reach_the_catalog() -> None:
     assert graph.nodes["term:contribution_margin_ladder"].attrs["group"] == "profit"
 
 
+def test_a_terms_folder_reaches_the_catalog_from_its_file_or_its_dimension() -> None:
+    nodes = read_terms(EXAMPLE).nodes
+    channel = nodes["dimension:fct_orders_base__orders.channel"]
+    assert nodes["term:cohort"].attrs["domain"] == "customers.retention"
+    assert channel.attrs["domain"] == "marketing.acquisition"
+    assert nodes["term:metric_naming_pattern"].attrs["domain"] is None
+
+
 def test_example_explains_metric_name_patterns() -> None:
     node = read_terms(EXAMPLE).nodes["term:metric_naming_pattern"]
     assert node.attrs["group"] == "name_patterns"

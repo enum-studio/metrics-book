@@ -14,20 +14,34 @@ API finds the record of a relation a compiled plan reads. The API and the
 sync read the tags and flags of the run they serve, and refuse a column the
 run did not record.
 
+A model that reads its own table, as an incremental one does, keeps rows that
+earlier runs built, perhaps from other SQL. The step reads which tags those runs
+recorded for the model since it was last rebuilt from scratch (earlier_tags),
+and each of its columns must carry or declassify them too. A column that itself
+carried the tag cannot declassify it until the next rebuild, and a model whose
+rows no record explains may hold every tag.
+
 A failure raises, which fails the run before publish: the previous
 generation keeps serving.
 """
 
+import re
 import tempfile
 import time
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
 from psycopg.types.json import Jsonb
 
-from metrics_book.project.column_tags import own_tags
+from metrics_book.project.column_tags import (
+    Earlier,
+    every_manifest_tag,
+    own_tags,
+    project_models,
+)
+from metrics_book.project.first_build import proves_first_build, replaces_dbt
 from metrics_book.project.package_hooks import locked_revisions
 from metrics_book.project.policy_tags import load_policy_tags
 from metrics_book.semantic_source import read_semantic_source
@@ -50,6 +64,8 @@ from metrics_book_runner.catalog.sources import read_sources
 from metrics_book_runner.context import JobContext, LockLost
 from metrics_book_runner.identity import share_directory
 from metrics_book_runner.lock import holds_run_locks
+from metrics_book_runner.records import ROLLBACK_SWITCH_UNCERTAIN, STOPPED_MID_RUN
+from metrics_book_runner.warehouses import manifest_mart_nodes
 
 STEP = "policy_tag_lineage"
 
@@ -59,9 +75,9 @@ def run(context: JobContext) -> None:
     policies = load_policy_tags(context.project.root)
     # The production manifest transform saved says whether any column
     # declares a tag; without one the check flags nothing and dbt is not run.
-    declares = declares_tags(
-        read_run_manifest(context, context.run_id, current=True), policies
-    )
+    built = read_run_manifest(context, context.run_id, current=True)
+    declares = declares_tags(built, policies)
+    kept_rows = keeps_rows(context, built)
     flags: Flags = {}
     columns: ColumnTags = {}
     relations: dict[str, str] = {}
@@ -86,6 +102,12 @@ def run(context: JobContext) -> None:
             context.warehouse.sql_dialect,
             locked_revisions(context.project.root),
             KEPT_TRACES,
+            earlier_tags(
+                context,
+                manifest,
+                every_manifest_tag(manifest, policies),
+                rebuilt_models(context, built, kept_rows),
+            ),
         )
         # Each column's declared tags, resolved as the catalog sync resolves
         # them for display (catalog.policy_tags.apply_policy_tags).
@@ -110,6 +132,10 @@ def run(context: JobContext) -> None:
             # Counts both passes: the graph's and the check's.
             "traced": KEPT_TRACES.traced - traced,
             "traces_reused": KEPT_TRACES.reused - reused,
+            # What a later run's earlier_tags reads: each model's table, and
+            # the models whose tables hold rows from before this run.
+            "tables": model_tables(built),
+            "kept_rows": kept_rows,
         },
     )
 
@@ -123,6 +149,300 @@ def declares_tags(manifest: Mapping[str, object], policies: Mapping[str, Any]) -
         if isinstance(section, Mapping)
         for owner in section.values()
     )
+
+
+def keeps_rows(context: JobContext, manifest: Mapping[str, Any]) -> list[str]:
+    """The project models this run built on top of rows they already had, by
+    unique id. `manifest` is the build's own, whose compiled SQL dbt ran.
+
+    A model left out was made from nothing. Its SQL does not read its own table,
+    and one of these holds: it is a table or a view, dbt was told
+    --full-refresh, dbt answered that it was no incremental run
+    (proves_first_build), or it is a mart the served generation does not hold, and
+    that generation is what a build starts its marts from. A project or package
+    that replaces dbt's own materializations proves none of them. Any doubt
+    keeps the model on the list."""
+    (build,) = context.connection.execute(
+        "select detail from run_step where run_id = %s and kind = 'dbt_build' "
+        "and name = 'dbt build' order by id desc limit 1",
+        (context.run_id,),
+    ).fetchone() or ({},)
+    marts = manifest_mart_nodes(manifest)
+    served = _served_marts(context)
+    if replaces_dbt(manifest):
+        return sorted(project_models(manifest))
+    kept = []
+    for id, node in project_models(manifest).items():
+        config = node.get("config") or {}
+        sql = node.get("compiled_code")
+        relation = str(node.get("relation_name") or "")
+        if not isinstance(sql, str) or _names_table(sql, relation):
+            kept.append(id)
+            continue
+        if config.get("materialized") in ("table", "view", "ephemeral"):
+            continue
+        if (
+            build.get("full_refresh") is True
+            and config.get("full_refresh") is not False
+        ):
+            continue
+        if config.get("materialized") == "incremental" and proves_first_build(node):
+            continue
+        if served is None or id not in marts or marts[id] in served:
+            kept.append(id)
+    return sorted(kept)
+
+
+def rebuilt_models(
+    context: JobContext, manifest: Mapping[str, Any], kept_rows: Collection[str]
+) -> set[str]:
+    """The project models this run built from nothing. One its selection left
+    out was not built: its table is as an earlier run left it."""
+    built = context.connection.execute(
+        "select name from run_step where run_id = %s and kind = 'dbt_model' "
+        "and status = 'passed'",
+        (context.run_id,),
+    ).fetchall()
+    return {id for (id,) in built if id in project_models(manifest)} - set(kept_rows)
+
+
+def model_tables(manifest: Mapping[str, Any]) -> dict[str, str]:
+    """The table of each project model, by unique id. A mart's is its alias: a
+    warehouse may build the marts of each run in a schema of the run's own."""
+    marts = manifest_mart_nodes(manifest)
+    return {
+        id: f"mart:{marts[id].lower()}"
+        if id in marts
+        else _plain(node["relation_name"])
+        for id, node in project_models(manifest).items()
+        if id in marts or node.get("relation_name")
+    }
+
+
+def _plain(text: str) -> str:
+    """SQL or a relation in small letters, without quotes or spaced dots."""
+    return re.sub(r"\s*\.\s*", ".", re.sub(r'["`]', "", text)).lower()
+
+
+def _served_marts(context: JobContext) -> set[str] | None:
+    """The marts of the generation this run's build started from, by relation;
+    none before the first publish, and None where no publish step says."""
+    run = context.warehouse.current_run()
+    rows = context.connection.execute(
+        "select s.detail->'marts' from run_step s join run r on r.id = s.run_id "
+        "where s.kind = 'publish' and s.status = 'passed' and r.trigger <> 'bench' "
+        "and not s.detail ? 'reconciled' "
+        "and (%(run)s::text is null "
+        "or coalesce(s.detail->>'run_id', s.run_id::text) = %(run)s)",
+        {"run": run},
+    ).fetchall()
+    if run is None:
+        return None if rows else set()
+    if not rows or not all(isinstance(marts, list) for (marts,) in rows):
+        return None
+    return {str(mart) for (marts,) in rows for mart in marts}
+
+
+def _names_table(sql: str, relation: str) -> bool:
+    """Whether SQL writes the schema and name of a relation anywhere."""
+    if not relation:
+        return True
+    name = ".".join(_plain(relation).split(".")[-2:])
+    return re.search(rf"(?<!\w){re.escape(name)}(?!\w)", _plain(sql)) is not None
+
+
+def earlier_tags(
+    context: JobContext,
+    manifest: Mapping[str, Any],
+    known: frozenset[str],
+    rebuilt: Collection[str] = (),
+) -> dict[str, Earlier]:
+    """The tags the stored rows of each project model may hold from the runs
+    that built them, by unique id. `rebuilt` names the models this run made
+    from nothing, which hold no earlier rows.
+
+    Rows are known from the last time the model built its present table from
+    scratch. Each build since then gives each column the tags the column
+    declared and those the lineage step flagged on it. A model with no such
+    rebuild on record, with a build since then that left no lineage record, or
+    whose table another model has built since, may hold any tag the project
+    knows: that is what every core before 0.5.14 said of each model that reads
+    its own table. Every build on record then says what its columns held. A
+    recorded tag the project no longer knows stands for every tag."""
+    models = {
+        id: node for id, node in project_models(manifest).items() if id not in rebuilt
+    }
+    marts, tables = manifest_mart_nodes(manifest), model_tables(manifest)
+    ids = sorted(models)
+    rows = context.connection.execute(
+        KEPT_BUILDS,
+        {
+            "models": ids,
+            "columns": [f"dbt_column:{models[id]['name']}.".lower() for id in ids],
+            "tables": [tables.get(id) for id in ids],
+            "marts": [id in marts for id in ids],
+            "never": [
+                (models[id].get("config") or {}).get("full_refresh") is False
+                for id in ids
+            ],
+            "run": context.run_id,
+            "sha": context.git_sha,
+            "stopped": STOPPED_MID_RUN,
+            "uncertain": ROLLBACK_SWITCH_UNCERTAIN,
+        },
+    ).fetchall()
+    found: dict[str, Earlier] = {}
+    for id, since, runs, unknown in rows:
+        name = models[id]["name"]
+        tags: dict[str, str] = {}
+        columns: dict[str, set[str]] = {}
+        if since is None or unknown:
+            origin = f"{name} rows with no record of what built them"
+            tags = dict.fromkeys(known, origin)
+        for column, tag, certain in context.connection.execute(
+            KEPT_TAGS, {"runs": runs, "model": f"dbt_column:{name}.".lower()}
+        ).fetchall():
+            # A tag renamed or deleted since still marks what the rows hold.
+            for each in (tag,) if tag in known else known:
+                tags.setdefault(each, f"{name}.{column} in an earlier run")
+                if certain:
+                    columns.setdefault(column, set()).add(each)
+        if tags:
+            found[id] = Earlier(
+                tags, {column: frozenset(held) for column, held in columns.items()}
+            )
+    return found
+
+
+# For each model: when its stored rows were last rebuilt from scratch, the runs
+# whose rows may still be there, and whether one of those left no record.
+#
+# A build starts its marts from the served generation, so only a run that may
+# have been served leaves rows in a mart: it published, or it recorded the
+# intent to (publish.record_intent). Any other model's table stays as the last
+# build left it. A run that stopped mid-build has no build step or no model
+# steps, so it may have built any of them. A whole build that lists no such
+# model ran a commit without it, where another model may have had its table. A
+# build without a lineage record counts as known only when a recorded one, or
+# this run, ran the same commit.
+#
+# A rebuild counts for the table the model has now: a model that takes over the
+# name of another finds that one's rows. Each lineage step lists every model's
+# table and the models that kept rows (keeps_rows). One from before 0.5.14 lists
+# neither: there only a mart counts, whose relation its columns name, after a
+# full refresh of the whole project. A rollback to a run before the rebuild
+# brings the older rows back. Without a rebuild every build counts.
+KEPT_BUILDS = """
+with model as (
+  select * from unnest(%(models)s::text[], %(columns)s::text[], %(tables)s::text[],
+                       %(marts)s::boolean[], %(never)s::boolean[])
+    as m(id, columns, "table", mart, never)
+), lineage as (
+  select run_id, detail from run_step
+   where kind = 'lineage' and name = 'policy_tag_lineage' and status = 'passed'
+), attempt as (
+  select r.id as run_id, r.git_sha, r.started_at, b.detail,
+         coalesce(r.error = %(stopped)s, false) as stopped,
+         exists (select from run_step p where p.kind = 'publish'
+                  and p.status = 'passed'
+                  and coalesce(p.detail->>'run_id', p.run_id::text) = r.id::text
+                ) as published,
+         exists (select from publish_intent i where i.run_id = r.id) as intended,
+         exists (select from policy_tag_lineage l where l.run_id = r.id) as recorded,
+         exists (select from run_step s where s.run_id = r.id
+                  and s.kind = 'dbt_model') as listed
+    from run r left join run_step b
+      on b.run_id = r.id and b.kind = 'dbt_build' and b.name = 'dbt build'
+   where r.trigger <> 'bench' and r.id <> %(run)s
+     and (b.id is not null
+          or (r.job in ('chain', 'transform') and r.status = 'failed'
+              and (r.error = %(stopped)s
+                   -- dbt ran, and its step could not be saved.
+                   or (exists (select from run_step s where s.run_id = r.id)
+                       and not exists (select from run_step s
+                                        where s.run_id = r.id
+                                          and s.status = 'failed')))))
+), built as (
+  select model.id as model, model.columns, model."table", model.mart,
+         model.never, a.run_id, a.git_sha,
+         a.started_at, a.detail, a.published, s.status,
+         a.recorded and s.status is not null as recorded
+    from model join attempt a on a.published or a.intended or not model.mart
+    left join run_step s
+      on s.run_id = a.run_id and s.kind = 'dbt_model' and s.name = model.id
+   where s.status <> 'skipped'
+      -- A selection may have left the model out, unless the run stopped while
+      -- its models were written down.
+      or (s.status is null
+          and (a.stopped or not a.listed or not a.detail ? 'selection'))
+), rebuild as (
+  select b.model, max(b.started_at) as at
+    from built b join lineage l on l.run_id = b.run_id
+   where b.recorded and b.status = 'passed' and (b.published or not b.mart)
+     and case when l.detail ? 'tables'
+              then l.detail->'tables'->>b.model = b."table"
+                   and not l.detail->'kept_rows' ? b.model
+              else b.mart and not b.never and not b.detail ? 'selection'
+                   and b.detail->'full_refresh' = 'true'::jsonb
+                   and exists (
+                     select from policy_tag_lineage_column c
+                      where c.run_id = b.run_id
+                        and starts_with(lower(c.node_id), b.columns)
+                        and 'mart:' || lower(c.relation) = b."table") end
+     and not (b.mart and exists (
+           select from run kr left join run_step k
+               on k.run_id = kr.id and k.kind = 'rollback' and k.status = 'passed'
+            where (k.id is not null or kr.error = %(uncertain)s)
+              and kr.trigger <> 'bench'
+              and coalesce(k.started_at, kr.started_at) > b.started_at
+              and not exists (select from attempt t
+                               where t.run_id::text = k.detail->>'run_id'
+                                 and t.started_at >= b.started_at)))
+   group by b.model
+), kept as (
+  select b.* from built b left join rebuild on rebuild.model = b.model
+   where rebuild.at is null or b.started_at >= rebuild.at
+)
+select model.id, rebuild.at,
+       array(select k.run_id from kept k where k.model = model.id and k.recorded),
+       exists (select from kept k where k.model = model.id and not k.recorded
+                and k.git_sha is distinct from %(sha)s
+                and not exists (select from kept o where o.model = k.model
+                                 and o.recorded and o.git_sha = k.git_sha))
+       or exists (select from lineage l join attempt a on a.run_id = l.run_id
+                   cross join jsonb_each_text(l.detail->'tables') as t(id, "table")
+                   where a.started_at > rebuild.at
+                     and (a.published or a.intended or not model.mart)
+                     and t."table" = model."table" and t.id <> model.id)
+  from model left join rebuild on rebuild.model = model.id
+"""
+
+# Each column of a model with each tag it declared or was flagged with, and
+# whether that is certain of the column itself. A flag for what kept rows may
+# hold (`rows`, catalog/policy_tags.lineage_flags) is not, nor is one from
+# before 0.5.14, when a model that reads its own table was flagged with every
+# tag in the project: they say only that the model's rows may hold the tag.
+KEPT_TAGS = """
+select lower(substr(held.node_id, length(%(model)s) + 1)), held.tag,
+       bool_or(held.certain)
+  from (
+    select c.node_id, jsonb_array_elements_text(c.tags || c.unfit) as tag,
+           true as certain
+      from policy_tag_lineage_column c where c.run_id = any(%(runs)s)
+    union all
+    select f.node_id, t.tag,
+           not coalesce(f.detail->t.tag ? 'rows', false)
+           and exists (select from run_step l where l.run_id = f.run_id
+                        and l.kind = 'lineage' and l.name = 'policy_tag_lineage'
+                        and l.detail ? 'tables')
+      from policy_tag_lineage_flag f
+      cross join jsonb_array_elements_text(f.tags) as t(tag)
+     where f.run_id = any(%(runs)s)
+  ) as held
+ where starts_with(lower(held.node_id), %(model)s)
+ group by 1, 2
+ order by 1, 2
+"""
 
 
 def write_flags(

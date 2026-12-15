@@ -89,6 +89,7 @@ Model fct_orders_base__order_lines {
     definition: @sql {{ #SOURCE.is_gift_card }};;
   }
   @tag('term')
+  @tag('domain:sales.orders')
   @tag('template:ecommerce@1')
   dimension is_sold_item {
     label: 'Is sold item'
@@ -102,6 +103,7 @@ Model fct_orders_base__order_lines {
     definition: @sql {{ #SOURCE.is_sold_item }};;
   }
   @tag('term')
+  @tag('domain:sales.discounts')
   @tag('template:ecommerce@1')
   dimension is_full_price_item {
     label: 'Is full price item'

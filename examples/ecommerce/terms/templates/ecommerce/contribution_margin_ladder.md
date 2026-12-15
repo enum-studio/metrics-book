@@ -7,6 +7,7 @@ related:
   - ecommerce_profit.total_expected_contribution_profit_excl_vat
   - ecommerce_profit.expected_contribution_margin_rate
   - ecommerce_profit.total_shipping_revenue_excl_vat
+domain: profit.contribution
 group: profit
 owner: data@example.com
 template: ecommerce@1

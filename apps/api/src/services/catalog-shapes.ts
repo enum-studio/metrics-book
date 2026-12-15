@@ -84,6 +84,8 @@ export const nodeAttrs = z.object({
   summary: z.string().nullable().default(null),
   aliases: z.array(z.string()).default([]),
   group: z.string().nullable().default(null),
+  /** On a term: the catalog folder it is listed in, never an access decision. */
+  domain: z.string().nullable().default(null),
   definition_text: z.string().nullable().default(null),
   formula: z.string().nullable().default(null),
   /** The executable definition of a semantic field. */
@@ -486,6 +488,11 @@ export const termAnswer = z.object({
   summary: z.string().nullable(),
   definition: z.string().nullable(),
   aliases: z.array(z.string()),
+  /**
+   * The catalog folder the term is listed in, spelled as a metric's domain: tag
+   * (`sales.orders`), or null. It organizes and never decides access.
+   */
+  domain: z.string().nullable().optional(),
   /** The project's labels (labels.yml): they organize, never decide access. */
   labels: z.array(z.string()).optional(),
   related_metrics: z.array(anchor),

@@ -20,6 +20,42 @@ meaning. On every page "+ Filter" now goes away once it has nothing left to add.
 A drawn block no longer shows the browser's "Custom block" tooltip. Screen
 readers hear the block's title, or the page's.
 
+## 0.5.14 (2026-12-15)
+
+Project format 4. To upgrade: `mb upgrade 0.5.14`.
+
+An incremental model that reads its own table is no longer locked. In a project
+with policy tags, a chain without `full_refresh` refused every column of such a
+model that did not name every tag in the project, because the model's own table
+(`{{ this }}`) counted as a table outside its `depends_on`. Each query that read
+a column of that name was then refused too. The lineage step now reads the
+model's own table as rows earlier runs built: a column needs the tags above its
+model, the tags its model declares, and any tag an earlier run recorded for the
+model since its table was last built from nothing. Every other table outside
+`depends_on` still brings every tag.
+
+A tag a column of such a model declared in an earlier run stays in force until
+the model is rebuilt, even if you take it off or declassify it, since the rows it
+kept may still hold the value. A model with no rebuild of its present table on
+record, such as one you renamed, may hold any tag until then. The refusal says so
+and names the command: `mbr run chain --args '{"full_refresh": true}'`.
+
+Run it yourself when you first tag a column that such a model reads or has read.
+No earlier run recorded the tag, so if the same change hashes and declassifies
+the model's column, or stops reading the tagged one, its old rows stay readable
+without a mask until the rebuild. Run it too after one such model takes over
+another's table.
+
+`mb check` also judges the SQL a later run of an incremental model builds, behind
+a `flags.WHICH != "compile"` guard too. It refuses a table only that SQL reads.
+Where the SQL queries the warehouse while it renders, `mb check` cannot see it and
+says so with the warning `policy_tags.later_run_unread`. The lineage step on the
+server judges it before publish.
+
+Right after you upgrade, run one chain with `{"full_refresh": true}` if a project
+has policy tags and an incremental model that reads its own table. It clears each
+column 0.5.13 locked this way, and records the rebuild that later runs rely on.
+
 A table's Total row can cover the rows it shows: `totals: rows`. Each metric is
 worked out again over those rows, by one query per dataset narrowed to their
 keys, so a rate or a distinct count over the rows is right, and the row is
@@ -28,6 +64,12 @@ row key is masked for the reader, is a date or is missing on a row, the table
 says why it has no total. `totals: true` keeps its meaning, everything the page's filters
 select, so existing pages show the same numbers. The screen, the CSV and
 `get_page` name which total they show.
+
+`mb pages plan` works again. Since 0.5.13 it stopped with `KeyError: 'content'`
+before it asked the API for the plan.
+
+A table column with `bar: true` starts on the left, with its amounts right
+after the bars, so bars and amounts line up down the column.
 
 `mb ops queries` and a query's plan no longer show the SQL of a query whose
 caller saw a policy tag in the clear that you see masked, since the SQL can
@@ -40,6 +82,32 @@ A metric that reads a name its own `select` gives, a date literal such as
 take every tag of its models, so a reader who sees any of them masked was
 refused the metric. Masked readers can now read such metrics after the next
 catalog sync.
+
+The catalog's Terms page is built like the Metrics page: a switch with counts
+per domain, a section per domain and a table per folder, with a search across
+all of them. A term names its folder with the path a metric's `domain:` tag has:
+`domain: sales.orders` in a term file, or `@tag('domain:sales.orders')` beside
+`@tag('term')` on a dimension. The key is optional. A term without one is listed
+last, under Other, and a project that uses none keeps a single table. `mb check`
+refuses a domain `access/domains.yml` does not declare and names the nearest. A
+term's folder never decides access. `get_term`, `mb term` and the catalog tree
+return it as `domain`.
+
+The Ops page says what is wrong, whether it matters and what to do next. Real
+problems are under Needs attention; what a server never had, such as monitoring
+nobody turned on, is under Not set up, and one row names every check that could
+not run because of it. A missing outside check no longer counts as a pass. The
+slowest steps and queries cover the latest passed run, not the last 7 days.
+
+- Say on the Ops page what is wrong, not what was never turned on ([#585](https://github.com/enum-studio/metrics-book/pull/585))
+- Let mb pages plan read a page whose reply can be empty ([#584](https://github.com/enum-studio/metrics-book/pull/584))
+- Judge an incremental model's own table by what its rows may hold ([#583](https://github.com/enum-studio/metrics-book/pull/583))
+- List the catalog's terms by folder, as its metrics are ([#582](https://github.com/enum-studio/metrics-book/pull/582))
+- Line up a table's bars and their amounts on the left ([#581](https://github.com/enum-studio/metrics-book/pull/581))
+- Let a table total the rows it shows ([#579](https://github.com/enum-studio/metrics-book/pull/579))
+- Propose a Secrets page in Settings with three permission levels ([#578](https://github.com/enum-studio/metrics-book/pull/578))
+- Read select names, date literals and grain functions in a metric's tags ([#577](https://github.com/enum-studio/metrics-book/pull/577))
+- Release 0.5.13 ([#575](https://github.com/enum-studio/metrics-book/pull/575))
 
 ## 0.5.13 (2026-12-15)
 

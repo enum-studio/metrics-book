@@ -10280,6 +10280,7 @@ export interface operations {
                 label: string | null;
                 name: string;
               }[];
+              domain?: string | null;
               group?: string | null;
               id: string;
               /** @enum {string} */
@@ -27407,6 +27408,7 @@ export interface operations {
               synced_at: string;
             };
             definition: string | null;
+            domain?: string | null;
             from_template: boolean;
             id: string;
             /** @enum {string} */

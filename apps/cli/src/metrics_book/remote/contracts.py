@@ -261,10 +261,11 @@ def operation(operation_id: str, *, json_response: bool = False) -> Operation:
             "Choose an operation from mb --help.",
         )
     selected, definition = _operations()[operation_id]
+    # A reply without a body, such as a 204, has no content to declare.
     if json_response and any(
         "application/json" not in _object(_object(reply)["content"])
         for status, reply in _object(definition["responses"]).items()
-        if status.startswith("2")
+        if status.startswith("2") and "content" in _object(reply)
     ):
         raise _usage("operation_id", "Use a download sink for this operation.")
     return selected

@@ -1877,6 +1877,7 @@ function catalogService(
             summary: text(attrs.summary, row.id),
             definition: text(row.description, row.id),
             aliases: attrs.aliases.map((alias) => text(alias, row.id)),
+            domain: attrs.domain,
             labels: attrs.labels,
             related_metrics: metrics.map(anchor),
             from_template:

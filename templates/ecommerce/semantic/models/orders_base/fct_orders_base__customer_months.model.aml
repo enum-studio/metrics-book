@@ -48,6 +48,7 @@ Model fct_orders_base__customer_months {
     definition: @sql {{ #SOURCE.has_order_in_month }};;
   }
   @tag('term')
+  @tag('domain:customers.customer_base')
   @tag('template:ecommerce@1')
   dimension is_active_customer {
     label: 'Is active customer'

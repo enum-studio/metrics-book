@@ -15,6 +15,7 @@ from metrics_book.conventions.model import Conventions
 from metrics_book.semantic_roots import semantic_root_of
 from metrics_book.semantic_rules import __main__ as semantic_main
 from metrics_book.semantic_rules.aml import read_repo
+from metrics_book.semantic_rules.rules import check_aml
 from metrics_book.semantic_rules.terms import check_terms
 
 from .semantic_rules_support import project_root, write_files
@@ -79,6 +80,28 @@ def test_a_complete_term_file_has_no_problem() -> None:
     assert problems({"cohort.md": term_file(aliases="[]", related="[]")}) == []
     assert problems({"deeper/still/cohort.md": term_file()}) == []
     assert problems({"cohort.md": term_file(body=BODY + "\n**Aliases:** none\n")}) == []
+
+
+def test_a_terms_folder_is_the_path_of_a_metrics_domain_tag() -> None:
+    def filed(domain: str) -> list[str]:
+        text = term_file().replace("---\nThe", f"domain: {domain}\n---\nThe")
+        return problems({"cohort.md": text})
+
+    assert filed("sales") == filed("sales.orders") == filed("sales.orders.web") == []
+    rule = "a term's domain is a path in snake_case, like sales.orders"
+    for domain in ("Sales", "sales.", "sales / orders", "domain:sales"):
+        (found,) = filed(domain)
+        assert found.startswith(f"terms/cohort.md:6: domain: {rule}"), found
+
+
+def test_a_term_dimension_sits_in_one_folder() -> None:
+    tags = "@tag('term')\n  @tag('domain:sales.orders')\n  @tag('domain:returns')\n  "
+    path = SEMANTIC / "models/orders.model.aml"
+    path.write_text(
+        path.read_text().replace("dimension channel", f"{tags}dimension channel")
+    )
+    found = [str(each) for each in check_aml(SEMANTIC, read_repo(SEMANTIC))]
+    assert any("at most one domain: tag; it has 2" in each for each in found), found
 
 
 def test_a_project_with_no_terms_folder_has_no_problem() -> None:
