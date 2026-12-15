@@ -1195,6 +1195,7 @@ describe("a metric withheld from the reader", () => {
         dataset: "sales",
         withheld: [
           {
+            dataset: "sales",
             name: PAID.metric,
             error: { status: 403, code: "masked_field_use", value: "cost" },
           },
@@ -1203,11 +1204,69 @@ describe("a metric withheld from the reader", () => {
     });
   });
 
+  it("dates a dataset's other columns and total by its first metric, withheld or not", async () => {
+    const table = context([
+      {
+        table: {
+          rows: "orders.channel",
+          dataset: "sales",
+          columns: [PAID, SALES],
+          totals: true,
+        },
+      },
+    ]);
+    const date: PageLookups["date"] = (ref) =>
+      Promise.resolve(ref.metric === PAID.metric ? "dates.paid" : DATE);
+    const dates = async (by: PageLookups) =>
+      (await pageAsks(table, by)).asks.map(
+        (ask) => ask.kind === "own" && ask.aql.includes("dates.paid >= @"),
+      );
+    expect(await dates({ ...lookups, date })).toEqual([true, true]);
+    expect(await dates({ ...held, date })).toEqual([true, true]);
+  });
+
+  it("withholds one dataset's metric and keeps the other's of the same name", async () => {
+    const other = { dataset: "profit", metric: PAID.metric };
+    const { asks } = await pageAsks(
+      context([
+        {
+          table: {
+            rows: "orders.channel",
+            dataset: "sales",
+            columns: [SALES, PAID, other],
+          },
+        },
+      ]),
+      {
+        ...lookups,
+        withheld: (ref) =>
+          Promise.resolve(
+            ref.dataset === "sales" && ref.metric === PAID.metric
+              ? refusal
+              : null,
+          ),
+      },
+    );
+    expect(
+      asks.map((ask) => [
+        ask.dataset,
+        ask.kind === "own" && ask.aql.includes(PAID.metric),
+      ]),
+    ).toEqual([
+      ["sales", false],
+      ["profit", true],
+    ]);
+  });
+
   it("still reads a table's rows when every metric is withheld, and drops a dataset that answered nothing else", async () => {
     const rows = await plan({
       table: { rows: "orders.channel", dataset: "sales", columns: [PAID] },
     });
     expect(rows.asked).toEqual(["table"]);
+    // The rows stay within the page's period.
+    expect(rows.asks[0]).toMatchObject({
+      aql: expect.stringContaining(`${DATE} >= @${range.start}`) as unknown,
+    });
     const open = await pageAsks(
       context([
         {

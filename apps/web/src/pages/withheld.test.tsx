@@ -13,6 +13,7 @@ import { DEFAULT_NUMBER_BRAND } from "@metrics-book/charts";
 import { statementValues } from "@metrics-book/charts/profit-and-loss";
 import { brandQuery, parseBrand } from "../shell/brand";
 import { DEFAULT_LOOK } from "../shell/brand-look.fixture";
+import { customDataQuery } from "./blocks/custom/data";
 import Pivot from "./blocks/pivot";
 import { statementQuery } from "./blocks/profit-and-loss/data";
 import { tableCsv, tableQuery } from "./blocks/table/data";
@@ -79,7 +80,9 @@ beforeEach(() => {
         label: null,
         format: "#,##0",
         tags: [],
-        values: { date: "dates.date" },
+        values: {
+          date: path.endsWith(".cost") ? "dates.cost_date" : "dates.date",
+        },
       });
     if (!path.endsWith("/query")) throw new Error(`Unexpected ${path}`);
     sent.push((await request.json()) as (typeof sent)[number]);
@@ -185,6 +188,111 @@ it("opens a pivot on the metric the read answered, without the withheld one in i
   expect(sent).toEqual([]);
 });
 
+it("sends nothing for a picked metric until a new read says whether it answers it", async () => {
+  const lines = [
+    refused("pivot:0:cells"),
+    { part: "pivot:1:cells", answer: cells },
+  ];
+  const { client } = landed(lines);
+  await draw(
+    client,
+    <Pivot
+      inputs={{ ...PIVOT, metrics: ["cost", "sales", "orders"].map(ref) }}
+      filters={FILTERS}
+      parameter={null}
+      width="full"
+      theme="light"
+    />,
+  );
+  const tab = document.querySelector<HTMLButtonElement>("[role=tab]");
+  expect(tab?.textContent).toBe("Sales");
+  act(() => {
+    tab?.click();
+  });
+  // The page reads again: nothing has landed, then the same lines.
+  const again = startSnapshot();
+  await act(async () => {
+    client.setQueryData(READ.queryKey, again);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+  expect(sent).toEqual([]);
+  await act(async () => {
+    client.setQueryData(
+      READ.queryKey,
+      lines.reduce(
+        (before, line) =>
+          applyLine(
+            before,
+            parseLine(JSON.stringify({ block: "0.0", ...line })),
+          ),
+        again,
+      ),
+    );
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+  await act(() =>
+    vi.waitFor(() => {
+      expect(document.querySelector("tbody td")?.textContent).toBe("7");
+    }),
+  );
+  expect(sent).toEqual([]);
+});
+
+it.each([
+  [
+    "table",
+    {
+      rows: "orders.channel",
+      dataset: "shop",
+      columns: [ref("cost"), ref("sales")],
+    },
+    [
+      {
+        part: "table",
+        answer: {
+          ...answer(["channel", "sales"], [["web", "40"]]),
+          table_layout: {
+            dataset: "shop",
+            key: "orders.channel",
+            fields: [
+              { name: "orders.channel", alias: "channel" },
+              { name: "sales", alias: "sales" },
+            ],
+            withheld: [{ dataset: "shop", name: "cost", error: ERROR }],
+          },
+        },
+      },
+    ],
+  ],
+  [
+    "profit_and_loss",
+    { compare: false, lines: [{ metric: ref("cost") }] },
+    [refused("profit_and_loss:0:current")],
+  ],
+])(
+  "refuses a script's %s that a withheld number is missing from",
+  async (block, inputs, lines) => {
+    const { client, read } = landed(lines);
+    await expect(
+      client.query(
+        customDataQuery(
+          {
+            inputs: { ...inputs, block, draw: "drawing.js" },
+            filters: FILTERS,
+            parameter: null,
+            width: "full",
+            theme: "light",
+          } as never,
+          undefined,
+          VIEWER,
+          undefined,
+          read,
+        ),
+      ),
+    ).rejects.toMatchObject({ status: 403, kind: "masked_field_use" });
+  },
+);
+
 it("shows the refusal of a pivot whose every metric is withheld", async () => {
   const { client } = landed([
     refused("pivot:0:cells"),
@@ -219,7 +327,7 @@ it.each([true, "rows"] as const)(
               { name: "orders.channel", alias: "channel" },
               { name: "sales", alias: "sales" },
             ],
-            withheld: [{ name: "cost", error: ERROR }],
+            withheld: [{ dataset: "shop", name: "cost", error: ERROR }],
           },
         },
       },
@@ -243,17 +351,25 @@ it.each([true, "rows"] as const)(
         partSource(read, "table"),
       ),
     );
-    expect(table.rows).toEqual([{ "orders.channel": "web", sales: "40" }]);
-    expect(table.withheld).toEqual([{ name: "cost", error: ERROR }]);
+    expect(table.rows).toEqual([
+      { "orders.channel": "web", sales: "40", cost: null },
+    ]);
+    expect(table.withheld).toEqual([
+      { dataset: "shop", name: "cost", error: ERROR },
+    ]);
     expect(table.totals).toEqual({ sales: "40" });
     expect(table.csv).toBeNull();
     const label = totals === true ? "Total" : "Total of 1 row";
     expect(tableCsv(table)).toBe(
-      `channel,sales,cost\r\nweb,40,\r\n${label},40,\r\n`,
+      `channel,cost,sales\r\nweb,,40\r\n${label},,40\r\n`,
     );
     // The total of the shown rows is the browser's own query: not of the cost.
     expect(sent).toHaveLength(totals === true ? 0 : 1);
-    for (const { aql } of sent) expect(aql).not.toContain("cost");
+    // It keeps the period of the withheld first metric, as the read does.
+    for (const { aql } of sent) {
+      expect(aql).not.toContain("cost:");
+      expect(aql).toContain("dates.cost_date >= @");
+    }
   },
 );
 
@@ -300,40 +416,59 @@ it("puts each statement value on its own line when a withheld line is left out o
   expect(sent).toEqual([]);
 });
 
-it("gives a group that would sum a withheld line no value instead of the rest of it", async () => {
-  const { client, read } = landed([
-    refused("profit_and_loss:1:current"),
-    { part: "profit_and_loss:2:current", answer: answer(["value"], [["8"]]) },
-    {
-      part: "profit_and_loss:columns:0",
-      answer: answer(["bucket", "value_0"], [["2026-11-01", "8"]]),
-    },
-  ]);
-  const data = await client.query(
-    statementQuery(
+it.each([
+  ["with", "dates.date"],
+  ["without", null],
+])(
+  "gives a group that would sum a withheld line %s a date no value instead of the rest of it",
+  async (_, date) => {
+    const respond = globalThis.fetch;
+    vi.stubGlobal("fetch", (request: Request) =>
+      new URL(request.url).pathname.endsWith(".cost")
+        ? Promise.resolve(
+            Response.json({
+              label: null,
+              format: "#,##0",
+              tags: [],
+              values: { date },
+            }),
+          )
+        : respond(request),
+    );
+    const { client, read } = landed([
+      refused("profit_and_loss:1:current"),
+      { part: "profit_and_loss:2:current", answer: answer(["value"], [["8"]]) },
       {
-        compare: false,
-        lines: [
-          {
-            label: "Costs",
-            lines: [{ metric: ref("cost") }, { metric: ref("rent") }],
-          },
-        ],
+        part: "profit_and_loss:columns:0",
+        answer: answer(["bucket", "value_0"], [["2026-11-01", "8"]]),
       },
-      FILTERS,
+    ]);
+    const data = await client.query(
+      statementQuery(
+        {
+          compare: false,
+          lines: [
+            {
+              label: "Costs",
+              lines: [{ metric: ref("cost") }, { metric: ref("rent") }],
+            },
+          ],
+        },
+        FILTERS,
+        null,
+        undefined,
+        VIEWER,
+        read,
+      ),
+    );
+    expect(data.withheld).toEqual([0, 1]);
+    const raw = (index: number) => data.current[index] ?? null;
+    expect(statementValues(data.lines, raw, new Set(data.withheld))).toEqual([
       null,
-      undefined,
-      VIEWER,
-      read,
-    ),
-  );
-  expect(data.withheld).toEqual([0, 1]);
-  const raw = (index: number) => data.current[index] ?? null;
-  expect(statementValues(data.lines, raw, new Set(data.withheld))).toEqual([
-    null,
-    null,
-    8,
-  ]);
-  // Without the set the group would show the rest as its whole.
-  expect(statementValues(data.lines, raw)).toEqual([8, null, 8]);
-});
+      null,
+      8,
+    ]);
+    // Without the set the group would show the rest as its whole.
+    expect(statementValues(data.lines, raw)).toEqual([8, null, 8]);
+  },
+);

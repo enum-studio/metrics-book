@@ -140,17 +140,19 @@ export default function Table(props: BlockProps) {
     );
   };
   // A column withheld from this reader has no value to sort by.
-  const withheld = new Map(
-    answer.data?.withheld?.map(({ name, error }) => [name, error]),
-  );
-  const orderable = declared.filter((column) => !withheld.has(column.name));
+  const withheld = (column: TableColumn | undefined) =>
+    answer.data?.withheld?.find(
+      ({ dataset, name }) =>
+        name === column?.name &&
+        (column.dataset === undefined || column.dataset === dataset),
+    )?.error;
+  const orderable = declared.filter((column) => withheld(column) === undefined);
   const sortable = declared.flatMap((column, index) =>
-    withheld.has(column.name) ? [] : [sortName(column, index)],
+    withheld(column) !== undefined ? [] : [sortName(column, index)],
   );
   const requested = text(state[`${prefix}sort`]);
-  const sortsWithheld = withheld.has(
-    tableSortColumn(declared, requested)?.name ?? "",
-  );
+  const sortsWithheld =
+    withheld(tableSortColumn(declared, requested)) !== undefined;
   const requestedSort =
     sortsWithheld || (privateViewer === null && requested.startsWith("record:"))
       ? ""
@@ -230,7 +232,8 @@ export default function Table(props: BlockProps) {
   ];
   const rows = answer.data?.rows ?? [];
   // A printed table leaves out a column with no value in any row, and the
-  // block is left out when only its row key remains. A zero is a value.
+  // block is left out when only its row key remains. A zero is a value, and a
+  // column withheld from this reader prints marked, as it shows.
   const printed =
     print === null
       ? declared
@@ -238,6 +241,7 @@ export default function Table(props: BlockProps) {
           (column, index) =>
             index === 0 ||
             column.kind === "record" ||
+            withheld(column) !== undefined ||
             rows.some(
               (row) =>
                 !isEmptyValue(row[column.name]) &&
@@ -377,7 +381,7 @@ export default function Table(props: BlockProps) {
       const name = text(row[shownLabel]);
       return name === "" ? text(row[column.name]) : name;
     }
-    const refused = withheld.get(column.name);
+    const refused = withheld(column);
     if (refused !== undefined) {
       const title = withheldTitle(refused);
       return (
@@ -609,7 +613,7 @@ export default function Table(props: BlockProps) {
             <option value="">Default order</option>
             {declared.map(
               (column, index) =>
-                !withheld.has(column.name) && (
+                withheld(column) === undefined && (
                   <option key={column.name} value={sortName(column, index)}>
                     {heading(column, index)}
                   </option>
@@ -644,24 +648,26 @@ export default function Table(props: BlockProps) {
                     ? "descending"
                     : "ascending"
                   : undefined,
-              heading: withheld.has(column.name) ? (
-                <span title={withheldTitle(withheld.get(column.name))}>
-                  {heading(column, index)}
-                </span>
-              ) : (
-                <button
-                  title={about(column)}
-                  onClick={() => {
-                    set({
-                      sort: name,
-                      direction: sort === name && !descending ? "desc" : "asc",
-                      page: undefined,
-                    });
-                  }}
-                >
-                  {heading(column, index)}
-                </button>
-              ),
+              heading:
+                withheld(column) !== undefined ? (
+                  <span title={withheldTitle(withheld(column))}>
+                    {heading(column, index)}
+                  </span>
+                ) : (
+                  <button
+                    title={about(column)}
+                    onClick={() => {
+                      set({
+                        sort: name,
+                        direction:
+                          sort === name && !descending ? "desc" : "asc",
+                        page: undefined,
+                      });
+                    }}
+                  >
+                    {heading(column, index)}
+                  </button>
+                ),
             };
           }),
           ...(actions.length ? ["Actions"] : []),

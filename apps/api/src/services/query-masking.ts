@@ -1982,12 +1982,13 @@ export type WithheldContext = Pick<
  * A page read leaves such a metric out before it plans
  * (docs/specs/2026-12-02-page-query-planner.md). It never throws: when the
  * catalog or Cerbos cannot answer, the metric is not withheld, and its query
- * runs and is refused or masked like every other query.
+ * runs and is refused or masked like every other query; `failed` hears why.
  */
 export async function withheldMetric(
   context: WithheldContext,
   dataset: string,
   metric: string,
+  failed: (error: unknown) => void,
 ): Promise<ServiceError | null> {
   try {
     const catalog =
@@ -2022,7 +2023,8 @@ export async function withheldMetric(
         return refusal("masked_field_use", metric, decision.policy);
     }
     return null;
-  } catch {
+  } catch (error) {
+    failed(error);
     return null;
   }
 }

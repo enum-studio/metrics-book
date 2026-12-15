@@ -574,6 +574,7 @@ it("marks a withheld column's empty cells, and never sorts by it", async () => {
     ...answerOf(rows),
     withheld: [
       {
+        dataset: "shop",
         name: "cost",
         error: {
           status: 403,

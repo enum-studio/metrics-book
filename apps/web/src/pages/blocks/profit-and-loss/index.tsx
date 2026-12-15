@@ -121,7 +121,8 @@ function Amount({
   return <span title={text === exact ? undefined : exact}>{text}</span>;
 }
 
-const LINE_WITHHELD = "You may not see this number, or one that it adds up.";
+const LINE_WITHHELD = "You may not see this number.";
+const GROUP_WITHHELD = "This total includes a number you may not see.";
 
 const percent = (value: number, brand: NumberBrand) =>
   minus(formatValue(value, "0.0%", brand));
@@ -401,7 +402,11 @@ function Row({
           )}
           {name}
           {withheld && (
-            <span className="badge" data-line-withheld title={LINE_WITHHELD}>
+            <span
+              className="badge"
+              data-line-withheld
+              title={line.ref === null ? GROUP_WITHHELD : LINE_WITHHELD}
+            >
               Not visible to you
             </span>
           )}

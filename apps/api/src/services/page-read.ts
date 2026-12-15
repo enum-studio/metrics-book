@@ -426,6 +426,7 @@ export function createPageRead(deps: Deps) {
       lookups,
       input.blocks === undefined ? undefined : new Set(input.blocks),
     );
+    await withholding?.record(requestId);
     const alerts =
       principal.kind === "anonymous" ||
       rendersAlertsApart(principal) ||

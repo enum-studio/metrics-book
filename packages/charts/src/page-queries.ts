@@ -800,11 +800,12 @@ export type TableLayout = {
   key: string;
   fields: { name: string; alias: string }[];
   /**
-   * The metric columns (`figureAql`) the read left out of the table's
-   * queries: a tag masked for this reader denies every aggregate of each,
-   * and `error` is that refusal. Their cells show empty.
+   * The metric columns (`figureAql`, and the dataset that answers each) the
+   * read left out of the table's queries: a tag masked for this reader denies
+   * every aggregate of each, and `error` is that refusal. Their cells show
+   * empty.
    */
-  withheld?: { name: string; error: PartRefusal }[];
+  withheld?: { dataset: string; name: string; error: PartRefusal }[];
 };
 
 /**
@@ -815,17 +816,24 @@ export type TableLayout = {
  */
 export function tableWithout(
   inputs: Readonly<Record<string, unknown>>,
-  names: ReadonlySet<string>,
+  left: readonly { dataset: string; name: string }[],
   dataset: string,
 ): Readonly<Record<string, unknown>> {
-  if (names.size === 0 || !Array.isArray(inputs.columns)) return inputs;
+  if (left.length === 0 || !Array.isArray(inputs.columns)) return inputs;
   const columns: unknown[] = inputs.columns;
   return {
     ...inputs,
     dataset,
     columns: columns.filter((value) => {
       const [column] = columnsOf({ columns: [value] });
-      return column?.kind !== "metric" || !names.has(column.name);
+      return (
+        column?.kind !== "metric" ||
+        !left.some(
+          (each) =>
+            each.name === column.name &&
+            each.dataset === (column.dataset ?? dataset),
+        )
+      );
     }),
   };
 }

@@ -154,6 +154,40 @@ it("prints a table's total as its last row, under the columns that print", async
   ]);
 });
 
+it("prints a withheld column marked, and a table of nothing else", async () => {
+  const held = { ...DAYS, columns: [{ metric: "cost", dataset: "shop" }] };
+  const title = "Hidden: you can't unmask supplier_terms";
+  await openAt("/pages/sales/overview?export=pdf", (client) => {
+    seed(page({ blocks: [STATEMENT, { table: held }] }))(client);
+    client.setQueryData(
+      tableQuery(held, FILTERS, null, undefined, "person:viewer").queryKey,
+      {
+        ...result(DAY_ROWS, "shop.day"),
+        withheld: [
+          {
+            dataset: "shop",
+            name: "cost",
+            error: {
+              status: 403,
+              code: "masked_field_use",
+              message: "Masked.",
+              value: "supplier_terms",
+            },
+          },
+        ],
+      },
+    );
+  });
+  expect(
+    [...document.querySelectorAll(".print-table th")].map(
+      (each) => each.textContent,
+    ),
+  ).toEqual(["Day", "Cost"]);
+  expect(
+    document.querySelectorAll(`.print-table [title="${title}"]`),
+  ).toHaveLength(3);
+});
+
 it("prints why a table has no total of its rows", async () => {
   const totalled = { ...DAYS, totals: "rows" };
   const missing = "No total of these rows: their key is a date.";

@@ -326,6 +326,14 @@ const MIXED: PageCatalog["pages"][number] = {
             lines: [{ metric: GROSS }, { metric: SALES }],
           },
         },
+        // Nothing but the withheld metric, over rows on and beside the orders.
+        { table: { rows: COUNTRY_FIELD, columns: [GROSS] } },
+        {
+          table: {
+            rows: "dim_ecommerce_high_level__countries.shipping_country_code",
+            columns: [GROSS],
+          },
+        },
       ],
     },
   ],
@@ -749,6 +757,7 @@ function services(
           ...queries,
           metricWithholding: () => ({
             withheld: () => Promise.resolve(null),
+            record: () => Promise.resolve(),
             adopt: () => undefined,
           }),
         },
@@ -3899,6 +3908,21 @@ describe("a metric no aggregate of may reach the reader", () => {
       expect(audited.rows.length).toBeGreaterThan(0);
       for (const { metrics } of audited.rows)
         expect(metrics ?? []).not.toContain(GROSS.metric);
+      // The read says itself what it withheld, as a refused query would have.
+      const withheld = await migrator.query(
+        `select dataset, metrics, decision, status, after from audit_event
+         where request_id=$1 and action='query'`,
+        [requestId],
+      );
+      expect(withheld.rows).toEqual([
+        {
+          dataset: GROSS.dataset,
+          metrics: [GROSS.metric],
+          decision: "allow",
+          status: "masked_field_use",
+          after: { unmasked: [], masked: [cost.tag] },
+        },
+      ]);
       const lines = byPart(seen.lines);
       const refused = [...lines].filter(([, line]) => "error" in line);
       expect(refused.map(([part]) => part).sort()).toEqual([
@@ -3931,6 +3955,15 @@ describe("a metric no aggregate of may reach the reader", () => {
       expect(table.answer.table_layout?.withheld).toMatchObject([
         { name: GROSS.metric, error: { code: "masked_field_use" } },
       ]);
+      // A table left with no metric lists its rows within the page's period.
+      for (const block of ["0.4", "0.5"]) {
+        const rows = lines.get(`${block} table`);
+        expect(rows, block).toHaveProperty("answer");
+        const query = seen.plan.queries.find(({ parts }) =>
+          parts.some((each) => each.block === block),
+        );
+        expect(query?.aql).toContain("order_created_date >= @");
+      }
       // The same numbers a reader who may see gross sales gets beside it.
       const open = await readLines(
         person(["viewer", "cost_reader"]),

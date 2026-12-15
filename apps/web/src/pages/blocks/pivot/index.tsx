@@ -47,7 +47,7 @@ export default function PivotBlock(props: BlockProps) {
   const parts = metrics.map((_, at) => partNames.pivot(at, "cells"));
   const held = useWithheldParts(read, parts);
   const withheld = new Set(
-    parts.flatMap((part, at) => (held.has(part) ? [at] : [])),
+    parts.flatMap((part, at) => (held?.has(part) ? [at] : [])),
   );
   // A metric withheld from this reader is left out of the picker; when every
   // one is, the first one's refusal shows.
@@ -71,7 +71,9 @@ export default function PivotBlock(props: BlockProps) {
           ? partSource(read ?? undefined, partNames.pivot(index, part))
           : undefined,
       );
-      return viewer == null || (planned && read === null)
+      // Until the read says what it withholds, a picked metric may be the one
+      // it answers, so nothing is asked for beside it.
+      return viewer == null || (planned ? read === null : held === null)
         ? { ...query, enabled: false }
         : query;
     }),

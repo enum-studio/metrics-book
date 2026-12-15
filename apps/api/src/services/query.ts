@@ -102,6 +102,7 @@ import {
   batchedAuditLog,
   type QueryLog,
   withLeading,
+  recordEach,
 } from "../audit/audit-log.js";
 import type { EngineDetail } from "../semantic/engine-errors.js";
 import {
@@ -361,6 +362,12 @@ export interface QueryService {
    */
   metricWithholding?(principal: Principal): {
     withheld(dataset: string, metric: string): Promise<ServiceError | null>;
+    /**
+     * Writes one audit row per metric `withheld` refused so far, as a query
+     * refused for its masking writes one: the read asks for none of them, so
+     * no query would. A failed audit throws.
+     */
+    record(requestId: string): Promise<void>;
     adopt(prepaid: PrepaidRead): void;
   };
   /**
@@ -2515,16 +2522,28 @@ export function createQueryService(deps: QueryDeps): QueryService {
       const runs = readRunsInForceOnce(pool);
       // The read's withheld lookups share one validated catalog per dataset.
       const request = {};
+      const refused: {
+        dataset: string;
+        metric: string;
+        error: ServiceError;
+      }[] = [];
+      // Not withheld: the query is decided like every other.
+      const failed = (error: unknown) => {
+        logger.warn("A page read could not look up a withheld metric", {
+          error: error instanceof Error ? error.name : typeof error,
+          ...(error instanceof ServiceError && { code: error.code }),
+        });
+      };
       return {
         async withheld(dataset, metric) {
           let runsInForce: RunsInForce;
           try {
             runsInForce = await runs.before();
-          } catch {
-            // Not withheld: the query is decided like every other.
+          } catch (error) {
+            failed(error);
             return null;
           }
-          return withheldMetric(
+          const error = await withheldMetric(
             {
               placements,
               db: pool,
@@ -2537,6 +2556,27 @@ export function createQueryService(deps: QueryDeps): QueryService {
             },
             dataset,
             metric,
+            failed,
+          );
+          if (error !== null) refused.push({ dataset, metric, error });
+          return error;
+        },
+        async record(requestId) {
+          const rows = refused.splice(0);
+          if (rows.length === 0) return;
+          await recordEach(
+            audit,
+            rows.map(({ dataset, metric, error }) => ({
+              principal,
+              requestId,
+              action: "query",
+              resource: { kind: "dataset", id: dataset },
+              dataset,
+              metrics: [metric],
+              decision: "allow",
+              status: error.code,
+              masking: { unmasked: [], masked: [String(error.value)] },
+            })),
           );
         },
         adopt(prepaid) {

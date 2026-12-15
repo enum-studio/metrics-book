@@ -690,11 +690,13 @@ what is left:
 - A table leaves the column out of every query, its Total included, and
   `table_layout.withheld` names it. The screen keeps the column with empty,
   marked cells, and the CSV keeps it empty. Its rows still come from the same
-  dataset. When that dataset is left with no metric, its rows are every row it
-  holds, as for any table that lists no metric of it: the period no longer
-  narrows them.
+  dataset, and each dataset keeps the period of its first metric, withheld or
+  not, so every reader's rows and columns cover the same days.
 - A pivot opens on its first metric that is not withheld and leaves the others
   out of its picker.
+
+Each withheld metric writes one audit row on the read's request, as a query
+refused for its masking does.
 
 The proof did not change and stays the only guard. When the catalog or Cerbos
 cannot answer, nothing is withheld and the query is decided as it always was, so
@@ -703,8 +705,9 @@ never shows one.
 
 Queries outside the read are as before: a metric picked in the browser, a map, a
 tile's breakdown and a table the read leaves to the browser refuse as one
-query. A block a script draws still fails when one of its metrics is refused,
-except a table, whose script gets the rows and the withheld columns' names. The
+query. A block a script draws still fails when one of its metrics is withheld:
+its script knows nothing of a missing number and would draw the rest as the
+whole. The
 Markdown export (`get_page`) sends each block's own queries and leaves a refused
 block out, as before.
 

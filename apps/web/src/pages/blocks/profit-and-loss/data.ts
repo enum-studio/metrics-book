@@ -179,6 +179,13 @@ export const statementQuery = (
       // named by place, so the groups here must leave out the same lines. Each
       // line's total lands before its columns are read.
       const refused = new Set<number>();
+      const isWithheld = (index: number) =>
+        source !== undefined &&
+        partWithheld(
+          client.getQueryData<PageReadSnapshot>(source.read.key),
+          source,
+          statementParts.total(index, "current"),
+        );
       if (source !== undefined)
         await Promise.all(
           lines.map(async ({ index, ref }) => {
@@ -188,14 +195,15 @@ export const statementQuery = (
             try {
               await pagePart(client, source, part, signal);
             } catch (error) {
-              const snapshot = client.getQueryData<PageReadSnapshot>(
-                source.read.key,
-              );
-              if (!partWithheld(snapshot, source, part)) throw error;
+              if (!isWithheld(index)) throw error;
               refused.add(index);
             }
           }),
         );
+      // A line without a date has no part to wait for. Its refusal came before
+      // the answers just read, and its group must not show the rest as its sum.
+      for (const { index, ref } of lines)
+        if (ref !== null && isWithheld(index)) refused.add(index);
       const withheld = [...statementWithheld(lines, refused)];
       const dates = definitions.map((each, index) =>
         refused.has(index) ? null : (each?.values?.date ?? null),

@@ -735,23 +735,28 @@ export async function pageAsks(
               });
               return error === null
                 ? []
-                : [{ name, error: partRefusal(error) }];
+                : [{ dataset, name, error: partRefusal(error) }];
             }),
           ),
         )
       ).flat();
-      const open = tableWithout(
-        inputs,
-        new Set(left.map(({ name }) => name)),
-        dataset,
-      );
+      const open = tableWithout(inputs, left, dataset);
       const parts = tableParts(open, dataset);
+      // A dataset's period is its first metric's date, withheld or not, so
+      // every reader's rows and columns cover the same days.
+      const dated = new Map(
+        tableParts(inputs, dataset).map(({ dataset, metrics: [metric] }) => [
+          dataset,
+          metric,
+        ]),
+      );
       const dates = await Promise.all(
-        parts.map(({ dataset, metrics: [metric] }) =>
-          metric === undefined
+        parts.map(({ dataset }) => {
+          const metric = dated.get(dataset);
+          return metric === undefined
             ? Promise.resolve(null)
-            : dateOf({ dataset, metric: figureMetric(metric) }),
-        ),
+            : dateOf({ dataset, metric: figureMetric(metric) });
+        }),
       );
       const date = dates[0] ?? null;
       const built = tableQuery(open, schema, { ...options, date });

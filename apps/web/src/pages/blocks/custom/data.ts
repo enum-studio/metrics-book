@@ -1,3 +1,4 @@
+import { ApiError } from "../../../api/client";
 import {
   partNames,
   pivotMetricPlanned,
@@ -47,6 +48,18 @@ function scriptResult<T extends { csv: PageCsv | null }>(result: T): T {
     throw new Error("Refresh the page to load this drawing’s CSV result.");
   return result;
 }
+
+/**
+ * A script reads every number its block names and knows nothing of one that is
+ * withheld from the reader: it would draw or add up the rest as the whole. So
+ * its block is refused, as its one query was.
+ */
+const scriptWithheld = () =>
+  new ApiError(
+    403,
+    "masked_field_use",
+    "This drawing needs a number you may not see.",
+  );
 
 function requireViewer(viewer: PageViewer | null) {
   if (viewer === null) throw new Error("Custom metric data needs a viewer");
@@ -260,6 +273,10 @@ export const customDataQuery = (
             signal,
           )
             // A joined table or one with a total has no stored CSV to link.
+            .then((answer) => {
+              if (answer.withheld !== undefined) throw scriptWithheld();
+              return answer;
+            })
             .then((answer) => ({
               ...answer,
               csv:
@@ -516,7 +533,10 @@ export const customDataQuery = (
               ),
               read,
               signal,
-            ),
+            ).then((statement) => {
+              if (statement.withheld.length > 0) throw scriptWithheld();
+              return statement;
+            }),
           };
         default:
           throw new Error("This block has no shared data reader");

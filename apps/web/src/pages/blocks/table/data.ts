@@ -362,11 +362,40 @@ export const tableQuery = (
         // The read left a withheld column out of every query of the table, so
         // its parts here leave it out too. The column stays, with empty cells.
         const withheld = layout.withheld ?? [];
-        const left = withheld.map(({ name }) => name);
-        const empty = Object.fromEntries(left.map((name) => [name, null]));
         const parts = tableParts(
-          tableWithout(inputs, new Set(left), layout.dataset),
+          tableWithout(inputs, withheld, layout.dataset),
           layout.dataset,
+        );
+        const empty = Object.fromEntries(
+          withheld
+            .filter(
+              ({ name }) =>
+                !parts.some(({ metrics }) => metrics.includes(name)),
+            )
+            .map(({ name }) => [name, null]),
+        );
+        const filled = (row: TableRow): TableRow =>
+          withheld.length === 0 ? row : { ...row, ...empty };
+        /** The columns by name, the metrics in the order the table declares them. */
+        const ordered = (types: Record<string, string | null>) => {
+          if (withheld.length === 0) return types;
+          const declared = metrics.map(({ name }) => name);
+          return Object.fromEntries(
+            [
+              ...Object.keys(types).filter((name) => !declared.includes(name)),
+              ...declared.filter((name) => name in types),
+            ].map((name) => [name, types[name] ?? null]),
+          );
+        };
+        // Each dataset's period is its first metric's date, withheld or not,
+        // as the read dates it.
+        const dated = new Map(
+          tableParts(inputs, layout.dataset).map(
+            ({ dataset, metrics: [metric] }) => [
+              dataset,
+              dateOf(definitions, metric),
+            ],
+          ),
         );
         const others = parts.slice(1).map(({ dataset, metrics }) => ({
           metrics,
@@ -375,16 +404,16 @@ export const tableQuery = (
             dataset,
             ...tableColumnsQuery(layout.key, metrics, {
               anonymous,
-              date: dateOf(definitions, metrics[0]),
+              date: dated.get(dataset) ?? null,
               range: filters.range,
             }),
           },
         }));
         const over = tableTotals(inputs);
         const answering = parts.filter(({ metrics }) => metrics.length > 0);
-        const totalQuery = (metrics: readonly string[]) =>
+        const totalQuery = (dataset: string, metrics: readonly string[]) =>
           tableTotalQuery(metrics, {
-            date: dateOf(definitions, metrics[0]),
+            date: dated.get(dataset) ?? null,
             range: filters.range,
           });
         const totals =
@@ -392,7 +421,7 @@ export const tableQuery = (
             ? answering.map(({ dataset, metrics }) => ({
                 part: partNames.tableTotal(dataset),
                 dataset,
-                ...totalQuery(metrics),
+                ...totalQuery(dataset, metrics),
               }))
             : [];
         const [main, joined, summed] = await Promise.all([
@@ -441,7 +470,7 @@ export const tableQuery = (
                 readRows(false, {
                   part: partNames.tableRowsTotal(dataset),
                   dataset,
-                  ...totalQuery(metrics),
+                  ...totalQuery(dataset, metrics),
                   narrow: rowsFilter,
                 }),
               ),
@@ -492,9 +521,9 @@ export const tableQuery = (
         if (joined.length === 0)
           return {
             ...answer,
-            rows: main.rows,
+            rows: main.rows.map(filled),
             data: { columns: main.answer.columns, rows: main.rawRows },
-            types: { ...main.types, ...empty },
+            types: ordered({ ...main.types, ...empty }),
             csv:
               over !== null || withheld.length > 0
                 ? null
