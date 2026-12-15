@@ -21,6 +21,13 @@ caller saw a policy tag in the clear that you see masked, since the SQL can
 hold values of the tagged column. They show it as redacted, as they do for a
 dataset with row rules.
 
+A metric that reads a name its own `select` gives, a date literal such as
+`@2026-06-01`, or `filter`, `group`, `keep_grains`, `relationship` or
+`average` now keeps only the policy tags of the columns it reads. It used to
+take every tag of its models, so a reader who sees any of them masked was
+refused the metric. Masked readers can now read such metrics after the next
+catalog sync.
+
 ## 0.5.13 (2026-12-15)
 
 Project format 4. To upgrade: `mb upgrade 0.5.13`.
