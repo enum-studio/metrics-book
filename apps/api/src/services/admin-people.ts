@@ -165,16 +165,17 @@ export const policyTagPeople = z.object({
 });
 
 /**
- * The roles people and service accounts hold now: every active, unexpired
- * access assignment's and every declared service account's. Role names alone,
- * with nobody's name beside them.
+ * The roles people and service accounts hold now: every active access
+ * assignment's and every declared service account's. Role names alone, with
+ * nobody's name beside them. An assignment's expires_at is the invitation's,
+ * and access_person ignores it once the assignment is active.
  */
 export const heldRoles =
   (pool: Pick<Pool, "query">, access: Pick<ProjectAccess, "serviceAccounts">) =>
   async (): Promise<string[]> => {
     const { rows } = await pool.query<{ role: string }>(
       `select distinct role from access_assignment, unnest(roles) as role
-        where state = 'active' and (expires_at is null or expires_at > now())
+        where state = 'active'
         order by role`,
     );
     return [

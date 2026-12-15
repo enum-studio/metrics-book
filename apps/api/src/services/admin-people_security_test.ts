@@ -8,7 +8,7 @@ import { createAuthorizer } from "../access/authorize.js";
 import type { Principal } from "../access/principal.js";
 import { createAuditLog } from "../audit/audit-log.js";
 import { createAdminActions } from "./admin-action.js";
-import { createAdminPeople } from "./admin-people.js";
+import { createAdminPeople, heldRoles } from "./admin-people.js";
 
 let isolated: Awaited<ReturnType<typeof createCliDatabase>>;
 let owner: pg.Pool;
@@ -225,4 +225,23 @@ it("lists who sees a policy tag's real values by Cerbos's decision on each grant
     await expect(
       people.policyTagPeople(admin, randomUUID(), tag),
     ).rejects.toMatchObject({ status: 404, code: "policy_tag_not_found" });
+});
+
+it("counts the role of an accepted invitation after its date, and none of a revoked or open one", async () => {
+  await owner.query(
+    `insert into "user"(id,name,email,provider,email_verified_at_sign_in) values
+      ('invited','Invited','invited@example.com','dev',true)`,
+  );
+  await owner.query(`insert into access_assignment(email,provider,roles,created_by,state,accepted_user_id,accepted_at,revoked_at,created_at,expires_at) values
+    ('invited@example.com','dev','{held_past_date}','test','active','invited',now() - interval '2 days',null,now() - interval '3 days',now() - interval '1 day'),
+    ('gone@example.com','dev','{held_before}','test','revoked',null,null,now(),now(),null),
+    ('asked@example.com','dev','{not_held_yet}','test','pending',null,null,null,now(),now() + interval '1 day')`);
+  const held = await heldRoles(pool, {
+    serviceAccounts: new Map([["crm", { roles: ["account_role"] }]]) as never,
+  })();
+  expect(held).toEqual(
+    expect.arrayContaining(["held_past_date", "account_role"]),
+  );
+  expect(held).not.toContain("held_before");
+  expect(held).not.toContain("not_held_yet");
 });
