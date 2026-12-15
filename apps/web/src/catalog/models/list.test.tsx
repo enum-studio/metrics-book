@@ -332,7 +332,7 @@ it("shows a folder's chips, sub-folders and own models", async () => {
   expect(chips.map((chip) => chip.textContent)).toEqual([
     "All",
     "Failing tests1",
-    "Not built in the last run1",
+    "Not built1",
     "No description1",
   ]);
   expect(chips[0]?.getAttribute("aria-pressed")).toBe("true");
@@ -348,7 +348,7 @@ it("shows a folder's chips, sub-folders and own models", async () => {
   ]);
   const rows = [...document.querySelectorAll("main tbody tr")];
   expect(rows[1]?.textContent).toContain("No description");
-  expect(rows[1]?.textContent).toContain("Not built in the last run");
+  expect(rows[1]?.textContent).toContain("Not built");
   expect(rows[1]?.textContent).toContain("1 failing");
   expect(rows[0]?.textContent).toContain("3 pass");
   expect(main()?.querySelector("nav[aria-label=Breadcrumb]")).toBeNull();

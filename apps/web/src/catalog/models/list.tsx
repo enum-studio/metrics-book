@@ -30,7 +30,7 @@ const FILTERS = [
   { only: "failing", label: "Failing tests", count: "failing_count" },
   {
     only: "not_built",
-    label: "Not built in the last run",
+    label: "Not built",
     count: "not_built_count",
   },
   {
@@ -704,10 +704,10 @@ function built(model: FolderModel) {
   if (model.materialization === "ephemeral")
     return <span className="text-ink-muted">Not built (ephemeral)</span>;
   if (model.built_in_last_run === true) return "In the last run";
-  if (model.built_in_last_run === false)
+  if (model.not_built)
     return (
       <span className="text-worse">
-        Not built in the last run
+        Not built
         {model.last_built_at !== null && ` · ${ago(model.last_built_at)}`}
       </span>
     );
