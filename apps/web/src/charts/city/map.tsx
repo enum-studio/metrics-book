@@ -405,10 +405,18 @@ export default function CityMap({
   useEffect(() => {
     map?.getCanvas().setAttribute("aria-label", label);
   }, [map, label]);
-  // A panel that opens or folds changes what is in view without a move.
+  // A list that opens or folds covers or frees land; the streets stay put.
   useEffect(() => {
-    map?.setPadding(padding);
-    if (map !== null) now.current.onBounds(shownBounds(map, padding));
+    if (map === null) return;
+    const { clientWidth: width, clientHeight: height } = map.getContainer();
+    const { top, right, bottom, left } = padding;
+    map.jumpTo({
+      center: map.unproject([
+        (left + width - right) / 2,
+        (top + height - bottom) / 2,
+      ]),
+      padding,
+    });
   }, [map, padding]);
 
   useImperativeHandle(

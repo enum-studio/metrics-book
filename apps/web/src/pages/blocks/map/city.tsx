@@ -2,6 +2,8 @@ import {
   ArrowDownWideNarrow,
   ArrowLeft,
   ArrowUpNarrowWide,
+  ChevronLeft,
+  ChevronRight,
   Flame,
   MapPin,
   Search,
@@ -41,6 +43,7 @@ import { Loading } from "../../../shell/states";
 import { readable } from "../../../shell/text";
 import { Photo, type Photos } from "./photo";
 import { Range, type Limit } from "./range";
+import { Grip, sheetHeight, type Stand } from "./sheet";
 import { placeCounts, shownPlace, type Place } from "./place";
 import "./city.css";
 
@@ -55,7 +58,7 @@ const VIEWS: Readonly<Record<View, { name: string; icon: LucideIcon }>> = {
 
 /** The choice that shows every point, wherever it is. */
 const EVERYWHERE = "everywhere";
-/** From this width the list floats over the map; below it the list lies under it. */
+/** From this width the list floats beside the points; below it, it is a sheet over the map's foot. */
 const BESIDE = 760;
 /** The points by value, highest or lowest first; those without a number come last either way. */
 function rankPoints(points: readonly MapPoint[], lowest: boolean) {
@@ -202,6 +205,9 @@ export function City({
   const map = useRef<CityMapHandle>(null);
   const panel = useRef<HTMLElement>(null);
   const [beside, setBeside] = useState(true);
+  const [height, setHeight] = useState(0);
+  const [folded, setFolded] = useState(false);
+  const [stand, setStand] = useState<Stand>("half");
   const [view, setView] = useState<View>(views[0] ?? "points");
   const [only, setOnly] = useState<readonly string[]>([]);
   const [search, setSearch] = useState("");
@@ -219,6 +225,7 @@ export function City({
     if (element === null) return;
     const measure = () => {
       setBeside(element.clientWidth >= BESIDE);
+      setHeight(element.clientHeight);
     };
     measure();
     const observer = new ResizeObserver(measure);
@@ -227,6 +234,20 @@ export function City({
       observer.disconnect();
     };
   }, []);
+
+  // A print has the whole list under the map, where nothing can be pulled up.
+  const sheet = !beside && !still;
+  const drawSheet = useCallback((to: number, dragging: boolean) => {
+    root.current?.style.setProperty("--sheet", `${String(to)}px`);
+    root.current?.toggleAttribute("data-dragging", dragging);
+  }, []);
+  const standAt = (next: Stand) => {
+    drawSheet(sheetHeight(next, height), false);
+    setStand(next);
+  };
+  useLayoutEffect(() => {
+    drawSheet(sheetHeight(stand, height), false);
+  }, [drawSheet, stand, height]);
 
   const counts = useMemo(() => placeCounts(places, points), [places, points]);
   const everywhere = asked === EVERYWHERE;
@@ -311,9 +332,17 @@ export function City({
   const padding = useMemo<Padding>(
     () =>
       beside
-        ? { top: 68, right: 28, bottom: 36, left: 424 }
-        : { top: 60, right: 20, bottom: 40, left: 20 },
-    [beside],
+        ? { top: 68, right: 28, bottom: 36, left: folded ? 40 : 424 }
+        : {
+            top: 60,
+            right: 20,
+            // A full sheet hides the map, so the map stays as it was.
+            bottom: sheet
+              ? sheetHeight(stand === "peek" ? "peek" : "half", height) + 24
+              : 40,
+            left: 20,
+          },
+    [beside, folded, sheet, stand, height],
   );
   // Back from a point, the list stands where the reader left it.
   const left = useRef<{ top: number; id: string } | null>(null);
@@ -322,9 +351,20 @@ export function City({
     const list = panel.current?.querySelector(".city-scroll:not([data-open])");
     if (list) left.current = { top: list.scrollTop, id };
     setOpened(id);
-    map.current?.reveal(point);
+    // A point opens in the list's place, with the point itself in sight.
+    setFolded(false);
+    setStand("half");
   }, []);
   const openId = open === null ? null : pointId(open);
+  // After the map has taken in the room the list leaves it.
+  const toReveal = useRef(open);
+  useEffect(() => {
+    toReveal.current = open;
+  });
+  useEffect(() => {
+    if (openId !== null && toReveal.current !== null)
+      map.current?.reveal(toReveal.current);
+  }, [openId]);
   useLayoutEffect(() => {
     const scroll = panel.current?.querySelector(".city-scroll");
     if (scroll == null) return;
@@ -409,6 +449,8 @@ export function City({
       data-map
       data-layout={beside ? "beside" : "stacked"}
       data-still={still ? "" : undefined}
+      data-sheet={sheet ? "" : undefined}
+      data-folded={beside && folded ? "" : undefined}
       aria-busy={busy}
     >
       <div className="city-map">
@@ -477,11 +519,45 @@ export function City({
           </p>
         )}
       </div>
+      {beside && !still && (
+        <button
+          type="button"
+          className="city-fold"
+          aria-label={folded ? "Show the list" : "Hide the list"}
+          title={folded ? "Show the list" : "Hide the list"}
+          onClick={() => {
+            setFolded(!folded);
+          }}
+        >
+          {folded ? (
+            <ChevronRight size={18} aria-hidden="true" />
+          ) : (
+            <ChevronLeft size={18} aria-hidden="true" />
+          )}
+        </button>
+      )}
       <section
         ref={panel}
         className="city-panel"
         aria-label="Places on the map"
+        inert={beside && folded}
+        onFocus={({ target }) => {
+          // Whoever goes into a lowered list, with a finger or the keyboard, needs it.
+          if (!sheet || target.matches(".city-grip")) return;
+          if (target.matches("input[role=searchbox]")) standAt("full");
+          else if (stand === "peek") standAt("half");
+        }}
       >
+        {sheet && (
+          <Grip
+            stand={stand}
+            block={height}
+            onDrag={(to) => {
+              drawSheet(to, true);
+            }}
+            onStand={standAt}
+          />
+        )}
         {open === null ? (
           <div className="city-scroll">
             <header className="city-head">

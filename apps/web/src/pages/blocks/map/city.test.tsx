@@ -37,7 +37,9 @@ vi.mock("../../../charts/city/map", () => ({
         map.shown.push(bounds);
         onBounds(bounds);
       },
-      reveal: () => undefined,
+      reveal: ({ label }) => {
+        map.shown.push(label);
+      },
     }));
     return <div data-streets />;
   },
@@ -454,4 +456,59 @@ it("keeps the plain map without stored streets, and in a browser that cannot dra
   });
   await settle();
   expect(document.querySelector("[data-plain]")).not.toBeNull();
+});
+
+const panel = () => document.querySelector<HTMLElement>(".city-panel");
+
+it("folds the list away beside the map, and a point on the map brings it back", async () => {
+  const width = vi
+    .spyOn(HTMLElement.prototype, "clientWidth", "get")
+    .mockReturnValue(1000);
+  try {
+    await show();
+    const open = map.last?.padding.left ?? 0;
+    await press("Hide the list");
+    expect(panel()?.hasAttribute("inert")).toBe(true);
+    expect(map.last?.padding.left).toBeLessThan(open);
+    await act(async () => {
+      const birch = VISITED[1];
+      if (birch) map.last?.onOpen(birch);
+      await Promise.resolve();
+    });
+    await settle();
+    expect(panel()?.hasAttribute("inert")).toBe(false);
+    expect(map.last?.padding.left).toBe(open);
+    expect(map.shown).toEqual(["Birch Hotel"]);
+  } finally {
+    width.mockRestore();
+  }
+});
+
+it("lowers the list on a narrow block to its search, and raises it for whoever goes in", async () => {
+  const height = vi
+    .spyOn(HTMLElement.prototype, "clientHeight", "get")
+    .mockReturnValue(600);
+  try {
+    await show();
+    const sheet = () =>
+      document
+        .querySelector<HTMLElement>("[data-map]")
+        ?.style.getPropertyValue("--sheet");
+    expect(sheet()).toBe("300px");
+    await press("Hide the list");
+    expect(sheet()).toBe("86px");
+    expect(map.last?.padding.bottom).toBe(110);
+    await act(async () => {
+      named("Sort by").focus();
+      await Promise.resolve();
+    });
+    expect(sheet()).toBe("300px");
+    await act(async () => {
+      named("Search by name").focus();
+      await Promise.resolve();
+    });
+    expect(sheet()).toBe("540px");
+  } finally {
+    height.mockRestore();
+  }
 });

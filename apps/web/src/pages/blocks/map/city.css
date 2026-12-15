@@ -1,5 +1,6 @@
 /* The city map: the map fills the block, and the list floats over it as a
-   maps app's results do. On a narrow block the list lies under the map. */
+   maps app's results do. On a narrow block the list is a sheet that rises
+   from the map's foot; a print has it under the map. */
 
 .city {
   --city-float: 0 1px 2px rgb(0 0 0 / 0.18), 0 2px 8px rgb(0 0 0 / 0.12);
@@ -17,11 +18,16 @@
   height: clamp(34rem, 78vh, 54rem);
 }
 
+/* Short of the window, so a finger beside the map still scrolls the page. */
+.city[data-sheet] {
+  height: clamp(32rem, 82svh, 46rem);
+}
+
 .city-map {
   position: relative;
   height: 26rem;
 }
-.city[data-layout="beside"] .city-map {
+.city:is([data-layout="beside"], [data-sheet]) .city-map {
   position: absolute;
   inset: 0;
   height: auto;
@@ -123,15 +129,30 @@
   font-size: var(--mb-type-meta, 13px);
 }
 
-/* The sheet lies over the map's last 20 px. */
+/* What floats on the map rides on the sheet's edge, up to half the block. */
+.city[data-layout="stacked"] {
+  --foot: 20px;
+}
+.city[data-sheet] {
+  --foot: min(var(--sheet), 50%);
+}
 .city[data-layout="stacked"] .city-credit {
-  bottom: 20px;
+  bottom: var(--foot);
 }
 .city[data-layout="stacked"] :is(.city-zoom, .city-missing) {
-  bottom: 50px;
+  bottom: calc(var(--foot) + 28px);
 }
 .city[data-layout="stacked"] .city-views {
-  bottom: 142px;
+  bottom: calc(var(--foot) + 118px);
+}
+/* Two fingers zoom where half a short block has no room for the buttons. */
+@media (pointer: coarse) and (max-height: 760px) {
+  .city[data-sheet] .city-zoom {
+    display: none;
+  }
+  .city[data-sheet] .city-views {
+    bottom: calc(var(--foot) + 28px);
+  }
 }
 
 /* The city, then the types, in one row over the map. */
@@ -152,6 +173,9 @@
 .city[data-layout="beside"] .city-bar {
   left: 408px;
   padding: var(--space-4) var(--space-6) var(--space-3) var(--space-1);
+}
+.city[data-folded] .city-bar {
+  left: var(--space-2);
 }
 .city-chips {
   display: flex;
@@ -241,6 +265,91 @@
   border-radius: 20px 20px 0 0;
   box-shadow: 0 -2px 10px rgb(0 0 0 / 0.14);
 }
+.city[data-folded] .city-panel {
+  visibility: hidden;
+  transform: translateX(calc(-100% - var(--space-3)));
+}
+.city[data-sheet] .city-panel {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  height: var(--sheet);
+  margin: 0;
+  overflow: hidden;
+}
+
+/* A tab on the list's edge folds it away, and stays at the block's edge to bring it back. */
+.city-fold {
+  position: absolute;
+  z-index: 2;
+  top: 50%;
+  left: calc(var(--space-3) + 388px);
+  display: grid;
+  width: 26px;
+  height: 52px;
+  place-items: center;
+  border-radius: 0 10px 10px 0;
+  background: var(--mb-surface-raised, var(--mb-surface));
+  box-shadow: var(--city-float);
+  color: var(--mb-ink-secondary);
+  cursor: pointer;
+  translate: 0 -50%;
+}
+.city[data-folded] .city-fold {
+  left: 0;
+}
+.city-fold:hover {
+  background: var(--mb-sunken);
+  color: var(--mb-ink);
+}
+
+.city-grip {
+  display: grid;
+  width: 100%;
+  height: 24px;
+  flex: none;
+  place-items: center;
+  cursor: grab;
+  touch-action: none;
+}
+.city-grip::before {
+  width: 36px;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--mb-input);
+  content: "";
+}
+.city-grip:hover::before {
+  background: var(--mb-ink-muted);
+}
+.city-grip:active {
+  cursor: grabbing;
+}
+:is(.city-fold, .city-grip):focus-visible {
+  outline: 2px solid var(--mb-accent);
+  outline-offset: -3px;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .city:not([data-dragging])
+    :is(
+      .city-panel,
+      .city-fold,
+      .city-bar,
+      .city-credit,
+      .city-zoom,
+      .city-views,
+      .city-missing
+    ) {
+    transition:
+      transform 220ms cubic-bezier(0.2, 0, 0, 1),
+      visibility 220ms,
+      height 220ms cubic-bezier(0.2, 0, 0, 1),
+      bottom 220ms cubic-bezier(0.2, 0, 0, 1),
+      left 220ms cubic-bezier(0.2, 0, 0, 1);
+  }
+}
 
 .city-head {
   position: sticky;
@@ -300,6 +409,15 @@
 .city[data-layout="stacked"] .city-scroll {
   max-height: 36rem;
   border-radius: inherit;
+}
+/* At the list's end the page scrolls on. */
+.city[data-sheet] .city-scroll {
+  max-height: none;
+  border-radius: 0;
+  overscroll-behavior: auto;
+}
+.city[data-sheet] .city-head {
+  padding-block-start: 0;
 }
 .city-sort {
   display: flex;
