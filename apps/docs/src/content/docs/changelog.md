@@ -22,6 +22,13 @@ metric. Readers who may see the number notice no change, and the check that
 refuses masked numbers is the same. The Markdown export (`get_page`) still
 leaves such a block out whole.
 
+`mb templates copy` leaves out a term's domain when the project does not declare
+it, and says so in `left_out_domains`. The copied term used to fail `mb check`.
+
+A linked folder in `terms/` is refused by the domains check and by
+`mb templates remove`, with what to do about it. Both ended with a traceback, as
+the domains check did on a broken link there.
+
 ## 0.5.15 (2026-12-15)
 
 Project format 4. To upgrade: `mb upgrade 0.5.15`.
@@ -130,6 +137,14 @@ last, under Other, and a project that uses none keeps a single table. `mb check`
 refuses a domain `access/domains.yml` does not declare and names the nearest. A
 term's folder never decides access. `get_term`, `mb term` and the catalog tree
 return it as `domain`.
+
+A dimension tagged `term` that already has a `domain:` tag may need a change:
+`mb check` now refuses the tag when the domain is not declared, and refuses two
+of them.
+
+The Metrics page changes in two ways. Metrics filed directly in a folder that has
+subfolders are now under that folder's heading, beside them. Metrics without a
+domain are in a section of their own, last, under Other.
 
 The Ops page says what is wrong, whether it matters and what to do next. Real
 problems are under Needs attention; what a server never had, such as monitoring
