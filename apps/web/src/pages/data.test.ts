@@ -104,7 +104,7 @@ it("keeps interactive Page reads distinct from the preview asset route", async (
 });
 
 /** The api answers the metric's definition, then every query with one cell. */
-function answer(date: string | null) {
+function answer(date: string | null, countries = true) {
   const bodies: unknown[] = [];
   served.answer = async (request) => {
     if (new URL(request.url).pathname === "/api/v1/query") {
@@ -122,7 +122,12 @@ function answer(date: string | null) {
     if (new URL(request.url).pathname.startsWith("/api/v1/datasets/"))
       return Response.json({
         dimensions: [],
-        models: [{ name: "orders", fields: [{ name: "channel" }] }],
+        models: [
+          { name: "orders", fields: [{ name: "channel" }] },
+          ...(countries
+            ? [{ name: "partners", fields: [{ name: "country" }] }]
+            : []),
+        ],
       });
     return Response.json({
       name: "orders",
@@ -639,6 +644,21 @@ it("cancels an in-flight grouped tile read without falling back to singles", asy
   await rejected;
   expect(signal.aborted).toBe(true);
   expect(posts).toBe(1);
+});
+
+it("asks nothing and shows no number when the badge's dataset lacks a filtered dimension", async () => {
+  const bodies = answer("orders.created_on", false);
+  expect(await new QueryClient().query(badgeQuery(BADGE, FILTERS))).toBeNull();
+  expect(bodies).toEqual([]);
+  // With no filter set the number is the whole metric's, as it says.
+  expect(
+    await new QueryClient().query(
+      badgeQuery(BADGE, {
+        ...FILTERS,
+        input: { ...FILTERS.input, filters: [] },
+      }),
+    ),
+  ).toBe(42);
 });
 
 it("shows no number for a metric with no date field rather than an all-time total under a range", async () => {

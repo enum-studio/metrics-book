@@ -5,7 +5,7 @@ import type { Principal } from "../access/principal.js";
 import { areaShown, inArea } from "./area-rule.js";
 import { catalogTag } from "./catalog-tree.js";
 import type { ModelTestsAnswer } from "./model-tests.js";
-import { visibleSections } from "./pages.js";
+import { visibleHint, visibleSections } from "./pages.js";
 import type { DatasetCatalog } from "./query.js";
 import { authorizeInChunks, visibleDatasets } from "./visibility.js";
 
@@ -133,16 +133,23 @@ function pageReadsDataset(
   );
 }
 
-/** Whether a page names the metric in a block's metric reference or a prose `[[link]]`. */
+/** Whether a page names the metric in a block's metric reference, or in a `[[link]]` of its prose or a hint. */
 export function pageNames(
-  page: Pick<CatalogPage, "sections">,
+  page: Pick<CatalogPage, "sections" | "hint">,
   dataset: string,
   metric: string,
 ): boolean {
   // A bare `[[key]]` names the metric of that name in the dataset the page
   // itself reads, never the one of that name in another dataset.
   const ownDataset = pageReadsDataset(page, dataset);
-  for (const { blocks } of page.sections)
+  const linked = (text: string) =>
+    [...text.matchAll(LINK)].some(
+      ([, key]) =>
+        key === `${dataset}.${metric}` || (key === metric && ownDataset),
+    );
+  if (linked(page.hint ?? "")) return true;
+  for (const { blocks, hint } of page.sections) {
+    if (linked(hint ?? "")) return true;
     for (const block of blocks)
       for (const inputs of Object.values(block)) {
         for (const entry of [inputs.metric, ...(inputs.metrics ?? [])])
@@ -158,14 +165,9 @@ export function pageNames(
             column.dataset === dataset
           )
             return true;
-        for (const text of strings(inputs))
-          for (const [, key] of text.matchAll(LINK))
-            if (
-              key === `${dataset}.${metric}` ||
-              (key === metric && ownDataset)
-            )
-              return true;
+        if (strings(inputs).some(linked)) return true;
       }
+  }
   return false;
 }
 
@@ -205,14 +207,12 @@ export async function pagesNaming(
     visibleDatasets(deps.authorizer, deps.catalog, principal),
     visibleDatasets(deps.authorizer, deps.catalog, principal, "query"),
   ]);
+  const shown = new Set(describable);
   const named = candidates.filter((page) =>
     pageNames(
       {
-        sections: visibleSections(
-          page.sections,
-          new Set(describable),
-          new Set(queryable),
-        ),
+        ...visibleHint(page, shown),
+        sections: visibleSections(page.sections, shown, new Set(queryable)),
       },
       dataset,
       metric,

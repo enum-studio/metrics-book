@@ -280,3 +280,39 @@ describe("the browser's copy", () => {
     }).not.toThrow();
   });
 });
+
+describe("a filter the page needs", () => {
+  const ONE: ShellFilter = { ...COUNTRY, needed: "one" };
+  const SEVERAL: ShellFilter = { ...COUNTRY, needed: "several" };
+
+  it("fills an open one even when the address names other filters", () => {
+    const state = { country: ["DK"], period: "last_month" };
+    expect(
+      arrivalSearch({ period: "last_year" }, [PERIOD, ONE], state),
+    ).toEqual({ period: "last_year", country: ["DK"] });
+    expect(
+      arrivalSearch({ country: ["SE"] }, [PERIOD, ONE], state),
+    ).toBeUndefined();
+  });
+
+  it("takes no shared list of several where it needs one", () => {
+    const state = { country: ["DK", "SE"] };
+    expect(arrivalSearch({}, [ONE], state)).toBeUndefined();
+    expect(arrivalSearch({}, [SEVERAL], state)).toEqual(state);
+  });
+
+  it("keeps the shared value an open address does not hold", () => {
+    const state = { country: ["DK", "SE"] };
+    expect(withAddress(state, [PERIOD, ONE], {})).toEqual(state);
+    expect(withAddress(state, [COUNTRY], {})).toEqual({});
+  });
+
+  it("stays when filters are cleared, and alone offers nothing to clear", () => {
+    const address = { country: ["DK"], period: "last_year" };
+    expect(clearedSearch(address, [PERIOD, ONE])).toEqual({
+      country: ["DK"],
+    });
+    expect(filtersSet({ country: ["DK"] }, [PERIOD, ONE])).toBe(false);
+    expect(filtersSet(address, [PERIOD, ONE])).toBe(true);
+  });
+});

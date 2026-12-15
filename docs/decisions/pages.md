@@ -247,6 +247,37 @@ applies it, so the web app, the page read, exports and `get_page` agree.
 
 Revisit when a page needs a default of its own, or several values.
 
+## A page says which filters it shows and which it needs
+
+A page's `filters` entry is a name, or `{name, show: always}`, or `{name,
+needed: one | several}` (15 December 2026). The option sits on the page, not on
+the shell's filter, because the same filter is a detail on one page and the
+whole subject of another.
+
+- **A needed filter is not an entity page.** An entity page has an address per
+  key and its own place in the sidebar. A needed filter stays in the filter
+  bar, is shared with other pages and can take several values.
+- **One rule decides when it is open.** `openFilters`
+  (`packages/charts/src/page-filters.ts`) answers the screen, the page read,
+  exports and the inlined first read. The api refuses with
+  `pages.filter_needed` rather than answer an empty page, which would look like
+  a result.
+- **It is never removed.** Clear filters, a saved view without it and a link
+  that names only other filters all keep the value the reader chose last.
+- **Its list reads a dataset of the page first,** so it offers values the page
+  has data for. The screen, agents and the preview follow the same rule.
+- **An always shown filter can be put away.** Its cross means what every
+  chip's does: off the bar, value and all, to wait under "+ Filter". The
+  address holds that as the filter's name with no value (`country=`), so Back,
+  a copied link and a saved view keep it, and the Default tab, whose address
+  names nothing, brings the page's own bar back. Other pages are not told,
+  except where the filter has a default: an empty value already means that
+  default is cleared, which they share.
+- **A filter's default fills a needed filter too.** A page opens on it.
+
+Revisit when a page needs two filters that depend on each other, such as a
+customer within a chosen market.
+
 ## An entity's key is one segment of its page's path
 
 A path is split on slashes, so a slash in a key is written `%2F` in the path
@@ -668,6 +699,34 @@ audit rows.
 This stops being right if tables routinely show more than 1,000 rows that
 need a total, or if anfra lets a query name the rows another query returned;
 then the read should plan the total as a dependent part on the server.
+
+## A page explains itself in hints
+
+A reader comes to a dashboard for its numbers, so the text that explains them
+waits behind a (?) beside the title (`hint:` on the page, a section or a block)
+instead of standing between the blocks. The same words serve an agent, which
+cannot open anything: the page read carries each hint, and Markdown and MCP
+print it as a quote under what it explains.
+
+PDF, PowerPoint, previews and Present draw neither the (?) nor the text. A (?)
+nobody can open is noise, and a list of footnotes would bring back the
+paragraphs the page was freed of.
+
+A hint takes links to metrics as `prose` does, and a link names a metric. The
+page catalog resolves those links at build (`hint_metrics`), and the API leaves
+out a hint whose linked metric belongs to a dataset the reader may not describe.
+It leaves out the hint alone: a `prose` block is dropped whole because it is the
+text, while a hint's block shows numbers the reader may see. The list itself is
+never sent. A hint's `[[name]]` counts wherever it stands, in code and beside an
+escaped bracket too. A metric written as plain words is not a link, and
+review of the page file is what keeps such words fit for everyone who reads it.
+
+The limit is 400 characters, about three sentences. Longer text is a guide or a
+metric's definition. `pages.prose_blocks: guides_only` is off by default because
+existing pages use `prose` freely and a project chooses its own house style.
+
+This stops being right if readers print pages as their main way of reading them,
+or if an export can carry notes of its own, such as a slide's speaker notes.
 
 ## A number withheld from the reader
 

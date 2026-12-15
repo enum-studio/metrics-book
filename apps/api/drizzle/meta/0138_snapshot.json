@@ -1,5 +1,5 @@
 {
-  "id": "373e6c5e-64da-40a5-9fd4-43385ec7618e",
+  "id": "d54c8823-9a3b-4479-9c0a-94ec0d45b06c",
   "prevId": "2e59804c-ca8e-423b-8c04-d1a811e4c985",
   "version": "7",
   "dialect": "postgresql",
@@ -3683,189 +3683,6 @@
         "kept_answer_bytes_check": {
           "name": "kept_answer_bytes_check",
           "value": "\"kept_answer\".\"bytes\" >= 0 and \"kept_answer\".\"bytes\" <= 8388608 and octet_length(\"kept_answer\".\"body\") <= 8388608"
-        }
-      },
-      "isRLSEnabled": false
-    },
-    "public.map_tile": {
-      "name": "map_tile",
-      "schema": "",
-      "columns": {
-        "version": {
-          "name": "version",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "z": {
-          "name": "z",
-          "type": "smallint",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "x": {
-          "name": "x",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "y": {
-          "name": "y",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "data": {
-          "name": "data",
-          "type": "bytea",
-          "primaryKey": false,
-          "notNull": true
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {
-        "map_tile_version_map_tile_set_version_fk": {
-          "name": "map_tile_version_map_tile_set_version_fk",
-          "tableFrom": "map_tile",
-          "tableTo": "map_tile_set",
-          "columnsFrom": [
-            "version"
-          ],
-          "columnsTo": [
-            "version"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {
-        "map_tile_version_z_x_y_pk": {
-          "name": "map_tile_version_z_x_y_pk",
-          "columns": [
-            "version",
-            "z",
-            "x",
-            "y"
-          ]
-        }
-      },
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "map_tile_place_check": {
-          "name": "map_tile_place_check",
-          "value": "\"map_tile\".\"z\" >= 0 and \"map_tile\".\"z\" <= 15 and \"map_tile\".\"x\" >= 0 and \"map_tile\".\"x\" <= (1 << \"map_tile\".\"z\") - 1 and \"map_tile\".\"y\" >= 0 and \"map_tile\".\"y\" <= (1 << \"map_tile\".\"z\") - 1"
-        },
-        "map_tile_data_check": {
-          "name": "map_tile_data_check",
-          "value": "octet_length(\"map_tile\".\"data\") >= 1 and octet_length(\"map_tile\".\"data\") <= 1048576 and substring(\"map_tile\".\"data\" from 1 for 2) = decode('1f8b', 'hex')"
-        }
-      },
-      "isRLSEnabled": false
-    },
-    "public.map_tile_set": {
-      "name": "map_tile_set",
-      "schema": "",
-      "columns": {
-        "version": {
-          "name": "version",
-          "type": "text",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "places_digest": {
-          "name": "places_digest",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "build": {
-          "name": "build",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "areas": {
-          "name": "areas",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "names": {
-          "name": "names",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "tiles": {
-          "name": "tiles",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "bytes": {
-          "name": "bytes",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "fetched_at": {
-          "name": "fetched_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "run_id": {
-          "name": "run_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        }
-      },
-      "indexes": {
-        "map_tile_set_one_uidx": {
-          "name": "map_tile_set_one_uidx",
-          "columns": [
-            {
-              "expression": "(true)",
-              "asc": true,
-              "isExpression": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "map_tile_set_run_id_run_id_fk": {
-          "name": "map_tile_set_run_id_run_id_fk",
-          "tableFrom": "map_tile_set",
-          "tableTo": "run",
-          "columnsFrom": [
-            "run_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "map_tile_set_shape_check": {
-          "name": "map_tile_set_shape_check",
-          "value": "\"map_tile_set\".\"version\" ~ '^[0-9a-f]{16,64}$' and \"map_tile_set\".\"places_digest\" ~ '^[0-9a-f]{64}$' and \"map_tile_set\".\"build\" ~ '^[0-9]{8}$' and \"map_tile_set\".\"tiles\" > 0 and \"map_tile_set\".\"bytes\" > 0"
-        },
-        "map_tile_set_lists_check": {
-          "name": "map_tile_set_lists_check",
-          "value": "jsonb_typeof(\"map_tile_set\".\"areas\") = 'array' and octet_length(\"map_tile_set\".\"areas\"::text) <= 1048576 and jsonb_typeof(\"map_tile_set\".\"names\") = 'array' and octet_length(\"map_tile_set\".\"names\"::text) <= 1048576"
         }
       },
       "isRLSEnabled": false
@@ -8072,6 +7889,140 @@
         "search_miss_count_check": {
           "name": "search_miss_count_check",
           "value": "\"search_miss\".\"count\" > 0"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.secret_report": {
+      "name": "secret_report",
+      "schema": "",
+      "columns": {
+        "container": {
+          "name": "container",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "commit": {
+          "name": "commit",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "key_mark": {
+          "name": "key_mark",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "reported_at": {
+          "name": "reported_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "secret_report_shape_check": {
+          "name": "secret_report_shape_check",
+          "value": "\"secret_report\".\"container\" in ('api', 'jobs') and \"secret_report\".\"commit\" ~ '^([0-9a-f]{40}|[0-9a-f]{64})$' and \"secret_report\".\"key_mark\" ~ '^[0-9a-f]{4}$'"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.secret_report_item": {
+      "name": "secret_report_item",
+      "schema": "",
+      "columns": {
+        "container": {
+          "name": "container",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "name": {
+          "name": "name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "state": {
+          "name": "state",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "hint": {
+          "name": "hint",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "change_mark": {
+          "name": "change_mark",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "since": {
+          "name": "since",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "since_exact": {
+          "name": "since_exact",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "maybe_since": {
+          "name": "maybe_since",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "secret_report_item_container_secret_report_container_fk": {
+          "name": "secret_report_item_container_secret_report_container_fk",
+          "tableFrom": "secret_report_item",
+          "tableTo": "secret_report",
+          "columnsFrom": [
+            "container"
+          ],
+          "columnsTo": [
+            "container"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "secret_report_item_container_name_pk": {
+          "name": "secret_report_item_container_name_pk",
+          "columns": [
+            "container",
+            "name"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "secret_report_item_shape_check": {
+          "name": "secret_report_item_shape_check",
+          "value": "\"secret_report_item\".\"name\" ~ '^[A-Z][A-Z0-9_]*$' and char_length(\"secret_report_item\".\"name\") <= 200 and \"secret_report_item\".\"state\" in ('set', 'missing') and (\"secret_report_item\".\"hint\" is null or (\"secret_report_item\".\"state\" = 'set' and \"secret_report_item\".\"hint\" ~ '^[A-Za-z0-9_-]{4}$')) and (\"secret_report_item\".\"change_mark\" is null or \"secret_report_item\".\"change_mark\" ~ '^[0-9a-f]{4}$')"
+        },
+        "secret_report_item_dates_check": {
+          "name": "secret_report_item_dates_check",
+          "value": "(\"secret_report_item\".\"change_mark\" is null or \"secret_report_item\".\"since\" is not null) and (\"secret_report_item\".\"state\" = 'missing' or \"secret_report_item\".\"change_mark\" is not null or \"secret_report_item\".\"since\" is null) and (\"secret_report_item\".\"since\" is not null or (not \"secret_report_item\".\"since_exact\" and \"secret_report_item\".\"maybe_since\" is null))"
         }
       },
       "isRLSEnabled": false

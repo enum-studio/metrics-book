@@ -85,6 +85,7 @@ const deps = {
     people: unreachable,
     accessTest: unreachable,
     serviceAccounts: unreachable,
+    policyTagPeople: unreachable,
     own: () => ({
       list: unreachable,
       revoke: unreachable,
@@ -155,6 +156,7 @@ const deps = {
     set: unreachable,
     reset: unreachable,
   },
+  secrets: { list: unreachable, hints: unreachable },
   notificationSettings: { get: unreachable, set: unreachable },
   savedViews: { list: unreachable, create: unreachable, remove: unreachable },
   resourceUsage: { one: unreachable, list: unreachable },
@@ -776,6 +778,9 @@ const PINNED_REST_PATHS: readonly string[] = [
   "/api/v1/admin/connections/:id",
   "/api/v1/admin/people",
   "/api/v1/admin/people/:email/title",
+  "/api/v1/admin/policy-tags/:tag/people",
+  "/api/v1/admin/secrets",
+  "/api/v1/admin/secrets/hints",
   "/api/v1/admin/service-accounts",
   "/api/v1/admin/service-accounts/:name/api-keys",
   "/api/v1/admin/service-accounts/:name/api-keys/:id",
@@ -796,6 +801,8 @@ const PINNED_REST_PATHS: readonly string[] = [
   "/api/v1/catalog/models/:name/sql",
   "/api/v1/catalog/models/:name/tests",
   "/api/v1/catalog/models/folders",
+  "/api/v1/catalog/policy-tags",
+  "/api/v1/catalog/policy-tags/:name",
   "/api/v1/catalog/raw-tables/:name/preview",
   "/api/v1/catalog/raw-tables/:name/profile",
   "/api/v1/catalog/sources",
@@ -947,9 +954,17 @@ describe("every REST endpoint", () => {
     // 138: /api/v1/pages/*/opened, a page read ahead and then opened. The walk
     // above proves it refuses without a credential, and
     // rest/page-read_security_test.ts whose read it takes.
-    // 139 and 140: /api/v1/map-tiles and one of its tiles, the street map of the
+    // 141: the project's policy tags, /api/v1/catalog/policy-tags and one by
+    // name, and /api/v1/admin/policy-tags/*/people, who sees a tag's real
+    // values. The walk above proves each refuses without a credential;
+    // services/policy-tag-catalog_security_test.ts and
+    // services/admin-people_security_test.ts prove what each one shows.
+    // 143: /api/v1/admin/secrets and its hints. The walk above proves they
+    // refuse without a credential, and services/secrets_security_test.ts who
+    // gets what of either.
+    // 144 and 145: /api/v1/map-tiles and one of its tiles, the street map of the
     // places the pages name; rest/map-tiles_security_test.ts proves who reads them.
-    expect(paths.size).toBe(140);
+    expect(paths.size).toBe(145);
     for (const path of [
       "/api/v1/cache",
       "/api/v1/alerts",
@@ -1041,6 +1056,7 @@ describe("every REST endpoint", () => {
 it("walks every route group mounted by app.ts", () => {
   const groups: Record<string, string | string[]> = {
     warehouseResourceRoutes: "/api/v1/settings/warehouse-resources",
+    secretRoutes: "/api/v1/admin/secrets",
     notificationSettingsRoutes: "/api/v1/me/notification-settings",
     teamAlertRoutes: "/api/v1/teams/:role/alerts",
     alertEditorRoutes: "/api/v1/curation/alert-editors",

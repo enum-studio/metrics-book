@@ -40,7 +40,10 @@ from e2e_support import (  # noqa: E402
     tear_down,
 )
 
-from metrics_book_runner.jobs.report_previews import FAILURE_CODES  # noqa: E402
+from metrics_book_runner.jobs.report_previews import (  # noqa: E402
+    FAILURE_CODES,
+    NOTHING_TO_DRAW,
+)
 
 DATASET = "ecommerce_sales"
 PAGE = "management/overview"
@@ -1333,10 +1336,7 @@ PREVIEW_TEXT_BYTES = 256
 PREVIEW_DIAGNOSTICS_BYTES = 1024 * 1024
 PREVIEW_CODES = ", ".join(
     f"'{code}'"
-    for code in sorted(
-        FAILURE_CODES
-        | {"preview_no_audience_role", "preview_entity_invalid", "preview_entity_empty"}
-    )
+    for code in sorted(FAILURE_CODES | NOTHING_TO_DRAW | {"preview_no_audience_role"})
 )
 PREVIEW_DIAGNOSTICS = f"""with
         recent_runs as (

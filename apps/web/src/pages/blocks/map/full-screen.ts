@@ -45,7 +45,14 @@ export function useFullScreen(element: RefObject<HTMLElement | null>) {
   useEffect(() => {
     if (!full) return;
     const keys = (event: KeyboardEvent) => {
-      if (event.key === "Escape" && !event.defaultPrevented) leave();
+      // A dialog over the map closes on its own Escape.
+      const within = event.target instanceof Element ? event.target : null;
+      if (
+        event.key === "Escape" &&
+        !event.defaultPrevented &&
+        within?.closest("dialog") == null
+      )
+        leave();
     };
     // The page behind is out of sight, so the focus stays out of it too.
     const keep = ({ target }: FocusEvent) => {

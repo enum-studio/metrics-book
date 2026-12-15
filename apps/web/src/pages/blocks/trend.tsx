@@ -12,9 +12,10 @@ import {
 import { useQuery } from "@tanstack/react-query";
 import { ChartLine, Table } from "lucide-react";
 import { useNavigate, useLocation } from "@tanstack/react-router";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import type { SeriesScope } from "../../charts/hover-sync";
 import { verdict, type Direction } from "../../charts/change";
+import { lastToDate, type ToDate } from "../../charts/to-date";
 import { ReportLine } from "./deferred";
 import type { Marker } from "../../charts/line";
 import { pagesSearch } from "../../url-state";
@@ -50,6 +51,8 @@ import {
   type Grain,
   type Point,
 } from "./data";
+import { BlockToolsHint } from "../hint";
+import { LargeBlock, LargeViewButton, useLargeView } from "./large-view";
 import { BlockEmpty, BlockFailure } from "./state";
 import { metricRefs, type BlockProps, type Parameter } from "./types";
 
@@ -103,6 +106,9 @@ export type TrendView = "chart" | "table";
 export const trendViewKey = (place: BlockProps["place"]) =>
   `trend.${String(place?.section ?? 0)}.${String(place?.block ?? 0)}.view`;
 
+/** Where a block is narrow the comparison's value goes first: the change says it too. */
+const TREND_GIVE = [2, 3];
+
 /** The trend's points as rows: the value, the comparison period's and the change. */
 export function TrendTable({
   label,
@@ -113,6 +119,9 @@ export function TrendTable({
   format,
   brand,
   better,
+  whole = false,
+  keep = false,
+  toDate,
 }: {
   label: string;
   grain: Grain;
@@ -122,11 +131,20 @@ export function TrendTable({
   format: string | null;
   brand: NumberBrand;
   better: Direction;
+  /** Every column at every width, as in the large view. */
+  whole?: boolean;
+  /** No large view holds the columns a narrow block gives up. */
+  keep?: boolean;
+  /** The step that holds only part of its days. */
+  toDate?: ToDate;
 }) {
   const compared = previous.length > 0;
   return (
     <DataTable
       label={`${label} by ${grain}`}
+      matrix
+      give={whole ? undefined : compared ? TREND_GIVE : []}
+      keep={keep}
       head={[
         "Date",
         { label, className: "mb-table-num" },
@@ -146,7 +164,14 @@ export function TrendTable({
           <DataRow
             key={point.date}
             cells={[
-              calendarDate(point.date, grain),
+              toDate?.category === point.date ? (
+                <>
+                  {calendarDate(point.date, grain)}{" "}
+                  <span className="text-ink-muted">{toDate.words}</span>
+                </>
+              ) : (
+                calendarDate(point.date, grain)
+              ),
               formatValue(point.value, format, brand),
               ...(compared
                 ? [
@@ -227,6 +252,9 @@ function TrendLine({
   trend: ranges,
   annotate,
   view,
+  large,
+  viewSwitch,
+  onFigure,
 }: {
   metric: MetricRef;
   /** The metric's place in the block's list, which names its parts in the page read. */
@@ -235,6 +263,10 @@ function TrendLine({
   trend: TrendRanges;
   annotate: boolean;
   view: TrendView;
+  large: ReturnType<typeof useLargeView>;
+  viewSwitch: ReactNode;
+  /** Hears whether there is a chart or a table to show large. */
+  onFigure: (drawn: boolean) => void;
 }) {
   const { filters, parameter } = props;
   const { data: brand, error: brandError } = useQuery(brandQuery);
@@ -279,6 +311,11 @@ function TrendLine({
     () => trend.data?.current.map((point) => point.date) ?? [],
     [trend.data],
   );
+  const { period, range } = filters;
+  const toDate = useMemo(
+    () => lastToDate(trend.data?.current ?? [], grain, { period, range }),
+    [trend.data, grain, period, range],
+  );
   const markers = useMemo(
     () => markersOn(categories, visibleNotes ?? []),
     [categories, visibleNotes],
@@ -305,60 +342,123 @@ function TrendLine({
           ],
     [trend.data, comparisonLabel],
   );
-  if (scope === null && viewerFailure !== null)
-    return <BlockFailure error={viewerFailure} />;
-  if (descriptor === null) return <Loading what="the trend" />;
-  if (trend.error !== null) return <BlockFailure error={trend.error} />;
-  if (brandError !== null) return <BlockFailure error={brandError} />;
-  if (trend.data === undefined || brand === undefined)
-    return <Loading what="the trend" />;
-  if (trend.data.current.length === 0)
-    return <BlockEmpty filtered>No values in this period.</BlockEmpty>;
-  const better = trend.data.direction ?? null;
+  const drawn =
+    trend.error === null &&
+    brandError === null &&
+    brand !== undefined &&
+    (trend.data?.current.length ?? 0) > 0;
+  useEffect(() => {
+    onFigure(drawn);
+  }, [drawn, onFigure]);
   const shownNotes = visibleNotes ?? [];
+  const { data } = trend;
+  const better = data?.direction ?? null;
+  const figure = (whole: boolean) => {
+    if (scope === null && viewerFailure !== null)
+      return <BlockFailure error={viewerFailure} />;
+    if (descriptor === null) return <Loading what="the trend" />;
+    if (trend.error !== null) return <BlockFailure error={trend.error} />;
+    if (brandError !== null) return <BlockFailure error={brandError} />;
+    if (data === undefined || brand === undefined)
+      return <Loading what="the trend" />;
+    if (data.current.length === 0)
+      return <BlockEmpty filtered>No values in this period.</BlockEmpty>;
+    return (
+      <>
+        {/* A limited line says so: its label alone could read as the metric. */}
+        {metric.where !== undefined && (
+          <p data-figure-about className="text-meta text-ink-secondary">
+            {data.label}: {data.about}
+          </p>
+        )}
+        {view === "table" ? (
+          <TrendTable
+            label={data.label}
+            grain={grain}
+            current={data.current}
+            previous={data.previous}
+            comparisonLabel={comparisonLabel}
+            format={data.format}
+            brand={brand}
+            better={better}
+            whole={whole}
+            keep={!large.offered}
+            toDate={toDate}
+          />
+        ) : (
+          <ReportLine
+            categories={categories}
+            dateGrain={grain}
+            lines={lines}
+            markers={markers}
+            format={data.format}
+            brand={brand}
+            label={`${data.label} over the period. Numbers are available through the metric's values.${
+              shownNotes.length === 0 ? "" : " Its notes are listed below."
+            }`}
+            comparisonLabel={comparisonLabel}
+            better={better}
+            scope={whole ? undefined : seriesScope}
+            zoom
+            toDate={toDate}
+          />
+        )}
+        <TrendNotes notes={shownNotes} />
+        {viewer != null && notes.error !== null && (
+          <p role="status" className="text-meta text-ink-secondary">
+            Annotations could not be loaded.
+          </p>
+        )}
+      </>
+    );
+  };
   return (
-    <>
-      {/* A limited line says so: its label alone could read as the metric. */}
-      {metric.where !== undefined && (
-        <p data-figure-about className="text-meta text-ink-secondary">
-          {trend.data.label}: {trend.data.about}
-        </p>
-      )}
-      {view === "table" ? (
-        <TrendTable
-          label={trend.data.label}
-          grain={grain}
-          current={trend.data.current}
-          previous={trend.data.previous}
-          comparisonLabel={comparisonLabel}
-          format={trend.data.format}
-          brand={brand}
-          better={better}
-        />
-      ) : (
-        <ReportLine
-          categories={categories}
-          dateGrain={grain}
-          lines={lines}
-          markers={markers}
-          format={trend.data.format}
-          brand={brand}
-          label={`${trend.data.label} over the period. Numbers are available through the metric's values.${
-            shownNotes.length === 0 ? "" : " Its notes are listed below."
-          }`}
-          comparisonLabel={comparisonLabel}
-          better={better}
-          scope={seriesScope}
-          zoom
-        />
-      )}
-      <TrendNotes notes={shownNotes} />
-      {viewer != null && notes.error !== null && (
-        <p role="status" className="text-meta text-ink-secondary">
-          Annotations could not be loaded.
-        </p>
-      )}
-    </>
+    <LargeBlock
+      large={large}
+      title={data?.label ?? readable(metric.metric)}
+      tools={viewSwitch}
+    >
+      {figure}
+    </LargeBlock>
+  );
+}
+
+function ViewSwitch({
+  view,
+  choose,
+}: {
+  view: TrendView;
+  choose: (view: TrendView) => void;
+}) {
+  return (
+    <div
+      role="group"
+      aria-label="Show as"
+      data-trend-view
+      className="mb-segmented"
+    >
+      {(
+        [
+          ["chart", "Chart", ChartLine],
+          ["table", "Table", Table],
+        ] as const
+      ).map(([value, name, Icon]) => (
+        <button
+          key={value}
+          type="button"
+          aria-pressed={view === value}
+          aria-label={name}
+          title={name}
+          // An icon choice is square at a phone's 44 px target.
+          className="max-sm:min-w-(--tap) pointer-coarse:min-w-(--tap)"
+          onClick={() => {
+            choose(value);
+          }}
+        >
+          <Icon size={15} aria-hidden="true" />
+        </button>
+      ))}
+    </div>
   );
 }
 
@@ -369,6 +469,8 @@ const CHOICES = 6;
 export default function Trend(props: BlockProps) {
   const metrics = metricRefs(props.inputs.metrics);
   const [chosen, setChosen] = useState(0);
+  const large = useLargeView();
+  const [drawn, setDrawn] = useState(false);
   const search = useLocation({ select: (location) => location.search });
   const navigate = useNavigate({ from: "/pages/$" });
   const viewKey = trendViewKey(props.place);
@@ -395,35 +497,13 @@ export default function Trend(props: BlockProps) {
   const ranges = trendRanges(inputs, props.filters);
   if (metric === undefined)
     return <BlockEmpty>This block names no metric.</BlockEmpty>;
+  const viewSwitch = <ViewSwitch view={view} choose={setView} />;
   return (
     <div className="flex min-w-0 flex-col gap-2">
-      <div
-        role="group"
-        aria-label="Show as"
-        data-trend-view
-        className="mb-segmented self-end"
-      >
-        {(
-          [
-            ["chart", "Chart", ChartLine],
-            ["table", "Table", Table],
-          ] as const
-        ).map(([value, name, Icon]) => (
-          <button
-            key={value}
-            type="button"
-            aria-pressed={view === value}
-            aria-label={name}
-            title={name}
-            // An icon choice is square at a phone's 44 px target.
-            className="max-sm:min-w-(--tap) pointer-coarse:min-w-(--tap)"
-            onClick={() => {
-              setView(value);
-            }}
-          >
-            <Icon size={15} aria-hidden="true" />
-          </button>
-        ))}
+      <div className="flex items-center gap-2 self-end">
+        {viewSwitch}
+        <BlockToolsHint />
+        <LargeViewButton large={large} disabled={!drawn} />
       </div>
       {metrics.length > CHOICES && (
         <label className="flex min-w-0 max-w-full items-center gap-2 self-start text-meta text-ink-secondary">
@@ -477,6 +557,9 @@ export default function Trend(props: BlockProps) {
         trend={ranges}
         annotate={trendAnnotations(metric, inputs)}
         view={view}
+        large={large}
+        viewSwitch={viewSwitch}
+        onFigure={setDrawn}
       />
     </div>
   );

@@ -30,6 +30,7 @@ import { BreakdownToggle, SectionBreakdowns } from "./blocks/breakdown";
 import { DashboardTiles } from "./blocks/kpi-tiles";
 import type { Page } from "./data";
 import type { PageFilters } from "./filters";
+import { BlockHint, Hinted, HintsDrawn, ToolsHint } from "./hint";
 import { PageDefinition } from "./definition-context";
 import { PreviewIdentity } from "./preview-context";
 import {
@@ -132,10 +133,11 @@ function sectionRows(section: PlacedSection, dashboard: boolean) {
           : 0;
       const entry = { name, inputs, index };
       const previous = rows.at(-1);
-      // A block with a heading of its own starts a row under it.
+      // A block with a heading or a hint of its own starts a row under it.
       if (
         metrics > 0 &&
         definition.title === undefined &&
+        definition.hint === undefined &&
         previous !== undefined &&
         previous.metrics > 0
       ) {
@@ -148,6 +150,15 @@ function sectionRows(section: PlacedSection, dashboard: boolean) {
   }
   return rows;
 }
+
+/** The blocks with a row of tools, which draw their (?) in it (BlockToolsHint). */
+const HINT_IN_TOOLS = new Set(["trend", "table", "pivot", "profit_and_loss"]);
+
+/** What the (?) of a block without a title says it is about, where "this <name>" reads wrong. */
+const UNTITLED: Readonly<Record<string, string>> = {
+  kpi_tiles: "these numbers",
+  custom: "this chart",
+};
 
 /** One block of a section: its component from the map, or a quiet panel for a block no issue has drawn yet. Every block is full width below 1024 px. */
 function PageBlock({
@@ -170,6 +181,15 @@ function PageBlock({
   );
   const width = widthOf(inputs);
   const { place } = shared;
+  const { hint, title, draw } = inputsOf(inputs);
+  // Titled tiles draw the (?) beside their title themselves.
+  const ownHint =
+    name === "kpi_tiles" && typeof title === "string" && draw === undefined;
+  const about =
+    typeof title === "string"
+      ? title
+      : (UNTITLED[name] ?? `this ${readable(name).toLowerCase()}`);
+  const inTools = HINT_IN_TOOLS.has(name);
   const guide = useContext(PageDefinition)?.kind === "guide";
   const id =
     place === undefined
@@ -195,6 +215,7 @@ function PageBlock({
       className={`col-span-1 min-w-0 ${SPAN[width]} ${guide ? guideBlockClass(name) : ""} ${control === null ? "" : "block-host"}`}
     >
       {control}
+      {!ownHint && !inTools && <BlockHint about={about} hint={hint} />}
       {Block === undefined ? (
         <p
           data-not-drawn
@@ -205,7 +226,9 @@ function PageBlock({
       ) : (
         <BlockIdContext.Provider value={id}>
           <ReportRenderer what={readable(name)}>
-            <Block {...shared} inputs={blockInputs} width={width} />
+            <ToolsHint.Provider value={inTools ? { about, hint } : undefined}>
+              <Block {...shared} inputs={blockInputs} width={width} />
+            </ToolsHint.Provider>
           </ReportRenderer>
         </BlockIdContext.Provider>
       )}
@@ -220,6 +243,7 @@ function ReportSection({
   id,
   breakdowns,
   title,
+  hint,
   anchor,
   dashboard,
   guide,
@@ -232,6 +256,8 @@ function ReportSection({
   /** Some of the section's tiles unfold, so it draws the one toggle for them. */
   breakdowns: boolean;
   title?: string;
+  /** What the (?) beside the title opens. */
+  hint?: string;
   /** The id a guide's "On this page" links to. */
   anchor?: string;
   /** A printed section whose blocks all read nothing is left out. */
@@ -257,7 +283,11 @@ function ReportSection({
   if (guide)
     return (
       <section>
-        {title && <h2 id={anchor ?? sectionAnchor(title)}>{title}</h2>}
+        {title && (
+          <Hinted about={title} hint={hint} className="section-hinted">
+            <h2 id={anchor ?? sectionAnchor(title)}>{title}</h2>
+          </Hinted>
+        )}
         <div className="report-section-blocks grid grid-cols-1 gap-(--density-gap) lg:grid-cols-6">
           {/* A guide's blocks each draw their own toggle; its picture draws none. */}
           <SectionBreakdowns value={interactive ? undefined : false}>
@@ -266,32 +296,35 @@ function ReportSection({
         </div>
       </section>
     );
+  // The (?) stands after the heading and its toggle: opening it folds nothing.
   const heading = title && (
-    <h2
-      className={
-        dashboard
-          ? "mb-section-title dashboard-section-title"
-          : "mb-section-title"
-      }
-      data-numbered={String(numbered)}
-    >
-      {collapsible ? (
-        <button
-          type="button"
-          className="report-section-toggle"
-          aria-expanded={open}
-          aria-controls={panel}
-          onClick={() => {
-            setOpen(!open);
-          }}
-        >
-          <ChevronDown size={15} aria-hidden="true" />
-          {title}
-        </button>
-      ) : (
-        title
-      )}
-    </h2>
+    <Hinted about={title} hint={hint} className="section-hinted">
+      <h2
+        className={
+          dashboard
+            ? "mb-section-title dashboard-section-title"
+            : "mb-section-title"
+        }
+        data-numbered={String(numbered)}
+      >
+        {collapsible ? (
+          <button
+            type="button"
+            className="report-section-toggle"
+            aria-expanded={open}
+            aria-controls={panel}
+            onClick={() => {
+              setOpen(!open);
+            }}
+          >
+            <ChevronDown size={15} aria-hidden="true" />
+            {title}
+          </button>
+        ) : (
+          title
+        )}
+      </h2>
+    </Hinted>
   );
   return (
     <section
@@ -374,6 +407,7 @@ function PageBody({
   actions: headerActions,
   controls,
   tabs,
+  waiting,
   exportFormat,
   only,
   eyebrow,
@@ -396,6 +430,8 @@ function PageBody({
   controls?: ReactNode;
   /** The family's tabs: the header then names the family, the lede stays the page's own. */
   tabs?: ReactNode;
+  /** Drawn in place of the sections while a filter the page needs is open. */
+  waiting?: ReactNode;
   exportFormat?: ExportFormat;
   metricSearch?: BlockProps["metricSearch"];
   filters: PageFilters;
@@ -503,7 +539,9 @@ function PageBody({
           {eyebrow}
         </p>
       )}
-      <h1 className="page-title">{page.title}</h1>
+      <Hinted about={page.title} hint={page.hint}>
+        <h1 className="page-title">{page.title}</h1>
+      </Hinted>
       {page.subtitle !== "" && (
         <p className="page-note guide-lede">{page.subtitle}</p>
       )}
@@ -517,12 +555,14 @@ function PageBody({
   ) : (
     <>
       {print !== null && <PrintLogo theme={theme} />}
-      <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
-        <h1 className="page-title">
-          {tabs !== undefined && page.family !== null
-            ? page.family.title
-            : page.title}
-        </h1>
+      <div className="page-title-line flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
+        <Hinted about={page.title} hint={page.hint}>
+          <h1 className="page-title">
+            {tabs !== undefined && page.family !== null
+              ? page.family.title
+              : page.title}
+          </h1>
+        </Hinted>
         {entity}
       </div>
       {parameter !== null && entity === undefined && (
@@ -541,129 +581,138 @@ function PageBody({
   );
   return (
     <PageDefinition.Provider value={page}>
-      <div
-        className={guide ? "guide-reading" : "contents"}
-        data-print={print === null ? undefined : ""}
+      <HintsDrawn.Provider
+        value={
+          exportFormat === undefined && print === null && only === undefined
+        }
       >
-        {guide && <OnThisPage entries={contents} folded={false} />}
-        <div className={guide ? "guide-main" : "contents"}>
-          <span hidden data-export-filters>
-            {[
-              `${sentence(filters.period)}: ${filters.range.start} to ${filters.range.end}`,
-              filters.comparison === null
-                ? "No comparison"
-                : `${sentence(filters.compare)}: ${filters.comparison.start} to ${filters.comparison.end}`,
-              ...Object.entries(filters.dimensions)
-                .filter(([, values]) => values.length > 0)
-                .map(
-                  ([name, values]) => `${sentence(name)}: ${values.join(", ")}`,
-                ),
-              ...(filters.currency === null
-                ? []
-                : [`Currency: ${filters.currency}`]),
-            ].join("; ")}
-          </span>
-          <header
-            data-dashboard-heading={dashboard ? "" : undefined}
-            className={
-              controls === undefined
-                ? "mb-(--density-gap)"
-                : "mb-(--density-gap) flex min-w-0 flex-wrap items-start justify-between gap-2"
-            }
-          >
-            <div className="min-w-0 grow basis-[min(100%,18rem)] [overflow-wrap:anywhere]">
-              {title}
-            </div>
-            {headerActions}
-          </header>
-          {tabs}
-          {controls}
-          {selectedSections.length === 0 && (
-            <EmptyState title="This page has no sections">
-              Add a section to the page's file to show something here.
-            </EmptyState>
-          )}
-          {sections.length > 0 && (
-            <PageFailureNotices>
-              <div
-                className={
-                  guide
-                    ? "block-stack prose flex flex-col"
-                    : "block-stack flex flex-col"
-                }
-              >
-                {sections.map((section) => (
-                  <ReportSection
-                    key={JSON.stringify([
-                      page.path,
-                      section.title,
-                      section.index,
-                    ])}
-                    id={`${page.path} ${String(section.index)}`}
-                    breakdowns={section.blocks.some(({ block }) =>
-                      tilesBreakDown(inputsOf(block.kpi_tiles)),
-                    )}
-                    title={section.title}
-                    anchor={anchors.get(section.index)}
-                    left={
-                      print !== null &&
-                      section.blocks.length > 0 &&
-                      section.blocks.every(({ index }) =>
-                        print.empty.has(
-                          `${String(section.index)}.${String(index)}`,
-                        ),
-                      )
-                    }
-                    dashboard={dashboard}
-                    guide={guide}
-                    interactive={
-                      !guide &&
-                      controls !== undefined &&
-                      exportFormat === undefined
-                    }
-                  >
-                    {sectionRows(section, dashboard).map((row) => {
-                      const rendered = row.blocks.map(
-                        ({ name, inputs, index }) => (
-                          <PageBlock
-                            key={`${name}${String(index)}`}
-                            blocks={blocks}
-                            name={name}
-                            inputs={inputs}
-                            place={{ section: section.index, block: index }}
-                            metricSearch={metricSearch}
-                            areas={page.areas}
-                            recordTypes={page.record_types}
-                            hasNaming={hasNaming}
-                            filters={filters}
-                            filtered={page.filters.length > 0}
-                            parameter={parameter}
-                            theme={theme}
-                            actions={actions}
-                          />
-                        ),
-                      );
-                      return row.metrics > 0 ? (
-                        <div
-                          key={row.key}
-                          data-metric-count={row.metrics}
-                          className="dashboard-metrics col-span-full"
-                        >
-                          <DashboardTiles.Provider value={true}>
-                            {rendered}
-                          </DashboardTiles.Provider>
-                        </div>
-                      ) : (
-                        rendered
-                      );
-                    })}
-                  </ReportSection>
-                ))}
+        <div
+          className={guide ? "guide-reading" : "contents"}
+          data-print={print === null ? undefined : ""}
+        >
+          {guide && <OnThisPage entries={contents} folded={false} />}
+          <div className={guide ? "guide-main" : "contents"}>
+            <span hidden data-export-filters>
+              {[
+                `${sentence(filters.period)}: ${filters.range.start} to ${filters.range.end}`,
+                filters.comparison === null
+                  ? "No comparison"
+                  : `${sentence(filters.compare)}: ${filters.comparison.start} to ${filters.comparison.end}`,
+                ...Object.entries(filters.dimensions)
+                  .filter(([, values]) => values.length > 0)
+                  .map(
+                    ([name, values]) =>
+                      `${sentence(name)}: ${values.join(", ")}`,
+                  ),
+                ...(filters.currency === null
+                  ? []
+                  : [`Currency: ${filters.currency}`]),
+              ].join("; ")}
+            </span>
+            <header
+              data-dashboard-heading={dashboard ? "" : undefined}
+              className={
+                controls === undefined
+                  ? "mb-(--density-gap)"
+                  : "mb-(--density-gap) flex min-w-0 flex-wrap items-start justify-between gap-2"
+              }
+            >
+              <div className="min-w-0 grow basis-[min(100%,18rem)] [overflow-wrap:anywhere]">
+                {title}
               </div>
-            </PageFailureNotices>
-          )}
+              {headerActions}
+            </header>
+            {tabs}
+            {controls}
+            {waiting}
+            {waiting === undefined && selectedSections.length === 0 && (
+              <EmptyState title="This page has no sections">
+                Add a section to the page's file to show something here.
+              </EmptyState>
+            )}
+            {waiting === undefined && sections.length > 0 && (
+              <PageFailureNotices>
+                <div
+                  className={
+                    guide
+                      ? "block-stack prose flex flex-col"
+                      : "block-stack flex flex-col"
+                  }
+                >
+                  {sections.map((section) => (
+                    <ReportSection
+                      key={JSON.stringify([
+                        page.path,
+                        section.title,
+                        section.index,
+                      ])}
+                      id={`${page.path} ${String(section.index)}`}
+                      breakdowns={section.blocks.some(({ block }) =>
+                        tilesBreakDown(inputsOf(block.kpi_tiles)),
+                      )}
+                      title={section.title}
+                      hint={section.hint}
+                      anchor={anchors.get(section.index)}
+                      left={
+                        print !== null &&
+                        section.blocks.length > 0 &&
+                        section.blocks.every(({ index }) =>
+                          print.empty.has(
+                            `${String(section.index)}.${String(index)}`,
+                          ),
+                        )
+                      }
+                      dashboard={dashboard}
+                      guide={guide}
+                      interactive={
+                        !guide &&
+                        controls !== undefined &&
+                        exportFormat === undefined
+                      }
+                    >
+                      {sectionRows(section, dashboard).map((row) => {
+                        const rendered = row.blocks.map(
+                          ({ name, inputs, index }) => (
+                            <PageBlock
+                              key={`${name}${String(index)}`}
+                              blocks={blocks}
+                              name={name}
+                              inputs={inputs}
+                              place={{ section: section.index, block: index }}
+                              metricSearch={metricSearch}
+                              areas={page.areas}
+                              recordTypes={page.record_types}
+                              hasNaming={hasNaming}
+                              filters={filters}
+                              filtered={page.filters.length > 0}
+                              parameter={parameter}
+                              theme={theme}
+                              actions={actions}
+                            />
+                          ),
+                        );
+                        return row.metrics > 0 ? (
+                          <div
+                            key={row.key}
+                            data-metric-count={row.metrics}
+                            className="dashboard-metrics col-span-full"
+                          >
+                            <DashboardTiles.Provider value={true}>
+                              {rendered}
+                            </DashboardTiles.Provider>
+                          </div>
+                        ) : (
+                          rendered
+                        );
+                      })}
+                    </ReportSection>
+                  ))}
+                </div>
+              </PageFailureNotices>
+            )}
+          </div>
         </div>
-      </div>
+      </HintsDrawn.Provider>
     </PageDefinition.Provider>
   );
 }

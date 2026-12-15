@@ -22,6 +22,17 @@ const rail = () => {
   return found;
 };
 
+/** A failed read leaves the entry a link with one quiet mark, and no reason. */
+const quietly = (message: string) => {
+  const entry = rail().querySelector("a[href='/pages/sales/overview']");
+  expect(entry?.querySelector("[data-badge-unavailable]")?.textContent).toBe(
+    "Number not available",
+  );
+  expect(rail().querySelector("[role=alert]")).toBeNull();
+  expect(rail().querySelector("[data-refusal]")).toBeNull();
+  expect(rail().textContent).not.toContain(message);
+};
+
 it("puts Search and Home first, groups Pages in the middle and keeps Settings below Catalog", async () => {
   await openAt("/pages/sales/overview");
   const groups = [...rail().querySelectorAll("nav[aria-label=Pages] section")];
@@ -90,7 +101,7 @@ it("waits for the metric's format before showing a badge", async () => {
   expect(rail().querySelector("[data-badge]")).toBeNull();
 });
 
-it("surfaces a failed metric read beside the page link", async () => {
+it("only marks the page link when its badge's metric cannot be read", async () => {
   await openAt("/pages/sales/overview", (client) => {
     void client
       .query({
@@ -109,13 +120,10 @@ it("surfaces a failed metric read beside the page link", async () => {
         expect(error).toBeInstanceOf(ApiError);
       });
   });
-  expect(rail().querySelector("[role=alert]")?.textContent).toContain(
-    "The badge definition could not load",
-  );
+  quietly("The badge definition could not load");
   expect(
     rail().querySelector("a[href='/pages/sales/overview']")?.textContent,
   ).toContain("Sales overview");
-  expect(rail().querySelector("a [role=alert]")).toBeNull();
 });
 
 it("formats a badge with the metric's own format, not the raw float", async () => {
@@ -141,7 +149,7 @@ it("formats a badge with the metric's own format, not the raw float", async () =
   expect(rail().querySelector("[data-badge]")?.textContent).toBe("281,560");
 });
 
-it("shows no chip when the badge's read was refused", async () => {
+it("shows no chip and no reason when the badge's read was refused", async () => {
   const badge = SHELL.groups[0]?.pages[0]?.badge;
   if (badge === null || badge === undefined) throw new Error("no badge");
   const filters = pageFilters(
@@ -162,7 +170,7 @@ it("shows no chip when the badge's read was refused", async () => {
     client.getQueryState(badgeQuery(badge, filters).queryKey)?.status,
   ).toBe("error");
   expect(rail().querySelector("[data-badge]")).toBeNull();
-  expect(rail().textContent).not.toContain("went wrong");
+  quietly("forbidden");
   expect(rail().textContent).toContain("Sales overview");
 });
 
@@ -192,6 +200,11 @@ it("lists the person's teams and opens the chosen team's home", async () => {
     "Finance",
     "Ops",
   ]);
+  // The open menu names itself; the closed one says what it picks, for the eye only.
+  expect(select.querySelector("optgroup")?.label).toBe("Switch team");
+  const label = rail().querySelector(".team-label");
+  expect(label?.textContent).toBe("Team");
+  expect(label?.getAttribute("aria-hidden")).toBe("true");
   await act(async () => {
     select.value = "ops";
     select.dispatchEvent(new Event("change", { bubbles: true }));
@@ -525,7 +538,7 @@ it("keeps a fold made in the drawer, while the compact rail shows every page", a
   expect(teamPageNames(drawer)).not.toContain("Acquisition");
 });
 
-it("surfaces a failed badge value read outside the page link", async () => {
+it("only marks the page link when its badge's number cannot be read", async () => {
   const badge = SHELL.groups[0]?.pages[0]?.badge;
   if (badge == null) throw new Error("no badge");
   const filters = pageFilters(
@@ -546,10 +559,7 @@ it("surfaces a failed badge value read outside the page link", async () => {
         ),
       });
   });
-  expect(rail().querySelector("[role=alert]")?.textContent).toContain(
-    "The badge value could not load",
-  );
-  expect(rail().querySelector("a [role=alert]")).toBeNull();
+  quietly("The badge value could not load");
 });
 
 it("keeps each project page reachable when the reader collapses the navigation", async () => {

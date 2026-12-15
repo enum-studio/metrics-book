@@ -88,6 +88,14 @@ export type PageDeps = {
   logger?: Logger;
 };
 
+/** A shell filter as one page offers it. */
+export type PageFilterDefinition = PageCatalog["shell"]["filters"][number] & {
+  show?: "always";
+  needed?: "one" | "several";
+  /** Where a needed filter's values are listed; left out when none is the reader's to query. */
+  choices?: { dataset: string };
+};
+
 /** A page's family as the person sees it: the parent first, then the sub pages they may view. */
 export type PageFamily = {
   title: string;
@@ -104,6 +112,7 @@ export type PageAnswer = Omit<
   | "parent"
   | "subpages"
   | "tab"
+  | "filter_options"
 > & {
   family: PageFamily | null;
   actions: PageCatalog["actions"];
@@ -116,7 +125,7 @@ export type PageAnswer = Omit<
     viewer: string;
     items: Record<string, PageMetricDescriptor>;
   };
-  filter_definitions?: PageCatalog["shell"]["filters"];
+  filter_definitions?: PageFilterDefinition[];
   areas?: PageCatalog["areas"];
   data_freshness?: PageDataFreshness;
   parameter:
@@ -143,7 +152,40 @@ const datasetOf = (entry: unknown) =>
     ? entry.dataset
     : undefined;
 
-/** The sections without a block that names a dataset the person may not describe, and without a section that empties. */
+type Hinted = { hint?: string; hint_metrics?: { dataset: string }[] };
+
+/**
+ * What a page, section or block says behind its (?), for this reader: the text,
+ * or nothing when it links a metric of a dataset they may not describe. What it
+ * explains stays.
+ */
+export const visibleHint = (
+  { hint, hint_metrics }: Hinted,
+  datasets: ReadonlySet<string>,
+): { hint?: string } =>
+  hint !== undefined &&
+  (hint_metrics ?? []).every(({ dataset }) => datasets.has(dataset))
+    ? { hint }
+    : {};
+
+/** The same entry with its hint as this reader may see it, and no list of the metrics the hint links. */
+function withVisibleHint<T extends Hinted>(
+  entry: T,
+  datasets: ReadonlySet<string>,
+): T {
+  if (entry.hint === undefined && entry.hint_metrics === undefined)
+    return entry;
+  const rest = { ...entry };
+  delete rest.hint;
+  delete rest.hint_metrics;
+  return { ...rest, ...visibleHint(entry, datasets) };
+}
+
+/**
+ * The sections without a block that names a dataset the person may not
+ * describe, and without a section that empties. A hint that links such a
+ * dataset's metric is left out on its own.
+ */
 export const visibleSections = (
   sections: CatalogPage["sections"],
   datasets: Set<string>,
@@ -167,7 +209,19 @@ export const visibleSections = (
     );
     return blocks.length === 0 && section.blocks.length > 0
       ? []
-      : [{ ...section, blocks }];
+      : [
+          {
+            ...withVisibleHint(section, datasets),
+            blocks: blocks.map((block) =>
+              Object.fromEntries(
+                Object.entries(block).map(([name, inputs]) => [
+                  name,
+                  withVisibleHint(inputs, datasets),
+                ]),
+              ),
+            ),
+          },
+        ];
   });
 
 /** Every metric the sections name, in any block, at most 64. */
@@ -431,8 +485,41 @@ export function createPageService({
     };
   }
 
+  /** The page's filters in the shell's order, each with what the page says of it. */
+  function filterDefinitions(
+    page: CatalogPage,
+    queryable: ReadonlySet<string>,
+  ): PageFilterDefinition[] {
+    return pages.shell.filters
+      .filter(({ name }) => page.filters.includes(name))
+      .map((filter) => {
+        const option = page.filter_options?.[filter.name];
+        if (option === undefined) return filter;
+        if ("show" in option) return { ...filter, show: option.show };
+        // One the page reads, when it holds the values: those it has data for.
+        const own = new Set(pageDatasets(page.sections));
+        const held = option.datasets.filter((name) => queryable.has(name));
+        const dataset = held.find((name) => own.has(name)) ?? held[0];
+        return {
+          ...filter,
+          needed: option.needed,
+          ...(dataset !== undefined && { choices: { dataset } }),
+        };
+      });
+  }
+
   return {
     resolvePage,
+    /** The filters a read of this page must name: one with a default opens on it. */
+    neededFiltersOf: (path: string, queryable: ReadonlySet<string>) => {
+      const page = byPath.get(path);
+      return page === undefined
+        ? []
+        : filterDefinitions(page, queryable).filter(
+            ({ needed, default: opens }) =>
+              needed !== undefined && opens === undefined,
+          );
+    },
     /** What an entity page at this path is read for, or null for any other page. */
     entityOf: (path: string, queryable: ReadonlySet<string>) => {
       const page = byPath.get(path);
@@ -669,7 +756,14 @@ export function createPageService({
           // export keep the page's answer first: the preview records the
           // catalog it was shown.
           const queriesAnyway =
-            found.some(({ page }) => page.parameter !== null) ||
+            found.some(
+              ({ page }) =>
+                page.parameter !== null ||
+                // Its answer names a dataset to ask for the values.
+                Object.values(page.filter_options ?? {}).some(
+                  (option) => "needed" in option,
+                ),
+            ) ||
             pages.actions.length > 0 ||
             pages.record_types.some((type) => type.entity !== undefined);
           const entities = new Set([
@@ -880,15 +974,14 @@ export function createPageService({
             title: page.title,
             family,
             subtitle: page.subtitle,
+            ...visibleHint(page, datasets),
             labels: page.labels ?? [],
             kind: page.kind,
             ...(page.reading_minutes !== undefined && {
               reading_minutes: page.reading_minutes,
             }),
             filters: page.filters,
-            filter_definitions: pages.shell.filters.filter((filter) =>
-              page.filters.includes(filter.name),
-            ),
+            filter_definitions: filterDefinitions(page, queryable),
             exports: page.exports,
             csv: page.csv,
             sections: principal.page_export
@@ -992,7 +1085,10 @@ function readableOrders(
   };
 }
 
-/** The declared set bounds both browser query admission and preview downloads. */
+/**
+ * The declared set bounds both browser query admission and preview downloads.
+ * A hint's links read no data, and `visibleHint` decides them on their own.
+ */
 export function pageDatasets(value: unknown): string[] {
   if (Array.isArray(value))
     return [...new Set(value.flatMap(pageDatasets))].sort();
@@ -1007,7 +1103,7 @@ export function pageDatasets(value: unknown): string[] {
           )
         : []),
       ...Object.entries(value)
-        .filter(([key]) => key !== "code")
+        .filter(([key]) => key !== "code" && key !== "hint_metrics")
         .flatMap(([, entry]) => pageDatasets(entry)),
     ]),
   ].sort();

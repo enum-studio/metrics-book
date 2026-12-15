@@ -11,13 +11,13 @@ import struct
 import subprocess
 import sys
 import time
-from collections.abc import Callable, Generator
+from collections.abc import Callable, Generator, Iterable
 from contextlib import ExitStack, closing, contextmanager, nullcontext, suppress
 from datetime import UTC, datetime
 from html.parser import HTMLParser
 from pathlib import Path
 from typing import Any
-from urllib.parse import parse_qs, unquote, urlencode, urljoin, urlsplit
+from urllib.parse import parse_qs, quote, unquote, urlencode, urljoin, urlsplit
 
 import httpx
 from PIL import Image
@@ -41,6 +41,7 @@ from metrics_book_runner.descendants import (
     stop_descendants,
 )
 from metrics_book_runner.identity import render_command
+from metrics_book_runner.page_powerpoint_capture import PAGE_NOT_READ
 from metrics_book_runner.protection import enable_subreaper
 from metrics_book_runner.records import Finished
 from metrics_book_runner.report import Outcome, report
@@ -202,6 +203,7 @@ FAILURE_CODES = frozenset(
         "preview_query_unavailable",
         "preview_did_not_settle",
         "preview_block_not_drawn",
+        PAGE_NOT_READ,
         "preview_script_failed",
         "preview_render_failed",
         "preview_output_too_large",
@@ -641,11 +643,20 @@ def page_targets(
                 ({value["dataset"]} if isinstance(value.get("dataset"), str) else set())
                 | named
                 | custom
-                | set().union(*(datasets(item) for item in value.values()))
+                # A hint's links read no data, and the api's list of what a
+                # preview shows leaves them out too (services/pages.ts).
+                | set().union(
+                    *(
+                        datasets(item)
+                        for key, item in value.items()
+                        if key != "hint_metrics"
+                    )
+                )
             )
         return set()
 
     by_path = {page["path"]: page for page in catalog["pages"]}
+    shell_filters = catalog.get("shell", {}).get("filters", [])
     # The core's own guides read the same in every project and no screen shows
     # their picture, so they are not rendered: their preview answers 404.
     core = {
@@ -659,6 +670,19 @@ def page_targets(
             **page,
             "kind": "page",
             "datasets": sorted(datasets(page["sections"]) | reads(page["sections"])),
+            # The filters the page reads nothing without, but for one with a
+            # default, which the page opens on as a reader's does.
+            "needed_filters": [
+                {
+                    "name": each["name"],
+                    "dimension": each["dimension"],
+                    "datasets": options[each["name"]]["datasets"],
+                }
+                for options in [page.get("filter_options", {})]
+                for each in shell_filters
+                if "needed" in options.get(each["name"], {})
+                and each.get("default") is None
+            ],
             "alert_rules": sorted(
                 {
                     name
@@ -703,12 +727,20 @@ def entity_path(page: dict[str, Any], answer: dict[str, Any]) -> str | None:
     return str(page["path"]).replace("[" + page["parameter"] + "]", value)
 
 
-def page_entity(
-    api: str, token: str, entry: dict[str, Any], *, deadline: float
-) -> str | None:
-    if entry["parameter"] is None:
-        return str(entry["path"])
-    dimension = entry["dimension"]
+def dimension_answers(
+    api: str,
+    token: str,
+    datasets: Iterable[str],
+    dimension: str,
+    *,
+    limit: int,
+    deadline: float,
+) -> Generator[dict[str, Any]]:
+    """The dimension's first values, ascending, from each dataset that holds it.
+
+    Each is asked as the preview's own account and role; a dataset it may not
+    read is passed over.
+    """
 
     def timeout() -> float:
         remaining = deadline - time.monotonic()
@@ -722,8 +754,7 @@ def page_entity(
         trust_env=False,
         headers={"authorization": "Bearer " + token},
     ) as client:
-        candidates = entry.get("entity_datasets", entry["datasets"])
-        for name in sorted(candidates, key=lambda name: name not in entry["datasets"]):
+        for name in datasets:
             response = client.get(api + "/api/v1/datasets/" + name, timeout=timeout())
             if response.status_code in (403, 404):
                 continue
@@ -747,18 +778,106 @@ def page_entity(
                     "aql": "explore { dimensions { value: "
                     + dimension
                     + " } sorts { value asc } }",
-                    "limit": 1,
-                    "page_size": 1,
+                    "limit": limit,
+                    "page_size": limit,
                 },
             )
             if response.status_code in (403, 404):
                 continue
             if response.status_code != 200:
                 raise ValueError(query_failure_code(response.status_code))
-            path = entity_path(entry, response.json())
+            yield response.json()
+
+
+def page_entity(
+    api: str, token: str, entry: dict[str, Any], *, deadline: float
+) -> str | None:
+    if entry["parameter"] is None:
+        return str(entry["path"])
+    candidates = entry.get("entity_datasets", entry["datasets"])
+    with closing(
+        dimension_answers(
+            api,
+            token,
+            sorted(candidates, key=lambda name: name not in entry["datasets"]),
+            entry["dimension"],
+            limit=1,
+            deadline=deadline,
+        )
+    ) as answers:
+        for answer in answers:
+            path = entity_path(entry, answer)
             if path is not None:
                 return path
     return None
+
+
+# Sample filter values travel in the preview's address, which the api takes up
+# to 2,048 characters. The page's needed filters share this much of it, counted
+# as the address writes them; a value over its share is passed over.
+SAMPLE_VALUES_MAX = 1200
+
+
+def page_choices(
+    api: str, token: str, entry: dict[str, Any], *, deadline: float
+) -> dict[str, list[str]] | None:
+    """A value for each filter the page reads nothing without, or None for none.
+
+    Only the page's own datasets are asked, which the render may read anyway.
+    """
+    choices: dict[str, list[str]] = {}
+    filters = entry.get("needed_filters", [])
+    for needed in filters:
+        with closing(
+            dimension_answers(
+                api,
+                token,
+                [name for name in entry["datasets"] if name in needed["datasets"]],
+                needed["dimension"],
+                # A missing, empty or overlong value is no choice; the next one is.
+                limit=5,
+                deadline=deadline,
+            )
+        ) as answers:
+            value = next(
+                (
+                    row[0]
+                    for answer in answers
+                    # A masked text is not the value, and no filter takes it.
+                    if not answer.get("masked_fields")
+                    for row in answer["result"]["records"]
+                    if row[0] not in (None, "")
+                    and len(quote(json.dumps(row[0], ensure_ascii=False)))
+                    <= SAMPLE_VALUES_MAX // len(filters)
+                ),
+                None,
+            )
+        if value is None:
+            return None
+        choices[needed["name"]] = [
+            str(value).lower() if isinstance(value, bool) else str(value)
+        ]
+    return choices
+
+
+# Why a page has no picture for a role though nothing failed: its data holds
+# nothing to draw it for.
+NOTHING_TO_DRAW = frozenset(
+    {"preview_entity_invalid", "preview_entity_empty", "preview_filter_empty"}
+)
+
+
+def page_sample(
+    api: str, token: str, entry: dict[str, Any], *, deadline: float
+) -> tuple[str, dict[str, Any]]:
+    """The path and the filters a page is drawn with, or a NOTHING_TO_DRAW refusal."""
+    path = page_entity(api, token, entry, deadline=deadline)
+    if path is None:
+        raise ValueError("preview_entity_empty")
+    choices = page_choices(api, token, entry, deadline=deadline)
+    if choices is None:
+        raise ValueError("preview_filter_empty")
+    return path, choices
 
 
 class ReportAssets(HTMLParser):
@@ -1490,6 +1609,7 @@ def render_targets(
                         assets,
                         tuple(target["datasets"]),
                         target["kind"],
+                        filters=target.get("filters"),
                         alert_rules=tuple(target.get("alert_rules", [])),
                         public=str(target.get("public", "")),
                     )
@@ -1689,6 +1809,8 @@ def render_page(
                                 "filters": json.dumps(filters or {}),
                             }
                             if output_format in {"pdf", "pptx"}
+                            else {"filters": json.dumps(filters, ensure_ascii=False)}
+                            if filters
                             else {}
                         ),
                     }
@@ -2216,8 +2338,8 @@ def run(context: JobContext) -> None:
         if served != (context.git_sha,):
             raise ValueError("preview_run_not_publishable")
         tokens: dict[str, tuple[str, float]] = {}
-        entity_paths: dict[tuple[str, str], str | None] = {}
-        invalid_entities: set[tuple[str, str]] = set()
+        # Each page's path and filters for a role, or why it has no picture.
+        samples: dict[tuple[str, str], tuple[str, dict[str, Any]] | str] = {}
         deadline = start + TOTAL_TIMEOUT_SECONDS
         grouped: dict[str, list[tuple[dict[str, Any], str, list[str]]]] = {}
         for entry in reports:
@@ -2247,7 +2369,7 @@ def run(context: JobContext) -> None:
         for role, targets in grouped.items():
             children.close()
             results: Generator[bytes | Exception] | None = None
-            entity_errors: dict[tuple[str, str], Exception] = {}
+            sample_errors: dict[tuple[str, str], Exception] = {}
             for index, (entry, theme, alert_rules) in enumerate(targets):
                 path = str(entry["path"])
                 is_page = entry.get("kind") == "page"
@@ -2261,7 +2383,7 @@ def run(context: JobContext) -> None:
                 }
                 step_status = "passed"
                 consumed = False
-                entity_key = (path, str(role))
+                sample_key = (path, str(role))
                 try:
                     confirm_api_sha(
                         api,
@@ -2283,23 +2405,22 @@ def run(context: JobContext) -> None:
                         )
                     else:
                         token = cached[0]
-                    if is_page and entity_key not in entity_paths:
+                    if is_page and sample_key not in samples:
                         try:
-                            entity_paths[entity_key] = page_entity(
+                            samples[sample_key] = page_sample(
                                 api,
                                 token,
                                 entry,
                                 deadline=deadline,
                             )
                         except ValueError as error:
-                            if str(error) != "preview_entity_invalid":
+                            if str(error) not in NOTHING_TO_DRAW:
                                 raise
-                            entity_paths[entity_key] = None
-                            invalid_entities.add(entity_key)
-                    if entity_key in entity_errors:
-                        raise entity_errors[entity_key]
-                    render_path = entity_paths[entity_key] if is_page else path
-                    if render_path is None:
+                            samples[sample_key] = str(error)
+                    if sample_key in sample_errors:
+                        raise sample_errors[sample_key]
+                    skipped = samples[sample_key] if is_page else None
+                    if isinstance(skipped, str):
                         with context.connection.transaction():
                             context.connection.execute(
                                 """delete from page_preview
@@ -2312,12 +2433,7 @@ def run(context: JobContext) -> None:
                             started_at=at,
                             wall_ms=int((time.monotonic() - tick) * 1000),
                             status="skipped",
-                            detail={
-                                **detail,
-                                "code": "preview_entity_invalid"
-                                if entity_key in invalid_entities
-                                else "preview_entity_empty",
-                            },
+                            detail={**detail, "code": skipped},
                         )
                         continue
                     if results is None:
@@ -2326,29 +2442,26 @@ def run(context: JobContext) -> None:
                             if batch and later_rules:
                                 break
                             later_key = (str(later["path"]), role)
-                            if (
-                                later.get("kind") == "page"
-                                and later_key not in entity_paths
-                            ):
+                            later_page = later.get("kind") == "page"
+                            if later_page and later_key not in samples:
                                 try:
-                                    entity_paths[later_key] = page_entity(
+                                    samples[later_key] = page_sample(
                                         api, token, later, deadline=deadline
                                     )
                                 except Exception as error:
-                                    entity_paths[later_key] = None
-                                    if str(error) == "preview_entity_invalid":
-                                        invalid_entities.add(later_key)
-                                    else:
-                                        entity_errors[later_key] = error
-                            resolved = (
-                                entity_paths.get(later_key)
-                                if later.get("kind") == "page"
-                                else later["path"]
+                                    samples[later_key] = str(error)
+                                    if str(error) not in NOTHING_TO_DRAW:
+                                        sample_errors[later_key] = error
+                            sample = (
+                                samples[later_key]
+                                if later_page
+                                else (str(later["path"]), {})
                             )
-                            if resolved is not None:
+                            if not isinstance(sample, str):
                                 batch.append(
                                     {
-                                        "path": resolved,
+                                        "path": sample[0],
+                                        "filters": sample[1],
                                         "theme": mode,
                                         "datasets": later["datasets"],
                                         "kind": later.get("kind", "report"),
@@ -2445,7 +2558,7 @@ def run(context: JobContext) -> None:
                     if (
                         results is not None
                         and not consumed
-                        and entity_key not in entity_errors
+                        and sample_key not in sample_errors
                     ):
                         children.close()
                         # Refuse later pages without reusing a frame.

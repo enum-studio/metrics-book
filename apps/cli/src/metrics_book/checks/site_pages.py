@@ -35,6 +35,10 @@ INPUTS = (
     # This check itself: a change to what it runs reruns it.
     Path("apps/cli/src/metrics_book/checks/site_pages.py"),
 )
+# Every commit adds a line here, and no site test reads it as more than a page
+# of prose, so a change to it alone leaves the build out. `mb check --all` and
+# the release gate still build it.
+CHANGELOG = Path("apps/docs/src/content/docs/changelog.md")
 # apps/api's docs_security_test.ts builds the docs into apps/docs/dist too, so
 # vitest apps/api and this check hold it in turn.
 DOCS_DIST = "docs-dist"
@@ -50,6 +54,7 @@ def is_site_input(path: Path) -> bool:
         Path.cwd().resolve() == SOURCE_ROOT
         and not Path("stack.yml").exists()
         and (SOURCE_ROOT / SITE / "package.json").is_file()
+        and path != CHANGELOG
         and any(path.is_relative_to(each) for each in INPUTS)
     )
 

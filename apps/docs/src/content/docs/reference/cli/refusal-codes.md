@@ -232,9 +232,11 @@ and add a line under Changes. Do not delete the row.
 | `policy_tags.lineage_untagged` | current |
 | `policy_tags.mask_type` | current |
 | `policy_tags.narrow_by_tagged` | current |
+| `policy_tags.new_locks_held` | current |
 | `policy_tags.package_hook` | current |
 | `policy_tags.rollback_unrecorded` | current |
 | `policy_tags.split_by_tagged` | current |
+| `policy_tags.target_untagged` | current |
 | `policy_tags.undeclared` | current |
 | `policy_tags.upstream_untagged` | current |
 | `policy_tags.value_order_tagged` | current |
@@ -459,12 +461,15 @@ and add a line under Changes. Do not delete the row.
 | `pages.exists` | current |
 | `pages.figure_label` | current |
 | `pages.figure_repeated` | current |
+| `pages.hint_needs_title` | current |
+| `pages.hint_too_long` | current |
 | `pages.link_parameter` | current |
 | `pages.map_dataset` | current |
 | `pages.map_places` | current |
 | `pages.notice_value` | current |
 | `pages.pivot_dataset` | current |
 | `pages.pivot_same_dimension` | current |
+| `pages.prose_block` | current |
 | `pages.reserved_path` | current |
 | `pages.statement_base` | current |
 | `pages.statement_does_not_add_up` | current |
@@ -768,6 +773,8 @@ and add a line under Changes. Do not delete the row.
 | `brand.sign_in_video_audio` | current |
 | `brand.sign_in_video_without_image` | current |
 | `brand.media_metadata` | current |
+| `pages.filter_conflict` | current |
+| `pages.filter_repeated` | current |
 | `saved.target_unavailable` | current |
 | `saved.folder_unavailable` | current |
 | `saved.folder_limit` | current |
@@ -850,6 +857,19 @@ reader the tag is masked for sees the value masked as a query shows it, and a
 `deny` value left out. The suggestion is to narrow by an untagged dimension,
 or to keep it when masked narrows are what you want.
 
+`policy_tags.new_locks_held`: field `<model>.<column>`, value the tags. A chain
+stopped before publish, because publishing would lock a column that fields,
+metrics, pages or syncs read today, and the served run keeps serving. The run's
+error names the column, where the tag comes from, how many fields, metrics, pages
+and syncs read it and the fix: the `mb tags apply` command, a declassify with a reason, or a chain with
+`full_refresh` where the rows a model kept are the cause. Every later chain stops
+the same way until then, so the data stays as old as the served run. The run is
+published with its locks instead when the project protects more than the served
+run did, because a column gained a tag or lost a declassify, when a mart column
+the served run shows is gone, and when another build of the core judged the served
+run. Fix every column it names in one change: one new tag releases the run with
+the locks that are left.
+
 `policy_tags.package_hook`: field `transform/package-lock.yml:<package>`, value
 the hook's node and key. A pre-hook, post-hook or on-run hook from a dbt
 package runs SQL that may write any value into any relation, a served mart
@@ -877,6 +897,18 @@ a policy tag. The split's value is published to the warehouse as
 `_split_value`, which no tag on the dimension masks. The suggestion is to tag
 that column of `raw_records.<type>` with the same tags, or to split by an
 untagged breakdown.
+
+`policy_tags.target_untagged`, a warning that never fails the check: field
+`semantic/<file>:<dataset>.plan_<metric>`, value the plan mart's column. A
+policy tag withholds a metric, the metric takes targets or has a plan metric,
+and they are published in a column without that tag. The API withholds the metric's plan metrics, but a
+reader of the dataset can query the column itself and read the targets. A metric
+without a plan metric is named by its own field and the column the other plan
+metrics share. A metric whose value the tag leaves open, such as a total under
+`aggregates: allowed`, gives no warning. The suggestion is a column of their own
+for that metric's targets, with the tag. It puts today's SQL of the plan mart in
+an `int_` model, with the tests on its targets, and selects the mart from it, so
+`mb check` can trace the new column.
 
 `policy_tags.value_order_tagged`: field
 `semantic/metric_values.yml:value_order.<dimension>`, value the dimension. The
@@ -1031,6 +1063,15 @@ owner and decides access; a label never does (`docs/decisions/access.md`).
 
 ## Changes
 
+- 2026-12-15: `policy_tags.target_untagged` added, a warning. A metric a policy
+  tag withholds takes targets, and the plan mart publishes them in a column
+  without that tag.
+- 2026-12-15: `pages.hint_too_long` and `pages.hint_needs_title` added for a
+  page's `hint:`: at most 400 characters, and on a section only beside a title.
+  `pages.prose_block` added. `mb check` refuses a `prose` block on a page that is
+  not a guide when `conventions.yml` sets `pages: {prose_blocks: guides_only}`.
+- 2026-12-15: `policy_tags.new_locks_held` added. A chain that would lock columns
+  readers use today stops before publish, and the served run keeps serving.
 - 2026-12-15: `policy_tags.later_run_unread` added, a warning. `mb check`
   cannot compile the SQL a later run of an incremental model builds, so it judged
   only the first build's. `policy_tags.lineage_untagged` now also reads that SQL,

@@ -31,6 +31,7 @@ import { createQueryEvidence } from "./query-evidence.js";
 import { createQueryService, type DatasetCatalog } from "./query.js";
 import type { QueryResultStore } from "./query-results-store.js";
 import type { RateLimiter } from "./rate-limit.js";
+import type { Secrets } from "./secrets.js";
 import type { AheadRequest } from "./compile-ahead.js";
 
 /** How long closing waits for kept answers still being written or dropped. */
@@ -44,6 +45,7 @@ export function createOpsRuntime(deps: {
   gitSha: string;
   monitoring: MonitoringClient;
   externalCheckUrl: string | null;
+  secrets?: Pick<Secrets, "counts">;
   logger: Logger;
   authorizer: Authorizer;
   audit: AuditLog;
@@ -257,6 +259,7 @@ export function createOpsRuntime(deps: {
         budgets,
         monitoring: deps.monitoring,
         externalCheckUrl: deps.externalCheckUrl,
+        ...(deps.secrets && { secrets: deps.secrets }),
         corePattern: readCorePattern,
       }),
     },

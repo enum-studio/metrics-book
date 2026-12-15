@@ -71,6 +71,8 @@ it("returns only the person's profile with system default and Cerbos's admin dec
       name: session.user.name,
       theme: "system",
       may_admin,
+      // Admins alone, until the project's own policy says otherwise.
+      may_open_secrets: roles.some((role) => role === "admin"),
       // The reader's shape, as the answer warm-up keys it.
       access_version: shapeKey({
         roles: roles.length === 0 ? ["no_permissions"] : [...roles],

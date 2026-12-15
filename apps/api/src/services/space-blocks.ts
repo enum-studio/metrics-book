@@ -7,7 +7,7 @@ import type { CatalogPage } from "../access/page-catalog.js";
  * the page as the reader sees it, `<section>.<block>`, which moves when the
  * page is edited and differs between readers. Its key is what the block is:
  * its kind and the metrics, what each is limited to, datasets and columns it
- * reads. Titles, widths and draw options are left out, so a renamed tile is
+ * reads. Titles, hints, widths and draw options are left out, so a renamed tile is
  * still the same tile.
  */
 
@@ -55,7 +55,15 @@ const canonical = (value: unknown): string =>
           .join(",")}}`
       : JSON.stringify(value);
 
-const COSMETIC = new Set(["title", "width", "draw", "exports", "subtitle"]);
+const COSMETIC = new Set([
+  "title",
+  "width",
+  "draw",
+  "exports",
+  "subtitle",
+  "hint",
+  "hint_metrics",
+]);
 
 /** What a block is, as 64 hex characters. */
 export function blockKey(block: Block): string {

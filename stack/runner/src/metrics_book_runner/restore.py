@@ -137,6 +137,8 @@ TABLES = frozenset(
         "page_export",
         "compiled_sql",
         "kept_answer",
+        "secret_report",
+        "secret_report_item",
         # Public map tiles: the map_tiles job fetches them again.
         "map_tile",
         "map_tile_set",
@@ -155,6 +157,7 @@ TABLES = frozenset(
 FUNCTIONS = frozenset(
     [
         "recent_visit_trim",
+        "secret_report_write",
         "record_refuse",
         "catalog_model_profile_retain",
         "warehouse_resource_apply",
@@ -1369,6 +1372,9 @@ CONSTRAINTS = frozenset(
         "audit_event_open_prefetch_check",
         "compiled_sql_key_compiler_pk",
         "kept_answer_kind_key_compiler_pk",
+        "secret_report_pkey",
+        "secret_report_item_container_name_pk",
+        "secret_report_item_container_secret_report_container_fk",
         "map_tile_version_z_x_y_pk",
         "map_tile_version_map_tile_set_version_fk",
         "map_tile_set_pkey",

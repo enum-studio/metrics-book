@@ -18,6 +18,7 @@ import {
   lazy,
   Suspense,
   useCallback,
+  useContext,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -39,10 +40,11 @@ import {
   type Bounds,
   type MapPoint,
 } from "../../../charts/map-layout";
-import { Hint } from "../../../catalog/metric/budget/hint";
+import { Hint } from "../../../shell/hint";
 import { Select } from "../../../shell/page";
 import { Loading } from "../../../shell/states";
 import { readable } from "../../../shell/text";
+import { Presenting } from "../../preview-context";
 import { Photo, type Photos } from "./photo";
 import { useFullScreen } from "./full-screen";
 import { Range, type Limit } from "./range";
@@ -223,6 +225,7 @@ export function City({
   const [most, setMost] = useState(LISTED);
   const [missing, setMissing] = useState(false);
   const { full, enter, leave } = useFullScreen(root);
+  const presenting = useContext(Presenting);
   const screenName = full ? "Leave full screen" : "Full screen";
 
   useLayoutEffect(() => {
@@ -487,7 +490,7 @@ export function City({
       data-still={still ? "" : undefined}
       data-sheet={sheet ? "" : undefined}
       data-folded={beside && folded ? "" : undefined}
-      data-full={full ? "" : undefined}
+      data-fills-screen={full ? "" : undefined}
       aria-busy={busy}
     >
       <div className="city-map">
@@ -521,7 +524,7 @@ export function City({
           />
         </Suspense>
         {bar}
-        {!still && (
+        {!still && !presenting && (
           <button
             type="button"
             className="city-screen"
@@ -765,7 +768,9 @@ export function City({
                 {cut
                   ? `${count}, first ${String(listed.length)} listed`
                   : count}
-                {notes !== "" && !still && <Hint text={notes} />}
+                {notes !== "" && !still && (
+                  <Hint about="the points on the map">{notes}</Hint>
+                )}
               </p>
               {notes !== "" && still && <p className="city-note">{notes}</p>}
             </header>

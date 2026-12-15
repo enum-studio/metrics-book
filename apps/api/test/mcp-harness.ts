@@ -85,6 +85,7 @@ export const app: Hono<AppEnv> = createApp({
   connections: createConnections({ pool, access: auth.access, act }),
   auditRead: createAuditRead({ pool, act }),
   adminPeople: createAdminPeople({
+    authorizer: createAuthorizer(cerbosUrl()),
     metricOwners: createMetricOwners({
       pool,
       logger,

@@ -370,12 +370,12 @@ it("grows to the whole screen and back, as the same map", async () => {
     const streets = document.querySelector("[data-streets]");
     await press("Full screen");
     expect(request.mock.contexts).toEqual([city()]);
-    expect(city()?.hasAttribute("data-full")).toBe(true);
+    expect(city()?.hasAttribute("data-fills-screen")).toBe(true);
     expect(document.querySelector("[data-streets]")).toBe(streets);
     expect(cards()).toEqual(["Birch Hotel300Hotel"]);
     await press("Leave full screen");
     expect(exit).toHaveBeenCalledOnce();
-    expect(city()?.hasAttribute("data-full")).toBe(false);
+    expect(city()?.hasAttribute("data-fills-screen")).toBe(false);
     expect(document.querySelector("[data-streets]")).toBe(streets);
   } finally {
     Reflect.deleteProperty(HTMLElement.prototype, "requestFullscreen");
@@ -395,20 +395,25 @@ it("fills the window where the browser has no full screen, until Escape", async 
     await show();
     await press("Full screen");
     expect(shown.mock.contexts).toEqual([city()]);
-    expect(city()?.hasAttribute("data-full")).toBe(true);
+    expect(city()?.hasAttribute("data-fills-screen")).toBe(true);
     // Nothing behind the map takes the focus.
     act(() => {
       behind.focus();
     });
     expect(document.activeElement).toBe(named("Leave full screen"));
     behind.remove();
+    // Escape in a dialog over the map closes the dialog alone.
+    const dialog = document.body.appendChild(document.createElement("dialog"));
+    await escape(dialog);
+    dialog.remove();
+    expect(city()?.hasAttribute("data-fills-screen")).toBe(true);
     // Escape clears a search first.
     await set("Search by name", "amber");
     await escape(named("Search by name"));
     expect(cards()).toHaveLength(3);
-    expect(city()?.hasAttribute("data-full")).toBe(true);
+    expect(city()?.hasAttribute("data-fills-screen")).toBe(true);
     await escape(named("Search by name"));
-    expect(city()?.hasAttribute("data-full")).toBe(false);
+    expect(city()?.hasAttribute("data-fills-screen")).toBe(false);
     expect(city()?.hasAttribute("popover")).toBe(false);
   } finally {
     Reflect.deleteProperty(HTMLElement.prototype, "showPopover");

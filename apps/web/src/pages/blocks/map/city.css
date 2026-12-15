@@ -23,7 +23,7 @@
 }
 
 /* The whole screen, or the whole window where a browser has no full screen. */
-.city[data-full] {
+.city[data-fills-screen] {
   position: fixed;
   inset: 0;
   width: 100%;
@@ -35,7 +35,7 @@
   border: 0;
   border-radius: var(--radius-none);
 }
-.city[data-full] .city-scroll {
+.city[data-fills-screen] .city-scroll {
   overscroll-behavior: contain;
 }
 

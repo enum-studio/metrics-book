@@ -20,8 +20,11 @@ import type {
   OpsScalar,
   OpsWhoami,
 } from "./ops-contracts.js";
+import { readSetup, setupItem } from "./ops-version-setup.js";
 import { auditTarget } from "./ops-action.js";
+import { secretObservations } from "./ops-secrets.js";
 import { ServiceError, notFound } from "./query.js";
+import type { Secrets } from "./secrets.js";
 
 export type OpsHealth = {
   doctor(context: OpsContext): Promise<OpsReport>;
@@ -278,7 +281,11 @@ union all select 'queue',count(*)::text,'measured',min(requested_at) from job_re
 const EVIDENCE = `select distinct on(job) job,status,finished_at,
   exists(select 1 from run_step where run_id=run.id and kind=case when job='backup' then 'backup' else 'restore' end and status='passed') as recorded
 from run where job in ('backup','restore_test') and status not in ('running','skipped') and started_at <= $1 order by job,started_at desc,id desc`;
-const SCHEDULED = `select distinct on(job) job,status,finished_at from run where trigger='schedule' and status not in ('running','skipped')
+// `held`: why the lineage step stopped a run before publish. The runner writes
+// that text from column and tag names (new_locks.py), never a page or a value.
+const SCHEDULED = `select distinct on(job) job,status,finished_at,
+  (select left(detail->>'message',2048) from run_step where run_id=run.id and kind='lineage' and name='new_locks' and status='failed' order by id desc limit 1) as held
+from run where trigger='schedule' and status not in ('running','skipped')
   and started_at <= $1 order by job,started_at desc,id desc`;
 
 function diskRefusal(
@@ -313,11 +320,16 @@ export function createOpsHealth(deps: {
   projectRoot: string;
   budgets: OpsBudgets;
   externalCheckUrl: string | null;
+  /** The Secrets page's own counts; without them both checks say nothing was reported. */
+  secrets?: Pick<Secrets, "counts">;
   /** The kernel's core_pattern, or null where it cannot be read. */
   corePattern?: () => Promise<string | null>;
+  /** When this api started: a version no job has run for is at least as old. */
+  startedAt?: Date;
 }): OpsHealth {
   const { pool, act, engine, monitoring, gitSha, projectRoot, budgets } = deps;
   const externalCheckUrl = deps.externalCheckUrl;
+  const startedAt = deps.startedAt ?? new Date();
   const report = (): OpsReport => ({
     as_of: new Date().toISOString(),
     git_sha: gitSha,
@@ -682,6 +694,11 @@ export function createOpsHealth(deps: {
             ),
           );
         const now = Date.parse(result.as_of);
+        // Only an explanation of checks that fail, so a report without it is
+        // complete and reads as the faults alone.
+        const setup = await readSetup(pool, gitSha, startedAt).catch(
+          () => null,
+        );
         const deadlines = await observations(result, "job_deadlines");
         const deadlinesUnread = result.checks.find(
           (entry) => entry.field === "monitoring.job_deadlines",
@@ -768,6 +785,7 @@ export function createOpsHealth(deps: {
               job: string;
               status: string;
               finished_at: Date | null;
+              held: string | null;
             }>(SCHEDULED, [result.as_of])
           ).rows;
           try {
@@ -810,7 +828,7 @@ export function createOpsHealth(deps: {
                 "The last scheduled run must have passed, and the next must not be late.",
                 deadlinesUnread && last?.status === "passed"
                   ? deadlinesUnread.suggestion
-                  : JOBS_LOG,
+                  : (last?.held ?? JOBS_LOG),
                 passed
                   ? "measured"
                   : // The last run passed; only whether the next is late is unknown.
@@ -918,8 +936,11 @@ export function createOpsHealth(deps: {
             status: "unavailable",
           },
         });
+        const transformChecks = new Set<string>();
         try {
           for (const observation of await budgets.measure(new Date(now))) {
+            if (observation.of_transform)
+              transformChecks.add(observation.field);
             const { code, field, value, rule, passed, suggestion, evidence } =
               observation;
             result.checks.push({
@@ -943,48 +964,14 @@ export function createOpsHealth(deps: {
             "failed",
           );
         }
-        try {
-          const manifest = z
-            .array(
-              z.object({
-                name: z.string(),
-                rotate_days: z.number().optional(),
-              }),
-            )
-            .parse(
-              parse(await readFile(join(projectRoot, "secrets.yml"), "utf8")),
-            );
-          for (const secret of manifest)
-            result.items.push({
-              kind: "secret_rotation",
-              name: secret.name,
-              values: {
-                rotate_days: secret.rotate_days ?? null,
-                set_at: null,
-                status: "unknown",
-              },
-            });
-        } catch {
-          check(
-            result,
-            "secret_manifest",
-            null,
-            false,
-            "The api must be able to read which secrets the project declares.",
-            "mb secrets check",
-            "missing",
-          );
-        }
-        result.checks.push(externalCheck(externalCheckUrl));
-        check(
-          result,
-          "secret_rotation",
-          null,
-          false,
-          "The date each secret was last changed must be recorded.",
-          "mb secrets check",
-          "missing",
+        const secrets = await secretObservations(
+          context.principal,
+          deps.secrets,
         );
+        result.items.push(...secrets.items);
+        result.checks.push(externalCheck(externalCheckUrl), ...secrets.checks);
+        const item = setupItem(setup, result.checks, transformChecks, gitSha);
+        if (item && result.items.length < 100) result.items.push(item);
         return finish(result);
       }),
     disk: (context, warehouseRequestId) =>

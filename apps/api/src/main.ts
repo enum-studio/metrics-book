@@ -55,10 +55,11 @@ import { loadAdminActions } from "./auth/impersonation.js";
 import { createAccessManagement } from "./services/access-management.js";
 import { join } from "node:path";
 import { loadReportPreview } from "./spa/report-preview.js";
-import { createAdminPeople } from "./services/admin-people.js";
+import { createAdminPeople, heldRoles } from "./services/admin-people.js";
 import { monitoringEverRead } from "./services/ops-health.js";
 import { createOpsUsage } from "./services/ops-usage.js";
 import { createPreferences } from "./services/preferences.js";
+import { createSecrets } from "./services/secrets.js";
 import { serve } from "@hono/node-server";
 import { createApp } from "./app.js";
 import { createOpsRuntime } from "./services/ops-runtime.js";
@@ -94,6 +95,7 @@ import { syncServiceAccounts } from "./auth/service-accounts.js";
 import { syncDeclaredApps } from "./auth/declared-apps.js";
 import { ensureSigningKey } from "./http/signing-key.js";
 import { createLogger } from "./log.js";
+import { secretReport, startSecretReport } from "./secrets/report.js";
 import { loadDocs, type DocsSite } from "./spa/docs.js";
 import { loadSpa, type Spa } from "./spa/spa.js";
 import {
@@ -342,6 +344,13 @@ const monitoring = createMonitoringClient(
   () => monitoringEverRead(pool),
 );
 const warehouse = resourceWarehouse(config.projectRoot);
+const secrets = createSecrets({
+  pool: limiterPool,
+  authorizer,
+  audit,
+  projectRoot: config.projectRoot,
+  gitSha: config.gitSha,
+});
 const ops = createOpsRuntime({
   maskingKey: maskingKey(config.authSecret),
   admitWarehouseQuery: cloudQueryAdmission(warehouse, pool),
@@ -353,6 +362,7 @@ const ops = createOpsRuntime({
   gitSha: config.gitSha,
   monitoring,
   externalCheckUrl: config.externalCheckUrl,
+  secrets,
   authorizer,
   audit,
   limiter,
@@ -432,6 +442,7 @@ function catalogServices(base: typeof services) {
     }),
     allowAnonymousModelPaths: config.anonymous !== null,
     reverseEtl,
+    heldRoles: heldRoles(limiterPool, config.access),
   });
   return { reportService, modelTests, catalogService };
 }
@@ -513,6 +524,7 @@ const recordService = createRecordService({
   maskingKey: maskingKey(config.authSecret),
 });
 const metricOwners = createMetricOwners({
+  queries,
   logger,
   pool: limiterPool,
   authorizer,
@@ -889,6 +901,7 @@ const app = createApp({
     audit,
     baseUrl: config.publicBaseUrl,
   }),
+  secrets,
   notificationSettings: createNotificationSettings(
     limiterPool,
     audit,
@@ -1031,6 +1044,7 @@ const app = createApp({
   }),
   metricOwners,
   adminPeople: createAdminPeople({
+    authorizer,
     metricOwners,
     pool: limiterPool,
     access: config.access,
@@ -1147,6 +1161,11 @@ const server = serve(
 // a catalog sync or a new UTC day changes what the kept answers hold.
 answerWarmUp.start();
 pagesAhead.start();
+// Tells the app database which of this container's secrets are set. A failure
+// is logged and tried again, and no request waits for it.
+const secretReporter = startSecretReport(pool, logger, () =>
+  secretReport(config.projectRoot, config.gitSha, process.env),
+);
 
 function shutDown(signal: NodeJS.Signals): void {
   logger.info("shutting down", { signal });
@@ -1166,6 +1185,7 @@ function shutDown(signal: NodeJS.Signals): void {
     Promise.all([
       warmUpStopped,
       pagesAheadStopped,
+      secretReporter.stop(),
       graphKeeper.stop(),
       tagKeeper.stop(),
       proofWarm.stop(),

@@ -69,6 +69,34 @@
   content: "";
 }
 
+/* A title with a (?) beside it: the two share the title's place, and a
+   dashboard's rule starts after the (?). */
+.section-hinted {
+  margin-block-end: var(--mb-space-3);
+}
+
+.section-hinted > .mb-section-title {
+  margin-block-end: 0;
+}
+
+.section-hinted > .dashboard-section-title::after {
+  content: none;
+}
+
+.section-hinted:has(> .dashboard-section-title)::after {
+  flex: 1;
+  margin-inline-start: var(--space-2);
+  border-block-start: 1px solid var(--mb-border);
+  content: "";
+}
+
+/* A block without a title of its own: its (?) at the top right. */
+.block-hint {
+  display: flex;
+  flex: 1 1 100%;
+  justify-content: flex-end;
+}
+
 .report-section-toggle {
   display: inline-flex;
   align-items: center;
@@ -337,29 +365,13 @@
   border-radius: var(--radius-card);
 }
 
-/* A dashboard table keeps its tinted header in view: where the table shows
-   columns, not cards (styles.css), its frame scrolls inside one screen and
-   the header sticks. */
-@container data-table (width >= 56rem) {
-  @media (min-width: 1024px) {
-    .dashboard-section [data-block="table"] .table-frame {
-      max-block-size: calc(100dvh - var(--viewing-bar) - 8rem);
-      overflow: auto;
-    }
-
-    .dashboard-section [data-block="table"] .table thead th {
-      position: sticky;
-      top: 0;
-      z-index: 1;
-    }
-  }
-}
-
-/* A matrix (shell/data-matrix.css) shows its columns at every width, so on a
-   desktop its header stays in view in a narrow column too, above the held
-   first column. */
+/* A dashboard table keeps its tinted header in view, above the held first
+   column: its frame scrolls inside one screen and the header sticks. */
 @media (min-width: 1024px) {
-  .dashboard-section [data-block="table"] .data-matrix > .table-frame {
+  .dashboard-section
+    [data-block="table"]
+    .data-matrix:not(dialog *)
+    > .table-frame {
     max-block-size: calc(100dvh - var(--viewing-bar) - 8rem);
     overflow: auto;
   }

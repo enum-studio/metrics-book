@@ -39,7 +39,7 @@ import {
 } from "../../test/anfra-fixture.js";
 import { seedCatalog, type Fixture } from "../../test/catalog-fixture.js";
 import { seedTemplateCatalog } from "../../test/template-catalog.js";
-import { cerbosUrl, roleUrl } from "../../test/database.js";
+import { cerbosUrl, roleUrl, superuserUrl } from "../../test/database.js";
 import {
   API,
   approve,
@@ -107,6 +107,8 @@ const TOOLS = [
   "get_goals",
   "list_labels",
   "get_label",
+  "list_policy_tags",
+  "get_policy_tag",
 ];
 const SALES = "explore { measures { total_net_sales_excl_vat } }";
 const PROFIT = "explore { measures { total_cost_of_goods_sold_excl_vat } }";
@@ -241,6 +243,14 @@ beforeEach(async () => {
   await fixture.db.query(
     "insert into catalog_label (name, description, applies_when, color) values ($1, 'Work.', 'Label work.', null)",
     [labelName()],
+  );
+  await fixture.db.query(
+    `insert into catalog_node (id, kind, layer, name, description, attrs, datasets)
+     values ('policy_tag:' || $1, 'policy_tag', 'semantic', $1, 'Test tag.',
+             jsonb_build_object('name', $1::text, 'description', 'Test tag.',
+               'applies_when', 'At the source.', 'examples', '["email"]'::jsonb,
+               'mask', 'sha256', 'aggregates', 'count_only'), '{}')`,
+    [tagName()],
   );
   await fixture.db.query(
     "update catalog_node set attrs = attrs || '{\"term\":true}'::jsonb where id = $1",
@@ -1326,9 +1336,14 @@ const draftOptions = {
 };
 
 const labelName = () => `l${fixture.prefix}`;
+const tagName = () => `t${fixture.prefix}`;
 /** The arguments of the tools that have no row in cases(). */
 const labelArgs = (name: string) =>
-  name === "get_label" ? { name: labelName() } : {};
+  name === "get_label"
+    ? { name: labelName() }
+    : name === "get_policy_tag"
+      ? { name: tagName() }
+      : {};
 
 function cases(finance = false) {
   const name = finance ? fixture.finance : fixture.sales;
@@ -1580,6 +1595,79 @@ it("drafts project alert YAML and refuses invalid rule names through MCP", async
   });
 });
 
+it("knows nothing of the stack's secrets: no tool, no search hit and no lookup by name", async () => {
+  const name = `SOURCES__${randomUUID().replaceAll("-", "_").toUpperCase()}__TOKEN`;
+  const hint = "k3P9";
+  writeFileSync(
+    join(root, "catalog/secrets.json"),
+    JSON.stringify({
+      secrets: [
+        {
+          position: 1,
+          name,
+          description: "Made up.",
+          how_to_get: "",
+          required: true,
+          rotate_days: 90,
+          containers: ["jobs"],
+          held_by: "",
+          hint_allowed: true,
+          origin: "project",
+          area: "pipelines",
+          used_by: ["shop"],
+        },
+      ],
+    }),
+  );
+  const owner = deadlinedPool(superuserUrl());
+  const jobs = deadlinedPool(roleUrl("jobs_rw"));
+  try {
+    await owner.query("truncate secret_report, secret_report_item");
+    await jobs.query("select secret_report_write($1, '0001', $2::jsonb)", [
+      "a".repeat(40),
+      JSON.stringify([{ name, state: "set", hint, change_mark: "0001" }]),
+    ]);
+    const listed = await mcp(identity("admin").accessToken, {
+      app,
+      body: { jsonrpc: "2.0", id: 2, method: "tools/list" },
+    });
+    expect(listed.status).toBe(200);
+    const tools = z
+      .object({
+        result: z.object({ tools: z.array(z.object({ name: z.string() })) }),
+      })
+      .parse(await listed.json()).result.tools;
+    expect(tools.length).toBeGreaterThan(0);
+    for (const tool of tools) expect(tool.name).not.toMatch(/secret/i);
+    for (const query of [name, "secret", "pipelines"]) {
+      const found = await call("admin", "search", {
+        query,
+        include_templates: false,
+      });
+      // An answer may say the query back, so look at what it found.
+      const anchors = JSON.stringify(found.structuredContent.anchors ?? []);
+      expect(anchors).not.toContain(name);
+      expect(JSON.stringify(found)).not.toContain(hint);
+    }
+    for (const [tool, argument] of [
+      ["get_metric", "name"],
+      ["get_dataset", "name"],
+      ["get_term", "name"],
+    ] as const) {
+      const asked = await call("admin", tool, { [argument]: name });
+      const missing = await call("admin", tool, { [argument]: "missing" });
+      expect(asked.isError, tool).toBe(true);
+      expect(asked.structuredContent.code, tool).toBe(
+        missing.structuredContent.code,
+      );
+      expect(JSON.stringify(asked)).not.toContain(hint);
+    }
+  } finally {
+    await owner.query("truncate secret_report, secret_report_item");
+    await Promise.all([owner.end(), jobs.end()]);
+  }
+});
+
 it("lists every read-only tool with next-call guidance and typed MCP inputs", async () => {
   const response = await mcp(identity("viewer").accessToken, {
     app,
@@ -1752,6 +1840,8 @@ it("bounds deeply nested malformed echoes on every tool before service work", as
     { name: "get_report", field: "path" },
     { name: "list_labels", field: "unexpected" },
     { name: "get_label", field: "name" },
+    { name: "list_policy_tags", field: "unexpected" },
+    { name: "get_policy_tag", field: "name" },
   ]) {
     const extra =
       name === "trace_lineage"
@@ -2030,6 +2120,44 @@ it("lists labels and filters search by them without naming a hidden resource", a
   expect(other.structuredContent.anchors).toEqual([]);
   const refused = await call("admin", "get_label", { name: "no_such_label" });
   expect(refused.isError).toBe(true);
+});
+
+it("lists policy tags without naming or counting a hidden carrier", async () => {
+  const tag = tagName();
+  await fixture.db.query(
+    `update catalog_node set attrs = attrs || jsonb_build_object('policy_tags', jsonb_build_array($2::text))
+      where id = any($1::text[])`,
+    [[fixture.id.netSales, fixture.id.margin], tag],
+  );
+  const read = async (role: string) => {
+    const listed = await call(role, "list_policy_tags");
+    const shown = await call(role, "get_policy_tag", { name: tag });
+    return {
+      listed: z
+        .array(
+          z.object({
+            name: z.string(),
+            masked: z.boolean(),
+            counts: z.object({ metrics: z.number() }),
+          }),
+        )
+        .parse(listed.structuredContent.policy_tags)
+        .find((each) => each.name === tag),
+      shown: JSON.stringify(shown.structuredContent),
+    };
+  };
+  const sales = await read("sales_viewer");
+  expect(sales.listed).toMatchObject({ masked: true, counts: { metrics: 1 } });
+  expect(sales.shown).toContain(fixture.id.netSales);
+  expect(sales.shown).not.toContain(fixture.id.margin);
+  const admin = await read("admin");
+  expect(admin.listed).toMatchObject({ masked: false, counts: { metrics: 2 } });
+  expect(admin.shown).toContain(fixture.id.margin);
+  expect((await read("none")).listed?.counts.metrics).toBe(0);
+  const refused = await call("admin", "get_policy_tag", {
+    name: "no_such_tag",
+  });
+  expect(refused.structuredContent.code).toBe("policy_tag_not_found");
 });
 
 it("refuses catalog tools when report decisions fail despite visible datasets", async () => {

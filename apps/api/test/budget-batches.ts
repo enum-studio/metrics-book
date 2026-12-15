@@ -119,6 +119,8 @@ export function budgetBatchFixture() {
   return {
     owner,
     api,
+    actions,
+    types,
     store,
     service,
     sales,

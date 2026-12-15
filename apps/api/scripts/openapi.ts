@@ -69,6 +69,8 @@ function catalogStub(call: () => Promise<never>): CatalogService {
     getTerm: call,
     listLabels: call,
     getLabel: call,
+    listPolicyTags: call,
+    getPolicyTag: call,
     traceLineage: call,
     catalogTree: call,
     modelFolder: call,
@@ -129,6 +131,7 @@ export const openApiApp = createApp({
     stop: notCalled,
   },
   warehouseResources: { get: notCalled, set: notCalled, reset: notCalled },
+  secrets: { list: notCalled, hints: notCalled },
   notificationSettings: { get: notCalled, set: notCalled },
   savedViews: { list: notCalled, create: notCalled, remove: notCalled },
   resourceUsage: { one: notCalled, list: notCalled },
@@ -199,6 +202,7 @@ export const openApiApp = createApp({
   pageService: {
     resolvePage: notCalled,
     entityOf: () => null,
+    neededFiltersOf: () => [],
     allows: notCalled,
     mayViewPage: notCalled,
     linkPages: notCalled,
@@ -256,6 +260,7 @@ export const openApiApp = createApp({
     people: notCalled,
     accessTest: notCalled,
     serviceAccounts: notCalled,
+    policyTagPeople: notCalled,
     own: () => ({ list: notCalled, revoke: notCalled, signOut: notCalled }),
   },
   preferences: Object.assign(notCalled, {
@@ -331,6 +336,7 @@ export const contractDependencies = {
     set: invalidInput,
     reset: invalidInput,
   },
+  secrets: { list: invalidInput, hints: invalidInput },
   notificationSettings: { get: invalidInput, set: invalidInput },
   savedViews: {
     list: invalidInput,
@@ -405,6 +411,7 @@ export const contractDependencies = {
   pageService: {
     resolvePage: invalidInput,
     entityOf: () => null,
+    neededFiltersOf: () => [],
     allows: invalidInput,
     mayViewPage: invalidInput,
     linkPages: invalidInput,
@@ -466,6 +473,7 @@ export const contractDependencies = {
     people: invalidInput,
     accessTest: invalidInput,
     serviceAccounts: invalidInput,
+    policyTagPeople: invalidInput,
     own: () => ({
       list: invalidInput,
       revoke: invalidInput,

@@ -64,6 +64,21 @@ it("finds a metric named by a block or by a prose link", () => {
   expect(pageNames({ sections: prose }, "eu", "orders_count")).toBe(false);
 });
 
+it("finds a metric linked from a page's, a section's or a block's hint", () => {
+  const hint = "Counts [[sales.orders_count]] only.";
+  const trend = { trend: { metrics: [{ dataset: "eu", metric: "net" }] } };
+  const names = (page: Parameters<typeof pageNames>[0]) =>
+    pageNames(page, "sales", "orders_count");
+  expect(names({ sections: [{ blocks: [trend] }] })).toBe(false);
+  expect(names({ hint, sections: [{ blocks: [trend] }] })).toBe(true);
+  expect(names({ sections: [{ title: "A", hint, blocks: [trend] }] })).toBe(
+    true,
+  );
+  expect(
+    names({ sections: [{ blocks: [{ trend: { ...trend.trend, hint } }] }] }),
+  ).toBe(true);
+});
+
 it("puts a metric in the area its domain starts with", async () => {
   const areas = [
     { name: "sales", label: "Sales", question: "?" },
