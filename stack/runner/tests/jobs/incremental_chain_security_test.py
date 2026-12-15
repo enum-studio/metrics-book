@@ -4,8 +4,8 @@ people read them.
 On 15 December 2026 a project's large models became incremental. The rebuild
 passed and so did the run after it, the rows were right, and most pages showed
 no numbers: the second run had locked the columns. Only a person's query showed
-it. So this runs one project on the DuckDB warehouse through a sequence of real
-chains, and after each one asks the real api, Cerbos and anfra what two people
+it. So this runs one project on the DuckDB warehouse through real chains in a
+row, and after each one asks the real api, Cerbos and anfra what two people
 see."""
 
 import itertools
@@ -259,9 +259,9 @@ class Reader:
         return str(answer.json()["error"])
 
 
-@pytest.fixture(scope="module")
+@pytest.fixture
 def server(docker_engine: None) -> Iterator[Database]:
-    """A server of this file's own: the people it signs in would stay in the
+    """A server of the test's own: the people it signs in would stay in the
     worker's shared one."""
     database = start_database(name=container_name() + "_incremental")
     yield database
@@ -319,18 +319,34 @@ def api(
         yield running
 
 
-def test_people_read_what_a_clean_build_gives_after_every_kind_of_run(
-    shop: Shop, request: pytest.FixtureRequest
-) -> None:
+class Runs:
+    """The shop's chains, and what both people read after each. The api starts
+    once a first build is there for it to serve."""
+
+    def __init__(self, shop: Shop, request: pytest.FixtureRequest) -> None:
+        self.shop = shop
+        self.request = request
+        self.hidden = {"customer_email"}
+
+    def chain(self, step: str, **arguments: object) -> dict[str, Any]:
+        """A chain that passes and locks no column."""
+        outcome = self.shop.chain(**arguments)
+        assert outcome.status == "passed", (step, outcome.error)
+        with psycopg.connect(os.environ["DATABASE_URL"]) as connection:
+            assert locked(connection, outcome.run_id) == {}, step
+            return selection(connection, outcome.run_id)
+
     def check(
-        step: str, expected: list[Row], *, fields: tuple[str, ...] = FIELDS
+        self, step: str, expected: list[Row], *, fields: tuple[str, ...] = FIELDS
     ) -> None:
         """What both people read now. The analyst holds the roles of both tags
         the mart carries; the viewer holds none."""
+        api: Api = self.request.getfixturevalue("api")
+        analyst, viewer = Reader(api, ANALYST), Reader(api, VIEWER)
         assert analyst.rows(*fields) == expected, step
         at = {name: position for position, name in enumerate(fields)}
-        clear = [name for name in fields if name not in hidden | {"cost_eur"}]
-        masked = viewer.rows(*clear, *sorted(hidden))
+        clear = [name for name in fields if name not in self.hidden | {"cost_eur"}]
+        masked = viewer.rows(*clear, *sorted(self.hidden))
         assert [row[: len(clear)] for row in masked] == [
             tuple(row[at[name]] for name in clear) for row in expected
         ], step
@@ -339,43 +355,51 @@ def test_people_read_what_a_clean_build_gives_after_every_kind_of_run(
         ), step
         assert viewer.refusal(*clear, "cost_eur") == "masked_field_denied", step
 
-    def chain(step: str, **arguments: object) -> dict[str, Any]:
-        """A chain that passes and locks no column."""
-        outcome = shop.chain(**arguments)
-        assert outcome.status == "passed", (step, outcome.error)
-        with psycopg.connect(os.environ["DATABASE_URL"]) as connection:
-            assert locked(connection, outcome.run_id) == {}, step
-            return selection(connection, outcome.run_id)
 
-    hidden = {"customer_email"}
+FIRST_LINES = (
+    Line("a1", "2026-01-05", "ann", "10.00", "4.00", "2026-01-06 01:00:00"),
+    Line("a2", "2026-01-05", "ann", "20.50", "9.00", "2026-01-06 01:00:00"),
+    Line("b1", "2026-01-05", "bo", "-5.00", "-2.00", "2026-01-06 01:00:00"),
+    Line("b2", "2026-01-06", "bo", "40.00", "15.00", "2026-01-07 01:00:00"),
+    Line("b3", "2026-01-06", "bo", "-8.00", "-3.00", "2026-01-07 01:00:00"),
+)
+NEW_DAY = Line("c1", "2026-01-07", "cy", "70.00", "30.00", "2026-01-08 01:00:00")
 
-    # A build from nothing.
-    shop.holds(
-        Line("a1", "2026-01-05", "ann", "10.00", "4.00", "2026-01-06 01:00:00"),
-        Line("a2", "2026-01-05", "ann", "20.50", "9.00", "2026-01-06 01:00:00"),
-        Line("b1", "2026-01-05", "bo", "-5.00", "-2.00", "2026-01-06 01:00:00"),
-        Line("b2", "2026-01-06", "bo", "40.00", "15.00", "2026-01-07 01:00:00"),
-        Line("b3", "2026-01-06", "bo", "-8.00", "-3.00", "2026-01-07 01:00:00"),
-    )
+
+def test_people_read_the_same_after_a_later_run(
+    shop: Shop, request: pytest.FixtureRequest
+) -> None:
+    """The short part, which mb check runs for a change to a step of the chain."""
+    runs = Runs(shop, request)
     step = "first build"
-    chain(step)
-    api: Api = request.getfixturevalue("api")
-    analyst, viewer = Reader(api, ANALYST), Reader(api, VIEWER)
-    check(step, clean_build(shop.lines.values()))
+    shop.holds(*FIRST_LINES)
+    runs.chain(step)
+    runs.check(step, clean_build(shop.lines.values()))
 
     # 15 December 2026: this run locked the columns and left the rows right.
     step = "nothing new"
-    chain(step)
-    check(step, clean_build(shop.lines.values()))
+    runs.chain(step)
+    runs.check(step, clean_build(shop.lines.values()))
 
     # A new day, a late line for an old one, and an old line whose amount and
     # customer changed, so a row of its day must go.
     step = "new, late and changed lines"
     shop.holds(
-        Line("c1", "2026-01-07", "cy", "70.00", "30.00", "2026-01-08 01:00:00"),
+        NEW_DAY,
         Line("a3", "2026-01-05", "ann", "1.25", "0.50", "2026-01-08 01:00:00"),
         shop.corrected("b1", "2026-01-08 01:00:00", customer="di", net_sales="-6.00"),
     )
+    runs.chain(step)
+    runs.check(step, clean_build(shop.lines.values()))
+
+
+def test_people_read_what_a_clean_build_gives_after_every_other_kind_of_run(
+    shop: Shop, request: pytest.FixtureRequest
+) -> None:
+    runs = Runs(shop, request)
+    chain, check = runs.chain, runs.check
+    shop.holds(*FIRST_LINES, NEW_DAY)
+    step = "first build"
     chain(step)
     check(step, clean_build(shop.lines.values()))
 
@@ -464,7 +488,7 @@ def test_people_read_what_a_clean_build_gives_after_every_kind_of_run(
             ),
         )
     shop.commit()
-    hidden.add("city")
+    runs.hidden.add("city")
     selected = chain(step, select="state:modified+")
     assert "state_run_id" in selected, (step, selected)
     check(step, mixed, fields=fields)

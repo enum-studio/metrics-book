@@ -13,6 +13,8 @@ from metrics_book.checks.builtin import TEST_REPORTER
 from metrics_book.checks.light import (
     FAST_SUITE,
     INCREMENTAL_CHAIN,
+    INCREMENTAL_NODE,
+    INCREMENTAL_SOURCES,
     TESTS_ELSEWHERE,
     light_invocations,
     select_tests,
@@ -235,16 +237,19 @@ def test_every_module_tested_in_a_folder_named_for_it_selects_those_tests(
     assert missing == []
 
 
-def test_the_chain_its_macros_and_fixtures_select_the_incremental_sequence(
+def test_the_chain_its_macros_and_fixtures_select_the_short_incremental_test(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.chdir(CORE)
     # A renamed file would otherwise drop its tests without a word.
     named = [
+        *INCREMENTAL_SOURCES,
         *TESTS_ELSEWHERE,
         *(test for tests in TESTS_ELSEWHERE.values() for test in tests),
     ]
     assert [path for path in named if not path.exists()] == []
+    assert f"def {INCREMENTAL_NODE}(" in INCREMENTAL_CHAIN.read_text()
+    short = f"{INCREMENTAL_CHAIN.as_posix()}::{INCREMENTAL_NODE}"
     for changed in (
         "stack/runner/src/metrics_book_runner/jobs/policy_tag_lineage.py",
         "apps/cli/src/metrics_book/project/column_tags.py",
@@ -252,9 +257,14 @@ def test_the_chain_its_macros_and_fixtures_select_the_incremental_sequence(
         "stack/runner/tests/jobs/fixtures/incremental_chain/transform/models/marts/"
         "fct_customer_days.sql",
     ):
-        assert INCREMENTAL_CHAIN in {
-            each.path for each in select_tests([Path(changed)])
-        }
+        planned, _ = light_invocations(select_tests([Path(changed)]))
+        # Never the whole file: its other test takes nine chains.
+        assert [
+            token
+            for invocation in planned
+            for token in invocation.argv
+            if INCREMENTAL_CHAIN.name in token
+        ] == [short]
 
 
 @pytest.mark.parametrize("support", ["conftest.py", "check_support.py"])

@@ -14,10 +14,10 @@ front there (tests/remote/test_remote_device.py for remote/device.py),
 <name>.test.ts(x) or <name>_security_test.ts(x) for TypeScript. A command's
 tests are the folder named for it: commands/check.py selects tests/check/, as
 the tests run the command through the CLI. TESTS_ELSEWHERE names the few
-files and folders whose tests sit in another folder. A changed conftest.py or
-*_support.py selects the tests of its own folder; one at the root or under
-apps/cli/tests also selects the tests in test_worker_isolation.py that read
-every fixture's scope and xdist group. A support module named like a test, such as
+modules whose tests sit in another folder. A changed conftest.py or *_support.py
+selects the tests of its own folder; one at the root or under apps/cli/tests
+also selects the tests in test_worker_isolation.py that read every fixture's
+scope and xdist group. A support module named like a test, such as
 test_rotation_support.py, is a test only when it defines one, since pytest
 given a file without tests collects nothing and fails. stack/e2e is left out,
 as --e2e runs it, and so is stack/e2e_real, the paid run on a real account.
@@ -65,13 +65,7 @@ GUARDS = "guards_changed_check_registry"
 SCOPES = "guards_changed_fixture_scopes"
 FAST = "fast_suite"
 
-# The one test that runs incremental models through a sequence of chains and reads
-# the marts as a person does: a change to a step of the chain can pass every test
-# beside it and still lock or lose a column on the second run.
-INCREMENTAL_CHAIN = Path("stack/runner/tests/jobs/incremental_chain_security_test.py")
-RUNNER = Path("stack/runner/src/metrics_book_runner")
-# Files and folders whose tests sit in a folder named for an area, not beside
-# them.
+# Modules whose tests sit in a folder named for an area, not beside them.
 TESTS_ELSEWHERE: dict[Path, tuple[Path, ...]] = {
     Path("apps/cli/src/metrics_book/checks/brand.py"): (
         Path("apps/cli/tests/brand/brand_clean_security_test.py"),
@@ -93,34 +87,38 @@ TESTS_ELSEWHERE: dict[Path, tuple[Path, ...]] = {
         Path("stack/runner/tests/catalog/test_catalog_job.py"),
         Path("stack/runner/tests/catalog/test_template_lineage.py"),
     ),
-    **{
-        path: (INCREMENTAL_CHAIN,)
-        for path in (
-            RUNNER / "jobs/chain.py",
-            RUNNER / "jobs/transform.py",
-            RUNNER / "jobs/policy_tag_lineage.py",
-            RUNNER / "jobs/publish.py",
-            RUNNER / "artifacts.py",
-            RUNNER / "catalog/dbt.py",
-            RUNNER / "catalog/policy_tags.py",
-            RUNNER / "warehouses/duckdb.py",
-            RUNNER / "warehouses/lake.py",
-            RUNNER / "warehouses/lake_catalog.py",
-            RUNNER / "warehouses/lake_generation.py",
-            RUNNER / "warehouses/publish_copy.py",
-            RUNNER / "warehouses/serve_tables.py",
-            RUNNER / "warehouses/serve_tables_child.py",
-            # The lineage step's rules, which mb check shares.
-            Path("apps/cli/src/metrics_book/project/column_tags.py"),
-            Path("apps/cli/src/metrics_book/project/first_build.py"),
-            # The dbt macros mb init writes into a project.
-            Path("apps/cli/src/metrics_book/assets/project/generate_schema_name.sql"),
-            Path("apps/cli/src/metrics_book/assets/project/profiling.sql"),
-            Path("stack/runner/tests/jobs/fixtures/incremental_chain"),
-            Path("stack/testkit/src/testkit/api.py"),
-        )
-    },
 }
+# A change to a step of the chain can pass every test beside it and still lock or
+# lose a column on the second run of an incremental model. This one test runs
+# three chains and reads the mart as two people. The long one beside it, nine
+# chains, is for the full suite, a release and a change to the file itself.
+INCREMENTAL_CHAIN = Path("stack/runner/tests/jobs/incremental_chain_security_test.py")
+INCREMENTAL_NODE = "test_people_read_the_same_after_a_later_run"
+RUNNER = Path("stack/runner/src/metrics_book_runner")
+INCREMENTAL_SOURCES = (
+    RUNNER / "jobs/chain.py",
+    RUNNER / "jobs/transform.py",
+    RUNNER / "jobs/policy_tag_lineage.py",
+    RUNNER / "jobs/publish.py",
+    RUNNER / "artifacts.py",
+    RUNNER / "catalog/dbt.py",
+    RUNNER / "catalog/policy_tags.py",
+    RUNNER / "warehouses/duckdb.py",
+    RUNNER / "warehouses/lake.py",
+    RUNNER / "warehouses/lake_catalog.py",
+    RUNNER / "warehouses/lake_generation.py",
+    RUNNER / "warehouses/publish_copy.py",
+    RUNNER / "warehouses/serve_tables.py",
+    RUNNER / "warehouses/serve_tables_child.py",
+    # The lineage step's rules, which mb check shares.
+    Path("apps/cli/src/metrics_book/project/column_tags.py"),
+    Path("apps/cli/src/metrics_book/project/first_build.py"),
+    # The dbt macros mb init writes into a project.
+    Path("apps/cli/src/metrics_book/assets/project/generate_schema_name.sql"),
+    Path("apps/cli/src/metrics_book/assets/project/profiling.sql"),
+    Path("stack/runner/tests/jobs/fixtures/incremental_chain"),
+    Path("stack/testkit/src/testkit/api.py"),
+)
 COMMANDS = Path("apps/cli/src/metrics_book/commands")
 
 # These read the scope and xdist group of the fixtures every CLI conftest.py
@@ -254,6 +252,8 @@ def select_tests(paths: Sequence[Path]) -> list[Selected]:
         else:
             for test in _beside(path):
                 add(Selected(test, BESIDE, path))
+        if any(path.is_relative_to(source) for source in INCREMENTAL_SOURCES):
+            add(Selected(INCREMENTAL_CHAIN, BESIDE, path, INCREMENTAL_NODE))
     if any(path.is_relative_to("apps/api") for path in paths):
         for path in api_unit_tests():
             add(Selected(path, "api_unit_project"))
@@ -319,11 +319,12 @@ def light_invocations(
 def _test_runs(
     check: Check, tests: list[Path], nodes: dict[Path, list[str]]
 ) -> list[Invocation]:
-    if check.name != AGENT_EVALS_CHECK:
-        return invocations(check, tests, only_tests=True)
-
     def ids(test: Path) -> list[str]:
         return nodes.get(test, [test.as_posix()])
+
+    if check.name != AGENT_EVALS_CHECK:
+        named = [Path(each) for test in tests for each in ids(test)]
+        return invocations(check, named, only_tests=True)
 
     return [
         replace(
@@ -341,9 +342,6 @@ def _test_runs(
 
 def _beside(path: Path) -> Iterator[Path]:
     name = path.stem
-    for source, elsewhere in TESTS_ELSEWHERE.items():
-        if path.is_relative_to(source):
-            yield from elsewhere
     if path.suffix == ".py":
         names = (f"test_{name}.py", f"{name}_test.py", f"{name}_security_test.py")
         yield from (path.parent / each for each in names)
@@ -378,6 +376,7 @@ def _beside(path: Path) -> Iterator[Path]:
                     if is_test(test)
                     and (path.parent == COMMANDS or importing.search(test.read_text()))
                 )
+        yield from TESTS_ELSEWHERE.get(path, ())
     elif path.suffix in SCRIPT_SOURCE:
         for suffix in SCRIPT_SOURCE:
             yield path.parent / f"{name}.test{suffix}"
