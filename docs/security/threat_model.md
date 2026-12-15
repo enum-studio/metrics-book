@@ -3524,7 +3524,9 @@ from runtime resolution to the merge.
   reference cannot be resolved. A model's dimension that writes no definition
   takes the tags of the column of its own name, since 15 December 2026, where
   the linked mart holds exactly that one: the pinned anfra compiles it to that
-  column, which `bare-dimension_security_test.ts` checks on each new pin.
+  column, which `bare-dimension_security_test.ts` checks for DuckDB and Postgres
+  on each new pin. A query model, and a field or model with anything the parser
+  does not know, still takes every tag.
 - **`mb check` at merge is the guard.** Masking is only as complete as the
   tags in git. The `policy_tags` check compiles the project offline and traces
   every model with sqlglot. It refuses a column whose lineage reaches a column

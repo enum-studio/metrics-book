@@ -36,6 +36,18 @@ TOKEN = re.compile(
 )
 
 
+# The properties of a field that say nothing of what it reads, and those of a
+# model over one table. With any other, or a block the parser skips (SKIPPED),
+# a field without a `definition` may read something the parser did not see.
+PLAIN_FIELD = frozenset(
+    {"label", "type", "description", "hidden", "primary_key", "format"}
+)
+TABLE_MODEL = frozenset(
+    {"type", "label", "description", "data_source_name", "table_name"}
+)
+SKIPPED = "{"
+
+
 @dataclass(frozen=True)
 class AmlField:
     kind: FieldKind
@@ -53,7 +65,8 @@ class AmlField:
     start_line: int  # 1-based: its first @tag line, or its keyword line
     end_line: int  # 1-based: its closing brace
     model: str | None = None  # a dimension declared by a dataset
-    # It writes no `definition` at all; an empty one is None above, and not bare.
+    # A field of a plain table model that writes no `definition`, nor anything
+    # this parser does not know; an empty definition is None above, and not bare.
     bare: bool = False
 
 
@@ -466,13 +479,14 @@ class Parser:
                 while self.peek().kind == "word":
                     self.next()
                 self.balanced(self.expect("{"))
+                properties[SKIPPED] = []
 
     def field(
         self, kind: FieldKind, owner: str, tags: list[str], first: Token
     ) -> AmlField:
         name = self.next().text
         self.expect("{")
-        properties, _, close = self.body(name)
+        properties, nested, close = self.body(name)
         return AmlField(
             kind=kind,
             name=name,
@@ -489,7 +503,7 @@ class Parser:
             start_line=first.line,
             end_line=close.line,
             model=self.scalar(properties, "model", "word"),
-            bare="definition" not in properties,
+            bare=not nested and set(properties) <= PLAIN_FIELD,
         )
 
     def end(self, properties: dict[str, list[Token]], key: str) -> tuple[str, str]:
@@ -609,6 +623,11 @@ class Parser:
                     raise AmlFormUnsupportedError(
                         self.path, token.line, "models", token.text
                     )
+            # A query model's fields read its query, whatever table it names too.
+            plain = set(properties) <= TABLE_MODEL and (
+                "type" not in properties
+                or self.scalar(properties, "type", "string") == "table"
+            )
             block = AmlBlock(
                 kind=kind,
                 name=name,
@@ -619,7 +638,7 @@ class Parser:
                 table_name=self.scalar(properties, "table_name", "string"),
                 data_source_name=self.scalar(properties, "data_source_name", "string"),
                 relationships=(),
-                fields=tuple(fields),
+                fields=tuple(replace(f, bare=f.bare and plain) for f in fields),
                 path=self.path,
                 start_line=first.line,
                 end_line=close.line,

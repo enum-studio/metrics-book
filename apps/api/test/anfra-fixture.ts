@@ -405,9 +405,13 @@ export const startAnfraFixtureWithDefinitions = (
     writeFileSync(file, `${text.slice(0, -1)}\n${aml}\n}\n`);
   });
 
-/** The same over the template's semantic files as `change` leaves them in their folder. */
+/**
+ * The same over the template's semantic files as `change` leaves them in their
+ * folder, on the template's DuckDB marts or the data sources file given.
+ */
 export async function startAnfraFixtureWithSemantics(
   change: (root: string) => void,
+  dataSources?: string,
 ): Promise<AnfraFixture> {
   const root = mkdtempSync(
     join(CHECKOUT, ".metrics_book/state/anfra-definitions-"),
@@ -416,7 +420,7 @@ export async function startAnfraFixtureWithSemantics(
     for (const part of ["models", "datasets"])
       cpSync(join(SEMANTIC, part), join(root, part), { recursive: true });
     change(root);
-    const fixture = await startAnfraFixture("engine", undefined, false, {
+    const fixture = await startAnfraFixture("engine", dataSources, false, {
       semanticRoot: root,
     });
     return {

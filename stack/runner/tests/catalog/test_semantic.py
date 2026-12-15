@@ -179,6 +179,50 @@ def test_a_dimension_without_a_definition_reads_the_column_of_its_name(
     }  # fmt: skip
 
 
+@pytest.mark.parametrize(
+    ("model", "body"),
+    [
+        # A query model reads its query, also where it names a table beside it.
+        ("type: 'query' query: @sql select email as id from marts.fact ;;", ""),
+        ("query: @sql select email as id from marts.fact ;;", ""),
+        ("type: 'query'", ""),
+        ("query { sql: @sql select 1 ;; }", ""),
+        # Anything the parser does not know may be what the field reads.
+        ("type: 'table'", "definition { x: @sql {{ #SOURCE.email }} ;; }"),
+        ("type: 'table'", "extra { definition: @sql {{ #SOURCE.email }} ;; }"),
+        ("type: 'table'", "Definition: @sql {{ #SOURCE.email }} ;;"),
+        ("type: 'table'", "sql: @sql {{ #SOURCE.email }} ;;"),
+        ("type: 'table'", "dimension other { type: 'text' }"),
+        ("type: 'table'", "definition: @sql ;;"),
+    ],
+)
+def test_a_dimension_is_bare_only_where_nothing_else_says_what_it_reads(
+    tmp_path: Path, model: str, body: str
+) -> None:
+    semantic = tmp_path / "semantic"
+    semantic.mkdir()
+    upstream = Graph(
+        [
+            Node("dbt_model:fact", "dbt_model", "mart", "fact"),
+            Node("dbt_column:fact.id", "dbt_column", "mart", "id"),
+        ]
+    )
+
+    def reads(model: str, body: str) -> bool:
+        (semantic / "sales.model.aml").write_text(f"""Model orders {{
+          {model} table_name: 'marts.fact'
+          dimension id {{ type: 'text' {body} }}
+        }}""")
+        edge = Edge("dimension:orders.id", "dbt_column:fact.id", "column", "reads")
+        (field,) = (f for b in read_repo(semantic) for f in b.fields)
+        linked = edge in read_semantic(tmp_path, upstream).edges
+        assert linked is field.bare
+        return linked
+
+    assert reads("type: 'table'", "label: 'Id' hidden: true primary_key: true")
+    assert not reads(model, body)
+
+
 def test_dimension_description_sections_keep_their_shape() -> None:
     assert description_attrs("""Where the order was placed. Includes stores.
 **Aliases:** Sales channel, Order channel
