@@ -195,7 +195,7 @@ it("folds what monitoring never reported into one quiet row and keeps the real f
   ]);
   // Every check the row stands for is named in it, so none goes missing.
   expect(off[0]?.text).toContain(
-    "Not checked without it: job deadlines, host collector, containers and schedule chain.",
+    "Not checked without it: job deadlines, host collector, containers and schedule chain (last run ended 2 Nov 2026, 19:33).",
   );
 });
 it("warns when monitoring that was set up stops, and never hides a fault it folds around", async () => {
@@ -224,6 +224,13 @@ it("puts a silent host collector in one row, and a stopped container in its own"
   ]);
   expect(silent.fail.map((entry) => entry.field)).toEqual(["host_inventory"]);
   expect(silent.fail[0]?.text).toContain("containers and crash dumps");
+  // Monitoring answers, so nothing at all from the collector is a warning too.
+  const gone = await read([
+    row("host_inventory", "missing"),
+    row("containers", "missing"),
+  ]);
+  expect(gone.fail.map((entry) => entry.field)).toEqual(["host_inventory"]);
+  expect(gone.off).toEqual([]);
   const stopped = await read([
     row("host_inventory", "measured"),
     { ...row("containers", "measured", "jobs"), passed: false },

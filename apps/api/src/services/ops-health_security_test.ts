@@ -1009,7 +1009,7 @@ it("container health reports unhealthy and missing services together", async () 
     evidence: "measured",
     value: "api,postgres",
     suggestion:
-      "Start the service; `docker compose ps` on the host shows why it stopped",
+      "Start the service; `docker ps -a` on the server shows why it stopped",
   });
 });
 it("healthy containers report the count of all listed services", async () => {
@@ -1036,7 +1036,8 @@ it.each(["stale", "future", "missing"])(
       passed: false,
       evidence: mode === "missing" ? "missing" : "stale",
       value: null,
-      suggestion: stringMatcher,
+      suggestion:
+        "On the server, run `systemctl list-timers 'metrics-book-host-metrics-*'` and read the failed unit's log with `journalctl`.",
     });
   },
 );

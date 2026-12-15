@@ -268,6 +268,22 @@ def test_without_host_inventory_reports_the_limit_and_passes_containers(
     assert not run(api, None).ok
 
 
+def test_without_host_inventory_names_an_unsafe_crash_handler_the_api_saw(
+    api: Api,
+) -> None:
+    api.diff = (409, "ops_no_evidence")
+    api.missing_doctor = {"containers"}
+    api.failing_doctor = {"crash_dumps"}
+    api.doctor_evidence = {"crash_dumps": "failed"}
+    result = run(api, None, without_host_inventory=True)
+    assert result.ok, result.refusals
+    (check,) = (c for c in result.checks if c.field == "crash_dumps")
+    assert check.value == "bad"
+    assert any("(bad)" in str(line) for line in detail(result, "limits"))
+    # The flag excuses what was not checked; without it the fault refuses.
+    assert not run(api, None).ok
+
+
 @pytest.mark.parametrize("passed", [True, False])
 def test_crash_dumps_refuse_with_the_host_fix_not_a_rollback(
     api: Api, passed: bool

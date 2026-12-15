@@ -417,6 +417,16 @@ with its host. Without fresh collector evidence, a pattern starting with `|` or
 `@` fails `crash_dumps` as a fault. A safe pattern never passes it: passing
 still needs the collector's evidence.
 
+Two cases stay imprecise. Monitoring that stops before its first successful
+scrape reads as never set up. An ops reader's own `/metrics` read counts as
+proof it ran, which errs towards an outage. Once monitoring answers, a host
+collector that sends nothing is always a fault, because nothing shows whether
+it ever ran.
+
+`mb verify --without-host-inventory` does not enforce the kernel setting, since
+a hosted platform's kernel is not the operator's to change. It names the unsafe
+value in the check and under `limits`.
+
 This stops being right when audit events expire, because a stack whose
 monitoring stopped long ago would then read as never set up.
 

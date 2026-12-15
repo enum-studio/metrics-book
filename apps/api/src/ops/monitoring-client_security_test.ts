@@ -32,6 +32,31 @@ it("an unknown monitoring host is not set up only where monitoring never read th
   expect(await evidence()).toEqual(["failed", "failed"]);
 });
 
+it("reads that fail together share one lookup, and only a yes is kept", async () => {
+  let lookups = 0;
+  let reported = false;
+  const client = createMonitoringClient(
+    new URL("http://victoriametrics:8428"),
+    "synthetic",
+    () => {
+      lookups++;
+      return Promise.resolve(reported);
+    },
+  );
+  const read = () => client.read("images").catch((error: unknown) => error);
+  expect(await read()).toMatchObject({ evidence: "missing" });
+  // Monitoring started since: the next outage must not read as never set up.
+  reported = true;
+  expect(await read()).toMatchObject({ evidence: "failed" });
+  const before = lookups;
+  expect(await Promise.all([read(), read(), read()])).toMatchObject([
+    { evidence: "failed" },
+    { evidence: "failed" },
+    { evidence: "failed" },
+  ]);
+  expect(lookups).toBe(before);
+});
+
 it("a known host that refuses is an outage even where monitoring never read this api", async () => {
   const server = createServer();
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));

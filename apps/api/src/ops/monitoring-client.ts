@@ -108,9 +108,23 @@ export function createMonitoringClient(
   // Compose names the monitoring host whether or not its profile was ever
   // started, and a stopped container's name is gone too. So an unknown host is
   // "not set up" only on a stack monitoring never read; after that, an outage.
+  // One lookup serves the reads that fail together, and a yes never changes.
+  let reportedBefore: Promise<boolean> | undefined;
+  const reportedOnce = () => {
+    reportedBefore ??= everReported().then(
+      (reported) => {
+        if (!reported) reportedBefore = undefined;
+        return reported;
+      },
+      () => {
+        reportedBefore = undefined;
+        return true;
+      },
+    );
+    return reportedBefore;
+  };
   const unavailable = async (error: unknown) => {
-    const reported =
-      !unknownHost(error) || (await everReported().catch(() => true));
+    const reported = !unknownHost(error) || (await reportedOnce());
     return new MonitoringUnavailable(
       reported ? "failed" : "missing",
       error instanceof GuardedFetchError && error.reason === "invalid",

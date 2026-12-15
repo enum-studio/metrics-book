@@ -42,10 +42,13 @@ const DAY = 86400000;
 const VM_GUIDE =
   "Follow /docs/deploy/vm/#monitoring-on-the-host to turn it on.";
 export const MONITORING_DOWN =
-  "On the server, run `docker compose ps -a victoriametrics` to see why monitoring stopped.";
+  "On the server, run `docker ps -a` to see why the victoriametrics container stopped.";
 const COLLECTOR_DOWN =
   "On the server, run `systemctl list-timers 'metrics-book-host-metrics-*'` and read the failed unit's log with `journalctl`.";
-const JOBS_LOG = "On the server, `docker compose logs jobs` says why.";
+/** Monitoring answered without it: nothing says whether it ever ran. */
+const COLLECTOR_SILENT =
+  "On the server, run `systemctl list-timers 'metrics-book-host-metrics-*'` and `docker ps -a`. Without a timer, follow /docs/deploy/vm/#monitoring-on-the-host; with one, start node_exporter.";
+const JOBS_LOG = "On the server, the jobs container's `docker logs` say why.";
 const CRASH_DUMP_FIX =
   "On the server run `sudo systemctl disable --now apport.service`, put `kernel.core_pattern = core` and `fs.suid_dumpable = 0` in /etc/sysctl.d/90-metrics-book.conf, then run `sudo sysctl --system`";
 
@@ -154,7 +157,8 @@ function inventory(report: OpsReport, items: readonly OpsItem[], now: number) {
     null,
     passed,
     "The host collector must have reported every signal within the last 2 minutes.",
-    unread?.suggestion ?? (timestamps.length ? COLLECTOR_DOWN : VM_GUIDE),
+    unread?.suggestion ??
+      (timestamps.length ? COLLECTOR_DOWN : COLLECTOR_SILENT),
     !timestamps.length
       ? "missing"
       : !fresh
@@ -833,7 +837,7 @@ export function createOpsHealth(deps: {
             null,
             false,
             "The app database must answer a query.",
-            "On the server, `docker compose logs postgres` says why.",
+            "On the server, the postgres container's `docker logs` say why.",
             "failed",
           );
         }
@@ -845,7 +849,7 @@ export function createOpsHealth(deps: {
             status.ok,
             status.ok,
             "The query engine must answer.",
-            "On the server, `docker compose logs anfra` says why.",
+            "On the server, the anfra container's `docker logs` say why.",
           );
         } catch {
           check(
@@ -854,7 +858,7 @@ export function createOpsHealth(deps: {
             null,
             false,
             "The query engine must answer.",
-            "On the server, `docker compose logs anfra` says why.",
+            "On the server, the anfra container's `docker logs` say why.",
             "failed",
           );
         }
@@ -894,7 +898,7 @@ export function createOpsHealth(deps: {
           passed: measured && failed.size === 0,
           rule: "Every required container must run and be healthy, as the host collector saw within the last 2 minutes.",
           suggestion: measured
-            ? "Start the service; `docker compose ps -a` on the server shows why it stopped"
+            ? "Start the service; `docker ps -a` on the server shows why it stopped"
             : hostInventory.suggestion,
           evidence,
         });

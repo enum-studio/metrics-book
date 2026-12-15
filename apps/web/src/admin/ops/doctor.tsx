@@ -23,7 +23,14 @@ const name = (check: Check) =>
 /** "containers, crash dumps and job deadlines" */
 const list = (checks: Checks) =>
   new Intl.ListFormat("en-GB").format(
-    checks.map((check) => name(check).toLowerCase()),
+    checks.map(
+      (check) =>
+        // A schedule's last run shows how old it is, though not if it is late.
+        name(check).toLowerCase() +
+        (check.field.startsWith("schedule.")
+          ? ` (last run ended ${current(check)})`
+          : ""),
+    ),
   );
 
 const SHA = /^[0-9a-f]{40}$/;
@@ -190,24 +197,19 @@ function read(checks: Checks, gitSha: string | undefined) {
       unchecked.filter((check) => check.field !== "host_inventory"),
     );
     const without = also === "" ? "" : ` Not checked without it: ${also}.`;
-    if (collector.evidence === "missing")
-      off.push({
-        field: "host_inventory",
-        title: "Host collector",
-        text: `The small program that reports on the server itself has never reported.${without}`,
-        fix: guide,
-      });
-    else
-      problems.push({
-        field: "host_inventory",
-        title: "Host collector",
-        text: `${
-          collector.evidence === "stale"
+    // Monitoring answers, so a silent collector may have stopped: never grey.
+    problems.push({
+      field: "host_inventory",
+      title: "Host collector",
+      text: `${
+        collector.evidence === "missing"
+          ? "The small program that reports on the server itself sends nothing. It was never installed, or it stopped."
+          : collector.evidence === "stale"
             ? "The small program that reports on the server itself has stopped reporting."
             : "The small program that reports on the server itself could not read everything."
-        }${without}`,
-        fix: withCode(collector.suggestion),
-      });
+      }${without}`,
+      fix: withCode(collector.suggestion),
+    });
   }
   const secrets = take((check) =>
     ["secret_rotation", "secret_manifest"].includes(check.field),

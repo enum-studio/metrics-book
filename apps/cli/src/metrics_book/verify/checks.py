@@ -109,17 +109,41 @@ def _deployment(
                 for item in found
             )
         ):
-            details["limits"] = [
-                LIMITS,
+            # The api reads the kernel's own setting, so a fault can be known
+            # here without the host inventory this flag does without.
+            known = next(
+                (
+                    str(item["value"])
+                    for item in found
+                    if isinstance(item, dict)
+                    and field == "crash_dumps"
+                    and item["value"] is not None
+                    and item["passed"] is not True
+                ),
+                None,
+            )
+            limits = details.setdefault("limits", [LIMITS])
+            assert isinstance(limits, list)
+            unchecked = (
                 "Host container health, crash dump settings and inventory "
-                "were not checked (--without-host-inventory).",
-            ]
+                "were not checked (--without-host-inventory)."
+            )
+            if unchecked not in limits:
+                limits.append(unchecked)
+            if known is not None:
+                limits.append(
+                    "The host hands crash dumps to another program or socket "
+                    f"({known}); fix it where the host is yours."
+                )
             found = [
                 {
                     "code": field,
                     "field": field,
-                    "value": "no_evidence",
-                    "rule": "Host inventory was not checked.",
+                    "value": known or "no_evidence",
+                    "rule": "Host inventory was not checked."
+                    if known is None
+                    else "The host hands crash dumps to another program or "
+                    "socket; not enforced with --without-host-inventory.",
                     "passed": True,
                     "suggestion": "mb ops doctor",
                     "evidence": "no_evidence",
