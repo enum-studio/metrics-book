@@ -7,13 +7,6 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 ## Unreleased
 
-The catalog's model list and folders answer several times faster on a large
-project, and no longer slow down as runs pile up. A model counts as not built
-when the last run tried it and it failed or was skipped, or when no run ever
-built it. A model the last run left alone, because nothing it reads had
-changed, used to be counted too, so a healthy project could show most of its
-models in red.
-
 The catalog has a Policy tags section, under Resources. It lists every tag the
 project declares, with what it hides in plain words, whether totals still work,
 and how many columns, fields and metrics carry it. A tag's page shows when to
@@ -165,6 +158,10 @@ it reads another model's column of the same name. Where the api cannot tell whic
 model a query reads, or the check cannot say that it locked every column below
 the one at fault, the query is still refused by the name. The lineage step
 records which is which, so this starts with the first chain after the upgrade.
+
+A question about a metric or dataset that a team owns reaches that team again when its
+people joined by invitation. It went to the admins instead once the invitations' dates
+had passed, unless the team had a curated home.
 
 A metric's targets follow its value. Where a policy tag withholds a metric from
 you, its targets are now withheld too, with the same refusal: on the Targets
