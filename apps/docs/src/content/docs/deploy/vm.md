@@ -277,8 +277,12 @@ A query refusal can mean your roles lack access; check the committed policies be
 A warehouse or semantic error after a successful login means the data chain or serving setup needs attention.
 Save this sample result for comparison, then configure your own sources through reviewed project changes.
 Arrange off-machine database and marts backups before loading business data.
+Setup is not finished here: until step 9 runs, nobody is told when the disk fills up, a container stops or a job fails.
 
-## Monitoring on the host
+## 9. <span id="step-9"></span><span id="monitoring-on-the-host"></span> Operator: Turn on monitoring
+
+The stack starts without monitoring, because its collector needs root on the host and its store needs two prepared volumes.
+Until it runs, **Admin > Ops** lists Monitoring under "Not set up", and `mb verify` fails its `containers` and `crash_dumps` checks.
 
 The operator installs a locally built wheel into root-owned paths before running mb as root.
 The mb executable, its interpreter and package tree, and the uv used to install it must be writable only by root.
@@ -292,7 +296,7 @@ uv tool install --python 3.13 /absolute/path/to/metrics_book-0.1.0-py3-none-any.
 ```
 
 Use the wheel's actual path and version. The mb interpreter needs Python 3.13; the host proof scripts need system Python 3.11 or newer.
-Published wheels are not available yet. Return to the deployment shell for the steps below.
+Return to the deployment shell for the steps below.
 The installer copies the wheel's collector, proof scripts and `prepare_store.py` into `/opt/metrics-book/host-metrics/`.
 Never run a project's copy of these scripts on the host.
 
@@ -359,6 +363,8 @@ sudo /usr/bin/python3 -I /opt/metrics-book/host-metrics/prove_host_usage.py --se
 
 Replace NODE_EXPORTER_IP with that internal address. Run usage proof on a quiet VM.
 A stale host textfile fails the unit proof and the doctor's `containers` check.
+Check the result: **Admin > Ops** shows server load and no Monitoring row under "Not set up".
+The first restore test runs by itself at 03:00 UTC on the 1st of the month; an operator runs `mb ops restore-test` to have one sooner.
 After deployment follow [read-only verification](/docs/deploy/#changes-after-the-first-deployment), using `--first-deploy` only the first time.
 
 ## Public sample demo

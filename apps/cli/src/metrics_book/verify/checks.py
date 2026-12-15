@@ -109,22 +109,52 @@ def _deployment(
                 for item in found
             )
         ):
-            details["limits"] = [
-                LIMITS,
-                "Host container health, crash dump settings and inventory "
-                "were not checked (--without-host-inventory).",
-            ]
-            found = [
-                {
-                    "code": field,
-                    "field": field,
-                    "value": "no_evidence",
-                    "rule": "Host inventory was not checked.",
-                    "passed": True,
-                    "suggestion": "mb ops doctor",
-                    "evidence": "no_evidence",
-                }
-            ]
+            # The api reads the kernel's own setting, so a fault can be known
+            # here without the host inventory this flag does without.
+            known = next(
+                (
+                    item
+                    for item in found
+                    if isinstance(item, dict)
+                    and field == "crash_dumps"
+                    and item["value"] is not None
+                    and item["passed"] is not True
+                ),
+                None,
+            )
+            limits = details.setdefault("limits", [LIMITS])
+            assert isinstance(limits, list)
+            if known is not None:
+                limits.append(
+                    "The host hands crash dumps to another program or socket "
+                    f"({known['value']}); not enforced with "
+                    "--without-host-inventory. Fix it where the host is yours."
+                )
+                found = [
+                    {
+                        **known,
+                        "passed": True,
+                        "rule": "The host hands crash dumps to another program or "
+                        "socket; not enforced with --without-host-inventory.",
+                    }
+                ]
+            else:
+                subject = {
+                    "containers": "Host container health and inventory",
+                    "crash_dumps": "Crash dump settings",
+                }[field]
+                limits.append(f"{subject} were not checked (--without-host-inventory).")
+                found = [
+                    {
+                        "code": field,
+                        "field": field,
+                        "value": "no_evidence",
+                        "rule": "Host inventory was not checked.",
+                        "passed": True,
+                        "suggestion": "mb ops doctor",
+                        "evidence": "no_evidence",
+                    }
+                ]
         code = HOST_CODES.get(field, codes.VERIFY_DOCTOR)
         if not found:
             checks.append(

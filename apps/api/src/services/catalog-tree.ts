@@ -135,6 +135,8 @@ export const catalogTree = z.object({
     node.extend({
       kind: z.enum(["term", "dimension"]),
       group: z.string().nullable().optional(),
+      /** The folder it is listed in, as a metric's `domains` name is, or null. */
+      domain: z.string().nullable().optional(),
       related_metrics: z.array(z.string()).optional(),
       aliases: z.array(z.string().max(120)).max(16),
       type: z.string().nullable(),
@@ -260,6 +262,7 @@ export function catalogTreeAnswer(
           label: row.label,
           kind: row.kind,
           group: attrs.group,
+          domain: attrs.domain,
           related_metrics: row.related_metrics.filter((metric) =>
             visibleReferences.has(metric),
           ),

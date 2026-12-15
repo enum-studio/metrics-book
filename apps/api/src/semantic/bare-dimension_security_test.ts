@@ -7,7 +7,7 @@ import {
   startAnfraFixtureWithSemantics,
   startPostgresWarehouseAnfraFixture,
 } from "../../test/anfra-fixture.js";
-import { superuserUrl } from "../../test/database.js";
+import { roleUrl, superuserUrl } from "../../test/database.js";
 
 // The catalog gives a dimension written without a `definition` the policy
 // tags of the column of its own name (stack/runner catalog/policy_tags.py).
@@ -53,21 +53,28 @@ function changeOrders(root: string) {
   );
 }
 
-/** The worker's database, which anfra connects to as it starts; it reads no table. */
+/**
+ * The worker's own database: anfra connects to Postgres as it starts, and the
+ * fixture's first answer counts the one table made here.
+ */
 async function onPostgres(semanticRoot: string) {
-  const owner = new pg.Pool({ connectionString: superuserUrl(), max: 1 });
+  const name = new URL(roleUrl("api_rw")).pathname.slice(1);
+  const owner = new pg.Client({ connectionString: superuserUrl() });
+  await owner.connect();
   try {
-    const { rows } = await owner.query<{ name: string }>(
-      "select current_database() as name",
-    );
-    const name = rows[0]?.name ?? "";
-    await owner.query(
+    for (const statement of [
       "do $$ begin execute format('grant connect on database %I to warehouse_reader', current_database()); end $$",
-    );
-    return await startPostgresWarehouseAnfraFixture(name, semanticRoot);
+      "create schema marts",
+      `create table marts.${ORDERS} (order_id int primary key, is_cancelled_order boolean default false, order_created_date date default '2027-01-01')`,
+      `insert into marts.${ORDERS} (order_id) values (1)`,
+      "grant usage on schema marts to warehouse_reader",
+      "grant select on all tables in schema marts to warehouse_reader",
+    ])
+      await owner.query(statement);
   } finally {
     await owner.end();
   }
+  return startPostgresWarehouseAnfraFixture(name, semanticRoot);
 }
 
 describe.each(["duckdb", "postgres"])("on %s", (warehouse) => {

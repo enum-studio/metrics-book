@@ -463,6 +463,7 @@ export function createMonitoringFetch(
             ? "timeout"
             : "network",
         "Monitoring observation failed.",
+        error,
       );
     } finally {
       await dispatcher.destroy();

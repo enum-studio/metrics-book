@@ -1,0 +1,530 @@
+<!doctype html>
+<!-- Mock for docs/specs/2026-12-15-secrets-screen.md. Every name's value, hint,
+     date and person here is made up. Open with ?level=open, some, names, hints,
+     stale or refused, and &theme=dark. The kit's own stylesheet draws it. -->
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Secrets, mock</title>
+    <link rel="stylesheet" href="../../../../packages/kit/kit.css" />
+    <style>
+      :root {
+        --mb-page: #f8f9fa;
+        --mb-surface: #ffffff;
+        --mb-surface-raised: #ffffff;
+        --mb-sunken: #f1f3f4;
+        --mb-ink: #171b1e;
+        --mb-ink-secondary: #444d54;
+        --mb-ink-muted: #59636b;
+        --mb-border: #e4e7e9;
+        --mb-input: #7d858a;
+        --mb-accent: #1f4a3a;
+        --mb-accent-ink: #ffffff;
+        --mb-accent-soft: #e5efe9;
+        --mb-nav-highlight: #e5efe9;
+        --mb-badge: #1f4a3a;
+        --mb-badge-ink: #ffffff;
+        --mb-better: #327c47;
+        --mb-better-soft: #e9f6eb;
+        --mb-worse: #a14e46;
+        --mb-worse-soft: #ffedeb;
+        --mb-warning: #905f00;
+        --mb-warning-soft: #faf0e4;
+        --mb-type-title: 28px;
+        --mb-type-heading: 20px;
+        --mb-type-body: 15px;
+        --mb-type-ui: 13px;
+        --mb-type-meta: 12px;
+        --mb-type-label: 11px;
+        --mb-type-display: clamp(2.2rem, 1.5rem + 2.6vw, 3.25rem);
+        --mb-leading-title: 36px;
+        --mb-leading-heading: 28px;
+        --mb-leading-body: 22px;
+        --mb-leading-ui: 18px;
+        --mb-leading-meta: 16px;
+        --mb-leading-label: 16px;
+        --mb-leading-display: 1.1;
+        --mb-font-text: "Inter Variable", system-ui, sans-serif;
+        --mb-font-display: "Inter Variable", system-ui, sans-serif;
+        --mb-font-numbers: "Inter Variable", system-ui, sans-serif;
+        --mb-font-labels: "Inter Variable", system-ui, sans-serif;
+        --mb-label-case: none;
+        --mb-label-tracking: 0em;
+        --mb-space-1: 4px;
+        --mb-space-2: 8px;
+        --mb-space-3: 12px;
+        --mb-space-4: 16px;
+        --mb-space-5: 20px;
+        --mb-space-6: 24px;
+        --mb-space-7: 28px;
+        --mb-space-8: 32px;
+        --mb-density-row: auto;
+        --mb-density-pad: 16px;
+        --mb-density-gap: 28px;
+        --mb-radius-control: 10px;
+        --mb-radius-button: 10px;
+        --mb-radius-card: 14px;
+        --mb-radius-chip: 9999px;
+        --mb-radius-nav-item: 10px;
+        --mb-radius-pane: 18px;
+        --mb-radius-pill: 9999px;
+        --mb-radius-circle: 50%;
+        --mb-read-max: 860px;
+        --mb-state-hover: 8%;
+        --mb-state-pressed: 10%;
+        --mb-state-dragged: 16%;
+        --mb-state-disabled: 38%;
+        --mb-state-disabled-container: 10%;
+        --mb-focus-width: 2px;
+        --mb-focus-offset: 2px;
+        --mb-duration-short: 200ms;
+        --mb-duration-medium: 280ms;
+        --mb-ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+        --mb-tooltip-ground: var(--mb-surface-raised);
+        --mb-tooltip-ink: var(--mb-ink);
+        --mb-shadow-card: none;
+        --mb-shadow-pane:
+          0 0 0 1px rgba(23, 27, 30, 0.07), 0 1px 2px rgba(23, 27, 30, 0.05),
+          0 6px 20px rgba(23, 27, 30, 0.04);
+      }
+      :root[data-theme="dark"] {
+        color-scheme: dark;
+        --mb-page: #111416;
+        --mb-surface: #191e22;
+        --mb-surface-raised: #21272b;
+        --mb-sunken: #21272b;
+        --mb-ink: #edf0f2;
+        --mb-ink-secondary: #b0bac1;
+        --mb-ink-muted: #99a4ac;
+        --mb-border: #2d353b;
+        --mb-input: #737e86;
+        --mb-accent: #8fc1a6;
+        --mb-accent-ink: #111416;
+        --mb-accent-soft: #21332b;
+        --mb-nav-highlight: #21332b;
+        --mb-badge: #8fc1a6;
+        --mb-badge-ink: #111416;
+        --mb-better: #77ce8b;
+        --mb-better-soft: #203424;
+        --mb-worse: #ff968a;
+        --mb-worse-soft: #402724;
+        --mb-warning: #e0af4c;
+        --mb-warning-soft: #382d17;
+        --mb-shadow-pane:
+          0 0 0 1px rgba(237, 240, 242, 0.08), 0 1px 2px rgba(0, 0, 0, 0.4),
+          0 10px 30px rgba(0, 0, 0, 0.3);
+      }
+      body {
+        margin: 0;
+        background: var(--mb-page);
+      }
+      .shell {
+        display: grid;
+      }
+      nav {
+        display: none;
+      }
+      h1 {
+        margin: 0;
+        font: 600 var(--mb-type-title) / var(--mb-leading-title)
+          var(--mb-font-display);
+      }
+      p {
+        margin: 0;
+      }
+      main {
+        display: grid;
+        align-content: start;
+        gap: var(--mb-space-5);
+      }
+      .note {
+        margin-top: var(--mb-space-1);
+        max-width: 38rem;
+        color: var(--mb-ink-secondary);
+      }
+      .meta {
+        color: var(--mb-ink-muted);
+        font-size: var(--mb-type-meta);
+        line-height: var(--mb-leading-meta);
+      }
+      .counts {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: var(--mb-space-3);
+      }
+      .count {
+        padding: var(--mb-space-3) var(--mb-space-4);
+        border: 1px solid var(--mb-border);
+        border-radius: var(--mb-radius-card);
+        background: var(--mb-surface);
+      }
+      .count b {
+        display: block;
+        font: 600 var(--mb-type-title) / var(--mb-leading-title)
+          var(--mb-font-numbers);
+        font-variant-numeric: tabular-nums;
+      }
+      .count.bad b {
+        color: var(--mb-worse);
+      }
+      .count.warn b {
+        color: var(--mb-warning);
+      }
+      code {
+        font-family: "IBM Plex Mono", ui-monospace, monospace;
+        font-size: var(--mb-type-meta);
+        overflow-wrap: anywhere;
+      }
+      .mb-table tbody .group {
+        padding-top: var(--mb-space-4);
+        color: var(--mb-ink);
+        font-weight: 600;
+      }
+      .mb-table tbody .group span {
+        color: var(--mb-ink-muted);
+        font-weight: 400;
+      }
+      .mb-status {
+        white-space: nowrap;
+      }
+      .secret .meta {
+        display: block;
+        max-width: 30rem;
+        font-weight: 400;
+      }
+      .late {
+        color: var(--mb-warning);
+      }
+      input {
+        box-sizing: border-box;
+        width: 100%;
+        max-width: 24rem;
+        height: 36px;
+        padding: 0 var(--mb-space-3);
+        border: 1px solid var(--mb-input);
+        border-radius: var(--mb-radius-control);
+        background: var(--mb-surface);
+        color: inherit;
+        font: inherit;
+      }
+      @media (min-width: 640px) {
+        .counts {
+          grid-template-columns: repeat(4, minmax(0, 1fr));
+        }
+      }
+      @media (min-width: 1024px) {
+        .shell {
+          grid-template-columns: 220px minmax(0, 1fr);
+        }
+        nav {
+          display: block;
+          padding: var(--mb-space-8) var(--mb-space-3);
+          font: 400 var(--mb-type-ui) / var(--mb-leading-ui) var(--mb-font-text);
+          color: var(--mb-ink-secondary);
+        }
+        nav b {
+          display: block;
+          padding: var(--mb-space-4) var(--mb-space-2) var(--mb-space-1);
+          color: var(--mb-ink-muted);
+          font-size: var(--mb-type-meta);
+          font-weight: 500;
+        }
+        nav span {
+          display: block;
+          padding: 6px var(--mb-space-2);
+          border-radius: var(--mb-radius-nav-item);
+        }
+        nav [aria-current] {
+          background: var(--mb-nav-highlight);
+          color: var(--mb-ink);
+          font-weight: 500;
+        }
+        .mb-table table {
+          table-layout: fixed;
+        }
+        .mb-table tbody :is(th, td) {
+          vertical-align: top;
+        }
+        thead th:nth-child(1) {
+          width: 33%;
+        }
+        thead th:nth-child(2) {
+          width: 9%;
+        }
+        thead th:nth-child(3) {
+          width: 12%;
+        }
+        thead th:nth-child(5) {
+          width: 7%;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <div class="shell">
+      <nav aria-label="Settings" id="nav"></nav>
+      <main class="mb-pane" id="main"></main>
+    </div>
+    <script>
+      // name, description, area, used by, state, dates, hint. state: set, missing,
+      // optional (not set, and not required), silent (its container does not report).
+      const rows = [
+        [
+          "SOURCES__ADS__DEVELOPER_TOKEN",
+          "Read-only developer token of the ads account.",
+          "Pipelines",
+          "ads",
+          "missing",
+          null,
+          null,
+        ],
+        [
+          "SOURCES__SHOPIFY__ACCESS_TOKEN",
+          "Admin API token with read_orders and read_products.",
+          "Pipelines",
+          "shopify",
+          "set",
+          ["Set 5 June 2026", "Rotation overdue by 13 days", 1],
+          "k3P9",
+        ],
+        [
+          "SOURCES__ERP__PASSWORD",
+          "The reporting login's password.",
+          "Pipelines",
+          "erp",
+          "set",
+          ["Set 20 November 2026", "Rotate by 19 May 2027"],
+          null,
+        ],
+        [
+          "DESTINATION__CRM__API_KEY",
+          "Writes customer segments to the CRM.",
+          "Syncs",
+          "crm_segments",
+          "set",
+          ["Set 1 July 2026", "Rotate by 28 December 2026", 1],
+          "7fQa",
+        ],
+        [
+          "GOOGLE_CLIENT_SECRET",
+          "The client secret people sign in with Google through.",
+          "Sign-in",
+          "api",
+          "set",
+          [
+            "First seen 2 December 2026, may be older",
+            "Rotate by 2 December 2027 or sooner",
+          ],
+          "Zr0w",
+        ],
+        [
+          "OPENAI_API_KEY",
+          "Search embeds documents and questions with it.",
+          "Search",
+          "api, jobs",
+          "set",
+          ["Set 2 December 2026", "Rotate by 31 May 2027"],
+          "m4TA",
+        ],
+        [
+          "AUTH_SECRET",
+          "Signs session cookies and tokens.",
+          "App database and sessions",
+          "api",
+          "set",
+          [
+            "First seen 2 December 2026, may be older",
+            "Rotate by 31 May 2027 or sooner",
+          ],
+          null,
+        ],
+        [
+          "DATABASE_URL",
+          "Each container's own login to the app database.",
+          "App database and sessions",
+          "api, jobs",
+          "set",
+          [
+            "First seen 2 December 2026, may be older",
+            "Rotate by 31 May 2027 or sooner",
+          ],
+          null,
+        ],
+        [
+          "ALERT_SLACK_WEBHOOK_URL",
+          "Where operational alerts are posted.",
+          "Monitoring",
+          "alertmanager",
+          "silent",
+          null,
+          null,
+        ],
+        [
+          "BACKUP_DATABASE_URL",
+          "The read-only login backups are made with.",
+          "Backups",
+          "jobs",
+          "optional",
+          null,
+          null,
+        ],
+      ];
+      const words = {
+        set: ["Set", "better"],
+        missing: ["Missing", "worse"],
+        optional: ["Not set, optional", ""],
+        silent: ["Not reported", ""],
+      };
+      const ask = new URLSearchParams(location.search);
+      const level = ask.get("level") ?? "hints";
+      if (ask.get("theme") === "dark")
+        document.documentElement.dataset.theme = "dark";
+      const admin = level !== "some" && level !== "open" && level !== "refused";
+      const hints = level === "hints" || level === "stale";
+      const shown =
+        level === "open"
+          ? []
+          : level === "some"
+            ? rows.filter((row) => row[2] === "Pipelines")
+            : rows;
+      const count = (test) => rows.filter(test).length;
+
+      document.querySelector("#nav").innerHTML =
+        "<b>You</b>" +
+        ["Overview", "Notifications", "Alert rules"]
+          .map((page) => "<span>" + page + "</span>")
+          .join("") +
+        "<b>Workspace</b>" +
+        (admin ? ["People", "Teams", "Service accounts", "Workspace apps"] : [])
+          .map((page) => "<span>" + page + "</span>")
+          .join("") +
+        (level === "refused"
+          ? ""
+          : '<span aria-current="page">Secrets</span>') +
+        (admin ? ["Audit", "Ops", "Warehouse", "Usage"] : [])
+          .map((page) => "<span>" + page + "</span>")
+          .join("") +
+        "<span>Quality</span>";
+
+      const table = (area) => {
+        const own = shown.filter((row) => row[2] === area);
+        const cell = (label, text) =>
+          '<td data-label="' + label + '"><div>' + text + "</div></td>";
+        return (
+          '<tbody><tr><th class="group" scope="rowgroup" colspan="' +
+          (hints ? 5 : 4) +
+          '">' +
+          area +
+          " <span>" +
+          own.length +
+          "</span></th></tr>" +
+          own
+            .map(([name, about, , used, state, dates, last]) => {
+              // A stale report's hints are not sent; api's own report is fresh.
+              const hint =
+                level === "stale" && !used.startsWith("api") ? null : last;
+              return (
+                '<tr><th scope="row" class="secret"><code>' +
+                name +
+                '</code><span class="meta">' +
+                about +
+                "</span></th>" +
+                cell("Used by", used) +
+                cell(
+                  "Status",
+                  '<span class="mb-status" data-status="' +
+                    words[state][1] +
+                    '">' +
+                    words[state][0] +
+                    "</span>",
+                ) +
+                cell(
+                  "Rotation",
+                  dates
+                    ? '<span class="' +
+                        (dates[2] ? "late" : "") +
+                        '">' +
+                        dates[1] +
+                        '</span><div class="meta">' +
+                        dates[0] +
+                        "</div>"
+                    : '<span class="meta">No date</span>',
+                ) +
+                (hints
+                  ? cell(
+                      "Last four",
+                      hint
+                        ? "<code>…" + hint + "</code>"
+                        : '<span class="meta">' +
+                            (state === "set" ? "No hint" : "") +
+                            "</span>",
+                    )
+                  : "") +
+                "</tr>"
+              );
+            })
+            .join("") +
+          "</tbody>"
+        );
+      };
+
+      const tile = (kind, value, label) =>
+        '<div class="count ' +
+        kind +
+        '"><b>' +
+        value +
+        "</b>" +
+        label +
+        "</div>";
+      document.querySelector("#main").innerHTML =
+        level === "refused"
+          ? '<header><h1>Secrets</h1><p class="note">You cannot open Secrets. Ask an admin for access.</p></header>'
+          : '<header><h1>Secrets</h1><p class="note">What this workspace connects with: what is set, what uses it and when to replace it. Values are never shown here.</p></header>' +
+            (level === "stale"
+              ? '<p class="mb-notice"><strong>jobs last reported 14 December, 06:10.</strong> It may be stopped, or unable to reach its secrets provider. Its rows show what it reported then, without hints.</p>'
+              : "") +
+            '<div class="counts">' +
+            tile(
+              "",
+              count((row) => row[4] === "set"),
+              "Set",
+            ) +
+            tile(
+              "bad",
+              count((row) => row[4] === "missing"),
+              "Missing",
+            ) +
+            tile(
+              "warn",
+              count((row) => row[5]?.[2]),
+              "Rotation due",
+            ) +
+            tile(
+              "",
+              count((row) => row[4] === "silent" || row[4] === "optional"),
+              "Not set or not reported",
+            ) +
+            "</div>" +
+            '<p class="meta">api reported 3 minutes ago. jobs reported ' +
+            (level === "stale" ? "yesterday" : "12 minutes ago") +
+            ".</p>" +
+            (level === "open"
+              ? '<p class="mb-panel">You can see how many secrets there are, not which.</p>'
+              : '<input type="search" aria-label="Find a secret" placeholder="Find a secret" />' +
+                '<div class="mb-table"><table><thead><tr><th>Secret</th><th>Used by</th><th>Status</th><th>Rotation</th>' +
+                (hints ? "<th>Last four</th>" : "") +
+                "</tr></thead>" +
+                [...new Set(shown.map((row) => row[2]))].map(table).join("") +
+                "</table></div>" +
+                (level === "some"
+                  ? '<p class="mb-panel">' +
+                    (rows.length - shown.length) +
+                    " more secrets you may not see.</p>"
+                  : "") +
+                (hints
+                  ? '<p class="meta">Only secrets marked as a vendor token show their last four characters.</p>'
+                  : ""));
+    </script>
+  </body>
+</html>
