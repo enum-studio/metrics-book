@@ -695,8 +695,9 @@ what is left:
 - A pivot opens on its first metric that is not withheld and leaves the others
   out of its picker.
 
-Each withheld metric writes one audit row on the read's request, as a query
-refused for its masking does.
+The withheld metrics of a dataset write one audit row per tag on the read's
+request, as a query refused for its masking does. A dataset the reader may not
+query withholds nothing: its queries are refused and audited as before.
 
 The proof did not change and stays the only guard. When the catalog or Cerbos
 cannot answer, nothing is withheld and the query is decided as it always was, so

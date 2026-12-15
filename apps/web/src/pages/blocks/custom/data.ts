@@ -272,11 +272,11 @@ export const customDataQuery = (
             read,
             signal,
           )
-            // A joined table or one with a total has no stored CSV to link.
             .then((answer) => {
               if (answer.withheld !== undefined) throw scriptWithheld();
               return answer;
             })
+            // A joined table or one with a total has no stored CSV to link.
             .then((answer) => ({
               ...answer,
               csv:

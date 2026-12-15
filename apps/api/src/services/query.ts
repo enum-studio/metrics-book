@@ -363,9 +363,9 @@ export interface QueryService {
   metricWithholding?(principal: Principal): {
     withheld(dataset: string, metric: string): Promise<ServiceError | null>;
     /**
-     * Writes one audit row per metric `withheld` refused so far, as a query
-     * refused for its masking writes one: the read asks for none of them, so
-     * no query would. A failed audit throws.
+     * Writes one audit row per dataset and tag for the metrics `withheld`
+     * refused so far, as a query refused for its masking writes one: the read
+     * asks for none of them, so no query would. A failed audit throws.
      */
     record(requestId: string): Promise<void>;
     adopt(prepaid: PrepaidRead): void;
@@ -2534,6 +2534,27 @@ export function createQueryService(deps: QueryDeps): QueryService {
           ...(error instanceof ServiceError && { code: error.code }),
         });
       };
+      // A dataset the reader may not query is the query's own to refuse, so a
+      // withheld metric's audit row says allow only where Cerbos did.
+      const decided = new Map<string, Promise<boolean>>();
+      const mayQuery = (dataset: string) => {
+        let allowed = decided.get(dataset);
+        if (allowed === undefined) {
+          allowed = (async () => {
+            const attr = await catalog.attributes(dataset);
+            if (attr === null) return false;
+            const [answer] = await authorizer.authorize(principal, "query", [
+              { kind: "dataset", id: dataset, attr },
+            ]);
+            return answer === true;
+          })().catch((error: unknown) => {
+            failed(error);
+            return false;
+          });
+          decided.set(dataset, allowed);
+        }
+        return allowed;
+      };
       return {
         async withheld(dataset, metric) {
           let runsInForce: RunsInForce;
@@ -2558,25 +2579,39 @@ export function createQueryService(deps: QueryDeps): QueryService {
             metric,
             failed,
           );
-          if (error !== null) refused.push({ dataset, metric, error });
+          if (error === null || !(await mayQuery(dataset))) return null;
+          refused.push({ dataset, metric, error });
           return error;
         },
         async record(requestId) {
-          const rows = refused.splice(0);
-          if (rows.length === 0) return;
-          await recordEach(
-            audit,
-            rows.map(({ dataset, metric, error }) => ({
-              principal,
-              requestId,
-              action: "query",
-              resource: { kind: "dataset", id: dataset },
-              dataset,
-              metrics: [metric],
-              decision: "allow",
-              status: error.code,
-              masking: { unmasked: [], masked: [String(error.value)] },
-            })),
+          const rows = Map.groupBy(refused.splice(0), ({ dataset, error }) =>
+            JSON.stringify([dataset, error.code, error.value]),
+          );
+          if (rows.size === 0) return;
+          await guardAudit(() =>
+            recordEach(
+              audit,
+              [...rows.values()].flatMap(([first, ...rest]) =>
+                first === undefined
+                  ? []
+                  : [
+                      {
+                        principal,
+                        requestId,
+                        action: "query",
+                        resource: { kind: "dataset", id: first.dataset },
+                        dataset: first.dataset,
+                        metrics: [first, ...rest].map(({ metric }) => metric),
+                        decision: "allow" as const,
+                        status: first.error.code,
+                        masking: {
+                          unmasked: [],
+                          masked: [String(first.error.value)],
+                        },
+                      },
+                    ],
+              ),
+            ),
           );
         },
         adopt(prepaid) {

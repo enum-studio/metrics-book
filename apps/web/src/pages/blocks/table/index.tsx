@@ -144,7 +144,7 @@ export default function Table(props: BlockProps) {
     answer.data?.withheld?.find(
       ({ dataset, name }) =>
         name === column?.name &&
-        (column.dataset === undefined || column.dataset === dataset),
+        (column.dataset ?? answer.data.dataset) === dataset,
     )?.error;
   const orderable = declared.filter((column) => withheld(column) === undefined);
   const sortable = declared.flatMap((column, index) =>

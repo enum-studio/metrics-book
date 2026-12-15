@@ -221,6 +221,8 @@ export type TableAnswer = {
   types: Record<string, string | null>;
   /** The metric columns the read left out, each with its refusal: their cells are empty. */
   withheld?: TableLayout["withheld"];
+  /** The dataset a column without its own reads from, beside `withheld`. */
+  dataset?: string;
   /** The stored answer's CSV; null when `tableCsv` writes it from the rows. */
   csv: PageCsv | null;
 };
@@ -376,10 +378,12 @@ export const tableQuery = (
         );
         const filled = (row: TableRow): TableRow =>
           withheld.length === 0 ? row : { ...row, ...empty };
-        /** The columns by name, the metrics in the order the table declares them. */
+        /** The columns by name, in the order a reader of every one has them. */
         const ordered = (types: Record<string, string | null>) => {
           if (withheld.length === 0) return types;
-          const declared = metrics.map(({ name }) => name);
+          const declared = tableParts(inputs, layout.dataset).flatMap(
+            ({ metrics }) => metrics,
+          );
           return Object.fromEntries(
             [
               ...Object.keys(types).filter((name) => !declared.includes(name)),
@@ -503,7 +507,7 @@ export const tableQuery = (
           capped,
           key: layout.key,
           formats,
-          ...(withheld.length > 0 && { withheld }),
+          ...(withheld.length > 0 && { withheld, dataset: layout.dataset }),
           ...(over === "rows" && { totalsOf: main.rows.length }),
           ...(totalsMissing !== undefined && { totalsMissing }),
           ...((over === "all" ||
@@ -537,7 +541,7 @@ export const tableQuery = (
         const added = joined.flatMap(({ metrics }) => metrics);
         return {
           ...answer,
-          rows,
+          rows: rows.map(filled),
           data: {
             columns: [
               ...main.answer.columns,
@@ -559,7 +563,7 @@ export const tableQuery = (
               ),
             ]),
           },
-          types: {
+          types: ordered({
             ...main.types,
             ...Object.fromEntries(
               joined.flatMap(({ metrics, types }) =>
@@ -567,7 +571,7 @@ export const tableQuery = (
               ),
             ),
             ...empty,
-          },
+          }),
           csv: null,
         };
       };

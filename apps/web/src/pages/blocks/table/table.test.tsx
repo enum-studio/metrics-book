@@ -572,6 +572,7 @@ it("marks a withheld column's empty cells, and never sorts by it", async () => {
   ];
   await showTables([table], () => ({
     ...answerOf(rows),
+    dataset: "shop",
     withheld: [
       {
         dataset: "shop",

@@ -4484,9 +4484,12 @@ the route in `apps/api/src/rest/pages.ts`.
   asks for none of them, and refuses their parts alone. The lookup takes the
   catalog's tags and the read's one Cerbos decision for each tag, and can only
   remove a metric from a query. A wrong or failed lookup asks for the metric as
-  before, and the masking plan check refuses that whole query. Each withheld
-  metric writes an audit row with its tag, on the read's request id, before any
-  line is sent. The line and a
+  before, and the masking plan check refuses that whole query. A table
+  keeps the period of a withheld first metric: its date field still filters the
+  table's queries, and the proof refuses that filter when the date itself is
+  masked. The withheld metrics of a dataset write one audit row per tag, on the
+  read's request id and after Cerbos allowed the dataset, before any line is
+  sent; a failed audit stops the read. The line and a
   table's layout name the metric, its tag and the refusal, which the metric's
   own query already gave this reader. Every number that now shows is one the
   reader could already read in a query of its own, so a block's remaining

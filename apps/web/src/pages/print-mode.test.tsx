@@ -163,6 +163,7 @@ it("prints a withheld column marked, and a table of nothing else", async () => {
       tableQuery(held, FILTERS, null, undefined, "person:viewer").queryKey,
       {
         ...result(DAY_ROWS, "shop.day"),
+        dataset: "shop",
         withheld: [
           {
             dataset: "shop",

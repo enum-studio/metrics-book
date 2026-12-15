@@ -4018,6 +4018,27 @@ describe("a metric no aggregate of may reach the reader", () => {
     });
   });
 
+  it("stops the read before its plan or any line when what it withheld cannot be audited", async () => {
+    await withCost(async () => {
+      const audit: AuditLog = {
+        ...fixture.audit,
+        record: (event) =>
+          event.status === "masked_field_use"
+            ? Promise.reject(new AuditUnavailable({ cause: new Error("down") }))
+            : fixture.audit.record(event),
+        recordAll: (events) =>
+          events.some((event) => event.status === "masked_field_use")
+            ? Promise.reject(new AuditUnavailable({ cause: new Error("down") }))
+            : recordEach(fixture.audit, events),
+      };
+      const { pageRead, sql } = services([], { audit });
+      await expect(
+        pageRead.start(person(["viewer"]), MIXED.path, {}, randomUUID()),
+      ).rejects.toMatchObject({ status: 503 });
+      expect(sql).toEqual([]);
+    });
+  });
+
   it("is withheld only by a tag that denies every aggregate, and by none when Cerbos or the catalog cannot answer", async () => {
     await withCost(async () => {
       const { queries } = services();

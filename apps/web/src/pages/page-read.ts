@@ -730,15 +730,16 @@ export const partWithheld = (
 
 /**
  * Which of this block's parts the read refused as withheld, or null while
- * the read has sent no part yet: it sends these before any answer. Re-renders
- * only when that changes.
+ * it still reads and has sent no part yet: it sends these before any answer.
+ * A read that failed or was cancelled before that sends none, so nobody waits
+ * for it. Re-renders only when this changes.
  */
 export function useWithheldParts(
   read: BlockRead | null | undefined,
   parts: readonly string[],
 ): ReadonlySet<string> | null {
   const options = useContext(PageReadContext);
-  const held = useQuery({
+  const { data: held, fetchStatus } = useQuery({
     ...(options ?? NO_READ),
     enabled: false,
     select: (snapshot) =>
@@ -749,8 +750,9 @@ export function useWithheldParts(
           : parts
               .filter((part) => partWithheld(snapshot, read, part))
               .join("\n"),
-  }).data;
-  return held === null ? null : new Set(held ? held.split("\n") : []);
+  });
+  if (held === null && fetchStatus === "fetching") return null;
+  return new Set(held ? held.split("\n") : []);
 }
 
 /** The source for one of the block's parts. */

@@ -188,12 +188,12 @@ it("opens a pivot on the metric the read answered, without the withheld one in i
   expect(sent).toEqual([]);
 });
 
-it("sends nothing for a picked metric until a new read says whether it answers it", async () => {
-  const lines = [
+/** A pivot of cost (withheld), sales (the read's) and orders, with one picked. */
+async function picked(name: string) {
+  const { client } = landed([
     refused("pivot:0:cells"),
     { part: "pivot:1:cells", answer: cells },
-  ];
-  const { client } = landed(lines);
+  ]);
   await draw(
     client,
     <Pivot
@@ -204,37 +204,123 @@ it("sends nothing for a picked metric until a new read says whether it answers i
       theme="light"
     />,
   );
-  const tab = document.querySelector<HTMLButtonElement>("[role=tab]");
-  expect(tab?.textContent).toBe("Sales");
+  const tab = [
+    ...document.querySelectorAll<HTMLButtonElement>("[role=tab]"),
+  ].find(({ textContent }) => textContent === name);
   act(() => {
     tab?.click();
   });
-  // The page reads again: nothing has landed, then the same lines.
-  const again = startSnapshot();
+  return client;
+}
+/** Reads the page again, its answer as `respond` gives it. */
+async function readAgain(
+  client: QueryClient,
+  respond: () => Promise<Response>,
+) {
+  const other = globalThis.fetch;
+  vi.stubGlobal("fetch", (request: Request) =>
+    new URL(request.url).pathname.endsWith("/read")
+      ? respond()
+      : other(request),
+  );
   await act(async () => {
-    client.setQueryData(READ.queryKey, again);
+    client.query({ ...READ, staleTime: 0 }).catch(() => undefined);
     await new Promise((resolve) => setTimeout(resolve, 0));
   });
+}
+
+it("sends nothing for a picked metric until a new read says whether it answers it", async () => {
+  const client = await picked("Sales");
+  const { promise, resolve } = Promise.withResolvers<Response>();
+  await readAgain(client, () => promise);
+  expect(document.querySelector("tbody td")).toBeNull();
   expect(sent).toEqual([]);
   await act(async () => {
-    client.setQueryData(
-      READ.queryKey,
-      lines.reduce(
-        (before, line) =>
-          applyLine(
-            before,
-            parseLine(JSON.stringify({ block: "0.0", ...line })),
-          ),
-        again,
+    resolve(
+      new Response(
+        [
+          { block: "0.0", ...refused("pivot:0:cells") },
+          { block: "0.0", part: "pivot:1:cells", answer: cells },
+          { done: true, queries: 1 },
+        ]
+          .map((line) => `${JSON.stringify(line)}\n`)
+          .join(""),
+        { headers: { "content-type": "application/x-ndjson" } },
       ),
     );
-    await new Promise((resolve) => setTimeout(resolve, 0));
+    await promise;
   });
   await act(() =>
     vi.waitFor(() => {
       expect(document.querySelector("tbody td")?.textContent).toBe("7");
     }),
   );
+  expect(sent).toEqual([]);
+});
+
+it("reads a picked metric on its own when the new read fails before any part", async () => {
+  // Sales came from the read before this one, so nothing of its own is kept.
+  const client = await picked("Sales");
+  expect(sent).toEqual([]);
+  await readAgain(client, () =>
+    Promise.resolve(
+      Response.json({ code: "unavailable", message: "Down." }, { status: 503 }),
+    ),
+  );
+  await act(() =>
+    vi.waitFor(() => {
+      expect(sent).toHaveLength(1);
+    }),
+  );
+  expect(sent[0]?.aql).toContain("sales");
+});
+
+it("keeps a withheld column in its place in a joined table, null in its rows and empty in its CSV", async () => {
+  const { client, read } = landed([
+    {
+      part: "table",
+      answer: {
+        ...answer(["channel", "sales"], [["web", "40"]]),
+        table_layout: {
+          dataset: "shop",
+          key: "orders.channel",
+          fields: [
+            { name: "orders.channel", alias: "channel" },
+            { name: "sales", alias: "sales" },
+          ],
+          withheld: [{ dataset: "shop", name: "cost", error: ERROR }],
+        },
+      },
+    },
+    {
+      part: "table:web",
+      answer: answer(["channel", "sessions"], [["web", "9"]]),
+    },
+  ]);
+  const table = await client.query(
+    tableQuery(
+      {
+        rows: "orders.channel",
+        dataset: "shop",
+        columns: [
+          ref("cost"),
+          { metric: "sessions", dataset: "web" },
+          ref("sales"),
+        ],
+      },
+      FILTERS,
+      null,
+      undefined,
+      VIEWER,
+      undefined,
+      partSource(read, "table"),
+    ),
+  );
+  expect(table.rows).toEqual([
+    { "orders.channel": "web", cost: null, sales: "40", sessions: "9" },
+  ]);
+  // The order of a reader of every column: the main dataset's, then the rest.
+  expect(tableCsv(table)).toBe("channel,cost,sales,sessions\r\nweb,,40,9\r\n");
   expect(sent).toEqual([]);
 });
 
