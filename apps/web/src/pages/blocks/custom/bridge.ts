@@ -52,21 +52,46 @@ function releaseActivation() {
 const KEY = /^(?!\.{1,2}$)[^\p{Cc}]{1,512}$/u;
 
 /**
- * Opens the block's declared `link` at one key. The block names the key only:
- * the page file names the folder, so a script chooses no other folder, host or
- * query. It takes a click, and the block opens one page at a time.
+ * Opens one of the block's declared pages at one key. The block names the key,
+ * and may name which declared page it belongs to: `link`, or one of `links`,
+ * written exactly as the page file has it. The page file names every folder, so
+ * a script chooses no other folder, host or query, and a page that is not
+ * declared is refused. Without a page the key opens `link`. It takes a click,
+ * and the block opens one page at a time.
  */
 export function pageOpener(
   link: unknown,
   open: (page: string) => Promise<unknown>,
+  links?: unknown,
 ) {
   let opening = false;
-  return async (key: unknown) => {
-    if (typeof link !== "string")
+  const declared = [
+    ...(typeof link === "string" ? [link] : []),
+    ...(Array.isArray(links)
+      ? links.filter((page): page is string => typeof page === "string")
+      : []),
+  ];
+  return async (request: unknown) => {
+    // The frame sends a bare key, or {key, page} when the script names a page.
+    const named =
+      record(request) &&
+      Object.keys(request).length === 2 &&
+      "key" in request &&
+      "page" in request;
+    const key = named ? request.key : request;
+    const page = named ? request.page : undefined;
+    if (declared.length === 0)
       throw forbidden("This block declares no link to open");
     const text = typeof key === "number" ? String(key) : key;
     if (typeof text !== "string" || !KEY.test(text))
       throw forbidden("Open a linked page with the record's key");
+    if (page === undefined && typeof link !== "string")
+      throw forbidden("Name which linked page to open");
+    if (
+      page !== undefined &&
+      (typeof page !== "string" || !declared.includes(page))
+    )
+      throw forbidden("This page is not declared on the block");
     if (opening) throw forbidden("A page is already opening");
     if (!navigator.userActivation.isActive)
       throw forbidden(
@@ -74,7 +99,7 @@ export function pageOpener(
       );
     opening = true;
     try {
-      await open(entityPagePath(link, text));
+      await open(entityPagePath(page ?? String(link), text));
     } finally {
       opening = false;
     }
@@ -139,7 +164,7 @@ export function blockPlugin(
         },
         open: {
           frame: true,
-          handler: pageOpener(props.inputs?.link, open),
+          handler: pageOpener(props.inputs?.link, open, props.inputs?.links),
         },
       },
       middleware: [
@@ -163,7 +188,7 @@ export function blockPlugin(
       // A resize observer that runs out of time in a frame is no fault of the script.
       context.window.addEventListener("error", event => { if (!String(event.message).startsWith("ResizeObserver loop")) context.emit("failure", true); });
       context.window.addEventListener("unhandledrejection", () => context.emit("failure", true));
-      context.provide({ ...${settings}, action: (name, body) => context.call("block.action", {name, body}), open: (key) => context.call("block.open", key) });
+      context.provide({ ...${settings}, action: (name, body) => context.call("block.action", {name, body}), open: (key, page) => context.call("block.open", page === undefined ? key : {key, page}) });
       const apply = theme => {
         context.window.document.documentElement.style.colorScheme = theme.scheme;
         context.window.document.documentElement.classList.toggle("dark", theme.scheme === "dark");
