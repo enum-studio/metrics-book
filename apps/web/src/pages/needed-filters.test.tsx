@@ -280,16 +280,57 @@ it("shows the page for several values once they are all ticked", async () => {
   expect(document.activeElement).toBe(opener("customer"));
 });
 
-it("keeps an always shown filter on the bar: All, then its value, and All again after its cross", async () => {
-  const { router } = await openAt(`${AT}?customer=Acme&market=North`, seed());
+it("puts an always shown filter away with its cross, set or not, until Default or + Filter brings it back", async () => {
+  vi.stubGlobal("fetch", () => new Promise(() => undefined));
+  const { router, client } = await openAt(
+    `${AT}?customer=Acme&market=North`,
+    (each) => {
+      seed()(each);
+      each.setQueryDefaults(READS, { enabled: true });
+    },
+  );
+  const press = async (found: HTMLElement | null | undefined) => {
+    await act(async () => {
+      found?.click();
+      await router.invalidate();
+    });
+  };
+  const started = () =>
+    client.getQueryCache().findAll({ queryKey: READS }).length;
   expect(chips()).toContain("Market North");
-  await act(async () => {
-    cross("market")?.click();
-    await router.invalidate();
+  await press(cross("market"));
+  // Off the bar with its value; the address says so, for Back and a link.
+  expect(router.state.location.search).toEqual({
+    customer: "Acme",
+    market: "",
   });
+  expect(chips().join()).not.toContain("Market");
+  expect(document.activeElement).toBe(bar().querySelector("[data-filter-add]"));
+
+  await press(button("Default"));
   expect(router.state.location.search).toEqual({ customer: "Acme" });
   expect(chips()).toContain("Market All");
-  expect(document.activeElement).toBe(opener("market"));
+
+  // Unset it goes the same way, and the page is not read again for it.
+  const before = started();
+  await press(cross("market"));
+  expect(chips().join()).not.toContain("Market");
+  expect(started()).toBe(before);
+
+  // From + Filter it is back on the bar, its values open.
+  await press(bar().querySelector<HTMLElement>("[data-filter-add]"));
+  await press(
+    document.querySelector<HTMLElement>("[data-filter-option='market']"),
+  );
+  expect(router.state.location.search).toEqual({ customer: "Acme" });
+  expect(chips()).toContain("Market All");
+  expect(opener("market").getAttribute("aria-expanded")).toBe("true");
+});
+
+it("keeps a filter put away in its own page's address, not on the next page", async () => {
+  await openAt(`${AT}?customer=Acme&market=`, seed());
+  expect(chips().join()).not.toContain("Market");
+  expect(readShared("viewer")).toEqual({ customer: ["Acme"] });
 });
 
 it("offers only plain filters under + Filter, and leaves it out with none", async () => {

@@ -146,7 +146,7 @@ filters:
   - channel                             # under + Filter
 ```
 
-- `show: always` keeps a dimension on the bar without a value, so one click opens its values. Give it to the one to three filters people use most on that Page. **+ Filter** goes away when it has nothing left to add.
+- `show: always` keeps a dimension on the bar without a value, so one click opens its values. Give it to the one to three filters people use most on that Page. A reader can put it away with its cross; it then waits under **+ Filter**, and the **Default** tab brings it back. **+ Filter** goes away when it has nothing left to add.
 - `needed: one` is for a Page that means nothing without a choice, such as a report about one customer. Until a reader picks one, the Page shows the values to search and pick from, and sends no query. The choice can be changed but not removed, and Clear filters keeps it. `needed: several` takes one or more.
 
 A read, an export or a `get_page` call without the needed filter is refused with `pages.filter_needed`, which names the filter and where its values are. `mb page list --json` and `get_page` without a path list each Page's `needed_filters`. The Page's preview shows the first value. `mb check` refuses `show` and `needed` together, either one on a period, comparison or currency, and a filter listed twice (`pages.filter_conflict`, `pages.filter_repeated`).

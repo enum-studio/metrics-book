@@ -9,7 +9,8 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 A page can show its important filters on the bar. `{name: country, show: always}`
 in a page's `filters` keeps a dimension there at "All", one click from its
-values, instead of under "+ Filter". `{name: customer, needed: one}`, or
+values, instead of under "+ Filter". A reader can put it away with its cross,
+and the Default tab brings it back. `{name: customer, needed: one}`, or
 `needed: several`, marks one the page means nothing without: the page first
 offers its values to pick from and sends no query, and the choice can be
 changed but not removed. A page read, an export or `get_page` without it is

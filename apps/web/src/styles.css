@@ -961,9 +961,13 @@
     color: var(--mb-accent);
   }
 
-  .dim-whole:not(.on):has(> [aria-expanded="true"]) {
+  .dim-chip:not(.on):has(> [aria-expanded="true"]) {
     background: var(--mb-accent-soft);
     border-color: color-mix(in srgb, var(--mb-accent) 30%, var(--mb-border));
+  }
+
+  .dim-chip:not(.on) > .dim-x {
+    @apply text-ink-muted hover:text-ink;
   }
 
   /* A filter the page needs, not chosen yet. */

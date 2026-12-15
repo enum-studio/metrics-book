@@ -17,7 +17,7 @@ The Compare chip measures each change against the period before, the same days l
 
 ## Narrow every number with a filter
 
-Press **+ Filter**, or `F`, to add one, such as a channel or a market, and tick as many values as you need. Each filter shows as a chip: press its × to remove it. Some dashboards keep their main filters in view, and a report about one customer or store first asks you to choose which.
+Press **+ Filter**, or `F`, to add one, such as a channel or a market, and tick as many values as you need. Each filter shows as a chip: press its × to remove it. Some dashboards open with their main filters in view. Remove one you do not need, and press **Default** to get them back. A report about one customer or store first asks you to choose which.
 
 A filter you set carries over to the next page that has the same filter, in this browser.
 

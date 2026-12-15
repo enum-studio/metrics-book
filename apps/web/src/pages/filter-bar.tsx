@@ -46,18 +46,29 @@ type Menu = string | null;
  * reader cleared it, where a missing key would bring the default back.
  */
 function useSetFilter() {
-  const navigate = useNavigate({ from: "/pages/$" });
+  const write = useFilterAddress();
   return (filter: ShellFilter, value: string | string[]) =>
+    write(
+      filter.name,
+      value.length > 0
+        ? value
+        : dimensionDefault(filter).length > 0
+          ? ""
+          : undefined,
+    );
+}
+
+/** Writes one filter's key as given; undefined takes the key out. */
+function useFilterAddress() {
+  const navigate = useNavigate({ from: "/pages/$" });
+  return (name: string, value: string | string[] | undefined) =>
     navigate({
-      search: (previous: FilterSearch) => {
-        const rest = Object.fromEntries(
-          Object.entries(previous).filter(([key]) => key !== filter.name),
-        );
-        if (value.length > 0) return { ...rest, [filter.name]: value };
-        return dimensionDefault(filter).length > 0
-          ? { ...rest, [filter.name]: "" }
-          : rest;
-      },
+      search: (previous: FilterSearch) => ({
+        ...Object.fromEntries(
+          Object.entries(previous).filter(([key]) => key !== name),
+        ),
+        ...(value !== undefined && { [name]: value }),
+      }),
     });
 }
 
@@ -348,9 +359,10 @@ function chosenText(chosen: readonly string[]): string {
 }
 
 /**
- * A dimension on the bar: the chip opens its values. Set, its cross removes
- * the filter, and one the page always shows then reads All. One the page needs
- * has no cross, since it can only be changed.
+ * A dimension on the bar: the chip opens its values, and its cross takes it
+ * off the bar, value and all, to wait under "+ Filter". One the page always
+ * shows reads All while unset, and the Default tab brings it back. One the
+ * page needs has no cross, since it can only be changed.
  */
 function DimensionChip({
   filter,
@@ -367,6 +379,7 @@ function DimensionChip({
   removed: () => void;
 }) {
   const set = useSetFilter();
+  const write = useFilterAddress();
   const anchor = useRef<HTMLButtonElement>(null);
   const name = sentence(filter.name);
   const needed = filter.needed !== undefined;
@@ -376,7 +389,7 @@ function DimensionChip({
   const look = [
     "chip dim-chip",
     on ? "on" : "",
-    on && !needed ? "" : "dim-whole",
+    needed ? "dim-whole" : "",
     unmet ? "chip-needed" : "",
   ];
   return (
@@ -405,18 +418,19 @@ function DimensionChip({
         <span className="chip-v">
           {on ? chosenText(chosen) : unmet ? "Choose" : "All"}
         </span>
-        {(!on || needed) && <ChevronDown size={14} aria-hidden="true" />}
+        {needed && <ChevronDown size={14} aria-hidden="true" />}
       </button>
-      {on && !needed && (
+      {!needed && (
         <button
           type="button"
           className="dim-x"
           aria-label={`Remove the ${name.toLowerCase()} filter`}
           onClick={() => {
             setOpen(false);
-            if (filter.show === "always") anchor.current?.focus();
-            else removed();
-            void set(filter, []);
+            removed();
+            void (filter.show === "always"
+              ? write(filter.name, "")
+              : set(filter, []));
           }}
         >
           <X size={13} aria-hidden="true" />
@@ -447,13 +461,17 @@ function DimensionChip({
   );
 }
 
-/** "+ Filter": the page's plain dimension filters that are not set, then the chosen one's values. */
+/**
+ * "+ Filter": the dimension filters that are not on the bar, then the chosen
+ * one's values. One the page shows by itself goes back to the bar first.
+ */
 function AddFilter({
   anchor,
   dimensions,
   chosen,
   open,
   setOpen,
+  restore,
   emptied,
 }: {
   anchor: RefObject<HTMLButtonElement | null>;
@@ -461,6 +479,8 @@ function AddFilter({
   chosen: Readonly<Record<string, readonly string[]>>;
   open: boolean;
   setOpen: (open: boolean) => void;
+  /** Puts an always shown filter back on the bar, its values open. */
+  restore: (filter: ShellFilter) => void;
   /** Closed with none left to add, so the button goes: the one set last. */
   emptied: (name: string) => void;
 }) {
@@ -509,7 +529,8 @@ function AddFilter({
               className="opt-row"
               data-filter-option={filter.name}
               onClick={() => {
-                setPicked(filter);
+                if (filter.show === "always") restore(filter);
+                else setPicked(filter);
               }}
             >
               <ListFilter size={16} aria-hidden="true" />
@@ -635,8 +656,9 @@ function ClearFiltersButton({
  * changes; under the title's switcher it shows only once the bar sticks.
  * Period and comparison are chips that open their choices; a declared dimension
  * shows as a chip once set, and "+ Filter" offers the ones that are not. One
- * the page needs comes first, and one it always shows keeps its place unset;
- * with none left to add there is no "+ Filter".
+ * the page needs comes first, and one it always shows keeps its place unset
+ * until a reader takes it off (`off`); with none left to add there is no
+ * "+ Filter".
  * `clear` adds Clear filters after them while a filter is set, and `trailing`
  * ends the bar.
  */
@@ -644,6 +666,7 @@ export function FilterBar({
   filters,
   page,
   values,
+  off = [],
   compact = false,
   clear,
   trailing,
@@ -651,6 +674,8 @@ export function FilterBar({
   filters: readonly ShellFilter[];
   page: Pick<Page, "filters" | "parameter" | "title">;
   values: PageFilters;
+  /** The always shown filters the address takes off the bar (`takenOff`). */
+  off?: readonly string[];
   compact?: boolean;
   /** Clears the page's own filters; passed only while one is set. */
   clear?: () => void;
@@ -658,6 +683,7 @@ export function FilterBar({
   trailing?: ReactNode;
 }) {
   const set = useSetFilter();
+  const write = useFilterAddress();
   const entity = useEntityName(page.parameter);
   const switched = compact && page.parameter?.choices !== undefined;
   const [menu, setMenu] = useState<Menu>(null);
@@ -671,7 +697,10 @@ export function FilterBar({
   ];
   const dimensions = shown.filter((filter) => filter.kind === "dimension");
   const always = dimensions.filter(
-    (filter) => filter.needed !== undefined || filter.show === "always",
+    ({ name, needed, show }) =>
+      needed !== undefined ||
+      // Its open list stays: the last value unticked there may take it off.
+      (show === "always" && (!off.includes(name) || menu === name)),
   );
   const added = dimensions.filter((filter) => !always.includes(filter));
   const period = shown.find((filter) => filter.kind === "period");
@@ -730,7 +759,8 @@ export function FilterBar({
   )
     return null;
   const opener = (name: string) => (open: boolean) => {
-    setMenu(open ? name : null);
+    // Closing is of its own list: a menu that opened another may close after it.
+    setMenu((shown) => (open ? name : shown === name ? null : shown));
   };
   return (
     <>
@@ -805,6 +835,10 @@ export function FilterBar({
             chosen={values.dimensions}
             open={menu === "add"}
             setOpen={opener("add")}
+            restore={({ name }) => {
+              setMenu(name);
+              void write(name, undefined);
+            }}
             emptied={(name) => {
               refocus.current = () =>
                 bar.current?.querySelector<HTMLElement>(

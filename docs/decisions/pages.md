@@ -266,6 +266,11 @@ whole subject of another.
   that names only other filters all keep the value the reader chose last.
 - **Its list reads a dataset of the page first,** so it offers values the page
   has data for. The screen, agents and the preview follow the same rule.
+- **An always shown filter can be put away.** Its cross means what every
+  chip's does: off the bar, value and all, to wait under "+ Filter". The
+  address holds that as the filter's name with no value (`country=`), so Back,
+  a copied link and a saved view keep it, and the Default tab, whose address
+  names nothing, brings the page's own bar back. Other pages are not told.
 - **A filter's default fills a needed filter too.** A page opens on it.
 
 Revisit when a page needs two filters that depend on each other, such as a

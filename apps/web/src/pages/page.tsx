@@ -21,7 +21,7 @@ import { isGuidePage, pageQuery, shellQuery } from "./data";
 import { entityHead } from "./entity";
 import { ChooseEntity, EntitySwitcher } from "./entity-picker";
 import { ChooseNeeded, FilterBar } from "./filter-bar";
-import { filtersOf, openFilters } from "./filters";
+import { filtersOf, openFilters, readFilters, takenOff } from "./filters";
 import { FreshnessPill } from "./freshness";
 import { PageTabs } from "./page-tabs";
 import { QuestionsSection } from "../questions/questions-section";
@@ -90,15 +90,9 @@ export default function PageScreen() {
   const sheet = useMetricSheetSearch();
   const { guide } = useGuidesPlace();
   // The open page's own filters, as its address and exports hold them.
-  const pageFilters = page.data?.filters;
   const ownFilters = useMemo(
-    () =>
-      Object.fromEntries(
-        Object.entries(shared.search).filter(([name]) =>
-          (pageFilters ?? []).includes(name),
-        ),
-      ),
-    [shared.search, pageFilters],
+    () => readFilters(declared, shared.search),
+    [declared, shared.search],
   );
   // One read of the page's data, planned and streamed by the server, top of
   // the page first. Present draws from the same read; an export's file is
@@ -283,6 +277,7 @@ export default function PageScreen() {
       filters={declared}
       page={page.data}
       values={values}
+      off={takenOff(declared, shared.search)}
       clear={clear}
       trailing={
         live && freshness !== undefined && freshness.inputs.length > 0 ? (
