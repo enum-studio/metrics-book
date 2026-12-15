@@ -336,6 +336,26 @@ const page = z
     audience,
     labels: labels.optional(),
     reading_minutes: readingMinutes.optional(),
+    /**
+     * What the page is for, one entry per question row: the template section's
+     * key and name, whether the core or the project named it, and the answer.
+     * Left out when the page answers nothing.
+     */
+    about: z
+      .array(
+        z
+          .array(
+            z.strictObject({
+              section: name,
+              name,
+              origin: z.enum(["core", "project"]),
+              text: name,
+            }),
+          )
+          .min(1),
+      )
+      .min(1)
+      .optional(),
     /** The app routes a guide helps with, such as /goals; only a guide in the Guides tree has them. */
     screens: z.array(name).optional(),
     sections: z.array(

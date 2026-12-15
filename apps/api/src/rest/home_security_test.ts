@@ -78,7 +78,16 @@ const recents = createRecents({
   resolve,
   limiter: createRateLimiter(pool),
 });
-const quality = createQualityService({ pool, authorizer, catalog, audit });
+const quality = createQualityService({
+  pool,
+  authorizer,
+  catalog,
+  pages: {
+    shell: { groups: [], filters: [], exports: [], csv: true },
+    pages: [],
+  },
+  audit,
+});
 /** The metrics whose inputs the catalog reads as behind, per test. */
 let behind: string[] = [];
 const homeOf = (log = audit) =>

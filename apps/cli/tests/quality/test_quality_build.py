@@ -329,11 +329,12 @@ def test_scores_roll_up_by_type_share_and_gaps_rank_by_gain(
     gaps = score.gaps(document, scored)
     assert [g["gain"] for g in gaps] == sorted((g["gain"] for g in gaps), reverse=True)
     # The shop is the only dataset and its audience section is missing: 16 of
-    # its 50 points, weight 2 of 2, share 0.2.
+    # its 50 points, weight 2 of 2, share 0.2
+    # of the five types' 1.15.
     dataset = next(g for g in gaps if g["resource"]["key"] == "shop")
     audience = next(c for c in dataset["checks"] if c["check"] == "audience")
     assert audience["missing_points"] == 16
-    assert audience["gain"] == 3.2
+    assert audience["gain"] == 2.78
     assert audience["who"] == "git"
     assert audience["code"] == "quality.documentation_missing"
     assert audience["rule"] and audience["suggestion"] and audience["value"]

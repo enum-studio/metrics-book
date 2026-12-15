@@ -965,7 +965,15 @@ Read the standard for the work before starting it. They are in
 
 ### Pages
 
-Add a page with `mb page add partners/overview --title "Partners overview"`.
+Add a page with `mb page add partners/overview --title "Partners overview"
+--question "..." --decision "..." --action "..."`: what a reader asks, what the
+answer helps them choose, and who does what next. Repeat the three for each
+question, at most four; a section the project added takes `--answer name=text`.
+They are the rows of `about:` in the page file. Never make an answer up: ask the
+person who wants the page. Anyone who may open the page may read them, so they
+hold no restricted figure. `mb check` warns with `pages.about_missing` where a
+page leaves one out. A guide (`--kind guide`) needs none, and a sub page without
+`about:` takes its parent's.
 Use `mb blocks list --json` for the built-in inputs and examples.
 `mb check`'s required `definition_files` check refuses unselected files in pages,
 actions, records, connections and alerts with `project.definition_file`.
@@ -1289,7 +1297,8 @@ use the setup, so write yours the same way. Agents read the list with
 ### Quality score
 
 Every metric, dataset, dbt model and source has a score from 0 to 100 over
-documentation, ownership, tests and freshness. When you maintain the project,
+documentation, ownership, tests and freshness, and every page one for saying
+what it is for. When you maintain the project,
 start from `mb quality --fixable --json`: it lists the gaps a pull request can
 close, grouped by resource and ranked by what each adds to the project score.
 Each check carries `code`, `field`, `value`, `rule`, `suggestion`, the `file`
@@ -1302,7 +1311,7 @@ tests, freshness and business owners show as not measured locally.
 Documentation follows a template per type. Without `documentation:` in
 `conventions.yml` it is the core standard of the type: metrics in
 `docs/standards/naming.md`, models and datasets in `docs/standards/modeling.md`,
-sources in `docs/standards/pipelines.md`. Each names its sections and where the
+sources in `docs/standards/pipelines.md`, pages in `docs/standards/naming.md`. Each names its sections and where the
 owning team, primary key and schedule are read; `mb quality --json` gives the
 `suggestion` for each gap. The project may add a section,
 for example `documentation: {metric: {sections: [{name: Accounting treatment,

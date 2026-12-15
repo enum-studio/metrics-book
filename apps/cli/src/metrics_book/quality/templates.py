@@ -13,7 +13,7 @@ from typing import Literal
 
 from metrics_book.output import codes
 
-TYPES = ("metric", "dataset", "model", "source")
+TYPES = ("metric", "dataset", "model", "source", "page")
 SECTION_NAME = re.compile(r"[A-Za-z][A-Za-z0-9 '-]{0,59}")
 APPLIES_TO = re.compile(r"[a-z][a-z_]*:[a-z0-9_.]{1,60}")
 SECTION_KEYS = ("name", "required", "applies_to")
@@ -24,6 +24,7 @@ CORE_FILES: Mapping[str, str] = {
     "model": "docs/standards/modeling.md",
     "source": "docs/standards/pipelines.md",
     "dataset": "docs/standards/modeling.md",
+    "page": "docs/standards/naming.md",
 }
 CONVENTIONS_FILE = "conventions.yml"
 Problem = Callable[..., None]
@@ -95,6 +96,12 @@ CORE_SECTIONS: Mapping[str, tuple[Section, ...]] = {
             section_id="dimensions_described",
         ),
         _core("Who it is for", section_id="audience"),
+    ),
+    # A page answers these in its file's `about:`, not in a description.
+    "page": (
+        _core("Question"),
+        _core("Decision"),
+        _core("Action"),
     ),
 }
 
@@ -278,7 +285,7 @@ def parse_documentation(
                 problem(
                     f"{target}.applies_to",
                     applies_to,
-                    "A tag such as unit:money.",
+                    "A tag such as unit:money, or a page's label such as label:sales.",
                     "Write the tag as key:value in lower case.",
                 )
                 applies_to = None

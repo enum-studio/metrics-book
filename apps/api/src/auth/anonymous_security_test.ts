@@ -370,7 +370,7 @@ function start(
       reports: reportService,
       pageService,
       book: createBookService({ pages, pageService, catalog, queries, audit }),
-      quality: createQualityService(common),
+      quality: createQualityService({ ...common, pages: readPages }),
       mapTiles: createMapTiles({ pool }),
       goals: createGoalsService({
         pages: goalsPages(fixture.ask.margin),
@@ -964,6 +964,13 @@ it("shows the demo's quality score only for resources the anonymous viewer may s
         score: 10,
         checks: [qualityCheck("Grain", 45, 0)],
       },
+      {
+        kind: "page",
+        key: "finance/costs",
+        weight: 1,
+        score: 0,
+        checks: [qualityCheck("question", 50, 0)],
+      },
     ]);
     const overview = await app.request("/api/v1/quality");
     expect(overview.status).toBe(200);
@@ -984,6 +991,7 @@ it("shows the demo's quality score only for resources the anonymous viewer may s
     for (const path of [
       `/api/v1/quality/metric/${hidden}`,
       `/api/v1/quality/model/${qualityKey(fixture.id.martFinance)}`,
+      "/api/v1/quality/page/finance/costs",
     ]) {
       const refused = await app.request(path);
       expect(refused.status, path).toBe(404);
@@ -1437,7 +1445,7 @@ it("walks every registered route and refuses every non-allowlisted route before 
       "GET /api/v1/book",
       "GET /api/v1/book/areas/:area",
       "GET /api/v1/quality",
-      "GET /api/v1/quality/:kind/:key",
+      "GET /api/v1/quality/:kind/:key{.+}",
       "GET /api/v1/goals",
       "GET /api/v1/datasets/:name",
       "GET /api/v1/lineage/:node",
@@ -1494,6 +1502,8 @@ it("walks every registered route and refuses every non-allowlisted route before 
     "/api/v1/quality/metric",
     "/api/v1/quality/metric/sample/extra",
     "/api/v1/quality/metric/",
+    "/api/v1/quality/page",
+    "/api/v1/quality/page/",
     "/api/v1/qualityx",
   ])
     expect(anonymousMayReach("GET", candidate), candidate).toBe(false);

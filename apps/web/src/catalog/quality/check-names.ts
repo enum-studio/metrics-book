@@ -29,6 +29,10 @@ const NAMES: Readonly<Record<string, string>> = {
   loader_and_schedule: "Loader and schedule named",
   dimensions_described: "Dimensions described",
   audience: "Who it is for",
+  // What a report is for.
+  question: "The question it answers",
+  decision: "The decision it helps with",
+  action: "What to do next",
   // Ownership, tests and freshness.
   business_owner: "Business owner",
   owning_team: "Owning team",

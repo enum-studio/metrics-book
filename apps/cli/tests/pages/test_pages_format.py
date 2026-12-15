@@ -573,7 +573,9 @@ def test_blocks_list_and_page_commands(page_project: Path, path: str) -> None:
     trend = next(block for block in listed if block["name"] == "trend")
     assert trend["inputs"]["properties"]["window"]["examples"] == [13]
     assert trend["example"]["window"] == 13
-    argv = ["page", "add", path, "--title", "Overview", "--json"]
+    answers = {"question": "How are we?", "decision": "Which.", "action": "Ask."}
+    given = [word for name, text in answers.items() for word in (f"--{name}", text)]
+    argv = ["page", "add", path, "--title", "Overview", *given, "--json"]
     result = runner.invoke(app, [*argv, "--dry-run"])
     assert result.exit_code == 0, result.output
     assert "+page: Overview" in json.loads(result.output)["diff"]
@@ -581,7 +583,11 @@ def test_blocks_list_and_page_commands(page_project: Path, path: str) -> None:
     result = runner.invoke(app, argv)
     assert result.exit_code == 0, result.output
     document = yaml.safe_load((page_project / "pages/guides/overview.yml").read_text())
-    assert document == {"page": "Overview", "sections": [{"blocks": []}]}
+    assert document == {
+        "page": "Overview",
+        "about": [answers],
+        "sections": [{"blocks": []}],
+    }
     result = runner.invoke(app, ["page", "list", "--json"])
     assert result.exit_code == 0, result.output
     listed = json.loads(result.output)["pages"]

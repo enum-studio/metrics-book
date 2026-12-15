@@ -74,7 +74,7 @@ exports[`walks every registered route and refuses every non-allowlisted route be
   "GET /api/v1/page-exports/:id",
   "GET /api/v1/pages/:path{.+?}",
   "GET /api/v1/quality",
-  "GET /api/v1/quality/:kind/:key",
+  "GET /api/v1/quality/:kind/:key{.+}",
   "GET /api/v1/query-results/:csv_id{[^\\x2f]+\\.csv}",
   "GET /api/v1/query-results/:id",
   "GET /api/v1/reports",

@@ -1,6 +1,10 @@
 # template: ecommerce@1
 page: Orders
 subtitle: Find an order, review fulfillment and leave a note.
+about:
+  - question: Which orders are still waiting to be sent?
+    decision: Which orders to handle first.
+    action: The warehouse sends the oldest open orders and notes what holds the others back.
 filters:
   - period
   - compare

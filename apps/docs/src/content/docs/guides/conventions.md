@@ -207,8 +207,8 @@ See [Standards](/docs/reference/standards/) for the core rules.
 Omitted, each type uses the core standard: a metric's description sections
 (`docs/standards/naming.md`), a model's grain-first description, described
 columns and named primary key, a source's description, described columns and
-named loader and schedule, and a dataset's description, described dimensions
-and audience. Its schema is `documentation.schema.json`.
+named loader and schedule, a dataset's description, described dimensions and
+audience, and a page's question, decision and action. Its schema is `documentation.schema.json`.
 
 ```yaml
 documentation:
@@ -219,7 +219,7 @@ documentation:
         applies_to: "unit:money"
 ```
 
-- One template per type: `metric`, `dataset`, `model`, `source`.
+- One template per type: `metric`, `dataset`, `model`, `source`, `page`.
 - `sections` adds a section, or tightens a core one with `required: true` or
   `applies_to`, a tag such as `unit:money`. Names are plain text of at most 60
   characters. There are no expressions and no plugins.
@@ -228,6 +228,11 @@ documentation:
   requires it.
 - A metric section a project adds is also allowed in metric descriptions, as
   `**Accounting treatment:**` after the core optional sections, in the listed order.
+- A `page` section is a key in the page's `about:` rows: `Agenda item` is
+  answered as `agenda_item:`. Each question row answers the core sections, and a
+  section you add is answered once per page. Its `applies_to` reads the page's
+  labels, such as `label:finance`. `mb check` warns with `pages.about_missing`
+  where a page leaves a section out, and refuses when the section is `required`.
 - The documentation points split evenly, in whole points, across the sections
   that apply to a resource. The remainder goes one point each to the first
   sections, so required sections take it.

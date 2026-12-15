@@ -10,8 +10,14 @@ A Page is a YAML file under `pages/`. Use it for a dashboard, a reading guide, o
 These examples use the metrics and actions installed by the [ecommerce template](/docs/guides/templates/). Run the commands at your project root.
 
 ```sh
-mb page add sales/overview --title "Sales overview" --dry-run --json
-mb page add sales/overview --title "Sales overview"
+mb page add sales/overview --title "Sales overview" \
+  --question "Are sales on track this month?" \
+  --decision "Which market needs a closer look." \
+  --action "The market owner explains the gap at the weekly meeting." --dry-run
+mb page add sales/overview --title "Sales overview" \
+  --question "Are sales on track this month?" \
+  --decision "Which market needs a closer look." \
+  --action "The market owner explains the gap at the weekly meeting."
 mb blocks list --json
 ```
 
@@ -20,6 +26,10 @@ The first command shows the proposed file. The second writes `pages/sales/overvi
 ```yaml
 page: Sales overview
 subtitle: Net sales and order volume for the selected period.
+about:
+  - question: Are sales on track this month?
+    decision: Which market needs a closer look.
+    action: The market owner explains the gap at the weekly meeting.
 filters: [period, compare]
 sections:
   - title: Sales and orders
@@ -34,6 +44,12 @@ sections:
 ```
 
 The page path is `sales/overview`. A signed-in reader can open it at `/pages/sales/overview` after deploying it. Run `mb page list --json` to list your local page paths, kinds, entity parameters and export formats. Run `mb check` to validate definitions and references.
+
+## Say what the report is for
+
+`about:` holds one row per question the page answers, at most four. Each row has a `question`, a `decision` and an `action`, each one line of plain text of at most 500 characters. `mb page add` asks for them and refuses without them. `mb check` warns with `pages.about_missing` about a page that leaves one out, and the [quality score](/docs/guides/conventions/#documentation-templates-for-the-quality-score) counts it. Anyone who may open the page may read its `about:`, so keep restricted figures out of it.
+
+A guide has no `about:`. A sub page without one takes its parent's. To ask for something else, such as the meeting a report belongs to, add a section to the `page` template in [`conventions.yml`](/docs/guides/conventions/#documentation-templates-for-the-quality-score) and answer it with `mb page add --answer agenda_item="Monday meeting"`.
 
 ## Arrange sections, filters and exports
 

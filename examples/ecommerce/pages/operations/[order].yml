@@ -1,5 +1,9 @@
 # template: ecommerce@1
 page: Order details
+about:
+  - question: What happened with this order?
+    decision: Whether the customer needs an answer or a refund.
+    action: Customer service leaves a note with what was agreed.
 filters:
   - period
   - compare

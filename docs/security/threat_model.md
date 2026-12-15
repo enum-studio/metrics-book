@@ -12028,8 +12028,8 @@ catalog accepted it.
 ## Quality score
 
 The quality score rates how well each metric, dataset, dbt model and raw
-table is documented, owned, tested and kept fresh
-(`docs/specs/2026-11-30-quality-score.md`). It holds documentation and test
+table is documented, owned, tested and kept fresh, and whether each page says
+what it is for (`docs/specs/2026-11-30-quality-score.md`). It holds documentation and test
 state, never data values.
 
 Three tables hold it: `quality_score` (the current score, dimensions and checks
@@ -12045,8 +12045,9 @@ other column of `metric_owner` stay refused to the jobs lane, and a test
 proves it. No route, MCP tool or screen writes them; only the runner's
 `quality_score` job does, through `jobs_rw`. The database is
 the validator: CHECK constraints bound the kind to `metric`, `dataset`,
-`model` or `source`, the key to 1 to 300 characters with no space, control
-character or slash, scores to 0 to 100, weights to more than 0 and at most
+`model`, `source` or `page`, the key to 1 to 300 characters with no control
+character and, for every kind but a page, whose key is its path, no space or
+slash, scores to 0 to 100, weights to more than 0 and at most
 10000, build SHAs to 40 or 64 hex characters, and the JSON columns to their
 shapes: each check's `earned` from 0 to 1, `who` one of `git`, `app` or
 `measured`, `detail` at most 500 characters and `file` and `origin` at most 300. The runner's `quality_score` job writes only fixed phrasing and project
@@ -12057,7 +12058,8 @@ brings them back, since 400 days of history cannot be recomputed from git.
 `GET /api/v1/quality` and `GET /api/v1/quality/{kind}/{key}` check their own
 credential, as the catalog routes do, and the public demo treats them the same
 way: the anonymous allowlist names `/api/v1/quality` and
-`/api/v1/quality/(metric|model|dataset|source)/<key>` exactly, and the demo's
+`/api/v1/quality/(metric|model|dataset|source)/<key>` exactly, with
+`/api/v1/quality/page/<path>` beside them, and the demo's
 anonymous viewer sees only the resources Cerbos lets it describe. A request without a credential gets 401 before any read. Each request asks
 Cerbos which datasets the caller may describe, reads one repeatable-read
 snapshot and writes one `quality` view row to `audit_event`. If the audit
@@ -12065,17 +12067,24 @@ write fails, the request answers 503 with no result. Every row that names a
 resource (the gaps, the area scores and the per-resource answer) joins its
 catalog node (`metric:`, `dataset:`, `dbt_model:` or `raw_table:` plus the
 key) under the catalog's own `VISIBLE` predicate. Models and raw tables AML
-hides are left out, as the catalog lists them. An invisible resource gives the
+hides are left out, as the catalog lists them. A page is no catalog node: the
+request asks Cerbos to `view` every page of the page catalog with
+`pageResourcesOf`, the page and, for a sub page, its parent, and the query reads
+only the paths it allowed. Cerbos failing answers 503, and a print or preview
+session reads no page's score. An invisible resource gives the
 same `node_not_found` 404 as a missing one. A resource's `rank` and `of` count
 only the resources of its type the caller sees, so a hidden resource's score
 cannot be read off them. The project score, the type scores, counts and Poor
 counts, and the weight totals behind the gain are totals over every resource.
 They name no resource, so any caller who may read the catalog sees them. The
 gap cursor is a base64url position (gain, kind, key) the API validates with
-the path key's rule, so a cursor key with a NUL, a space or a slash answers 400. A forged cursor only moves the start of the page.
+the path key's rule, so a cursor key with a NUL answers 400, as does a space or a slash in any key
+but a page's path, and an empty, `.` or `..` part in that path. A page's title
+comes from the page catalog its access is decided on, never from the stored row,
+which can hold an older title. A forged cursor only moves the start of the page.
 
 - **What breaks it.** A quality query that reads `quality_score` without the
-  `VISIBLE` join, a write grant to `api_rw`, a key format that stops matching
+  `VISIBLE` join, a page read without its parent's decision, a write grant to `api_rw`, a key format that stops matching
   the catalog node id, a total that starts naming a resource, a rank counted
   over resources the caller cannot see, or a check detail that carries data or
   another resource's name.

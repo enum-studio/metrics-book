@@ -47,12 +47,17 @@ afterAll(async () => {
   await Promise.all([migrator.end(), auditPool.end(), api.end()]);
 });
 
+const NO_PAGES = {
+  shell: { groups: [], filters: [], exports: [], csv: true },
+  pages: [],
+};
 /** A reader who may describe the sales dataset only. */
 const service = () =>
   createQualityService({
     pool: fixture.pool,
     authorizer: allowing(fixture.sales),
     catalog: fixture.datasetCatalog,
+    pages: NO_PAGES,
     audit,
   });
 const reader = person(["viewer"], "quality-test-");
@@ -85,11 +90,17 @@ describe("the tables' checks", () => {
 
   it("accepts a good row and refuses each bad column by its constraint", async () => {
     await fixture.db.query(INSERT_QUALITY_SCORE, qualityValues(good()));
+    // A page's key is its path.
+    await fixture.db.query(
+      INSERT_QUALITY_SCORE,
+      qualityValues({ ...good(), kind: "page", key: "sales/big deals/[id]" }),
+    );
     const cases: [Partial<QualityRow>, string][] = [
       [{ kind: "report" as never }, "quality_score_resource_kind_check"],
       [{ key: "" }, "quality_score_resource_key_check"],
       [{ key: "a/b" }, "quality_score_resource_key_check"],
       [{ key: "a b" }, "quality_score_resource_key_check"],
+      [{ kind: "page", key: "a/\nb" }, "quality_score_resource_key_check"],
       [{ key: "k".repeat(301) }, "quality_score_resource_key_check"],
       [{ weight: 0 }, "quality_score_weight_check"],
       [{ score: 101 }, "quality_score_score_check"],
@@ -155,7 +166,7 @@ describe("the tables' checks", () => {
     const insertDay = `insert into quality_score_day (day, resource_kind, resource_key, score, documentation_score, weight)
       values (current_date, $1, $2, $3, 0, $4)`;
     for (const [values, constraint] of [
-      [["page", "a", 1, 1], "quality_score_day_resource_kind_check"],
+      [["report", "a", 1, 1], "quality_score_day_resource_kind_check"],
       [["metric", "a/b", 1, 1], "quality_score_day_resource_key_check"],
       [["metric", "a", 101, 1], "quality_score_day_score_check"],
       [["metric", "a", 1, -1], "quality_score_day_weight_check"],
@@ -272,7 +283,7 @@ describe("gaps", () => {
 
   it("groups missing checks by resource and ranks them by what fixing them adds", async () => {
     const answer = await service().overview(reader, {}, requestId());
-    // (10 + 15 * 0.5) * 3 / (3 + 1) * 0.4 = 5.25; 5 * 2 / (2 + 1) * 0.25 = 0.83.
+    // (10 + 15 * 0.5) * 3 / (3 + 1) * 0.4 / 1.15 = 4.57; 5 * 2 / (2 + 1) * 0.25 / 1.15 = 0.72.
     expect(answer.gaps).toEqual([
       {
         resource: {
@@ -282,7 +293,7 @@ describe("gaps", () => {
           area: "Sales",
         },
         score: 40,
-        gain: 5.25,
+        gain: 4.57,
         checks: [
           {
             dimension: "documentation",
@@ -310,7 +321,7 @@ describe("gaps", () => {
           area: null,
         },
         score: 90,
-        gain: 0.83,
+        gain: 0.72,
         checks: [
           {
             dimension: "documentation",
@@ -334,15 +345,15 @@ describe("gaps", () => {
     const quality = service();
     const git = await quality.overview(reader, { who: "git" }, requestId());
     expect(git.gaps.map(({ gain, checks }) => [gain, checks.length])).toEqual([
-      [3, 1],
-      [0.83, 1],
+      [2.61, 1],
+      [0.72, 1],
     ]);
     const measured = await quality.overview(
       reader,
       { who: "measured" },
       requestId(),
     );
-    expect(measured.gaps.map(({ gain }) => gain)).toEqual([2.25]);
+    expect(measured.gaps.map(({ gain }) => gain)).toEqual([1.96]);
     const models = await quality.overview(
       reader,
       { type: "model" },
@@ -360,7 +371,7 @@ describe("gaps", () => {
   it("pages through the gaps with next_cursor and ends with null", async () => {
     const quality = service();
     const first = await quality.overview(reader, { limit: 1 }, requestId());
-    expect(first.gaps.map(({ gain }) => gain)).toEqual([5.25]);
+    expect(first.gaps.map(({ gain }) => gain)).toEqual([4.57]);
     expect(first.next_cursor).not.toBeNull();
     const cursor = decodeCursor(first.next_cursor ?? "");
     expect(cursor).not.toBeNull();
@@ -369,7 +380,7 @@ describe("gaps", () => {
       { limit: 1, ...(cursor && { cursor }) },
       requestId(),
     );
-    expect(second.gaps.map(({ gain }) => gain)).toEqual([0.83]);
+    expect(second.gaps.map(({ gain }) => gain)).toEqual([0.72]);
     expect(second.next_cursor).toBeNull();
     expect(decodeCursor("not a cursor")).toBeNull();
   });
@@ -386,7 +397,7 @@ describe("gaps", () => {
       // The finance metric is hidden from this reader, so it is not counted.
       rank: 1,
       of: 1,
-      gain: 5.25,
+      gain: 4.57,
       history: [],
     });
     expect(answer.checks).toHaveLength(3);
@@ -395,13 +406,13 @@ describe("gaps", () => {
       { kind: "model", key: qualityKey(fixture.id.martSales) },
       requestId(),
     );
-    expect(model).toMatchObject({ band: "good", rank: 1, of: 1, gain: 0.83 });
+    expect(model).toMatchObject({ band: "good", rank: 1, of: 1, gain: 0.72 });
   });
 });
 
 describe("pagination", () => {
   it("pages across a gain that is a long repeating fraction without refusing its own cursor", async () => {
-    // Three metrics of weight 1: each gain is 10 * 1 / 3 * 0.4, a repeating fraction.
+    // Three metrics of weight 1: each gain is 10 * 1 / 3 * 0.4 / 1.15, a repeating fraction.
     const metrics = [
       fixture.id.projectRevenue,
       fixture.id.netSales,
@@ -428,7 +439,7 @@ describe("pagination", () => {
       );
       expect(answer.gaps.length, `page ${String(page)}`).toBe(1);
       for (const { resource, gain } of answer.gaps) {
-        expect(gain).toBe(1.33);
+        expect(gain).toBe(1.16);
         seen.push(resource.key);
       }
       if (answer.next_cursor === null) break;
@@ -443,7 +454,7 @@ describe("pagination", () => {
   });
 
   it("pages one gap at a time through equal gains across kinds, in order, with no repeat or gap", async () => {
-    // Every gain is 2: 10 * 1 / 2 * 0.4, 8 * 1 / 1 * 0.25 and 10 * 1 / 1 * 0.2.
+    // Every gain is 2 / 1.15: 10 * 1 / 2 * 0.4, 8 * 1 / 1 * 0.25 and 10 * 1 / 1 * 0.2.
     const resources: QualityRow[] = [
       {
         kind: "metric",
@@ -486,7 +497,7 @@ describe("pagination", () => {
       );
       expect(answer.gaps.length, `page ${String(page)}`).toBe(1);
       for (const { resource, gain } of answer.gaps) {
-        expect(gain).toBe(2);
+        expect(gain).toBe(1.74);
         seen.push(`${resource.kind}:${resource.key}`);
       }
       if (answer.next_cursor === null) break;
@@ -567,6 +578,7 @@ describe("the audit", () => {
       pool: fixture.pool,
       authorizer: allowing(fixture.sales),
       catalog: fixture.datasetCatalog,
+      pages: NO_PAGES,
       audit: {
         ...audit,
         record: () => Promise.reject(new Error("audit down")),

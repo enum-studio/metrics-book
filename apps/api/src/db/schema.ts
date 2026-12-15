@@ -3793,9 +3793,12 @@ export const warehouseResourcePipelineReceipt = pgTable(
  * a metric's '<dataset>.<metric>', a dataset's name, a dbt model's name, a
  * raw table's '<schema>.<table>'. The api finds the node as metric:,
  * dataset:, dbt_model: or raw_table: plus the key, and shows a row only to a
- * reader the catalog shows that node to.
+ * reader the catalog shows that node to. A page's key is its path: it is no
+ * catalog node, and the api shows its row to a reader who may view the page.
  */
-const QUALITY_KINDS = sql.raw(`('metric', 'dataset', 'model', 'source')`);
+const QUALITY_KINDS = sql.raw(
+  `('metric', 'dataset', 'model', 'source', 'page')`,
+);
 const SHA = sql.raw(`'^([0-9a-f]{40}|[0-9a-f]{64})$'`);
 /*
  * Each jsonpath below finds an element that breaks the shape; its CHECK holds
@@ -3881,10 +3884,11 @@ const qualityResourceChecks = (
     `${name}_resource_kind_check`,
     sql`${table.resourceKind} in ${QUALITY_KINDS}`,
   ),
-  // One path segment of the per-resource route: no space, control character or slash.
+  // One path segment of the per-resource route: no space, control character or
+  // slash. A page's key is its path, which may hold a slash and a space.
   check(
     `${name}_resource_key_check`,
-    sql`char_length(${table.resourceKey}) >= 1 and char_length(${table.resourceKey}) <= 300 and ${table.resourceKey} !~ '[[:space:][:cntrl:]/]'`,
+    sql`char_length(${table.resourceKey}) >= 1 and char_length(${table.resourceKey}) <= 300 and ${table.resourceKey} !~ '[[:cntrl:]]' and (${table.resourceKind} = 'page' or ${table.resourceKey} !~ '[[:space:]/]')`,
   ),
   check(
     `${name}_weight_check`,
@@ -3998,7 +4002,7 @@ export const qualityProjectDay = pgTable(
     ),
     check(
       "quality_project_day_type_scores_check",
-      sql`jsonb_typeof(${table.typeScores}) = 'object' and (${table.typeScores} - array['metric', 'model', 'dataset', 'source']) = '{}'::jsonb and jsonb_path_exists(${table.typeScores}, ${QUALITY_TYPE_ITEM}::jsonpath, '{}', true) is false`,
+      sql`jsonb_typeof(${table.typeScores}) = 'object' and (${table.typeScores} - array['metric', 'model', 'dataset', 'source', 'page']) = '{}'::jsonb and jsonb_path_exists(${table.typeScores}, ${QUALITY_TYPE_ITEM}::jsonpath, '{}', true) is false`,
     ),
     check(
       "quality_project_day_build_sha_check",

@@ -17,7 +17,7 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
-from metrics_book import __version__
+from metrics_book import __version__, page_about
 from metrics_book.conventions.load import load_conventions
 from metrics_book.dbt_rules.rules import model_layer
 from metrics_book.output import codes
@@ -36,6 +36,7 @@ from metrics_book.project.model_domains import (
     own_domains,
     raw_table_node_id,
 )
+from metrics_book.project.pages import load_pages
 from metrics_book.quality.templates import (
     Documentation,
     Section,
@@ -50,7 +51,8 @@ FORMAT = 1
 FILE = "quality.json"
 DBT_PROJECT = "transform"
 # Q4: what each type adds to the project score.
-SHARES = {"metric": 0.4, "model": 0.25, "dataset": 0.2, "source": 0.15}
+# The project score divides by the shares of the types the project has.
+SHARES = {"metric": 0.4, "model": 0.25, "dataset": 0.2, "source": 0.15, "page": 0.15}
 BANDS = {"good": 80, "fair": 50}
 # Q1: points of each dimension, by type.
 POINTS: Mapping[str, Mapping[str, int]] = {
@@ -58,6 +60,7 @@ POINTS: Mapping[str, Mapping[str, int]] = {
     "dataset": {"documentation": 50, "ownership": 10, "tests": 20, "freshness": 20},
     "model": {"documentation": 45, "ownership": 10, "tests": 35, "freshness": 10},
     "source": {"documentation": 35, "ownership": 10, "tests": 20, "freshness": 35},
+    "page": {"documentation": 100},
 }
 GRAIN = re.compile(r"one row (?:per|for each|of)\b", re.IGNORECASE)
 HEADING = re.compile(r"\s*#{1,6}\s")
@@ -785,6 +788,43 @@ def _source_resources(
     return resources
 
 
+def _page_resources(root: Path, documentation: Documentation) -> list[dict[str, Any]]:
+    """The reports: every page that answers for itself (metrics_book.page_about).
+    A page the template asks nothing of is not scored."""
+    template = documentation.template("page")
+    resources = []
+    for page in load_pages(root):
+        if not page_about.answers_for_itself(page):
+            continue
+        file = f"pages/{page.path}.yml"
+        tags = page_about.page_tags(page)
+        rows = page_about.rows_of(page)
+
+        def evaluate(
+            section: Section,
+            rows: list[dict[str, str]] = rows,
+            tags: list[str] = tags,
+        ) -> tuple[float, str]:
+            return page_about.answered(section, template, tags, rows)
+
+        checks = _documentation("page", template, tags, file, evaluate)
+        if not checks:
+            continue
+        resources.append(
+            {
+                "kind": "page",
+                "key": f"page:{page.path}",
+                "name": page.path,
+                "label": page.title,
+                "area": None,
+                "weight": 1,
+                "template_file": template.file,
+                "checks": checks,
+            }
+        )
+    return resources
+
+
 def quality_document(
     root: Path, manifest: Manifest | None = None, *, build_sha: str | None = None
 ) -> dict[str, Any]:
@@ -822,6 +862,7 @@ def quality_document(
     datasets = _dataset_resources(root, blocks, documentation, feeds, domains)
     models = _model_resources(manifest, blocks, documentation, feeds)
     sources = _source_resources(root, manifest, documentation, feeds, domains)
+    pages = _page_resources(root, documentation)
     for metric in metrics:
         metric.pop("_critical")
         metric.pop("_dataset")
@@ -849,7 +890,7 @@ def quality_document(
             for type_ in SHARES
             for template in [documentation.template(type_)]
         },
-        "resources": [*metrics, *datasets, *models, *sources],
+        "resources": [*metrics, *datasets, *models, *sources, *pages],
     }
 
 

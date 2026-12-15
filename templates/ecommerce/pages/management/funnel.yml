@@ -1,5 +1,9 @@
 # template: ecommerce@1
 page: Site and store funnel
+about:
+  - question: Where do visitors drop out before they buy?
+    decision: Which step of the site or the store to improve first.
+    action: The site or store owner fixes the step with the largest drop and checks it the month after.
 filters:
   - period
   - compare

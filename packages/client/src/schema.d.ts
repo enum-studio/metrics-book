@@ -23546,7 +23546,7 @@ export interface operations {
     parameters: {
       query?: {
         who?: "git" | "app" | "measured";
-        type?: "metric" | "model" | "dataset" | "source";
+        type?: "metric" | "model" | "dataset" | "source" | "page";
         area?: string;
         limit?: string;
         cursor?: string;
@@ -23586,7 +23586,7 @@ export interface operations {
                 area: string | null;
                 key: string;
                 /** @enum {string} */
-                kind: "metric" | "model" | "dataset" | "source";
+                kind: "metric" | "model" | "dataset" | "source" | "page";
                 label: string;
               };
               score: number;
@@ -23632,6 +23632,19 @@ export interface operations {
                 score: number | null;
               };
               model: {
+                count: number;
+                documentation_score: number | null;
+                history: {
+                  documentation_score: number;
+                  merged: boolean;
+                  score: number;
+                  /** Format: date */
+                  week: string;
+                }[];
+                poor: number;
+                score: number | null;
+              };
+              page: {
                 count: number;
                 documentation_score: number | null;
                 history: {
@@ -23758,7 +23771,7 @@ export interface operations {
       query?: never;
       header?: never;
       path: {
-        kind: "metric" | "model" | "dataset" | "source";
+        kind: "metric" | "model" | "dataset" | "source" | "page";
         key: string;
       };
       cookie?: never;
@@ -23806,7 +23819,7 @@ export interface operations {
               area: string | null;
               key: string;
               /** @enum {string} */
-              kind: "metric" | "model" | "dataset" | "source";
+              kind: "metric" | "model" | "dataset" | "source" | "page";
               label: string;
             };
             score: number;
