@@ -50,6 +50,7 @@
   "src/services/quality-input.test.ts",
   "src/services/query-answers.test.ts",
   "src/services/record-keys.test.ts",
+  "src/services/search-pages.test.ts",
   "src/services/slots.test.ts",
   "src/services/space-blocks.test.ts",
   "src/services/ui-core.test.ts",

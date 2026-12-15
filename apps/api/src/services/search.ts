@@ -20,7 +20,9 @@ import {
   type ReportLookup,
   type ReportVisibility,
 } from "./reports.js";
-import { visibleDatasets } from "./visibility.js";
+import { visibleDatasets, visiblePages } from "./visibility.js";
+import { mergeHits, searchPages } from "./search-pages.js";
+import type { PageCatalog } from "../access/page-catalog.js";
 import { type DatasetCatalog, ServiceError, unavailable } from "./query.js";
 import type { RateLimiter } from "./rate-limit.js";
 import { searchAnswer, type SearchAnswer } from "./search-shapes.js";
@@ -34,6 +36,8 @@ const KIND_MAP: Record<string, string[]> = {
   dataset: ["dataset"],
   term: ["term", "dimension"],
   report: ["report"],
+  // Reports of the build catalog, which searchPages finds: no catalog node.
+  page: [],
   model: ["dbt_model", "model"],
   column: ["dbt_column", "raw_column"],
   source: ["source", "resource", "raw_table"],
@@ -52,6 +56,8 @@ export type SearchDeps = {
   authorizer: Authorizer;
   catalog: DatasetCatalog;
   reports: SearchReportCatalog | ReportVisibility;
+  /** The project's pages; without them a search finds no page. */
+  pages?: Pick<PageCatalog, "shell" | "pages">;
   audit: AuditLog;
   limiter: RateLimiter;
   embedder: QueryEmbedder | null;
@@ -211,6 +217,11 @@ export function createSearchService(deps: SearchDeps): SearchService {
         "visibleReportIds" in reports
           ? await reports.visibleReportIds(principal)
           : await visibleReportIds(authorizer, reports, principal);
+      const openPages =
+        deps.pages !== undefined &&
+        (input.kinds === undefined || input.kinds.includes("page"))
+          ? await visiblePages(authorizer, deps.pages, principal)
+          : [];
       const limit = input.limit ?? 10;
       if (!Number.isInteger(limit) || limit < 1 || limit > 50)
         throw new ServiceError(
@@ -364,9 +375,8 @@ export function createSearchService(deps: SearchDeps): SearchService {
                   id.slice("report:".length),
                 ),
               });
-        answer = searchAnswer.parse({
-          answers,
-          anchors: result.hits.map((row) => ({
+        const catalogHits = searchAnswer.shape.anchors.parse(
+          result.hits.map((row) => ({
             kind: row.kind,
             id: row.id,
             name: row.name,
@@ -383,7 +393,20 @@ export function createSearchService(deps: SearchDeps): SearchService {
             score: row.score,
             from_template: row.from_template,
           })),
-          truncated: result.truncated,
+        );
+        const found = mergeHits(
+          { anchors: catalogHits, truncated: result.truncated },
+          await searchPages(client, openPages, {
+            query: input.query.trim(),
+            labels,
+            limit,
+            rank: (position) => 1 / (RRF_K + position),
+          }),
+          { limit, templates: input.include_templates === true },
+        );
+        answer = searchAnswer.parse({
+          answers,
+          ...found,
           mode,
           ...(notice !== undefined && { notice }),
         });

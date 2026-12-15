@@ -47120,7 +47120,8 @@
                               "dataset",
                               "relationship",
                               "term",
-                              "report"
+                              "report",
+                              "page"
                             ],
                             "type": "string"
                           },

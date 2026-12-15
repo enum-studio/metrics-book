@@ -25413,7 +25413,8 @@ export interface operations {
                 | "dataset"
                 | "relationship"
                 | "term"
-                | "report";
+                | "report"
+                | "page";
               labels?: string[];
               name: string;
               score: number;

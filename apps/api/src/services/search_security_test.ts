@@ -4,6 +4,7 @@ import pg from "pg";
 import { afterAll, afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createAuditLog } from "../audit/audit-log.js";
 import { createAuthorizer } from "../access/authorize.js";
+import type { CatalogPage } from "../access/page-catalog.js";
 import type { Principal } from "../access/principal.js";
 import { cerbosUrl, roleUrl } from "../../test/database.js";
 import {
@@ -422,4 +423,146 @@ it("fails closed when report Cerbos is unavailable despite visible datasets", as
   await expect(
     service.search(principal, { query: fixture.id.salesReport }),
   ).rejects.toMatchObject({ status: 503, code: "unavailable" });
+});
+
+describe("reports in search", () => {
+  const secret = "Which partner do we drop?";
+  const page = (
+    path: string,
+    audience: CatalogPage["audience"],
+    family: Partial<CatalogPage> = {},
+  ): CatalogPage => ({
+    path,
+    title: path,
+    parent: null,
+    subpages: [],
+    tab: path,
+    subtitle: "",
+    kind: "dashboard",
+    parameter: null,
+    dimension: null,
+    filters: [],
+    exports: [],
+    csv: false,
+    audience,
+    sections: [],
+    about: [
+      [
+        {
+          section: "question",
+          name: "Question",
+          origin: "core",
+          text: `${path}: ${secret}`,
+        },
+      ],
+    ],
+    ...family,
+  });
+  const OPEN = page("sales/overview", "everyone");
+  const HIDDEN = [
+    page("finance/costs", ["finance_viewer"], {
+      subpages: ["finance/costs/by-market"],
+    }),
+    // Open itself, and closed by its parent.
+    page("finance/costs/by-market", "everyone", { parent: "finance/costs" }),
+  ];
+  const service = (
+    pages: CatalogPage[],
+    authorizer = createAuthorizer(cerbosUrl()),
+  ) =>
+    createSearchService({
+      pool: {
+        connect: () => fixture.pool.connect(),
+        query: api.query.bind(api),
+      },
+      authorizer,
+      catalog: fixture.datasetCatalog,
+      reports: { names: () => [], attributes: () => Promise.resolve(null) },
+      pages: {
+        shell: { groups: [], filters: [], exports: [], csv: true },
+        pages,
+      },
+      audit: createAuditLog(auditPool, api),
+      limiter: createRateLimiter(api, { limit: 1000, windowSeconds: 86400 }),
+      embedder: null,
+    });
+  const reader = (roles: string[]) => {
+    const principal = person(roles, "search-security-");
+    principals.push(principal.id);
+    return principal;
+  };
+
+  it.each([["viewer"], ["sales_viewer"]])(
+    "answers %s as if a report they may not open did not exist",
+    async (role) => {
+      const principal = reader([role]);
+      const all = service([OPEN, ...HIDDEN]);
+      const without = service([OPEN]);
+      for (const query of [
+        "partner drop",
+        "finance/costs",
+        "page:finance/costs/by-market",
+        "finance costs market partner",
+      ])
+        for (const limit of [1, 50]) {
+          const answer = await all.search(principal, { query, limit });
+          expect(answer).toEqual(
+            await without.search(principal, { query, limit }),
+          );
+          expect(JSON.stringify(answer)).not.toContain("finance/costs:");
+        }
+      expect(
+        (
+          await all.search(principal, {
+            query: "partner drop",
+            kinds: ["page"],
+          })
+        ).anchors.map(({ id }) => id),
+      ).toEqual(["page:sales/overview"]);
+    },
+  );
+
+  it("gives a reader of the parent both, and a person without a role none", async () => {
+    const search = service([OPEN, ...HIDDEN]);
+    const ids = async (roles: string[]) =>
+      (
+        await search.search(reader(roles), {
+          query: "partner drop",
+          kinds: ["page"],
+        })
+      ).anchors.map(({ id }) => id);
+    expect((await ids(["viewer", "finance_viewer"])).sort()).toEqual([
+      "page:finance/costs",
+      "page:finance/costs/by-market",
+      "page:sales/overview",
+    ]);
+    expect(await ids([])).toEqual([]);
+  });
+
+  it("refuses when the page decision cannot be made", async () => {
+    const real = createAuthorizer(cerbosUrl());
+    const failing = {
+      ...real,
+      authorize: (...asked: Parameters<typeof real.authorize>) =>
+        asked[2].some(({ kind }) => kind === "page")
+          ? Promise.reject(new Error("cerbos is down"))
+          : real.authorize(...asked),
+    };
+    await expect(
+      service([OPEN], failing).search(reader(["admin"]), {
+        query: "partner drop",
+      }),
+    ).rejects.toMatchObject({ status: 503 });
+  });
+
+  it("finds no report for a print of one page", async () => {
+    const answer = await service([OPEN]).search(
+      {
+        ...reader(["viewer"]),
+        observePreviewCatalog: () => Promise.resolve(),
+      },
+      { query: "partner drop", kinds: ["page"] },
+    );
+    expect(answer.anchors).toEqual([]);
+  });
 });

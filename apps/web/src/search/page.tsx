@@ -33,7 +33,7 @@ const TYPES = [
   { type: "dataset", label: "Datasets", kinds: "dataset" },
   { type: "field", label: "Fields", kinds: "dimension,column" },
   { type: "model", label: "Tables", kinds: "model" },
-  { type: "report", label: "Reports", kinds: "report" },
+  { type: "report", label: "Reports", kinds: "page,report" },
 ] as const;
 
 const searchQuery = (q: string, type?: SearchState["type"]) =>
@@ -80,6 +80,8 @@ function destination(hit: Hit, term: boolean) {
     return linkOptions({ to: "/catalog/datasets/$name", params: { name } });
   if (hit.kind === "report")
     return linkOptions({ to: "/reports/$", params: { _splat: name } });
+  if (hit.kind === "page")
+    return linkOptions({ to: "/pages/$", params: { _splat: name } });
   return linkOptions({
     to: "/catalog/lineage/$node",
     params: { node: hit.id },
@@ -101,7 +103,8 @@ function linkOf(
   }
   if (term) return { kind: "term", values: { name: own } };
   if (hit.kind === "dataset") return { kind: "dataset", values: { name } };
-  if (hit.kind === "report") return { kind: "report", values: { path: name } };
+  if (hit.kind === "report" || hit.kind === "page")
+    return { kind: hit.kind, values: { path: name } };
   return { kind: "model", values: { name: hit.id } };
 }
 
@@ -257,13 +260,17 @@ export default function SearchPage() {
         ? "field"
         : hit.kind === "dbt_model"
           ? "model"
-          : hit.kind;
+          : hit.kind === "page"
+            ? "report"
+            : hit.kind;
   const metrics = tree.data?.domains.flatMap((domain) => domain.metrics);
   const titleOf = (hit: Hit) => {
     if (hit.kind === "metric") {
       const metric = metrics?.find((each) => each.name === hit.name);
       return metric?.label ?? sentence(words(hit.name));
     }
+    // A report's title is written for readers, not made from a key.
+    if (hit.kind === "page") return hit.name;
     if (hit.kind === "term") return sentence(hit.name);
     if (hit.kind === "dataset")
       return (
@@ -275,6 +282,11 @@ export default function SearchPage() {
   const hits = result.data?.anchors;
   const first = hits?.[0];
   const best = first !== undefined && first.score >= 0.5 ? first : undefined;
+  // A question finds its report by what the report is for, not by name.
+  const weak =
+    first !== undefined &&
+    best === undefined &&
+    hits?.some((hit) => hit.kind === "page") !== true;
   return (
     <div className="max-w-3xl">
       <h1 className="page-title">Search</h1>
@@ -329,7 +341,7 @@ export default function SearchPage() {
           />
         ) : (
           <>
-            {best === undefined && result.data.anchors.length > 0 && (
+            {weak && (
               <p className="text-ink-secondary">
                 No strong match. Try a metric name or another phrase.
               </p>

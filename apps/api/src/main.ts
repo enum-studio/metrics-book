@@ -440,6 +440,7 @@ const { reportService, modelTests } = live;
 const catalogService = timeService(live.catalogService, "catalog");
 const search = createSearchService({
   ...services,
+  pages,
   limiter,
   logger,
   embedder:

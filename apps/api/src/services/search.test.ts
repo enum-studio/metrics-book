@@ -20,6 +20,7 @@ import { fakeEmbedder } from "../../test/fake-embedder.js";
 import { cerbosUrl, roleUrl } from "../../test/database.js";
 import { seedCatalog, type Fixture } from "../../test/catalog-fixture.js";
 import { createRateLimiter } from "./rate-limit.js";
+import type { CatalogPage } from "../access/page-catalog.js";
 import { createSearchService, type SearchDeps } from "./search.js";
 
 const migrator = new pg.Pool({ connectionString: roleUrl("migrator") });
@@ -95,6 +96,138 @@ async function putSearchData(
       ],
     );
 }
+
+const about = (question: string, decision: string, action: string) => [
+  Object.entries({ question, decision, action }).map(([section, text]) => ({
+    section,
+    name: section,
+    origin: "core" as const,
+    text,
+  })),
+];
+const page = (
+  path: string,
+  title: string,
+  rest: Partial<CatalogPage> = {},
+): CatalogPage => ({
+  path,
+  title,
+  parent: null,
+  subpages: [],
+  tab: title,
+  subtitle: "The last 12 months.",
+  kind: "dashboard",
+  parameter: null,
+  dimension: null,
+  filters: [],
+  exports: [],
+  csv: false,
+  audience: "everyone",
+  sections: [],
+  ...rest,
+});
+const recruiting = about(
+  "Where are we short of partners?",
+  "The areas to recruit in next.",
+  "Give each area to a manager.",
+);
+const PAGES = [
+  page("partners/gaps", "Partner gaps", {
+    about: recruiting,
+    subpages: ["partners/gaps/by-city"],
+    labels: ["partners"],
+  }),
+  // Its own answers are its parent's, as mb build writes them.
+  page("partners/gaps/by-city", "By city", {
+    parent: "partners/gaps",
+    about: recruiting,
+  }),
+  page("sales/orders", "Late orders", {
+    about: about(
+      "Which orders wait?",
+      "The orders to chase.",
+      "Call the warehouse.",
+    ),
+  }),
+  page("sales/plain", "Weekly sales"),
+  page("guides/recruit", "Recruit partners in an area", { kind: "guide" }),
+];
+
+describe("search over the reports", () => {
+  const find = async (
+    query: string,
+    input: { kinds?: string[]; labels?: string[]; limit?: number } = {},
+  ) =>
+    dependencies(null, {
+      pages: {
+        shell: { groups: [], filters: [], exports: [], csv: true },
+        pages: PAGES,
+      },
+    }).search(principal(), { query, kinds: ["page"], ...input });
+  const ids = async (...asked: Parameters<typeof find>) =>
+    (await find(...asked)).anchors.map(({ id }) => id);
+
+  it("finds a report by a question in the reader's own words", async () => {
+    const answer = await find("which area should we recruit in next");
+    expect(answer.anchors).toEqual([
+      {
+        kind: "page",
+        id: "page:partners/gaps",
+        name: "Partner gaps",
+        summary: "Where are we short of partners?",
+        aliases: [],
+        labels: ["partners"],
+        score: 1 / 61,
+        from_template: false,
+      },
+    ]);
+    expect(answer.truncated).toBe(false);
+  });
+
+  it("needs half of the words, and both of two", async () => {
+    // area, recruit, warehouse and tomorrow: two of four.
+    expect(await ids("recruiting areas warehouse tomorrow")).toEqual([
+      "page:partners/gaps",
+    ]);
+    expect(await ids("recruit tomorrow")).toEqual([]);
+    expect(await ids("recruit areas")).toEqual(["page:partners/gaps"]);
+    expect(await ids("which should we")).toEqual([]);
+  });
+
+  it("puts a report named exactly so first, with the score of an exact name", async () => {
+    const answer = await find("late ORDERS");
+    expect(answer.anchors[0]?.id).toBe("page:sales/orders");
+    expect(answer.anchors[0]?.score).toBeGreaterThanOrEqual(1);
+    expect(await ids("sales/plain")).toEqual(["page:sales/plain"]);
+  });
+
+  it("finds a sub page by its title and shows the subtitle without answers", async () => {
+    expect(await ids("by city")).toEqual(["page:partners/gaps/by-city"]);
+    expect((await find("weekly sales")).anchors[0]?.summary).toBe(
+      "The last 12 months.",
+    );
+  });
+
+  it("filters by label and kind, and says when more match", async () => {
+    expect(await ids("recruit areas", { labels: ["sales"] })).toEqual([]);
+    expect(await ids("recruit areas", { labels: ["partners"] })).toEqual([
+      "page:partners/gaps",
+    ]);
+    expect(await ids("recruit areas", { kinds: ["metric"] })).toEqual([]);
+    const cut = await find("orders recruit", { limit: 1 });
+    expect(cut.anchors).toEqual([]);
+    const two = await find("late area orders recruit", { limit: 1 });
+    expect(two.anchors).toHaveLength(1);
+    expect(two.truncated).toBe(true);
+  });
+
+  it.each(["' | & !", "back\\slash 'quoted'", "C:\\reports\\area"])(
+    "reads %j as text, never as a search expression",
+    async (query) => {
+      expect(await ids(query)).toEqual([]);
+    },
+  );
+});
 
 describe("catalog search", () => {
   it("omits the Markdown heading from a dbt model's plain text summary", async () => {
