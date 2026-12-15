@@ -20,6 +20,11 @@ import { createConnections } from "./connections.js";
 import { notFound, ServiceError } from "./query.js";
 import type { Authorizer } from "../access/authorize.js";
 import { shapeKey } from "../access/reader-shape.js";
+import {
+  adminTarget,
+  mayImpersonate,
+  type ImpersonationRules,
+} from "../auth/impersonation-target.js";
 import { unmasks, validPolicyTag } from "./policy-tag-catalog.js";
 
 // Old audit rows include plain reasons. Unknown evidence must remain visibly unproven.
@@ -71,6 +76,18 @@ export const peopleQuery = z.strictObject({
     )
     .optional(),
 });
+/** Why the reader can or cannot impersonate someone in the people list. */
+const IMPERSONATE = [
+  "allowed",
+  "yourself",
+  "admin",
+  "suspended",
+  "no_account",
+  "no_access",
+  "undecided",
+  "not_permitted",
+] as const;
+type Impersonate = (typeof IMPERSONATE)[number];
 export const peoplePage = z.object({
   people: z.array(
     z.object({
@@ -79,6 +96,11 @@ export const peoplePage = z.object({
       title: z.string().nullable(),
       verified: z.boolean().nullable(),
       suspended: z.boolean(),
+      impersonate: z
+        .enum(IMPERSONATE)
+        .describe(
+          "Whether the reader can impersonate this person now, or why not: yourself, admin (holds any admin action), suspended, no_account (never let in), no_access (no role now), undecided (the list could not ask, so only the start can tell), not_permitted (the reader may impersonate nobody, or is not signed in through the browser). The start decides again.",
+        ),
       access_now: z.enum(["allow", "deny"]).nullable(),
       roles: z.array(z.string()),
       rules: z.array(z.number()),
@@ -143,7 +165,13 @@ export const serviceAccountsResult = z.object({
 export const TAG_READER_LIMIT = 200;
 /** Most different grants one answer asks Cerbos about, a few at a time. */
 const TAG_GRANT_LIMIT = 400;
-const TAG_GRANT_BATCH = 4;
+const GRANT_BATCH = 4;
+/**
+ * Most different grants one page of the people list asks about. Each takes a
+ * plan per admin action, and the plans share their slots with every data
+ * request, so whoever is past it is `undecided`.
+ */
+const IMPERSONATE_GRANT_LIMIT = 50;
 export const policyTagPeople = z.object({
   /** People who can sign in and see the tag's real values. */
   people: z.array(
@@ -187,8 +215,76 @@ export const heldRoles =
     ];
   };
 
+/**
+ * Whether the reader can impersonate each person, by the rules the start
+ * itself asks (auth/impersonation-target.ts). People who hold the same roles
+ * and attributes are asked about once, a few grants at a time, so a policy
+ * that names one person by id shows only at the start, which asks about that
+ * person alone. A plan Cerbos cannot give, or a policy file nobody can read,
+ * leaves the rest undecided: an admin still needs the list, to suspend someone.
+ */
+async function impersonateAnswers(
+  rules: ImpersonationRules,
+  reader: Principal,
+  people: readonly {
+    id: string | null;
+    suspended: boolean;
+    grant: z.infer<typeof grantShape>;
+  }[],
+  undecided: (cause: unknown) => void,
+): Promise<Impersonate[]> {
+  if (
+    reader.kind !== "person" ||
+    reader.via !== "browser" ||
+    !(await mayImpersonate(rules, reader))
+  )
+    return people.map(() => "not_permitted");
+  const known = people.map(({ id, suspended, grant }): Impersonate | null =>
+    id === null
+      ? "no_account"
+      : id === reader.id
+        ? "yourself"
+        : suspended
+          ? "suspended"
+          : grant.roles.length === 0
+            ? "no_access"
+            : null,
+  );
+  const asked = new Map<string, Principal>();
+  people.forEach(({ id, grant }, position) => {
+    if (id !== null && known[position] === null)
+      asked.set(shapeKey(grant), {
+        kind: "person",
+        id,
+        ...grant,
+        via: "browser",
+        client_id: null,
+      });
+  });
+  const answers = new Map<string, Impersonate>();
+  const grants = [...asked].slice(0, IMPERSONATE_GRANT_LIMIT);
+  try {
+    const isAdmin = adminTarget(rules);
+    for (let start = 0; start < grants.length; start += GRANT_BATCH)
+      await Promise.all(
+        grants.slice(start, start + GRANT_BATCH).map(async ([key, target]) => {
+          answers.set(key, (await isAdmin(target)) ? "admin" : "allowed");
+        }),
+      );
+  } catch (cause) {
+    // Whoever has no answer yet is undecided, and the start decides.
+    undecided(cause);
+  }
+  return people.map(
+    ({ grant }, position) =>
+      known[position] ?? answers.get(shapeKey(grant)) ?? "undecided",
+  );
+}
+
 export function createAdminPeople(deps: {
   authorizer: Authorizer;
+  /** Admin actions the project's policies add; the start reads them too. */
+  adminActions?: () => readonly string[];
   pool: Pool;
   access: ProjectAccess;
   act: AdminActions;
@@ -283,8 +379,24 @@ export function createAdminPeople(deps: {
             )
           ).rows,
         );
+        const listed = rows.slice(0, limit);
+        const impersonate = await impersonateAnswers(
+          deps,
+          principal,
+          listed.map((row) => ({
+            id: row.id,
+            suspended: row.facts?.banned === true,
+            grant: grantShape.parse(row.current_access),
+          })),
+          (cause) => {
+            deps.logger.error("Impersonation answers failed", {
+              request_id: requestId,
+              error: cause instanceof Error ? cause.name : typeof cause,
+            });
+          },
+        );
         return {
-          people: rows.slice(0, limit).map((row) => {
+          people: listed.map((row, position) => {
             const evidence = signInEvidence(row.reason);
             const current = z
               .object({ assignments: z.array(assignmentEvidence) })
@@ -295,6 +407,7 @@ export function createAdminPeople(deps: {
               email: row.email,
               title: row.title,
               suspended: row.facts?.banned === true,
+              impersonate: impersonate[position] ?? "not_permitted",
               access_now:
                 row.id === null ? null : roles.length > 0 ? "allow" : "deny",
               assignments: evidence?.assignments ?? [],
@@ -505,10 +618,10 @@ export function createAdminPeople(deps: {
           const grants = new Map(holders.map((each) => [keyOf(each), each]));
           const asked = [...grants].slice(0, TAG_GRANT_LIMIT);
           const unmasked = new Set<string>();
-          for (let start = 0; start < asked.length; start += TAG_GRANT_BATCH)
+          for (let start = 0; start < asked.length; start += GRANT_BATCH)
             await Promise.all(
               asked
-                .slice(start, start + TAG_GRANT_BATCH)
+                .slice(start, start + GRANT_BATCH)
                 .map(async ([key, { kind, grant }]) => {
                   if (await unmasks(deps.authorizer, tag, { kind, ...grant }))
                     unmasked.add(key);

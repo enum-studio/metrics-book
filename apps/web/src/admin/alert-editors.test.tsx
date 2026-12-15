@@ -27,6 +27,7 @@ const person = (email: string, title: string | null, roles = ["finance"]) => ({
   rule_matches: [],
   rules: [],
   suspended: false,
+  impersonate: "allowed" as const,
   title,
   verified: true,
 });

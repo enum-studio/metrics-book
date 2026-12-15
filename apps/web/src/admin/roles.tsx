@@ -21,7 +21,7 @@ const OPS = {
 } as const;
 const ADMIN = {
   manage_access: "decides who has access",
-  impersonate: "views the app as other people",
+  impersonate: "impersonates other people",
   manage_credentials: "makes keys for service accounts",
   revoke_connection: "disconnects apps",
   read_access: "reads who has access",
@@ -69,7 +69,7 @@ export function meaningOf(
     Object.keys(ADMIN).length === role.admin_actions.length &&
     Object.keys(OPS).length === role.ops_actions.length;
   if (everything)
-    return "Decides who has access, sees everything and can view the app as other people.";
+    return "Decides who has access, sees everything and can impersonate other people.";
   const own = (kind: "pages" | "reports" | "actions" | "record_types") =>
     role[kind].filter(
       (name) => !project.roles.every((each) => each[kind].includes(name)),

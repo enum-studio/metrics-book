@@ -269,7 +269,9 @@ it("suspends a person from the screen, who is refused, and unsuspends them after
     `select ban_reason from "user" where email = 'held@example.com'`,
   );
   expect(stored.rows).toEqual([{ ban_reason: "Left the team" }]);
-  await check(panel.getByRole("button", { name: "View as" })).toHaveCount(0);
+  await check(
+    panel.getByRole("button", { name: "Impersonate held@example.com" }),
+  ).toHaveAttribute("aria-disabled", "true");
   await panel.getByRole("button", { name: "Unsuspend" }).click();
   form = modal(page, "Unsuspend held@example.com?");
   await check(form).toContainText("Their old sessions stay ended.");
@@ -319,18 +321,24 @@ async function verifyReturnedAdmin(page: Page) {
   await check(page.getByRole("table", { name: "People" })).toBeVisible();
 }
 
-it("views as a person read only on every screen and returns", async () => {
+it("impersonates a person from the list, read only on every screen and returns", async () => {
   const page = await context.newPage();
   const own = await viewer(page, "reader@example.com");
-  await (
-    await openPerson(page, "reader@example.com")
-  )
-    .getByRole("button", { name: "View as" })
+  await page.goto("/admin/people");
+  // The admin's own row answers with the reason, and starts nothing.
+  const self = page.getByRole("button", {
+    name: "Impersonate dev@metrics-book.test",
+  });
+  await check(self).toHaveAttribute("aria-disabled", "true");
+  await self.hover();
+  await check(page.getByRole("note")).toHaveText("This is you.");
+  await page
+    .getByRole("button", { name: "Impersonate reader@example.com" })
     .click();
   await page.waitForURL((url) => url.pathname === "/");
-  const banner = page.getByRole("status").filter({ hasText: "Viewing as" });
+  const banner = page.getByRole("status").filter({ hasText: "Impersonating" });
   await check(banner).toContainText(
-    "Viewing as reader@example.com. Read only.",
+    "Impersonating reader@example.com. Read only.",
   );
   await check(banner).toContainText("minutes left");
   // While viewing, the account link shows the person viewed and still opens Settings.
@@ -362,7 +370,7 @@ it("views as a person read only on every screen and returns", async () => {
   // The theme still switches on screen; nothing of theirs is saved.
   await page.getByRole("button", { name: /^Switch to / }).click();
   await check(page.getByRole("alert")).toHaveCount(0);
-  await page.getByRole("button", { name: "Return to your account" }).click();
+  await page.getByRole("button", { name: "Exit impersonation" }).click();
   await page.waitForURL((url) => url.pathname === "/");
   await check(banner).toHaveCount(0);
   await verifyReturnedAdmin(page);
@@ -372,10 +380,10 @@ it("views as a person read only on every screen and returns", async () => {
 it("says the view ended at its deadline and still returns", async () => {
   const page = await context.newPage();
   const own = await viewer(page, "late@example.com");
-  await (
-    await openPerson(page, "late@example.com")
-  )
-    .getByRole("button", { name: "View as" })
+  await openPerson(page, "late@example.com");
+  await page
+    .getByRole("dialog")
+    .getByRole("button", { name: "Impersonate late@example.com" })
     .click();
   await page.waitForURL((url) => url.pathname === "/");
   const expired = await migrator.query(
@@ -389,10 +397,8 @@ it("says the view ended at its deadline and still returns", async () => {
   expect(expired.rowCount).toBe(1);
   // The next request is refused as read only, and the banner says why.
   await page.getByRole("link", { name: "Data sources", exact: true }).click();
-  await check(
-    page.getByText("Your view as another person has ended."),
-  ).toBeVisible();
-  await page.getByRole("button", { name: "Return to your account" }).click();
+  await check(page.getByText("Impersonation has ended.")).toBeVisible();
+  await page.getByRole("button", { name: "Exit impersonation" }).click();
   await page.waitForURL((url) => url.pathname === "/");
   await verifyReturnedAdmin(page);
   await own.close();
@@ -466,15 +472,15 @@ it("shows People and the banner at every size, light and dark", async () => {
     }
   }
   await page.setViewportSize({ width: 375, height: 812 });
-  await (
-    await openPerson(page, "shown@example.com")
-  )
-    .getByRole("button", { name: "View as" })
+  await openPerson(page, "shown@example.com");
+  await page
+    .getByRole("dialog")
+    .getByRole("button", { name: "Impersonate shown@example.com" })
     .click();
   await page.waitForURL((url) => url.pathname === "/");
   // Their home is short with nothing pinned; the catalog scrolls.
   await page.goto("/catalog");
-  const banner = page.getByRole("status").filter({ hasText: "Viewing as" });
+  const banner = page.getByRole("status").filter({ hasText: "Impersonating" });
   for (const scheme of ["light", "dark"] as const) {
     await page.emulateMedia({ colorScheme: scheme });
     for (const width of [375, 1280]) {
@@ -497,7 +503,7 @@ it("shows People and the banner at every size, light and dark", async () => {
       });
       expect(scrolled).toBeGreaterThan(0);
       expect(top).toBe(0);
-      // The View as click left the cursor where Return now sits on a phone.
+      // The Impersonate click left the cursor where Exit now sits on a phone.
       await page.mouse.move(0, 400);
       await page.screenshot({
         path: join(output, `banner-${scheme}-${String(width)}.png`),
@@ -505,7 +511,7 @@ it("shows People and the banner at every size, light and dark", async () => {
       });
     }
   }
-  await page.getByRole("button", { name: "Return to your account" }).click();
+  await page.getByRole("button", { name: "Exit impersonation" }).click();
   await page.waitForURL((url) => url.pathname === "/");
   await own.close();
 }, 120_000);

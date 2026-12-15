@@ -401,7 +401,7 @@ targets identically. The actor must be a current admin allowed by Cerbos
 `impersonate`; the target's last provider facts are used, never invented.
 After the actor's Cerbos decision, create the target session through Better
 Auth's internal adapter with `impersonatedBy` and an explicit expiry; use its
-cookie helpers for the signed original-session cookie and Return. No projected
+cookie helpers for the signed original-session cookie and Exit. No projected
 plugin role or call to the role-based impersonation endpoint is needed. A
 15-minute hard limit also ends when the original session expires or is revoked,
 the actor loses admin, the target loses admission or either person is suspended.
@@ -413,7 +413,7 @@ authenticated session-context requests, including denials, audit both people.
 Data requests retain their existing per-resource Cerbos checks. Static code
 requests need no extra policy or data audit. The authenticated shell context
 enforces expiry and supplies the banner before any data screen loads:
-"Viewing as ADDRESS. Read only. Return to your account", with actor,
+"Impersonating ADDRESS. Read only." and Exit, with actor,
 target and remaining time from the server. Every screen and frame must show
 the context. No CLI credential or response carries an impersonation context.
 
@@ -431,7 +431,7 @@ They would expose or revoke the target's real sessions; they are not control
 exits. The rule applies before the request reaches Better Auth's served routes.
 
 Stop ends only the caller's browser impersonation, so an expired or demoted
-actor can always exit. Return uses Better Auth's cookie helpers when the original
+actor can always exit. Exit uses Better Auth's cookie helpers when the original
 session is still valid; otherwise clear impersonation cookies and go to sign-in.
 An expired target cookie must not trap Return behind target admission.
 Impersonation ends at its hard expiry on the next authenticated request.

@@ -1,12 +1,11 @@
-import { useMutation } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import { Hint } from "../shell/hint";
 import { CopyValue } from "../shell/page";
 import { SideSheet } from "../shell/side-sheet";
 import { sentence } from "../shell/text";
-import { viewAs } from "../shell/viewing";
 import { expired, type Assignment } from "./access";
 import { admits } from "./access-forms";
+import { ImpersonateButton, useImpersonate } from "./impersonate";
 import { STATUS_WORDS, type Entry, type Status } from "./people-list";
 import { useRoles } from "./roles";
 import { BUTTON, Refused, stamp } from "./ui";
@@ -151,7 +150,7 @@ export function PersonPanel({
   onClose: () => void;
 }) {
   const { email, person, own, status } = entry;
-  const view = useMutation({ mutationFn: viewAs });
+  const start = useImpersonate();
   const id = person?.id ?? null;
   // A domain or group rule made since the last sign-in is in no record yet.
   // An open invitation gives nothing yet, so it explains no role they hold.
@@ -163,6 +162,10 @@ export function PersonPanel({
   const unexplained =
     person?.roles.filter((role) => !explained.has(role)) ?? [];
   const several = own.length > 1;
+  // The api tests every rule against the address, so it can say what is still
+  // missing. For someone whose roles are all shown above, it adds nothing.
+  const unclear =
+    (status !== "active" && status !== "suspended") || unexplained.length > 0;
   return (
     <SideSheet
       label={email}
@@ -292,30 +295,20 @@ export function PersonPanel({
         </section>
         <div className="flex flex-col gap-2">
           <span className="flex flex-wrap gap-2">
-            {/* The api refuses a suspended person as it does a missing one. */}
-            {id !== null && !isSelf && person?.suspended !== true && (
+            <ImpersonateButton entry={entry} start={start} />
+            {unclear && (
               <button
                 type="button"
                 className={BUTTON}
-                disabled={view.isPending}
                 onClick={() => {
-                  view.mutate(id);
+                  onAct({ kind: "test", email });
                 }}
               >
-                View as
+                Check access
               </button>
             )}
-            <button
-              type="button"
-              className={BUTTON}
-              onClick={() => {
-                onAct({ kind: "test", email });
-              }}
-            >
-              Check access
-            </button>
           </span>
-          <Refused error={view.error} />
+          <Refused error={start.error} />
         </div>
         {((id !== null && !isSelf) || own.length > 0) && (
           <div className="flex flex-wrap gap-2 border-t border-border pt-4">

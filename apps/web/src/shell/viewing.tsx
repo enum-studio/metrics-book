@@ -22,7 +22,7 @@ export type Viewing = Pick<
 
 /**
  * Whom this browser views as: null on its own account, "ended" once the view
- * ran out or lost its permission, when the api refuses everything but Return.
+ * ran out or lost its permission, when the api refuses everything but Exit.
  */
 export const viewingQuery = queryOptions({
   queryKey: ["viewing-as"],
@@ -125,7 +125,7 @@ export function ViewingBanner() {
   const minutes = useMinutesLeft(viewing, dataUpdatedAt);
   const back = useMutation({ mutationFn: returnToOwnAccount });
   // The server may hold a view this browser never heard of: once a check has
-  // failed and none has answered, say so, with Return, through any retry.
+  // failed and none has answered, say so, with Exit, through any retry.
   const unchecked = viewing === undefined && errorUpdatedAt > 0;
   const shown = unchecked || (viewing !== undefined && viewing !== null);
   useEffect(() => {
@@ -165,16 +165,16 @@ export function ViewingBanner() {
         {viewing === undefined ? (
           <>
             <span className="block sm:inline">
-              Your view as another person could not be checked.
+              Impersonation could not be checked.
             </span>{" "}
-            <span className="block sm:inline">Return if you started one.</span>
+            <span className="block sm:inline">Exit if you started it.</span>
           </>
         ) : viewing === "ended" ? (
-          "Your view as another person has ended."
+          "Impersonation has ended."
         ) : (
           <>
             <span className="block truncate sm:inline">
-              Viewing as <strong>{viewing.target.email}</strong>.
+              Impersonating <strong>{viewing.target.email}</strong>.
             </span>{" "}
             <span className="block sm:inline">
               Read only.{" "}
@@ -196,14 +196,12 @@ export function ViewingBanner() {
         type="button"
         className="mb-button shrink-0"
         disabled={back.isPending}
-        aria-label="Return to your account"
+        aria-label="Exit impersonation"
         onClick={() => {
           back.mutate();
         }}
       >
-        <span>
-          Return<span className="hidden sm:inline"> to your account</span>
-        </span>
+        Exit
       </button>
     </div>
   );

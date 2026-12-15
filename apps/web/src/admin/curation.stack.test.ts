@@ -103,7 +103,7 @@ const teamLink = (page: Page, role: string) =>
     .filter({ visible: true });
 /** The bar that says whose view this is; the shell's notice region is a status too. */
 function viewingBar(page: Page) {
-  return page.getByRole("status").filter({ hasText: "Viewing as" });
+  return page.getByRole("status").filter({ hasText: "Impersonating" });
 }
 
 async function shots(page: Page, state: string) {
@@ -436,9 +436,8 @@ it("shows loading and a real API failure, then a read-only team home while viewi
   await member.close();
   await page.goto("/admin/people");
   await page
-    .getByRole("button", { name: "team@example.com", exact: true })
+    .getByRole("button", { name: "Impersonate team@example.com" })
     .click();
-  await page.getByRole("button", { name: "View as", exact: true }).click();
   await page.waitForURL((url) => url.pathname === "/");
   await check(
     page.getByRole("heading", { name: "Your team · Sales team", exact: true }),
@@ -460,10 +459,10 @@ it("shows loading and a real API failure, then a read-only team home while viewi
   ).toHaveCount(0);
   await shots(page, "member-refused");
   await check(page.getByRole("alert")).toContainText(
-    "Curation is read only while viewing as another person.",
+    "Curation is read only while impersonating.",
   );
   await check(
-    page.getByText("Return to your own account.", { exact: true }),
+    page.getByText("Exit impersonation first.", { exact: true }),
   ).toHaveCount(1);
   // shots() ends at 375, where the top bar names Catalog and its crumb steps aside.
   await page.setViewportSize({ width: 1280, height: 900 });
@@ -509,7 +508,7 @@ it("shows loading and a real API failure, then a read-only team home while viewi
   await followCatalog(
     "/catalog/lineage/dbt_model:fct_orders_base__order_lines",
   );
-  await page.getByRole("button", { name: "Return to your account" }).click();
+  await page.getByRole("button", { name: "Exit impersonation" }).click();
   await page.waitForURL("**/catalog");
 }, 90_000);
 
