@@ -7,7 +7,15 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 ## Unreleased
 
-A `map` block takes `places`, the places it shows in street detail:
+A `map` block with `places` is now a street map: roads, water, parks, districts
+and place names in the brand's colours, in light and dark. A picker flies to each
+place. The list beside the map follows the area on screen, and a reader can
+search it, choose a category, and sort or filter it by any of the block's
+metrics. Opening a point shows its linked page in the same panel. `image` names a
+dimension that holds a small photo of each point for the list. A map without
+`places` looks as before.
+
+`places` lists the places to show in street detail:
 `{name: Lisbon, bounds: {west: -9.25, south: 38.68, east: -9.08, north: 38.80}}`.
 A new job, `map_tiles`, cuts their tiles from a daily build of OpenStreetMap
 and stores them in Postgres, and the api serves them at

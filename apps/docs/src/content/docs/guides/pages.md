@@ -297,6 +297,18 @@ List the places the map is about in `places`, and the map shows their streets, w
         bounds: {west: -8.70, south: 41.12, east: -8.55, north: 41.19}
 ```
 
+The map opens on the first place, and a picker flies to the others. When the page's filters leave the open place empty, the map moves to where the points are. The chosen place is kept in the page's address, and a PDF or PowerPoint opens on it.
+
+Beside the map, or in a sheet over it on a phone, a list shows the points in the area on screen and changes as the reader pans and zooms. The reader can search it by name, choose a category, sort it by any of the block's metrics, and set a lowest and highest value for each. Opening a point shows its numbers and, with `link`, the linked page's own blocks in the same panel. A browser without WebGL 2 shows the plain map instead.
+
+Set `image` to show a small photo of each point in the list:
+
+```yaml
+    image: store_photos.thumbnail_image
+```
+
+It names a dimension of the map's dataset whose value is the picture itself as text: `data:image/webp;base64,` and the image, or the same with `png` or `jpeg`. A thumbnail of 120 by 90 pixels takes a few thousand characters; the map ignores anything past 200,000. The photo may sit in a model of its own with one row per point, so other queries never read it. The browser reads photos only for the points the list shows. A point without one shows an icon for its category.
+
 The map opens on the first place. Give 1 to 30 places, each with its own name of at most 60 characters and bounds of 0.01 to 5 degrees on a side. `mb check` refuses a name used twice, bounds that are turned around and a side outside those limits with `pages.map_places`.
 
 The tiles are cut from OpenStreetMap by the `map_tiles` job and served by your own stack, so opening a page never loads anything from another site. After a deploy that adds or moves a place, the running worker fetches them when it is next idle, which takes seconds for a city. Until then, the map shows no streets. The job keeps the set for 90 days and then fetches a newer one. All the pages' places share one set, up to `MAP_TILES_MAX_BYTES` ([settings](/docs/deploy/vm/)).
