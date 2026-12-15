@@ -2,8 +2,8 @@ import { Link } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 import { Breadcrumbs, catalogCrumb } from "../shell/page";
 import { EmptyState } from "../shell/states";
-import type { Domain } from "../shell/tree";
 import { DefinitionRows } from "./definition-rows";
+import { type Domain, REST } from "./folders";
 import { ListFilter, matches } from "./list-filter";
 import { counted, folderOf } from "./metrics";
 
@@ -15,9 +15,6 @@ type Folder<Item> = {
   group: string;
   items: Item[];
 };
-
-/** The folder of everything that names no folder of its own. */
-const REST = "domain:";
 
 const countOf = <Item,>(domain: Domain<Item>): number =>
   domain.domains.reduce(
