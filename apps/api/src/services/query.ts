@@ -1643,7 +1643,6 @@ export function createQueryService(deps: QueryDeps): QueryService {
     bytes: 4 * 1024 * 1024,
     charge: (sql) => sql.length * 2,
   });
-  const metricCompiles = new Map<string, Promise<string>>();
   /**
    * Decides a metric's own value as a query of it is, without running one. A
    * query that shows the metric's targets passes what it holds already: its
@@ -1674,24 +1673,8 @@ export function createQueryService(deps: QueryDeps): QueryService {
       ]);
       const kept = digest === undefined ? undefined : metricSql.get(key);
       if (kept !== undefined) return kept;
-      // Tiles of one page ask for the same metric at once: one compile, which
-      // outlives any one of them.
-      let running = metricCompiles.get(key);
-      if (running === undefined) {
-        const limit = AbortSignal.timeout(engine.timeoutMs);
-        const run = () =>
-          engine
-            .compile({ dataset, aql, signal: limit })
-            .then(({ sql }) => sql);
-        running = (within.gate ? within.gate(run, limit) : run()).finally(() =>
-          metricCompiles.delete(key),
-        );
-        // A caller whose deadline passed no longer waits for its failure.
-        running.catch(() => undefined);
-        metricCompiles.set(key, running);
-      }
-      await joinFlight(running, deadline);
-      const sql = await running;
+      const run = () => engine.compile({ dataset, aql, signal: deadline });
+      const { sql } = await (within.gate ? within.gate(run, deadline) : run());
       if (digest !== undefined) fresh = { key, sql };
       return sql;
     };

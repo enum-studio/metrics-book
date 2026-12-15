@@ -226,12 +226,12 @@ type TagCatalog = {
   own: Columns;
   /**
    * Every name that shows a metric's targets, `plan_<metric>` and
-   * `plan_variance_of_<metric>`, with the metric they are set for, whether or
-   * not the catalog lists it yet. The metric's tags sit on no column of the
+   * `plan_variance_of_<metric>`, with each metric it may be read as, whether
+   * or not the catalog lists the name yet. The metric's tags sit on no column of the
    * published targets, so a query that names one is decided by the metric's
    * own value too (QueryMasking.targets).
    */
-  targets: Map<string, TargetOf>;
+  targets: Map<string, TargetOf[]>;
   all: Set<string>;
   /**
    * Each column the served run's lineage step flags, by column name folded:
@@ -403,13 +403,16 @@ async function tagCatalog(
       dimensions.set(node.id, { tags, unfit });
     } else if (node.kind === "metric") {
       const [owner, name = ""] = splitId(node.id, "metric");
-      // A metric's name is one dataset's alone, and a target is set on it.
-      for (const prefix of TARGET_PREFIXES)
-        catalog.targets.set(fold(`${prefix}${name}`), {
-          metric: name,
-          dataset: owner ?? "",
-          tags: [...tags, ...unfit],
-        });
+      // A project metric's name is one dataset's alone, and a target is set on
+      // it. A template's copy of the metric holds no target.
+      if (node.id.startsWith("metric:"))
+        for (const prefix of TARGET_PREFIXES) {
+          const shown = fold(`${prefix}${name}`);
+          catalog.targets.set(shown, [
+            ...(catalog.targets.get(shown) ?? []),
+            { metric: name, dataset: owner ?? "", tags: [...tags, ...unfit] },
+          ]);
+        }
       if (owner !== dataset) continue;
       catalog.listed.add(fold(name));
       catalog.metrics.add(fold(name));
@@ -1835,22 +1838,19 @@ async function readMasking(
       if (catalog.targets.size === 0) return;
       const texts = queryTexts({ aql, input });
       const words = fieldWords(catalog);
-      const named = [...catalog.targets].filter(([name]) =>
-        texts.some((text) => text.includes(name) && names(text, name, words)),
-      );
-      const values = await Promise.all(
-        named.map(([, { dataset: held, metric }]) => valueOf(held, metric)),
-      );
-      for (const [index, [name, { metric }]] of named.entries()) {
-        const value = values[index];
-        if (value === undefined) continue;
-        if (value.refusal !== null) {
-          if (value.masking) record(value.masking);
-          throw withheldTargets(name, metric, value.refusal);
+      for (const [name, bases] of catalog.targets) {
+        if (
+          !texts.some((text) => text.includes(name) && names(text, name, words))
+        )
+          continue;
+        for (const { dataset: held, metric } of bases) {
+          const value = await valueOf(held, metric);
+          // Kept with the answer, so a later read of it decides them again.
+          if (value.masking)
+            await decide([...value.masking.unmasked, ...value.masking.masked]);
+          if (value.refusal !== null)
+            throw withheldTargets(name, metric, value.refusal);
         }
-        // Kept with the answer, so a later read of it decides them again.
-        if (value.masking)
-          await decide([...value.masking.unmasked, ...value.masking.masked]);
       }
     },
     async passthrough(aql, input) {
@@ -2131,8 +2131,9 @@ export async function withheldMetric(
       ]),
     ].sort();
     // Targets are withheld with the value of the metric they are set for.
-    const base = catalog.targets.get(name);
-    tags.push(...(base?.tags ?? []).filter((tag) => !tags.includes(tag)));
+    const bases = catalog.targets.get(name) ?? [];
+    for (const tag of bases.flatMap((base) => base.tags))
+      if (!tags.includes(tag)) tags.push(tag);
     if (tags.length === 0) return null;
     const decisions =
       context.decisions ??
@@ -2145,14 +2146,16 @@ export async function withheldMetric(
         !decision.unmasked &&
         (decision.policy.aggregates === "deny" ||
           decision.policy.mask === "deny")
-      )
-        return base?.tags.includes(tag)
+      ) {
+        const base = bases.find((each) => each.tags.includes(tag));
+        return base
           ? withheldTargets(
               metric,
               base.metric,
               refusal("masked_field_use", base.metric, decision.policy),
             )
           : refusal("masked_field_use", metric, decision.policy);
+      }
     }
     return null;
   } catch (error) {

@@ -208,6 +208,11 @@ the column or a plan metric under another name, in a sync, and in the mart's
 preview. A project that tags a metric it sets targets for gives those targets a
 column of their own in the plan and tags it.
 
+Two more limits. A metric added by a publish is known only from the next catalog
+sync, so until then its `plan_` metrics follow their own columns. And a plan
+metric published in another dataset than its metric is open to that dataset's
+readers, unless a policy tag withholds the metric: keep the pair together.
+
 Stops being right when a target may be shown to people who may not see the
 value, such as a public goal on a private number. That is then a setting of the
 record type.

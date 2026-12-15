@@ -9766,7 +9766,10 @@ Extends "Period records and budget owners". The decision is in
   against that column and filter it to one metric. That query, a metric that
   reads the column or a plan metric under another name, a sync and the mart's
   preview follow the column's tag alone. A project that restricts a metric with
-  targets puts its targets in a column of their own and tags it.
+  targets puts its targets in a column of their own and tags it. A metric
+  added by a publish is covered from the next catalog sync. A plan metric in
+  another dataset than its metric is open to that dataset's readers, unless a
+  policy tag withholds the metric.
 - **Tests.** `target-access_security_test.ts` on real Postgres and Cerbos, and
   "a metric that shows targets" in `query-masking_security_test.ts` with anfra.
 

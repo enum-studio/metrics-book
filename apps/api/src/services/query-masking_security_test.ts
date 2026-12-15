@@ -1183,6 +1183,12 @@ describe("a metric that shows targets", () => {
       metric(name, name === tagged ? ["cost"] : []),
       metric(`plan_${name}`),
       metric(`plan_variance_of_${name}`),
+      // The template library lists its own copy of a metric, which holds no
+      // target and decides nothing.
+      {
+        ...metric(name),
+        id: `template:ecommerce@1/metric:another_dataset.${name}`,
+      },
     ]);
   const explore = (name: string) => `explore { measures { v: ${name} } }`;
   const costReader = () => caller(["viewer", "cost_reader"]);
@@ -1220,6 +1226,22 @@ describe("a metric that shows targets", () => {
           aql: explore(`plan_${ORDERS}`),
         }),
       ).resolves.toBeDefined();
+    });
+  });
+
+  it("is refused when either metric its name may stand for is withheld", async () => {
+    // plan_variance_of_<orders> is also the plan of a metric so named.
+    const other = metric(`variance_of_${ORDERS}`);
+    await withNodes([...nodes(ORDERS), other], [], async () => {
+      const { queries } = services(sha256, [cost("deny")]);
+      expect(
+        await refusal(
+          queries.queryDataset(viewer(), {
+            dataset,
+            aql: explore(`plan_variance_of_${ORDERS}`),
+          }),
+        ),
+      ).toMatchObject({ status: 403, code: "masked_field_use" });
     });
   });
 
