@@ -7,6 +7,12 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 ## Unreleased
 
+A dimension written without a `definition` keeps only the policy tags of the
+column of its own name, which is the column it reads. It used to take every tag
+of its model, so one tagged column hid every count and share built on the
+model's other columns from readers who see the tag masked. This applies after
+the next catalog sync.
+
 A number you may not see no longer takes the rest of its block with it. When a
 policy tag with `aggregates: deny` is masked for a reader, an open Page leaves
 that metric out of its queries and answers everything else. A tile, a trend tab,

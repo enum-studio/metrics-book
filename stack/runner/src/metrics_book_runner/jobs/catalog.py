@@ -166,6 +166,11 @@ def hash_inputs(
         # 12: rule 10, the adapter's validated unquoted database target and
         # a dollar sign in unquoted relation parts where its dialect allows it.
         "model_test_scope": b"12",
+        # Bumped on each change of what a semantic field's policy tags are read
+        # from (policy_tags.py _semantic_tags), so an unchanged project gets them
+        # rewritten, above all when a change takes more tags than before. 1: the
+        # names a select gives, and a dimension without a definition.
+        "semantic_tag_rule": b"1",
         "freshness_evidence": b"1",
         # Bumped when every dataset node started naming its uncatalogued_joins,
         # [] for none, so an unchanged project gets the marker the API's

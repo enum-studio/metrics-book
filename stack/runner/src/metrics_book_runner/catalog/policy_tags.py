@@ -18,11 +18,13 @@ what a field reads:
   it as a comment. A double-quoted identifier is read as the name inside it. A
   name a `select(name: ...)` gives is read where the steps after that select
   use it, since its expression is read there too, and a date literal
-  (`@2026-06-01`) names nothing. A model that reads no mart the catalog links
-  takes every tag the columns of the relation whose whole name, schema
-  included, it names declare, plus every tag above a seed, snapshot or package
-  model, which `mb check` does not guard; when there is none, every tag in the
-  project. A field in a reference cycle takes every tag in the project.
+  (`@2026-06-01`) names nothing. A model's dimension that writes no definition
+  reads the column of its own name, as anfra compiles it, where the mart holds
+  exactly that one. A model that reads no mart the catalog links takes every
+  tag the columns of the relation whose whole name, schema included, it names
+  declare, plus every tag above a seed, snapshot or package model, which `mb
+  check` does not guard; when there is none, every tag in the project. A field
+  in a reference cycle takes every tag in the project.
 That last resort over-masks on purpose: masking too much is the safe failure.
 
 Masking does not depend on `mb check` alone. The policy_tag_lineage step runs
@@ -592,6 +594,8 @@ def _semantic_tags(
         folded.setdefault(key.lower(), []).append(key)
     marts: dict[str, str] = {}
     contained: dict[str, dict[str, str]] = {}
+    # Every column name of each mart as the warehouse writes it.
+    written: dict[str, list[str]] = {}
     for edge in graph.edges:
         child = graph.nodes[edge.child_id]
         if edge.edge_type == "reads" and child.kind == "model":
@@ -599,6 +603,7 @@ def _semantic_tags(
         elif edge.edge_type == "contains" and child.kind == "dbt_column":
             named = contained.setdefault(edge.parent_id, {})
             named.setdefault(child.name.lower(), child.id)
+            written.setdefault(edge.parent_id, []).append(child.name)
 
     def mart_columns(model: str) -> dict[str, str]:
         """The columns of a model's mart by name without case; {} when the
@@ -635,7 +640,8 @@ def _semantic_tags(
         own: set[str] = set(result)
         model = one.model or (block.name if block.kind == "model" else None)
         text = one.definition or ""
-        unresolved = not text.strip()
+        own_column = _own_column(one, block, written.get(_mart_id(marts, model), []))
+        unresolved = not text.strip() and own_column is None
         cycle = False
 
         def field_reference(owner: str, name: str) -> bool:
@@ -678,6 +684,8 @@ def _semantic_tags(
             # A model named whole (`count(orders)`) reads rows, not a column.
             return named or word.lower() in KEYWORDS or word.lower() in model_names
 
+        if own_column is not None:
+            unresolved = not column_reference(model, own_column)
         for template in TEMPLATE.finditer(text):
             inner = template[1].strip()
             if source := SOURCE_COLUMN.fullmatch(inner):
@@ -776,6 +784,26 @@ def _semantic_tags(
             if model in unfit:
                 attrs[MEASURES_UNFIT] = dict(sorted(unfit[model].items()))
             graph.nodes[id] = replace(node, attrs=attrs)
+
+
+def _mart_id(marts: Mapping[str, str], model: str | None) -> str:
+    """The graph id of the mart a model reads; "" for a model that reads none."""
+    mart = marts.get(model) if model is not None else None
+    return dbt_model_id(mart) if mart is not None else ""
+
+
+def _own_column(one: AmlField, block: AmlBlock, columns: list[str]) -> str | None:
+    """The one column a model's dimension without a definition reads: anfra
+    compiles it to the column of exactly its name on the model's table
+    (apps/api/src/semantic/bare-dimension_security_test.ts holds it to that).
+    None where that is not one plain column of the mart: a name the mart does
+    not hold, or holds in another case or twice without case, a model that
+    reads no linked mart, an empty definition, a measure and a dimension of a
+    dataset. Each of those takes every tag, as a field with no known source."""
+    if not one.bare or one.kind != "dimension" or block.kind != "model":
+        return None
+    same = [name for name in columns if name.lower() == one.name.lower()]
+    return one.name if same == [one.name] else None
 
 
 def _select_names(tokens: list[re.Match[str]]) -> tuple[set[int], set[int]]:
