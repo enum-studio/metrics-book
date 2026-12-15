@@ -828,7 +828,9 @@ reading a relation outside its `depends_on` reaches every tag, and a model
 reading its own table, as an incremental one does, takes every tag above it and
 every tag its own columns declare. On the server such a model also takes each
 tag an earlier run recorded for it since its last rebuild, because its kept rows
-may hold the value: the suggestion is then to rebuild it. A model
+may hold the value, and every tag where no rebuild is on record. A declassify
+does not count on a column that carried the tag itself in those runs. The
+suggestion is then to rebuild it. A model
 whose output columns it cannot name is refused on `<model>.*` until its
 contract is enforced. The suggestion is the fix: `mb tags apply <tag> <origin
 column> --downstream` for a traced column, `mb tags apply <tag> <column>` for

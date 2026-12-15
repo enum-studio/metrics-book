@@ -48,6 +48,7 @@ from metrics_book.column_lineage import KeptTraces
 from metrics_book.output import codes
 from metrics_book.project.column_tags import (
     EVERY_COLUMN,
+    Earlier,
     Gap,
     column_key,
     declared_columns,
@@ -306,7 +307,7 @@ def lineage_flags(
     dialect: str,
     packages: Mapping[str, str] | None = None,
     kept: KeptTraces | None = None,
-    earlier: Mapping[str, Mapping[str, str]] | None = None,
+    earlier: Mapping[str, Earlier] | None = None,
 ) -> Flags:
     """Each raw and dbt column the lineage check of `mb check` refuses, by
     graph id: each tag it must carry, with the refusal code, the upstream

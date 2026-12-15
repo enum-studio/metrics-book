@@ -1,0 +1,325 @@
+"""Which tags the lineage step says a model's kept rows may hold, from the run
+records alone (policy_tag_lineage.earlier_tags). A record that does not prove
+what built a row leaves it with every tag the project knows."""
+
+from collections.abc import Iterator
+from typing import Any
+
+import psycopg
+import pytest
+from psycopg.types.json import Jsonb
+from testkit.postgres import Database
+
+from metrics_book.project.column_tags import Earlier
+from metrics_book_runner import records
+from metrics_book_runner.context import JobContext
+from metrics_book_runner.jobs.policy_tag_lineage import (
+    STEP,
+    earlier_tags,
+    keeps_rows,
+    write_flags,
+)
+
+KNOWN = frozenset({"pii", "salary"})
+MART, STAGING = "model.shop.fct_orders", "model.shop.stg_orders"
+
+
+def node(name: str, layer: str, **config: object) -> dict[str, Any]:
+    schema = "marts" if layer == "marts" else "main"
+    return {
+        "resource_type": "model",
+        "package_name": "shop",
+        "name": name,
+        "alias": name,
+        "fqn": ["shop", layer, name],
+        "relation_name": f'"lake"."{schema}"."{name}"',
+        "compiled_code": 'select id from "lake"."raw"."orders"',
+        "config": {"materialized": "incremental", **config},
+    }
+
+
+def manifest(**config: object) -> dict[str, Any]:
+    return {
+        "metadata": {"project_name": "shop"},
+        "nodes": {
+            MART: node("fct_orders", "marts", **config),
+            STAGING: node("stg_orders", "staging", **config),
+        },
+    }
+
+
+class History:
+    """Runs as the runner records them, oldest first."""
+
+    def __init__(self, context: JobContext, owner: psycopg.Connection) -> None:
+        self.context, self.owner = context, owner
+
+    def start(self, commit: str = "a" * 40) -> str:
+        context = self.context
+        context.run_id = records.start_run(
+            context.connection, job="chain", trigger="manual", git_sha=commit
+        )
+        return context.run_id
+
+    def end(self, error: str, commit: str) -> None:
+        """A chain that left no build step."""
+        run = self.start(commit)
+        records.finish_run(
+            self.context.connection, run, "failed", error, release_locks=False
+        )
+
+    def step(self, name: str, kind: str, **detail: object) -> None:
+        self.context.connection.execute(
+            "insert into run_step (run_id, name, kind, started_at, wall_ms, status, "
+            "detail) values (%s, %s, %s, clock_timestamp(), 0, 'passed', %s)",
+            (self.context.run_id, name, kind, Jsonb(detail)),
+        )
+
+    def build(
+        self,
+        tags: dict[str, list[str]] | None = None,
+        *,
+        kept: tuple[str, ...] | None = (MART, STAGING),
+        commit: str = "a" * 40,
+        models: tuple[str, ...] = (MART, STAGING),
+        recorded: bool = True,
+        published: bool = True,
+        flags: dict[str, dict[str, dict[str, str]]] | None = None,
+        **build: object,
+    ) -> str:
+        """One chain. `tags` gives the columns of both models their tags, and
+        `kept` is what its lineage step listed, or None for an older core's."""
+        run = self.start(commit)
+        self.step("dbt build", "dbt_build", **build)
+        for id in models:
+            self.step(id, "dbt_model", unique_id=id)
+        if recorded:
+            columns: dict[str, tuple[list[str], list[str]]] = {
+                f"dbt_column:{id.split('.')[-1]}.{column}": (held, [])
+                for id in models
+                for column, held in (tags or {"id": []}).items()
+            }
+            write_flags(self.context, True, flags or {}, columns, {})
+            detail = {} if kept is None else {"kept_rows": list(kept)}
+            self.step(STEP, "lineage", **detail)
+        if published:
+            self.step("publish", "publish", run_id=run, marts=["fct_orders"])
+        return run
+
+    def found(
+        self, commit: str = "a" * 40, rebuilt: tuple[str, ...] = (), **config: object
+    ) -> dict[str, Earlier]:
+        self.start(commit)
+        self.context.git_sha = commit
+        return earlier_tags(self.context, manifest(**config), KNOWN, rebuilt)
+
+
+@pytest.fixture
+def history(context: JobContext, database: Database) -> Iterator[History]:
+    with psycopg.connect(database.url("postgres"), autocommit=True) as owner:
+        yield History(context, owner)
+
+
+def unknown(found: dict[str, Earlier], id: str) -> bool:
+    """Whether the rows may hold every tag, with no column to name."""
+    return id in found and found[id].tags.keys() == KNOWN and not found[id].columns
+
+
+def test_rows_count_from_the_last_rebuild_on(history: History) -> None:
+    history.build({"id": ["pii"], "pay": ["salary"]})
+    history.build({"id": []}, kept=())
+    assert history.found() == {}
+
+    history.build({"id": [], "pay": ["salary"]})
+    found = history.found()
+    assert found.keys() == {MART, STAGING}
+    for earlier in found.values():
+        assert earlier.tags.keys() == {"salary"}
+        assert earlier.columns == {"pay": {"salary"}}
+    # A model this run made from nothing holds none of them.
+    assert history.found(rebuilt=(MART,)).keys() == {STAGING}
+
+
+def test_rows_nothing_rebuilt_on_record_may_hold_every_tag(history: History) -> None:
+    """A renamed model has a table and no history of its own."""
+    assert unknown(history.found(), MART)
+    history.build(models=(STAGING,), kept=())
+    found = history.found()
+    assert unknown(found, MART)
+    assert STAGING not in found
+
+
+def test_an_older_cores_run_is_a_rebuild_only_as_a_whole_full_refresh(
+    history: History,
+) -> None:
+    history.build(kept=None)
+    assert unknown(history.found(), MART)
+    history.build(kept=None, full_refresh=True, selection={"select": "fct_orders"})
+    assert unknown(history.found(), MART)
+    history.build(kept=None, full_refresh=True)
+    assert history.found() == {}
+    assert unknown(history.found(full_refresh=False), MART)
+
+
+def test_a_rollback_past_the_rebuild_brings_the_older_rows_back(
+    history: History,
+) -> None:
+    before = history.build(kept=())
+    rebuild = history.build(kept=())
+    after = history.build({"id": []})
+    for target in (after, rebuild):
+        history.start()
+        history.step("rollback", "rollback", run_id=target)
+        assert MART not in history.found()
+    history.build({"id": ["salary"]}, kept=())
+    history.start()
+    history.step("rollback", "rollback", run_id=before)
+    found = history.found()
+    # Only `before` is still a rebuild the served rows come after.
+    assert found[MART].columns == {"id": {"salary"}}
+
+
+def test_a_build_without_a_record_counts_for_a_table_it_may_have_left(
+    history: History,
+) -> None:
+    other = "b" * 40
+    history.build(kept=())
+    # A mart starts from the served generation, so an unpublished build of it
+    # is gone. The staging table stays as that build left it.
+    history.build(recorded=False, published=False, commit=other)
+    found = history.found()
+    assert MART not in found
+    assert unknown(found, STAGING)
+    # This run judges the same commit, so it says what that build could write.
+    assert history.found(commit=other) == {}
+
+    # A run killed inside dbt leaves no build step. One that failed while it
+    # loaded never built.
+    history.build(kept=())
+    history.end("load failed", other)
+    assert history.found() == {}
+    history.end(records.STOPPED_MID_RUN, other)
+    assert unknown(history.found(), STAGING)
+
+
+def test_a_publish_that_may_have_landed_leaves_rows_but_is_no_rebuild(
+    history: History,
+) -> None:
+    history.build({"id": ["salary"]}, kept=())
+    run = history.build({"id": ["pii"]}, kept=(), published=False)
+    assert history.found()[MART].tags.keys() == {"salary"}
+    history.owner.execute(
+        "insert into publish_intent (run_id, requested_at) values (%s, now())", (run,)
+    )
+    assert history.found()[MART].tags.keys() == {"pii", "salary"}
+
+
+def test_a_flag_an_older_core_wrote_does_not_undo_a_declassify(
+    history: History,
+) -> None:
+    """It named every tag on every column, whatever the column held."""
+    history.build(kept=None, full_refresh=True)
+    flag = {"dbt_column:fct_orders.id": {"pii": {"code": "c", "origin": "o"}}}
+    history.build({"id": []}, kept=None, flags=flag)
+    found = history.found()[MART]
+    assert found.tags.keys() == {"pii"}
+    assert not found.columns
+    history.build({"id": []}, flags=flag)
+    assert history.found()[MART].columns == {"id": {"pii"}}
+
+
+def test_a_tag_the_project_no_longer_knows_becomes_every_tag(history: History) -> None:
+    history.build(kept=())
+    history.build({"id": [], "pay": ["wages"]})
+
+    assert history.found()[MART].columns == {"pay": KNOWN}
+
+
+def test_a_whole_build_without_the_model_ends_what_is_known(history: History) -> None:
+    """The commit had no such model, and another may have had its table."""
+    history.build(kept=())
+    history.build(models=(STAGING,), commit="b" * 40)
+    assert unknown(history.found(), MART)
+    # A selection that left it out did not touch it.
+    history.build(kept=())
+    history.build(models=(STAGING,), commit="b" * 40, selection={"select": "stg"})
+    assert MART not in history.found()
+
+
+@pytest.mark.parametrize(
+    ("config", "sql", "kept"),
+    [
+        ({}, None, [MART, STAGING]),
+        ({"materialized": "table"}, None, []),
+        (
+            {"materialized": "table"},
+            "select id from lake . MARTS.fct_orders",
+            [MART],
+        ),
+    ],
+)
+def test_a_build_keeps_rows_unless_it_made_the_table_from_nothing(
+    history: History,
+    monkeypatch: pytest.MonkeyPatch,
+    config: dict[str, object],
+    sql: str | None,
+    kept: list[str],
+) -> None:
+    served = history.build()
+    monkeypatch.setattr(
+        history.context.warehouse, "current_run", lambda: served, raising=False
+    )
+    history.start()
+    history.step("dbt build", "dbt_build")
+    built = manifest(**config)
+    if sql is not None:
+        built["nodes"][MART]["compiled_code"] = sql
+
+    assert keeps_rows(history.context, built) == kept
+
+
+def test_a_full_refresh_or_a_new_mart_is_made_from_nothing(
+    history: History, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    context = history.context
+    current: list[str | None] = [None]
+    monkeypatch.setattr(
+        context.warehouse, "current_run", lambda: current[0], raising=False
+    )
+    history.start()
+    history.step("dbt build", "dbt_build")
+    # Nothing was ever published. Whether the staging table is new is not known.
+    assert keeps_rows(context, manifest()) == [STAGING]
+
+    current[0] = history.build()
+    history.start()
+    history.step("dbt build", "dbt_build", full_refresh=True)
+    assert keeps_rows(context, manifest()) == []
+    # dbt ignores --full-refresh on a model that sets full_refresh: false.
+    assert keeps_rows(context, manifest(full_refresh=False)) == [MART, STAGING]
+    # The served run left no word of its marts.
+    current[0] = "00000000-0000-0000-0000-000000000000"
+    history.start()
+    history.step("dbt build", "dbt_build")
+    assert keeps_rows(context, manifest()) == [MART, STAGING]
+
+
+def test_a_staging_model_is_new_where_dbts_own_answer_says_so(
+    history: History, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """It has no served generation to look in (project/first_build.py)."""
+    monkeypatch.setattr(
+        history.context.warehouse, "current_run", lambda: None, raising=False
+    )
+    history.start()
+    history.step("dbt build", "dbt_build")
+    built = manifest()
+    raw = "select id from x {% if is_incremental() %} where id > {{ this }}{% endif %}"
+    built["nodes"][STAGING]["raw_code"] = raw
+    assert keeps_rows(history.context, built) == []
+    # The SQL names the table, so dbt found it.
+    built["nodes"][STAGING]["compiled_code"] += ' where id > "lake"."main"."stg_orders"'
+    assert keeps_rows(history.context, built) == [STAGING]
+    # A project's own is_incremental() may answer anything.
+    built["macros"] = {"m": {"package_name": "shop", "name": "is_incremental"}}
+    assert keeps_rows(history.context, built) == [MART, STAGING]

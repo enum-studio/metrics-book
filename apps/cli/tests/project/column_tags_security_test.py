@@ -14,6 +14,7 @@ import pytest
 from metrics_book.column_lineage import CompiledModel, KeptTraces, trace_model
 from metrics_book.dbt_packages import PINS
 from metrics_book.project.column_tags import (
+    Earlier,
     Lineage,
     downstream,
     gap_text,
@@ -1502,7 +1503,7 @@ def incremental(
 
 
 def event_gaps(
-    found: dict[str, Any], earlier: Mapping[str, Mapping[str, str]] | None = None
+    found: dict[str, Any], earlier: Mapping[str, Earlier] | None = None
 ) -> set[tuple[str, str]]:
     lineage = trace_lineage(found, {"pii", "salary"}, "duckdb", earlier=earlier)
     return {(gap.column.address, gap.tag) for gap in lineage.gaps}
@@ -1568,19 +1569,35 @@ def test_a_column_reading_a_tagged_column_of_its_own_table_takes_the_tag() -> No
 def test_rows_an_earlier_run_built_keep_the_tags_it_declared() -> None:
     """The column dropped salary with its SQL, and the kept rows still hold it."""
     found = incremental(column("id", declassify={"salary": "a key"}), column("kind"))
-    earlier = {"model.t.events": {"salary": "events rows built 2026-12-01"}}
+    origin = "events.kind since 2026-12-01"
+    earlier = {"model.t.events": Earlier({"salary": origin}, {})}
 
     lineage = trace_lineage(found, {"pii", "salary"}, "duckdb", earlier=earlier)
     (gap,) = lineage.gaps
     assert (gap.column.address, gap.tag) == ("events.kind", "salary")
     what, suggestion = gap_text(gap)
-    assert "events rows built 2026-12-01" in what
+    assert origin in what
     assert '{"full_refresh": true}' in suggestion
     # A run that rebuilds the model reads no earlier rows.
     rebuilt = f"select id, kind from {EVENTS_STG}"
     found["nodes"]["model.t.events"]["compiled_code"] = rebuilt
     found["nodes"]["model.t.events"]["raw_code"] = rebuilt
     assert event_gaps(found, earlier) == set()
+
+
+def test_a_declassify_does_not_cover_rows_where_the_column_held_the_tag() -> None:
+    """The column's SQL now hashes the value, and the kept rows hold it raw."""
+    hashed = {"salary": "hashed"}
+    found = incremental(
+        column("id", declassify=hashed), column("kind", declassify=hashed)
+    )
+    tags = {"salary": "events.kind since 2026-12-01"}
+    earlier = {"model.t.events": Earlier(tags, {"kind": frozenset({"salary"})})}
+
+    lineage = trace_lineage(found, {"pii", "salary"}, "duckdb", earlier=earlier)
+    (gap,) = lineage.gaps
+    assert (gap.column.address, gap.tag) == ("events.kind", "salary")
+    assert '{"full_refresh": true}' in gap_text(gap)[1]
 
 
 def test_a_declassify_of_a_value_passed_through_still_does_not_count() -> None:

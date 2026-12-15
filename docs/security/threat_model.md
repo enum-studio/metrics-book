@@ -3629,6 +3629,18 @@ from runtime resolution to the merge.
   `catalog_unavailable` (503 `unavailable`), or `sync.snapshot_unavailable`.
   Previews and profiles read the served run's flags even for data captured
   from an earlier generation.
+- **An incremental model's own table is judged by the run records, 15 December
+  2026.** Its rows may come from SQL that has since changed, so a column takes
+  each tag a build recorded for the model since the table was last made from
+  nothing, and a declassify does not count on a column that carried the tag
+  itself (`earlier_tags`, `KEPT_BUILDS` in `jobs/policy_tag_lineage.py`). What
+  the records cannot prove brings every tag: no rebuild on record, a build that
+  stopped before the lineage step on a commit no recorded build ran, a rollback
+  past the rebuild, a tag the project no longer knows. The records are run
+  steps, which jobs_rw writes, so this trusts the runner as the lineage record
+  itself does. They say nothing of rows written by hand, or of a warehouse and
+  an app database restored from different times. An incremental model that never
+  names its own table is judged by its present SQL alone.
 - **Column traces are kept between runs, flags never are, 14 December 2026.**
   The check runs in full in front of every publish, partial runs too: hooks,
   package hooks, declared tags, declassifies, gaps and flags are worked out

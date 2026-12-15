@@ -370,6 +370,16 @@ class Column:
 
 
 @dataclass(frozen=True)
+class Earlier:
+    """What the stored rows of a model may hold from the runs that built them.
+    `tags` gives each tag with where it came from. `columns` gives, by column
+    name folded, the tags that column itself carried in those runs."""
+
+    tags: Mapping[str, str]
+    columns: Mapping[str, frozenset[str]]
+
+
+@dataclass(frozen=True)
 class Gap:
     """A column whose lineage reaches `tag` without it carrying or
     declassifying the tag. `origin` is the upstream column, or the parent,
@@ -464,7 +474,7 @@ def trace_lineage(
     dialect: str,
     packages: Mapping[str, str] | None = None,
     kept: "KeptTraces | None" = None,
-    earlier: Mapping[str, Mapping[str, str]] | None = None,
+    earlier: Mapping[str, Earlier] | None = None,
 ) -> Lineage:
     """Every column's lineage and the guard's findings, from a manifest.
     `packages` names each package's locked revision (locked_revisions); a
@@ -654,6 +664,7 @@ def trace_lineage(
         }
         upstream: dict[str, str] = {}
         left_over: set[str] = set()
+        before = Earlier({}, {})
         for parent in depends:
             for tag, origin in above(parent, frozenset()).items():
                 upstream.setdefault(tag, origin)
@@ -763,7 +774,8 @@ def trace_lineage(
                 column.untraced = column.untraced or READS_ITSELF
                 for tag in sorted(column.own):
                     upstream.setdefault(tag, column.address)
-            for tag, origin in sorted((earlier or {}).get(id, {}).items()):
+            before = (earlier or {}).get(id, before)
+            for tag, origin in sorted(before.tags.items()):
                 if tag not in upstream:
                     upstream[tag] = origin
                     left_over.add(tag)
@@ -814,6 +826,15 @@ def trace_lineage(
                 for tag, reason in column.declassify.items()
                 if tag in needed and tag not in column.own and tag not in refused
             }
+            # A declassify speaks of the SQL the model runs now. It says nothing
+            # of rows in which this very column held the tag.
+            held = {
+                tag
+                for tag in column.declassify
+                if tag in before.columns.get(column.name.lower(), ())
+            }
+            for tag in held:
+                del column.declassify[tag]
             for tag in sorted(set(needed) - column.own - set(column.declassify)):
                 result.gaps.append(
                     Gap(
@@ -821,7 +842,7 @@ def trace_lineage(
                         tag,
                         needed[tag],
                         through.get(tag, ""),
-                        column.untraced is not None and tag in left_over,
+                        (bool(column.untraced) and tag in left_over) or tag in held,
                     )
                 )
         if id in result.unlisted:
@@ -905,8 +926,8 @@ def gap_text(gap: Gap) -> tuple[str, str]:
     if gap.earlier:
         return (
             f"{column.address} may hold {gap.tag} in rows an earlier run built "
-            f"({gap.origin}): its model keeps those rows, and nothing it reads "
-            f"now carries {gap.tag}",
+            f"({gap.origin}), and its model keeps those rows whatever its SQL "
+            "reads now",
             f"Rebuild {column.file_owner} from scratch, which replaces those "
             "rows: mbr run chain --args '{\"full_refresh\": true}'.",
         )
