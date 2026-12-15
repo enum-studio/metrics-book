@@ -1,3 +1,3 @@
 """The mb command for Metrics Book."""
 
-__version__ = "0.5.13"
+__version__ = "0.5.15"

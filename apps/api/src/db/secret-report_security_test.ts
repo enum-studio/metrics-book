@@ -241,12 +241,12 @@ it("takes a changed report a minute after the last, and the same one any time", 
   await write(jobs, [missing("B"), set("A", "1111")]);
   expect(await at()).toBe(first);
   for (const changed of [
-    write(jobs, [set("A", "2222"), missing("B")]),
-    write(jobs, [set("A", "1111")]),
-    write(jobs, [set("A", "1111"), missing("B")], "0002"),
-    write(jobs, [set("A", "1111"), missing("B")], "0001", "b".repeat(40)),
+    () => write(jobs, [set("A", "2222"), missing("B")]),
+    () => write(jobs, [set("A", "1111")]),
+    () => write(jobs, [set("A", "1111"), missing("B")], "0002"),
+    () => write(jobs, [set("A", "1111"), missing("B")], "0001", "b".repeat(40)),
   ])
-    await expect(changed).rejects.toMatchObject({
+    await expect(changed()).rejects.toMatchObject({
       message: expect.stringContaining("secret_report.too_soon") as unknown,
     });
   expect(await stored()).toMatchObject({ A: { mark: "1111" } });
@@ -255,6 +255,19 @@ it("takes a changed report a minute after the last, and the same one any time", 
   await write(jobs, [set("A", "1111"), missing("B")]);
   expect(await at()).toBeGreaterThan(first ?? Infinity);
   expect(await stored()).toEqual(before);
+});
+
+it("takes a report at once when the last one is dated in the future", async () => {
+  await write(jobs, [set("A", "1111")]);
+  for (const items of [[set("A", "1111")], [set("A", "2222")]]) {
+    await age("-1 day");
+    await write(jobs, items);
+    const { rows } = await admin.query<{ past: boolean }>(
+      "select reported_at <= clock_timestamp() as past from secret_report",
+    );
+    expect(rows).toEqual([{ past: true }]);
+  }
+  expect(await stored()).toMatchObject({ A: { mark: "2222" } });
 });
 
 it("dates a value from the report that first carried it", async () => {

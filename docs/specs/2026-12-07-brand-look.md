@@ -203,7 +203,7 @@ choose it for the still.
 | Key | Values | Default | What it does |
 |---|---|---|---|
 | `active` | `tint` or `pill` | `tint` | `pill` fills the current item with `accent` and sets its text in `accent-ink`, a pair the palette measures at 4.5:1; the SPA draws it as `nav_item.style: filled` (#136) |
-| `items` | `regular` or `large` | `regular` | `large`: 16 px text, 44 px rows, 20 px icons |
+| `items` | `regular` or `large` | `regular` | `large`: 15 px text, 44 px rows, 20 px icons |
 | `logo_height` | 12 to 32 (px) | 24 | the logo's height; a wordmark keeps its width in proportion |
 
 Group headings now take the label type (`fonts.labels`: font, case and

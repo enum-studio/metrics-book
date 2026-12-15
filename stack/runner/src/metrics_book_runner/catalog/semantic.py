@@ -426,3 +426,7 @@ def _model_edges(
                 graph.add_edge(
                     Edge(child, f"dbt_column:{mart}.{column}", "column", "reads")
                 )
+            # Without a definition anfra reads the column of the field's name.
+            own = f"dbt_column:{mart}.{field.name}"
+            if field.bare and own in graph.nodes:
+                graph.add_edge(Edge(child, own, "column", "reads"))

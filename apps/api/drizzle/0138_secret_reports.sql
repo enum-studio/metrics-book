@@ -64,7 +64,10 @@ begin
         where kept.name is null or said.name is null
           or (said.state, said.hint) is distinct from (kept.state, kept.hint)
           or (said.state='set' and said.change_mark is distinct from kept.change_mark));
-  if now_at < stored.reported_at + interval '1 minute' then
+  -- A report dated in the future means the clock was set back since: take this
+  -- one, or every later report waits for the old time to come round again.
+  if now_at >= stored.reported_at
+    and now_at < stored.reported_at + interval '1 minute' then
     if unchanged then return; end if;
     raise exception 'secret_report.too_soon: a changed report is taken one minute after the last';
   end if;

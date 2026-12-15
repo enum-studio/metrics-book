@@ -169,3 +169,22 @@ test("the change base follows origin/main, a root commit and a shallow checkout"
   git("branch", "--force", "main", start);
   expect(changeBase(git)).toBe(earlier);
 });
+
+test("a branch is measured from the closer of main and origin/main", () => {
+  const start = git("rev-parse", "HEAD");
+  writeFileSync(join(root, "other"), "landed");
+  git("add", ".");
+  git("commit", "--quiet", "-m", "landed");
+  const landed = git("rev-parse", "HEAD");
+  git("switch", "--quiet", "-c", "task");
+  writeFileSync(join(root, "input/file"), "task");
+  git("commit", "--quiet", "-am", "task");
+  expect(changeBase(git)).toBe(landed);
+  git("update-ref", "refs/remotes/origin/main", start);
+  expect(changeBase(git)).toBe(landed);
+  git("update-ref", "refs/remotes/origin/main", landed);
+  git("update-ref", "refs/heads/main", start);
+  expect(changeBase(git)).toBe(landed);
+  git("update-ref", "-d", "refs/heads/main");
+  expect(changeBase(git)).toBe(landed);
+});

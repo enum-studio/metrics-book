@@ -370,20 +370,43 @@ export function useTeamChoice() {
   };
 }
 
+/**
+ * The Team switcher, above Home: the team it names decides what Home and the
+ * Pages below it show.
+ */
+export function TeamMenu({ compact = false }: { compact?: boolean }) {
+  const navigate = useNavigate();
+  const { me, curated, choices, selected, homeTeam, saveTeam } =
+    useTeamChoice();
+  const space = useOwnSpace();
+  if (me === undefined || choices.size === 0) return null;
+  return (
+    <TeamSwitcher
+      // A native select keeps the shown text of its chosen option from
+      // when it was drawn; a new first choice draws it afresh.
+      key={space ? "space" : "all"}
+      compact={compact}
+      teams={choices}
+      selected={selected}
+      first={space ? SPACE_TITLE : "All teams"}
+      onChange={(team) => {
+        saveTeam(team);
+        const curatedChoice = curated.some(({ role }) => role === team);
+        if (space && !team) void navigate({ to: "/saved" });
+        else if (curatedChoice || homeTeam || (!team && curated.length > 0))
+          void navigate({
+            to: "/",
+            search: { team: curatedChoice ? team : undefined },
+          });
+      }}
+    />
+  );
+}
+
 /** Team preferences change how the server-provided Pages links are grouped. */
 export function ShellPages({ compact = false }: { compact?: boolean }) {
   const filters = usePageFilters();
-  const navigate = useNavigate();
-  const {
-    me,
-    groups: all,
-    curated,
-    choices,
-    selected,
-    homeTeam,
-    viewer,
-    saveTeam,
-  } = useTeamChoice();
+  const { groups: all, selected, viewer } = useTeamChoice();
   const space = useOwnSpace();
   // The Metrics Book sits at the bottom of the sidebar, below Pages.
   const groups = all.filter((group) => group.book !== true);
@@ -399,27 +422,6 @@ export function ShellPages({ compact = false }: { compact?: boolean }) {
   );
   return (
     <>
-      {me !== undefined && choices.size > 0 && (
-        <TeamSwitcher
-          // A native select keeps the shown text of its chosen option from
-          // when it was drawn; a new first choice draws it afresh.
-          key={space ? "space" : "all"}
-          compact={compact}
-          teams={choices}
-          selected={selected}
-          first={space ? SPACE_TITLE : "All teams"}
-          onChange={(team) => {
-            saveTeam(team);
-            const curatedChoice = curated.some(({ role }) => role === team);
-            if (space && !team) void navigate({ to: "/saved" });
-            else if (curatedChoice || homeTeam || (!team && curated.length > 0))
-              void navigate({
-                to: "/",
-                search: { team: curatedChoice ? team : undefined },
-              });
-          }}
-        />
-      )}
       {space && selected === "" && (
         <SpaceGroups compact={compact} viewer={viewer} />
       )}
@@ -481,7 +483,7 @@ function TeamSwitcher({
     );
   return (
     <Select
-      className={`${NAV_ROW} w-full justify-center`}
+      className={`team-switcher ${NAV_ROW} w-full justify-center`}
       triggerIcon={<UsersRound size={16} strokeWidth={1.75} />}
       aria-label="Team"
       title={teams.get(selected) ?? first}

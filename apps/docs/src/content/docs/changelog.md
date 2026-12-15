@@ -7,6 +7,68 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 ## Unreleased
 
+A dimension written without a `definition` keeps only the policy tags of the
+column of its own name, which is the column it reads. It used to take every tag
+of its model, so one tagged column hid every count and share built on the
+model's other columns from readers who see the tag masked. This applies after
+the next catalog sync.
+
+A number you may not see no longer takes the rest of its block with it. When a
+policy tag with `aggregates: deny` is masked for a reader, an open Page leaves
+that metric out of its queries and answers everything else. A tile, a trend tab,
+a guide figure and a statement line show as not visible on their own. A table
+keeps the column with empty, marked cells, and a pivot opens on its next
+metric. Readers who may see the number notice no change, and the check that
+refuses masked numbers is the same. The Markdown export (`get_page`) still
+leaves such a block out whole.
+
+`mb templates copy` leaves out a term's domain when the project does not declare
+it, and says so in `left_out_domains`. The copied term used to fail `mb check`.
+
+A linked folder in `terms/` is refused by the domains check and by
+`mb templates remove`, with what to do about it. Both ended with a traceback, as
+the domains check did on a broken link there.
+
+## 0.5.15 (2026-12-15)
+
+Project format 4. To upgrade: `mb upgrade 0.5.15`.
+
+In the catalog, the panel under the sidebar's main list shows only the section
+you are in: the metric folders on Metrics, the term folders on Terms, the
+datasets on Datasets. It no longer repeats the other sections under Reference.
+That list also said `dbt models 0` until its folder was opened, because the
+models had not been read yet. dbt models keeps its own folder panel.
+
+With `rail.items: large`, the team menu and its choices have the rail's text
+size and row height, and every icon is 20 px. Sub pages and catalog folders are
+14 px instead of 13. Icon-only buttons such as the bell, the collapse arrow and
+help had shrunk their icon to as little as 8 px, and the collapsed rail drew its
+page and team icons at 16 or 17 px.
+
+On the home, a pinned page is a card with its icon, as under Recent. It was a
+plain link in a line.
+
+Resources now runs Metrics, Terms, Guides, Datasets, dbt models, Data sources,
+Reverse ETL and Catalog.
+
+Pages is no longer an entry under Resources, since the sidebar already lists the
+pages of the team you picked. The list of every team's pages is in the Catalog,
+under Reference.
+
+A page keeps its place when you switch a trend between chart and table, sort,
+search or page a table, change a filter or open a metric. It used to jump to the
+top.
+
+The team menu sits above Home in the sidebar, because the team it names decides
+what Home and the pages below show.
+
+A folder in the catalog panel stays open when you go to another section and come
+back.
+
+## 0.5.14 (2026-12-15)
+
+Project format 4. To upgrade: `mb upgrade 0.5.14`.
+
 An incremental model that reads its own table is no longer locked. In a project
 with policy tags, a chain without `full_refresh` refused every column of such a
 model that did not name every tag in the project, because the model's own table
@@ -84,6 +146,30 @@ last, under Other, and a project that uses none keeps a single table. `mb check`
 refuses a domain `access/domains.yml` does not declare and names the nearest. A
 term's folder never decides access. `get_term`, `mb term` and the catalog tree
 return it as `domain`.
+
+A dimension tagged `term` that already has a `domain:` tag may need a change:
+`mb check` now refuses the tag when the domain is not declared, and refuses two
+of them.
+
+The Metrics page changes in two ways. Metrics filed directly in a folder that has
+subfolders are now under that folder's heading, beside them. Metrics without a
+domain are in a section of their own, last, under Other.
+
+The Ops page says what is wrong, whether it matters and what to do next. Real
+problems are under Needs attention; what a server never had, such as monitoring
+nobody turned on, is under Not set up, and one row names every check that could
+not run because of it. A missing outside check no longer counts as a pass. The
+slowest steps and queries cover the latest passed run, not the last 7 days.
+
+- Say on the Ops page what is wrong, not what was never turned on ([#585](https://github.com/enum-studio/metrics-book/pull/585))
+- Let mb pages plan read a page whose reply can be empty ([#584](https://github.com/enum-studio/metrics-book/pull/584))
+- Judge an incremental model's own table by what its rows may hold ([#583](https://github.com/enum-studio/metrics-book/pull/583))
+- List the catalog's terms by folder, as its metrics are ([#582](https://github.com/enum-studio/metrics-book/pull/582))
+- Line up a table's bars and their amounts on the left ([#581](https://github.com/enum-studio/metrics-book/pull/581))
+- Let a table total the rows it shows ([#579](https://github.com/enum-studio/metrics-book/pull/579))
+- Propose a Secrets page in Settings with three permission levels ([#578](https://github.com/enum-studio/metrics-book/pull/578))
+- Read select names, date literals and grain functions in a metric's tags ([#577](https://github.com/enum-studio/metrics-book/pull/577))
+- Release 0.5.13 ([#575](https://github.com/enum-studio/metrics-book/pull/575))
 
 ## 0.5.13 (2026-12-15)
 

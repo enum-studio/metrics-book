@@ -12,6 +12,7 @@ import hashlib
 import hmac
 import json
 import re
+from typing import NoReturn
 
 SHOWN = 4
 MIN_LENGTH = 24
@@ -102,10 +103,21 @@ def decodes_to_object(text: str) -> bool:
     if decoded is None:
         return False
     try:
-        return isinstance(json.loads(decoded.decode(errors="replace")), dict)
+        # Read as JSON.parse does: no NaN or Infinity, and a whole number of any
+        # length, which Python's int refuses past 4,300 digits.
+        read = json.loads(
+            decoded.decode(errors="replace"),
+            parse_int=float,
+            parse_constant=not_json,
+        )
+        return isinstance(read, dict)
     # RecursionError: JSON nested deeper than Python reads, so no JWT.
     except (ValueError, RecursionError):
         return False
+
+
+def not_json(constant: str) -> NoReturn:
+    raise ValueError(f"{constant} is not JSON")
 
 
 def change_mark(key: str, name: str, value: str) -> str:

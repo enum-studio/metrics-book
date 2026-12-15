@@ -3005,8 +3005,15 @@ reads the reports yet.
   hold. Backups leave both tables' rows out, and `backup_reader` may lock them,
   not read them.
 - The api reads its names, and which may show a hint, from the root-owned
-  `catalog/secrets.json` that `mb build` writes into its image. No route serves
-  the file. Without it the api sends no report.
+  `catalog/secrets.json` that `mb build` writes into its image. The file lists
+  every container's secrets, those the host holds included: name, description,
+  `how_to_get` and the pipelines, syncs and connections that use each. Before
+  it, the image named the api's own secrets only. Whoever can pull the image can
+  read it. It holds no value. No route serves the file. Without it the api sends
+  no report.
+- A server that logs statements with their parameters would log names, hints
+  and marks. The shipped Postgres does not (`stack/tests/compose_security_test.py`),
+  and `docs/decisions/secrets.md` says to keep it off elsewhere.
 
 Tests: `apps/api/src/db/secret-report_security_test.ts`,
 `apps/api/src/secrets/report_security_test.ts`,
@@ -3549,7 +3556,12 @@ from runtime resolution to the merge.
   inherits a tag through column lineage at runtime, so the runner, the image
   build and `mb check` read the same tags. A semantic field still takes the
   tags of the columns it references, and every tag of its mart when a
-  reference cannot be resolved.
+  reference cannot be resolved. A model's dimension that writes no definition
+  takes the tags of the column of its own name, since 15 December 2026, where
+  the linked mart holds exactly that one: the pinned anfra compiles it to that
+  column, which `bare-dimension_security_test.ts` checks for DuckDB and Postgres
+  on each new pin. A query model, and a field or model with anything the parser
+  does not know, still takes every tag.
 - **`mb check` at merge is the guard.** Masking is only as complete as the
   tags in git. The `policy_tags` check compiles the project offline and traces
   every model with sqlglot. It refuses a column whose lineage reaches a column
@@ -4525,6 +4537,24 @@ the route in `apps/api/src/rest/pages.ts`.
   whatever the query service keeps for any query (the kept compile of a
   governed query, the stored result). A part refused by its query carries
   that refusal; the rest of the page still reads.
+- **A withheld metric is left out before planning, and the proof still
+  decides.** Since 15 December 2026 the read looks up which metrics carry a tag
+  that is masked for this reader and denies every aggregate (`withheldMetric`),
+  asks for none of them, and refuses their parts alone. The lookup takes the
+  catalog's tags and the read's one Cerbos decision for each tag, and can only
+  remove a metric from a query. A wrong or failed lookup asks for the metric as
+  before, and the masking plan check refuses that whole query. A table
+  keeps the period of a withheld first metric: its date field still filters the
+  table's queries, and the proof refuses that filter when the date itself is
+  masked. The withheld metrics of a dataset write one audit row per tag, on the
+  read's request id and after Cerbos allowed the dataset, before any line is
+  sent; a failed audit stops the read. The line and a
+  table's layout name the metric, its tag and the refusal, which the metric's
+  own query already gave this reader. Every number that now shows is one the
+  reader could already read in a query of its own, so a block's remaining
+  numbers give away nothing new: a total that reads the withheld column carries
+  its tag and is withheld too. Tests: `page-read_security_test.ts`, "a metric no
+  aggregate of may reach the reader".
 - **Its audit rows go out together, and nothing leaves before them.** The
   read's queries write their rows through one batched log
   (`batchedAuditLog`, keyed by the read's prepaid receipt): the rows
@@ -9315,9 +9345,9 @@ every way of naming a hidden object.
 | B1: a report in a reader's browser can still send the rows it holds out                                                 | its frame runs the report's code beside the reader's results. Measured 2026-11-01 in Chromium 156 under the policy `docs/decisions/reports.md` gives `GET /report-frame`, against a local listener: images, the frame navigating itself and `fetch` are blocked, but a WebRTC STUN packet reaches any address the script names (Chromium does not recognize `webrtc 'block'`) and a `<script src>` reaches the CDNs. Inferred, not measured: rows can ride a STUN host name or a CDN URL, style and font requests reach their CDNs alike, and `dns-prefetch` leaks a name.                                                                                                                     | a report reaches `main` only through a reviewed pull request, so review reads it as code; `integrity` on its external scripts, which `mb check` is to require (issue 16), keeps a compromised CDN from changing a pinned library; an attacker on a CDN sees only what reaches that CDN; this acceptance covers a reader's browser, while the unattended jobs renderer is covered below                                                                                                                                                                                                                                                                                                                                            |
 | B3: anfra's log holds what failed queries quote, outside `audit_event`                                                  | `ANFRA_HIDE_ERROR_CAUSES` changes answers, not logs. Measured 2026-11-01 on 0.14.2 with it set: each failed request's `docker logs` line carries its whole error chain, including a data file's full path, the line of SQL at the error, and, on a syntax error, the AQL with its filter value. A value in a `WHERE` that was run did not appear, whether the query failed or not. Inferred, not reproduced: a database error that quotes a stored value lands there too. Inferred from upstream's docs and compose, the file not opened: `anfra.log` holds the same in `ANFRA_HOME`, a tmpfs, so in memory, gone at restart, with no rotation short of that 512 MiB mount.                    | compose rotates the docker log at 5 files of 10 MB (`compose_security_test.py`); reading it takes Docker on the VM, or `mb dev logs anfra` on a person's own machine, where an agent sees it too                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
 | B2/B3: stored answers expose warehouse rows through the app database and backups                                        | pages and streamed CSV reuse a stored run; backup retention, WAL and temporary writes outlive or exceed the live-result limits                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 | 256 MiB per result and principal, 2 GiB per deployment, 24-hour read expiry and hourly deletion; an oversized arriving result aborts and is deleted as `answer_too_large`; each read checks access and is audited                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
-| B2: a compromised api can read the four-character hints of jobs' tokens | the api is to show them, and can send what it reads to any internet host | at most four characters of a value a reviewer marked as a vendor's token, with at least 20 hidden; never the value, its length or its change mark |
+| B2: a compromised api can read the names and states of every container's secrets and the four-character hints of jobs' tokens | the api is to show them, and can send what it reads to any internet host | at most four characters of a value a reviewer marked as a vendor's token, with at least 20 hidden; never the value, its length or its change mark |
 | B2: a person-chosen password marked `hint: last4` shows its last four characters | no rule can tell every made-up value from a generated one | `secrets.yml` needs a code owner's review; `mb check` refuses names that say password, login, key file or address; a value that does not look generated gives no hint |
-| B2: a leaked `AUTH_SECRET` or jobs `DATABASE_URL`, with the marks, narrows a guess at a secret | a mark is 16 bits of an HMAC under a key derived from that secret | `api_rw` and `backup_reader` cannot read a mark; each mark narrows a guess by at most 16 bits |
+| B2: a leaked `AUTH_SECRET` or jobs `DATABASE_URL`, with the marks, narrows a guess at a secret | a mark is 16 bits of an HMAC under a key derived from that secret | `api_rw` and `backup_reader` cannot read a mark; each mark narrows a guess by at most 16 bits. `jobs_rw` cannot read one either, but whether a second report is refused within a minute tells it if the whole report matched, so a lane that holds every other value could confirm one mark |
 | B4: anything that holds jobs' database login can forge jobs' secret report | the lanes and restore share `jobs_rw` | it cannot touch api's report; nothing automatic reads one |
 | B9: text in data steers an agent into repeating `csv_url`                                                               | a transcript, client log or receiving tool can expose the whole result; a repeated URL can reach anfra in `aql` or the embedding provider in `search`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          | the 15-minute bearer link works from any address except a service account's source ranges, while the owner's access holds; revoke its credential or dataset access, delete the result, or set the link's `revoked_at`; audit attributes the download only as `via: download_link`, not to the actual holder                                                                                                                                                                                                                                                                                                                                                                                                                       |
 

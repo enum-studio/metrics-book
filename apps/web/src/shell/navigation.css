@@ -72,7 +72,13 @@
   outline-offset: var(--mb-focus-offset, 2px);
 }
 
-/* A brand's large items (rail.items): body text in 44 px rows, 20 px icons. */
+/* An icon keeps its size however narrow its button is. */
+:is(.nav-item, .nav-row) > svg {
+  flex: none;
+}
+
+/* A brand's large items (rail.items): body text in 44 px rows, 20 px icons. The
+   team menu and its choices are rows of the column too. */
 :root[data-rail-items="large"] .navigation-sidebar .nav-item {
   block-size: 2.75rem;
   gap: var(--space-3);
@@ -80,7 +86,42 @@
   font-size: var(--type-body);
 }
 
-:root[data-rail-items="large"] .navigation-sidebar .nav-item > svg {
+/* Rows under an item, a page's sub pages and a section's folders, are one pixel
+   smaller in a lower row. A touch screen keeps its taller rows. */
+:root[data-rail-items="large"] .navigation-sidebar .nav-row:not(.nav-item) {
+  font-size: calc(var(--type-body) - 1px);
+}
+
+@media not (pointer: coarse) {
+  :root[data-rail-items="large"] .navigation-sidebar .nav-row:not(.nav-item) {
+    min-block-size: 2.25rem;
+  }
+}
+
+:root[data-rail-items="large"] .navigation-sidebar .nav-icon {
+  padding-inline: 0;
+}
+
+:root[data-rail-items="large"]
+  .navigation-sidebar
+  .team-switcher
+  :is(.select-input, option) {
+  min-block-size: 2.75rem;
+  font-size: var(--type-body);
+}
+
+:root[data-rail-items="large"] .navigation-sidebar[data-compact] .nav-row {
+  min-block-size: 2.75rem;
+  padding-inline: 0;
+}
+
+:root[data-rail-items="large"]
+  .navigation-sidebar
+  :is(.nav-item > svg, .team-switcher .select-trigger-icon > svg),
+:root[data-rail-items="large"]
+  .navigation-sidebar[data-compact]
+  .nav-row
+  > svg {
   inline-size: 1.25rem;
   block-size: 1.25rem;
 }

@@ -1,6 +1,7 @@
 """What a report on a container's secrets may hold of a value (S3 and S4 of
 docs/specs/2026-12-15-secrets-screen.md). The api runs the same cases."""
 
+import base64
 import json
 from pathlib import Path
 
@@ -45,6 +46,16 @@ def test_the_shared_cases_give_the_expected_hints_and_marks() -> None:
         )
         assert mark == case["mark"], case["why"]
     assert len({case["mark"] for case in CASES["marks"]}) == len(CASES["marks"])
+
+
+def test_a_jwt_may_hold_a_number_too_long_for_a_python_int() -> None:
+    # JSON.parse reads it, so the api shows a hint; too long for the case table.
+    header, payload = (
+        base64.urlsafe_b64encode(text.encode()).decode().rstrip("=")
+        for text in (f'{{"a":{"7" * 5000}}}', '{"b":1}')
+    )
+    value = f"{header}.{payload}.Zk3vQ9mT2x_Lw8RbN5cHd7J-aB4cD6eFk3P9"
+    assert screen_hint.screen_hint("A_TOKEN", value, last4=True) == "k3P9"
 
 
 def test_only_the_vendors_own_tokens_among_the_core_secrets_show_a_hint() -> None:

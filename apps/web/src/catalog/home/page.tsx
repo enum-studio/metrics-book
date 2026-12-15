@@ -8,7 +8,8 @@ import { LINK_CARD_TARGET, LinkCard } from "../../shell/link-card";
 import { Breadcrumbs, catalogCrumb } from "../../shell/page";
 import { EmptyState, ErrorState, Loading } from "../../shell/states";
 import { sentence } from "../../shell/text";
-import { byTier, type Domain, nestedDomains } from "../../shell/tree";
+import { byTier } from "../../shell/tree";
+import { type Domain, nestedDomains } from "../folders";
 import { type Tree, treeQuery } from "../../api/catalog";
 
 type Metric = Domain["items"][number];
@@ -215,6 +216,18 @@ function Overview({ tree }: { tree: Tree }) {
               ))}
             </Panel>
           )}
+          <Panel
+            linked
+            title={
+              <Link
+                to="/catalog/pages"
+                className={`row-link ${LINK_CARD_TARGET}`}
+              >
+                Pages
+              </Link>
+            }
+            note="See every team's pages in one list."
+          />
           <Panel
             linked
             title={

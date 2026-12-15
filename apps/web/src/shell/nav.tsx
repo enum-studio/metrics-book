@@ -13,7 +13,6 @@ import {
   Book,
   BookMarked,
   BookOpen,
-  PanelsTopLeft,
   ChevronRight,
   FileCode2,
   House,
@@ -57,7 +56,7 @@ import {
 } from "./theme";
 import { HelpLink } from "../guides/help-link";
 import { GUIDES_TITLE, useGuidesPlace } from "../guides/place";
-import { ShellPages, useRailPreference } from "../pages/rail";
+import { ShellPages, TeamMenu, useRailPreference } from "../pages/rail";
 import { CatalogTree, NAV_HEADING, ReportsTree } from "./tree";
 import { DataSourcesNav, ReverseEtlNav } from "./pipeline-navigation";
 import { ModelFoldersNav } from "../catalog/models/folder-tree";
@@ -80,7 +79,8 @@ const CONTROL =
 const ITEM =
   CONTROL +
   " aria-[current=page]:bg-nav-highlight aria-[current=page]:font-medium aria-[current=page]:text-ink";
-const ICON_ONLY = "w-8 justify-center px-0 pointer-coarse:w-(--tap)";
+// `nav-icon` marks an item that is only its icon, which a brand's large items never pad.
+const ICON_ONLY = "nav-icon w-8 justify-center px-0 pointer-coarse:w-(--tap)";
 const MIN_WIDTH = 200;
 const MAX_WIDTH = 480;
 const WIDTH_KEY = "mb-nav-width";
@@ -323,7 +323,6 @@ function NavItem({
 
 const SECTION_ICONS = {
   "/catalog": BookOpen,
-  "/catalog/pages": PanelsTopLeft,
   "/catalog/metrics": Sigma,
   "/catalog/datasets": Layers,
   "/catalog/models": FileCode2,
@@ -437,8 +436,8 @@ function PrimaryLinks({ compact }: { compact: boolean }) {
                 )}
               </NavItem>
             </li>,
-            // Guides, which holds the Metrics Book, comes right after Catalog.
-            item.to === "/catalog" && guidesOn && guidesItem,
+            // Guides, which holds the Metrics Book, comes right after Terms.
+            item.to === "/catalog/terms" && guidesOn && guidesItem,
           ])}
         {open && !catalogOn && guidesOn && guidesItem}
       </ul>
@@ -446,18 +445,23 @@ function PrimaryLinks({ compact }: { compact: boolean }) {
   );
 }
 
-/** The navigation of the section the reader is in, and of no other. */
+/**
+ * The navigation of the section the reader is in, and of no other. What belongs
+ * to the catalog as a whole has none: its own page, which lists every area
+ * itself, a metric's or a dataset's lineage, and a report's page in the catalog.
+ */
 function SectionNav() {
   const path = useLocation({ select: ({ pathname }) => pathname });
   const { node, source } = useParams({ strict: false });
   const ui = useUi();
   if (!pathOn(ui, path)) return null;
   switch (resourceSection(path, node)?.to) {
-    case "/catalog":
     case "/catalog/metrics":
+      return <CatalogTree section="metrics" />;
     case "/catalog/datasets":
+      return <CatalogTree section="datasets" />;
     case "/catalog/terms":
-      return <CatalogTree />;
+      return <CatalogTree section="terms" />;
     case "/catalog/models":
       return <ModelFoldersNav />;
     case "/catalog/data-sources":
@@ -778,6 +782,11 @@ function NavContent({
             </div>
           )}
           <div className="thin-scroll min-h-0 flex-1 overflow-y-auto px-2">
+            {sectionOn(ui, "pages") && (
+              <div className="pt-2 empty:hidden">
+                <TeamMenu compact={compact} />
+              </div>
+            )}
             <ul className="flex flex-col pt-2">
               {sectionOn(ui, "home") && (
                 <li>

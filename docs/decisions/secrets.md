@@ -304,6 +304,12 @@ code.
   date then says "may have been replaced" and not "was".
 - **The database decides dates and shape.** `secret_report_write` is the only
   way in. Its constraints refuse a longer hint or a wrong name.
+- **Keep statement logging off for this database.** A server with
+  `log_statement = all` or a low `log_min_duration_statement` writes the
+  report's parameters to its log: names, four-character hints and marks. The
+  shipped Postgres sets neither. This matters on a managed server.
+- **`description` and `how_to_get` go into the api image.** Write them for
+  people to read, without account names or internal addresses.
 
 Stops being right when api and jobs no longer share one Postgres, when a project
 runs several jobs containers, since a report is keyed by container, or when a
