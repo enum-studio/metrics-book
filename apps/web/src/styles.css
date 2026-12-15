@@ -98,6 +98,8 @@
     --radius-button: var(--radius-control);
     --radius-text-field: var(--radius-field, var(--radius-control));
     --radius-nav-search: var(--radius-field, var(--radius-nav-item));
+    /* A key hint, square enough to read as a key where chips are round. */
+    --radius-nav-key: min(var(--radius-chip), 0.375rem);
     --shadow-card: none;
     /* A sticky column's 1px rule, drawn as a shadow so it stays with the
        column where a border would scroll away. */
@@ -377,7 +379,7 @@
   /* The text stops the chevron's width and an 8 px gap before the
      chevron, which sits 8 px in from the end. */
   .select-input:not(.select-input-icon) {
-    padding-inline-end: calc(var(--space-2) * 2 + 14px);
+    padding-inline-end: calc(var(--space-2) * 2 + 16px);
   }
 
   .select-chevron {
@@ -606,6 +608,11 @@
    */
   .data-table {
     container: data-table / inline-size;
+  }
+
+  /* Cards at any width: narrower than where a card list turns into a table. */
+  .data-table[data-cards] {
+    max-inline-size: 55rem;
   }
 
   /* A column's card label, written out because it holds more than words. */
@@ -942,6 +949,42 @@
   .dim-open {
     @apply inline-flex h-full min-w-0 cursor-pointer items-center gap-1.5 pr-1 pl-3.5;
     border-radius: var(--radius-chip);
+  }
+
+  /* A dimension with no cross: the whole chip opens its values. */
+  .dim-whole {
+    @apply pr-0;
+  }
+
+  .dim-whole > .dim-open {
+    @apply pr-3.5;
+  }
+
+  .dim-open > svg {
+    @apply shrink-0 text-ink-muted;
+  }
+
+  .chip.on .dim-open > svg {
+    color: var(--mb-accent);
+  }
+
+  .dim-chip:not(.on):has(> [aria-expanded="true"]) {
+    background: var(--mb-accent-soft);
+    border-color: color-mix(in srgb, var(--mb-accent) 30%, var(--mb-border));
+  }
+
+  .dim-chip:not(.on) > .dim-x {
+    @apply text-ink-muted hover:text-ink;
+  }
+
+  /* A filter the page needs, not chosen yet. */
+  .chip-needed {
+    border-color: var(--mb-accent);
+  }
+
+  .chip-needed .chip-v,
+  .chip-needed .dim-open > svg {
+    color: var(--mb-accent);
   }
 
   .dim-x {

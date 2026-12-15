@@ -17,7 +17,7 @@ export const withEntity = (path: string, name: string, key: string) =>
  * another screen, and the api answers no page for it, for a backslash or for
  * a control character. A slash is written as `keySegment` writes it.
  */
-const openable = (key: string) =>
+export const openable = (key: string) =>
   key !== "" && key !== "." && key !== ".." && !/[\\\p{Cc}]/u.test(key);
 
 /** The page a block's `link` opens for a key, or null when the key has no address. The router encodes it. */
@@ -64,7 +64,7 @@ const entities = (
       const { fields, records } = answer.result;
       const cell = (row: (typeof records)[number], column: string) => {
         const value: unknown = row[fields.indexOf(column)];
-        return typeof value === "string" || typeof value === "number"
+        return ["string", "number", "boolean"].includes(typeof value)
           ? String(value)
           : "";
       };
@@ -72,7 +72,7 @@ const entities = (
       for (const row of records) {
         const key = cell(row, "entity_key");
         const shown = masked("entity_name") ? "" : cell(row, "entity_name");
-        if (openable(key) && !found.has(key))
+        if (key !== "" && !found.has(key))
           found.set(key, { key, name: shown === "" ? key : shown });
       }
       return {

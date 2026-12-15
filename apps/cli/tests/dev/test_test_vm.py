@@ -553,6 +553,66 @@ def test_a_run_stopped_with_no_terminal_still_stops_cleans_and_reports(
     assert summary(checkouts, "proof")["exit_code"] != 0
 
 
+def test_a_proof_past_its_limit_stops_cleans_and_says_so(
+    repo_root: Path, tmp_path: Path
+) -> None:
+    result, checkouts, calls = run_vm(
+        repo_root,
+        tmp_path,
+        "proof",
+        "--minutes",
+        "7",
+        SHA,
+        "--",
+        "true",
+        extra={"STUB_SLEEP": "30", "MB_TEST_LIMIT_SECONDS": "1"},
+    )
+
+    assert result.returncode == 124
+    assert "limit of 7 minutes" in result.stderr and "--minutes" in result.stderr
+    kill = next(i for i, call in enumerate(calls) if "kill -TERM" in call)
+    assert any("mb dev clean" in call for call in calls[kill:])
+    found = summary(checkouts, "proof")
+    assert found["exit_code"] == 124
+    assert found["timed_out"] is True and found["limit_minutes"] == 7
+
+
+def test_a_proof_inside_its_limit_has_the_default_ten_minutes(
+    repo_root: Path, tmp_path: Path
+) -> None:
+    result, checkouts, _ = run_vm(
+        repo_root, tmp_path, "proof", "--exclusive", SHA, "--", "true"
+    )
+
+    assert result.returncode == 0
+    found = summary(checkouts, "proof")
+    assert found["timed_out"] is False and found["limit_minutes"] == 10
+    assert found["exclusive"] is True
+
+
+@pytest.mark.parametrize("minutes", ["0", "61", "1.5", "x", "010", "-1"])
+def test_minutes_outside_one_to_sixty_are_refused(
+    repo_root: Path, tmp_path: Path, minutes: str
+) -> None:
+    result, _, calls = run_vm(
+        repo_root, tmp_path, "proof", "--minutes", minutes, SHA, "--", "true"
+    )
+
+    assert result.returncode != 0 and "--minutes" in result.stderr
+    assert not any("bash -c" in call for call in calls)
+
+
+def test_a_full_run_has_no_limit_and_refuses_minutes(
+    repo_root: Path, tmp_path: Path
+) -> None:
+    result, checkouts, _ = run_vm(repo_root, tmp_path, "full", SHA)
+    assert result.returncode == 0
+    assert summary(checkouts, "full")["limit_minutes"] is None
+
+    refused, _, _ = run_vm(repo_root, tmp_path / "again", "full", "--minutes", "5", SHA)
+    assert refused.returncode != 0 and "no limit" in refused.stderr
+
+
 # flock(1) with real locks, for the slot tests: a lock on an inherited fd
 # stays with the script's open file, as util-linux flock's does.
 REAL_FLOCK = """#!{python}

@@ -314,7 +314,7 @@ function NavItem({
         />
         {!compact && <span className="min-w-0 flex-1 truncate">{label}</span>}
         {!compact && shortcut !== undefined && (
-          <kbd className="kbd pointer-coarse:hidden">{shortcut}</kbd>
+          <kbd className="kbd nav-key pointer-coarse:hidden">{shortcut}</kbd>
         )}
       </>
     ),
@@ -407,7 +407,7 @@ function PrimaryLinks({ compact }: { compact: boolean }) {
         >
           <span className="min-w-0 truncate">Resources</span>
           <ChevronRight
-            size={14}
+            size={16}
             strokeWidth={1.75}
             aria-hidden="true"
             className={open ? "shrink-0 rotate-90" : "shrink-0"}
@@ -681,7 +681,7 @@ function Account({
             )}
             {!compact && (
               <Settings
-                size={15}
+                size={16}
                 strokeWidth={1.75}
                 aria-hidden="true"
                 className="shrink-0 text-ink-muted"

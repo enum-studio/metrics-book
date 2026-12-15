@@ -64,6 +64,26 @@ def load_shell(root: Path) -> dict[str, Any]:
     return document
 
 
+def page_filters(
+    document: dict[str, Any], shell_filters: Iterable[str]
+) -> tuple[list[str], dict[str, dict[str, str]]]:
+    """The names of the filters a page offers, every shell filter when it lists
+    none, and how it shows the ones it says more about: {"show": "always"} or
+    {"needed": "one"}. A needed filter is always shown, so needed stands alone."""
+    names: list[str] = []
+    options: dict[str, dict[str, str]] = {}
+    for entry in document.get("filters", shell_filters):
+        if isinstance(entry, str):
+            names.append(entry)
+            continue
+        names.append(entry["name"])
+        if "needed" in entry:
+            options[entry["name"]] = {"needed": entry["needed"]}
+        elif "show" in entry:
+            options[entry["name"]] = {"show": entry["show"]}
+    return names, options
+
+
 def parent_page(name: str, names: Collection[str]) -> str | None:
     """The page whose folder holds the page name: management/profit holds
     management/profit/by-market."""

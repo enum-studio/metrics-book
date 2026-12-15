@@ -37,6 +37,7 @@
   "src/services/metric-values-ruled.test.ts",
   "src/services/metric-values-shown.test.ts",
   "src/services/my-metrics.test.ts",
+  "src/services/needed-filters.test.ts",
   "src/services/page-asks.test.ts",
   "src/services/page-export-conditions.test.ts",
   "src/services/page-export-periods.test.ts",
@@ -58,5 +59,6 @@
   "src/spa/page-inline.test.ts",
   "src/services/compile-ahead.test.ts",
   "src/services/lineage-flags.test.ts",
-  "src/services/visit-queries.test.ts"
+  "src/services/visit-queries.test.ts",
+  "src/services/ops-version-setup.test.ts"
 ]

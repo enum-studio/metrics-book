@@ -38,12 +38,15 @@ export function AddBlock({
   place,
   name,
   filters,
+  needs = false,
 }: {
   page: string;
   place: string;
   name: string;
   /** The page's own filters as its address holds them now. */
   filters: Record<string, string | string[]>;
+  /** The page reads nothing without one of them, so the block always keeps them. */
+  needs?: boolean;
 }) {
   const anchor = useRef<HTMLButtonElement>(null);
   const field = useId();
@@ -75,7 +78,7 @@ export function AddBlock({
     await addBlock.mutateAsync({
       page,
       place,
-      filters: keep && set ? filters : null,
+      filters: (keep || needs) && set ? filters : null,
       folder,
     });
     setAdded(named ?? SPACE_TITLE);
@@ -171,7 +174,7 @@ export function AddBlock({
                 }}
               />
             </div>
-            {set && (
+            {set && !needs && (
               <fieldset className="space-keep">
                 <legend className="sv-head">Filters</legend>
                 <label className="opt-row" htmlFor={`${keepId}-keep`}>

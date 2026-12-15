@@ -292,7 +292,7 @@ function SectionTree({
           }}
         >
           <ChevronRight
-            size={14}
+            size={16}
             aria-hidden="true"
             className={`shrink-0 text-ink-muted motion-safe:transition-transform ${isOpen(group) ? "rotate-90" : ""}`}
           />

@@ -763,6 +763,8 @@ and add a line under Changes. Do not delete the row.
 | `brand.sign_in_video_audio` | current |
 | `brand.sign_in_video_without_image` | current |
 | `brand.media_metadata` | current |
+| `pages.filter_conflict` | current |
+| `pages.filter_repeated` | current |
 | `saved.target_unavailable` | current |
 | `saved.folder_unavailable` | current |
 | `saved.folder_limit` | current |

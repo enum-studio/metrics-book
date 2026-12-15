@@ -15,6 +15,7 @@ import yaml
 from metrics_book.dev.test_resources import owned_arguments
 from testkit.cache import CHECKOUT
 from testkit.names import checkout_id, label
+from testkit.planted import planted
 
 DRIZZLE = CHECKOUT / "apps" / "api" / "drizzle"
 INIT_SCRIPTS = CHECKOUT / "stack" / "postgres" / "init"
@@ -314,7 +315,9 @@ def start_database(
     pids_limit: int | None = None,
     init: bool = False,
     memory: str | None = None,
+    migrated: bool = True,
 ) -> Database:
+    """migrated=False leaves the migrations to the api's own migration step."""
     name = name or container_name()
     if docker("ps", "--all", "--quiet", "--filter", f"name=^{name}$"):
         docker("rm", "--force", "--volumes", name)
@@ -341,11 +344,30 @@ def start_database(
         port = published_port(name)
         database = Database(name, port)
         wait_for(database)
-        migrate(database)
+        if migrated:
+            migrate(database)
         return database
     except BaseException:
         docker("rm", "--force", "--volumes", name)
         raise
+
+
+@contextmanager
+def planted_database(name: str, *, migrated: bool = True) -> Iterator[Database]:
+    """A server of its own whose every login's password is planted(role), so a test
+    can look for each wherever it must not appear. No other server's URL is right
+    while it runs."""
+    original = PASSWORDS.copy()
+    PASSWORDS.update({role: planted(role) for role in (*PASSWORDS, *MAINTENANCE_ROLES)})
+    try:
+        database = start_database(name=name, migrated=migrated)
+        try:
+            yield database
+        finally:
+            docker("rm", "--force", "--volumes", database.container)
+    finally:
+        PASSWORDS.clear()
+        PASSWORDS.update(original)
 
 
 def wait_for(database: Database, timeout_seconds: float = 60) -> None:
@@ -362,6 +384,29 @@ def wait_for(database: Database, timeout_seconds: float = 60) -> None:
         if time.monotonic() > deadline:
             raise RuntimeError(f"{database.container} not ready in {timeout_seconds}s")
         time.sleep(0.5)
+
+
+def every_row(database: Database) -> str:
+    """Every row of every table of the app database, audit_event's too, as text."""
+    return docker(
+        "exec",
+        database.container,
+        "pg_dump",
+        "--username=postgres",
+        "--data-only",
+        database.dbname,
+    )
+
+
+def logs(container: str) -> str:
+    """Everything the container has printed, on either stream."""
+    return subprocess.run(
+        ["docker", "logs", container],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+        check=True,
+    ).stdout
 
 
 def migrate(database: Database) -> None:

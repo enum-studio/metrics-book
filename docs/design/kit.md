@@ -113,10 +113,12 @@ What an agent reads: `mb help kit` and the skill `design-with-the-kit`.
   are read one by one: a row with a long text, a note or actions. A list
   whose rows are compared down their columns is a matrix (`DataTable` with
   `matrix`, `data-matrix.css`): it stays a table at every width, its first
-  column held at the left edge while the rest scrolls inside its own frame,
-  as the pivot's does. A page's `table` block picks the matrix on its own
-  when every text after the first column is 40 characters or less and it
-  shows no latest note and no action. The kit draws a table as a divided list,
+  column held at the left edge while the rest scrolls inside its own frame.
+  A page's `table` block and a trend's table are a matrix that does not
+  scroll: they name the columns that give way (`give`), and the last of them
+  are hidden until the rest fit (`fit-columns.ts`). Below 640 px they are a
+  card per row, with every value. Their View large dialog
+  (`blocks/large-view.tsx`) shows every column. The kit draws a table as a divided list,
   because the kit's table sits inside a card, where a card per row would
   nest borders. Its column labels have empty alternative text, so a
   screen reader does not hear a label twice. KPI tiles wrap at 14rem or

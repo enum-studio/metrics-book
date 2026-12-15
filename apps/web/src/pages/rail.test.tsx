@@ -192,6 +192,11 @@ it("lists the person's teams and opens the chosen team's home", async () => {
     "Finance",
     "Ops",
   ]);
+  // The open menu names itself; the closed one says what it picks, for the eye only.
+  expect(select.querySelector("optgroup")?.label).toBe("Switch team");
+  const label = rail().querySelector(".team-label");
+  expect(label?.textContent).toBe("Team");
+  expect(label?.getAttribute("aria-hidden")).toBe("true");
   await act(async () => {
     select.value = "ops";
     select.dispatchEvent(new Event("change", { bubbles: true }));
