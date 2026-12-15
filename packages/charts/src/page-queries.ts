@@ -783,12 +783,60 @@ export type TableSchema = {
   truncated?: boolean;
 };
 
+/** A refusal as a page read's part line carries it. */
+export type PartRefusal = {
+  status: number;
+  code: string;
+  message: string;
+  field?: string;
+  value?: string | number | boolean;
+  rule?: string;
+  suggestion?: string;
+};
+
 /** How to display the fields of a single table's authorized query result. */
 export type TableLayout = {
   dataset: string;
   key: string;
   fields: { name: string; alias: string }[];
+  /**
+   * The metric columns (`figureAql`, and the dataset that answers each) the
+   * read left out of the table's queries: a tag masked for this reader denies
+   * every aggregate of each, and `error` is that refusal. Their cells show
+   * empty.
+   */
+  withheld?: { dataset: string; name: string; error: PartRefusal }[];
 };
+
+/**
+ * A table's inputs without the metric columns named (`figureAql`), as the
+ * page read plans a table some of whose metrics are withheld from the
+ * reader. Its other columns keep their order, and `dataset` its rows: a table
+ * that names none takes its first metric's, which may be the one left out.
+ */
+export function tableWithout(
+  inputs: Readonly<Record<string, unknown>>,
+  left: readonly { dataset: string; name: string }[],
+  dataset: string,
+): Readonly<Record<string, unknown>> {
+  if (left.length === 0 || !Array.isArray(inputs.columns)) return inputs;
+  const columns: unknown[] = inputs.columns;
+  return {
+    ...inputs,
+    dataset,
+    columns: columns.filter((value) => {
+      const [column] = columnsOf({ columns: [value] });
+      return (
+        column?.kind !== "metric" ||
+        !left.some(
+          (each) =>
+            each.name === column.name &&
+            each.dataset === (column.dataset ?? dataset),
+        )
+      );
+    }),
+  };
+}
 
 /**
  * The dataset a table names: its own `dataset`, else the dataset the build
@@ -1538,11 +1586,19 @@ export const pivotParts = (pivot: Pick<Pivot, "totals">): PivotPart[] =>
 
 /**
  * Whether the page read answers a pivot's metric at `index`. The pivot opens
- * on its first metric, and the reader's pick lives only in the browser, so
- * the read plans that one alone; another reads once it is picked, as a
- * trend's other tabs do.
+ * on its first metric the reader is not withheld from, and the reader's pick
+ * lives only in the browser, so the read plans that one alone; another reads
+ * once it is picked, as a trend's other tabs do. `withheld` holds the
+ * indexes whose parts the read refused as withheld.
  */
-export const pivotMetricPlanned = (index: number) => index === 0;
+export const pivotMetricPlanned = (
+  index: number,
+  withheld: ReadonlySet<number> = new Set(),
+) => {
+  let opens = 0;
+  while (withheld.has(opens)) opens += 1;
+  return index === opens;
+};
 
 /**
  * The output names of a pivot's rows (`r`), columns (`c`) and value (`v`):

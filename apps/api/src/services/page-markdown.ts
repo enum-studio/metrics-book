@@ -418,11 +418,11 @@ const figureName = (ref: FigureRef, metric = ref.metric) => {
     : `${ref.label} (${metric}${filter === null ? "" : `, ${filter.replace(/^O/u, "o")}`})`;
 };
 
-/** A block the reader may not see (403) or that names nothing there (404) is left out. */
 /** A request refused for what it asks, not for a limit, an outage or a failed audit. */
 const refusal = (error: unknown): error is ServiceError =>
   error instanceof ServiceError && error.status < 429;
 
+/** A block the reader may not see (403) or that names nothing there (404) is left out. */
 function refusedBlock(error: unknown) {
   return (
     error instanceof Error &&
@@ -525,8 +525,9 @@ export function createPageMarkdown(deps: Deps) {
     }
     /**
      * Each entry's read: side by side for a signed-in reader, where every
-     * read ends before the first failure, in entry order, is raised, so none
-     * is left running after its block is given up.
+     * read ends before a failure is raised, so none is left running after its
+     * block is given up: the first in entry order that is no refusal, else
+     * the first refusal.
      */
     async function mapReads<T, Result>(
       entries: readonly T[],

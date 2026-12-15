@@ -20,9 +20,11 @@ import {
   tableSortName,
   tableText as text,
   tableTotalLabel,
+  type PartRefusal,
   type TableColumn,
 } from "@metrics-book/charts/page-queries";
 import { brandQuery } from "../../../shell/brand";
+import { MASKED_VALUE, maskedValueTitle } from "../../../shell/policy-tags";
 import { DataRow, DataTable, type Column } from "../../../shell/data-table";
 import { LINK_CARD_TARGET } from "../../../shell/link-card";
 import { Loading } from "../../../shell/states";
@@ -66,6 +68,11 @@ const label = (name: string) => sentence(name.split(/[.:]/).at(-1) ?? name);
 const numeric = (value: unknown): value is number | `${number}` =>
   (typeof value === "number" && Number.isFinite(value)) ||
   (typeof value === "string" && isDecimal(value));
+/** A withheld column's title, in the words of a masked value that shows nothing. */
+const withheldTitle = (error: PartRefusal | undefined) =>
+  error?.value === undefined
+    ? (error?.message ?? "")
+    : maskedValueTitle([{ tag: String(error.value), mask: "deny" }]);
 /** The longest text a matrix cell holds on its one line, in characters. */
 const SHORT_TEXT = 40;
 export default function Table(props: BlockProps) {
@@ -132,11 +139,25 @@ export default function Table(props: BlockProps) {
       column,
     );
   };
-  const sortable = declared.map(sortName);
+  // A column withheld from this reader has no value to sort by.
+  const withheld = (column: TableColumn | undefined) =>
+    answer.data?.withheld?.find(
+      ({ dataset, name }) =>
+        name === column?.name &&
+        (column.dataset ?? answer.data.dataset) === dataset,
+    )?.error;
+  const orderable = declared.filter((column) => withheld(column) === undefined);
+  const sortable = declared.flatMap((column, index) =>
+    withheld(column) !== undefined ? [] : [sortName(column, index)],
+  );
   const requested = text(state[`${prefix}sort`]);
+  const sortsWithheld =
+    withheld(tableSortColumn(declared, requested)) !== undefined;
   const requestedSort =
-    privateViewer === null && requested.startsWith("record:") ? "" : requested;
-  const firstMetric = declared.find((column) => column.kind === "metric");
+    sortsWithheld || (privateViewer === null && requested.startsWith("record:"))
+      ? ""
+      : requested;
+  const firstMetric = orderable.find((column) => column.kind === "metric");
   const declaredSort =
     typeof inputs.sort === "string" &&
     (sortable.includes(inputs.sort) || inputs.sort === inputs.rows)
@@ -212,7 +233,8 @@ export default function Table(props: BlockProps) {
   ];
   const rows = answer.data?.rows ?? [];
   // A printed table leaves out a column with no value in any row, and the
-  // block is left out when only its row key remains. A zero is a value.
+  // block is left out when only its row key remains. A zero is a value, and a
+  // column withheld from this reader prints marked, as it shows.
   const printed =
     print === null
       ? declared
@@ -220,6 +242,7 @@ export default function Table(props: BlockProps) {
           (column, index) =>
             index === 0 ||
             column.kind === "record" ||
+            withheld(column) !== undefined ||
             rows.some(
               (row) =>
                 !isEmptyValue(row[column.name]) &&
@@ -361,6 +384,22 @@ export default function Table(props: BlockProps) {
       // The label reads in the first column; a row without one keeps its key.
       const name = text(row[shownLabel]);
       return name === "" ? text(row[column.name]) : name;
+    }
+    const refused = withheld(column);
+    if (refused !== undefined) {
+      const title = withheldTitle(refused);
+      return (
+        <span className={column.bar ? "block" : "block text-right"}>
+          <span
+            className={MASKED_VALUE}
+            title={title}
+            data-masked-value={refused.value}
+          >
+            <span className="sr-only">{title}</span>
+            <span aria-hidden="true" className="inline-block w-6" />
+          </span>
+        </span>
+      );
     }
     const value =
       column.kind === "record"
@@ -582,11 +621,14 @@ export default function Table(props: BlockProps) {
             }}
           >
             <option value="">Default order</option>
-            {declared.map((column, index) => (
-              <option key={column.name} value={sortName(column, index)}>
-                {heading(column, index)}
-              </option>
-            ))}
+            {declared.map(
+              (column, index) =>
+                withheld(column) === undefined && (
+                  <option key={column.name} value={sortName(column, index)}>
+                    {heading(column, index)}
+                  </option>
+                ),
+            )}
           </Select>
           <button
             className="mb-button"
@@ -617,20 +659,26 @@ export default function Table(props: BlockProps) {
                     ? "descending"
                     : "ascending"
                   : undefined,
-              heading: (
-                <button
-                  title={about(column)}
-                  onClick={() => {
-                    set({
-                      sort: name,
-                      direction: sort === name && !descending ? "desc" : "asc",
-                      page: undefined,
-                    });
-                  }}
-                >
-                  {heading(column, index)}
-                </button>
-              ),
+              heading:
+                withheld(column) !== undefined ? (
+                  <span title={withheldTitle(withheld(column))}>
+                    {heading(column, index)}
+                  </span>
+                ) : (
+                  <button
+                    title={about(column)}
+                    onClick={() => {
+                      set({
+                        sort: name,
+                        direction:
+                          sort === name && !descending ? "desc" : "asc",
+                        page: undefined,
+                      });
+                    }}
+                  >
+                    {heading(column, index)}
+                  </button>
+                ),
             };
           }),
           ...(actions.length ? ["Actions"] : []),
