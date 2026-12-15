@@ -42,7 +42,8 @@ How publish makes them:
    above the floor, on the lake's disk and on the marts' disk, and both
    amounts when one disk holds them.
 3. A uid 1000 child writes one DuckDB file on the lake's disk, `create table
-   marts.<name> as <the view's SQL>`. `lake.view_sql` stays the one reader of
+   marts.<name> as <the view's SQL>`, on every CPU the jobs container has, up to
+   four marts at a time (below). `lake.view_sql` stays the one reader of
    the files, so a renamed, widened or added column reads as it always did, and
    rows keep the files' order.
 4. The worker checks the marts' disk again for the size the file came to, then
@@ -66,6 +67,35 @@ manifest: DuckDB replays a `.wal` beside a file it opens. The run's views
 answer instead, from the sealed Parquet: the right numbers, slower. The worker
 logs `served_tables_refused`, and the next publish serves tables again. A run
 published before this change has no tables and is served from its views.
+
+## Why the writer uses every CPU
+
+Until 15 December 2026 publish wrote one mart after another, mostly on one CPU. On
+marts of several GB that took over six minutes of every run.
+
+DuckDB reads a list of files with a schema map on all threads, and a single file
+with one on a single thread: 17 million rows took 44.0 seconds so, and 12.7 with
+a second file in the list, on 4 threads. Nearly every mart is one file. So the
+writer makes a Parquet file of no rows in its own folder, and `lake.view_sql`
+names it beside a mart's only file. It goes with that folder, and the views anfra
+may read do not name it.
+
+A thread holds a row group of every column of the table it writes, so more threads
+and more tables at once need more memory. `serve_tables_child.shares` allows 256
+MB of DuckDB's limit for each: at 1.5 GB, which an 8 GB server gives, it writes
+one table at a time on at most six threads. That was enough for marts of 90 and
+200 columns, half of them short text. Marts of 90 columns of 32 characters still
+ran out, within a second, so a writer that does is started again with one table on
+one thread, and that built them. 200 such columns need more than 1.5 GB even so.
+
+Two smaller gains: the file is in DuckDB's 1.5 format (`STORAGE_VERSION`), which
+took a fifth less CPU to write and answers the same or faster, and the copy
+hashes a chunk while it writes it. anfra must run DuckDB 1.5 or later;
+`test_anfras_duckdb_reads_the_format_the_tables_are_written_in` holds that
+against the version its probe recorded.
+
+The bytes are still written twice, by the isolated writer and by the worker that
+copies and hashes them. That split is a security boundary (threat model, B5).
 
 ## Three choices
 
@@ -138,7 +168,7 @@ Postgres, and pages and CSV files are read from there.
 
 Measured on the template (28 marts, 99 MB of Parquet): 10.6 seconds more per
 publish, and 135 MB for the tables of each kept run. Across marts the tables
-took 0.93 to 1.4 times their Parquet. Generations share unchanged Parquet files
+took 0.93 to 1.8 times their Parquet. Generations share unchanged Parquet files
 by hardlink, and share no table files.
 
 A pruned run's tables keep their disk until anfra closes the file, up to an hour

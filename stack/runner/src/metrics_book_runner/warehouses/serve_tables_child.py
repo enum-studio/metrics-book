@@ -5,7 +5,8 @@ The supervisor runs this file by path under `python -I` as uid 1000, so the
 Parquet a step wrote is never parsed at uid 1001 (docs/security/threat_model.md,
 B5). It takes one JSON request on stdin and answers in JSON lines:
 - `build` makes a private folder under the lake's folder, runs the statements the
-  supervisor wrote against a new DuckDB file there, and reports the file's size;
+  supervisor wrote against a new DuckDB file there, a few tables at a time, and
+  reports the file's size;
 - `list` names everything the sealed copy holds;
 - `clean` removes that folder, and any a killed writer or catalog parser left.
 
@@ -19,6 +20,7 @@ import os
 import shutil
 import sys
 import threading
+from concurrent.futures import FIRST_EXCEPTION, ThreadPoolExecutor, wait
 from contextlib import suppress
 from pathlib import Path
 from typing import Any
@@ -33,6 +35,14 @@ FILE = "serve.duckdb"
 WORK_MODE = 0o750
 FILE_MODE = 0o640
 BEAT_SECONDS = 1.0
+# The most tables written at once. A large table leaves threads idle while it ends.
+AT_ONCE = 4
+# What a thread holds of one table: a row group of each of its columns. Enough for
+# 200 columns of short values; more of long text ends in the supervisor's retry.
+WRITER_MIB = 256
+# What the pinned anfra's DuckDB reads; 1.5.0 compresses strings faster and smaller
+# to scan than the default, which every DuckDB since 0.10.2 reads.
+STORAGE_VERSION = "v1.5.0"
 CLOSED = {
     "autoload_known_extensions": False,
     "autoinstall_known_extensions": False,
@@ -72,6 +82,14 @@ def remove(folder: Path) -> bool:
     return not any(name.startswith(LEFTOVERS) for name in os.listdir(folder))
 
 
+def shares(memory_mib: int, cpus: int) -> tuple[int, int]:
+    """The threads to use and the tables to write at once, so that a container with
+    little memory writes one table at a time and a large one uses all it has."""
+    writers = max(1, memory_mib // WRITER_MIB)
+    threads = min(cpus, writers)
+    return threads, min(AT_ONCE, writers // threads)
+
+
 def build(request: dict[str, Any]) -> None:
     folder = Path(request["folder"])
     remove(folder)
@@ -95,17 +113,32 @@ def build(request: dict[str, Any]) -> None:
         config={
             **CLOSED,
             "memory_limit": request["memory_limit"],
-            "threads": request["threads"],
+            "storage_compatibility_version": STORAGE_VERSION,
             "temp_directory": str(work / "spill"),
         },
     ) as connection:
+        cpus = connection.execute("select current_setting('threads')").fetchall()
+        memory = int(request["memory_limit"].removesuffix("MiB"))
+        threads, at_once = (1, 1) if request["alone"] else shares(memory, cpus[0][0])
+        connection.execute(f"set threads = {threads}")
         # Shuts the connection off from every other file, before any Parquet opens.
         for statement in request["setup"]:
             connection.execute(statement)
         threading.Thread(target=beat, daemon=True).start()
         try:
-            for statement in request["statements"]:
-                connection.execute(statement)
+            connection.execute(request["schema"])
+
+            def write(statement: str) -> None:
+                with connection.cursor() as cursor:
+                    cursor.execute(statement)
+
+            with ThreadPoolExecutor(at_once) as writers:
+                tables = [writers.submit(write, item) for item in request["tables"]]
+                for table in wait(tables, return_when=FIRST_EXCEPTION).done:
+                    if (error := table.exception()) is not None:
+                        # Ends the other tables too. The supervisor removes the folder.
+                        emit({"error": type(error).__name__})
+                        os._exit(1)
             connection.execute("checkpoint")
         finally:
             stop.set()
@@ -127,7 +160,6 @@ def contents(request: dict[str, Any]) -> None:
             **CLOSED,
             "enable_external_access": False,
             "memory_limit": request["memory_limit"],
-            "threads": request["threads"],
         },
     ) as connection:
         others = [

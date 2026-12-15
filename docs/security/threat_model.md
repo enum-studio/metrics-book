@@ -6635,8 +6635,9 @@ guard in Phase 7.
     misparses, for the writer and the lister alike. A step already had anfra's
     DuckDB parse its Parquet, in the same read-only container; the native file
     reader is other code in the same library. The worker's checks run on the
-    pinned DuckDB 1.5.6, and anfra opens the file with its own 1.4.2, so a file
-    only the older one misreads passes them.
+    pinned DuckDB 1.5.6, the version anfra 0.25.1 runs too. The file is in
+    DuckDB's 1.5 format, and a test refuses a format newer than the version
+    anfra's probe recorded.
   - The record holds the copy's size and SHA-256, worked out over the bytes the
     worker wrote. Start and rollback hash the whole file against it before the
     manifest names it, outside the serving lock, then check under the lock that

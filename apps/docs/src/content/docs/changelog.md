@@ -7,6 +7,12 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 ## Unreleased
 
+On a duckdb warehouse with several GB of marts, publish takes about a third of
+the time. It writes every mart as a DuckDB table, and did so one after another,
+mostly on one CPU. It now uses every CPU the jobs container has and writes up to
+four marts at a time, as far as the container's memory goes round. Pages read the
+same tables as before. Nothing to do on upgrade.
+
 A dimension written without a `definition` keeps only the policy tags of the
 column of its own name, which is the column it reads. It used to take every tag
 of its model, so one tagged column hid every count and share built on the
