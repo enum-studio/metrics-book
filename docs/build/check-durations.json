@@ -57,6 +57,7 @@
   "pytest_agent_evals: tasks": 287.0,
   "pytest_agent_evals: wholesale": 226.0,
   "python_package_assets": 1.602,
+  "query_names": 0.212,
   "ruff_check": 0.214,
   "ruff_format": 0.201,
   "semantic_rules": 5.413,
