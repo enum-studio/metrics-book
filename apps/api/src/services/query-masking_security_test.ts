@@ -23,6 +23,7 @@ import {
 import { alertFixture } from "../../test/alerts-fixture.js";
 import {
   catalogColumn,
+  catalogModel,
   type ColumnTags,
   FIXTURE_COLUMNS,
   serveFlaggedRun,
@@ -2538,6 +2539,7 @@ describe("a column the served run's lineage step flags (policy tags safety net)"
       origin: "shop.customers.email",
       suggestion:
         "mb tags apply pii shop.customers.email --downstream; or declassify it.",
+      relations: [orders],
     },
   };
   const denied = {
@@ -2547,10 +2549,12 @@ describe("a column the served run's lineage step flags (policy tags safety net)"
     suggestion:
       "mb tags apply pii shop.customers.email --downstream; or declassify it.",
   };
-  // The reader sees the flagged column and what it derives from.
+  // The reader sees the flagged column, its model and what it derives from.
   let upstream: Awaited<ReturnType<typeof catalogColumn>>;
   let column: Awaited<ReturnType<typeof catalogColumn>>;
+  let model: Awaited<ReturnType<typeof catalogModel>>;
   beforeAll(async () => {
+    model = await catalogModel(migrator, orders, [dataset]);
     upstream = await catalogColumn(migrator, "raw", "shop.customers.email", [
       dataset,
     ]);
@@ -2564,6 +2568,7 @@ describe("a column the served run's lineage step flags (policy tags safety net)"
   afterAll(async () => {
     await upstream.drop();
     await column.drop();
+    await model.drop();
   });
 
   const catalogNodes = async () =>

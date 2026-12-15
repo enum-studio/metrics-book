@@ -2543,9 +2543,15 @@ policies sync` writes the core's copy, all or none, and refuses to replace a
   query, a stored result or a page export. A refusal is thrown naming nothing
   and gets its names where the reader is known, so a path that forgets that
   step withholds names instead of leaking them. An upstream the catalog does
-  not know is never shown as the origin, admins included. A suggestion that
-  lists several upstreams can still name a relation the catalog holds no node
-  for, such as a snapshot. The ops health read is not covered: it gives
+  not know is never shown as the origin, admins included. The lineage check
+  writes beside each suggestion the relations it names (`relations`), other
+  than the origin, which is decided by itself as above. The suggestion is shown
+  only to a reader who sees every one of them. A relation
+  without a catalog node, such as a snapshot or a seed, is listed by an id no
+  reader sees, so nobody gets that suggestion from the API; `mb check` still
+  gives it. A flag an older core wrote has no list: its suggestion is withheld
+  from everyone until the next run writes the flags again. The ops health read
+  is not covered: it gives
   `ops_reader` and administrators the lineage check's own message. Whether a
   tag is masked for the caller is Cerbos's decision for that caller. The roles
   that see the real values are asked of Cerbos one role at a time, as for a
@@ -3762,7 +3768,8 @@ from runtime resolution to the merge.
   runner already depends on), with every column the warehouse's dbt catalog
   reports added to its model, on the SQL the deployment compiled in its own
   dialect. Each column it refuses gets `policy_tags_lineage_untagged` and
-  `policy_tags_lineage` (code, upstream column, suggestion). The flag is never
+  `policy_tags_lineage` (code, upstream column, suggestion, and the relations
+  the suggestion names). The flag is never
   a declared tag. Every data exit denies such a column to every caller,
   admins included, before any tag is decided: a query whose plan names the
   column or selects a star is refused with `policy_tags.lineage_untagged`

@@ -264,7 +264,12 @@ describe("what the catalog flagged", () => {
     await give([id.martSalesNet], {
       policy_tags_lineage_untagged: [tag],
       policy_tags_lineage: {
-        [tag]: { code: "policy_tags.lineage_untagged", origin, suggestion },
+        [tag]: {
+          code: "policy_tags.lineage_untagged",
+          origin,
+          suggestion,
+          relations: [`${prefix}_fct_sales`],
+        },
       },
     });
     const viewer = await read(who(["viewer"]));
@@ -288,7 +293,12 @@ describe("what the catalog flagged", () => {
       give([id.martSalesNet], {
         policy_tags_lineage_untagged: [tag],
         policy_tags_lineage: {
-          [tag]: { code: "policy_tags.lineage_untagged", origin, suggestion },
+          [tag]: {
+            code: "policy_tags.lineage_untagged",
+            origin,
+            suggestion,
+            relations: [`${prefix}_fct_sales`],
+          },
         },
       });
     const hidden = `${prefix}_fct_finance`;
@@ -463,7 +473,12 @@ describe("a flag outside the tag pages", () => {
       await give([id.martSalesNet, id.customerKey, id.netSales], {
         policy_tags_lineage_untagged: [tag],
         policy_tags_lineage: {
-          [tag]: { code: "policy_tags.lineage_untagged", origin, suggestion },
+          [tag]: {
+            code: "policy_tags.lineage_untagged",
+            origin,
+            suggestion,
+            relations: [`${prefix}_fct_sales`],
+          },
         },
       });
       for (const principal of [who(["viewer"]), visitor()])
@@ -498,12 +513,101 @@ describe("a flag outside the tag pages", () => {
     await give([id.martSalesNet, id.customerKey, id.netSales], {
       policy_tags_lineage_untagged: [tag],
       policy_tags_lineage: {
-        [tag]: { code: "policy_tags.lineage_untagged", origin, suggestion },
+        [tag]: {
+          code: "policy_tags.lineage_untagged",
+          origin,
+          suggestion,
+          relations: [`${prefix}_fct_sales`],
+        },
       },
     });
     for (const [name, answer] of Object.entries(await reads(who(["viewer"]))))
       for (const flag of flagsIn(answer))
         expect(flag, name).toMatchObject({ origin, suggestion });
+  });
+
+  it("does not take a relation the catalog does not know for the visible model its name ends in", async () => {
+    const { id, prefix } = fixture;
+    // A seed `raw_stg_orders` beside the model `stg_orders`: only a raw
+    // table's schema has that prefix in the catalog and not in dbt.
+    const seed = `raw_${prefix}_stg_orders`;
+    for (const [origin, relations] of [
+      [`${seed}.net`, [`${prefix}_fct_sales`]],
+      [seed, [`${prefix}_fct_sales`]],
+      [`${prefix}_fct_sales.net`, [`${prefix}_fct_sales`, seed]],
+    ] as const) {
+      await give([id.martSalesNet, id.customerKey, id.netSales], {
+        policy_tags_lineage_untagged: [tag],
+        policy_tags_lineage: {
+          [tag]: {
+            code: "policy_tags.lineage_untagged",
+            origin,
+            suggestion: `mb tags apply ${tag} ${seed}.net --downstream`,
+            relations,
+          },
+        },
+      });
+      for (const principal of [who(["viewer"]), visitor(), who(["admin"])])
+        for (const [name, answer] of Object.entries({
+          ...(await reads(principal)),
+          "the tag's page": (await read(principal)).shown,
+        }))
+          expect(
+            JSON.stringify(answer),
+            `${principal.kind}, ${name}, ${origin}`,
+          ).not.toContain(seed);
+    }
+  });
+
+  it("names no upstream the catalog holds no node for, such as a snapshot, in a suggestion that lists it", async () => {
+    const { id, prefix } = fixture;
+    // The column and the origin are visible. The check could not trace the
+    // column, so its suggestion lists everything the model reads.
+    const origin = `${prefix}_fct_sales.net`;
+    const flag = (parents: string[], relations?: unknown) =>
+      give([id.martSalesNet, id.customerKey, id.netSales], {
+        policy_tags_lineage_untagged: [tag],
+        policy_tags_lineage: {
+          [tag]: {
+            code: "policy_tags.upstream_untagged",
+            origin,
+            suggestion: `Tag the column where the value enters, in ${parents.join(", ")}, with mb tags apply ${tag} <model>.<column>; or make ${prefix}_fct_sales's SQL traceable.`,
+            ...(relations !== undefined && { relations }),
+          },
+        },
+      });
+    const seen = [`${prefix}_fct_sales`, `${prefix}_stg_orders`];
+    for (const relations of [
+      [...seen, "snapshot.shop.payroll_snapshot"],
+      // Written by an older core, or in a shape nothing writes.
+      undefined,
+      null,
+      "payroll_snapshot",
+      [...seen, 7],
+    ]) {
+      await flag([`${prefix}_stg_orders`, "payroll_snapshot"], relations);
+      // Nobody can tell whose the snapshot is, so an admin gets no name either.
+      for (const principal of [who(["viewer"]), visitor(), who(["admin"])])
+        for (const [name, answer] of Object.entries({
+          ...(await reads(principal)),
+          "the tag's page": (await read(principal)).shown,
+        })) {
+          const at = `${principal.kind} ${principal.roles.join()}, ${name}, ${JSON.stringify(relations)}`;
+          expect(JSON.stringify(answer), at).toContain(origin);
+          expect(JSON.stringify(answer), at).not.toContain("payroll");
+        }
+    }
+    // Every relation it lists is one the reader sees: the fix stays.
+    await flag([`${prefix}_stg_orders`], seen);
+    for (const principal of [who(["viewer"]), visitor()])
+      for (const [name, answer] of Object.entries(await reads(principal)))
+        for (const each of flagsIn(answer))
+          expect(each, name).toMatchObject({
+            origin,
+            suggestion: expect.stringContaining(
+              `in ${prefix}_stg_orders, with`,
+            ) as string,
+          });
   });
 });
 

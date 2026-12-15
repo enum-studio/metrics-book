@@ -6,6 +6,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { alertFixture, NOW, RULE } from "../../test/alerts-fixture.js";
 import {
   catalogColumn,
+  catalogModel,
   serveFlaggedRun,
   switchDuringQuery,
 } from "../../test/lineage-flags.js";
@@ -656,6 +657,7 @@ describe("a page export", () => {
           code: "policy_tags.lineage_untagged",
           origin: "finance.ledger.amount",
           suggestion: "mb tags apply fin finance.ledger.amount --downstream",
+          relations: [orders],
         },
       },
     });
@@ -665,6 +667,7 @@ describe("a page export", () => {
       "finance.ledger.amount",
       [dataset],
     );
+    const model = await catalogModel(migrator, orders, [dataset]);
     try {
       const denied = {
         status: 403,
@@ -696,6 +699,7 @@ describe("a page export", () => {
       for (const row of rows) expect(flagged).not.toContain(row);
     } finally {
       await upstream.drop();
+      await model.drop();
       await served.drop();
     }
   });

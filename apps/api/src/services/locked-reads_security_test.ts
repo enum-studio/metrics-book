@@ -35,6 +35,7 @@ const recording = (
             code: "policy_tags.lineage_untagged",
             origin: "raw.id",
             suggestion: "Tag it.",
+            relations: [],
             carried,
           },
         ],
