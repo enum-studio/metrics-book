@@ -1,4 +1,5 @@
 import json
+import string
 from pathlib import Path
 
 from metrics_book.output import codes
@@ -130,6 +131,15 @@ def read_access(
         parameters["cursor"] = next_cursor
 
 
+# As the database folds an address (access_fold): ASCII letters only, so two
+# addresses it keeps apart are never taken for one.
+_FOLD = str.maketrans(string.ascii_uppercase, string.ascii_lowercase)
+
+
+def _fold(email: str) -> str:
+    return email.translate(_FOLD)
+
+
 def person_id(client: ApiClient, person: str) -> str:
     """A person's ID. An address is looked up in the people pages, so it never
     goes into a request's path."""
@@ -147,7 +157,7 @@ def person_id(client: ApiClient, person: str) -> str:
             if (
                 isinstance(email, str)
                 and isinstance(identifier, str)
-                and email.casefold() == person.casefold()
+                and _fold(email) == _fold(person)
             ):
                 return identifier
         next_cursor = reply.data["next_cursor"]
@@ -194,17 +204,24 @@ RIGHTS = (
 
 
 def person_text(data: JsonObject) -> str:
-    """The person's rights as lines, each with the roles that give it alone."""
+    """The person's rules, then their rights, each with the roles that give it alone."""
     roles, together = data["roles"], data["together"]
     assert isinstance(roles, list) and isinstance(together, dict)
     held = [role for role in roles if isinstance(role, dict)]
+    unnamed = (
+        "a role past the first ones listed, or several together"
+        if data["truncated"]
+        else "several roles together"
+    )
 
     def line(label: str, value: str, givers: list[str]) -> str:
-        source = ", ".join(givers) or "several roles together"
-        return f"{label}: {value} ({source})"
+        return f"{label}: {value} ({', '.join(givers) or unnamed})"
 
     lines = [f"{data['email']}{' (suspended)' if data['suspended'] else ''}"]
     lines.append(f"Roles: {', '.join(str(role['role']) for role in held) or 'none'}")
+    rules = data["assignments"]
+    assert isinstance(rules, list)
+    lines += [_rule_text(rule) for rule in rules if isinstance(rule, dict)]
     if together["datasets"]:
         lines.append(
             line(
@@ -222,17 +239,38 @@ def person_text(data: JsonObject) -> str:
             )
             for value in _listed(together, key)
         ]
+    if together["secrets"]:
+        lines.append(
+            line(
+                "Opens",
+                "the Secrets section",
+                [str(role["role"]) for role in held if role["secrets"]],
+            )
+        )
     hidden = _listed(data, "hidden_policy_tags")
     if hidden:
         lines.append(f"Hidden from them: {', '.join(hidden)}")
-    attributes = data["attributes"]
-    assert isinstance(attributes, dict)
+    limits = data["row_limits"]
+    assert isinstance(limits, list)
     lines += [
-        f"Only these rows: {name} {', '.join(map(str, values))}"
-        for name, values in attributes.items()
-        if isinstance(values, list)
+        f"Only these rows: {limit['attribute']} "
+        f"{', '.join(_listed(limit, 'values')) or 'has no value, so no row'} "
+        f"(in {', '.join(_listed(limit, 'datasets'))})"
+        for limit in limits
+        if isinstance(limit, dict)
     ]
     return "\n".join(lines)
+
+
+def _rule_text(rule: JsonObject) -> str:
+    who = (
+        "this address"
+        if rule["email"] is not None
+        else f"everyone at {rule['domain']}"
+        if rule["domain"] is not None
+        else f"group {rule['idp_group']}"
+    )
+    return f"Rule for {who}: {', '.join(_listed(rule, 'roles'))} ({rule['id']})"
 
 
 def list_roles(*, url: str | None) -> Result:

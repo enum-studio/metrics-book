@@ -7,7 +7,12 @@ import {
   createAuthorizer,
 } from "../access/authorize.js";
 import type { ReportCatalog } from "../access/report-catalog.js";
-import { createAccessRoles, folderRoles, ROLE_LIMIT } from "./access-roles.js";
+import {
+  createAccessRoles,
+  folderRoles,
+  HELD_WAITING,
+  ROLE_LIMIT,
+} from "./access-roles.js";
 
 /**
  * As the catalog sends them: one open dataset, one of finance, the domain the
@@ -147,6 +152,7 @@ it("says what each role opens by itself, as the policies decide it", async () =>
       actions: [],
       record_types: [],
       target_folders: [],
+      secrets: false,
       policy_tags: [],
       source: "project",
       scope: null,
@@ -265,6 +271,15 @@ it("says where each role's name comes from, and how many hold it", async () => {
   expect(held("board_member")).toEqual([0, 0, 0]);
 });
 
+const heldBy = async (
+  reader: ReturnType<typeof createAccessRoles>,
+  person: Parameters<typeof reader.held>[0],
+) => {
+  const answer = await reader.held(person);
+  if (answer === null) throw new Error("The line is full.");
+  return answer;
+};
+
 it("names the roles that own a folder as the catalog does", () => {
   expect(folderRoles("sales.orders")).toEqual([
     ["sales_budget_owner", "sales"],
@@ -337,7 +352,7 @@ it("gives a folder's targets to its role alone, and only where the policies do",
     roles: ["finance_viewer", "sales_budget_owner", "viewer"],
     attributes: { department: ["finance"] },
   };
-  const answer = await reader.held(person);
+  const answer = await heldBy(reader, person);
   expect(answer.together).toMatchObject({
     datasets: 2,
     restricted_domains: ["finance"],
@@ -353,41 +368,156 @@ it("gives a folder's targets to its role alone, and only where the policies do",
     ["sales_budget_owner", 0, ["sales"]],
     ["viewer", 1, []],
   ]);
-  // A person with no role opens nothing but what is for everyone.
+  // Without a role nothing opens, a page for everyone included, so a suspended
+  // person, whom access_person gives none, is shown to open nothing.
   expect(
-    (await reader.held({ id: "none", roles: [], attributes: {} })).together,
-  ).toMatchObject({ datasets: 0, policy_tags: [], target_folders: [] });
+    (await heldBy(reader, { id: "none", roles: [], attributes: {} })).together,
+  ).toEqual({
+    admin_actions: [],
+    ops_actions: [],
+    datasets: 0,
+    restricted_datasets: 0,
+    restricted_domains: [],
+    pages: [],
+    reports: [],
+    actions: [],
+    record_types: [],
+    target_folders: [],
+    secrets: false,
+    policy_tags: [],
+  });
 
-  // A policy that gives a folder's role nothing shows nothing.
+  // Setting a target also takes the action, and the allow must name the role
+  // it rests on: without either the api refuses the write, so no folder shows.
   const cerbos = createAuthorizer(cerbosUrl());
-  const asked: unknown[] = [];
-  const refused = await createAccessRoles({
+  const shown = async (
+    over: Partial<Parameters<typeof createAccessRoles>[0]>,
+  ) =>
+    (
+      await heldBy(
+        createAccessRoles({
+          pool,
+          authorizer: cerbos,
+          datasets: {
+            names: () => [],
+            attributes: () => Promise.resolve(null),
+          },
+          pages: owned,
+          reports,
+          access,
+          ...over,
+        }),
+        person,
+      )
+    ).together.target_folders;
+  expect(await shown({})).toEqual(["sales"]);
+  const [action] = owned.actions;
+  if (action === undefined) throw new Error("The action is missing.");
+  expect(
+    await shown({
+      pages: { ...owned, actions: [{ ...action, roles: ["order_editor"] }] },
+    }),
+  ).toEqual([]);
+  expect(await shown({ pages: { ...owned, actions: [] } })).toEqual([]);
+  expect(
+    await shown({
+      authorizer: {
+        ...cerbos,
+        decide: () => Promise.resolve({ allowed: true, outputs: [] }),
+      },
+    }),
+  ).toEqual([]);
+});
+
+it("asks about a person with their own id and attributes, and says which data a row rule limits", async () => {
+  const cerbos = createAuthorizer(cerbosUrl());
+  const asked = new Set<string>();
+  const reader = createAccessRoles({
     pool,
     authorizer: {
       ...cerbos,
       authorize: (principal, action, resources) => {
-        asked.push(principal.attributes);
-        return Promise.resolve(resources.map(() => false));
+        asked.add(JSON.stringify([principal.id, principal.attributes]));
+        return cerbos.authorize(principal, action, resources);
       },
     },
-    datasets: { names: () => [], attributes: () => Promise.resolve(null) },
-    pages: owned,
+    datasets: {
+      names: () => Object.keys(DATASETS),
+      attributes: (id) => Promise.resolve(DATASETS[id] ?? null),
+      rowRules: (id) =>
+        ["market", "brand"].map((attribute) => ({
+          field: `${id}.${attribute}`,
+          attribute,
+          table: id,
+          column: attribute,
+        })),
+    },
+    pages,
     reports,
     access,
-  }).held(person);
-  expect(refused.together.target_folders).toEqual([]);
-  // Every question carries the person's own attributes.
-  expect(new Set(asked.map((each) => JSON.stringify(each)))).toEqual(
-    new Set([JSON.stringify(person.attributes)]),
-  );
+  });
+  const attributes = { market: ["dk"], typo: ["x"] };
+  const { row_limits: limits } = await heldBy(reader, {
+    id: "lead",
+    roles: ["viewer"],
+    attributes,
+  });
+  // Only a dataset they query counts, a missing value is said, and an
+  // attribute no rule reads limits nothing.
+  expect(limits).toEqual([
+    { attribute: "brand", values: [], datasets: ["sales"] },
+    { attribute: "market", values: ["dk"], datasets: ["sales"] },
+  ]);
+  expect([...asked]).toEqual([JSON.stringify(["lead", attributes])]);
 });
 
-it("describes a bounded number of roles, the core's own first, and says when some are left out", async () => {
+it("reads one person's rights at a time and turns a full line away", async () => {
+  const cerbos = createAuthorizer(cerbosUrl());
+  let open = 0;
+  let most = 0;
+  const reader = createAccessRoles({
+    pool: {
+      query: (async (text: string, values?: unknown[]) => {
+        open += 1;
+        most = Math.max(most, open);
+        try {
+          return await pool.query(text, values);
+        } finally {
+          open -= 1;
+        }
+      }) as unknown as typeof pool.query,
+    },
+    authorizer: cerbos,
+    datasets: { names: () => [], attributes: () => Promise.resolve(null) },
+    pages: { ...pages, record_types: [] },
+    reports,
+    access,
+  });
+  const person = { id: "lead", roles: ["viewer"], attributes: {} };
+  const line = Array.from({ length: HELD_WAITING + 1 }, () =>
+    reader.held(person),
+  );
+  expect(line).not.toContain(null);
+  expect(reader.held(person)).toBeNull();
+  await Promise.all(line.flatMap((each) => (each === null ? [] : [each])));
+  expect(most).toBe(1);
+  // The line moved on, so the next one is taken.
+  await heldBy(reader, person);
+});
+
+it("shows who opens the Secrets section, as secret.yaml decides", async () => {
+  const { roles } = await rolesOf(createAuthorizer(cerbosUrl())).list();
+  expect(
+    roles.filter(({ secrets }) => secrets).map(({ role }) => role),
+  ).toEqual(["admin"]);
+});
+
+it("describes a bounded number of roles, the core's own and the held first, and says when some are left out", async () => {
   await owner.query(
     `insert into access_assignment (domain, provider, roles, state, created_by)
      select 'n' || n || '.example', 'dev', array['a' || n], 'active', 'test'
        from generate_series(1, $1::int) as n`,
-    [ROLE_LIMIT],
+    [ROLE_LIMIT - 7],
   );
   const none: Authorizer = {
     ...createAuthorizer(cerbosUrl()),
@@ -402,4 +532,8 @@ it("describes a bounded number of roles, the core's own first, and says when som
     "viewer",
     "ops_reader",
   ]);
+  // A role in use is never left out for one nobody holds.
+  const names = answer.roles.map(({ role }) => role);
+  expect(names).toContain("held_role");
+  expect(names).not.toContain("order_editor");
 });

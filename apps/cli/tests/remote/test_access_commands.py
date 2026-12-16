@@ -179,6 +179,7 @@ RIGHTS: JsonObject = {
     "record_types": [],
     "target_folders": [],
     "policy_tags": [],
+    "secrets": False,
 }
 
 
@@ -203,22 +204,43 @@ def test_person_text_names_the_roles_that_give_each_right() -> None:
             "policy_tags": ["email", "pay"],
         },
         "hidden_policy_tags": ["salary"],
-        "attributes": {"markets": ["dk", "se"]},
+        "attributes": {"markets": ["dk", "se"], "typo": ["x"]},
+        "row_limits": [
+            {"attribute": "brand", "values": [], "datasets": ["stock"]},
+            {"attribute": "markets", "values": ["dk", "se"], "datasets": ["sales"]},
+        ],
+        "assignments": [
+            {
+                "id": ASSIGNMENT,
+                "email": None,
+                "domain": "example.com",
+                "idp_group": None,
+                "roles": ["viewer"],
+            }
+        ],
+        "truncated": False,
     }
     assert person_text(data).splitlines() == [
         "dina@example.com",
         "Roles: viewer, sales_budget_owner, email_reader",
+        f"Rule for everyone at example.com: viewer ({ASSIGNMENT})",
         "Reads datasets: 7 of 9 (viewer)",
         "Sees hidden values: email (email_reader)",
         "Sees hidden values: pay (several roles together)",
         "Sets targets for: sales (sales_budget_owner)",
         "Hidden from them: salary",
-        "Only these rows: markets dk, se",
+        # An attribute no row rule reads limits nothing, so it is not claimed.
+        "Only these rows: brand has no value, so no row (in stock)",
+        "Only these rows: markets dk, se (in sales)",
     ]
+    # Past the listed roles, one of them may give it alone.
+    assert "a role past the first ones listed" in person_text(
+        {**data, "truncated": True}
+    )
 
 
 def test_person_id_finds_an_address_on_a_later_page_and_sends_it_nowhere() -> None:
-    pages = {
+    pages: dict[str | None, dict[str, object]] = {
         None: {"people": [{"id": None, "email": "a@x.test"}], "next_cursor": "two"},
         "two": {
             "people": [{"id": "person_1", "email": "Dina@x.test"}],
@@ -238,6 +260,10 @@ def test_person_id_finds_an_address_on_a_later_page_and_sends_it_nowhere() -> No
     assert asked == []
     assert person_id(client, "dina@x.test") == "person_1"
     assert "dina" not in str(asked).casefold()
+    # The database keeps these two apart, so the one is never shown for the other.
+    pages[None]["people"] = [{"id": "other", "email": "straße@x.test"}]
+    with pytest.raises(RefusalError):
+        person_id(client, "strasse@x.test")
     # An address without an account is refused, as nobody has an ID for it.
     for missing in ("a@x.test", "nobody@x.test"):
         with pytest.raises(RefusalError) as refused:

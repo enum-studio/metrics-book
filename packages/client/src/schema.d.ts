@@ -2875,6 +2875,8 @@ export interface components {
         role: string;
         /** @description The domain, policy tag or metric folder of a role that is one right with a scope, else null. */
         scope: string | null;
+        /** @description Opens the Secrets section, which shows no value. The policies decide again which names it lists there. */
+        secrets: boolean;
         /** @description How many service accounts declare it. */
         service_accounts: number;
         /**
@@ -2888,7 +2890,7 @@ export interface components {
           | "hidden_values"
           | "target_folder"
           | "assignment";
-        /** @description The metric folders whose targets it sets, each with the folders below it, such as sales.orders. Empty for admin, who sets every target. */
+        /** @description The metric folders whose targets it sets, each with the folders below it, such as sales.orders. One metric in the folder stands for it. Empty for admin, who sets every target. */
         target_folders: string[];
         /** @description True for a role shell.yml declares as a team. */
         team: boolean;
@@ -6600,7 +6602,7 @@ export interface operations {
               revision: string;
               roles: string[];
             }[];
-            /** @description The values the project's row rules hold the person to, by name. */
+            /** @description The person's attributes, by name. The policies and the row rules may read them; row_limits says where a row rule does. */
             attributes: {
               [key: string]: string[];
             };
@@ -6640,6 +6642,8 @@ export interface operations {
               role: string;
               /** @description The domain, policy tag or metric folder of a role that is one right with a scope, else null. */
               scope: string | null;
+              /** @description Opens the Secrets section, which shows no value. The policies decide again which names it lists there. */
+              secrets: boolean;
               /**
                * @description Where the name comes from: core (ships with the product), project (a team, or named by a page, report or action), restricted_data (one restricted domain), hidden_values (one policy tag), target_folder (one metric folder), or assignment (only someone's access names it).
                * @enum {string}
@@ -6651,10 +6655,16 @@ export interface operations {
                 | "hidden_values"
                 | "target_folder"
                 | "assignment";
-              /** @description The metric folders whose targets it sets, each with the folders below it, such as sales.orders. Empty for admin, who sets every target. */
+              /** @description The metric folders whose targets it sets, each with the folders below it, such as sales.orders. One metric in the folder stands for it. Empty for admin, who sets every target. */
               target_folders: string[];
               /** @description True for a role shell.yml declares as a team. */
               team: boolean;
+            }[];
+            /** @description Where the project's row rules limit the rows of a dataset they query: the attribute a rule reads, the person's values and the datasets. No value means no row of those datasets. */
+            row_limits: {
+              attribute: string;
+              datasets: string[];
+              values: string[];
             }[];
             /** @description True for a suspended person, whose rules give no role now. */
             suspended: boolean;
@@ -6682,7 +6692,9 @@ export interface operations {
               reports: string[];
               restricted_datasets: number;
               restricted_domains: string[];
-              /** @description The metric folders whose targets it sets, each with the folders below it, such as sales.orders. Empty for admin, who sets every target. */
+              /** @description Opens the Secrets section, which shows no value. The policies decide again which names it lists there. */
+              secrets: boolean;
+              /** @description The metric folders whose targets it sets, each with the folders below it, such as sales.orders. One metric in the folder stands for it. Empty for admin, who sets every target. */
               target_folders: string[];
             };
             /** @description True when the person holds more roles than one answer lists. */

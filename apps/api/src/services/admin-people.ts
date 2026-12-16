@@ -132,7 +132,7 @@ export const personAccess = z.object({
     .describe("True for a suspended person, whose rules give no role now."),
   ...heldRightsShape.shape,
   attributes: grantShape.shape.attributes.describe(
-    "The values the project's row rules hold the person to, by name.",
+    "The person's attributes, by name. The policies and the row rules may read them; row_limits says where a row rule does.",
   ),
   assignments: z
     .array(assignmentEvidence)
@@ -541,12 +541,20 @@ export function createAdminPeople(deps: {
           const { assignments, ...grant } = grantShape
             .extend({ assignments: z.array(assignmentEvidence) })
             .parse(person.access);
+          const held = deps.accessRoles.held({ id, ...grant });
+          if (held === null)
+            throw new ServiceError(
+              429,
+              "rate_limited",
+              "Ask about one person at a time.",
+              2,
+            );
           return {
             id,
             email: person.email,
             title: person.title,
             suspended: person.banned === true,
-            ...(await deps.accessRoles.held({ id, ...grant })),
+            ...(await held),
             attributes: grant.attributes,
             assignments,
           };

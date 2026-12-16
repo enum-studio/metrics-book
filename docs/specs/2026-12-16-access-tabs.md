@@ -63,7 +63,9 @@ scope**, picked in one field each:
   one person.
 - The person's panel shows what they can really do and which role or rule gives
   it. It also says which values stay hidden from them. The answer comes from
-  Cerbos, not from reading role names.
+  Cerbos, not from reading role names. Someone invited has no account to ask
+  about yet, so their panel shows the roles the invitation gives and what each
+  opens.
 - The form ends with "What changes", one line for each right won or lost.
 - Roles made by the project and held by nobody are left out, unless the project
   names the role itself, such as a page's audience.

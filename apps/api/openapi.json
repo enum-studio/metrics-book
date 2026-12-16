@@ -450,6 +450,10 @@
                   "description": "The domain, policy tag or metric folder of a role that is one right with a scope, else null.",
                   "type": ["string", "null"]
                 },
+                "secrets": {
+                  "description": "Opens the Secrets section, which shows no value. The policies decide again which names it lists there.",
+                  "type": "boolean"
+                },
                 "service_accounts": {
                   "description": "How many service accounts declare it.",
                   "maximum": 9007199254740991,
@@ -469,7 +473,7 @@
                   "type": "string"
                 },
                 "target_folders": {
-                  "description": "The metric folders whose targets it sets, each with the folders below it, such as sales.orders. Empty for admin, who sets every target.",
+                  "description": "The metric folders whose targets it sets, each with the folders below it, such as sales.orders. One metric in the folder stands for it. Empty for admin, who sets every target.",
                   "items": {
                     "type": "string"
                   },
@@ -496,6 +500,7 @@
                 "actions",
                 "record_types",
                 "target_folders",
+                "secrets",
                 "policy_tags",
                 "people",
                 "invited",
@@ -10109,7 +10114,7 @@
                         },
                         "type": "array"
                       },
-                      "description": "The values the project's row rules hold the person to, by name.",
+                      "description": "The person's attributes, by name. The policies and the row rules may read them; row_limits says where a row rule does.",
                       "propertyNames": {
                         "type": "string"
                       },
@@ -10227,6 +10232,10 @@
                             "description": "The domain, policy tag or metric folder of a role that is one right with a scope, else null.",
                             "type": ["string", "null"]
                           },
+                          "secrets": {
+                            "description": "Opens the Secrets section, which shows no value. The policies decide again which names it lists there.",
+                            "type": "boolean"
+                          },
                           "source": {
                             "description": "Where the name comes from: core (ships with the product), project (a team, or named by a page, report or action), restricted_data (one restricted domain), hidden_values (one policy tag), target_folder (one metric folder), or assignment (only someone's access names it).",
                             "enum": [
@@ -10240,7 +10249,7 @@
                             "type": "string"
                           },
                           "target_folders": {
-                            "description": "The metric folders whose targets it sets, each with the folders below it, such as sales.orders. Empty for admin, who sets every target.",
+                            "description": "The metric folders whose targets it sets, each with the folders below it, such as sales.orders. One metric in the folder stands for it. Empty for admin, who sets every target.",
                             "items": {
                               "type": "string"
                             },
@@ -10267,8 +10276,35 @@
                           "actions",
                           "record_types",
                           "target_folders",
+                          "secrets",
                           "policy_tags"
                         ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "row_limits": {
+                      "description": "Where the project's row rules limit the rows of a dataset they query: the attribute a rule reads, the person's values and the datasets. No value means no row of those datasets.",
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "attribute": {
+                            "type": "string"
+                          },
+                          "datasets": {
+                            "items": {
+                              "type": "string"
+                            },
+                            "type": "array"
+                          },
+                          "values": {
+                            "items": {
+                              "type": "string"
+                            },
+                            "type": "array"
+                          }
+                        },
+                        "required": ["attribute", "values", "datasets"],
                         "type": "object"
                       },
                       "type": "array"
@@ -10355,8 +10391,12 @@
                           },
                           "type": "array"
                         },
+                        "secrets": {
+                          "description": "Opens the Secrets section, which shows no value. The policies decide again which names it lists there.",
+                          "type": "boolean"
+                        },
                         "target_folders": {
-                          "description": "The metric folders whose targets it sets, each with the folders below it, such as sales.orders. Empty for admin, who sets every target.",
+                          "description": "The metric folders whose targets it sets, each with the folders below it, such as sales.orders. One metric in the folder stands for it. Empty for admin, who sets every target.",
                           "items": {
                             "type": "string"
                           },
@@ -10374,6 +10414,7 @@
                         "actions",
                         "record_types",
                         "target_folders",
+                        "secrets",
                         "policy_tags"
                       ],
                       "type": "object"
@@ -10391,6 +10432,7 @@
                     "roles",
                     "together",
                     "hidden_policy_tags",
+                    "row_limits",
                     "datasets",
                     "restricted_datasets",
                     "truncated",

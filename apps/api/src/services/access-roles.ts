@@ -12,7 +12,8 @@ import { decideTags } from "../access/policy-tags.js";
 import type { Principal } from "../access/principal.js";
 import type { ReportCatalog } from "../access/report-catalog.js";
 import type { DatasetCatalog } from "./query.js";
-import { writeRecordTypeResource } from "./record-store.js";
+import { matchedOwnerRoles, writeRecordTypeResource } from "./record-store.js";
+import { SECRET_SECTION } from "./secrets.js";
 import { withoutLabelTags } from "../access/labels.js";
 import { authorizeInChunks } from "./visibility.js";
 
@@ -72,7 +73,12 @@ const rightsShape = z.object({
   target_folders: z
     .array(z.string())
     .describe(
-      "The metric folders whose targets it sets, each with the folders below it, such as sales.orders. Empty for admin, who sets every target.",
+      "The metric folders whose targets it sets, each with the folders below it, such as sales.orders. One metric in the folder stands for it. Empty for admin, who sets every target.",
+    ),
+  secrets: z
+    .boolean()
+    .describe(
+      "Opens the Secrets section, which shows no value. The policies decide again which names it lists there.",
     ),
   /** The column policy tags whose real values it sees. */
   policy_tags: z.array(z.string()),
@@ -140,6 +146,17 @@ export const heldRightsShape = z.object({
   hidden_policy_tags: z
     .array(z.string())
     .describe("The policy tags whose real values stay hidden from them."),
+  row_limits: z
+    .array(
+      z.object({
+        attribute: z.string(),
+        values: z.array(z.string()),
+        datasets: z.array(z.string()),
+      }),
+    )
+    .describe(
+      "Where the project's row rules limit the rows of a dataset they query: the attribute a rule reads, the person's values and the datasets. No value means no row of those datasets.",
+    ),
   datasets: z.number().int().describe("How many datasets the project has."),
   restricted_datasets: z
     .number()
@@ -188,7 +205,7 @@ export function folderRoles(tagged: string): [role: string, folder: string][] {
 export function createAccessRoles(deps: {
   pool: Pick<Pool, "query">;
   authorizer: Authorizer;
-  datasets: Pick<DatasetCatalog, "names" | "attributes">;
+  datasets: Pick<DatasetCatalog, "names" | "attributes" | "rowRules">;
   pages: Pick<PageCatalog, "pages" | "shell" | "actions" | "record_types">;
   reports: ReportCatalog;
   access: Pick<ProjectAccess, "serviceAccounts">;
@@ -214,6 +231,14 @@ export function createAccessRoles(deps: {
     },
   }));
 
+  /** Setting a target takes this action too, as metric-owners.ts asks it. */
+  const setting = new Map(
+    pages.actions.flatMap((action) =>
+      action.name === "set_budget" && "records" in action.target
+        ? [[action.target.records, actionResource(action)] as const]
+        : [],
+    ),
+  );
   // A metric two datasets declare gives a record no tags (recordWriteInput in
   // record-store.ts), so it names no folder here either.
   const targets = pages.record_types.flatMap((type) => {
@@ -237,7 +262,7 @@ export function createAccessRoles(deps: {
   const readFolders = async () => {
     const folders = new Map<
       string,
-      { folder: string; resource: AccessResource }
+      { folder: string; write: AccessResource; run: AccessResource }
     >();
     if (targets.length === 0) return folders;
     const { rows } = await pool.query<{ id: string; tags: unknown }>(
@@ -251,6 +276,8 @@ export function createAccessRoles(deps: {
       }),
     );
     for (const { type, owners_from, metric, id } of targets) {
+      const run = setting.get(type);
+      if (run === undefined) continue;
       const metric_tags = [...(tagsOf.get(id) ?? [])].sort();
       for (const key of owners_from)
         for (const tag of metric_tags)
@@ -259,7 +286,8 @@ export function createAccessRoles(deps: {
               if (!folders.has(role))
                 folders.set(role, {
                   folder,
-                  resource: writeRecordTypeResource(pages, type, undefined, {
+                  run,
+                  write: writeRecordTypeResource(pages, type, undefined, {
                     owners_from,
                     metric,
                     metric_tags,
@@ -341,11 +369,33 @@ export function createAccessRoles(deps: {
           scope: null,
         });
 
+  /**
+   * Whether this person sets the targets of a folder, decided as the write
+   * itself is (decideWrite in record-store.ts): the allow must rest on a role
+   * that owns it, and the action must be theirs to run.
+   */
+  const setsTargets = async (
+    principal: Principal,
+    { write, run }: { write: AccessResource; run: AccessResource },
+  ) => {
+    const decision = (await authorizer.decide?.(principal, "write", write)) ?? {
+      allowed: false,
+      outputs: [],
+    };
+    if (
+      !decision.allowed ||
+      matchedOwnerRoles(principal.roles, decision.outputs).length === 0
+    )
+      return false;
+    const [runs = false] = await authorizer.authorize(principal, "run", [run]);
+    return runs;
+  };
+
   /** What these roles and attributes open, as Cerbos decides it. */
   const rightsOf = async (
     principal: Principal,
     { datasets, tags, folders }: Project,
-  ): Promise<Rights> => {
+  ): Promise<{ rights: Rights; open: AccessResource[] }> => {
     const allowed = async <Action extends string>(
       actions: readonly Action[],
       resource: AccessResource,
@@ -358,7 +408,8 @@ export function createAccessRoles(deps: {
       return actions.filter((_, index) => decided[index]?.[0] === true);
     };
     // A folder is asked about only for who holds its role. The questions share
-    // a kind and id, which Cerbos takes once in a batch, so each goes alone.
+    // a kind and id, which Cerbos takes once in a batch, so each goes alone,
+    // one after another: a person may hold a role for every folder.
     const owned = principal.roles.flatMap((role) => {
       const found = folders.get(role);
       return found === undefined ? [] : [found];
@@ -373,16 +424,18 @@ export function createAccessRoles(deps: {
       viewed,
       reported,
       decision,
+      secrets,
     ] = await Promise.all([
       allowed(ADMIN_ACTIONS, { kind: "admin", id: "access", attr: {} }),
       allowed(OPS_ACTIONS, { kind: "ops", id: "stack", attr: {} }),
       authorizeInChunks(authorizer, principal, "run", actionResources),
       authorizeInChunks(authorizer, principal, "write", recordResources),
-      Promise.all(
-        owned.map(({ resource }) =>
-          authorizer.authorize(principal, "write", [resource]),
-        ),
-      ),
+      (async () => {
+        const sets: string[] = [];
+        for (const each of owned)
+          if (await setsTargets(principal, each)) sets.push(each.folder);
+        return sets;
+      })(),
       authorizeInChunks(authorizer, principal, "query", datasets),
       authorizeInChunks(
         authorizer,
@@ -397,9 +450,10 @@ export function createAccessRoles(deps: {
         reportEntries.map(({ resource }) => resource),
       ),
       decideTags(authorizer, principal, tags),
+      allowed(["open"], SECRET_SECTION),
     ]);
     const open = datasets.filter((_, index) => queried[index] === true);
-    return {
+    const rights = {
       admin_actions: admin,
       ops_actions: ops,
       datasets: open.length,
@@ -418,19 +472,21 @@ export function createAccessRoles(deps: {
       record_types: pages.record_types
         .filter((_, index) => written[index] === true)
         .map(({ name }) => name),
-      target_folders: owned
-        .filter((_, index) => targeted[index]?.[0] === true)
-        .map(({ folder }) => folder)
-        .sort(),
+      target_folders: targeted.sort(),
+      secrets: secrets.length > 0,
       policy_tags: [...decision.unmasked].sort(),
     };
+    return { rights, open };
   };
 
   /** Each role by itself, a few at a time. */
   const describeRoles = async (
     roles: readonly string[],
     project: Project,
-    attributes: Principal["attributes"],
+    person: Pick<Principal, "id" | "attributes"> = {
+      id: "access-roles",
+      attributes: {},
+    },
   ) => {
     const described: z.infer<typeof roleShape>[] = [];
     for (let start = 0; start < roles.length; start += ROLE_BATCH)
@@ -441,7 +497,8 @@ export function createAccessRoles(deps: {
             team: teams.includes(role),
             heading: project.headings.get(role) ?? null,
             ...originOf(role, project),
-            ...(await rightsOf(asPerson([role], attributes), project)),
+            ...(await rightsOf(asPerson({ ...person, roles: [role] }), project))
+              .rights,
           })),
         )),
       );
@@ -475,21 +532,22 @@ export function createAccessRoles(deps: {
     ].sort();
     const isFolder = (role: string) =>
       project.scoped.get(role)?.source === "target_folder";
-    // The core's own and the teams first, so a long list never loses them, and
-    // the folders last: a project has one role for each.
+    const inUse = (role: string) =>
+      held.has(role) || accounts.some(({ roles }) => roles.includes(role));
+    // The core's own and the teams first, then what somebody holds, so a long
+    // list never loses them. The folders nobody holds a role for come last: a
+    // project has one role for each.
     const all = [
       ...new Set([
         ...CORE_ROLES,
         ...teams,
+        ...names.filter((role) => !isFolder(role) && inUse(role)),
+        ...names.filter((role) => isFolder(role) && inUse(role)),
         ...names.filter((role) => !isFolder(role)),
         ...names.filter(isFolder),
       ]),
     ];
-    const described = await describeRoles(
-      all.slice(0, ROLE_LIMIT),
-      project,
-      {},
-    );
+    const described = await describeRoles(all.slice(0, ROLE_LIMIT), project);
     return {
       roles: described.map((each) => ({
         ...each,
@@ -503,45 +561,84 @@ export function createAccessRoles(deps: {
       truncated: all.length > ROLE_LIMIT,
     };
   };
+  const readHeld = async (
+    person: Pick<Principal, "id" | "roles" | "attributes">,
+  ): Promise<HeldRights> => {
+    const project = await readProject();
+    const { rights: together, open } = await rightsOf(
+      asPerson(person),
+      project,
+    );
+    const roles = await describeRoles(
+      person.roles.slice(0, ROLE_LIMIT),
+      project,
+      person,
+    );
+    const limits = new Map<string, string[]>();
+    for (const { id } of open)
+      for (const attribute of new Set(
+        (deps.datasets.rowRules?.(id) ?? []).map((rule) => rule.attribute),
+      ))
+        limits.set(attribute, [...(limits.get(attribute) ?? []), id]);
+    return {
+      roles,
+      together,
+      hidden_policy_tags: project.tags.filter(
+        (tag) => !together.policy_tags.includes(tag),
+      ),
+      row_limits: [...limits]
+        .map(([attribute, datasets]) => ({
+          attribute,
+          values: Object.hasOwn(person.attributes, attribute)
+            ? [...(person.attributes[attribute] ?? [])]
+            : [],
+          datasets: datasets.sort(),
+        }))
+        .sort((a, b) => (a.attribute < b.attribute ? -1 : 1)),
+      ...totals(project),
+      truncated: person.roles.length > ROLE_LIMIT,
+    };
+  };
   let running: Promise<AccessRoles> | undefined;
+  let turn: Promise<unknown> = Promise.resolve();
+  let waiting = 0;
   return {
     list: () =>
       (running ??= read().finally(() => {
         running = undefined;
       })),
-    held: async (
+    /**
+     * One person at a time, and at most HELD_WAITING behind: each asks Cerbos
+     * some hundred questions, and every request of every reader shares that
+     * queue. Null when the line is full.
+     */
+    held: (
       person: Pick<Principal, "id" | "roles" | "attributes">,
-    ): Promise<HeldRights> => {
-      const project = await readProject();
-      const asked = person.roles.slice(0, ROLE_LIMIT);
-      const [roles, together] = await Promise.all([
-        describeRoles(asked, project, person.attributes),
-        rightsOf(
-          { ...asPerson(person.roles, person.attributes), id: person.id },
-          project,
-        ),
-      ]);
-      return {
-        roles,
-        together,
-        hidden_policy_tags: project.tags.filter(
-          (tag) => !together.policy_tags.includes(tag),
-        ),
-        ...totals(project),
-        truncated: person.roles.length > ROLE_LIMIT,
-      };
+    ): Promise<HeldRights> | null => {
+      if (waiting > HELD_WAITING) return null;
+      waiting += 1;
+      const mine = turn
+        .then(() => readHeld(person))
+        .finally(() => {
+          waiting -= 1;
+        });
+      turn = mine.catch(() => undefined);
+      return mine;
     },
   };
 }
 export type AccessRolesReader = ReturnType<typeof createAccessRoles>;
 
 const CORE_ROLES: readonly string[] = ["admin", "viewer", "ops_reader"];
-const asPerson = (
-  roles: readonly string[],
-  attributes: Principal["attributes"],
-): Principal => ({
+/** How many reads of one person's rights wait while another runs. */
+export const HELD_WAITING = 10;
+const asPerson = ({
+  id,
+  roles,
+  attributes,
+}: Pick<Principal, "id" | "roles" | "attributes">): Principal => ({
   kind: "person",
-  id: "access-roles",
+  id,
   roles: [...roles],
   attributes,
   via: "api",

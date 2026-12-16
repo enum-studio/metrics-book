@@ -1658,14 +1658,18 @@ file and grants no read or write operation.
   and service accounts that hold it, and says whether the name comes from the
   core, the project, a restricted domain, a policy tag or a metric folder.
 - What one person can do. `GET /admin/people/{id}/access` needs the same admin
-  person and `read_access`, and each read names the person's id in the audit.
-  It takes the roles and attributes `access_person` gives the person's next
-  request, asks Cerbos what they open together and what each role opens alone,
-  and shows the rules that give them. It decides nothing and grants nothing; a
+  person and `read_access`, and each allowed read of a well-formed id names it
+  in the audit. It takes the roles and attributes `access_person` gives the
+  person's next request, asks Cerbos what they open together and what each role
+  opens alone, and shows the rules that give them. A folder's targets are
+  decided as the write itself is, and a row limit shows only where a row rule
+  reads the person's attribute. It decides nothing and grants nothing; a
   suspended person holds no role and opens nothing. An id that is nobody's
-  answers 404 before Cerbos is asked, and a Cerbos failure refuses the answer.
-  One person asks at most 60 times a minute. An address never goes in the path:
-  `mb access people explain ADDRESS` finds the id in the people list.
+  answers 404 before Cerbos is asked about that person, and a Cerbos failure
+  refuses the answer. One admin asks at most 60 times a minute, and each api
+  process answers one at a time with ten waiting, so a burst cannot fill the
+  queue to Cerbos that every reader's request shares. An address never goes in
+  the path: `mb access people explain ADDRESS` finds the id in the people list.
 - People, access tests and own connections. The people and service-account
   reads and address-only access test require an admin person through Cerbos
   `read_audit`; service accounts are refused before lookup. Sign-in events

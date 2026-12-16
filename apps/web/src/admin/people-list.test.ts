@@ -106,6 +106,7 @@ const NOTHING: Role = {
   actions: [],
   record_types: [],
   target_folders: [],
+  secrets: false,
   policy_tags: [],
   source: "project",
   scope: null,

@@ -179,6 +179,7 @@ const ROLE = {
   actions: [],
   record_types: [],
   target_folders: [],
+  secrets: false,
   policy_tags: [],
   source: "project" as const,
   scope: null,
