@@ -4,6 +4,7 @@ import {
   catalogStamp,
   metricNodeAttrs,
   nodeAttrs,
+  shortName,
 } from "./catalog-shapes.js";
 import type { NodeRow } from "./lineage.js";
 
@@ -85,6 +86,8 @@ const node = z.object({
 const treeMetric = z.object({
   name: z.string(),
   label: z.string().nullable(),
+  /** Its name on tiles, chart labels and table headings; left out without one. */
+  short_name: z.string().optional(),
   dataset: z.string(),
   /** The metric's endorsement signal: metrics carry no endorsed flag. */
   tier: z.string().nullable(),
@@ -240,6 +243,7 @@ export function catalogTreeAnswer(
           return {
             name: row.name,
             label: row.label,
+            ...shortName(attrs),
             dataset: row.dataset,
             tier: catalogTag(row.attrs, "tier"),
             tags: attrs.tags,

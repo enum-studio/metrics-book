@@ -407,6 +407,7 @@ function Row({
               dataset: line.ref?.dataset ?? "",
               metric: line.ref?.metric ?? "",
             }}
+            title={line.about}
             className="mb-pl-link"
           >
             {content}

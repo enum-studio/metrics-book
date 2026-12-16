@@ -3,7 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { MetricLink } from "../../../catalog/metric/sheet-link";
 import { brandQuery } from "../../../shell/brand";
 import { Loading } from "../../../shell/states";
-import { pointsText, sentence } from "../../../shell/text";
+import { behindName, pointsText, shownName } from "../../../shell/text";
 import { driversQuery } from "../guide/queries";
 import {
   answerRanges,
@@ -40,10 +40,10 @@ function TermRow({ term, brand }: { term: Term; brand: NumberBrand }) {
       <MetricLink
         dataset={term.dataset}
         metric={term.metric}
-        title={term.metric}
+        title={behindName(term, term.metric)}
         className="link min-w-0 break-words"
       >
-        {term.label ?? sentence(term.metric)}
+        {shownName(term, term.metric)}
       </MetricLink>
       <span className="tabular-nums text-ink-secondary">
         {show(term.current)} against {show(term.prior)}
@@ -58,7 +58,7 @@ function TermRow({ term, brand }: { term: Term; brand: NumberBrand }) {
 }
 
 function Answer({ data, brand }: { data: Drivers; brand: NumberBrand }) {
-  const label = data.label ?? sentence(data.metric);
+  const label = shownName(data, data.metric);
   const collapsed = data.terms.some((term) => !term.visible);
   return (
     <section data-drivers className="panel min-w-0 space-y-4 bg-surface">
@@ -76,7 +76,7 @@ function Answer({ data, brand }: { data: Drivers; brand: NumberBrand }) {
             <MetricLink
               dataset={data.dataset}
               metric={data.metric}
-              title={data.metric}
+              title={behindName(data, data.metric)}
               className="link min-w-0 break-words"
             >
               {label}
@@ -113,10 +113,10 @@ function Answer({ data, brand }: { data: Drivers; brand: NumberBrand }) {
                   <MetricLink
                     dataset={influence.dataset}
                     metric={influence.metric}
-                    title={influence.metric}
+                    title={behindName(influence, influence.metric)}
                     className="link min-w-0 break-words"
                   >
-                    {influence.label ?? sentence(influence.metric)}
+                    {shownName(influence, influence.metric)}
                   </MetricLink>
                   <div>
                     {influence.direction !== null && (

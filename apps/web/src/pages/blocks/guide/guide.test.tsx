@@ -285,6 +285,26 @@ it("draws a bridge with signed steps, bold subtotals and each line's share of th
   expect(block("bridge").querySelector("[style]")).toBeNull();
 });
 
+it("names a bridge's lines by their short names, with the full name behind each", async () => {
+  await show(
+    [{ bridge: { metric: { dataset: "shop", metric: "profit" } } }],
+    (client) => {
+      seedBridge(client, {
+        ...BRIDGE,
+        lines: BRIDGE.lines.map((line) =>
+          "kind" in line && line.kind === "start"
+            ? { ...line, label: "Total net sales", short_name: "Sales" }
+            : line,
+        ),
+      });
+    },
+  );
+  const link = block("bridge").querySelector("[data-bridge-row] a");
+  expect(link?.textContent).toBe("Sales");
+  expect(link?.getAttribute("title")).toBe("Total net sales");
+  expect(block("bridge").textContent).toContain("Share of Sales");
+});
+
 it("places bars from the running total and restarts them at a subtotal", () => {
   const bars = barsOf(BRIDGE.lines);
   expect(bars[0]).toEqual({ x: 0, width: 100 });

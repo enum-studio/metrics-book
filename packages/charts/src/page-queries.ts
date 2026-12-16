@@ -1528,7 +1528,8 @@ export const pivotShown = <R, C>(
 export type Pivot = {
   rows: string;
   columns: string;
-  metrics: { metric: string; dataset: string }[];
+  /** Each with its short name, when the metric has one. */
+  metrics: { metric: string; dataset: string; label?: string }[];
   /** The block's own `dataset`, which the page catalog sets when one dataset answers it. */
   dataset: string | null;
   totals: boolean;
@@ -1556,7 +1557,13 @@ export function pivotOf(
     return typeof ref.metric === "string" &&
       typeof ref.dataset === "string" &&
       PIVOT_NAME.test(ref.metric)
-      ? [{ metric: ref.metric, dataset: ref.dataset }]
+      ? [
+          {
+            metric: ref.metric,
+            dataset: ref.dataset,
+            ...(typeof ref.label === "string" && { label: ref.label }),
+          },
+        ]
       : [];
   });
   if (metrics.length === 0 || metrics.length !== listed.length) return null;

@@ -84,6 +84,8 @@ export const nodeAttrs = z.object({
   /** The metric Definition line, or the first sentence for other nodes. */
   summary: z.string().nullable().default(null),
   aliases: z.array(z.string()).default([]),
+  /** The name a metric has on tiles, chart labels and table headings. */
+  short_name: z.string().nullable().default(null),
   group: z.string().nullable().default(null),
   /** On a term: the catalog folder it is listed in, never an access decision. */
   domain: z.string().nullable().default(null),
@@ -137,6 +139,9 @@ export const nodeAttrs = z.object({
     .default({}),
 });
 export type NodeAttrs = z.infer<typeof nodeAttrs>;
+/** A metric's short name as an answer carries it: left out without one. */
+export const shortName = ({ short_name }: Pick<NodeAttrs, "short_name">) =>
+  short_name === null ? {} : { short_name };
 
 /**
  * Whether one dataset's file declares this dimension. Every dataset that lists

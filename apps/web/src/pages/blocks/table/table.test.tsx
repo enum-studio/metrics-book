@@ -800,6 +800,41 @@ it("stays a table whatever its rows hold, and wraps the columns of notes and lon
   expect(await wrapped(noted("latest"))).toEqual(["Note"]);
 });
 
+it("heads a column with the metric's short name and says the full one behind it", async () => {
+  const { router } = await showTables(
+    [
+      {
+        rows: "shop.name",
+        // The page catalog writes a short name as the column's label.
+        columns: [
+          {
+            metric: "sales",
+            dataset: "shop",
+            label: "Turnover",
+            bar: true,
+          },
+        ],
+        sort: "sales",
+      },
+    ],
+    () => ({
+      ...answerOf([{ "shop.name": "Amber", sales: 20 }]),
+      formats: { sales: "#,##0" },
+    }),
+  );
+  const heading = [...document.querySelectorAll("thead th button")].at(-1);
+  expect(heading?.textContent).toBe("Turnover");
+  expect(heading?.getAttribute("title")).toBe("Sales.");
+  expect(document.querySelector("[data-bar]")?.getAttribute("aria-label")).toBe(
+    "Turnover: 20",
+  );
+  // The address keeps the metric's key, so a link survives a new short name.
+  await click("Turnover");
+  expect(router.state.location.search).toMatchObject({
+    "table.0.0.sort": "sales",
+  });
+});
+
 it("draws two columns of one metric apart, and sorts by the limited one's label", async () => {
   const measure = "sales | where(shop.status == 'watch')";
   const table: Inputs = {

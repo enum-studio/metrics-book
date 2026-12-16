@@ -42,7 +42,11 @@ from metrics_book.semantic_rules.pages import (
     table_metrics,
     where_values,
 )
-from metrics_book.semantic_rules.rules import hint_links, metric_links
+from metrics_book.semantic_rules.rules import (
+    hint_links,
+    metric_links,
+    metric_short_name,
+)
 from metrics_book.semantic_rules.writes import target_metrics
 
 EXPORTS = ["present", "markdown", "pdf", "pptx"]
@@ -132,10 +136,13 @@ def page_catalog_json(project_root: Path) -> str:
     metrics: dict[str, list[str]] = {}
     dimensions: dict[str, list[str]] = {}
     field_labels: dict[str, str] = {}
+    short_names: dict[tuple[str, str], str] = {}
     for block in blocks:
         for field in block.fields:
             if block.kind == "dataset" and field.kind == "metric":
                 metrics.setdefault(field.name, []).append(block.name)
+                if short := metric_short_name(field.description or ""):
+                    short_names[block.name, field.name] = short
             if field.kind == "dimension":
                 dimensions.setdefault(field.name, []).append(
                     f"{block.name}.{field.name}"
@@ -156,6 +163,19 @@ def page_catalog_json(project_root: Path) -> str:
         if len(datasets) != 1:
             raise ProjectError(f"{name}: a metric must name exactly one dataset")
         return {"metric": name, "dataset": datasets[0]}
+
+    def named_short(ref: dict[str, str]) -> dict[str, str]:
+        """The short name of a block's metric as the label a block draws. The
+        page's own `label:` replaces it."""
+        short = short_names.get((ref["dataset"], ref["metric"]))
+        return {} if short is None else {"label": short}
+
+    def statement_line(line: Any) -> dict[str, Any]:
+        """A profit and loss line, with its metric's short name when the page
+        gives the line no label."""
+        resolved = {"metric": metric(line)} if isinstance(line, str) else resolve(line)
+        ref = resolved.get("metric")
+        return resolved if ref is None else {**named_short(ref), **resolved}
 
     values = read_metric_values(semantic)
 
@@ -185,6 +205,7 @@ def page_catalog_json(project_root: Path) -> str:
         metric_values.yml names them."""
         own = isinstance(entry, dict)
         named: dict[str, Any] = metric(entry["metric"] if own else entry)
+        named |= named_short(named)
         if own:
             named |= limits(entry, named)
             if "label" in entry:
@@ -242,10 +263,7 @@ def page_catalog_json(project_root: Path) -> str:
                 continue
             elif key == "lines" and isinstance(item, list):
                 # A profit and loss statement's lines, nested ones included.
-                resolved[key] = [
-                    {"metric": metric(line)} if isinstance(line, str) else resolve(line)
-                    for line in item
-                ]
+                resolved[key] = [statement_line(line) for line in item]
             elif key == "split_by":
                 resolved[key] = {
                     metric(name)["metric"]: dimensions
@@ -253,10 +271,11 @@ def page_catalog_json(project_root: Path) -> str:
                 }
             elif key == "columns" and isinstance(item, list):
                 resolved[key] = [
-                    metric(column)
+                    {**metric(column), **named_short(metric(column))}
                     if isinstance(column, str) and column in metrics
                     else {
                         **metric(column["metric"]),
+                        **named_short(metric(column["metric"])),
                         **{k: v for k, v in column.items() if k != "metric"},
                         **limits(column, metric(column["metric"])),
                     }

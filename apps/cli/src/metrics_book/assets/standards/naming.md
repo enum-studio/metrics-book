@@ -167,6 +167,7 @@ least one of those metrics with `[[metric_key]]`. The word comparison is in
 | `**Formula:**` | The calculation in words, its grain and exclusions. Required. |
 | `**Why it matters:**` | Why the metric has its importance. |
 | `**Not for:**` | Questions or decisions this metric cannot answer reliably. |
+| `**Short name:**` | One plain name of at most 40 characters that tiles, chart labels and table headings show in place of the label. No other metric has it as a short name, label, key or alias. A metric without one shows its label. |
 | `**Also called:**` | A comma-separated list of plain names. Search reads these aliases. Each points at one visible metric in the project: no other metric has it as an alias, label or key. The same holds for a field's `**Aliases:**`. Where a field stands on several models, its aliases stand on one of them, usually the dimension table's. |
 | `**Not the same as:**` | Each sentence links at least one `[[metric_key]]` and explains the difference. |
 | `**Caveats:**` | How not to misread it. |
@@ -268,6 +269,9 @@ metric average_order_value_excl_vat {
   Other names people use go in **Also called** as a comma-separated list. Where
   two metrics could claim a name, write one that says which: "orders plan
   variance", not "plan variance".
+- **Short name**: what people say out loud, such as "Visits" for "Total confirmed
+  visits". Add it when the label is too long for a tile. The label keeps saying
+  exactly what the number is.
 - **When to use**: the question it answers, which metric to use for a nearby
   question ("For X, use Y"), and when not to trust it.
 - **Formula**: the calculation in words: which metrics or columns it combines,

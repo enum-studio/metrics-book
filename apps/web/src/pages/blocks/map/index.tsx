@@ -310,7 +310,7 @@ function PlainMap(props: BlockProps) {
   const choices = [
     ...metrics.map((each, at) => ({
       value: String(at),
-      name: readable(each.metric),
+      name: each.heading ?? readable(each.metric),
     })),
     ...(category
       ? [

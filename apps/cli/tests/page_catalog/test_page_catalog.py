@@ -157,6 +157,48 @@ def test_catalog_resolves_metrics_and_defaults(catalog_project: Path) -> None:
     ]
 
 
+def test_a_block_draws_a_metric_under_its_short_name(catalog_project: Path) -> None:
+    model = catalog_project / "semantic/models/orders.aml"
+    model.write_text(
+        model.read_text().replace(
+            "metric number_of_orders",
+            "metric net_sales { type: 'number' description: "
+            "'**Definition:** A.\\n**Short name:** Sales' } metric number_of_orders",
+        )
+    )
+    page = catalog_project / "pages/overview.yml"
+    document = yaml.safe_load(page.read_text())
+    entries = ["net_sales", {"metric": "net_sales", "label": "Own"}, "number_of_orders"]
+    document["sections"][0]["blocks"] = [
+        {"kpi_tiles": {"metrics": entries}},
+        {"table": {"rows": "orders.order", "columns": entries}},
+        {
+            "profit_and_loss": {
+                "lines": ["net_sales", *({**entries[1], "total": True},)]
+            }
+        },
+        {"prose": {"text": "Read [[net_sales]]."}},
+    ]
+    page.write_text(yaml.safe_dump(document))
+    pages = json.loads(page_catalog_json(catalog_project))["pages"]
+    overview = next(page for page in pages if page["path"] == "overview")
+    tiles, table, statement, prose = overview["sections"][0]["blocks"]
+    sales = {"metric": "net_sales", "dataset": "sales"}
+    named = [
+        {**sales, "label": "Sales"},
+        # The page's own words win.
+        {**sales, "label": "Own"},
+        {"metric": "number_of_orders", "dataset": "sales"},
+    ]
+    assert tiles["kpi_tiles"]["metrics"] == named
+    assert table["table"]["columns"] == named
+    assert statement["profit_and_loss"]["lines"] == [
+        {"metric": sales, "label": "Sales"},
+        {"metric": sales, "label": "Own", "total": True},
+    ]
+    assert prose["prose"]["metrics"] == [sales]
+
+
 @pytest.mark.parametrize(
     ("grains", "finest"),
     [

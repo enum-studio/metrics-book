@@ -1360,6 +1360,24 @@ describe("Key numbers", () => {
   };
   const keyHrefs = () => hrefs("[data-home-section=key-numbers] a");
 
+  it("shows a metric's short name on its tile and the full one on hover", async () => {
+    await open((cache) => {
+      cache.setQueryData(meQuery.queryKey, DEMO);
+      cache.setQueryData(treeQuery.queryKey, {
+        ...TREE,
+        domains: [
+          {
+            name: "sales",
+            metrics: [{ ...leading("n0", "north_star"), short_name: "Visits" }],
+          },
+        ],
+      });
+    });
+    const name = document.querySelector("[data-key-number] .font-medium");
+    expect(name?.textContent).toBe("Visits");
+    expect(name?.getAttribute("title")).toBe("Metric n0");
+  });
+
   it("leads the visitor's home with one tile per north star metric, in catalog order, at most 8", async () => {
     await open((cache) => {
       cache.setQueryData(meQuery.queryKey, DEMO);

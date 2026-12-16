@@ -71,6 +71,10 @@ def test_reading_tags_appear_at_most_once(tmp_path: Path, tag: str) -> None:
         ("\n**Caveats:** A.\n**Caveats:** B.", "semantic.section_form"),
         ("\n**Also called:** Orders,, Purchases", "semantic.section_aliases"),
         ("\n**Also called:** [[number_of_orders]]", "semantic.section_aliases"),
+        ("\n**Short name:** Orders, Buys", "semantic.section_short_name"),
+        ("\n**Short name:** [[number_of_orders]]", "semantic.section_short_name"),
+        (f"\n**Short name:** {'O' * 41}", "semantic.section_short_name"),
+        ("\n**Also called:** Buys\n**Short name:** Orders", "semantic.section_form"),
         ("\n**Not the same as:** Something else.", "semantic.section_comparison"),
         ("\n**Moves with:** [[missing]]: upwards, demand", "semantic.moves_with_form"),
         ("\n**Read it by:** chanel", "semantic.read_it_by_unknown"),
@@ -95,6 +99,7 @@ def test_reading_sections_and_dataset_dimensions_pass(tmp_path: Path) -> None:
     assert not findings(
         tmp_path,
         "\n**Why it matters:** Demand.\n**Not for:** Measuring revenue."
+        f"\n**Short name:** {'O' * 40}"
         "\n**Also called:** Orders, Purchases"
         "\n**Caveats:** Counts only.\n**Read it by:** channel",
         "@tag('importance:high') @tag('owner:finance') ",

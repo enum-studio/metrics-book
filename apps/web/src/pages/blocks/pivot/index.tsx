@@ -170,7 +170,7 @@ export default function PivotBlock(props: BlockProps) {
             return pageTarget(
               { dataset, metric: ref.metric },
               {
-                label: readable(ref.metric),
+                label: pivotName(ref),
                 filters,
                 parameter,
                 // A metric without a date is read without the page's period.
@@ -186,15 +186,19 @@ export default function PivotBlock(props: BlockProps) {
   return (
     <LargeBlock
       large={large}
-      title={pivotCaption(pivot, pivot.metrics[index]?.metric ?? "")}
+      title={pivotCaption(pivot, pivotName(pivot.metrics[index]))}
     >
       {view}
     </LargeBlock>
   );
 }
 
-const pivotCaption = (pivot: Pick<Pivot, "rows" | "columns">, metric: string) =>
-  `${readable(metric)} by ${pivotHeading(pivot.rows).toLowerCase()} and ${pivotHeading(pivot.columns).toLowerCase()}`;
+/** A pivot's metric as the block says it: its label, else its name in words. */
+const pivotName = (ref: Pivot["metrics"][number] | undefined) =>
+  ref?.label ?? readable(ref?.metric ?? "");
+
+const pivotCaption = (pivot: Pick<Pivot, "rows" | "columns">, name: string) =>
+  `${name} by ${pivotHeading(pivot.rows).toLowerCase()} and ${pivotHeading(pivot.columns).toLowerCase()}`;
 
 function MetricPicker({
   pivot,
@@ -225,7 +229,7 @@ function MetricPicker({
         >
           {metrics.map(({ at, ...each }) => (
             <option key={each.metric} value={at}>
-              {readable(each.metric)}
+              {pivotName(each)}
             </option>
           ))}
         </Select>
@@ -242,13 +246,13 @@ function MetricPicker({
           key={each.metric}
           type="button"
           role="tab"
-          title={each.metric}
+          title={each.label === undefined ? each.metric : readable(each.metric)}
           aria-selected={at === index}
           onClick={() => {
             choose(at);
           }}
         >
-          {readable(each.metric)}
+          {pivotName(each)}
         </button>
       ))}
     </div>

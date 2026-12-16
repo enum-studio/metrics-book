@@ -23,6 +23,7 @@ from metrics_book.semantic_rules.rules import (
     metric_link_spelling,
     metric_links,
     metric_sections,
+    metric_short_name,
 )
 from metrics_book.semantic_source import read_semantic_source
 from metrics_book_runner.artifacts import read_file
@@ -64,8 +65,14 @@ def description_attrs(
             key.lower().replace(" ", "_"): value
             for key, value in metric_sections(description or "").items()
         }
+        short = metric_short_name(description or "")
+        # Every reader that finds a metric by another name finds it by this one.
         return {
-            "aliases": metric_aliases(description or ""),
+            "aliases": [
+                *([short] if short else []),
+                *metric_aliases(description or ""),
+            ],
+            "short_name": short,
             "definition_text": sections.get("definition", ""),
             "when_to_use": sections.get("when_to_use", ""),
             "not_the_same_as": sections.get("not_the_same_as", ""),

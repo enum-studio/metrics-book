@@ -39,6 +39,7 @@ METRIC_LINES = ("Definition", "When to use", "Formula")
 OPTIONAL_LINES = (
     "Why it matters",
     "Not for",
+    "Short name",
     "Also called",
     "Not the same as",
     "Caveats",
@@ -47,6 +48,8 @@ OPTIONAL_LINES = (
     "Moves with",
     "Read it by",
 )
+# Counted in characters: a tile's label and a table's heading hold it on a phone.
+SHORT_NAME_MAX = 40
 READING_SECTIONS = (
     "Why it matters",
     "Caveats",
@@ -629,6 +632,19 @@ def metric_aliases(text: str) -> list[str]:
     ]
 
 
+def metric_short_name(text: str) -> str | None:
+    """The one name tiles, chart labels and table headings show for a metric: its
+    **Short name:** section, or None, and then they show its full name. A text that
+    is no plain name, such as one that links a metric, is none: the catalog reads
+    descriptions nobody checked."""
+    name = metric_sections(text).get("Short name", "")
+    return name if name and is_short_name(name) else None
+
+
+def is_short_name(name: str) -> bool:
+    return len(name) <= SHORT_NAME_MAX and not any(c in name for c in "\n[]<>*,")
+
+
 def same_name(name: str) -> str:
     """What two names share when people read them as one: case, the width of a
     character and the space around it do not tell them apart."""
@@ -649,50 +665,70 @@ def dimension_aliases(text: str) -> list[str]:
 def shared_name_problems(
     root: Path, fields: Sequence[AmlField], *, line: str
 ) -> Iterator[Problem]:
-    """Each other name, from the description's **line:**, that points at two of the
-    metrics or two of the dimensions people can see: both write it, or it is the
-    other's label or key. Two datasets that write one dimension of a model write
-    the same field, as the catalog reads it."""
+    """Each name, from the description's **line:** or a metric's **Short name:**,
+    that points at two of the metrics or two of the dimensions people can see: both
+    write it, or it is the other's label or key. Two datasets that write one
+    dimension of a model write the same field, as the catalog reads it. A hidden
+    metric's short name counts too, since a page can show the metric."""
     metrics = line == "Also called"
-    aliases_of = metric_aliases if metrics else dimension_aliases
+    # Who keeps a name several have: its label or key, then its short name.
+    ranks = {"name": 0, "label": 0, "Short name": 1, line: 2}
     # Each name as written, then every field that has it and as what.
     holders: dict[str, tuple[str, dict[str, tuple[AmlField, str]]]] = {}
     for field in fields:
-        if field.hidden:
-            continue
-        for name, how in (
-            (field.name, "name"),
-            (field.label or "", "label"),
-            *((alias, line) for alias in aliases_of(field.description or "")),
-        ):
+        text = field.description or ""
+        short = [(metric_short_name(text) or "", "Short name")] if metrics else []
+        aliases = metric_aliases(text) if metrics else dimension_aliases(text)
+        names = (
+            short
+            if field.hidden
+            else [
+                (field.name, "name"),
+                (field.label or "", "label"),
+                *short,
+                *((alias, line) for alias in aliases),
+            ]
+        )
+        for name, how in names:
             if key := same_name(name):
                 held = holders.setdefault(key, (name, {}))[1]
                 held.setdefault(_qualified(field), (field, how))
+    kind = "metric" if metrics else "field"
     for name, held in holders.values():
-        borrowing = [key for key, (_, how) in held.items() if how == line]
-        if len(held) < 2 or not borrowing:
+        best = min(ranks[how] for _, how in held.values())
+        if len(held) < 2 or all(ranks[how] == 0 for _, how in held.values()):
             continue
-        kind = "metric" if metrics else "field"
-        if len(borrowing) < len(held):
-            # Whoever has it as its label or key keeps it.
-            suggestion = f"Remove {name!r} from **{line}:** of " + ", ".join(borrowing)
-        else:
+        owners = [key for key, (_, how) in held.items() if ranks[how] == best]
+        suggestions = [
+            f"Remove {name!r} from **{how}:** of " + ", ".join(borrowing)
+            for how in ("Short name", line)
+            if ranks[how] > best
+            and (borrowing := [key for key, (_, as_) in held.items() if as_ == how])
+        ]
+        if best and len(owners) > 1:
+            shown = "Short name" if best == ranks["Short name"] else line
             usually = "" if metrics else ", usually the dimension table's,"
-            suggestion = (
-                f"Keep {name!r} under **{line}:** of one {kind}{usually} and on the "
-                f"others remove it or write a name that says which {kind} it is"
+            suggestions.insert(
+                0,
+                f"Keep {name!r} under **{shown}:** of one {kind}{usually} and on the "
+                f"others remove it or write a name that says which {kind} it is",
             )
+        suggestion = "; ".join(suggestions)
         listed = ", ".join(
             f"{key} ({field.path.relative_to(root.parent)}:{field.start_line}, {how})"
             for key, (field, how) in held.items()
         )
-        first = held[borrowing[0]][0]
+        # The first that has to change: one that borrows it, else any that writes it.
+        first, how = next(
+            (entry for entry in held.values() if ranks[entry[1]] > best),
+            held[owners[0]],
+        )
         yield Problem(
             first.path,
             first.start_line,
             f"{name!r} names {len(held)} {kind}s: {listed}; {suggestion}",
             codes.SEMANTIC_NAME_SHARED,
-            f"description.{line}",
+            f"description.{how}",
             name,
             f"A name people use for a {kind} points at one {kind}",
             suggestion,
@@ -1023,6 +1059,16 @@ def reading_problems(
                     "**Also called:** is a comma-separated list of plain names",
                     "Orders, Purchases",
                 )
+        short = sections.get("Short name", "")
+        if not is_short_name(short):
+            yield problem(
+                codes.SEMANTIC_SECTION_SHORT_NAME,
+                "description.Short name",
+                short,
+                "**Short name:** is one plain name of at most "
+                f"{SHORT_NAME_MAX} characters, without a comma",
+                "Orders",
+            )
         comparison = sections.get("Not the same as", "")
         for sentence in re.split(r"(?<=[.!?])\s+", comparison):
             if sentence.strip() and not metric_links(sentence):

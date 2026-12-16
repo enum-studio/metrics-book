@@ -413,6 +413,30 @@ not retried, because a timeout cannot prove the provider did not accept them.
 One daily digest contains a bounded summary and directs remaining items to the
 inbox. Disabling a channel cancels pending delivery. This choice stops being
 right when delivery guarantees require provider-backed idempotency or receipts.
+## A metric's short name is written once, in its description
+
+16 December 2026. A governed label says exactly what a number is, and on a tile
+that is often too long. A page could already rename a figure with `label:`, but
+then each page picks its own word and two pages call one number two things.
+
+So a metric has at most one short name: the `**Short name:**` line of its AML
+description, beside the definition and the other names. `mb build` writes it
+into the page catalog as the figure's `label` where the page gives none, which
+is the text every block, the Markdown and the exports already draw, with the
+full name behind it. The home's key numbers, bridges and drivers take it from
+the catalog's `short_name`.
+
+- It is display text. Queries, sorts, addresses and CSV headings keep the key.
+- `mb check` refuses one that is any other name of another metric. A hidden
+  metric's counts too, because a page can show the metric.
+- The catalog lists it first among the metric's other names, so search and MCP
+  find the metric by the word people see.
+- The lists, pickers and pages of the catalog, alerts and goals keep the full
+  name: there a reader chooses between metrics or reads what one means.
+
+This stops being right when people without access to git need to choose the
+name. It would then need a stored choice and an audit, as team curation has.
+
 ## Custom drawing keeps the declared data
 
 Add `draw: step_chart` to any built-in block for level 2. Custom drawing

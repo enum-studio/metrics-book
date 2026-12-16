@@ -26,6 +26,7 @@ import {
   type ModelField,
   isOneDatasetsDimension,
   nodeAttrs,
+  shortName,
   type RelationshipAnswer,
   relationshipAnswer,
   type NodeAttrs,
@@ -388,6 +389,7 @@ export type MetricEdgeTerm =
       dataset: string;
       metric: string;
       label: string | null;
+      short_name?: string;
       /** The dataset date its values read on, else null. */
       date: string | null;
       sign: 1 | -1;
@@ -398,6 +400,7 @@ export type MetricEdges = {
   dataset: string;
   metric: string;
   label: string | null;
+  short_name?: string;
   date: string | null;
   edges: {
     operator: "sum" | "product" | "ratio" | "influences";
@@ -1024,6 +1027,7 @@ function catalogService(
                 dataset: term.dataset,
                 metric: term.name,
                 label: term.label,
+                ...shortName(nodeAttrs.parse(term.attrs)),
                 date: metricNodeAttrs.parse(term.attrs).values?.date ?? null,
                 sign: child.sign,
               },
@@ -1569,6 +1573,7 @@ function catalogService(
               dataset: row.dataset,
               metric: row.name,
               label: row.label,
+              ...shortName(nodeAttrs.parse(row.attrs)),
               date: dateOf(row.attrs),
               edges,
             },

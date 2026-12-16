@@ -2052,7 +2052,7 @@ export function createPageMarkdown(deps: Deps) {
                     : "(+) "
                   : "";
             add(
-              `- ${mark}${line.label ?? line.metric}: ${cell(line.value)}${share(line.share)}`,
+              `- ${mark}${line.short_name ?? line.label ?? line.metric}: ${cell(line.value)}${share(line.share)}`,
             );
             named.push({ dataset: line.dataset, metric: line.metric });
           }
@@ -2073,7 +2073,7 @@ export function createPageMarkdown(deps: Deps) {
               continue;
             }
             add(
-              `- ${influence.label ?? influence.metric}${influence.direction ? `: ${influence.direction}` : ""}.${influence.reason ? ` ${influence.reason}` : ""}${influence.current !== null ? ` Now ${cell(influence.current)}${influence.prior !== null ? `, change ${changeText(influence.current, influence.prior)}` : ""}.` : ""}`,
+              `- ${influence.short_name ?? influence.label ?? influence.metric}${influence.direction ? `: ${influence.direction}` : ""}.${influence.reason ? ` ${influence.reason}` : ""}${influence.current !== null ? ` Now ${cell(influence.current)}${influence.prior !== null ? `, change ${changeText(influence.current, influence.prior)}` : ""}.` : ""}`,
             );
             named.push({
               dataset: influence.dataset,

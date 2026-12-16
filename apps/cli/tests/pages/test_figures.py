@@ -38,7 +38,8 @@ def project(page_project: Path) -> Path:
         "dimension shelf { type: 'number' } "
         "dimension order_month { type: 'date' } }\n"
         "Dataset shop { models: [fct_orders] "
-        f"metric {ORDERS} {{ label: 'Orders' type: 'number' }} "
+        f"metric {ORDERS} {{ label: 'Orders' type: 'number' "
+        "description: '**Short name:** Buys' } "
         "metric number_of_returns { type: 'number' } }\n"
     )
     (page_project / "semantic/metric_values.yml").write_text(yaml.safe_dump(VALUES))
@@ -197,7 +198,7 @@ def test_a_value_outside_value_order_is_allowed(project: Path) -> None:
     assert findings(project) == []
 
 
-@pytest.mark.parametrize("label", [None, "Orders", "number_of_orders"])
+@pytest.mark.parametrize("label", [None, "Orders", "number_of_orders", "buys"])
 def test_a_limited_figure_never_reads_as_the_whole_metric(
     project: Path, label: str | None
 ) -> None:

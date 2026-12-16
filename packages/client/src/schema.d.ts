@@ -3455,6 +3455,7 @@ export interface components {
             label: string | null;
             metric: string;
             share: number | null;
+            short_name?: string;
             sign: (1 | -1) | null;
             value: string | null;
             /** @constant */
@@ -3472,6 +3473,7 @@ export interface components {
         from: string;
         to: string;
       };
+      short_name?: string;
       truncated: boolean;
     };
     MetricDrivers: {
@@ -3487,6 +3489,7 @@ export interface components {
             metric: string;
             prior: string | null;
             reason: string | null;
+            short_name?: string;
             /** @constant */
             visible: true;
           }
@@ -3505,6 +3508,7 @@ export interface components {
       };
       prior: string | null;
       sentence: string | null;
+      short_name?: string;
       terms: (
         | {
             current: string | null;
@@ -3513,6 +3517,7 @@ export interface components {
             metric: string;
             points: number | null;
             prior: string | null;
+            short_name?: string;
             /** @constant */
             visible: true;
           }
@@ -11496,6 +11501,7 @@ export interface operations {
                 format?: string | null;
                 label: string | null;
                 name: string;
+                short_name?: string;
                 summary?: string | null;
                 tags?: string[];
                 tier: string | null;

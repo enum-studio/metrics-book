@@ -1,6 +1,7 @@
 """A name people use for a metric or a field points at that one alone."""
 
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -10,8 +11,11 @@ from metrics_book.semantic_rules.rules import Problem, check_aml
 SHARED = "semantic.name_shared"
 
 
-def metric(key: str, also: str = "", *, hidden: bool = False, label: str = "") -> str:
-    called = f"\n**Also called:** {also}" if also else ""
+def metric(
+    key: str, also: str = "", *, hidden: bool = False, label: str = "", short: str = ""
+) -> str:
+    called = f"\n**Short name:** {short}" if short else ""
+    called += f"\n**Also called:** {also}" if also else ""
     text = f"**Definition:** A.\n**When to use:** B.\n**Formula:** C.{called}"
     text = text.replace("\n", "\\n")  # One line a metric, so its line is known.
     label = label or key.replace("_", " ").capitalize()
@@ -110,6 +114,70 @@ def test_a_name_of_one_visible_metric_passes(
     tmp_path: Path, sales: str, web: str
 ) -> None:
     assert shared(tmp_path, sales, web) == []
+
+
+@pytest.mark.parametrize(
+    ("other", "as_what", "suggestion"),
+    [
+        (
+            {"short": "VISITS"},
+            "Short name",
+            "Keep 'Visits' under **Short name:** of one metric and on the others "
+            "remove it or write a name that says which metric it is",
+        ),
+        # Pages can show a hidden metric, so its short name counts.
+        (
+            {"short": "Visits", "hidden": True},
+            "Short name",
+            "Keep 'Visits' under **Short name:** of one metric and on the others "
+            "remove it or write a name that says which metric it is",
+        ),
+        # The name on the tiles stays; the one only search reads goes.
+        (
+            {"also": "visits"},
+            "Also called",
+            "Remove 'Visits' from **Also called:** of web.number_of_sessions",
+        ),
+        (
+            {"label": "Visits"},
+            "label",
+            "Remove 'Visits' from **Short name:** of sales.number_of_entries",
+        ),
+    ],
+)
+def test_two_metrics_never_share_a_short_name(
+    tmp_path: Path, other: dict[str, Any], as_what: str, suggestion: str
+) -> None:
+    (found,) = shared(
+        tmp_path,
+        metric("number_of_entries", short="Visits"),
+        metric("number_of_sessions", **other),
+    )
+
+    assert f"web.number_of_sessions (semantic/web.aml:2, {as_what})" in found.what
+    assert found.suggestion == suggestion
+
+
+def test_a_short_name_three_metrics_want_is_settled_in_one_answer(
+    tmp_path: Path,
+) -> None:
+    (found,) = shared(
+        tmp_path,
+        metric("number_of_entries", short="Visits"),
+        metric("number_of_sessions", short="Visits")
+        + metric("number_of_pages", "visits"),
+    )
+
+    assert "Keep 'Visits' under **Short name:** of one metric" in found.suggestion
+    assert "from **Also called:** of web.number_of_pages" in found.suggestion
+
+
+def test_a_short_name_of_its_own_passes(tmp_path: Path) -> None:
+    assert not shared(
+        tmp_path,
+        metric("number_of_entries", "check-ins, entries", short="Entries"),
+        metric("visits", short="Visits"),
+    )
 
 
 def dimension(key: str, aliases: str = "", *, hidden: bool = False) -> str:
