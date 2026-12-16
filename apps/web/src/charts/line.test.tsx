@@ -21,7 +21,9 @@ vi.mock("./echarts", () => ({
     init: () => chart,
     // Every letter 7 wide, so a legend's rows can be counted by hand.
     format: {
-      getTextRect: (text: string) => ({ width: text.length * 7, height: 12 }),
+      getTextRect: (text: string, font: string) => ({
+        width: font === "12px theme-font" ? text.length * 7 : Number.NaN,
+      }),
     },
   },
 }));
@@ -34,6 +36,7 @@ const theme = vi.hoisted(() => ({
     ink: "ink-role",
   },
   lines: { current: 2, previous: 1 },
+  font: "theme-font",
   echarts: {},
 }));
 vi.mock("./theme", () => ({ useChartTheme: () => theme }));

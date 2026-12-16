@@ -689,14 +689,17 @@
     /*
      * An amount beside its bar stays on one line, so its column is never
      * narrower than it: a long heading wraps instead of pushing the amount
-     * out of the card. Other values still break anywhere, so none widens it.
+     * out of the card. The title and the other values break anywhere, so none
+     * of them widens it.
      */
     .data-table .table tbody > tr.data-row:has([data-bar-amount]) {
       grid-template-columns: auto minmax(min-content, 1fr);
     }
 
+    /* The title's own break utility outranks this layer. */
+    .data-table tr.data-row:has([data-bar-amount]) > .data-title,
     .data-table tr.data-row:has([data-bar-amount]) .data-value {
-      overflow-wrap: anywhere;
+      @apply wrap-anywhere!;
     }
 
     .data-table tr.data-row > * {

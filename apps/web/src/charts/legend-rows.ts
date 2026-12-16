@@ -15,7 +15,7 @@ const SWATCH_GAP = 5;
 export function legendRows(
   names: readonly string[],
   width: number,
-  fontFamily = "sans-serif",
+  fontFamily: string,
 ): number {
   const room = width - LEGEND.left - 2 * LEGEND.padding;
   let rows = 1;
