@@ -17,10 +17,12 @@ from metrics_book_runner.jobs import transform
 
 
 def steps(run_id: str) -> list[Step]:
-    """The run's steps without the lake's, which these tests do not assert on:
-    a duckdb run records lake_prepare and lake_maintain around dbt's own step."""
+    """The run's steps without those a duckdb run records around dbt's own, which
+    these tests do not assert on: dbt select, lake_prepare and lake_maintain."""
     return [
-        step for step in recorded_steps(run_id) if not step.name.startswith("lake_")
+        step
+        for step in recorded_steps(run_id)
+        if step.name != "dbt select" and not step.name.startswith("lake_")
     ]
 
 

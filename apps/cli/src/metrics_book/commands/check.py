@@ -598,7 +598,8 @@ def command(
                 *(
                     home / "access/anonymous.yml"
                     for home in (caller, *caller.parents)
-                    if (home / "stack.yml").is_file()
+                    if home.is_relative_to(root)
+                    and (home / "stack.yml").is_file()
                     and (home / "access/anonymous.yml").exists()
                 ),
             ]

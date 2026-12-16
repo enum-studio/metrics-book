@@ -10,6 +10,7 @@ import subprocess
 import sys
 import time
 from collections.abc import Callable, Iterator
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from subprocess import Popen
 from typing import TYPE_CHECKING
@@ -17,6 +18,8 @@ from typing import TYPE_CHECKING
 import httpx
 import psycopg
 import pytest
+import testkit
+from testkit import cache
 from testkit.postgres import TEST_WAIT_SECONDS
 
 from metrics_book.dev.test_resources import owned_arguments
@@ -30,27 +33,25 @@ ROOT = Path(__file__).resolve().parents[4]
 HOST_ASSETS = ROOT / ".metrics_book/state/preview-assets"
 
 
-def prepare_preview_assets(environment: dict[str, str]) -> Path:
+def prepare_semantic(environment: dict[str, str]) -> None:
+    """testkit.semantic() in the environment the server's own calls have: they
+    wait on its lock while this builds, then read the same entry."""
+    cache.run(
+        [
+            sys.executable,
+            str(ROOT / "apps/web/scripts/check_ui_project.py"),
+            "api-semantic",
+        ],
+        cwd=ROOT,
+        env=environment,
+    )
+
+
+def prepare_preview_assets(environment: dict[str, str]) -> None:
     state = ROOT / ".metrics_book/state/preview-fixture"
     state.mkdir(parents=True, exist_ok=True)
     with (state / "build.lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
-        prepared = subprocess.run(
-            [
-                str(ROOT / "apps/api/node_modules/.bin/tsx"),
-                "--input-type=module",
-                "--eval",
-                "import {prepareAnfraFixture, STATE} "
-                "from './apps/api/test/anfra-fixture.ts'; "
-                "prepareAnfraFixture(); console.log(STATE);",
-            ],
-            cwd=ROOT,
-            env=environment,
-            check=True,
-            capture_output=True,
-            text=True,
-        )
-        semantic = Path(prepared.stdout.strip().splitlines()[-1])
         inputs = (
             subprocess.check_output(
                 [
@@ -97,20 +98,19 @@ def prepare_preview_assets(environment: dict[str, str]) -> Path:
             and (state / "dist/index.html").exists()
             and (assets / "lock.json").exists()
         ):
-            return semantic
-        subprocess.run(
+            return
+        cache.run(
             [
                 sys.executable,
                 str(ROOT / "stack/runner/fetch_preview_assets.py"),
                 str(ROOT / "stack/runner/preview_assets.lock.json"),
                 str(assets),
             ],
-            check=True,
         )
         shutil.copyfile(
             ROOT / "stack/runner/preview_assets.lock.json", assets / "lock.json"
         )
-        subprocess.run(
+        cache.run(
             [
                 "pnpm",
                 "--filter",
@@ -121,9 +121,6 @@ def prepare_preview_assets(environment: dict[str, str]) -> Path:
             ],
             cwd=ROOT,
             env=environment,
-            check=True,
-            capture_output=True,
-            text=True,
         )
         for options in (
             [],
@@ -141,7 +138,7 @@ def prepare_preview_assets(environment: dict[str, str]) -> Path:
                     else ""
                 )
             )
-            built = subprocess.run(
+            cache.run(
                 [
                     "pnpm",
                     "--filter",
@@ -155,13 +152,8 @@ def prepare_preview_assets(environment: dict[str, str]) -> Path:
                 ],
                 cwd=ROOT,
                 env=environment,
-                check=False,
-                capture_output=True,
-                text=True,
             )
-            assert built.returncode == 0, built.stderr
         stamp.write_text(fingerprint)
-        return semantic
 
 
 IMAGE_ASSETS = Path("/opt/preview-assets")
@@ -454,7 +446,6 @@ def warm_render(image: str, origin: str, token: str, name: str) -> None:
 @pytest.fixture(scope="session")
 def preview_server(
     docker_engine: None,
-    runner_image: str,
     tmp_path_factory: pytest.TempPathFactory,
 ) -> Iterator[dict[str, object]]:
     # CLI consumers also need the standalone runner helpers on the import path.
@@ -480,12 +471,14 @@ def preview_server(
     # extension from a folder as the jobs image does; a session fixture is outside
     # the per-test environment patch.
     environment["MB_DUCKDB_EXTENSION_DIR"] = str(ducklake.extension_directory())
-    serving = prepare_preview_assets(environment)
-    semantic = folder / "semantic"
-    if semantic.exists():
-        shutil.rmtree(semantic)
-    shutil.copytree(serving / "build", semantic / "build")
-    environment["MB_PREVIEW_SEMANTIC_STATE"] = str(semantic)
+    # The slow parts of a fresh checkout need nothing from each other, so they run
+    # beside the database and the project's staging. The server's catalog seed is
+    # the first to read the semantic build, and waits for it on its lock.
+    pool = ThreadPoolExecutor(3)
+    image = pool.submit(testkit.core_image, "jobs")
+    semantic = pool.submit(prepare_semantic, dict(environment))
+    assets = pool.submit(prepare_preview_assets, dict(environment))
+    pool.shutdown(wait=False)
     environment["MB_PREVIEW_SPA_DIR"] = str(
         ROOT / ".metrics_book/state/preview-fixture/dist"
     )
@@ -503,6 +496,7 @@ def preview_server(
         environment["MB_PREVIEW_NAMESPACE"] = database.dbname
         environment["MB_PREVIEW_DATABASE_URL"] = database.url("migrator")
         ready.unlink(missing_ok=True)
+        assets.result()
         child = subprocess.Popen(
             [
                 "apps/api/node_modules/.bin/tsx",
@@ -518,6 +512,10 @@ def preview_server(
         )
         server_pid: int | None = None
         try:
+            while not semantic.done():
+                assert child.poll() is None, log_path.read_text()[-3000:]
+                time.sleep(0.25)
+            semantic.result()
             deadline = time.monotonic() + 300
             while not ready.exists():
                 assert child.poll() is None, log_path.read_text()[-3000:]
@@ -535,7 +533,7 @@ def preview_server(
             # Anfra compiles lazily. A borrowed helper must be ready before a
             # test starts its real rendering and one-second health probes.
             warm_render(
-                runner_image,
+                image.result(),
                 origin,
                 token_for(origin, origin, key, "viewer"),
                 f"{container_name()}-preview-warm",

@@ -1,18 +1,50 @@
-# anfra 0.25.1 on the Parquet hand-off
+# anfra 0.26.0 on the Parquet hand-off
 
-The core pins anfra 0.25.1 and SDK 0.25.1 together. The image's multi-platform
-digest is `sha256:772daf2519cc09c56f8538d75271dc823f66a2b0e62a4970ed609fac937d5581`.
-Why 0.25.1, and what it changes: [upgrade_0_25_1.md](anfra/upgrade_0_25_1.md).
+The core pins anfra 0.26.0. The image's multi-platform digest is
+`sha256:cff3e481e5af45c44f47a4e55dd6fd0fdf020667e0968b9ba5f4d049cb5557e5`.
+Why 0.26.0, and what it changes: [upgrade_0_26.md](anfra/upgrade_0_26.md).
+The SDK is at 0.25.1 until its release is a day old, and then follows.
 The earlier measurements below describe 0.14.2 unless dated otherwise.
+
+## Comparing the numbers across a pin change, 16 December 2026
+
+The end-to-end groups `anfra_upgrade_duckdb` and `anfra_upgrade_grouped_duckdb`
+ask two anfra versions the same 351 plain and 519 grouped questions on one
+published warehouse. They run the current pin beside **the pin before it**, the
+upgrade people make. Both run from the same image recipe, settings and limits.
+
+Until today the other version was always 0.14.2. Its DuckDB 1.4.2 cannot open
+the marts since [native tables](serve_storage.md), which are in DuckDB's 1.5
+format, so every query on it answered `query_failed`.
+
+A pin change does two things, and a contract test fails until the first is done:
+- Add the new image last in `ENGINE_PINS` (`stack/e2e/anfra_upgrade_support.py`).
+- Empty `expected_changes` in `stack/e2e/anfra_answers.json`. An answer the new
+  version gives differently fails the test. It passes only once its key is listed
+  there, and the upgrade's record says why it moved (`AGENTS.md`, rule 15).
+
+The approvals from 0.14.2 to 0.18.0 further down are history. No test reads them.
+
+The pinned digest of the plain numbers moved once without an upgrade, from
+`2714fe00` to `caf4bd55`, and no number moved with it. #409 named the first column
+of the January 2025 retention question `months_since`. Before, anfra named it
+`months_since_first_order__fa27d77400`. Put that name back into today's 351
+answers and their digest is the old pin exactly.
+
+This stops being right when publish writes a format the previous pin cannot read.
+Then that upgrade has no comparison on one warehouse, and its record must say how
+the numbers were compared instead.
 
 ## One anfra process per core, 12 December 2026
 
-anfra 0.25.1 compiles in one Node sidecar per process, one compile at a
-time: three compiles at once each take about twice as long
-(holistics/anfra#199). Every `/core.query` compiles in anfra, even when the
-api holds its SQL, because anfra takes AQL, never SQL (rule 4). So one anfra
-compiled a heavy page's queries one after another. On a 16-core host with
-one anfra, a warm read of a 56-query page spent 5.6 s of its 7.1 s in
+anfra compiles in one Node sidecar per process, one compile at a time: three
+compiles at once each take about twice as long (holistics/anfra#199). That
+still holds on 0.26.0. When this was decided, every `/core.query` compiled in
+anfra, even when the api held its SQL. Since 14 December the api sends the SQL
+it compiled and proved
+([the design](../specs/2026-12-13-run-compiled-sql.md)), so only first
+compiles queue. On 12 December one anfra compiled a heavy page's queries one
+after another. On a 16-core host with one anfra, a warm read of a 56-query page spent 5.6 s of its 7.1 s in
 compile, with about 2.5 compiles in flight (the page read's 3 lanes waiting
 on one compiler) and anfra idle between reads.
 
@@ -60,6 +92,29 @@ fewer cores. A page's queries run side by side across processes instead.
 Stops being right when anfra compiles several queries at once in one
 process (its worker pool, holistics/anfra#199): then one process per host,
 sized by anfra itself, is simpler.
+
+### What goes when the worker pool ships
+
+On 15 December 2026 anfra's maintainers advised against running the compiler
+processes ourselves and asked us to wait for the pool. We add nothing to the
+replicas until then. With the pool, these go:
+- the replicas in `stack/compose.yml`, `MB_HOST_ANFRA_PROCESSES`, and the split
+  of anfra's memory and cores between them in `mb sizing`;
+- `apps/api/src/semantic/anfra-processes.ts` and `anfra-process-count.ts`:
+  finding the processes, choosing the least busy one, passing over a dead one;
+- the warm-up and the health check per process, which become one of each.
+
+Measure first, on the Linux test host, one process with the pool against
+today's replicas with the same memory and cores in total:
+- a burst of 56 different compiles, the heavy page above, cold and warm;
+- the first compile of every dataset after a start;
+- memory after that burst, and whether each pool worker holds its own program;
+- what readers see while anfra restarts: replicas cover for each other, one
+  process does not;
+- the three-lane limit of a page read, which may then be too low.
+
+Remove the replicas only if one process is no slower on the burst and its
+restart is short enough for a reader to wait through.
 
 ## Queries take turns for anfra, 11 December 2026
 
@@ -117,6 +172,10 @@ unpacks finds the same fixable HIGH Go findings on 0.25.0 and 0.25.1:
 turns green with the first anfra release built with `golang.org/x/net` 0.62.0
 and `klauspost/compress` 1.20.2 or later.
 
+On 15 December 2026 the pin moved to 0.26.0. Its `go.mod` still names
+`golang.org/x/net` v0.59.0, and anfra-canal is unchanged at v1.2.0, so the
+findings and the rule above stand (holistics/anfra#209).
+
 ## Serve the sidecars from the image
 
 Compose project images extract the pinned anfra sidecars at build time from an
@@ -152,11 +211,11 @@ answer to a lost anfra does no work, and ends when TCP gives up.
 
 The limit equals the api's deadline (`ANFRA_TIMEOUT_MS` in
 `apps/api/src/services/ops-runtime.ts`). The api's clock starts first, so the
-limit never ends a query a reader still waits for. A test holds the two numbers together. A
-project cannot set it: a longer one would do nothing while the api waits 30
-seconds.
+limit never ends a query a reader still waits for. A test holds the two numbers
+together. A project cannot set it: a longer one would do nothing while the api
+waits 30 seconds.
 
-Checked on the Linux test host with the pinned anfra 0.25.1:
+Checked on the Linux test host with anfra 0.25.1:
 - Without the setting, the reader's `statement_timeout` is 0, no limit.
 - With it, anfra answers 422 `query_failed`, "canceling statement due to
   statement timeout", and answers the next query.
@@ -172,6 +231,51 @@ lose. anfra does not document the setting for either, so neither has it.
 
 This stops being right when the api's deadline becomes a setting: then both must
 come from it.
+
+## The Rust engine stays off, 16 December 2026
+
+anfra 0.26.0 can compile AML with a Rust engine
+(`ANFRA_NODE_ENV_ANFRA_AML_ENGINE=rust`). We do not turn it on yet, because
+anfra's maintainers do not call it ready for production. They have not called
+it unfit either. What they have written, read on 16 December:
+- [The settings page](https://github.com/holistics/anfra/blob/v0.26.0/docs/usage/configs.md)
+  calls it opt-in, faster and lighter on memory. The default is `ts`.
+- [The 0.26.0 notes](https://github.com/holistics/anfra/releases/tag/v0.26.0)
+  list only a "usage doc" for it. The open 0.27.0-rc.1 does not mention it, and
+  neither does anfra's roadmap.
+- [On issue 199](https://github.com/holistics/anfra/issues/199#issuecomment-7727157406)
+  a maintainer wrote on 15 December, hours before 0.26.0 came out, that the
+  Rust compiler and the worker pool "have to wait a bit longer", until that
+  week or the next. Nobody has written there since.
+
+The gain is real, and it is why we look again. Measured for
+[the 0.26.0 upgrade](https://github.com/enum-studio/metrics-book/pull/650) on a
+shared host, and not measured again here: the first compile after a start falls
+from 1,565 to 202 ms, the first on the widest dataset from 382 to 72 ms, and
+memory from 642 to 468 MiB. The SQL of 1,721 sample queries was the same, byte
+for byte.
+
+Waiting is the safer side for two reasons:
+- **It has no fallback.** If its native library does not load, every compile
+  answers 500.
+- **It needs a setup anfra does not document.** It unpacks the library into its
+  temp folder and loads it from there. Our `/tmp` is `noexec` and stays so.
+  What worked is the library baked into the image, in a folder that anfra's user
+  owns with mode 0500, and `ANFRA_NODE_ENV_TMPDIR` pointing there. anfra's docs
+  ask for a writable folder, so a later release may stop accepting ours.
+
+Look again when a maintainer says it is ready for production, when a release
+makes it the default, or when the worker pool ships with it. Then, in a change
+of its own:
+1. Bake the library into the project image at build time, from the anfra image
+   pinned by digest, and check the library's own digest too.
+2. Make the engine a setting that can go back to `ts` without a new image.
+3. Prove the same SQL, warning decisions and recorded answers on both engines.
+4. Get an independent security review. This is native code in the container that
+   reads the marts.
+
+If anfra by then ships the library unpacked, or documents a path for it, use
+that and skip step 1.
 
 ## AQL compiler v2, 8 December 2026
 
@@ -729,6 +833,8 @@ and the standard snapshots. It retains exact differences before any rate
 comparison and checks empty denominators separately.
 
 ### Phase 8 expected_changes
+
+History: no test compares with 0.14.2 since 16 December 2026 (above).
 
 Measured on DuckDB with the same published sample marts before and after the
 upgrade: 0.18.0 adds 265 daily metric answers that 0.14.2 omitted. Each added

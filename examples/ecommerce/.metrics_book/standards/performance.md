@@ -289,8 +289,8 @@ models; `dbt_project_evaluator` runs in `mb check`. On a real project with an
    arguments name part of it in dbt's own
    [selector syntax](https://docs.getdbt.com/reference/node-selection/syntax):
    `mbr run chain --args '{"select": "state:modified+"}'` builds the models
-   whose code changed since the last published build that left nothing stale,
-   and everything downstream of them; `"fct_orders+"`, `"+fct_orders"`,
+   whose code differs from what their data was built from, and everything
+   downstream of them; `"fct_orders+"`, `"+fct_orders"`,
    `"stg_orders+,+fct_orders"` (between two models) and `"tag:nightly"` work
    too, and `exclude` leaves a heavy model out. A mart dbt skips is served as
    the served generation has it, so its data is as old as its last build.
@@ -404,7 +404,7 @@ Only after the four layers above are done:
    source of truth. `modeling.md` (An aggregate mart, only when measured) holds
    the rules. It pays when a measured query's run is the cost, a coarser grain
    answers the question, and the fact is large enough that the scan shows in the
-   timing. Today no aggregate is added: the pinned anfra, 0.25.1, does not
+   timing. Today no aggregate is added: the pinned anfra, 0.26.0, does not
    route to a `PreAggregate`, so the aggregate would have no reader.
 2. **A cache of answers between page loads.** The API keeps answers in memory,
    keyed by the served run, the compiled query and the reader's mask set

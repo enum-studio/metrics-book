@@ -310,6 +310,7 @@ and add a line under Changes. Do not delete the row.
 | `brand.symlink` | current |
 | `build.core_image_unavailable` | current |
 | `build.core_version_mismatch` | current |
+| `build.dbt_path_outside` | current |
 | `build.target_requires_env` | current |
 | `build.target_requires_postgres` | current |
 | `check.test_image` | current |
@@ -405,6 +406,7 @@ and add a line under Changes. Do not delete the row.
 | `init.name_invalid` | current |
 | `init.refused` | current |
 | `domains.changed` | current |
+| `domains.compiled_outdated` | current |
 | `domains.dataset_missing` | current |
 | `domains.groups_stale` | current |
 | `domains.invalid` | current |
@@ -661,6 +663,9 @@ and add a line under Changes. Do not delete the row.
 | `staging_contract.sample_mixed` | current |
 | `staging_contract.type_differs` | current |
 | `staging_contract.unfilled` | current |
+| `state_baseline_missing` | current |
+| `state_baseline_project_changed` | current |
+| `state_baseline_unreadable` | current |
 | `statement_footer_control_character` | current |
 | `statement_footer_length` | current |
 | `support_invalid` | current |
@@ -1053,6 +1058,24 @@ owner and decides access; a label never does (`docs/decisions/access.md`).
   a dataset never opens silently once older policies are synced. Suggestion:
   remove the tag and set `restricted: true` on the dataset's domain in
   `access/domains.yml`, naming each dataset it reaches.
+- `domains.compiled_outdated`: the api build of a project with a restricted domain
+  decides on models the jobs image compiled, and Docker may keep that compile from
+  an earlier build. The build refuses one that is missing, was made for another
+  warehouse, or was made from other `transform/` files than the commit's. Field: the
+  first file that differs. Value: how many differ. Suggestion: run `mb build` again;
+  if it refuses again, build once with an empty Docker build cache.
+- `build.dbt_path_outside`: a `*-paths` key of `transform/dbt_project.yml` or of a
+  package, or a link in `transform/`, leads out of `transform/`, or the path is
+  written with Jinja or `..`. The jobs image keeps dbt's work until a file in
+  `transform/` changes, so it would miss a change elsewhere. Suggestion: move the
+  files into `transform/` and write the path out. Also a top-level key of
+  `dbt_project.yml` that is not plain printable ASCII: type the key again. Also
+  `v2_parser` or `use_v2_parser` in the project's `flags`, as dbt runs that parser
+  as a command: remove both. Also `packages-install-path` in
+  `transform/dbt_project.yml` with any value but `dbt_packages`, where the build
+  installs the packages. Suggestion: write `packages-install-path: dbt_packages`,
+  or leave the key out. `mb check` and `mb build` refuse a path before any image is
+  built; a link is refused in the image build.
 - `domains.unresolved_relation`: field `<node>:compiled_code` or
   `<file>:<model or dataset> <name>:@sql`, the relation as value. A project
   model's compiled SQL, or an AML `@sql` fragment, reads a relation that is no
@@ -1082,6 +1105,16 @@ owner and decides access; a label never does (`docs/decisions/access.md`).
 
 ## Changes
 
+- 2026-12-16: `state_baseline_missing`, `state_baseline_unreadable` and
+  `state_baseline_project_changed` added. A `state:` run refuses before it loads
+  or builds when it has nothing to compare with, and prints the command that builds
+  everything.
+- 2026-12-15: `domains.compiled_outdated` and `build.dbt_path_outside` added. The
+  jobs image keeps a restricted project's compiled models between builds, so the
+  api build refuses a compile of other files than the commit's, and the jobs build
+  refuses a dbt path or link that leaves `transform/`. `mb check` and `mb build`
+  refuse the path before any image is built. `mb check` answered such a path with
+  `project.unusable` before.
 - 2026-12-15: `policy_tags.target_untagged` added, a warning. A metric a policy
   tag withholds takes targets, and the plan mart publishes them in a column
   without that tag.

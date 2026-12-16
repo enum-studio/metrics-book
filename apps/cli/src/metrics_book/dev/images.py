@@ -7,6 +7,7 @@ import re
 import shutil
 import tomllib
 from collections.abc import Sequence
+from concurrent.futures import ThreadPoolExecutor, wait
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
@@ -18,12 +19,13 @@ from metrics_book.checks.access import check_admin_guard, require_sample_project
 from metrics_book.checks.syncs import check_build_root as check_syncs
 from metrics_book.dataset_catalog import catalog_json
 from metrics_book.dbt_packages import validate_lock
+from metrics_book.dbt_paths import check_dbt_paths
 from metrics_book.definition_digest import definition_digest
 from metrics_book.dev import DevError
 from metrics_book.dev.answers import answered_questions
 from metrics_book.dev.brand_image import checked_brand, stage_brand
 from metrics_book.dev.identity import derive_dev_identity
-from metrics_book.dev.process import Executor
+from metrics_book.dev.process import Executor, stop_builds, terminate_interrupts
 from metrics_book.dev.workspace import SOURCE_ROOTS, Workspace, is_core_checkout
 from metrics_book.output import codes
 from metrics_book.output.refusal import RefusalError, refuse
@@ -502,10 +504,51 @@ def _project_layer_commands(
 def validate_project_build(project: Project) -> None:
     if (project.root / "access/anonymous.yml").exists():
         require_sample_project(project.root)
+    check_dbt_paths(project.root)
     if not project.syncs:
         validate_lock(project.root)
 
 
+def _build_layer(executor: Executor, argv: Sequence[str], root: Path) -> None:
+    """One project image. Its failure names it: the images after the first build at
+    once, so "the output above" alone would not say which one failed."""
+    try:
+        executor.run(argv, root, {})
+    except DevError as error:
+        dockerfile = Path(argv[argv.index("--file") + 1])
+        error.args = (f"the {dockerfile.stem} image: {error}",)
+        raise
+
+
+@terminate_interrupts()
+def build_layers(
+    executor: Executor, commands: Sequence[Sequence[str]], root: Path
+) -> None:
+    """The project's images: the jobs image first, as the api image reads it, then
+    the others side by side, as none of them reads another. When one fails the
+    others are waited for, so nothing is left running, and the first failure in the
+    images' order is raised.
+
+    Ctrl-C in a terminal reaches the docker processes too, but an interrupt or a
+    SIGTERM sent to mb alone does not, so mb stops them itself before it leaves."""
+    first, *others = commands
+    _build_layer(executor, first, root)
+    with ThreadPoolExecutor(max_workers=len(others)) as pool:
+        builds = []
+        try:
+            for argv in others:
+                builds.append(pool.submit(_build_layer, executor, argv, root))
+            wait(builds)
+        except KeyboardInterrupt:
+            # Again until all have ended: one may not have started docker yet.
+            while wait(builds, timeout=0.2).not_done:
+                stop_builds()
+            raise
+    for build in builds:
+        build.result()
+
+
+@terminate_interrupts()
 def build_images(
     workspace: Workspace,
     executor: Executor,
@@ -581,5 +624,5 @@ def build_images(
     for argv in project_commands:
         if platform is not None:
             argv[2:2] = ["--platform", platform]
-        executor.run(argv, project.root, {})
+    build_layers(executor, project_commands, project.root)
     return project_images(project.stack.name, commit, target=target)

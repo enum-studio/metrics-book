@@ -143,6 +143,7 @@ budgets.split_not_in_plan
 budgets.split_unlisted
 build.core_image_unavailable
 build.core_version_mismatch
+build.dbt_path_outside
 build.disk_floor
 build.duckdb_headroom
 build.target_requires_env
@@ -229,6 +230,7 @@ dialect_adapter_missing
 dialect_golden_compile
 dialect_table_name
 domains.changed
+domains.compiled_outdated
 domains.dataset_missing
 domains.groups_stale
 domains.invalid
@@ -652,6 +654,9 @@ staging_contract.reads_adapter_directly
 staging_contract.sample_mixed
 staging_contract.type_differs
 staging_contract.unfilled
+state_baseline_missing
+state_baseline_project_changed
+state_baseline_unreadable
 statement_footer_control_character
 statement_footer_length
 support_invalid

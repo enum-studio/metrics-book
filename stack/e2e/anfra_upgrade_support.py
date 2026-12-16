@@ -1,4 +1,8 @@
-"""Compare pinned engine versions on one published sample warehouse.
+"""Compare the pinned anfra with the pin before it on one published warehouse.
+
+A pin change adds its image to ENGINE_PINS and empties `expected_changes` in
+anfra_answers.json. An answer the new engine gives differently fails until it is
+listed there, which needs the reason in the upgrade's record (AGENTS.md, rule 15).
 
 Regenerate the pin after reviewing the retained sample answers:
 
@@ -6,20 +10,19 @@ Regenerate the pin after reviewing the retained sample answers:
     PYTHONPATH=. uv run python stack/e2e/anfra_upgrade_support.py
 
 The first command retains answers even when the existing digest is missing or
-outdated. The second writes their digests. Rerun the tests to verify the pin.
+outdated. The second writes their digests and leaves `expected_changes` alone.
+Rerun the tests to verify the pin.
 """
 
 import hashlib
 import json
 import os
 import re
-import shutil
 import subprocess
 import time
 from collections.abc import Iterator, Mapping
 from contextlib import ExitStack, contextmanager
 from copy import deepcopy
-from datetime import UTC, datetime
 from decimal import Decimal
 from pathlib import Path
 from tempfile import NamedTemporaryFile, TemporaryDirectory
@@ -38,36 +41,22 @@ from metrics_book.result_values import calendar_date
 from metrics_book.secrets import load_manifest
 from metrics_book.semantic_rules.aml import read_repo
 
-BASELINE = (
-    "ghcr.io/holistics/anfra:0.14.2@sha256:"
-    "221e05ed89d441eb8e6f0a4e2400214c1a90e99e27226651c15f74a97d4daf39"
+# Every anfra the core has pinned since 0.25.0, oldest first. The last is the one
+# in stack/compose.yml; the comparison runs it beside the one before it, which is
+# the upgrade people make. A much older engine cannot open the marts: 0.14.2, the
+# fixed baseline before, reads no DuckDB 1.5 file (docs/decisions/anfra.md).
+ENGINE_PINS = (
+    "ghcr.io/holistics/anfra:0.25.0@sha256:"
+    "bec80c79a4f163551b0028ae7e1a7073cccd36248cb0810a858f3ad37c77f4df",
+    "ghcr.io/holistics/anfra:0.25.1@sha256:"
+    "772daf2519cc09c56f8538d75271dc823f66a2b0e62a4970ed609fac937d5581",
+    "ghcr.io/holistics/anfra:0.26.0@sha256:"
+    "cff3e481e5af45c44f47a4e55dd6fd0fdf020667e0968b9ba5f4d049cb5557e5",
 )
 
-# Anfra 0.14.2 emits the node helper only. The current compose target still
-# requires both helpers. Keep the baseline's extraction offline as well.
-BASELINE_DOCKERFILE = r"""
-FROM ${BASE_IMAGE} AS baseline_sidecars
-USER 1000:1000
-WORKDIR /tmp/anfra-bootstrap
-RUN --network=none export ANFRA_HOME=/tmp/anfra-unpack \
-  ANFRA_NO_UPDATE_NOTIFIER=1 ANFRA_QUERY_CACHE_ENABLED=0 \
-  && anfra validate \
-  && anfra ingest \
-  && test -x /tmp/anfra-unpack/sidecars/anfra-node-*
-
-FROM project AS baseline
-COPY --from=baseline_sidecars --chown=0:0 --chmod=0555 \
-  /tmp/anfra-unpack/sidecars/anfra-node-* /home/anfra/.anfra/sidecars/
-USER 0
-# The baseline answers as 0.14.2 always did: it predates the core's settings.
-RUN rm /repo/.anfra/config.yml \
-  && ln -s /data/anfra_config/data_sources.yml /repo/.anfra/data_sources.yml
-USER 1000:1000
-"""
-
-# The historical engine materializes its node sidecar under its writable home.
-# Only its test container uses the original private executable tmpfs.
-BASELINE_COMPOSE = """\
+# The previous engine runs as the current one does, in the same image recipe and
+# with the same limits. It takes no credentials and joins only the query network.
+PREVIOUS_COMPOSE = """\
 services:
   {hostname}:
     extends:
@@ -84,10 +73,7 @@ services:
     volumes: !override
       - marts:/data/marts:ro
       - anfra_config:/data/anfra_config:ro
-    tmpfs: !override
-      - /tmp:size=64m
-      - /run/anfra_credentials:size=1m,uid=1000,gid=1000,mode=0700
-      - /home/anfra/.anfra:size=512m,uid=1000,gid=1000,mode=0700,exec
+      - anfra_scratch:/data/anfra_scratch
 """
 ENGINE_OWNER = "org.metrics-book.anfra-upgrade"
 VERSION_PROBE = """\
@@ -107,15 +93,27 @@ for (const [version, endpoint] of Object.entries(endpoints)) {
 console.log(JSON.stringify(versions));
 """
 
+ANSWERS = CORE_ROOT / "stack/e2e/anfra_answers.json"
 GROUPED_QUERIES = CORE_ROOT / "stack/e2e/anfra_grouped_queries.json"
-SUMMARY_FIELDS = (
-    "changed_contexts",
-    "null_to_number",
-    "added_numeric_rows",
-    "added_null_rows",
-    "after",
-    "changes_sha256",
-)
+# A closed month of the sample data.
+GROUPED_PERIOD = "2026-08"
+
+
+def compared_pins() -> tuple[str, str]:
+    """The previous and the current anfra image."""
+    compose = yaml.safe_load((CORE_ROOT / "stack/compose.yml").read_text())
+    current = compose["x-base-images"]["anfra"]
+    previous, last = ENGINE_PINS[-2:]
+    assert last == current, (
+        f"stack/compose.yml pins {current}: add it last to ENGINE_PINS in "
+        "stack/e2e/anfra_upgrade_support.py and empty expected_changes in "
+        "stack/e2e/anfra_answers.json"
+    )
+    return previous, current
+
+
+def engine_version(image: str) -> str:
+    return image.partition("@")[0].rpartition(":")[2]
 
 
 def answer_digest(answer: dict[str, Any]) -> str:
@@ -152,179 +150,18 @@ def answer_digest(answer: dict[str, Any]) -> str:
     ).hexdigest()
 
 
-def expected_changes() -> dict[str, Any]:
-    decision = (CORE_ROOT / "docs/decisions/anfra.md").read_text()
-    section = decision.split("### Phase 8 expected_changes\n", 1)[1]
-    block = section.split("```yaml\n", 1)[1].split("```", 1)[0]
-    value = yaml.safe_load(block)
-    assert isinstance(value, dict)
-    return value
-
-
-def approved_grouped() -> dict[str, Any]:
-    return {
-        entry["metric"]: {
-            name: number(entry[name]) if name == "after" else entry[name]
-            for name in SUMMARY_FIELDS
-        }
-        for entry in expected_changes()["expected_changes"]
-        if entry["grain"] == "grouped"
-    }
-
-
-def number(value: Any) -> str | None:
-    if value is None:
-        return None
-    decimal = Decimal(str(value))
-    assert decimal.is_finite(), value
-    if decimal == 0:
-        return "0"
-    text = format(decimal, "f")
-    return text.rstrip("0").rstrip(".") if "." in text else text
-
-
-def member(value: Any, kind: str | None) -> Any:
-    if value is None:
-        return None
-    if kind == "number":
-        return number(value)
-    if kind == "date":
-        return calendar_date(value)
-    if kind == "datetime":
-        instant = datetime.fromisoformat(value)
-        # The sample timestamps and both engine query sessions use UTC.
-        if instant.tzinfo is None:
-            instant = instant.replace(tzinfo=UTC)
-        return instant.astimezone(UTC).isoformat()
-    return value
-
-
-def grouped_records(answer: dict[str, Any], kind: str | None) -> dict[str, list[Any]]:
-    rows = {
-        json.dumps(member(row[0], kind)): [member(row[0], kind), number(row[1])]
-        for row in answer["records"]
-    }
-    assert len(rows) == len(answer["records"]), "Repeated grouped dimension member"
-    return rows
-
-
-def grouped_changes(
-    before: dict[str, Any],
-    after: dict[str, Any],
-    types: Mapping[str, str | None],
-    *,
-    expected_refusals: frozenset[tuple[str, str, int]] = frozenset(),
-) -> dict[str, list[dict[str, Any]]]:
-    assert before.keys() == after.keys(), "Grouped query selection changed"
-    changes: dict[str, list[dict[str, Any]]] = {}
-    checked_refusals = set()
-    for key in sorted(before):
-        dataset, field = key.split("|")
-        assert before[key].keys() == after[key].keys(), key
-        for metric, old in before[key].items():
-            new = after[key][metric]
-            # Compiler v2 refuses with 422 query_invalid what the baseline's
-            # compiler refused with a 500; any other status stays as it was.
-            moved = 422 if old["status"] == 500 else old["status"]
-            assert new["status"] == moved, (key, metric, old, new)
-            if old["status"] != 200:
-                refusal = (key, metric, old["status"])
-                assert refusal in expected_refusals, (
-                    "Unexpected grouped refusal",
-                    refusal,
-                )
-                checked_refusals.add(refusal)
-                continue
-            assert old["scope"] == new["scope"], (key, metric, "scope")
-
-            old_rows = grouped_records(old, types[field])
-            new_rows = grouped_records(new, types[field])
-            assert old_rows.keys() <= new_rows.keys(), (key, metric, "removed row")
-            changed = []
-            for identity, row in old_rows.items():
-                current = new_rows[identity]
-                if row[1] != current[1]:
-                    assert row[1] is None, (key, metric, row, current)
-                    changed.append([row[0], row[1], current[1]])
-            added = [new_rows[k] for k in new_rows.keys() - old_rows.keys()]
-            if changed or added:
-                changes.setdefault(f"{dataset}.{metric}", []).append(
-                    {
-                        "field": field,
-                        "scope": old["scope"],
-                        "changed": sorted(changed, key=json.dumps),
-                        "added": sorted(added, key=json.dumps),
-                    }
-                )
-    assert checked_refusals == expected_refusals, (
-        "Missing grouped refusals",
-        expected_refusals - checked_refusals,
+def moved_answers(before: dict[str, Any], after: dict[str, Any]) -> list[str]:
+    """The queries the two engines answer differently, a refusal included."""
+    assert before.keys() == after.keys(), "The engines were asked different queries"
+    return sorted(
+        key
+        for key in before
+        if answer_digest({key: before[key]}) != answer_digest({key: after[key]})
     )
-    return changes
-
-
-def expected_grouped_refusals() -> frozenset[tuple[str, str, int]]:
-    # The full warning oracle pins the same 63 customer and 517 inventory
-    # refusals. Selection's approved digest pins the exact dimension identities.
-    selection = json.loads(GROUPED_QUERIES.read_text())
-    customer_models = {
-        "fct_orders_base__orders",
-        "fct_ecommerce_high_level__customer_lifetimes",
-        "fct_ecommerce_high_level__cohort_months",
-        "fct_planning_base__daily_targets",
-    }
-    inventory_metrics = {
-        "average_number_of_units_sold_per_week",
-        "full_price_sell_through_rate",
-        "gross_margin_return_on_inventory",
-        "inventory_turnover_ratio",
-        "latest_number_of_units_on_hand",
-        "latest_share_of_variants_out_of_stock",
-        "latest_total_dead_stock_value_at_cost_excl_vat",
-        "latest_total_stock_value_at_cost_excl_vat",
-        "latest_weeks_of_stock_cover",
-        "opening_number_of_units_on_hand",
-        "sell_through_rate",
-    }
-    return frozenset(
-        [
-            ("ecommerce_customers|" + field, "number_of_active_customers", 500)
-            for field in selection["ecommerce_customers"]
-            if field.split(".")[0] in customer_models
-        ]
-        + [
-            ("ecommerce_inventory|" + field, metric, 500)
-            for field in selection["ecommerce_inventory"]
-            for metric in inventory_metrics
-        ]
-    )
-
-
-def grouped_summary(changes: dict[str, list[dict[str, Any]]]) -> dict[str, Any]:
-    summary = {}
-    for metric, contexts in changes.items():
-        rows = [row for context in contexts for row in context["changed"]]
-        added = [row for context in contexts for row in context["added"]]
-        values = {row[2] for row in rows} | {
-            row[1] for row in added if row[1] is not None
-        }
-        assert len(values) <= 1, (metric, values)
-        summary[metric] = {
-            "changed_contexts": len(contexts),
-            "null_to_number": len(rows),
-            "added_numeric_rows": sum(row[1] is not None for row in added),
-            "added_null_rows": sum(row[1] is None for row in added),
-            "after": next(iter(values)) if values else None,
-            "changes_sha256": hashlib.sha256(
-                json.dumps(sorted(contexts, key=lambda c: c["field"])).encode()
-            ).hexdigest(),
-        }
-    return summary
 
 
 @contextmanager
 def engine_versions(stack: E2eStack) -> Iterator[dict[str, str]]:
-    # The baseline takes no credentials and can reach only the query network.
     assert stack.warehouse == "duckdb"
     runtime = existing_stack(locate(stack.root, CORE_ROOT), SubprocessExecutor())
     project = load_project(stack.root)
@@ -333,20 +170,21 @@ def engine_versions(stack: E2eStack) -> Iterator[dict[str, str]]:
         secret.name for secret in manifest.for_container("anfra") if not secret.held_by
     )
     owner = uuid4().hex
-    baseline = e2e_name(stack.group, stack.warehouse, "anfra_baseline", owner)
-    hostname = "anfra-before-" + baseline.removeprefix("mb_e2e_").replace("_", "-")
+    previous_pin, current_pin = compared_pins()
+    previous = e2e_name(stack.group, stack.warehouse, "anfra_previous", owner)
+    hostname = "anfra-before-" + previous.removeprefix("mb_e2e_").replace("_", "-")
     endpoints = {"before": hostname, "after": "anfra"}
 
     def compose(*arguments: str, stdin: str | None = None, timeout: float = 30) -> str:
         return run(
-            list(runtime.compose("--file", str(baseline_compose), *arguments)),
+            list(runtime.compose("--file", str(previous_compose), *arguments)),
             cwd=stack.root,
             env=runtime.environment(),
             stdin=stdin,
             timeout=timeout,
         )
 
-    def remove_baseline() -> None:
+    def remove_previous() -> None:
         # Startup can time out after creating the container. Select by the
         # attempt's label, then remove by immutable container ID.
         containers = run(
@@ -368,21 +206,15 @@ def engine_versions(stack: E2eStack) -> Iterator[dict[str, str]]:
         TemporaryDirectory(prefix="mb_anfra_upgrade_") as directory,
         ExitStack() as cleanup,
     ):
-        temporary = Path(directory)
-        baseline_compose = temporary / "compose.yml"
-        baseline_compose.write_text(
-            BASELINE_COMPOSE.format(
+        previous_compose = Path(directory) / "compose.yml"
+        previous_compose.write_text(
+            PREVIOUS_COMPOSE.format(
                 hostname=hostname,
                 project_compose=json.dumps(str(stack.root / "compose.yml")),
-                image=baseline,
+                image=previous,
                 labels=json.dumps({**resource_labels(), ENGINE_OWNER: owner}),
             )
         )
-        dockerfile = CORE_ROOT / "stack/project/anfra.Dockerfile"
-        baseline_file = temporary / dockerfile.name
-        baseline_file.write_text(dockerfile.read_text() + BASELINE_DOCKERFILE)
-        ignore_file = dockerfile.with_suffix(".Dockerfile.dockerignore")
-        shutil.copyfile(ignore_file, baseline_file.with_name(ignore_file.name))
         with docker_builds():
             run(
                 [
@@ -390,11 +222,11 @@ def engine_versions(stack: E2eStack) -> Iterator[dict[str, str]]:
                     "build",
                     "--quiet",
                     "--file",
-                    str(baseline_file),
+                    str(CORE_ROOT / "stack/project/anfra.Dockerfile"),
                     "--target",
-                    "baseline",
+                    "compose",
                     "--build-arg",
-                    f"BASE_IMAGE={BASELINE}",
+                    f"BASE_IMAGE={previous_pin}",
                     "--build-arg",
                     f"JOBS_IMAGE={stack.jobs_image}",
                     "--build-arg",
@@ -402,14 +234,14 @@ def engine_versions(stack: E2eStack) -> Iterator[dict[str, str]]:
                     "--build-arg",
                     f"ANFRA_ENV_NAMES={names}",
                     "--tag",
-                    baseline,
+                    previous,
                     str(stack.root),
                 ]
             )
-            cleanup.callback(run, ["docker", "image", "rm", baseline], timeout=30)
+            cleanup.callback(run, ["docker", "image", "rm", previous], timeout=30)
         canonical = set(compose("ps", "--quiet", "anfra").splitlines())
         assert canonical, "expected a running current Anfra container"
-        cleanup.callback(remove_baseline)
+        cleanup.callback(remove_previous)
         compose("up", "--detach", "--wait", "--no-deps", hostname, timeout=180)
         assert canonical == set(compose("ps", "--quiet", "anfra").splitlines())
         versions = json.loads(
@@ -424,7 +256,10 @@ def engine_versions(stack: E2eStack) -> Iterator[dict[str, str]]:
                 stdin=json.dumps(endpoints),
             )
         )
-        assert versions == {"before": "0.14.2", "after": "0.25.1"}, versions
+        assert versions == {
+            "before": engine_version(previous_pin),
+            "after": engine_version(current_pin),
+        }, versions
         yield endpoints
         assert canonical == set(compose("ps", "--quiet", "anfra").splitlines())
 
@@ -665,13 +500,7 @@ await dispatch(queries,
 
 
 def grouped_snapshot(stack: E2eStack, endpoint: str, path: Path) -> dict[str, Any]:
-    document = expected_changes()
-    scope = document["grouped_scope"]
     selection = json.loads(GROUPED_QUERIES.read_text())
-    assert (
-        hashlib.sha256(json.dumps(selection, sort_keys=True).encode()).hexdigest()
-        == (scope["queries_sha256"])
-    )
     blocks = read_repo(CORE_ROOT / "templates/ecommerce/semantic")
     metrics = {
         block.name: [f.name for f in block.fields if f.kind == "metric"]
@@ -687,47 +516,15 @@ def grouped_snapshot(stack: E2eStack, endpoint: str, path: Path) -> dict[str, An
         for dataset, fields in selection.items()
         for field in fields
     }
-    assert len(queries) == scope["queries"]
     return capture_snapshot(
         stack,
         path,
         endpoint,
         GROUPED_SCRIPT,
         queries,
-        period=scope["period"],
+        period=GROUPED_PERIOD,
         batch_size=GROUPED_BATCH,
     )
-
-
-def compare_grouped(stack: E2eStack, snapshots: dict[str, dict[str, Any]]) -> None:
-    blocks = read_repo(CORE_ROOT / "templates/ecommerce/semantic")
-    types = {
-        f"{block.name}.{field.name}": field.type
-        for block in blocks
-        if block.kind == "model"
-        for field in block.fields
-        if field.kind == "dimension"
-    }
-    state = CORE_ROOT / ".metrics_book/state/anfra-grouped-upgrade" / stack.warehouse
-    state.mkdir(parents=True, exist_ok=True)
-    for version, answer in snapshots.items():
-        (state / f"{version}.json").write_text(json.dumps(answer) + "\n")
-    refusals = expected_grouped_refusals()
-    changes = grouped_changes(
-        snapshots["before"], snapshots["after"], types, expected_refusals=refusals
-    )
-    comparisons = sum(len(metrics) for metrics in snapshots["before"].values())
-    coverage = {
-        "numeric_comparisons": comparisons - len(refusals),
-        "expected_refusals_checked": len(refusals),
-        "unaccounted": 0,
-    }
-    (state / "coverage.json").write_text(json.dumps(coverage, indent=2) + "\n")
-    print("Grouped upgrade coverage:", coverage)
-    actual = grouped_summary(changes)
-    (state / "changes.json").write_text(json.dumps(changes, indent=2) + "\n")
-    (state / "summary.json").write_text(json.dumps(actual, indent=2) + "\n")
-    assert actual == approved_grouped(), f"Unapproved grouped answers: {state}"
 
 
 if __name__ == "__main__":
@@ -736,6 +533,5 @@ if __name__ == "__main__":
         name: answer_digest(json.loads((PINNED_ANSWERS / f"{name}.json").read_text()))
         for name in ("numbers", "grouped")
     }
-    (CORE_ROOT / "stack/e2e/anfra_answers.json").write_text(
-        json.dumps(digests, indent=2, sort_keys=True) + "\n"
-    )
+    pins = json.loads(ANSWERS.read_text()) | digests
+    ANSWERS.write_text(json.dumps(pins, indent=2, sort_keys=True) + "\n")

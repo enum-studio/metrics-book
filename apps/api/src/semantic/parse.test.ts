@@ -4,6 +4,7 @@ import type { EngineOptions, SemanticEngine } from "./engine.js";
 import type { ValuesQueries } from "../services/metric-values.js";
 import type { createOpsRuntime } from "../services/ops-runtime.js";
 import {
+  parseCompiledSql,
   parseQueryResult,
   parseStatusResult,
   validateQueryRows,
@@ -135,4 +136,27 @@ test("reports an absolute row index when validating a later batch", () => {
       500,
     );
   }).toThrow("stored CSV.result.records[500][0]");
+});
+
+test("a compile needs its SQL, and anfra 0.26's column transform is dropped", () => {
+  const column = {
+    name: "day",
+    fieldName: "dates.calendar_date",
+    label: "Day",
+    adhoc: false,
+    isMeasure: false,
+    semantic_type: "date",
+  };
+  const answer = {
+    sql: "select 1",
+    columns: [{ ...column, transform: { kind: "date_trunc", grain: "month" } }],
+  };
+  expect(parseCompiledSql(answer, "core.query.compile")).toEqual({
+    sql: "select 1",
+    columns: [column],
+  });
+  // 0.26.0's OpenAPI lets a host strip the SQL; unproved columns never pass.
+  expect(() =>
+    parseCompiledSql({ columns: answer.columns }, "core.query.compile"),
+  ).toThrow(/sql/);
 });

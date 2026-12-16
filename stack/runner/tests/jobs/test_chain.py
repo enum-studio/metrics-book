@@ -1,5 +1,8 @@
+import json
 import os
+import shlex
 import shutil
+from collections.abc import Mapping
 from decimal import Decimal
 from pathlib import Path
 
@@ -16,6 +19,7 @@ from metrics_book_runner.cli import execute
 from metrics_book_runner.context import JobContext
 from metrics_book_runner.jobs import chain, load, policy_tag_lineage, publish
 from metrics_book_runner.lock import take_build_lock
+from metrics_book_runner.report import Outcome
 from metrics_book_runner.warehouses import Warehouse, WarehouseRefusal
 
 PIPELINE = Path(__file__).parent / "fixtures" / "pipelines" / "fixture_orders"
@@ -55,6 +59,7 @@ def test_successful_chain_prunes_after_catalog(
         ("load_started", "ops"),
         ("fixture_orders", "dlt_pipeline"),
         ("fixture_orders.orders", "dlt_resource"),
+        ("dbt select", "dbt_build"),
         ("lake_prepare", "dbt_build"),
         ("dbt build", "dbt_build"),
         ("lake_maintain", "dbt_build"),
@@ -157,6 +162,7 @@ def test_a_chain_refuses_a_skip_load_that_is_not_true_or_false(
 STARTED = ("load_started", "ops", "passed")
 ORDERS_LOADED = [STARTED, ("fixture_orders", "dlt_pipeline", "passed")]
 BUILT = [*ORDERS_LOADED, ("dbt build", "dbt_build", "failed")]
+SELECTED = [*ORDERS_LOADED, ("dbt select", "dbt_build", "passed")]
 HALF_LOADED = [*ORDERS_LOADED, ("shop", "dlt_pipeline", "failed")]
 
 
@@ -165,6 +171,8 @@ HALF_LOADED = [*ORDERS_LOADED, ("shop", "dlt_pipeline", "failed")]
     [
         ([], "no load is on record"),
         ([("chain", None, BUILT)], None),
+        # It stopped once dbt had said what it would build: a refusal.
+        ([("chain", "failed", SELECTED)], None),
         ([("chain", "passed", ORDERS_LOADED)], None),
         ([("load", "passed", ORDERS_LOADED)], None),
         # A later source failed, or the run ended before its build.
@@ -276,6 +284,50 @@ def test_a_chain_never_builds_on_a_failed_load_or_skips_one_the_schedule_counts(
     assert "chain_load_incomplete" in refusal("manual")
     assert "chain_skip_load_invalid" in refusal("schedule")
     assert warehouse.current_run() is None
+
+
+@pytest.mark.parametrize("job_project", ["duckdb"], indirect=True)
+def test_the_command_a_refused_state_chain_prints_builds_everything(
+    chained: Project,
+) -> None:
+    transform_dir = chained.root / "transform"
+    hook = transform_dir / "macros" / "started.sql"
+    hook.write_text("{% macro started() %}select 1{% endmacro %}\n")
+    project_file = transform_dir / "dbt_project.yml"
+    project_file.write_text(
+        project_file.read_text() + '\non-run-start: "{{ started() }}"\n'
+    )
+
+    def ran(arguments: Mapping[str, object]) -> Outcome:
+        return execute(chained, "chain", trigger="manual", arguments=arguments)
+
+    def printed(step: str = "dbt compare", **more: object) -> list[str]:
+        outcome = ran({"select": "state:modified+", **more})
+        refused = outcome.error
+        assert refused is not None
+        assert "state_baseline_project_changed" in refused
+        assert {each.name for each in steps(outcome.run_id)} <= {step, "load"}
+        return shlex.split(refused.rpartition("Build everything once: ")[2])
+
+    first = ran({})
+    assert first.status == "passed", first.error
+    hook.write_text("{% macro started() %}select 2{% endmacro %}\n")
+    # It was going to load, and a pipeline may have changed too.
+    assert printed() == ["mbr", "run", "chain"]
+    # This one asked for the rows already loaded.
+    *command, arguments = printed("dbt select", skip_load=True)
+    assert command == ["mbr", "run", "chain", "--args"]
+    whole = ran(json.loads(arguments))
+    assert whole.status == "passed", whole.error
+    assert whole.skipped_load
+
+    # A failed load leaves no rows to build from, so the command loads again.
+    broken = chained.root / "pipelines" / "broken_orders"
+    broken.mkdir()
+    (broken / "__init__.py").write_text("raise RuntimeError('down')\n")
+    assert ran({}).status == "failed"
+    project_file.write_text(project_file.read_text() + "quoting: {identifier: true}\n")
+    assert printed() == ["mbr", "run", "chain"]
 
 
 @pytest.mark.parametrize("job_project", ["duckdb"], indirect=True)

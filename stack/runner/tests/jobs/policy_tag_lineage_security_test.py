@@ -8,7 +8,7 @@ from pathlib import Path
 
 import psycopg
 import pytest
-from jobs_support import Runs, served_net_sales, set_net_sales
+from jobs_support import Runs, served_net_sales, set_net_sales, steps
 from testkit.postgres import Database
 
 from metrics_book.project import Project
@@ -337,6 +337,46 @@ def test_a_mart_no_run_has_rebuilt_keeps_its_earlier_tags(
     hashed = chain(chained, select="fct_orders")
     assert flagged(runs, hashed) == {}
     assert flagged(runs, chain(chained, exclude="fct_orders")) == {}
+
+
+@pytest.mark.parametrize("job_project", ["duckdb"], indirect=True)
+def test_a_state_selection_gets_the_same_tag_answer_as_a_named_one(
+    chained: Project, files: Files, runs: Runs, warehouse: Warehouse
+) -> None:
+    changed = {"select": "state:modified+"}
+
+    def built(run: str) -> list[str]:
+        return sorted(s.name for s in steps(run) if s.kind == "dbt_model")
+
+    files.commit(STAGING_SQL, MART_SQL, PII, PII)
+    assert flagged(runs, chain(chained)) == {}
+    # Only what the files say of the column changed, which dbt builds nothing for:
+    # the mart's rows still hold the raw id.
+    files.commit(STAGING_SQL, MART_SQL, PII, HASHED_META)
+    run = chain(chained, **changed)
+    assert (built(run), warehouse.current_run()) == ([], run)
+    assert flagged(runs, run) == {ORDER_ID: ["pii"]}
+    assert flagged(runs, chain(chained, select="stg_orders")) == {ORDER_ID: ["pii"]}
+
+    # A transform that builds nothing leaves no record of its own to the next
+    # commit, and left every row alone.
+    alone = execute(chained, "transform", trigger="manual", arguments=changed)
+    assert (alone.status, built(alone.run_id)) == ("passed", []), alone.error
+
+    # The changed mart alone is built, as by its name.
+    files.commit(STAGING_SQL, MART_SQL.replace(*HASHED), PII, HASHED_META)
+    run = chain(chained, **changed)
+    assert built(run) == ["model.runner_fixture.fct_orders"]
+    assert flagged(runs, run) == {}
+    assert flagged(runs, chain(chained, select="fct_orders")) == {}
+
+    # It reads the staging table an earlier commit built, whatever this one says.
+    files.commit(STAGING_SQL, MART_SQL, "{}", "{}")
+    both = {STAGED_ID: ["pii"], ORDER_ID: ["pii"]}
+    run = chain(chained, **changed)
+    assert built(run) == ["model.runner_fixture.fct_orders"]
+    assert flagged(runs, run) == both
+    assert flagged(runs, chain(chained, select="fct_orders")) == both
 
 
 @pytest.mark.parametrize("job_project", ["duckdb"], indirect=True)

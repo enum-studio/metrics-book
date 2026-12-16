@@ -1,6 +1,8 @@
 import json
+import threading
+from collections.abc import Mapping, Sequence
 from dataclasses import replace
-from itertools import pairwise
+from itertools import groupby, pairwise
 from pathlib import Path
 
 import pytest
@@ -18,6 +20,7 @@ from metrics_book.dev.images import (
     CoreImages,
     base_images,
     build_images,
+    build_layers,
     core_images,
     image_tag,
     project_build_commands,
@@ -767,3 +770,161 @@ def test_project_build_validation_checks_locks_only_without_syncs(
     else:
         with pytest.raises(ProjectError, match="Invalid dbt package declarations"):
             validate_project_build(project)
+
+
+@pytest.mark.parametrize("sync", [False, True])
+def test_a_dbt_path_outside_transform_is_refused_before_any_image(
+    acme: Path, sync: bool
+) -> None:
+    """The jobs image's build refuses it too, but that runs at deploy."""
+    from metrics_book.dev.images import validate_project_build
+    from metrics_book.output.refusal import RefusalError
+    from metrics_book.project import load_project
+
+    project = load_project(acme)
+    if sync:
+        project = replace(project, syncs=(None,))  # type: ignore[arg-type]
+    with (acme / "transform/dbt_project.yml").open("a") as file:
+        file.write('\nmacro-paths: [macros, "../jobs/macros"]\n')
+
+    with pytest.raises(RefusalError) as caught:
+        validate_project_build(project)
+
+    (refusal,) = caught.value.refusals
+    assert refusal.code == "build.dbt_path_outside"
+    assert refusal.field == "transform/dbt_project.yml:macro-paths"
+    assert refusal.value == "../jobs/macros"
+    assert "into transform/" in str(refusal.suggestion)
+
+
+def layer(service: str) -> list[str]:
+    return ["docker", "build", "--file", f"stack/{service}.Dockerfile", "."]
+
+
+def test_the_images_after_the_jobs_image_build_at_once(tmp_path: Path) -> None:
+    """The api image reads the jobs image, so that one is done before any starts;
+    the barrier holds each of the others until all three run."""
+    together = threading.Barrier(3, timeout=30)
+    done: list[str] = []
+
+    class Building(FakeExecutor):
+        def run(self, argv: Sequence[str], cwd: Path, env: Mapping[str, str]) -> None:
+            service = dockerfile_name(tuple(argv)).removesuffix(".Dockerfile")
+            if service != "jobs":
+                assert done[:1] == ["jobs"]
+                together.wait()
+            done.append(service)
+
+    build_layers(
+        Building(),
+        [layer(each) for each in ("jobs", "api", "anfra", "cerbos")],
+        tmp_path,
+    )
+
+    assert sorted(done[1:]) == ["anfra", "api", "cerbos"]
+
+
+@pytest.mark.parametrize("failing", ["jobs", "anfra"])
+def test_a_failed_image_is_named_and_leaves_no_build_running(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    failing: str,
+) -> None:
+    import sys
+
+    from metrics_book.dev.process import SubprocessExecutor
+
+    docker = tmp_path / "docker"
+    docker.write_text(
+        f"#!{sys.executable}\nimport pathlib, sys, time\n"
+        "name = pathlib.Path(sys.argv[sys.argv.index('--file') + 1]).stem\n"
+        "pathlib.Path(name + '.started').touch()\n"
+        f"if name == {failing!r}:\n"
+        "    print(name + ' is broken')\n    sys.exit(3)\n"
+        "for step in range(40):\n"
+        "    print(name, step, flush=True)\n    time.sleep(0.01)\n"
+        "pathlib.Path(name + '.finished').touch()\n"
+    )
+    docker.chmod(0o755)
+    monkeypatch.setenv("PATH", str(tmp_path))
+    monkeypatch.setattr("metrics_book.dev.process.validate_lock", lambda _: None)
+    services = ["jobs", "api", "anfra", "cerbos"]
+
+    with pytest.raises(DevError) as caught:
+        build_layers(SubprocessExecutor(), [layer(each) for each in services], tmp_path)
+
+    assert str(caught.value).startswith(f"the {failing} image: docker build exited")
+    assert caught.value.value == 3
+    assert caught.value.output == f"{failing} is broken"
+    started = {path.stem for path in tmp_path.glob("*.started")}
+    finished = {path.stem for path in tmp_path.glob("*.finished")}
+    # The jobs image stops the rest before they start; the others are waited for.
+    assert started == ({"jobs"} if failing == "jobs" else set(services))
+    assert finished == started - {failing}
+    # Each image's output is in one piece, whatever ran beside it.
+    lines = [line.split()[0] for line in capsys.readouterr().err.splitlines()]
+    assert len(list(groupby(lines))) == len(started)
+
+
+@pytest.mark.parametrize("sent", ["SIGINT", "SIGTERM"])
+@pytest.mark.parametrize("waiting", [["jobs"], ["api", "anfra", "cerbos"]])
+def test_a_signal_to_mb_alone_stops_every_running_build(
+    tmp_path: Path, sent: str, waiting: list[str]
+) -> None:
+    """Ctrl-C in a terminal reaches docker itself. A supervisor's signal reaches
+    only mb, so mb runs in a session of its own here and is the one signalled."""
+    import os
+    import signal
+    import subprocess
+    import sys
+    import time
+
+    docker = tmp_path / "docker"
+    docker.write_text(
+        f"#!{sys.executable}\nimport os, pathlib, sys, time\n"
+        "name = pathlib.Path(sys.argv[sys.argv.index('--file') + 1]).stem\n"
+        "pathlib.Path(name + '.writing').write_text(str(os.getpid()))\n"
+        "os.rename(name + '.writing', name + '.pid')\n"
+        f"if name in {waiting!r}:\n    time.sleep(120)\n"
+    )
+    docker.chmod(0o755)
+    services = ["jobs", "api", "anfra", "cerbos"]
+    script = (
+        "import signal, pathlib\n"
+        "from metrics_book.dev import images, process\n"
+        # A parent that ignores the signal, as a test worker may, hands that on.
+        "signal.signal(signal.SIGINT, signal.default_int_handler)\n"
+        "process.validate_lock = lambda _: None\n"
+        "images.build_layers(process.SubprocessExecutor(), "
+        f"{[layer(each) for each in services]!r}, pathlib.Path('.'))\n"
+    )
+    mb = subprocess.Popen(
+        [sys.executable, "-c", script],
+        cwd=tmp_path,
+        env={**os.environ, "PATH": str(tmp_path)},
+        stdin=subprocess.DEVNULL,
+        stderr=subprocess.PIPE,
+        text=True,
+        start_new_session=True,
+    )
+    try:
+        deadline = time.monotonic() + 90
+        while not all((tmp_path / f"{each}.pid").exists() for each in waiting):
+            assert mb.poll() is None and time.monotonic() < deadline
+            time.sleep(0.05)
+        os.kill(mb.pid, signal.Signals[sent])
+        _, errors = mb.communicate(timeout=60)
+    finally:
+        left = []
+        for each in tmp_path.glob("*.pid"):
+            try:
+                os.kill(int(each.read_text()), signal.SIGKILL)
+                left.append(each.stem)
+            except ProcessLookupError:
+                pass
+        mb.kill()
+        mb.wait()
+
+    assert left == []
+    assert "KeyboardInterrupt" in errors

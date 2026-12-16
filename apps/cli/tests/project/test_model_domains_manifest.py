@@ -12,7 +12,9 @@ from testkit.cache import CHECKOUT
 
 from metrics_book.assets import ASSETS
 from metrics_book.checks.domains import check_root, dbt_manifest, domain_findings
+from metrics_book.image_dbt import compile_inputs, compiled_models
 from metrics_book.model_domains_catalog import (
+    COMPILED_FILE,
     MANIFEST,
     ExposedError,
     model_domains_catalog,
@@ -33,6 +35,14 @@ def _copy(target: Path) -> Path:
     shutil.copytree(FIXTURE, target)
     shutil.copytree(ASSETS / "project/access/policies", target / "access/policies")
     return target
+
+
+def _compile_and_decide(root: Path, state: Path) -> dict[str, object]:
+    """The two builds: the jobs image compiles the models, the api image decides."""
+    record = compiled_models(root, compile_inputs(root))
+    compiled = state / COMPILED_FILE
+    compiled.write_text(json.dumps(record))
+    return model_domains_catalog(root, compiled=compiled)
 
 
 @pytest.fixture(scope="module")
@@ -315,7 +325,7 @@ def test_a_sales_dataset_exposing_a_jinja_read_is_refused_by_check_and_build(
     if model == "leak_execute":
         # The api build compiles too: the stage refuses it with mb check skipped.
         with pytest.raises(ExposedError) as raised:
-            model_domains_catalog(root, compile=True)
+            _compile_and_decide(root, tmp_path)
         assert [each.code for each in raised.value.problems] == [
             codes.DOMAINS_RESTRICTED_EXPOSED
         ]
@@ -341,14 +351,14 @@ def test_a_compiled_read_of_no_node_is_refused_by_check_and_build(
     assert str(found["file"]).endswith("transform/models/sales/leak_unknown.sql")
     assert "source(" in str(found["suggestion"])
     with pytest.raises(ExposedError) as raised:
-        model_domains_catalog(root, compile=True)
+        _compile_and_decide(root, tmp_path)
     assert [each.code for each in raised.value.problems] == [
         codes.DOMAINS_UNRESOLVED_RELATION
     ]
     # The suggestion: read it through source(), declaring the table if raw.
     leak.write_text("select * from {{ source('shop', 'orders') }}\n")
     assert check_root(root, dict(dbt_manifest(root / "transform"))) == []
-    assert model_domains_catalog(root, compile=True)["nodes"]
+    assert _compile_and_decide(root, tmp_path)["nodes"]
 
 
 def _fragment(root: Path, sql: str) -> Path:
