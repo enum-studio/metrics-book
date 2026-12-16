@@ -21,7 +21,8 @@ export type CityView = "points" | "heatmap" | "clusters";
 
 export const POINTS = "points";
 /** Layers a pointer can land on, topmost first. */
-export const POINT_LAYERS = ["point-pill", "point-dot"] as const;
+export const PILL_LAYER = "point-pill";
+export const POINT_LAYERS = [PILL_LAYER, "point-dot"] as const;
 export const CLUSTER_LAYER = "cluster";
 
 /** The points as GeoJSON, the form the map reads. */
@@ -216,21 +217,52 @@ export const pointSource = (
     ? {
         cluster: true,
         clusterRadius: 5,
-        clusterMaxZoom: 17,
+        // Past the map's nearest zoom, 18.5.
+        maxzoom: 19,
+        clusterMaxZoom: 18,
         clusterProperties: { warmth: ["+", WARMTH] },
       }
     : {}),
 });
 
+/** Where a name can stand by its pill, in the order it is tried. */
+export const SIDES = ["right", "left", "below"] as const;
+export type Side = (typeof SIDES)[number];
+
+const NAME_WIDTH = 9 * NAME_SIZE;
+const NAME_RISE = PILL_RISE - 2.5;
+
+/**
+ * The land a name takes on one side of its place, in px from the place: left,
+ * top, right, bottom. It starts clear of the pill's own image.
+ */
+export function nameBox(
+  side: Side,
+  reach: number,
+  width: number,
+): readonly [number, number, number, number] {
+  const wide = Math.min(width, NAME_WIDTH);
+  const near = reach + 10;
+  const far = reach + 5 + wide;
+  if (side === "below") return [-wide / 2, 10, wide / 2, 18];
+  return side === "right"
+    ? [near, -NAME_RISE - 6, far, -NAME_RISE + 6]
+    : [-far, -NAME_RISE - 6, -near, -NAME_RISE + 6];
+}
+
 /** A name beside its pill: where it starts follows the pill's own width. */
-const nameAnchors = (): ExpressionSpecification => {
-  const rise = -(PILL_RISE - 2.5) / NAME_SIZE;
+const nameAnchors = (
+  sides: readonly Side[] = SIDES,
+): ExpressionSpecification => {
+  const rise = -NAME_RISE / NAME_SIZE;
   const at = (reach: number) => {
     const out = (reach + 5) / NAME_SIZE;
-    return [
-      "literal",
-      ["left", [out, rise], "right", [-out, rise], "top", [0, 0.3]],
-    ];
+    const anchors = {
+      right: ["left", [out, rise]],
+      left: ["right", [-out, rise]],
+      below: ["top", [0, 0.3]],
+    };
+    return ["literal", sides.flatMap((side) => anchors[side])];
   };
   const steps = Array.from({ length: 22 }, (_, step) => 14 + step * 3);
   return [
@@ -240,6 +272,14 @@ const nameAnchors = (): ExpressionSpecification => {
     ...steps.flatMap((reach) => [reach, at(reach + 2)]),
   ] as unknown as ExpressionSpecification;
 };
+
+/** Unseen while the point is under the pointer, when its hot copy stands in. */
+const UNLESS_HOT: ExpressionSpecification = [
+  "case",
+  ["boolean", ["feature-state", "hot"], false],
+  0,
+  1,
+];
 
 const PILL_LAYOUT = {
   "icon-anchor": "bottom" as const,
@@ -257,12 +297,14 @@ const HEAT_RADII = [
   [16, 130],
 ] as const;
 /** The zooms the strength is worked out at: the map's own, from far to near. */
-const HEAT_ZOOMS = Array.from({ length: 17 }, (_, step) => step + 2);
+const HEAT_ZOOMS = Array.from({ length: 18 }, (_, step) => step + 2);
 /** The warmth a point of weight 1 has at its middle, as MapLibre draws it. */
 const PEAK = 1 / Math.sqrt(2 * Math.PI);
 /** Cells to a point's reach, and the most of them along one side of the world. */
 const CELLS = 3;
 const ROW = 2 ** 25;
+/** The latitude a web map ends at; nearer a pole a place is endlessly far away. */
+const MOST_LATITUDE = 85.0511;
 
 /** HEAT_RADII at one zoom, as MapLibre reads them. */
 function heatRadius(zoom: number): number {
@@ -329,7 +371,8 @@ export function heatStrength({
         coordinates: [longitude, latitude],
       },
     }) => {
-      const angle = (latitude * Math.PI) / 180;
+      const shown = Math.max(-MOST_LATITUDE, Math.min(MOST_LATITUDE, latitude));
+      const angle = (shown * Math.PI) / 180;
       return {
         weight: Math.max(LEAST_WEIGHT, Number(weight)),
         x: longitude / 360 + 0.5,
@@ -474,6 +517,7 @@ export function pointLayers(
         "icon-ignore-placement": true,
         "symbol-sort-key": ["get", "rank"],
       },
+      paint: { "icon-opacity": UNLESS_HOT },
     },
     ...(view === "clusters"
       ? ([
@@ -515,7 +559,7 @@ export function pointLayers(
         ] satisfies LayerSpecification[])
       : []),
     {
-      id: "point-pill",
+      id: PILL_LAYER,
       type: "symbol",
       source: POINTS,
       filter: [
@@ -529,7 +573,7 @@ export function pointLayers(
         "icon-padding": 1,
         "text-optional": true,
       },
-      paint: ink,
+      paint: { ...ink, "text-opacity": UNLESS_HOT },
     },
   ];
 }
@@ -550,18 +594,21 @@ export function imagesInUse(
 
 /** The open point and the one under the pointer, over everything, whatever the view gathers them into. */
 export const FOCUS = "focus";
+export const HOT_LAYER = "focus-hot";
 
 export function focusData(
   features: PointData,
   open: string | null,
   hot: string | null,
+  /** Where the hot point's name stands. */
+  side: Side = "right",
 ): PointData {
   const at = (id: string | null, role: string) =>
     features.features
       .filter((feature) => id !== null && feature.properties.id === id)
       .map((feature) => ({
         ...feature,
-        properties: { ...feature.properties, role },
+        properties: { ...feature.properties, role, side },
       }));
   return {
     type: "FeatureCollection",
@@ -580,7 +627,9 @@ export const focusLayers = ({
   };
   return [
     {
-      id: "focus-hot",
+      // It stands on its own point and takes no room: were it to push the
+      // point itself off the map, the pointer would lose what it is on.
+      id: HOT_LAYER,
       type: "symbol",
       source: FOCUS,
       filter: ["==", ["get", "role"], "hot"],
@@ -588,13 +637,23 @@ export const focusLayers = ({
         ...PILL_LAYOUT,
         "icon-image": ["get", "hot"],
         "icon-allow-overlap": true,
+        "icon-ignore-placement": true,
         "text-field": ["get", "name"],
         "text-font": textFont(roles.font, "Semibold"),
         "text-size": NAME_SIZE,
         "text-max-width": 9,
         "text-justify": "auto",
-        "text-variable-anchor-offset": nameAnchors() as never,
+        "text-variable-anchor-offset": [
+          "match",
+          ["get", "side"],
+          "left",
+          nameAnchors(["left"]),
+          "below",
+          nameAnchors(["below"]),
+          nameAnchors(["right"]),
+        ] as never,
         "text-allow-overlap": true,
+        "text-ignore-placement": true,
       },
       paint: ink,
     },

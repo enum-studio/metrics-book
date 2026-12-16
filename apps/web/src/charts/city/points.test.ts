@@ -2,6 +2,7 @@ import { expect, it } from "vitest";
 import type { MapPoint } from "../map-layout";
 import {
   heatStrength,
+  pointSource,
   MOST_PILLS,
   pilledPoints,
   type PointData,
@@ -110,6 +111,7 @@ it.each([
   [11, 36],
   [13, 64],
   [16, 130],
+  [18, 130],
 ])("gives the busiest land the last colour at zoom %i", (zoom, radius) => {
   expect(hottest([[-9.1, 38.7, 1]], zoom, radius)).toBeCloseTo(1, 2);
   for (const places of [CITY, [...CITY, ...STREET]]) {
@@ -123,4 +125,18 @@ it("does not call a map without values busy", () => {
   expect(strengthOf([[-9.1, 38.7, 0]]).get(12)).toBe(
     strengthOf([[-9.1, 38.7, 1]]).get(12),
   );
+});
+
+it("is not thrown off by a place at a pole", () => {
+  expect(strengthOf([...CITY, [0, -90, 0]])).toEqual(strengthOf(CITY));
+});
+
+it("draws points beside each other as one at every zoom the map reaches", () => {
+  const source = pointSource(
+    { type: "FeatureCollection", features: [] },
+    "heatmap",
+  );
+  expect(source.cluster).toBe(true);
+  expect(source.clusterMaxZoom).toBeGreaterThanOrEqual(18);
+  expect(source.maxzoom).toBeGreaterThan(source.clusterMaxZoom ?? 0);
 });
