@@ -21,6 +21,10 @@ export const readable = (name: string): string => {
   return [sentence(first), ...rest.map(spelled)].join(": ");
 };
 
+/** What a reader chose on a block, as its name follows "by": a step (week), or a split's field (orders.sales_channel is "sales channel"). */
+export const choiceWords = (choice: string): string =>
+  spelled(choice.split(".").at(-1) ?? choice);
+
 const FIELD_TYPES: Readonly<Record<string, string>> = {
   truefalse: "Yes/no",
   boolean: "Yes/no",

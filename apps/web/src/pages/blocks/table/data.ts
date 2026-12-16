@@ -23,9 +23,11 @@ import {
   readPlansTable,
   refuseSharedKeyMask,
   tableColumnsQuery,
+  tableComparison,
   tableDataset,
   passOverHidden,
   tableDatasetOrder,
+  tableLostRows,
   tableParts,
   tableQuery as tableAql,
   tableText,
@@ -33,9 +35,12 @@ import {
   tableRowsFilter,
   tableRowsRefused,
   tableTotal,
+  tableTotalChanges,
   tableTotalLabel,
   tableTotalQuery,
   tableTotals,
+  withTableChanges,
+  type TableColumn,
   type TableSchema,
   type TableLayout,
 } from "@metrics-book/charts/page-queries";
@@ -220,6 +225,8 @@ export type TableAnswer = {
   /** Why a table with `totals: rows` shows no Total row. */
   totalsMissing?: string;
   formats: Record<string, string | null>;
+  /** The tags of each metric that shows a change: its direction colours it. */
+  tags?: Record<string, readonly string[]>;
   types: Record<string, string | null>;
   /** The metric columns the read left out, each with its refusal: their cells are empty. */
   withheld?: TableLayout["withheld"];
@@ -243,10 +250,13 @@ export type TableAnswer = {
   csv: PageCsv | null;
 };
 
+/** What a change column's name starts with, before the metric's own (`columnsOf`). */
+const CHANGE = "change:";
+
 /**
  * The CSV of a table the server holds no single result for: one that joins
- * datasets, has a Total row or has a column withheld from the reader, which
- * stays empty. Its columns read as the server's CSV writes
+ * datasets, shows a change, has a Total row or has a column withheld from the
+ * reader, which stays empty. Its columns read as the server's CSV writes
  * them: the query's names as headings, and text that a spreadsheet would run
  * as a formula quoted.
  */
@@ -257,6 +267,16 @@ export function tableCsv({
   types,
 }: Pick<TableAnswer, "rows" | "totals" | "totalsOf" | "types">): string {
   const names = Object.keys(types);
+  // A change reads after the metric it belongs to: net_sales, net_sales_change.
+  const metrics = names.filter((name) => !name.startsWith(CHANGE));
+  const read = new Map(
+    readableAliases(metrics).map((alias, index) => [metrics[index], alias]),
+  );
+  const headings = names.map((name) =>
+    name.startsWith(CHANGE)
+      ? `${read.get(name.slice(CHANGE.length)) ?? ""}_change`
+      : read.get(name),
+  );
   const cell = (value: unknown) => {
     let written = tableText(value);
     if (
@@ -270,7 +290,7 @@ export function tableCsv({
       : written;
   };
   return [
-    readableAliases(names),
+    headings,
     ...rows.map((row) => names.map((name) => row[name])),
     ...(totals === undefined
       ? []
@@ -341,6 +361,15 @@ export function rowFilters(
   return found.length === filters.length ? found : null;
 }
 
+/** The columns that show a change, none on a page that compares with nothing. */
+const changesOf = (
+  inputs: Readonly<Record<string, unknown>>,
+  { comparison }: Pick<PageFilters, "comparison">,
+) =>
+  comparison === null
+    ? []
+    : columnsOf(inputs).filter(({ change }) => change !== undefined);
+
 export const tableQuery = (
   inputs: Readonly<Record<string, unknown>>,
   filters: PageFilters,
@@ -363,6 +392,7 @@ export const tableQuery = (
         recordKey,
         viewer,
         descriptors,
+        ...(changesOf(inputs, filters).length > 0 ? [filters.comparison] : []),
       ],
       source,
     ),
@@ -437,10 +467,8 @@ export const tableQuery = (
         // The read left a withheld column out of every query of the table, so
         // its parts here leave it out too. The column stays, with empty cells.
         const withheld = layout.withheld ?? [];
-        const parts = tableParts(
-          tableWithout(inputs, withheld, layout.dataset),
-          layout.dataset,
-        );
+        const readable = tableWithout(inputs, withheld, layout.dataset);
+        const parts = tableParts(readable, layout.dataset);
         const empty = Object.fromEntries(
           withheld
             .filter(
@@ -486,13 +514,67 @@ export const tableQuery = (
             }),
           },
         }));
+        const changes = changesOf(inputs, filters);
+        const earlier = filters.comparison;
+        const comparing =
+          earlier === null
+            ? []
+            : tableComparison(
+                readable,
+                layout.dataset,
+                layout.key,
+                (dataset) => (dated.get(dataset) ?? null) !== null,
+              ).map(({ dataset, metrics, changing, beside }) => ({
+                metrics,
+                changing,
+                query: {
+                  part: partNames.tableCompared(dataset),
+                  dataset,
+                  ...tableColumnsQuery(layout.key, metrics, {
+                    anonymous,
+                    date: dated.get(dataset) ?? null,
+                    range: earlier,
+                    beside,
+                  }),
+                },
+              }));
+        /** A change's metric as its catalog entry describes it. */
+        const factsOf = (column: TableColumn) => {
+          const definition =
+            definitions[
+              metrics.findIndex(
+                (each) =>
+                  each.name === column.name && each.dataset === column.dataset,
+              )
+            ];
+          return {
+            tags: definition?.tags ?? [],
+            format: definition?.format ?? null,
+          };
+        };
         const over = tableTotals(inputs);
         const answering = parts.filter(({ metrics }) => metrics.length > 0);
-        const totalQuery = (dataset: string, metrics: readonly string[]) =>
+        const totalQuery = (
+          dataset: string,
+          metrics: readonly string[],
+          range = filters.range,
+        ) =>
           tableTotalQuery(metrics, {
             date: dated.get(dataset) ?? null,
-            range: filters.range,
+            range,
           });
+        /** The comparison period's totals, one query per dataset with a change. */
+        const earlierTotals = comparing.flatMap(({ changing, query }) =>
+          earlier === null || changing.length === 0
+            ? []
+            : [
+                {
+                  part: partNames.tableTotalCompared(query.dataset),
+                  dataset: query.dataset,
+                  ...totalQuery(query.dataset, changing, earlier),
+                },
+              ],
+        );
         const totals =
           over === "all"
             ? answering.map(({ dataset, metrics }) => ({
@@ -501,22 +583,57 @@ export const tableQuery = (
                 ...totalQuery(dataset, metrics),
               }))
             : [];
-        const [main, joined, summed] = await Promise.all([
-          reading,
-          Promise.all(
-            others.map(async ({ metrics, query }) => ({
-              metrics,
-              dataset: query.dataset,
-              limit: query.limit,
-              ...(await readRows(planned, query)),
-            })),
-          ),
-          Promise.all(totals.map((query) => readRows(planned, query))),
-        ]);
+        const [main, compared, joined, summed, summedBefore] =
+          await Promise.all([
+            reading,
+            Promise.all(
+              comparing.map(async ({ metrics, query }) => {
+                const { rows } = await readRows(planned, query);
+                return {
+                  dataset: query.dataset,
+                  metrics,
+                  rows,
+                  cut: rows.length >= query.limit,
+                };
+              }),
+            ),
+            Promise.all(
+              others.map(async ({ metrics, query }) => ({
+                metrics,
+                dataset: query.dataset,
+                limit: query.limit,
+                ...(await readRows(planned, query)),
+              })),
+            ),
+            Promise.all(totals.map((query) => readRows(planned, query))),
+            Promise.all(
+              over === "all"
+                ? earlierTotals.map((query) => readRows(planned, query))
+                : [],
+            ),
+          ]);
         const capped = anonymous && main.rows.length > ANONYMOUS_TABLE_ROWS;
         if (capped) {
           main.rows.length = ANONYMOUS_TABLE_ROWS;
           main.rawRows.length = ANONYMOUS_TABLE_ROWS;
+        }
+        // A group only the comparison period has still shows, and counts among
+        // the shown rows.
+        for (const row of tableLostRows(
+          readable,
+          layout.key,
+          { rows: main.rows, cut: capped || main.rows.length >= TABLE_ROWS },
+          compared.find(({ dataset }) => dataset === layout.dataset),
+        )) {
+          main.rows.push(row);
+          main.rawRows.push(
+            main.answer.result.fields.map((alias) => {
+              const field = layout.fields.find((each) => each.alias === alias);
+              return (
+                field === undefined ? null : (row[field.name] ?? null)
+              ) as (typeof main.rawRows)[number][number];
+            }),
+          );
         }
         // A Total of the shown rows needs their keys, so it is read once they
         // are: each dataset's metrics over the period, narrowed to those keys.
@@ -542,8 +659,8 @@ export const tableQuery = (
             : undefined;
         if (rowsFilter !== undefined)
           try {
-            const reads = await Promise.allSettled(
-              answering.map(({ dataset, metrics }) =>
+            const reads = await Promise.allSettled([
+              ...answering.map(({ dataset, metrics }) =>
                 readRows(false, {
                   part: partNames.tableRowsTotal(dataset),
                   dataset,
@@ -551,17 +668,20 @@ export const tableQuery = (
                   narrow: rowsFilter,
                 }),
               ),
-            );
+              ...earlierTotals.map((query) =>
+                readRows(false, { ...query, narrow: rowsFilter }),
+              ),
+            ]);
             const failed = reads.filter((each) => each.status === "rejected");
             // One dataset's refusal never hides another's outage.
             const first =
               failed.find(({ reason }) => !refusedTotal(reason)) ?? failed[0];
             if (first !== undefined) throw first.reason;
-            summed.push(
-              ...reads.flatMap((each) =>
-                each.status === "fulfilled" ? [each.value] : [],
-              ),
+            const answered = reads.flatMap((each) =>
+              each.status === "fulfilled" ? [each.value] : [],
             );
+            summed.push(...answered.slice(0, answering.length));
+            summedBefore.push(...answered.slice(answering.length));
           } catch (error) {
             // The rows stand without a refused total, which says why. A limit
             // or an outage fails the read instead, so it is tried again and
@@ -578,10 +698,54 @@ export const tableQuery = (
             definitions[index]?.format ?? null,
           ]),
         );
+        const totalled = (reads: readonly Rows[]) =>
+          Object.fromEntries(
+            reads.flatMap(({ rows: [row] }) =>
+              Object.entries(row ?? {}).map(([name, value]) => [
+                name,
+                tableTotal(value),
+              ]),
+            ),
+          );
+        const total = totalled(summed);
+        /** The rows as they show: each change filled in, each withheld cell empty. */
+        const complete = (rows: readonly TableRow[]) =>
+          (changes.length === 0
+            ? rows
+            : withTableChanges(
+                changes,
+                layout.key,
+                layout.dataset,
+                rows,
+                compared,
+                factsOf,
+              )
+          ).map(filled);
+        /** The columns' types, each change's right after its metric's. */
+        const typed = (types: Record<string, string | null>) =>
+          Object.fromEntries(
+            Object.entries(ordered({ ...types, ...empty })).flatMap(
+              ([name, type]) => [
+                [name, type],
+                ...changes
+                  .filter(({ change }) => change?.of.name === name)
+                  .map((column) => [column.name, "number"]),
+              ],
+            ),
+          ) as Record<string, string | null>;
         const answer = {
           capped,
           key: layout.key,
           formats,
+          ...(changes.length > 0 && {
+            tags: Object.fromEntries(
+              changes.flatMap(({ change }) =>
+                change === undefined
+                  ? []
+                  : [[change.of.name, factsOf(change.of).tags]],
+              ),
+            ),
+          }),
           behind: {
             dataset: layout.dataset,
             dates: Object.fromEntries(dated),
@@ -598,24 +762,25 @@ export const tableQuery = (
           ...(totalsMissing !== undefined && { totalsMissing }),
           ...((over === "all" ||
             (rowsFilter !== undefined && totalsMissing === undefined)) && {
-            totals: Object.fromEntries(
-              summed.flatMap(({ rows: [row] }) =>
-                Object.entries(row ?? {}).map(([name, value]) => [
-                  name,
-                  tableTotal(value),
-                ]),
+            totals: {
+              ...total,
+              ...tableTotalChanges(
+                changes,
+                total,
+                totalled(summedBefore),
+                factsOf,
               ),
-            ),
+            },
           }),
         };
         if (joined.length === 0)
           return {
             ...answer,
-            rows: main.rows.map(filled),
+            rows: complete(main.rows),
             data: { columns: main.answer.columns, rows: main.rawRows },
-            types: ordered({ ...main.types, ...empty }),
+            types: typed(main.types),
             csv:
-              over !== null || withheld.length > 0
+              over !== null || withheld.length > 0 || changes.length > 0
                 ? null
                 : pageCsv(main.answer, source, partNames.table),
           };
@@ -627,7 +792,7 @@ export const tableQuery = (
         const added = joined.flatMap(({ metrics }) => metrics);
         return {
           ...answer,
-          rows: rows.map(filled),
+          rows: complete(rows),
           data: {
             columns: [
               ...main.answer.columns,
@@ -649,14 +814,13 @@ export const tableQuery = (
               ),
             ]),
           },
-          types: ordered({
+          types: typed({
             ...main.types,
             ...Object.fromEntries(
               joined.flatMap(({ metrics, types }) =>
                 metrics.map((name) => [name, types[name] ?? null]),
               ),
             ),
-            ...empty,
           }),
           csv: null,
         };

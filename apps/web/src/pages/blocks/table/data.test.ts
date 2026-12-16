@@ -1228,3 +1228,21 @@ describe("the filters behind one table row", () => {
     expect(filtersOf(rows, { behind: undefined })).toBeNull();
   });
 });
+
+it("heads a change in the CSV after the metric it belongs to", () => {
+  expect(
+    tableCsv({
+      rows: [
+        { "orders.country": "Denmark", net_sales: 12, "change:net_sales": 0.2 },
+        { "orders.country": "Malta", net_sales: 3, "change:net_sales": null },
+      ],
+      types: {
+        "orders.country": null,
+        net_sales: "number",
+        "change:net_sales": "number",
+      },
+    }),
+  ).toBe(
+    "country,net_sales,net_sales_change\r\nDenmark,12,0.2\r\nMalta,3,\r\n",
+  );
+});

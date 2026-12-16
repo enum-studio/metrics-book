@@ -3,8 +3,8 @@ import { Check, Folder, Plus, SquarePlus } from "lucide-react";
 import { useId, useRef, useState, type SubmitEvent } from "react";
 import { Link } from "@tanstack/react-router";
 import { Popover } from "../shell/popover";
-import { sentence } from "../shell/text";
-import { isTrendGrainKey } from "../pages/filters";
+import { choiceWords, sentence } from "../shell/text";
+import { isBlockChoiceKey } from "../pages/filters";
 import {
   folderRows,
   refusalText,
@@ -21,8 +21,8 @@ const MEMBER_BLOCKS = new Set(["alerts", "records"]);
 export function filterWords(filters: Record<string, string | string[]>) {
   return Object.entries(filters)
     .map(([name, value]) =>
-      isTrendGrainKey(name)
-        ? `By ${String(value)}`
+      isBlockChoiceKey(name)
+        ? `By ${choiceWords(String(value))}`
         : `${sentence(name)}: ${(Array.isArray(value) ? value : [value]).map((one) => (one === "" ? "All" : sentence(one))).join(", ")}`,
     )
     .join(" · ");

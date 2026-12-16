@@ -10,10 +10,10 @@ import { useEffect, useId, useRef, useState } from "react";
 import { api, ApiError, read } from "../api/client";
 import type { paths } from "../api/schema";
 import { Popover } from "../shell/popover";
-import { readable, sentence } from "../shell/text";
+import { choiceWords, readable, sentence } from "../shell/text";
 import { meQuery } from "../shell/theme";
 import { useViewing } from "../shell/viewing";
-import { isTrendGrainKey, trendGrains } from "./filters";
+import { blockChoices, isBlockChoiceKey } from "./filters";
 import "./views.css";
 
 const route = getRouteApi("/shell/wide/pages/$");
@@ -57,9 +57,9 @@ export function declaredFilters(
   return kept;
 }
 
-type Steps = ReturnType<typeof trendGrains>;
+type Choices = ReturnType<typeof blockChoices>;
 
-/** What a view keeps of an address: the page's filters, and the steps chosen on its trends. */
+/** What a view keeps of an address: the page's filters, and what is chosen on its trends and tables. */
 const viewValues = (
   stored: unknown,
   filters: readonly string[],
@@ -67,7 +67,7 @@ const viewValues = (
   ...declaredFilters(stored, filters),
   ...(typeof stored === "object" &&
     stored !== null &&
-    trendGrains({ ...stored })),
+    blockChoices({ ...stored })),
 });
 
 /** Two sets of values hold the same filters, in any order of keys or of a list's values. */
@@ -88,7 +88,7 @@ export function sameFilters(left: FilterValues, right: FilterValues): boolean {
 function suggestName(
   values: FilterValues,
   filters: readonly string[],
-  drawn: Steps,
+  drawn: Choices,
 ): string {
   const parts = filters.flatMap((name) => {
     const value = values[name];
@@ -99,8 +99,8 @@ function suggestName(
       ? [value.map(readable).join(" and ")]
       : [`${String(value.length)} ${sentence(name).toLowerCase()} values`];
   });
-  const steps = new Set(Object.values(drawn));
-  parts.push(...[...steps].map((step) => `by ${step}`));
+  const words = new Set(Object.values(drawn).map(choiceWords));
+  parts.push(...[...words].map((each) => `by ${each}`));
   const name = parts.join(", ").slice(0, 60);
   return name.charAt(0).toUpperCase() + name.slice(1);
 }
@@ -131,18 +131,18 @@ export function ViewTabs({
   path,
   filters,
   needed = [],
-  steps = {},
+  choices = {},
 }: {
   path: string;
   filters: readonly string[];
   /** The filters the page reads nothing without: a tab that names none keeps them. */
   needed?: readonly string[];
-  /** The chosen steps the page's trends are drawn by, for a new view's name. */
-  steps?: Steps;
+  /** What the page's trends and tables are drawn by, for a new view's name. */
+  choices?: Choices;
 }) {
   const me = useQuery(meQuery);
   const viewing = useViewing();
-  const row = { path, filters, needed, steps };
+  const row = { path, filters, needed, choices };
   // Only a person has views of their own; anyone else would only collect a
   // 401. While viewing as someone else, each request would also be audited as
   // a refusal, so the list waits until the browser is on its own account.
@@ -170,7 +170,7 @@ type RowProps = {
   path: string;
   filters: readonly string[];
   needed: readonly string[];
-  steps: Steps;
+  choices: Choices;
 };
 
 function OwnViews(row: RowProps) {
@@ -198,7 +198,7 @@ function TabRow({
   path,
   filters,
   needed,
-  steps,
+  choices,
   views,
   editable,
   failed = false,
@@ -254,7 +254,7 @@ function TabRow({
       search: (previous) => ({
         ...Object.fromEntries(
           Object.entries(previous).filter(
-            ([name]) => !filters.includes(name) && !isTrendGrainKey(name),
+            ([name]) => !filters.includes(name) && !isBlockChoiceKey(name),
           ),
         ),
         ...held,
@@ -444,7 +444,7 @@ function TabRow({
         <SaveForm
           path={path}
           values={current}
-          suggested={suggestName(current, filters, steps)}
+          suggested={suggestName(current, filters, choices)}
           close={() => {
             setSaving(false);
           }}
