@@ -383,6 +383,26 @@ The heatmap goes from yellow through orange to red. Red is the busiest area of t
 
 Beside the map, or in a sheet over it on a phone, a list shows the points in the area on screen and changes as the reader pans and zooms. On a phone, a finger on the list or an open point first raises the sheet, and then scrolls what it holds. The reader can search it by name, choose a category, sort it by any of the block's metrics, and set a lowest and highest value for each. Opening a point shows its numbers and, with `link`, the linked page's own blocks in the same panel. The button in its top right corner opens the map in full screen; the same button or Escape brings the page back. A browser without WebGL 2 shows the plain map instead.
 
+To make the whole Page a map, set `layout: fill` on it and give it the map as its one block:
+
+```yaml
+page: Store map
+layout: fill
+filters: [period, {name: country, show: always}]
+sections:
+  - blocks:
+      - map:
+          points: stores.location_id
+          latitude: stores.latitude
+          longitude: stores.longitude
+          metrics: [number_of_store_visits]
+          places:
+            - name: Lisbon
+              bounds: {west: -9.25, south: 38.68, east: -9.08, north: 38.80}
+```
+
+The map then fills the window beside the menu, under one slim bar with the title, the filters and the Page's buttons. Its list already has a search, the filters by value and the CSV, so such a Page rarely needs a table. `mb check` refuses a map with neither `places` nor a `draw` script, and anything beside the map, with `pages.fill_layout`. A PDF, a PowerPoint and Present draw the map as on any Page.
+
 Set `image` to show a small photo of each point in the list:
 
 ```yaml
