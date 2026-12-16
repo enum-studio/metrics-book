@@ -11407,7 +11407,12 @@ and ignores a forged one. Another opt-out needs a security review. SDK-only
 custom datasets derive that date from authorized catalog metadata; truncated
 metadata or conflicting date settings refuse the export. The allowed range
 includes both current and comparison periods, and datasets without a
-configured date remain nontemporal. A trend block with its own `window`, or a
+configured date remain nontemporal. A custom block whose reviewed page file
+says `period: false` sets its own days, so the export pins no dates for that
+block's datasets, on the whole page: pins are per dataset. Such a render can
+read every date of those datasets, as the requester can from the screen; the
+dataset list, the required filters, row rules and masks are unchanged, and no
+request or script can set it. A trend block with its own `window`, or a
 month trend, reads its own range and a comparison (a year earlier for a
 month trend or `prior_year`), both computed by `trendRanges` from the page's
 reviewed definition and filters; a malformed window falls back to the page

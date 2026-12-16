@@ -62,6 +62,31 @@ it("pins custom SDK datasets to both periods and resolves repeated metric metada
   ]);
 });
 
+it("pins no dates for the datasets of a drawing that sets its own days, and still pins the others", async () => {
+  const getDataset = vi.fn(() =>
+    Promise.resolve({ truncated: false, metrics: [{ name: "net_sales" }] }),
+  );
+  const scope = await pageExportPeriods(
+    principal,
+    {
+      getMetric: () => Promise.resolve({ values: { date: "orders.date" } }),
+      getDataset,
+    },
+    [
+      ...sections,
+      {
+        blocks: [
+          { custom: { datasets: ["sales"], script: "ahead", period: false } },
+          { custom: { datasets: ["stock"], script: "draw" } },
+        ],
+      },
+    ],
+    ranges,
+    [],
+  );
+  expect(scope.map(({ dataset }) => dataset)).toEqual(["stock"]);
+});
+
 it.each(["truncated", "conflicting"])(
   "refuses %s custom date metadata",
   async (kind) => {

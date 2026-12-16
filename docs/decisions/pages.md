@@ -432,6 +432,11 @@ CSV exports. It reads the configured date from authorized dataset and metric
 metadata, and appends the union of the current and comparison periods.
 Truncated metadata or conflicting date settings refuse the drawing; a dataset
 without a configured date remains nontemporal.
+With `period: false` the script sets its own days and the host adds none: a list
+of the next 30 days came back empty under a period that ends today, and said
+there was nothing. An export then pins no dates for the block's datasets, for
+the whole page, since pins are per dataset; the datasets, the page's other
+filters, row rules and masks still bound it.
 An optional `actions` list declares actions alongside table actions on the page.
 Its `height` is the project's number in pixels, 320 without one. The frame never
 asks for its own height: an untrusted drawing that could resize itself could push

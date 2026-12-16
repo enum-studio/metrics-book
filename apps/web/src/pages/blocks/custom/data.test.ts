@@ -456,6 +456,19 @@ it("scopes custom queries to the union of the active and comparison periods usin
   client.clear();
 });
 
+it("adds no period to the queries of a drawing that sets its own days", async () => {
+  const client = clientWithCatalog();
+  client.setQueryData(datasetQuery("shop").queryKey, dataset);
+  const result = await client.query(
+    customDataQuery({
+      ...props,
+      inputs: { block: "custom", datasets: ["shop"], period: false },
+    }),
+  );
+  expect(result).toMatchObject({ dateConditions: { shop: [] } });
+  client.clear();
+});
+
 it.each(["truncated", "conflicting"])(
   "refuses %s custom dataset date metadata",
   async (reason) => {

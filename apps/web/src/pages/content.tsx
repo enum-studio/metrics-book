@@ -9,7 +9,7 @@ import {
   type ReactNode,
 } from "react";
 import { ChevronDown } from "lucide-react";
-import { pageUndated, tilesBreakDown } from "@metrics-book/charts/page-queries";
+import { pageDates, tilesBreakDown } from "@metrics-book/charts/page-queries";
 import {
   exportSections,
   placedSections,
@@ -604,14 +604,12 @@ function PageBody({
           >
             <span hidden data-export-filters>
               {[
-                ...(pageUndated(page)
-                  ? ["All dates"]
-                  : [
-                      `${sentence(filters.period)}: ${filters.range.start} to ${filters.range.end}`,
-                      filters.comparison === null
-                        ? "No comparison"
-                        : `${sentence(filters.compare)}: ${filters.comparison.start} to ${filters.comparison.end}`,
-                    ]),
+                ...(pageDates(page) ?? [
+                  `${sentence(filters.period)}: ${filters.range.start} to ${filters.range.end}`,
+                  filters.comparison === null
+                    ? "No comparison"
+                    : `${sentence(filters.compare)}: ${filters.comparison.start} to ${filters.comparison.end}`,
+                ]),
                 ...Object.entries(filters.dimensions)
                   .filter(([, values]) => values.length > 0)
                   .map(

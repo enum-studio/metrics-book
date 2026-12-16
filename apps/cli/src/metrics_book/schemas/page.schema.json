@@ -1720,6 +1720,10 @@
           "description": "The drawing's height in pixels, on screen and in an export; on a page with layout: fill, only in an export. On a page whose title takes one line and that holds nothing else, 1008 fills one A4 page of the PDF.",
           "examples": [1008]
         },
+        "period": {
+          "const": false,
+          "description": "The script sets its own days, such as the next 30, so the page's period and comparison are not added to its queries. Every other filter still is."
+        },
         "link": {
           "type": "string",
           "minLength": 1,

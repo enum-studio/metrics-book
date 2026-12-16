@@ -131,3 +131,21 @@ def test_the_page_offers_the_period_only_where_a_block_follows_it(
         page = built(dated_project)
         assert page["filters"] == ["period", "compare"]
         assert tables(page) == marks
+
+
+def test_a_drawing_with_its_own_days_leaves_the_period_to_the_other_blocks(
+    dated_project: Path,
+) -> None:
+    (dated_project / "blocks").mkdir(exist_ok=True)
+    (dated_project / "blocks/own.js").write_text("Anfra.block;\n")
+    follows = {"custom": {"script": "own", "datasets": ["sales"]}}
+    own = {"custom": {**follows["custom"], "period": False}}
+    write(dated_project, own, {"table": NO_METRIC})
+    page = built(dated_project)
+    assert page["filters"] == []
+    assert page["sections"][0]["blocks"][0]["custom"]["dates"] == "own"
+    for other in (follows, {"table": DATED}):
+        write(dated_project, own, other)
+        page = built(dated_project)
+        assert page["filters"] == ["period", "compare"]
+        assert "dates" not in page["sections"][0]["blocks"][0]["custom"]

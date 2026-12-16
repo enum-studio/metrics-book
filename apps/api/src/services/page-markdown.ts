@@ -39,7 +39,7 @@ import {
   compareTableKeys,
   joinTableRows,
   refuseSharedKeyMask,
-  pageUndated,
+  pageDates,
   tableColumnsQuery,
   tableDataset,
   passOverHidden,
@@ -2336,12 +2336,10 @@ export function createPageMarkdown(deps: Deps) {
         });
     }
     const words = [
-      ...(pageUndated(page)
-        ? ["All dates."]
-        : [
-            `Period: ${applied.range.start} to ${applied.range.end}.`,
-            `Compare: ${applied.compare.replaceAll("_", " ")}.`,
-          ]),
+      ...(pageDates(page)?.map((dates) => `${dates}.`) ?? [
+        `Period: ${applied.range.start} to ${applied.range.end}.`,
+        `Compare: ${applied.compare.replaceAll("_", " ")}.`,
+      ]),
       ...(applied.currency ? [`Currency: ${applied.currency}.`] : []),
       ...Object.entries(applied.dimensions)
         .filter(([, values]) => values.length)

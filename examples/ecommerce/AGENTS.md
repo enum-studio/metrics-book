@@ -1290,6 +1290,10 @@ more than one kind of page, list the others in `links:` and call
 `mb.open(key, "people/[member]")` with the page written exactly as
 declared; any other page is refused. `mb check` refuses a link or a link in
 `links` that is not an entity page of the project (`pages.unknown_page`).
+Every query of a `custom` block is narrowed to the page's period and comparison.
+When the script sets its own days, such as the next 30, write `period: false` on
+the block, or rows outside the period are missing without a word. The page's
+other filters still apply. Have the drawing say which days it covers.
 Draw many `custom` blocks with one script instead of a copy per page: give each
 block `settings: {rows: dim_stores.region, metric: number_of_orders, floor: 30}`
 and read them in the script as `Anfra.block.inputs.settings`. A value is text, a

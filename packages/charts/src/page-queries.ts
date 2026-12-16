@@ -975,19 +975,26 @@ export const tableDatesText = (
       : undefined;
 
 /**
- * Whether nothing on the page follows the period: `mb build` then leaves the
- * filter out of it, so a heading that named a period would be untrue.
+ * The dates a heading names where nothing on the page follows the period, so
+ * one that named a period would be untrue: `mb build` then leaves the filter
+ * out. None beside a drawing that sets its own days, since only its script
+ * knows them. Undefined on a page that follows the period.
  */
-export const pageUndated = (page: {
+export const pageDates = (page: {
   filter_definitions?: readonly { kind: string }[] | undefined;
   sections: readonly {
     blocks: readonly Readonly<Record<string, unknown>>[];
   }[];
-}): boolean =>
-  page.filter_definitions?.some(({ kind }) => kind === "period") !== true &&
-  page.sections.some(({ blocks }) =>
-    blocks.some(({ table }) => isRecord(table) && table.dates === "all"),
-  );
+}): readonly string[] | undefined => {
+  if (page.filter_definitions?.some(({ kind }) => kind === "period") === true)
+    return undefined;
+  const blocks = page.sections.flatMap((section) => section.blocks);
+  if (blocks.some(({ custom }) => isRecord(custom) && custom.dates === "own"))
+    return [];
+  return blocks.some(({ table }) => isRecord(table) && table.dates === "all")
+    ? ["All dates"]
+    : undefined;
+};
 
 export type TableField = {
   name: string;

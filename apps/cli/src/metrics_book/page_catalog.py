@@ -375,7 +375,8 @@ def page_catalog_json(project_root: Path) -> str:
                     # A script that draws the table is handed the period too.
                     follows.append(dates != "all" or "draw" in table)
                 elif PERIODLESS_BLOCKS.isdisjoint(block):
-                    follows.append(True)
+                    # A script may set its own days; any other block follows.
+                    follows.append(inputs.get("period") is not False)
                 if "statement" in block and "label" in inputs:
                     owner = inputs["label"].split(".")[0]
                     candidates = {
@@ -400,6 +401,10 @@ def page_catalog_json(project_root: Path) -> str:
         if follows and not any(follows):
             filters = [name for name in filters if name not in dating]
             options = {name: o for name, o in options.items() if name not in dating}
+            for section in sections:
+                for block in section["blocks"]:
+                    if "custom" in block:
+                        block["custom"]["dates"] = "own"
         filter_options: dict[str, dict[str, Any]] = {
             name: {
                 **option,
