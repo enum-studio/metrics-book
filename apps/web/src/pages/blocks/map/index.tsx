@@ -18,6 +18,7 @@ import {
   type Bounds,
   type MapPoint,
 } from "../../../charts/map-layout";
+import { useNamedPoints } from "./names";
 import { brandQuery } from "../../../shell/brand";
 import { Select } from "../../../shell/page";
 import { Loading } from "../../../shell/states";
@@ -115,7 +116,7 @@ function PointList({
                   <PointName link={link} point={point} />
                   {point.category !== null && (
                     <span className="truncate text-ink-secondary">
-                      {point.category}
+                      {point.categoryName ?? point.category}
                     </span>
                   )}
                 </span>
@@ -261,6 +262,8 @@ function PlainMap(props: BlockProps) {
   // Both halves of a split map open on the same view and share one scale,
   // so a place's size reads the same on either side.
   // They also share one colour for each category.
+  const named = useNamedPoints(answer?.points, inputs);
+  const namedOther = useNamedPoints(other?.points, inputs);
   const { fit, scale, categories } = useMemo(() => {
     const everyPoint = [answer, other].flatMap(
       (each: MapAnswer | undefined) => each?.points ?? [],
@@ -306,7 +309,7 @@ function PlainMap(props: BlockProps) {
   const csv =
     typeof inputs.csv === "boolean" ? inputs.csv : (page?.csv ?? true);
   const colour = choice === "category" ? "category" : "value";
-  const inView = pointsInView(answer.points, bounds);
+  const inView = pointsInView(named, bounds);
   const choices = [
     ...metrics.map((each, at) => ({
       value: String(at),
@@ -327,9 +330,9 @@ function PlainMap(props: BlockProps) {
   };
   const comparisonName = trendComparisonName("day", filters.compare);
   const halves = [
-    { name: "This period", data: answer, onBounds: setBounds },
+    { name: "This period", points: named, onBounds: setBounds },
     ...(compared && comparison.data !== undefined && answer.dated
-      ? [{ name: comparisonName, data: comparison.data, onBounds: undefined }]
+      ? [{ name: comparisonName, points: namedOther, onBounds: undefined }]
       : []),
   ];
   const notes = mapNotes(answer, {
@@ -440,7 +443,7 @@ function PlainMap(props: BlockProps) {
                   }
                 >
                   <MapChart
-                    points={half.data.points}
+                    points={half.points}
                     view={view}
                     colour={colour}
                     scale={scale}

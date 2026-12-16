@@ -39,8 +39,8 @@ export type Point = { date: string; value: number | null };
 
 type TileDisplay = {
   label: string;
-  /** What a figure with the page's own label measures (`figureAbout`). */
-  about?: string;
+  /** The metric's governed name, where the page gives the figure a label of its own (`figureAbout`). */
+  governed?: string;
   format: string | null;
   direction: Direction;
   /** A north-star metric's tile is drawn larger. */
@@ -83,7 +83,7 @@ export function tileDefinition(
   const name = metric.label ?? ref.metric;
   return {
     label: ref.heading ?? name,
-    ...(ref.heading !== undefined && { about: figureAbout(name, ref) }),
+    ...(ref.heading !== undefined && { governed: name }),
     format: metric.format,
     direction,
     hero: metric.tags.includes("tier:north_star"),
@@ -449,7 +449,10 @@ export const trendQuery = (
       const metric =
         descriptor?.metric ??
         (await metricDefinition(client, ref, descriptor?.viewer));
-      const { label, about, format, direction } = tileDefinition(metric, ref);
+      const { label, governed, format, direction } = tileDefinition(
+        metric,
+        ref,
+      );
       const date = metric.values?.date ?? null;
       if (date === null)
         throw new ApiError(
@@ -477,7 +480,7 @@ export const trendQuery = (
       ]);
       return {
         label,
-        ...(about !== undefined && { about }),
+        ...(governed !== undefined && { governed }),
         format,
         direction,
         current: current.points,

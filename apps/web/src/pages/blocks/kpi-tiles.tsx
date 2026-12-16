@@ -46,6 +46,7 @@ import {
   statusChange,
 } from "../../shell/status-chip";
 import type { MetricRef } from "../data";
+import { usePageNameOf } from "../value-names";
 import type { PageFilters } from "../filters";
 import { Hinted, HintsDrawn } from "../hint";
 import { partSource, useBlockRead, type PartSource } from "../page-read";
@@ -64,6 +65,7 @@ import {
   tileQuery,
   type Point,
   type TileSummary,
+  figureAbout,
 } from "./data";
 import {
   BreakdownToggle,
@@ -265,6 +267,7 @@ function TileView({
   brand: TileBrand;
   unfold: Unfold;
 }) {
+  const nameOf = usePageNameOf();
   const key = morphKey(metric.dataset, metric.metric);
   // Nobody points at a week of an export or a preview.
   const previewed = useContext(PreviewIdentity) !== undefined;
@@ -339,7 +342,9 @@ function TileView({
         <Loading what="the metric" />
       </div>
     );
-  const { label, about, format, direction } = data;
+  const { label, governed, format, direction } = data;
+  const about =
+    governed === undefined ? undefined : figureAbout(governed, metric, nameOf);
   const previousSpark = weekly?.data ?? data.previousSpark ?? [];
   const atPoint = at === null ? undefined : spark[at];
   const lastPoint = spark.at(-1);

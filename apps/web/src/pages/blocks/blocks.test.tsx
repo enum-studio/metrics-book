@@ -1655,14 +1655,14 @@ it("unfolds every tile of a section from one toggle, in one order and the form e
   expect(rows(sales)).toEqual([
     "Hotel600 · 50%",
     "Gym400 · 33%",
-    "Beach club200 · 17%",
+    "Beach Club200 · 17%",
   ]);
   // The rate has gyms only; the other rows stay, so the tiles line up.
   expect(rate?.getAttribute("data-form")).toBe("meter");
   expect(rows(rate)).toEqual([
     "Hotel-No value",
     "Gym50%",
-    "Beach club-No value",
+    "Beach Club-No value",
   ]);
   act(() => {
     toggle.click();
@@ -1775,7 +1775,7 @@ describe("a figure limited by where", () => {
   };
   const FIGURE = metricRef(LIMITED);
   if (FIGURE === undefined) throw new Error("Expected a figure");
-  const ABOUT = "Net sales. Only where Channel is web.";
+  const ABOUT = "Net sales. Only where Channel is Web.";
 
   it("has its own number, title and filter on a tile beside the whole metric", async () => {
     await show([{ kpi_tiles: { metrics: [SALES, LIMITED] } }], (client) => {
@@ -1786,7 +1786,7 @@ describe("a figure limited by where", () => {
       client.setQueryData(tileQuery(FIGURE, FILTERS, null, false).queryKey, {
         ...TILE,
         label: "Web sales",
-        about: ABOUT,
+        governed: "Net sales",
         value: 7,
         comparison: null,
       });
@@ -1825,7 +1825,7 @@ describe("a figure limited by where", () => {
         client.setQueryData(tileQuery(FIGURE, FILTERS, null, false).queryKey, {
           ...TILE,
           label: "Web sales",
-          about: ABOUT,
+          governed: "Net sales",
         });
       });
       const tile = block("kpi_tiles").querySelector("[data-kpi-tile]");
@@ -1861,7 +1861,7 @@ describe("a figure limited by where", () => {
         );
         client.setQueryData(
           trendQuery(FIGURE, FILTERS, null, "day", false).queryKey,
-          { ...TREND, label: "Web sales", about: ABOUT, previous: [] },
+          { ...TREND, label: "Web sales", governed: "Net sales", previous: [] },
         );
       },
     );

@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { tileDefinition } from "./data";
+import { figureAbout, tileDefinition } from "./data";
 import { metricRef } from "./types";
 
 const ref = { dataset: "shop", metric: "net_sales" };
@@ -42,11 +42,14 @@ it("names a figure by the page's own label, and says the governed metric and fil
   if (limited === undefined) throw new Error("Expected a figure");
   expect(tileDefinition(metric, limited)).toMatchObject({
     label: "Web sales",
-    about: "Net sales. Only where Channel is web or app and Gift is false.",
+    governed: "Net sales",
   });
+  expect(figureAbout("Net sales", limited)).toBe(
+    "Net sales. Only where Channel is web or app and Gift is false.",
+  );
   expect(
     tileDefinition(metric, { ...ref, heading: "Sales after returns" }),
-  ).toMatchObject({ label: "Sales after returns", about: "Net sales." });
+  ).toMatchObject({ label: "Sales after returns", governed: "Net sales" });
   // A filter the page cannot read never shows the whole metric.
   expect(metricRef({ ...ref, label: "Web sales", where: [] })).toBeUndefined();
   expect(metricRef({ ...ref, breakdown: { by: "a.b" } })).toEqual(ref);

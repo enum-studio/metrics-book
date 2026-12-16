@@ -266,6 +266,23 @@ it("picks a metric, the category and a view with buttons", async () => {
   expect(chart().getAttribute("data-view")).toBe("clusters");
 });
 
+it("names a point's stored label and category, and keeps its key", async () => {
+  await show(
+    INPUTS,
+    seed(INPUTS, {
+      "number_of_store_visits:current": answer([
+        { ...point("1", 100, "pop_up"), label: "harbour_front" },
+      ]),
+      "store_conversion_rate:current": answer([]),
+    }),
+  );
+  expect(chart().getAttribute("data-points")).toBe("Harbour Front=100");
+  const link = document.querySelector("a[href='/pages/stores/1']");
+  expect(link?.textContent).toBe("Harbour Front");
+  expect(document.body.textContent).toContain("Pop Up");
+  expect(document.body.textContent).not.toContain("pop_up");
+});
+
 it("splits the map into the period and its comparison when it compares", async () => {
   const inputs = { ...INPUTS, compare: true };
   await show(
