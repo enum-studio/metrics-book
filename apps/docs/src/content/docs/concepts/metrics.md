@@ -47,7 +47,7 @@ Optional sections follow in this order. Use only the sections that help the read
 | Moves with | Related metrics and how they tend to move together |
 | Read it by | Dimensions to group or filter by |
 
-Agents read the same sections. `search` and `get_dataset` show "Not the same as" beside each metric, so an agent can tell two look-alikes apart before it picks one. `get_metric` gives every section.
+Agents read the same sections. `search` and `get_dataset` show "Not the same as" beside each metric, so an agent can tell two look-alikes apart before it picks one. `get_metric` gives every section. `get_dataset` shows one line for each field, and the agent asks for the full text of the fields it picks.
 
 For example, the net sales description in the ecommerce template includes these sections.
 

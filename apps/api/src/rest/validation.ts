@@ -27,6 +27,22 @@ const text = (max: number) =>
       "Use non-empty, well-formed text.",
     );
 export const nameInput = z.object({ name: text(1024) });
+/** A dataset, and the fields to read in full, each `model.field` or its id. */
+export const datasetInput = nameInput.extend({
+  fields: z
+    .array(
+      z
+        .string()
+        .max(256)
+        .regex(
+          /^(?:dimension:)?[A-Za-z_]\w*\.[A-Za-z_]\w*$/u,
+          "Name a field as model.field.",
+        ),
+    )
+    .min(1, "Name at least one field.")
+    .max(50, "Name at most 50 fields in one call.")
+    .optional(),
+});
 /** A dbt model, by the name dbt gives it. */
 export const modelNameInput = z.object({
   name: z.string().regex(/^[a-z][a-z0-9_]{0,127}$/u),

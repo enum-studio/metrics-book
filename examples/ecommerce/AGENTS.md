@@ -221,7 +221,9 @@ The kind `page` finds reports by title and by the question they answer.
 
 Read details with `get_metric` and `get_term` by search name, alias or id,
 and `get_dataset` by dataset name. Use dataset-qualified metric names to
-resolve ambiguity.
+resolve ambiguity. `get_dataset` gives one line for each metric and field. For
+the whole text of a field marked `more`, call it again with `fields`, such as
+`["orders.channel"]`.
 Use `list_personal_alerts` to inspect your active rules. A person can grant the
 MCP client `alerts:write` to run `create_personal_alert` or
 `remove_personal_alert` for their own account.

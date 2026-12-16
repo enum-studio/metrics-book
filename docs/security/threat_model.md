@@ -792,6 +792,9 @@ file and grants no read or write operation.
   keeps only `**Not the same as:**` and `**Aliases:**` of the sections in a
   description that is not a metric's: no other label becomes a catalog
   attribute. The catalog tree gives a folder (`group`) to terms alone.
+  The MCP tool `get_dataset` only leaves things out of what `getDataset`
+  answers, and names a field the caller may not see in `not_found`, the same as
+  one that does not exist.
   Tests: `tools_security_test.ts`, `catalog_security_test.ts`,
   `catalog-tree_security_test.ts`,
   `stack/runner/tests/catalog/metric_links_security_test.py`.
