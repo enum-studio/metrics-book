@@ -18,7 +18,7 @@ All REST paths below are relative to `/api/v1`. The connector is `/api/mcp`.
 | `create_personal_alert` | `label`, `metric`, `when`, `grain`, optional `severity` and `channels` | `POST /me/alerts` |
 | `remove_personal_alert` | `id` | `DELETE /me/alerts/{id}` |
 | `draft_alert_rule` | `name`, `metric`, `when`, `grain`, optional `severity` and `notify` | None |
-| `get_dataset`   | `name`                                                  | `GET /datasets/{name}`               |
+| `get_dataset`   | `name`, optional `fields` to read in full, each `model.field` | `GET /datasets/{name}`, which gives every field in full |
 | `get_term`      | `name` or alias                                         | `GET /terms/{name}`                  |
 | `trace_lineage` | `node`, `direction`, `level`, optional `depth`          | `GET /lineage/{node}`                |
 | `query` | `dataset`, [AQL](https://amql.org/docs/reference/aql), optional `limit`, `page_size`, `sort` | `POST /query` |
