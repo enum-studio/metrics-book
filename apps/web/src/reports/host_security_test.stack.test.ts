@@ -78,3 +78,81 @@ it.each([
   },
   60_000,
 );
+
+// Each pick is one that filters by field cannot say, so the SDK sends it as
+// groups of rows. The target groups as the source does, so it answers the
+// picked rows and nothing else.
+it.each([
+  {
+    picked: "two pairs of text values",
+    dimensions:
+      "channel: fct_orders_base__orders.channel, country: fct_orders_base__orders.shipping_country_code",
+    pick: "[rows[0], rows.find((row) => row.channel !== rows[0].channel && row.country !== rows[0].country)]",
+  },
+  {
+    picked: "a null and a value, each with a number",
+    dimensions:
+      "source: fct_orders_base__orders.landing_utm_source, vat: fct_orders_base__order_lines.vat_rate",
+    pick: "[rows.find((row) => row.source === null), rows.find((row) => row.source !== null)]",
+  },
+  {
+    picked: "two months with a gap",
+    dimensions: "month: dim_ecommerce_high_level__dates.calendar_date",
+    pick: "[rows[0], rows[2]]",
+  },
+])(
+  "narrows a cross-filtered query to $picked",
+  async ({ dimensions, pick }) => {
+    await stack.freshAllowance();
+    const bodies: unknown[] = [];
+    const record = (request: { url(): string; postDataJSON(): unknown }) => {
+      if (new URL(request.url()).pathname === "/api/v1/query")
+        bodies.push(request.postDataJSON());
+    };
+    const problems: string[] = [];
+    const listen = (message: { type(): string; text(): string }) => {
+      if (["error", "warning"].includes(message.type()))
+        problems.push(message.text());
+    };
+    page.on("request", record);
+    page.on("console", listen);
+    try {
+      const { picked, narrowed } = await frame.evaluate<{
+        picked: Record<string, unknown>[];
+        narrowed: Record<string, unknown>[];
+      }>(`(async () => {
+        const app = Anfra.createApp({ title: "Cross-filter" });
+        const aql = "explore { dimensions { ${dimensions} } measures { sales: total_net_sales_excl_vat } }";
+        const source = app.createQuery("source", { dataset: "ecommerce_sales", aql });
+        const target = app.createQuery("target", { dataset: "ecommerce_sales", aql });
+        const months = app.createDateDrill("months", { default: "month" });
+        const field = "dim_ecommerce_high_level__dates.calendar_date";
+        if (aql.includes(field))
+          for (const query of [source, target]) app.mapControl(months, query, { field });
+        app.mapCrossFilter(source, target);
+        await app.execute();
+        if (source.error) throw new Error(source.error.message);
+        const byText = (a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b));
+        const rows = [...source.result.rows].sort(byText);
+        const picked = ${pick};
+        source.select(picked);
+        await app.execute();
+        if (target.error) throw new Error(target.error.message);
+        return { picked: picked.sort(byText), narrowed: [...target.result.rows].sort(byText) };
+      })()`);
+      expect(picked).toHaveLength(2);
+      expect(narrowed).toEqual(picked);
+      expect(bodies.at(-1)).toMatchObject({
+        input: {
+          filters: [],
+          conditions: [{ expr: expect.stringMatching(/^or\(/) as string }],
+        },
+      });
+      expect(problems).toEqual([]);
+    } finally {
+      page.off("request", record);
+      page.off("console", listen);
+    }
+  },
+  60_000,
+);
