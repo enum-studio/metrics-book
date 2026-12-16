@@ -93,6 +93,11 @@ def test_sizing_sets_only_the_requested_container_limits(
     processes = 3 if sized else 1
     assert services["anfra"]["deploy"]["replicas"] == processes
     assert services["api"]["environment"]["ANFRA_PROCESSES"] == str(processes)
+    assert services["anfra"]["labels"]["io.metricsbook.processes"] == str(processes)
+    # serve_init splits anfra's memory between its processes.
+    serve_init = services["serve_init"]["environment"]
+    assert serve_init["ANFRA_PROCESSES"] == str(processes)
+    assert memory_mib(serve_init["ANFRA_MEMORY"]) * 2**20 == anfra[0]
     assert limits(services, "postgres")[1] == (2.0 if sized else 1.0)
     assert limits(services, "cerbos")[1] == (2.0 if sized else 0.5)
     # Weights, reservations and every other setting are fixed.
@@ -102,6 +107,9 @@ def test_sizing_sets_only_the_requested_container_limits(
     services["api"]["environment"]["ANFRA_QUERIES_IN_FLIGHT"] = ""
     services["api"]["environment"]["ANFRA_PROCESSES"] = "1"
     services["anfra"]["deploy"]["replicas"] = 1
+    services["anfra"]["labels"]["io.metricsbook.processes"] = "1"
+    for name in ("ANFRA_MEMORY", "ANFRA_PROCESSES"):
+        serve_init[name] = baseline["serve_init"]["environment"][name]
     assert services == baseline
 
 

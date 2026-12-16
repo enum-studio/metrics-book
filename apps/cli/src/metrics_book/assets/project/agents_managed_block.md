@@ -1236,6 +1236,13 @@ more than one kind of page, list the others in `links:` and call
 `Anfra.block.open(key, "people/[member]")` with the page written exactly as
 declared; any other page is refused. `mb check` refuses a link or a link in
 `links` that is not an entity page of the project (`pages.unknown_page`).
+Draw many `custom` blocks with one script instead of a copy per page: give each
+block `settings: {rows: dim_stores.region, metric: number_of_orders, floor: 30}`
+and read them in the script as `Anfra.block.inputs.settings`. A value is text, a
+number, true, false or a short list of them. `mb check` refuses a name such as
+`dim_stores.regoin` that a model or dataset does not have
+(`blocks.unknown_field`); it cannot check a bare name. Write no secret there:
+everyone who may see the block can read them.
 
 ### The Metrics Book
 
@@ -1297,6 +1304,18 @@ the five (`shell.guide_section_unknown`), a page under `help/`
 use the setup, so write yours the same way. Agents read the list with
 `get_page("guides")`. `mb upgrade` never rewrites your guides.
 
+### Describing a model
+
+The first words of a model's description say what one row is. A mart then
+answers `**Purpose:**`, `**How it is worked out:**` (numbered steps),
+`**Leaves out:**` and `**Known limits:**`, each a label on its own line; an
+intermediate model needs the first two, a staging model none. Write for someone
+who knows the business and not dbt, take the rules from the SQL and its tests,
+and never guess: ask, or leave the section out. The catalog page and the MCP
+tools show this text. `mb check` warns with `model_description.only_grain` about
+a mart or intermediate model that stops at its grain. The template and examples:
+`.metrics_book/standards/sql.md`.
+
 ### Quality score
 
 Every metric, dataset, dbt model and source has a score from 0 to 100 over
@@ -1313,8 +1332,8 @@ tests, freshness and business owners show as not measured locally.
 
 Documentation follows a template per type. Without `documentation:` in
 `conventions.yml` it is the core standard of the type: metrics in
-`docs/standards/naming.md`, models and datasets in `docs/standards/modeling.md`,
-sources in `docs/standards/pipelines.md`, pages in `docs/standards/naming.md`. Each names its sections and where the
+`docs/standards/naming.md`, models in `docs/standards/sql.md`, datasets in
+`docs/standards/modeling.md`, sources in `docs/standards/pipelines.md`, pages in `docs/standards/naming.md`. Each names its sections and where the
 owning team, primary key and schedule are read; `mb quality --json` gives the
 `suggestion` for each gap. The project may add a section,
 for example `documentation: {metric: {sections: [{name: Accounting treatment,

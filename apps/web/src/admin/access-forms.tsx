@@ -478,7 +478,7 @@ export function TestAddress({
   const [asked, setAsked] = useState(email);
   return (
     <Modal
-      title="Test an address"
+      title={email === "" ? "Test an address" : "Check access"}
       {...(email === "" ? { submit: "Test" } : {})}
       onSubmit={() => {
         setAsked(typed.trim());

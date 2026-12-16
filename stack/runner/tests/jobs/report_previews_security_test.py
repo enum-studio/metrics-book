@@ -1071,6 +1071,27 @@ def test_page_job_keeps_failed_previews_and_prunes_only_after_success(
         assert all(str(row[5]) == passed.run_id for row in current)
 
 
+def test_a_blocks_settings_let_no_query_through() -> None:
+    """A script's settings are its own words, whatever the page calls them."""
+    from metrics_book_runner.jobs.report_previews import page_targets
+
+    settings = [
+        {"name": "dataset", "value": "payroll"},
+        {"name": "datasets", "value": ["payroll"]},
+        {"name": "rules", "value": ["late"]},
+    ]
+    custom = {"script": "x", "datasets": ["sales"], "settings": settings}
+    page = {
+        "path": "overview",
+        "parameter": None,
+        "audience": "everyone",
+        "sections": [{"title": "Sales", "blocks": [{"custom": custom}]}],
+    }
+    rule = {"name": "late", "metric": {"metric": "wages", "dataset": "payroll"}}
+    (target,) = page_targets({"pages": [page], "alert_rules": [rule]}, ["viewer"])
+    assert target["datasets"] == ["sales"]
+
+
 def test_a_hints_links_let_no_query_through() -> None:
     """The api checks the same list before it hands the picture out, and it
     leaves a hint's links out (services/pages.ts, pageDatasets)."""

@@ -16,29 +16,23 @@ anchors:
 models:
   - name: dim_customers_base__customers
     description: |
-      ### Description
-      One row per customer: their email, the country they live in, when their customer record
-      was created and whether they accept marketing. A customer record is created
-      at the first order or earlier, at a newsletter sign-up, so a customer may
-      have no order.
+      One row per customer, with the country, when the customer record was created and whether the customer accepts marketing.
 
-      ### Business purpose and context
-      - **Primary domain**: Sales and Marketing
-      - **Key stakeholders**: Marketing for mailing lists and consent; the commercial team for sales by customer country; finance for customer counts
-      - **Business need addressed**: The one list of customers that every order points to, so customer breakdowns agree wherever they are used
+      **Purpose:** Counts customers and sales by country and decides who may be mailed.
 
-      ### Data overview
-      - **Data grain**: One row per customer
-      - **Coverage and scope**: Every customer of the shop, in Denmark, Sweden, Germany and the Netherlands, with their current details. The email is personal: it is tagged pii on every column along its path, so most people see a hash of it. Names and addresses are not held here
+      **How it is worked out:**
 
-      ### Key business rules
-      - **Rules and calculations**: The creation day is the UTC day of the creation time. Country codes are upper case. Consent is the customer's choice today, not at sign-up
-      - **Edge cases**: A customer who signed up for the newsletter and has not ordered is on the list with no order. The creation day then says nothing about a first order; the day of the first order is on the orders mart
+      1. Each customer appears once, with the details as the source holds them now.
+      2. The creation day is the UTC day of the creation time.
+      3. Marketing consent is the customer's choice today, not the one at sign-up.
 
-      ### Usage
-      - **Primary use cases**: Customers by country, consent rates, and who may be mailed
-      - **Join to**: fct_orders_base__orders on customer_id
-      - **Caveats**: A row here does not mean the customer has bought; count buyers from the orders. Consent is only today's value, so it cannot show when it was given or withdrawn
+      **Leaves out:** Names and addresses. No customer is left out.
+
+      **Known limits:**
+
+      - A row does not mean the customer has bought. A record can come from a newsletter sign-up before the first order, so count buyers from the orders.
+      - Consent shows only today's choice, not when it was given or withdrawn.
+      - `customer_email` is personal. People without the pii reader role see a hash of it, which can be counted but not sorted or summed.
     config:
       <<: *layer
       tags: ["template:ecommerce", "no_logic"]

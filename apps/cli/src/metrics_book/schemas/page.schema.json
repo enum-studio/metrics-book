@@ -1723,6 +1723,38 @@
           "description": "More entity pages the block may open, beside link. The script names one of them with Anfra.block.open(key, page), page being the declared page exactly as written here, such as people/[member]; any other page is refused. Anfra.block.open(key) opens link.",
           "examples": [["people/[member]", "venues/[venue]"]]
         },
+        "settings": {
+          "type": "object",
+          "minProperties": 1,
+          "maxProperties": 16,
+          "propertyNames": {
+            "pattern": "^[a-z][a-z0-9_]{0,39}$"
+          },
+          "additionalProperties": {
+            "type": ["string", "number", "boolean", "array"],
+            "minLength": 1,
+            "maxLength": 200,
+            "minimum": -1000000000000000,
+            "maximum": 1000000000000000,
+            "minItems": 1,
+            "maxItems": 12,
+            "items": {
+              "type": ["string", "number", "boolean"],
+              "minLength": 1,
+              "maxLength": 200,
+              "minimum": -1000000000000000,
+              "maximum": 1000000000000000
+            }
+          },
+          "description": "Plain values for the script, so one script draws many blocks. It reads them as data in Anfra.block.inputs.settings. A value is text, a number, true, false or a short list of them. Text written as a model or dataset of the project, a dot and a name, such as dim_stores.region, must name a field or metric it has. Everyone who may see the block can read them, so write no secret here.",
+          "examples": [
+            {
+              "rows": "dim_stores.region",
+              "metric": "sales.number_of_orders",
+              "floor": 30
+            }
+          ]
+        },
         "width": {
           "enum": ["full", "half", "third"],
           "default": "full"

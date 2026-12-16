@@ -231,9 +231,12 @@ it("reads usage, navigates ranges, downloads chart numbers and saves seeded scre
           const failing = await page
             .locator(".ops-fail:not([data-check=version])")
             .evaluateAll((rows) =>
-              rows.map((row) => row.getBoundingClientRect().height),
+              rows.map((row) => ({
+                height: row.getBoundingClientRect().height,
+                text: row.textContent,
+              })),
             );
-          for (const height of failing) expect(height).toBeLessThanOrEqual(88);
+          expect(failing.filter((row) => row.height > 88)).toEqual([]);
           await browserExpect(page.locator(".ops-pass summary")).toContainText(
             / of \d+ checks pass · /,
           );

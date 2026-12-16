@@ -57,6 +57,7 @@ import { withEntity } from "./entity";
 import type { PageFilters } from "./filters";
 import { shellIcons } from "./shell-icons";
 import { usePageFilters } from "./use-filters";
+import { personViewer } from "./viewer";
 import { SpaceGroups, useOwnSpace } from "../space/rail";
 import { SPACE_TITLE } from "../space/title";
 
@@ -335,7 +336,7 @@ export function useTeamChoice() {
     select: (location) =>
       location.pathname === "/" ? location.search.team : undefined,
   });
-  const viewer = me?.kind === "person" ? `person:${me.id}` : "anonymous";
+  const viewer = me?.kind === "person" ? personViewer(me.id) : "anonymous";
   const [saved, saveTeam] = useRailPreference(`team:${viewer}`);
   const ui = uiOf(shell.data);
   const groups = (shell.data?.groups ?? [])

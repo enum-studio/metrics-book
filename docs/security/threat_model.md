@@ -1051,6 +1051,14 @@ file and grants no read or write operation.
   access decision. The key, which a script may take from a row it read, then
   stands in the reader's browser history and in the page request
   (`pages/blocks/custom/open_security_test.ts`).
+  A block's `settings` are plain text, numbers and booleans from the page file.
+  They enter the frame as JSON with `<` escaped, so no value can end the script
+  it stands in. The browser's host refuses a dataset, page or action only a
+  setting names (`pages/blocks/custom/settings_security_test.ts`). The catalog
+  carries them as `name` and `value` pairs, so no reader of it, in the build,
+  the api or the runner, takes a setting called `dataset` or `metric` for one:
+  a setting hides no block and widens no export
+  (`services/settings_security_test.ts`).
   The frame never gets a
   credential or an open connect-src. Page previews admit only the existing
   constant bearer-authenticated preview frame, and no action POST.
@@ -1572,6 +1580,18 @@ file and grants no read or write operation.
   contain addresses, matched assignment indexes, roles and whether the provider
   verified the claimed address, including access refusals. The people list
   exposes that `verified` evidence; legacy events without it show null.
+  Its `impersonate` field tells the reader whom they can impersonate, or why
+  not. It asks the two questions the start asks, through the same module
+  (`auth/impersonation-target.ts`): may the reader impersonate, and does the
+  person hold any admin action. It opens nothing: the start decides again, for
+  that person alone, under the access state lock. A reader without the
+  `impersonate` action, or not in a browser session, reads `not_permitted` for
+  everyone, and the field tells it nothing more. Equal grants are asked about
+  once, four at a time and at most 50 a page, so a policy that names one person
+  by id can make the list wrong for that grant, never the start. Past the limit,
+  or when Cerbos or a policy file gives no answer, the rest read `undecided`:
+  the list still opens, so an admin can suspend someone, and only the start
+  can tell.
   An unverified denial is a claim, not proof of who owns that address. Only admin people can read their addresses. The daily retention
   job replaces denied person sign-in addresses older than 90 days when no
   user row owns the address. Each row receives an independent random 64-hex
@@ -3897,6 +3917,34 @@ from runtime resolution to the merge.
   even where that model's column of the same name carried the tag. Rebuild the
   model in each case. An incremental model that never names its own table is
   judged by its present SQL alone.
+- **A model a run did not build keeps its earlier tags, 15 December 2026.** A
+  selection, an `exclude`, a `state:` selector that matches little or a failed
+  build leaves a model's table or view as an earlier run built it, whatever the
+  project's files say by then. So each of its columns keeps every tag its last
+  build recorded for it, and every tag a run since declared on it or locked it
+  with, and no declassify clears one until a run builds the model (`unbuilt_models`,
+  `Earlier.unbuilt`). A model that reads its own table keeps a tag that was
+  certain of the column through such a build, until a rebuild from nothing. One
+  that keeps rows and never names its table does not, as above. Models that read
+  it in this run take those tags too. Its last build is enough, from nothing or
+  not, since that run's lineage step judged
+  all the rows the model had. A rollback past that build ends the trust in it,
+  and a mart counts only builds that were published. Where no record explains the
+  rows, every column may hold every tag, a declassified one included: the model
+  has a relation and no build on record, another model has had its table, or a
+  build that was stopped or that nothing judged may have written it since, at
+  this commit or another. A table this run did not build has read none of the
+  rows other such models hold, so it takes nothing from them; a view does. So
+  does a table whose last build was a selection by a core before this rule, which
+  took the tags of what it read from the files. That holds until what it read is
+  built again: the runs then no longer say what the table copied. So the release
+  note asks for one whole chain after the upgrade, with `full_refresh` where a
+  project has incremental models. The rule covers the project's own
+  models, whose builds the runs record, and not its snapshots or the models of a
+  package. A tag first declared after a model's last build is in no earlier
+  record, as above: in the run that declares it, build that model and every model
+  that reads it, views included. A project that removes its last policy tag
+  leaves doubt no tag to name: run a whole chain with that change.
 - **A failed dbt build is judged for the rows it left, 15 December 2026.** dbt
   writes a model before it tests it, so the chain runs the same check on the
   failed build, with the SQL that build ran and never a new compile of it, and
@@ -4499,7 +4547,8 @@ nothing until someone reads.
   that something else shed with a 429 is read again, at most 6 times per shape
   and page in one generation, the wait doubling from 15 s to 10 minutes, and nothing is read
   while anfra fails its health check. The ops query latency budget leaves the
-  warm-up's account out; the usage rollup still counts it as an agent until
+  warm-up's account out, and `mb ops queries` lists its SQL only in the places
+  readers' SQL leaves free; the usage rollup still counts it as an agent until
   its own change.
 - **It never crowds out readers.** Its reads take the background admission
   lane, behind every reader's: a read starts only while no query waits for
@@ -10218,13 +10267,13 @@ in this model continue to apply.
   Better Auth's internal adapter without a user.role projection or plugin role
   bypass. Cerbos decides data requests as the target; audit holds both people.
   Static code needs no extra policy; authenticated shell context supplies a
-  fixed banner and Return control on every screen. Token issuance and bearer CSV
+  fixed banner and Exit on every screen. Token issuance and bearer CSV
   links are refused so a read capability cannot escape the impersonation.
   Its hard limit is 15 minutes, enforced and audited on the next authenticated
   request; no end task runs. CLI and MCP credentials cannot start or stop it.
   Block GET /api/auth/list-sessions and POST /api/auth/revoke-session,
   /revoke-sessions and /revoke-other-sessions while impersonating, before Better
-  Auth handles them. Only Return and sign-out are control exits.
+  Auth handles them. Only Exit and sign-out are control exits.
   The runtime uses cookie-only POST /api/auth/impersonation/start and /stop,
   and GET /api/auth/impersonation/context for the shell and report host.
   Request entry checks both sessions and current grants before admission.
@@ -10234,7 +10283,7 @@ in this model continue to apply.
   refuses impersonated session lookups unless request-local guard admission
   names that exact session. This also covers Better Auth's session endpoints,
   consent and device approval, regardless of cookie whitespace or duplicates.
-  Return and sign-out run before anonymous credential preflight and retain
+  Exit and sign-out run before anonymous credential preflight and retain
   the origin check. Valid reads take no access state lock; observed endings
   still use the transactional end function. Checks and independent policy plans
   share the bounded Cerbos queue. Declared admin actions are reread through the
@@ -10246,7 +10295,7 @@ in this model continue to apply.
   never a bearer download path. Result pages and CSV use the browser cookie;
   impersonation creates no bearer download link. Session and OAuth credential
   resolution refuses impersonated sessions outside the checked browser context.
-  Return and sign-out work after expiry or lost admission. Return revokes the
+  Exit and sign-out work after expiry or lost admission. Exit revokes the
   target session; sign-out revokes both sessions. Session IDs in context history
   have no foreign keys, so revocation can remove the sessions. Narrow
   access_owner functions derive both audit identities from the stored context.
@@ -10601,7 +10650,7 @@ marker decides live queries and reads.
 Audit rows distinguish cancelled queue waiters from queue deadlines. The job
 does not retry overload responses blindly.
 
-Protected static assets admit a signed live session or a signed ended impersonation within GET or HEAD requests to one asset path segment. Ended impersonations can also load the SPA's fixed HTML without a preference lookup and GET /api/auth/impersonation/context, so Return remains available. The guard's allowlist keeps every data and write operation closed. This request-local scope serves the loaded asset map and cannot admit an API operation. Unexpected policy-loading failures record both impersonation identities before propagating the error.
+Protected static assets admit a signed live session or a signed ended impersonation within GET or HEAD requests to one asset path segment. Ended impersonations can also load the SPA's fixed HTML without a preference lookup and GET /api/auth/impersonation/context, so Exit remains available. The guard's allowlist keeps every data and write operation closed. This request-local scope serves the loaded asset map and cannot admit an API operation. Unexpected policy-loading failures record both impersonation identities before propagating the error.
 
 ### B12: Railway deployment
 

@@ -11,23 +11,7 @@ anchors:
 models:
   - name: stg_inventory_base__sample_ecommerce_snapshots
     description: |
-      ### Description
-      One row per stock count from the sample_ecommerce source: a variant in a
-      warehouse on a Monday, with the units on hand and what each unit cost.
-      The first stop for stock counts, before any business rule is applied.
-
-      ### Transformation purpose
-      - **Pipeline layer**: Raw to clean
-      - **Transformation objectives**: Business names for every column, VAT and currency named on the unit cost, ids as text, a surrogate key because the source key spans three columns
-      - **Pipeline position**: raw_sample_ecommerce.inventory_snapshots, then this model, then fct_inventory_base__stock_snapshots
-
-      ### Key business logic
-      - **Main transformations**: Renaming, and one key made from the Monday, the variant and the warehouse
-      - **Business rules implemented**: None; no row is left out here
-      - **Edge cases**: A variant has no count before the first Monday it is counted, so earlier days have none. The unit cost is the cost on the count's day, so it can differ between counts
-
-      ### Context
-      - **Key stakeholders**: Every inventory_base model downstream
+      One row per stock count in the sample shop's data: one variant in one warehouse on one Monday, with the units on hand and the unit cost.
     # Postgres names are at most 63 characters, and a unit test of a model that
     # reads this one names its input __dbt__cte__ plus this relation's name. The
     # model's name is 56 characters, so the view takes a shorter one.
@@ -65,23 +49,7 @@ models:
 
   - name: stg_inventory_base__sample_ecommerce_stock_receipts
     description: |
-      ### Description
-      One row per delivery from the sample_ecommerce source: units of one
-      variant arriving from a supplier into a warehouse. The first stop for
-      deliveries, before any business rule is applied.
-
-      ### Transformation purpose
-      - **Pipeline layer**: Raw to clean
-      - **Transformation objectives**: Business names for every column, VAT and currency named on the unit cost, ids as text, the delivery time kept in UTC with its day beside it
-      - **Pipeline position**: raw_sample_ecommerce.stock_receipts, then this model, then fct_inventory_base__stock_receipts
-
-      ### Key business logic
-      - **Main transformations**: Renaming, the delivery time in UTC, and its UTC day
-      - **Business rules implemented**: None; no row is left out here
-      - **Edge cases**: A delivery on a day after the last count of a variant is not yet in any count
-
-      ### Context
-      - **Key stakeholders**: Every inventory_base model downstream
+      One row per delivery in the sample shop's data: one variant arriving in one warehouse, with its arrival time in UTC and the UTC day of it.
     config:
       <<: *layer
       contract: { enforced: true }

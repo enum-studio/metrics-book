@@ -283,7 +283,8 @@ checks and the `aggregates/` layer in `sql.md` come with it.
 
 ## How to pick a grain
 
-One grain per model, said first in its description, and the primary key is
+One grain per model, said first in its description (`sql.md`, The model
+description template), and the primary key is
 the grain. A model names its primary key one of three ways: `primary_key: true` on the
 column in its AML, a dbt primary key constraint, or one column tested `unique`
 and `not_null`.

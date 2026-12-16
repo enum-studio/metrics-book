@@ -100,6 +100,7 @@
     --radius-nav-search: var(--radius-field, var(--radius-nav-item));
     /* A key hint, square enough to read as a key where chips are round. */
     --radius-nav-key: min(var(--radius-chip), 0.375rem);
+    --radius-checkbox: min(var(--radius-control), 0.25rem);
     --shadow-card: none;
     /* What floats on a map stands clear of any land under it. */
     --shadow-float: 0 1px 2px rgb(0 0 0 / 0.18), 0 2px 8px rgb(0 0 0 / 0.12);
@@ -216,7 +217,7 @@
 
   /* Never so round that it reads as a radio, whatever the brand's corners. */
   input[type="checkbox"] {
-    border-radius: min(var(--radius-control), var(--space-1));
+    border-radius: var(--radius-checkbox);
   }
 
   input[type="radio"] {
@@ -318,6 +319,20 @@
 
   .mb-button.primary > svg {
     color: currentColor;
+  }
+
+  /* A button every row of a list ends in: the row keeps the height its text
+     gives it, and a button that cannot be used is words alone. */
+  .row-action > * {
+    margin-block: calc(var(--mb-space-1) * -1);
+  }
+
+  .row-action .mb-button {
+    height: var(--mb-space-7);
+  }
+
+  .row-action .mb-button[aria-disabled="true"] {
+    background: none;
   }
 
   .icon-button {
@@ -723,6 +738,15 @@
 
     .data-table tr.data-row > .data-actions {
       @apply mt-3;
+    }
+
+    .data-table .row-action > * {
+      margin-block: 0;
+    }
+
+    .data-table .row-action .mb-button[aria-disabled="true"] {
+      padding-inline-start: 0;
+      justify-content: start;
     }
 
     .data-table tr.data-row > .data-cell.data-empty {

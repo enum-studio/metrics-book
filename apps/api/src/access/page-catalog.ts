@@ -193,9 +193,20 @@ const places = z
     (entries) =>
       new Set(entries.map((entry) => entry.name)).size === entries.length,
   );
+/** A custom block's settings: pairs, so no key of theirs reads as one of the catalog's. */
+const setting = z.union([z.string(), z.number(), z.boolean()]);
+const settings = z
+  .array(
+    z.strictObject({
+      name: z.string().regex(/^[a-z][a-z0-9_]{0,39}$/),
+      value: z.union([setting, z.array(setting)]),
+    }),
+  )
+  .max(16);
 const inputs = z
   .object({
     ...hint,
+    settings: settings.optional(),
     exports: exportsSchema.optional(),
     code: z
       .strictObject({

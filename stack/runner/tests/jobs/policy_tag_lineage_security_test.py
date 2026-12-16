@@ -12,6 +12,7 @@ from jobs_support import Runs, served_net_sales, set_net_sales
 from testkit.postgres import Database
 
 from metrics_book.project import Project
+from metrics_book_runner import records
 from metrics_book_runner.cli import execute
 from metrics_book_runner.warehouses import Warehouse
 
@@ -270,3 +271,243 @@ def test_the_commit_that_fixes_a_failed_build_locks_only_what_that_build_left(
     left = flagged(runs, chain(chained))
     assert left["dbt_column:stg_notes.note"] == ["health", "pii", "salary"]
     assert "dbt_column:stg_orders.net_sales_excl_vat_eur" not in left
+
+
+ORDER_ID, STAGED_ID = "dbt_column:fct_orders.order_id", "dbt_column:stg_orders.order_id"
+RAW_STAGING = "select 'o1' as order_id, cast(1 as numeric(18, 4)) as {sales}"
+HASHED = ("order_id,", "md5(order_id) as order_id,")
+
+
+class Files:
+    """A staging model and a mart over it, as one commit after another has them."""
+
+    def __init__(self, project: Project, monkeypatch: pytest.MonkeyPatch) -> None:
+        self.models = project.root / "transform" / "models"
+        self.monkeypatch, self.commits = monkeypatch, 0
+        (project.root / "access").mkdir(exist_ok=True)
+        (project.root / "access" / "policy_tags.yml").write_text(TAGS)
+
+    def commit(self, staging: str, mart: str, staged_meta: str, mart_meta: str) -> None:
+        self.commits += 1
+        self.monkeypatch.setenv("GIT_SHA", f"{self.commits:040x}")
+        for layer, name, sql, meta in (
+            ("staging", "stg_orders", staging, staged_meta),
+            ("marts", "fct_orders", mart, mart_meta),
+        ):
+            (self.models / layer / f"{name}.sql").write_text(sql)
+            (self.models / layer / f"{name}.yml").write_text(
+                f"version: 2\nmodels:\n  - name: {name}\n"
+                "    config: {contract: {enforced: true}}\n    columns:\n"
+                f"      - {{name: order_id, data_type: text, meta: {meta}}}\n"
+                "      - {name: net_sales_excl_vat_eur, data_type: 'numeric(18, 4)'}\n"
+            )
+
+
+@pytest.fixture
+def files(chained: Project, monkeypatch: pytest.MonkeyPatch) -> Files:
+    return Files(chained, monkeypatch)
+
+
+PII, HASHED_META = "{policy_tags: [pii]}", "{declassify: {pii: Hashed}}"
+STAGING_SQL = RAW_STAGING.format(sales="net_sales_excl_vat_eur")
+MART_SQL = 'select order_id, net_sales_excl_vat_eur from {{ ref("stg_orders") }}'
+
+
+@pytest.mark.parametrize("job_project", ["duckdb"], indirect=True)
+def test_a_mart_no_run_has_rebuilt_keeps_its_earlier_tags(
+    chained: Project, files: Files, runs: Runs, warehouse: Warehouse
+) -> None:
+    files.commit(STAGING_SQL, MART_SQL, PII, PII)
+    assert flagged(runs, chain(chained)) == {}
+    # A mart that did not change comes out as before, whatever was left out.
+    files.commit(STAGING_SQL, MART_SQL, PII, PII)
+    nothing = {"select": "state:modified,stg_orders"}
+    for left_out in (nothing, {"exclude": "fct_orders"}, {"select": "fct_orders"}):
+        assert flagged(runs, chain(chained, **left_out)) == {}, left_out
+
+    assert flagged(runs, chain(chained)) == {}
+    files.commit(STAGING_SQL, MART_SQL.replace(*HASHED), PII, HASHED_META)
+    # Each run records the new files' word for the mart, which the next must not
+    # take for the mart's own.
+    for left_out in (nothing, {"exclude": "fct_orders"}, {"select": "stg_orders"}):
+        run = chain(chained, **left_out)
+        assert warehouse.current_run() == run
+        assert flagged(runs, run) == {ORDER_ID: ["pii"]}, left_out
+
+    hashed = chain(chained, select="fct_orders")
+    assert flagged(runs, hashed) == {}
+    assert flagged(runs, chain(chained, exclude="fct_orders")) == {}
+
+
+@pytest.mark.parametrize("job_project", ["duckdb"], indirect=True)
+def test_a_mart_a_rollback_brought_back_keeps_the_tags_of_that_build(
+    chained: Project, files: Files, runs: Runs, warehouse: Warehouse
+) -> None:
+    files.commit(STAGING_SQL, MART_SQL, PII, PII)
+    raw = chain(chained)
+    files.commit(STAGING_SQL, MART_SQL.replace(*HASHED), PII, HASHED_META)
+    hashed = chain(chained)
+    assert flagged(runs, hashed) == {}
+    outcome = execute(
+        chained, "rollback", trigger="manual", arguments={"expected_run_id": hashed}
+    )
+    assert outcome.status == "passed", outcome.error
+    assert warehouse.current_run() == raw
+    assert flagged(runs, chain(chained, exclude="fct_orders")) == {ORDER_ID: ["pii"]}
+
+
+@pytest.mark.parametrize("job_project", ["duckdb"], indirect=True)
+@pytest.mark.parametrize("kind", ["table", "view", "incremental"])
+def test_a_rebuilt_mart_takes_the_tags_of_an_upstream_model_that_was_not(
+    chained: Project, files: Files, runs: Runs, kind: str
+) -> None:
+    both = {STAGED_ID: ["pii"], ORDER_ID: ["pii"]}
+
+    def ids(run: str) -> dict[str, list[str]]:
+        return {id: tags for id, tags in flagged(runs, run).items() if id in both}
+
+    # dbt asks an incremental model under a contract what to do with a new column.
+    config = f'materialized="{kind}", on_schema_change="append_new_columns"'
+    raw = f"{{{{ config({config}) }}}}\n{STAGING_SQL}"
+    if kind == "incremental":
+        raw += '\n{% if is_incremental() and flags.WHICH != "compile" %}'
+        raw += "\nwhere (select count(*) from {{ this }})"
+        raw += " < 0\n{% endif %}"
+    files.commit(raw, MART_SQL, PII, PII)
+    assert ids(chain(chained, full_refresh=True)) == {}
+
+    # The staging model hashes the id now, and no file names a tag any more.
+    hashed = raw.replace("'o1' as", "md5('o1') as")
+    files.commit(hashed, MART_SQL, "{}", "{}")
+    assert ids(chain(chained, select="fct_orders")) == both
+    if kind == "incremental":
+        # Built again, it still keeps the rows.
+        assert ids(chain(chained, select="stg_orders")) == both
+        assert ids(chain(chained, full_refresh=True)) == {}
+        return
+    # The mart now holds what it read from the old table.
+    assert ids(chain(chained, select="stg_orders")) == {ORDER_ID: ["pii"]}
+    assert ids(chain(chained, select="stg_orders+")) == {}
+
+
+@pytest.mark.parametrize("job_project", ["duckdb"], indirect=True)
+def test_a_mart_kept_after_a_failed_build_keeps_its_earlier_tags(
+    chained: Project, files: Files, runs: Runs
+) -> None:
+    files.commit(STAGING_SQL, MART_SQL, PII, PII)
+    assert flagged(runs, chain(chained)) == {}
+    # The mart is written, then its test fails: the served one stays.
+    negative = MART_SQL.replace(*HASHED).replace(
+        ", net_sales_excl_vat_eur",
+        ", -net_sales_excl_vat_eur as net_sales_excl_vat_eur",
+    )
+    files.commit(STAGING_SQL, negative, PII, HASHED_META)
+    failed = execute(chained, "chain", trigger="manual", arguments={})
+    assert failed.error == "StepFailed: step dbt build exited with code 1"
+    files.commit(STAGING_SQL, MART_SQL.replace(*HASHED), PII, HASHED_META)
+    assert flagged(runs, chain(chained, exclude="fct_orders")) == {ORDER_ID: ["pii"]}
+    assert flagged(runs, chain(chained)) == {}
+
+
+@pytest.mark.parametrize("job_project", ["duckdb"], indirect=True)
+def test_a_build_stopped_halfway_locks_no_mart_that_was_left_alone(
+    chained: Project, files: Files, runs: Runs
+) -> None:
+    """It may have written the staging table from any files. The served mart is
+    what its own last build left, and no run has read that table into it since."""
+    files.commit(STAGING_SQL, MART_SQL, PII, PII)
+    assert flagged(runs, chain(chained)) == {}
+    stopped = records.start_run(
+        runs.connection, job="chain", trigger="manual", git_sha="f" * 40
+    )
+    records.finish_run(
+        runs.connection,
+        stopped,
+        "failed",
+        records.STOPPED_MID_RUN,
+        release_locks=False,
+    )
+    files.commit(STAGING_SQL, MART_SQL, PII, PII)
+    neither = chain(chained, exclude="stg_orders fct_orders")
+    assert flagged(runs, neither) == {
+        STAGED_ID: ["health", "salary"],
+        "dbt_column:stg_orders.net_sales_excl_vat_eur": ["health", "pii", "salary"],
+    }
+    # A mart that is built reads the table.
+    above = flagged(runs, chain(chained, select="fct_orders"))
+    assert above[ORDER_ID] == ["health", "salary"]
+    assert flagged(runs, chain(chained)) == {}
+
+
+@pytest.mark.parametrize("job_project", ["duckdb"], indirect=True)
+def test_a_lock_on_a_mart_that_was_left_out_holds_until_it_is_built(
+    chained: Project, files: Files, runs: Runs
+) -> None:
+    """The tag comes after the mart's build, and the declassify after the lock."""
+    files.commit(STAGING_SQL, MART_SQL, "{}", "{}")
+    assert flagged(runs, chain(chained)) == {}
+    files.commit(STAGING_SQL, MART_SQL, PII, "{}")
+    locked = flagged(runs, chain(chained, select="stg_orders"))
+    assert locked == {ORDER_ID: ["pii"]}
+    files.commit(STAGING_SQL, MART_SQL.replace(*HASHED), PII, HASHED_META)
+    assert flagged(runs, chain(chained, select="stg_orders")) == locked
+    assert flagged(runs, chain(chained, select="fct_orders")) == {}
+
+
+@pytest.mark.parametrize("job_project", ["duckdb"], indirect=True)
+def test_a_lock_on_an_incremental_mart_holds_until_it_is_built_from_nothing(
+    chained: Project, files: Files, runs: Runs
+) -> None:
+    """A build on top of the old rows leaves them as they are."""
+    mart = (
+        '{{ config(materialized="incremental", on_schema_change="append_new_columns")'
+        " }}\n" + MART_SQL + "\n{% if is_incremental() %}"
+        "\nwhere (select count(*) from {{ this }}) >= 0\n{% endif %}"
+    )
+    files.commit(STAGING_SQL, mart, "{}", "{}")
+    assert flagged(runs, chain(chained, full_refresh=True)) == {}
+    files.commit(STAGING_SQL, mart, PII, "{}")
+    assert flagged(runs, chain(chained, select="stg_orders"))[ORDER_ID] == ["pii"]
+    files.commit(STAGING_SQL, mart.replace(*HASHED), PII, HASHED_META)
+    for built in ("stg_orders", "fct_orders"):
+        assert flagged(runs, chain(chained, select=built))[ORDER_ID] == ["pii"], built
+    assert ORDER_ID not in flagged(runs, chain(chained, full_refresh=True))
+
+
+@pytest.mark.parametrize("job_project", ["duckdb"], indirect=True)
+@pytest.mark.parametrize("parent_built", [False, True])
+def test_a_table_a_failed_selection_wrote_may_hold_any_tag(
+    chained: Project, files: Files, runs: Runs, parent_built: bool
+) -> None:
+    """The failed run of this commit read the staging table an earlier one built."""
+    between = files.models / "staging" / "int_orders"
+    between.with_suffix(".yml").write_text(
+        "version: 2\nmodels:\n  - name: int_orders\n"
+        "    config: {contract: {enforced: true}}\n    columns:\n"
+        "      - {name: order_id, data_type: text}\n"
+        "      - {name: net_sales_excl_vat_eur, data_type: 'numeric(18, 4)'}\n"
+    )
+    mart = MART_SQL.replace("stg_orders", "int_orders")
+    between.with_suffix(".sql").write_text(
+        MART_SQL.replace("order_id,", "cast('none' as text) as order_id,")
+    )
+    files.commit(STAGING_SQL, mart, PII, "{}")
+    assert flagged(runs, chain(chained)) == {}
+
+    between.with_suffix(".sql").write_text(MART_SQL)
+    hashed = STAGING_SQL.replace("'o1' as", "md5('o1') as")
+    negative = mart.replace(
+        ", net_sales_excl_vat_eur",
+        ", -net_sales_excl_vat_eur as net_sales_excl_vat_eur",
+    )
+    files.commit(hashed, negative, HASHED_META, "{}")
+    failed = execute(
+        chained, "chain", trigger="manual", arguments={"select": "int_orders+"}
+    )
+    assert failed.error == "StepFailed: step dbt build exited with code 1"
+    # The same commit again: only the rows that failed the mart's test are gone.
+    (files.models / "marts" / "fct_orders.sql").write_text(mart)
+    if parent_built:
+        chain(chained, select="stg_orders")
+    assert "pii" in flagged(runs, chain(chained, select="fct_orders"))[ORDER_ID]
+    assert flagged(runs, chain(chained, select="stg_orders+")) == {}

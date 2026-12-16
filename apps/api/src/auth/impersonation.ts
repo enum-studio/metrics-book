@@ -28,16 +28,8 @@ import {
   currentAccessTransaction,
 } from "../access/transaction.js";
 import { grantShape } from "../access/database-access.js";
+import { adminTarget, mayImpersonate } from "./impersonation-target.js";
 
-const ADMIN_ACTIONS = [
-  "manage_credentials",
-  "revoke_connection",
-  "read_audit",
-  "test_alerts",
-  "read_access",
-  "manage_access",
-  "impersonate",
-];
 export const impersonationStartBody = z.object({ person_id: z.string() });
 export const impersonationStopBody = z
   .object({ sign_out: z.boolean().optional() })
@@ -60,7 +52,7 @@ const contextShape = z.object({
 const forbidden = () =>
   new APIError("FORBIDDEN", {
     code: "access.impersonation_read_only",
-    message: "Return to your account before changing anything.",
+    message: "Exit impersonation before changing anything.",
   });
 const principalOf = (
   id: string,
@@ -134,19 +126,9 @@ export function impersonationPlugin(deps: AuthDeps) {
         throw unavailable(cause);
       });
   async function permission(principal: Principal, target: boolean) {
-    if (target) {
-      return deps.authorizer.hasAdminPermission(principal, [
-        ...new Set([...ADMIN_ACTIONS, ...(deps.adminActions?.() ?? [])]),
-      ]);
-    }
-    const [allowed] = await deps.authorizer.authorize(
-      principal,
-      {
-        admin: ["impersonate"],
-      },
-      [{ kind: "admin", id: "access", attr: {} }],
-    );
-    return allowed === true;
+    return target
+      ? adminTarget(deps)(principal)
+      : mayImpersonate(deps, principal);
   }
   async function originalSession(ctx: GenericEndpointContext) {
     const original = ctx.context.createAuthCookie("admin_session");

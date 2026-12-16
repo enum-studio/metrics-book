@@ -247,13 +247,13 @@ def test_each_anfra_spills_to_a_folder_of_its_own_and_clears_the_dead_ones(
         assert mode == "700 1000"
     finally:
         for arguments in (("rm", "--force", *names), ("volume", "rm", prefix)):
-            subprocess.run(["docker", *arguments], check=False, capture_output=True)
+            run_process_group(["docker", *arguments], timeout=120)
 
 
 def docker(*arguments: str) -> str:
-    return subprocess.run(
-        ["docker", *arguments], capture_output=True, check=True, text=True, timeout=120
-    ).stdout
+    result = run_process_group(["docker", *arguments], timeout=120, text=True)
+    assert result.returncode == 0, result.stderr
+    return result.stdout
 
 
 @pytest.fixture

@@ -295,7 +295,17 @@ export function DataRow({
           );
         })}
         {actions !== undefined && (
-          <td role="cell" className="data-actions break-words">
+          <td
+            role="cell"
+            className="data-actions break-words"
+            // A click on an action is the action's, never the row's too.
+            onClick={
+              onSelect &&
+              ((event) => {
+                event.stopPropagation();
+              })
+            }
+          >
             {actions}
           </td>
         )}

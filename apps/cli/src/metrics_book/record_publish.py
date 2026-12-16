@@ -1,3 +1,6 @@
+import metrics_book.dlt_json  # noqa: F401
+
+# isort: split
 import json
 from collections.abc import Collection, Iterator, Mapping, Sequence
 from datetime import date, datetime

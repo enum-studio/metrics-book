@@ -96,10 +96,12 @@ class History:
         published: bool = True,
         flags: dict[str, dict[str, dict[str, str]]] | None = None,
         tables: dict[str, str] | None = None,
+        judges: bool | None = True,
         **build: object,
     ) -> str:
         """One chain. `tags` gives the columns of both models their tags, and
-        `kept` is what its lineage step listed, or None for an older core's."""
+        `kept` is what its lineage step listed, or None for an older core's. `judges`
+        is whether it judged the rows it only read, or None for an older core."""
         run = self.start(commit)
         self.step("dbt build", "dbt_build", **build)
         for id in models:
@@ -119,6 +121,7 @@ class History:
                     "tables": model_tables(manifest()) | (tables or {}),
                     "kept_rows": list(kept),
                 }
+                | ({} if judges is None else {"unbuilt_judged": judges})
             )
             self.step(STEP, "lineage", **detail)
         if published:
@@ -151,6 +154,30 @@ class History:
                 (outcome, run, name),
             )
         return run
+
+    def unbuilt(
+        self,
+        commit: str = "a" * 40,
+        existing: dict[str, str] | None = None,
+        project: dict[str, Any] | None = None,
+    ) -> dict[str, dict[str, set[str]]]:
+        """What the rows of both models hold by column, after a run that built
+        neither."""
+        self.start(commit)
+        self.context.git_sha = commit
+        types = dict.fromkeys((MART, STAGING), "BASE TABLE")
+        project = project or manifest(materialized="table")
+        earlier = earlier_tags(
+            self.context,
+            project,
+            KNOWN,
+            unbuilt=project["nodes"],
+            existing=types if existing is None else existing,
+        )
+        return {
+            id: {column: set(tags) for column, tags in each.unbuilt.items()}
+            for id, each in earlier.items()
+        }
 
     def found(
         self, commit: str = "a" * 40, rebuilt: tuple[str, ...] = (), **config: object
@@ -447,6 +474,19 @@ def test_a_tag_the_project_no_longer_knows_becomes_every_tag(history: History) -
     assert history.found()[MART].columns == {"pay": KNOWN}
 
 
+def test_a_tag_stays_on_the_rows_of_a_project_that_knows_none_now(
+    history: History,
+) -> None:
+    history.build({"id": ["pii"]}, kept=())
+    history.start()
+    both = (MART, STAGING)
+    found = earlier_tags(history.context, manifest(), frozenset(), unbuilt=both)
+    for each in found.values():
+        assert each.tags.keys() == {"pii"}
+        assert each.unbuilt["id"].keys() == {"pii"}
+    assert found.keys() == set(both)
+
+
 def test_a_whole_build_without_the_model_ends_what_is_known(history: History) -> None:
     """The commit had no such model, and another may have had its table."""
     history.build(kept=())
@@ -669,3 +709,201 @@ def test_a_staging_model_is_new_where_dbts_own_answer_says_so(
     # A project's own is_incremental() may answer anything.
     built["macros"] = {"m": {"package_name": "shop", "name": "is_incremental"}}
     assert keeps_rows(history.context, built) == [MART, STAGING]
+
+
+# A model this run did not build: what its last build left, judged by the record
+# of that build and of no file since.
+
+EVERY = {"*": set(KNOWN)}
+LEFT_OUT: dict[str, Any] = {"models": (), "selection": {"select": "other"}}
+
+
+def record(history: History, run: str, **tags: list[str]) -> None:
+    """What the files of a run that built neither model declared for them."""
+    for column, held in tags.items():
+        for name, relation in (("fct_orders", "fct_orders"), ("stg_orders", None)):
+            history.owner.execute(
+                "insert into policy_tag_lineage_column (run_id, node_id, tags, unfit, "
+                "relation) values (%s, %s, %s, '[]', %s)",
+                (run, f"dbt_column:{name}.{column}", Jsonb(held), relation),
+            )
+
+
+@pytest.mark.parametrize("kept", [(), (MART, STAGING), None])
+def test_an_unbuilt_model_holds_what_its_last_build_recorded(
+    history: History, kept: tuple[str, ...] | None
+) -> None:
+    """From nothing or not, and by an older core too: that build's step judged
+    every row the model had."""
+    gap = {"pii": {"code": "c", "origin": "o", "suggestion": "s", "rows": "kept"}}
+    flags = {f"dbt_column:{name}.id": gap for name in ("fct_orders", "stg_orders")}
+    history.build({"id": ["salary"]}, kept=kept)
+    history.build({"id": [], "pay": ["salary"]}, kept=kept, flags=flags)
+    held = {"id": {"pii"}, "pay": {"salary"}}
+    assert history.unbuilt("b" * 40) == {MART: held, STAGING: held}
+
+
+def test_runs_that_left_a_model_out_never_stand_for_its_build(
+    history: History,
+) -> None:
+    """Two such runs in a row, the first with files that declassify the tag."""
+    history.build({"id": ["pii"]}, kept=())
+    for commit in ("b" * 40, "c" * 40):
+        history.build(commit=commit, **LEFT_OUT)
+        held = {"id": {"pii"}}
+        assert history.unbuilt("d" * 40) == {MART: held, STAGING: held}
+    # Their selections matched no model at all, so neither built this one. One
+    # that reads its own table knows its rows as before, too.
+    assert history.found("d" * 40)[MART].tags.keys() == {"pii"}
+
+
+def test_a_tag_declared_while_a_model_was_left_out_stays_until_it_is_built(
+    history: History,
+) -> None:
+    history.build(kept=())
+    record(history, history.build(commit="b" * 40, **LEFT_OUT), pay=["salary"])
+    held = {"pay": {"salary"}}
+    assert history.unbuilt("c" * 40) == {MART: held, STAGING: held}
+    assert history.found("c" * 40)[MART].columns == {"pay": {"salary"}}
+
+
+def test_a_lock_on_a_model_left_out_stays_until_it_is_built(history: History) -> None:
+    """A later run's files may declassify what an earlier one locked."""
+    gap = {"pii": {"code": "c", "origin": "o", "suggestion": "s"}}
+    flags = {"dbt_column:fct_orders.id": gap, "dbt_column:stg_orders.id": gap}
+    history.build(kept=())
+    history.build(commit="b" * 40, flags=flags, **LEFT_OUT)
+    history.build(commit="c" * 40, **LEFT_OUT)
+    held = {"id": {"pii"}}
+    assert history.unbuilt("d" * 40) == {MART: held, STAGING: held}
+    # A build on top of those rows leaves them there, one from nothing does not.
+    history.build(commit="d" * 40)
+    for each in history.found("e" * 40).values():
+        assert each.columns == {"id": {"pii"}}
+    history.build(commit="e" * 40, kept=())
+    assert history.unbuilt("f" * 40) == {MART: {}, STAGING: {}}
+
+
+def test_doubt_about_a_model_left_out_ends_with_its_next_build(
+    history: History,
+) -> None:
+    gap = {"pii": {"code": "c", "origin": "o", "suggestion": "s", "rows": "kept"}}
+    flags = {"dbt_column:fct_orders.id": gap, "dbt_column:stg_orders.id": gap}
+    history.build(kept=())
+    history.build(commit="b" * 40, flags=flags, **LEFT_OUT)
+    assert history.unbuilt("c" * 40)[MART] == {"id": {"pii"}}
+    assert history.found("c" * 40) == {}
+
+
+@pytest.mark.parametrize("stopped", [False, True])
+def test_a_build_nothing_judged_is_unknown_at_its_own_commit_too(
+    history: History, stopped: bool
+) -> None:
+    """It may have read tables an earlier commit built."""
+    history.build(kept=())
+    if stopped:
+        history.end(records.STOPPED_MID_RUN, "b" * 40)
+    else:
+        history.build(
+            commit="b" * 40, recorded=False, published=False, selection={"select": "s"}
+        )
+    assert history.unbuilt("b" * 40) == {MART: {}, STAGING: EVERY}
+    # Nor does a run that left the model out explain them.
+    history.build(commit="b" * 40, **LEFT_OUT)
+    assert history.unbuilt("b" * 40) == {MART: {}, STAGING: EVERY}
+
+
+def test_a_build_nothing_judged_may_have_left_any_tag(history: History) -> None:
+    other = "b" * 40
+    history.build(kept=())
+    history.end(records.STOPPED_MID_RUN, other)
+    # The mart starts from the served generation; the staging table does not.
+    assert history.unbuilt("c" * 40) == {MART: {}, STAGING: EVERY}
+    history.build(kept=())
+    history.build(
+        commit=other, recorded=False, published=False, selection={"select": "stg"}
+    )
+    assert history.unbuilt("c" * 40) == {MART: {}, STAGING: EVERY}
+
+
+def test_a_rollback_brings_back_the_rows_of_the_build_it_returns_to(
+    history: History,
+) -> None:
+    raw = history.build({"id": ["pii"]}, kept=())
+    history.build(kept=())
+    assert history.unbuilt() == {MART: {}, STAGING: {}}
+    history.start()
+    history.step("rollback", "rollback", run_id=raw)
+    assert history.unbuilt() == {MART: {"id": {"pii"}}, STAGING: {}}
+
+
+def test_an_unbuilt_model_given_another_models_table_may_hold_any_tag(
+    history: History,
+) -> None:
+    history.build(kept=(), tables={MART: "mart:other", STAGING: "main.other"})
+    assert history.unbuilt() == {MART: EVERY, STAGING: EVERY}
+    history.build(kept=())
+    history.build(
+        models=(),
+        tables={"model.shop.old": "mart:fct_orders"},
+        selection={"select": "o"},
+    )
+    assert history.unbuilt() == {MART: EVERY, STAGING: {}}
+    # An older core names no table but a mart's. Another model may have had that
+    # of a staging model with an alias.
+    history.owner.execute("truncate run cascade")
+    history.build(kept=None)
+    aliased = manifest(materialized="table")
+    aliased["nodes"][STAGING]["alias"] = "orders"
+    assert history.unbuilt(project=aliased) == {MART: {}, STAGING: EVERY}
+
+
+def test_a_new_model_without_a_relation_has_no_rows(history: History) -> None:
+    history.build(models=(MART,), kept=())
+    assert history.unbuilt() == {MART: {}, STAGING: EVERY}
+    assert history.unbuilt(existing={MART: "BASE TABLE"}) == {MART: {}, STAGING: {}}
+
+
+def test_only_a_table_is_known_to_have_read_nothing_since(history: History) -> None:
+    history.build(kept=())
+    history.start()
+    found = earlier_tags(
+        history.context,
+        manifest(materialized="table"),
+        KNOWN,
+        unbuilt=(MART, STAGING),
+        existing={MART: "BASE TABLE", STAGING: "VIEW"},
+    )
+    assert {id for id, each in found.items() if each.stored} == {MART}
+
+
+@pytest.mark.parametrize(
+    "kept, judges, build, stored",
+    [
+        ((), None, {}, True),
+        (None, None, {}, True),
+        ((), True, {"selection": {"select": "fct_orders"}}, True),
+        ((), None, {"selection": {"select": "fct_orders"}}, False),
+        (None, None, {"selection": {"select": "fct_orders"}}, False),
+        # A project that declared no tag at all had nothing judged.
+        ((), False, {"selection": {"select": "fct_orders"}}, False),
+    ],
+)
+def test_an_older_cores_selection_may_have_read_rows_it_did_not_judge(
+    history: History,
+    kept: tuple[str, ...] | None,
+    judges: bool | None,
+    build: dict[str, Any],
+    stored: bool,
+) -> None:
+    history.build(kept=())
+    history.build(kept=kept, judges=judges, **build)
+    history.start()
+    found = earlier_tags(
+        history.context,
+        manifest(materialized="table"),
+        KNOWN,
+        unbuilt=(MART,),
+        existing={MART: "BASE TABLE"},
+    )
+    assert (MART in found and found[MART].stored) is stored

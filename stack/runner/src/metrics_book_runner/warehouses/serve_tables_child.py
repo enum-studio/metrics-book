@@ -124,7 +124,7 @@ def build(request: dict[str, Any]) -> None:
         cpus = connection.execute("select current_setting('threads')").fetchall()
         memory = int(request["memory_limit"].removesuffix("MiB"))
         threads, at_once = (1, 1) if request["alone"] else shares(memory, cpus[0][0])
-        connection.execute(f"set threads = {threads}")
+        connection.execute("set threads = ?", [threads])
         # Shuts the connection off from every other file, before any Parquet opens.
         for statement in request["setup"]:
             connection.execute(statement)

@@ -885,7 +885,7 @@ Browser impersonation uses Better Auth's internal adapter and signed cookies,
 ends within 15 minutes, and records both people. All raw admin plugin routes
 stay closed. Policy plans exclude targets with any admin permission. Request
 admission checks both live sessions, grants and suspension; no token or bearer
-link can escape the context. Return revokes the target session; sign-out revokes
+link can escape the context. Exit revokes the target session; sign-out revokes
 both. Restore clears sessions, OAuth tokens, device codes and impersonation
 contexts before traffic resumes. Service-account public keys and key digests
 remain part of the restored access state.

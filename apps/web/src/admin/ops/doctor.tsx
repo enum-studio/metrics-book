@@ -103,7 +103,7 @@ function failure(check: Check, gitSha: string | undefined) {
 const MEANING: Record<string, (check: Check) => string> = {
   restore_test: (check) =>
     check.evidence === "missing"
-      ? "No backup has been restored as a test yet, so nothing proves that the backups work. The stack tries one by itself on the 1st of each month."
+      ? "No restore has been tested yet, so nothing proves that the backups work. The stack tests one on the 1st of each month."
       : check.evidence === "stale"
         ? `The last restore test was on ${current(check)}. Newer backups are not proven to work.`
         : `The last restore test, on ${current(check)}, failed. The backups may not work.`,

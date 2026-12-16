@@ -26,6 +26,7 @@ import {
   type ReadAhead,
 } from "./prefetch";
 import { arrivalSearch, readShared } from "./shared-filters";
+import { personViewer } from "./viewer";
 
 /**
  * Reads a page's data once the pointer has rested on a link to it, so a click
@@ -196,7 +197,7 @@ function startRead(
   if (openFilters(declared, search).length > 0) return;
   const filters = readFilters(declared, search);
   const parameter = page.parameter?.value ?? null;
-  const options = pageReadQuery(path, filters, parameter, `person:${person}`);
+  const options = pageReadQuery(path, filters, parameter, personViewer(person));
   const hash = hashKey(options.queryKey);
   const query = client.getQueryCache().get(hash);
   // The tab has the answer already, so a click would not read either.

@@ -251,6 +251,7 @@ def assert_bounded_subprocesses(source: str, *, allow_calls: bool = True) -> Non
         "stat",
         "subprocess",
         "sys",
+        "time",
         "collections.abc",
         "pathlib",
         "secrets",
@@ -296,6 +297,7 @@ def assert_bounded_subprocesses(source: str, *, allow_calls: bool = True) -> Non
         | {"defpath", "mkfifo", "open", "write", "close", "environ", "killpg"}
         | {"O_RDONLY", "O_WRONLY", "O_NONBLOCK"},
         "sys": {"executable"},
+        "time": {"monotonic", "sleep"},
         "yaml": {"safe_load", "safe_dump"},
         "pytest": {"mark", "fixture", "TempPathFactory", "MonkeyPatch"},
         "stat": {"S_IMODE"},

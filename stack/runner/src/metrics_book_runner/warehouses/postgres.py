@@ -221,6 +221,9 @@ def image_data_source(config: WarehouseConfig) -> dict[str, object]:
 def resolved_credentials(url: str) -> "PostgresCredentials":
     # dlt fills fields the URL leaves out from DESTINATION__POSTGRES__CREDENTIALS__*
     # unless the credentials arrive resolved, so a project value could reach the load.
+    import metrics_book.dlt_json  # noqa: F401
+
+    # isort: split
     from dlt.destinations.impl.postgres.configuration import PostgresCredentials
 
     credentials = PostgresCredentials.from_init_value(url)
@@ -296,7 +299,7 @@ class PostgresWarehouse(PruningWarehouse):
                 raise WarehouseError("export_reader_role")
 
     def dlt_destination(self, held_bytes: int = 0) -> "Destination[Any, Any]":
-        import dlt
+        from metrics_book.dlt_json import dlt
 
         url, _ = self._owner()
         return dlt.destinations.postgres(
@@ -464,7 +467,7 @@ class PostgresWarehouse(PruningWarehouse):
         return OrphanAnswer(int(row[0]), tuple(row[1]))
 
     def dlt_read_destination(self) -> "Destination[Any, Any]":
-        import dlt
+        from metrics_book.dlt_json import dlt
 
         # The owner's login is the one that can see the raw schemas. The session
         # option makes the server refuse a write on this connection, unless a

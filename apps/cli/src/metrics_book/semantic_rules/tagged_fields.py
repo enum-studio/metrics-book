@@ -233,7 +233,7 @@ class TaggedFields:
             if dimension and field.definition is None
             else references(field.definition or "")
         ):
-            hits = self._resolve(reference.name, field, block, model)
+            hits = self._find_hits(reference.name, field, block, model)
             unresolved.append(hits is None)
             for hit in hits or ():
                 below = {hit} if isinstance(hit, Read) else self.reads(*hit)
@@ -254,7 +254,7 @@ class TaggedFields:
         self._reads[field] = frozenset(found)
         return self._reads[field]
 
-    def _resolve(
+    def _find_hits(
         self, name: str, field: AmlField, block: AmlBlock, model: str | None
     ) -> list[tuple[AmlField, AmlBlock] | Read] | None:
         """What a name stands for; None for a word that names nothing here."""

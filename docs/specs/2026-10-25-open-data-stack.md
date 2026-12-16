@@ -1151,7 +1151,7 @@ asks Cerbos inside that transaction.
 
 `access_impersonation` records actor, target, both sessions, expiry and end
 reason. Browser-only impersonation permits reads as a non-admin target for
-at most 15 minutes, with a fixed banner and Return control. It cannot mint
+at most 15 minutes, with a fixed banner and Exit. It cannot mint
 tokens, bearer download links or mutations. Every data audit records both
 people. Expiry is recorded on the next authenticated request.
 

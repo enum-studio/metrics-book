@@ -264,9 +264,37 @@ def test_a_project_section_applies_only_to_the_tagged_metrics(
             == 55
         )
     assert money["template_file"] == "conventions.yml"
-    assert (
-        found["dbt_model:fct_orders"]["template_file"] == "docs/standards/modeling.md"
+    assert found["dbt_model:fct_orders"]["template_file"] == "docs/standards/sql.md"
+
+
+def test_a_mart_that_only_says_its_grain_loses_documentation_points(
+    project: Path, manifest: dict[str, Any]
+) -> None:
+    def scored(description: str, layer: str) -> dict[str, float]:
+        manifest["nodes"]["model.p.fct_orders"] |= {
+            "description": description,
+            "fqn": ["p", "orders_base", layer, "fct_orders"],
+        }
+        model = by_key(quality_document(project, manifest))["dbt_model:fct_orders"]
+        checks = [c for c in model["checks"] if c["dimension"] == "documentation"]
+        assert sum(c["points"] for c in checks) == 45
+        return {c["check"]: c["earned"] for c in checks}
+
+    grain = "One row per order."
+    sections = ("purpose", "how_it_is_worked_out", "leaves_out", "known_limits")
+    thin = scored(grain, "marts")
+    assert [thin[s] for s in sections] == [0.0] * 4
+    assert thin["grain"] == 1.0
+    said_twice = scored(f"{grain}\n\n**Purpose:** The orders, per order.", "marts")
+    assert said_twice["purpose"] == 0.0
+    full = scored(
+        f"{grain}\n\n**Purpose:** Daily sales, for the commercial team.\n\n"
+        "**How it is worked out:**\n1. Amounts are added up.\n\n"
+        "**Leaves out:** Test orders.\n\n**Known limits:** None known.",
+        "marts",
     )
+    assert [full[s] for s in sections] == [1.0] * 4
+    assert set(sections).isdisjoint(scored(grain, "staging"))
 
 
 def test_model_and_source_checks_read_the_manifest(

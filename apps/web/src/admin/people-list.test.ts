@@ -28,6 +28,7 @@ const person = (over: Partial<Person>): Person => ({
   title: null,
   verified: true,
   suspended: false,
+  impersonate: "allowed",
   roles: [],
   rules: [],
   rule_matches: [],

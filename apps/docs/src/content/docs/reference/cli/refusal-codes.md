@@ -496,14 +496,16 @@ and add a line under Changes. Do not delete the row.
 | `pages.unknown_alert_rule` | current |
 | `pages.unknown_area` | current |
 | `pages.unknown_block` | current |
+| `blocks.draw_unsupported` | current |
+| `blocks.integrity_missing` | current |
+| `blocks.invalid_encoding` | current |
+| `blocks.invalid_file` | current |
+| `blocks.setting_value` | current |
+| `blocks.too_large` | current |
+| `blocks.unknown_dataset` | current |
+| `blocks.unknown_field` | current |
 | `blocks.unknown_script` | current |
 | `blocks.unused_script` | current |
-| `blocks.too_large` | current |
-| `blocks.integrity_missing` | current |
-| `blocks.unknown_dataset` | current |
-| `blocks.invalid_file` | current |
-| `blocks.invalid_encoding` | current |
-| `blocks.draw_unsupported` | current |
 | `pages.unknown_dimension` | current |
 | `pages.unknown_filter` | current |
 | `pages.unknown_metric` | current |
@@ -575,6 +577,7 @@ and add a line under Changes. Do not delete the row.
 | `dbt_lint_compile` | current |
 | `dbt_lint` | current |
 | `dbt_sealed_target` | current |
+| `model_description.only_grain` | current |
 | `model_folder.no_readme` | current |
 | `model_folder.readme_unusable` | current |
 | `dialect_adapter_missing` | current |
@@ -1094,6 +1097,8 @@ owner and decides access; a label never does (`docs/decisions/access.md`).
   the same list.
 - 2026-12-15: `policy_tags.new_locks_held` added. A chain that would lock columns
   readers use today stops before publish, and the served run keeps serving.
+- 2026-12-15: `model_description.only_grain` added, a warning from `mb check` for a
+  mart or intermediate model whose description says only what one row is.
 - 2026-12-15: `pages.about_missing`, `pages.about_unknown_section`,
   `pages.about_repeated` and `pages.about_too_many` added for a page's `about:`
   rows. The first is a warning for a page that does not say what it is for,

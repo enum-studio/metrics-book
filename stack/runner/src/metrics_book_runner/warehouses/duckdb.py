@@ -846,6 +846,9 @@ def resolved_credentials(
 ) -> "DuckDbCredentials":
     # dlt fills fields left out from DESTINATION__DUCKDB__CREDENTIALS__* unless the
     # credentials arrive resolved, so a project value could reach the load.
+    import metrics_book.dlt_json  # noqa: F401
+
+    # isort: split
     from dlt.destinations.impl.duckdb.configuration import DuckDbCredentials
 
     credentials = DuckDbCredentials.from_init_value(
@@ -1240,7 +1243,7 @@ class DuckdbWarehouse(PruningWarehouse):
         )
 
     def dlt_destination(self, held_bytes: int = 0) -> "Destination[Any, Any]":
-        import dlt
+        from metrics_book.dlt_json import dlt
 
         return dlt.destinations.duckdb(
             credentials=resolved_credentials(
@@ -1267,7 +1270,7 @@ class DuckdbWarehouse(PruningWarehouse):
         if not self.build_path.exists():
             return None
         self._refuse_unsafe_build_paths()
-        import dlt
+        from metrics_book.dlt_json import dlt
 
         return dlt.destinations.duckdb(
             credentials=resolved_credentials(str(self.build_path), read_only=True)

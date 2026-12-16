@@ -4,7 +4,11 @@ import pg from "pg";
 import { afterAll, beforeAll, expect, it, vi } from "vitest";
 import { cerbosUrl, createCliDatabase } from "../../test/database.js";
 import { logger } from "../../test/log-sink.js";
-import { type Authorizer, createAuthorizer } from "../access/authorize.js";
+import {
+  type Authorizer,
+  AuthorizerUnavailable,
+  createAuthorizer,
+} from "../access/authorize.js";
 import type { Principal } from "../access/principal.js";
 import { createAuditLog } from "../audit/audit-log.js";
 import { createAdminActions } from "./admin-action.js";
@@ -20,6 +24,7 @@ const accessRoles = vi.fn(noAccessRoles);
 /** The people service, with `authorizer` deciding in place of Cerbos. */
 let peopleWith: (
   authorizer: Authorizer,
+  more?: Partial<Parameters<typeof createAdminPeople>[0]>,
 ) => ReturnType<typeof createAdminPeople>;
 /** The same service where a tag's readers cannot be decided. */
 let undecided: ReturnType<typeof createAdminPeople>;
@@ -94,9 +99,10 @@ beforeAll(async () => {
     }),
   };
   people = createAdminPeople(deps);
-  peopleWith = (authorizer) =>
+  peopleWith = (authorizer, more) =>
     createAdminPeople({
       ...deps,
+      ...more,
       act: createAdminActions({
         baseUrl: new URL("http://localhost:3000"),
         authorizer,
@@ -382,4 +388,124 @@ it("counts the role of an accepted invitation after its date, and none of a revo
   );
   expect(held).not.toContain("held_before");
   expect(held).not.toContain("not_held_yet");
+});
+
+it("says whom the reader can impersonate by the start's own rules, and nothing to a reader who cannot", async () => {
+  await owner.query(`insert into "user"(id,name,email,provider,email_verified_at_sign_in,banned,ban_reason) values
+    ('i-plain','Plain','i-plain@example.com','dev',true,false,null),
+    ('i-twin','Twin','i-twin@example.com','dev',true,false,null),
+    ('i-admin','Admin','i-admin@example.com','dev',true,false,null),
+    ('i-extra','Extra','i-extra@example.com','dev',true,false,null),
+    ('i-banned','Banned','i-banned@example.com','dev',true,true,'Test suspension'),
+    ('i-none','None','i-none@example.com','dev',true,false,null)`);
+  await owner.query(`insert into access_assignment(email,provider,roles,created_by,accepted_user_id,accepted_at,state) values
+    ('i-plain@example.com','dev','{viewer}','test','i-plain',now(),'active'),
+    ('i-twin@example.com','dev','{viewer}','test','i-twin',now(),'active'),
+    ('i-admin@example.com','dev','{admin,viewer}','test','i-admin',now(),'active'),
+    ('i-extra@example.com','dev','{custom_reviewer}','test','i-extra',now(),'active'),
+    ('i-banned@example.com','dev','{admin}','test','i-banned',now(),'active')`);
+  const answers = async (
+    service: ReturnType<typeof createAdminPeople>,
+    reader = admin,
+  ) =>
+    Object.fromEntries(
+      (await service.people(reader, randomUUID(), { limit: 200 })).people.map(
+        ({ email, impersonate }) => [email, impersonate],
+      ),
+    );
+  expect(await answers(people)).toMatchObject({
+    "admin@example.com": "yourself",
+    "i-plain@example.com": "allowed",
+    "i-twin@example.com": "allowed",
+    "i-admin@example.com": "admin",
+    "i-extra@example.com": "allowed",
+    "i-banned@example.com": "suspended",
+    "i-none@example.com": "no_access",
+    "missing@example.com": "no_account",
+  });
+  // An admin action only the project's policies declare excludes its holder
+  // too, and people with equal grants are asked about once.
+  const cerbos = createAuthorizer(cerbosUrl());
+  const asked = vi.fn((principal: Principal, actions: readonly string[]) =>
+    Promise.resolve(
+      principal.roles.includes("custom_reviewer") &&
+        actions.includes("custom_review"),
+    ),
+  );
+  const custom = peopleWith(cerbos, {
+    authorizer: { ...cerbos, hasAdminPermission: asked },
+    adminActions: () => ["custom_review"],
+  });
+  expect(await answers(custom)).toMatchObject({
+    "i-extra@example.com": "admin",
+    "i-plain@example.com": "allowed",
+  });
+  expect(
+    asked.mock.calls.filter(
+      ([{ roles, attributes }]) =>
+        roles.join() === "viewer" && Object.keys(attributes).length === 0,
+    ),
+  ).toHaveLength(1);
+  // Reading the list is not the permission to impersonate, which a token has
+  // in no case. Such a reader is not told who is an admin, and Cerbos is not
+  // asked.
+  asked.mockClear();
+  const reads = peopleWith(cerbos, {
+    authorizer: {
+      ...cerbos,
+      hasAdminPermission: asked,
+      authorize: () => Promise.resolve([false]),
+    },
+  });
+  for (const found of [
+    await answers(reads),
+    await answers(custom, { ...admin, via: "cli", client_id: "mb-cli" }),
+  ])
+    expect(new Set(Object.values(found))).toEqual(new Set(["not_permitted"]));
+  expect(asked).not.toHaveBeenCalled();
+  // Without a plan, or with a policy file nobody can read, the list still opens
+  // and calls nobody allowed. What needs no plan is still said, and the log
+  // says what failed.
+  const logged = vi.spyOn(logger, "error");
+  for (const broken of [
+    {
+      authorizer: {
+        ...cerbos,
+        hasAdminPermission: () => Promise.reject(new AuthorizerUnavailable()),
+      },
+    },
+    {
+      adminActions: () => {
+        throw new Error("unreadable policy");
+      },
+    },
+  ]) {
+    logged.mockClear();
+    expect(await answers(peopleWith(cerbos, broken))).toMatchObject({
+      "admin@example.com": "yourself",
+      "i-plain@example.com": "undecided",
+      "i-admin@example.com": "undecided",
+      "i-banned@example.com": "suspended",
+      "i-none@example.com": "no_access",
+    });
+    expect(logged.mock.calls.map(([message]) => message)).toEqual([
+      "Impersonation answers failed",
+    ]);
+  }
+  logged.mockRestore();
+  // One page asks about at most 50 different grants; the rest are undecided.
+  await owner.query(`insert into "user"(id,name,email,provider,email_verified_at_sign_in)
+    select 'i-store-' || n,'Store','i-store-' || n || '@example.com','dev',true from generate_series(1, 60) n`);
+  await owner.query(`insert into access_assignment(email,provider,roles,attributes,created_by,accepted_user_id,accepted_at,state)
+    select 'i-store-' || n || '@example.com','dev','{viewer}',jsonb_build_object('store', jsonb_build_array(n::text)),'test','i-store-' || n,now(),'active'
+    from generate_series(1, 60) n`);
+  asked.mockClear();
+  const many = Object.entries(await answers(custom)).filter(([email]) =>
+    email.startsWith("i-store-"),
+  );
+  expect(many).toHaveLength(60);
+  expect(asked).toHaveBeenCalledTimes(50);
+  expect(new Set(many.map(([, answer]) => answer))).toEqual(
+    new Set(["allowed", "undecided"]),
+  );
 });
