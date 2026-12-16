@@ -380,7 +380,9 @@ export default function RowsPanel({
     retry: false,
     // The parts and the number stay while another part is read.
     placeholderData: (previous) => previous,
-    staleTime: 0,
+    // Read again, the list would be another result and lose the pages opened
+    // since. The cache drops it some minutes after the panel closes.
+    staleTime: Infinity,
   });
   const { data } = answer;
   // While another part is read the old one's rows are not its rows.
