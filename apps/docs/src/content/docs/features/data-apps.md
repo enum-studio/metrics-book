@@ -16,6 +16,6 @@ A Page is a YAML file of built-in blocks. A data app is free-form HTML for a too
 
 ## Learn more
 
-- [Data apps on metricsbook.io](https://metricsbook.io/ask/apps/)
+- [Data apps on metricsbook.io](https://metricsbook.io/read/data-apps/)
 - [Report interactions](/docs/concepts/report-interactions/)
 - [Build a custom HTML report](/docs/guides/pages/#build-a-custom-html-report)

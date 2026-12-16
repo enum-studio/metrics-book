@@ -1,12 +1,12 @@
 """Hold the Ask pages to the code they describe, after the site build.
 
 /ask/ is an overview with one row for each item page: /ask/mcp/, /ask/cli/,
-/ask/api/, /ask/apps/, /ask/frontend/ and /ask/syncs/. Each item page names
-its part in the eyebrow and leads with the quickstart and its docs page. What
-each page quotes is read from the code here: the connector's tools and refusal
-text, the CLI's options and refusal, the API's route count, the data app's
-lines, the headless contract and the sync caps. While the core ships no sync
-adapter, the pages say so; once it ships one, they must stop.
+/ask/api/, /ask/frontend/ and /ask/syncs/. Each item page names its part in
+the eyebrow and leads with the quickstart and its docs page. What each page
+quotes is read from the code here: the connector's tools and refusal text, the
+CLI's options and refusal, the API's route count, the headless contract and the
+sync caps. While the core ships no sync adapter, the pages say so; once it
+ships one, they must stop.
 """
 
 import re
@@ -18,14 +18,13 @@ import pytest
 SITE = Path(__file__).parents[2]
 ROOT = SITE.parents[1]
 DIST = SITE / "dist"
-ITEMS = ["mcp", "cli", "api", "apps", "frontend", "syncs"]
+ITEMS = ["mcp", "cli", "api", "frontend", "syncs"]
 OVERVIEW = (DIST / "ask/index.html").read_text()
 PAGES = {item: (DIST / "ask" / item / "index.html").read_text() for item in ITEMS}
 EYEBROWS = {
     "mcp": "MCP connector",
     "cli": "CLI",
     "api": "API",
-    "apps": "Data apps",
     "frontend": "Your own UI",
     "syncs": "Syncs",
 }
@@ -118,29 +117,6 @@ def test_the_api_counts_its_paths() -> None:
     shown = r"<code[^>]*>(?:GET|POST) (/api/v1/[^<]+)</code>"
     for route in re.findall(shown, PAGES["api"]):
         assert route in paths, route
-
-
-def test_the_data_app_quotes_its_report() -> None:
-    reports = ROOT / "stack/testkit/fixtures/reports/ecommerce/executive"
-    flash = (reports / "flash.html").read_text()
-    meta = (reports / "_meta.yaml").read_text()
-    page = unescape(PAGES["apps"])
-    for line in (
-        'const app = Anfra.createApp({ title: "Executive flash" });',
-        'const netSalesByMonth = app.createQuery("netSalesByMonth", {',
-        "period: dim_ecommerce_high_level__dates.calendar_date | month()",
-        "value: total_net_sales_excl_vat,",
-        "plan: plan_total_net_sales_excl_vat,",
-    ):
-        assert line in flash, line
-        assert line in re.sub(r"<[^>]+>", "", page), line
-    for line in ("name: Executive flash", "audience: [viewer]", "order: 1"):
-        assert line in meta and line in page, line
-    queries = re.findall(r'createQuery\("(\w+)", \{\s*dataset: "(\w+)"', flash)
-    assert len(queries) == 10 and "The flash report's ten queries" in text(page)
-    for name, dataset in queries:
-        assert re.search(rf"<code[^>]*>{name}</code>", page), name
-        assert dataset in page, dataset
 
 
 def test_the_frontend_page_says_what_the_headless_code_does() -> None:
