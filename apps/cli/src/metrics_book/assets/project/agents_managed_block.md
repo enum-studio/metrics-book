@@ -458,6 +458,10 @@ private detail in either.
 
 - Read `mb tags show <tag> --json` before you tag a column, and follow its
   `applies_when` and `not_examples`.
+- Tag what points to a person together with other columns too, such as a
+  postcode, a birth date or a rare job title. Readers can list the rows behind
+  a number, and a list of one or two rows shows every untagged column in full.
+  `hidden: true` on an AML field only keeps it off screens; a tag protects it.
 - Only declared tags are masked: nothing is inherited at runtime. Write the
   tag on every column that carries the value, in its YAML:
   `meta: { policy_tags: [pii] }`. `meta: { pii: true }` counts as `pii` where
@@ -686,6 +690,15 @@ have not happened. Name the fact date of the dataset's actuals, such as
 refuses a field that is not a date with `metric_values.freshness_not_date`,
 and one that does not compile with every offered breakdown with
 `metric_values.unreachable_freshness`.
+
+`mb metric rows NAME --from 2026-08-01 --to 2026-08-31 --json` lists the rows
+behind one number of a metric; `get_metric_rows` does the same over MCP. Add
+the number's filters with `--filter`. `status` says whether the rows add up to
+it: never show the rows of `differs` or `none` as the number's, and give the
+reader `reason` instead. `--part` picks one side of a ratio and `--csv FILE`
+saves up to 50,000 rows. Pages open the same list on a click. Its columns come
+from the model: the key, the date, the value, then the visible dimensions in
+the order the model file lists them, so write the useful ones first.
 
 `mb query` reads the first page with `--page-size` and `--sort`.
 For every row, use `mb query --csv result.csv` with the query's dataset and

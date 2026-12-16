@@ -74,7 +74,9 @@ import {
 } from "./breakdown";
 import { BlockEmpty, BlockFailure, FilteredNoData } from "./state";
 import "./tiles.css";
-import { metricRefs, type BlockProps } from "./types";
+import { SeeRowsButton } from "../../rows/number";
+import { pageTarget } from "../../rows/open";
+import { metricRefs, type BlockProps, type Parameter } from "./types";
 
 export const tileData = (
   metric: MetricRef,
@@ -212,6 +214,7 @@ function Tile({
     <TileView
       metric={metric}
       filters={props.filters}
+      parameter={props.parameter}
       comparisonRead={
         deferComparison && descriptor !== null
           ? comparisonSparkQuery(source)
@@ -246,6 +249,7 @@ function LockedName({ metric }: { metric: MetricRef }) {
 function TileView({
   metric,
   filters,
+  parameter,
   data,
   error,
   brand,
@@ -254,6 +258,7 @@ function TileView({
 }: {
   metric: MetricRef;
   filters: PageFilters;
+  parameter: Parameter;
   data?: TileSummary;
   comparisonRead?: ReturnType<typeof comparisonSparkQuery>;
   error: unknown;
@@ -477,6 +482,11 @@ function TileView({
           format={format}
           brand={brand}
           toDate={toDate}
+        />
+      )}
+      {data.value !== null && (
+        <SeeRowsButton
+          target={pageTarget(metric, { label, filters, parameter })}
         />
       )}
       {breakdown !== undefined && (
@@ -708,6 +718,7 @@ function GroupedTiles({
       key={`${String(index)} ${metric.dataset}.${metric.metric}`}
       metric={metric}
       filters={props.filters}
+      parameter={props.parameter}
       data={tiles.data?.[index]?.data}
       error={tiles.data?.[index]?.error ?? tiles.error}
       brand={brand}

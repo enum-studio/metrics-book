@@ -1695,6 +1695,13 @@ export type QueryMasking = {
   ): { query_column: QueryColumn; masked_fields: MaskedField[] } | undefined;
   /** The tags an output field carries that this caller sees in the clear. */
   unmaskedTags(name: string): string[];
+  /**
+   * The masked tags an output's value is worked out from: those on the columns
+   * whose values reach it in the proved plan, and those of a field the query
+   * names that sit on no column. Undefined where the plan shows no column
+   * behind the output, so a caller reads it as not known.
+   */
+  behind(name: string): string[] | undefined;
   /** The decision to keep with a stored answer, for every later read of it. */
   stored(): StoredMasking;
 };
@@ -1856,6 +1863,9 @@ async function readMasking(
   let entries: MaskedField[] = [];
   let clear: string[][] = [];
   let headed = false;
+  // What each output of the headed plan reads, and the tags no column shows.
+  let valueReads = new Map<string, readonly string[]>();
+  let loose: readonly string[] = [];
   // The proof reads the same placements its key is built from (plan-proofs.ts).
   const prove = async (
     sql: string,
@@ -2008,6 +2018,10 @@ async function readMasking(
       );
       fieldNames = fields;
       headed = true;
+      valueReads = new Map(
+        outputs.map((output) => [fold(output.name), output.reads]),
+      );
+      loose = [...named.tags.keys()];
       // Which tags each field shows in the clear, so a later read of the
       // stored answer can name the field a tag it may no longer see sits on.
       clear = fields.map((name) => {
@@ -2112,6 +2126,26 @@ async function readMasking(
     },
     unmaskedTags(name) {
       return clear[fieldNames.indexOf(name)] ?? [];
+    },
+    behind(name) {
+      const reads = valueReads.get(planName(name)) ?? [];
+      if (reads.length === 0) return undefined;
+      const tags = new Set(loose);
+      for (const read of reads) {
+        const dot = read.indexOf(".");
+        const relation = { name: read.slice(0, dot) };
+        const column = read.slice(dot + 1);
+        for (const [from, byName] of [
+          [catalog.marts, catalog.byName],
+          [catalog.unfit, catalog.unfitByName],
+        ] as const)
+          // A relation the catalog cannot name may be any that has the column.
+          for (const tag of (
+            relationColumns(catalog, from, relation) ?? byName
+          ).get(column) ?? [])
+            tags.add(tag);
+      }
+      return [...tags].filter((tag) => masked.has(tag)).sort();
     },
     stored() {
       return {

@@ -337,7 +337,7 @@ def check_root(root: Path) -> list[dict[str, object]]:
                 "or remove access/anonymous.yml.",
             )
         for relative in worn.files if worn is not None else ():
-            if not (root / relative).exists():
+            if not (root / relative).is_file():
                 refuse(
                     "anonymous_not_sample_project",
                     relative,

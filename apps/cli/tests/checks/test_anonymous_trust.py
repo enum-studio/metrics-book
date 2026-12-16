@@ -318,11 +318,14 @@ def test_look_files_without_the_look_are_refused(sample_project: Path) -> None:
 @pytest.mark.parametrize(
     "relative", ["brand/fonts/figtree-500.woff2", "brand/fonts/figtree.LICENSE"]
 )
+@pytest.mark.parametrize("folder", [False, True], ids=["missing", "a_folder"])
 def test_a_look_with_a_file_missing_is_refused(
-    sample_project: Path, relative: str
+    sample_project: Path, relative: str, folder: bool
 ) -> None:
     put_on(sample_project, find_template("ecommerce"))
     (sample_project / relative).unlink()
+    if folder:
+        (sample_project / relative).mkdir()
     assert [(f["field"], f["value"]) for f in check_root(sample_project)] == [
         (relative, "missing")
     ]

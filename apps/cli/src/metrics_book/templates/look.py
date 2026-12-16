@@ -13,7 +13,7 @@ from itertools import dropwhile
 from pathlib import Path
 
 from metrics_book.brand import BRAND_FOLDER, edit
-from metrics_book.brand.assets import ensure_inside, safe_write
+from metrics_book.brand.assets import safe_write
 from metrics_book.dev.brand_image import checked_brand
 from metrics_book.output import codes
 from metrics_book.output.refusal import Refusal, RefusalError, refuse
@@ -87,7 +87,18 @@ def put_on(root: Path, template: Template) -> None:
         )
     # A link in any of these paths is refused before anything is read or written.
     for name in (STACK_FILE, *look.files):
-        ensure_inside(root, root / name)
+        for part in (root / name, *(root / name).parents):
+            if part == root:
+                break
+            if part.is_symlink():
+                linked = part.relative_to(root).as_posix()
+                raise refuse(
+                    codes.TEMPLATE_REFUSED,
+                    "mb writes through no symbolic link",
+                    field=linked,
+                    value="a symbolic link",
+                    suggestion=f"Replace {linked} with a copy of what it links to.",
+                )
     stack = root / STACK_FILE
     text = stack.read_text()
     # The look already on needs no reading of the brand, so a run puts back a file

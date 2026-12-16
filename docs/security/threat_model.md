@@ -632,6 +632,51 @@ file and grants no read or write operation.
   the values query. Both call the query service, each with its own Cerbos
   decision and audit pair. The lookup has no date range and returns at most
   1,000 rows. Selected members reach AQL only as quoted scalar literals.
+- `POST /api/v1/metrics/{name}/rows` and MCP's `get_metric_rows` (rows behind a
+  number, 16 December 2026) check their own credential before validation, and
+  the route refuses a cross-site request as the values route does. They change
+  nothing. `apps/api/src/services/metric-rows.ts` plans the list from the
+  published definition and sends each query through `queryDataset` as the
+  caller, so Cerbos, row rules, masks and the audit are those of
+  `POST /api/v1/query`. It takes a metric, a part and field filters, never AQL.
+  - Nothing is widened. A list the caller could not query is refused, and the
+    answer says why. A metric they may not see answers like a missing one, and
+    one whose definition is withheld, or that is built on such a metric, has
+    no list and no parts.
+  - Four rules are stricter than a query, since one row of a total can be one
+    person's value: no list when the value or a condition of the number reads a
+    tag masked for the caller, when
+    a filter picks rows by a masked column, or when the key's mask cannot name
+    a row. A masked column whose mask cannot name a row is left out.
+  - Under `aggregates: allowed` a query may show and filter on a total over a
+    masked column, so the proof alone does not keep one out of a list. Every
+    filter the caller sends, the period included, is checked before anything is
+    listed: a masked or locked field, a measure, and a field the catalog does
+    not show give no list. A masked dimension with a definition of its own may
+    hold such a total (`dimensionalize`), so it is no column and no key. If a
+    column comes back unmasked while its field is masked for the caller, the
+    answer has no rows and no CSV link.
+  - A masked tag elsewhere on the model does not close a list. What the number
+    reads is the masked tags on the columns whose values reach it in the proved
+    plan (`QueryMasking.behind`), together with the tags of every field its
+    definition names. Where the plan shows no such column, or the catalog does
+    not show such a field, any masked tag the plan touches closes it.
+  - `hidden` in AML is a display flag (`docs/decisions/semantic.md`). The
+    catalog's `rowSchema` reads hidden fields to find keys and foreign keys, in
+    the same visibility and audit scope as `getDataset`. A value that must not
+    be read per row needs a policy tag.
+  - Each query's audit row keeps the metric and its filters under
+    `after.rows_behind`. The values of a filter on a tagged field are left out.
+  - The public demo's visitor reaches the route through `isMetricRowsRequest`
+    on the door list (`apps/api/src/access/anonymous.ts`), under the query
+    allowance. The impersonation guard refuses it, unlike `POST /api/v1/query`:
+    `impersonation_record` has no place for the metric's filters. A declared
+    app's token does not reach it.
+  - Accepted: a list of one or two rows can point to a person through columns
+    nobody tagged, such as a city and a date. A query shows the same today.
+  Tests: `metric-rows_security_test.ts`, `metric-rows-layout.test.ts`,
+  `anonymous_security_test.ts`, `impersonation_security_test.ts` and the REST
+  authorization matrix.
 - `GET /api/v1/metrics/{dataset}/{metric}/bridge` and `.../drivers`
   (Metrics Book guides, 30 November 2026) check their own credential before
   validation and refuse a cross-site `Sec-Fetch-Site` as the values route

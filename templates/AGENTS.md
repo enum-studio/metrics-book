@@ -14,7 +14,7 @@ templates/ecommerce/
   transform/     the dbt project: base packages, the e-commerce marts
   semantic/      AML models, datasets, metrics, dimensions tagged term and area cards
   shell.yml      grouped page navigation and shared filters
-  pages/         built-in dashboard, entity and reading pages
+  pages/         data app, entity and reading pages
   actions/       declared record writes
   records/       entity notes and metric follow-ups
   alerts/        governed alert rules

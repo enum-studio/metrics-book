@@ -72,6 +72,7 @@ def shell_edits() -> list[str]:
         "shell_groups:ecommerce:Operational",
         "shell_groups:ecommerce:Overview",
         "shell_filters:ecommerce:channel",
+        "shell_filters:ecommerce:delivery",
         *(f"shell_guides:ecommerce:{page}" for page in document["guides"]["pages"]),
         *(f"shell_home:ecommerce:{name}" for name in document["home"]["metrics"]),
     ]
@@ -750,8 +751,10 @@ def test_install_keeps_record_types_owned_by_the_project(project: Path) -> None:
     assert {name for name in lock_files(project) if name.startswith("records/")} == {
         "records/annotation.yml",
         "records/budget.yml",
+        "records/order_follow_up.yml",
         "records/order_note.yml",
         "records/product_note.yml",
+        "records/reorder_decision.yml",
         "records/metric_follow_up.yml",
     }
     removed = run_templates("remove", project)

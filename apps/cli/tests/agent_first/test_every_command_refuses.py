@@ -249,6 +249,7 @@ REMOTE_ARGV = {
     "metric list": "metric list",
     "metric mine": "metric mine",
     "metric values": "metric values missing",
+    "metric rows": "metric rows missing",
     "dataset": "dataset missing",
     "term": "term missing",
     "lineage": "lineage missing",

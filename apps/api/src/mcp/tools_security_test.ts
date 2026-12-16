@@ -120,6 +120,7 @@ const ROLES = [
 const TOOLS = [
   "search",
   "get_metric",
+  "get_metric_rows",
   "draft_alert_rule",
   "get_dataset",
   "get_term",
@@ -656,7 +657,13 @@ function appWith(
     owners: createMetricOwnerReader({ pool: api }),
     now: () => new Date("2026-10-20T12:00:00Z"),
   });
-  return createApp({ ...application, ...services, pageService, recordService });
+  return createApp({
+    ...application,
+    ...services,
+    pageService,
+    recordService,
+    queryLimiter: limiter,
+  });
 }
 
 afterEach(async () => {
@@ -1371,7 +1378,9 @@ const labelArgs = (name: string) =>
     ? { name: labelName() }
     : name === "get_policy_tag"
       ? { name: tagName() }
-      : {};
+      : name === "get_metric_rows"
+        ? { name: fixture.ask.netSales }
+        : {};
 
 function cases(finance = false) {
   const name = finance ? fixture.finance : fixture.sales;
@@ -1927,6 +1936,7 @@ it("bounds deeply nested malformed echoes on every tool before service work", as
   for (const { name, field } of [
     { name: "search", field: "query" },
     { name: "get_metric", field: "name" },
+    { name: "get_metric_rows", field: "name" },
     { name: "get_dataset", field: "name" },
     { name: "get_term", field: "name" },
     { name: "trace_lineage", field: "node" },
@@ -1995,6 +2005,14 @@ it("rejects malformed tool inputs and caller-supplied identity before service wo
     ],
     ["get_metric", { name: "" }, "name"],
     ["get_metric", { name: "x".repeat(1025) }, "name"],
+    ["get_metric_rows", { name: "x".repeat(1025) }, "name"],
+    // It takes a metric and filters, never an expression.
+    ["get_metric_rows", { name: fixture.ask.netSales, aql: SALES }, "aql"],
+    [
+      "get_metric_rows",
+      { name: fixture.ask.netSales, page_size: 1001 },
+      "page_size",
+    ],
     ["search", { query: "sales", limit: "2" }, "limit"],
     ["search", { query: "sales", kinds: "metric" }, "kinds"],
     [

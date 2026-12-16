@@ -68,7 +68,7 @@ audience with allowed and refused access cases. Run `mb check`; report metadata,
 palette checks and anfra validation of every query must pass.
 Definitions change in git through review.
 
-The ecommerce template ships dashboards as native Pages. For a dashboard
+The ecommerce template ships its data apps as native Pages. For one
 built from blocks, follow [Build Pages](https://metricsbook.io/docs/guides/pages/).
 When building an HTML Data App, start from the pinned `build-data-app` skill
 and use governed [dataset metrics](../../../datasets/templates/ecommerce/ecommerce_sales.dataset.aml)

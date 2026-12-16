@@ -40,9 +40,10 @@ import {
   type TableLayout,
 } from "@metrics-book/charts/page-queries";
 import type { PageFilters } from "../../filters";
-import { scopedInput, type Parameter } from "../types";
+import { inputsOf, scopedInput, type Parameter } from "../types";
 import type { PageViewer } from "../../viewer";
 import { isLocked, LOCKED_TEXT } from "../../../shell/states";
+import { groupFilter, type RowsFilter } from "../../../rows/open";
 import {
   pagePart,
   partKey,
@@ -222,6 +223,20 @@ export type TableAnswer = {
   types: Record<string, string | null>;
   /** The metric columns the read left out, each with its refusal: their cells are empty. */
   withheld?: TableLayout["withheld"];
+  /**
+   * What a number's rows are read by: the dataset of a column without its own,
+   * the field each dataset's period is on, and the keys a Total of the shown
+   * rows is held to. An answer kept from before this has none.
+   */
+  behind?: {
+    dataset: string;
+    dates: Readonly<Record<string, string | null>>;
+    /** Every dimension the rows were grouped by, shown or not. */
+    groups: readonly string[];
+    /** Those of them read as text with no value as "": the segments and `mine`. */
+    blank: readonly string[];
+    narrow?: { field: string; operator: "is"; values: (string | boolean)[] };
+  };
   /** The dataset a column without its own reads from, beside `withheld`. */
   dataset?: string;
   /** The stored answer's CSV; null when `tableCsv` writes it from the rows. */
@@ -267,6 +282,63 @@ export function tableCsv({
   ]
     .map((line) => `${line.map(cell).join(",")}\r\n`)
     .join("");
+}
+
+/** The dimensions a table's rows were grouped by, and which read no value as "". */
+function groupedBy(
+  inputs: Readonly<Record<string, unknown>>,
+  groups: readonly string[],
+) {
+  const { mine, ...segments } = inputsOf(inputs.segments);
+  return {
+    groups,
+    blank: groups.filter(
+      (name) => Object.hasOwn(segments, name) || name === mine,
+    ),
+  };
+}
+
+/** Whether no two rows of an answer share their key, worked out once for all its cells. */
+const keyedOnce = new WeakMap<TableAnswer, boolean>();
+function namesEachRow(answer: TableAnswer): boolean {
+  const { rows, key } = answer;
+  const known = keyedOnce.get(answer);
+  if (known !== undefined) return known;
+  const once =
+    new Set(rows.map((each) => tableText(each[key]))).size === rows.length;
+  keyedOnce.set(answer, once);
+  return once;
+}
+
+/** The most rows one of a table's queries answers: a table that long may be cut. */
+const TABLE_ROWS = 50_000;
+
+/**
+ * The filters that find the rows behind one table row's numbers, or null where
+ * they cannot be said exactly. A row is every dimension it was grouped by. Its
+ * key alone says as much where no other row has it, and another dataset's
+ * numbers are read by the key alone.
+ */
+export function rowFilters(
+  row: TableRow,
+  answer: TableAnswer,
+  dataset: string | undefined,
+): RowsFilter[] | null {
+  const { rows, capped, key, types, behind } = answer;
+  if (behind === undefined) return null;
+  const alone =
+    (dataset !== undefined && dataset !== behind.dataset) ||
+    (!capped && rows.length < TABLE_ROWS && namesEachRow(answer));
+  const filters = (alone ? [key] : behind.groups).map((name) =>
+    // A moment and a JSON value have no literal, and a blank segment holds the
+    // rows without a value beside those whose value is blank.
+    ["datetime", "json"].includes(types[name] ?? "") ||
+    (behind.blank.includes(name) && row[name] === "")
+      ? null
+      : groupFilter(name, row[name]),
+  );
+  const found = filters.filter((filter) => filter !== null);
+  return found.length === filters.length ? found : null;
 }
 
 export const tableQuery = (
@@ -510,6 +582,17 @@ export const tableQuery = (
           capped,
           key: layout.key,
           formats,
+          behind: {
+            dataset: layout.dataset,
+            dates: Object.fromEntries(dated),
+            ...groupedBy(
+              inputs,
+              layout.fields
+                .map(({ name }) => name)
+                .filter((name) => !metrics.some((each) => each.name === name)),
+            ),
+            ...(rowsFilter !== undefined && { narrow: rowsFilter }),
+          },
           ...(withheld.length > 0 && { withheld, dataset: layout.dataset }),
           ...(over === "rows" && { totalsOf: main.rows.length }),
           ...(totalsMissing !== undefined && { totalsMissing }),

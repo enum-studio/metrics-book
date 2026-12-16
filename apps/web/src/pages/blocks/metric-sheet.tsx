@@ -41,6 +41,8 @@ import {
   statusChange,
 } from "../../shell/status-chip";
 import { sentence } from "../../shell/text";
+import { RowsNumber } from "../../rows/number";
+import { pageTarget } from "../../rows/open";
 import type { PageFilters } from "../filters";
 import { tileQuery } from "./data";
 import {
@@ -224,9 +226,19 @@ function SheetValue({
           className={`${status === null ? "" : "mb-kpi-value "}text-title look-numbers tabular-nums`}
         >
           <StatusChip status={status} figure={showsFigure(value, format)}>
-            {value === null
-              ? "No value"
-              : formatValue(value, format, brand.data)}
+            {value === null ? (
+              "No value"
+            ) : (
+              <RowsNumber
+                target={pageTarget(reference, {
+                  label: tile.data.label,
+                  filters,
+                  parameter,
+                })}
+              >
+                {formatValue(value, format, brand.data)}
+              </RowsNumber>
+            )}
           </StatusChip>
         </strong>
         {status !== null

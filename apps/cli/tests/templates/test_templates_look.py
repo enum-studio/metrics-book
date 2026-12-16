@@ -98,7 +98,12 @@ def test_a_link_is_never_written_through(
     assert code == 1, document
     refusals = document["refusals"]
     assert isinstance(refusals, list)
-    assert {each["code"] for each in refusals} == {"brand.symlink"}
+    assert [(each["code"], each["field"]) for each in refusals] == [
+        ("template.refused", linked)
+    ]
+    assert refusals[0]["suggestion"] == (
+        f"Replace {linked} with a copy of what it links to."
+    )
     if linked == "brand":
         assert list(target.iterdir()) == []
     else:

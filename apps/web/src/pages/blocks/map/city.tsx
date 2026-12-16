@@ -49,7 +49,7 @@ import { Presenting } from "../../preview-context";
 import { Photo, type Photos } from "./photo";
 import { useFullScreen } from "./full-screen";
 import { Range, type Limit } from "./range";
-import { Grip, sheetHeight, type Stand } from "./sheet";
+import { Grip, sheetHeight, useSheetSwipe, type Stand } from "./sheet";
 import { placeCounts, shownPlace, type Place } from "./place";
 import "./city.css";
 
@@ -210,7 +210,10 @@ export function City({
   const root = useRef<HTMLDivElement>(null);
   const map = useRef<CityMapHandle>(null);
   const panel = useRef<HTMLElement>(null);
-  const [beside, setBeside] = useState(true);
+  // Unknown until the block is measured: the map is drawn once, for the room
+  // the list leaves it, so it waits for that.
+  const [wide, setWide] = useState<boolean>();
+  const beside = wide ?? true;
   const [height, setHeight] = useState(0);
   const [folded, setFolded] = useState(false);
   const [stand, setStand] = useState<Stand>("half");
@@ -233,7 +236,7 @@ export function City({
     const element = root.current;
     if (element === null) return;
     const measure = () => {
-      setBeside(element.clientWidth >= BESIDE);
+      setWide(element.clientWidth >= BESIDE);
       setHeight(element.clientHeight);
     };
     measure();
@@ -251,12 +254,22 @@ export function City({
     root.current?.toggleAttribute("data-dragging", dragging);
   }, []);
   const standAt = (next: Stand) => {
-    drawSheet(sheetHeight(next, height), false);
+    drawSheet(sheetHeight(next, height, opened !== null), false);
     setStand(next);
   };
   useLayoutEffect(() => {
-    drawSheet(sheetHeight(stand, height), false);
-  }, [drawSheet, stand, height]);
+    drawSheet(sheetHeight(stand, height, opened !== null), false);
+  }, [drawSheet, stand, height, opened]);
+  const sheetProps = {
+    stand,
+    block: height,
+    open: opened !== null,
+    onDrag: (to: number) => {
+      drawSheet(to, true);
+    },
+    onStand: standAt,
+  };
+  useSheetSwipe(panel, sheet, sheetProps);
   const raise = () => {
     if (sheet) standAt("full");
   };
@@ -490,40 +503,43 @@ export function City({
       data-layout={beside ? "beside" : "stacked"}
       data-still={still ? "" : undefined}
       data-sheet={sheet ? "" : undefined}
+      data-raised={sheet && stand === "full" && open !== null ? "" : undefined}
       data-folded={beside && folded ? "" : undefined}
       data-fills-screen={full ? "" : undefined}
       aria-busy={busy}
     >
       <div className="city-map">
-        <Suspense
-          fallback={
-            // A page is not settled, so not exported, while its map's code loads.
-            <div data-custom-settled="pending" className="city-loading">
-              <Loading what="the map" />
-            </div>
-          }
-        >
-          <CityMap
-            ref={map}
-            tiles={tiles}
-            points={shown}
-            view={view}
-            lowest={lowest}
-            categories={categories}
-            text={text}
-            start={start}
-            padding={padding}
-            open={open}
-            hot={find(hot)}
-            label={`${metricName} on a map of ${everywhere ? "every place" : standing}. The points in view are listed beside it.`}
-            onBounds={setBounds}
-            onHover={onHover}
-            onOpen={openPoint}
-            onMissing={setMissing}
-            still={still}
-            onUnable={onUnable}
-          />
-        </Suspense>
+        {wide !== undefined && (
+          <Suspense
+            fallback={
+              // A page is not settled, so not exported, while its map's code loads.
+              <div data-custom-settled="pending" className="city-loading">
+                <Loading what="the map" />
+              </div>
+            }
+          >
+            <CityMap
+              ref={map}
+              tiles={tiles}
+              points={shown}
+              view={view}
+              lowest={lowest}
+              categories={categories}
+              text={text}
+              start={start}
+              padding={padding}
+              open={open}
+              hot={find(hot)}
+              label={`${metricName} on a map of ${everywhere ? "every place" : standing}. The points in view are listed beside it.`}
+              onBounds={setBounds}
+              onHover={onHover}
+              onOpen={openPoint}
+              onMissing={setMissing}
+              still={still}
+              onUnable={onUnable}
+            />
+          </Suspense>
+        )}
         {bar}
         {!still && !presenting && (
           <button
@@ -618,16 +634,7 @@ export function City({
           else if (stand === "peek") standAt("half");
         }}
       >
-        {sheet && (
-          <Grip
-            stand={stand}
-            block={height}
-            onDrag={(to) => {
-              drawSheet(to, true);
-            }}
-            onStand={standAt}
-          />
-        )}
+        {sheet && <Grip {...sheetProps} />}
         {open === null ? (
           <div className="city-scroll">
             <header

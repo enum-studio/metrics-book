@@ -42,7 +42,7 @@ The app stays connected for up to 30 days and renews its own sign-in. Signing ou
 
 The agent asks as you. It reads the metrics, dimensions and data your roles let you read, and nothing else. A number hidden from you is hidden from it too.
 
-It reads each metric's definition before it answers, so it uses the same numbers as your dashboards.
+It reads each metric's definition before it answers, so it uses the same numbers as your data apps.
 
 ## Ask in your own words
 
