@@ -26,6 +26,7 @@ import {
   nodeAttrs,
   type RelationshipAnswer,
   relationshipAnswer,
+  type NodeAttrs,
   type TermAnswer,
   termAnswer,
 } from "./catalog-shapes.js";
@@ -555,22 +556,42 @@ const anchorOf = (
 };
 
 /**
- * What a dimension's description says after the summary its anchor carries.
- * Every dataset that lists the model sees a dimension one dataset's file
- * declares, whose text was written for that dataset's readers alone, so only
- * a dimension of the model itself gives its details.
+ * Whether one dataset's file declares this dimension. Every dataset that lists
+ * the model sees it, and its description was written for that one dataset's
+ * readers, so they get its summary alone. Only an explicit false says the
+ * model declares it; anything else counts as declared by a dataset.
  */
+const isOneDatasetsDimension = (row: NodeRow, attrs: NodeAttrs): boolean =>
+  row.kind === "dimension" && attrs.defined_in_dataset !== false;
+
+/** What a dimension's description says after the summary its anchor carries. */
 const detailsOf = (
   row: NodeRow,
   summary: string,
   text: Awaited<ReturnType<typeof metricText>>,
 ): { details?: string } => {
-  if (nodeAttrs.parse(row.attrs).defined_in_dataset !== false) return {};
+  if (isOneDatasetsDimension(row, nodeAttrs.parse(row.attrs))) return {};
   const whole = (text(row.description, row.id) ?? "").trim();
   const details = whole.startsWith(summary)
     ? whole.slice(summary.length).trim()
     : whole;
   return details === "" ? {} : { details };
+};
+
+/**
+ * A term's summary and definition. One dataset's dimension answers its summary
+ * as both, cut where its anchor cuts it, and never its description.
+ */
+const termTexts = (
+  row: NodeRow,
+  attrs: NodeAttrs,
+  text: Awaited<ReturnType<typeof metricText>>,
+): Pick<TermAnswer, "summary" | "definition"> => {
+  const summary = text(attrs.summary, row.id);
+  if (!isOneDatasetsDimension(row, attrs))
+    return { summary, definition: text(row.description, row.id) };
+  const short = summary?.slice(0, 240) ?? null;
+  return { summary: short, definition: short };
 };
 
 export function createCatalogService(deps: CatalogDeps): CatalogService {
@@ -2007,8 +2028,7 @@ function catalogService(
             kind: row.kind,
             name: row.name,
             label: row.label,
-            summary: text(attrs.summary, row.id),
-            definition: text(row.description, row.id),
+            ...termTexts(row, attrs, text),
             aliases: attrs.aliases.map((alias) => text(alias, row.id)),
             domain: attrs.domain,
             labels: attrs.labels,

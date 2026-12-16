@@ -23,6 +23,7 @@ from metrics_book.semantic_rules.rules import (
     metric_links,
     metric_sections,
 )
+from metrics_book.semantic_rules.terms import ALIASES_LINE
 from metrics_book.semantic_source import read_semantic_source
 from metrics_book_runner.artifacts import read_file
 from metrics_book_runner.catalog.graph import Edge, Graph, GraphError, Node
@@ -85,9 +86,12 @@ def description_attrs(
         }
     result: dict[str, object] = dict(sections)
     result["summary"] = re.split(r"(?<=[.!?])\s+", parts[0].strip(), maxsplit=1)[0]
+    # The aliases are the label's own line, as mb check reads them. What stands
+    # below it is prose, and every reader of the model is given the aliases.
+    line = ALIASES_LINE.search(description or "")
     result["aliases"] = [
         alias.strip()
-        for alias in sections.get("aliases", "").split(",")
+        for alias in (line[1] if line else "").split(",")
         if alias.strip().lower() not in ("", "none")
     ]
     return result
