@@ -17,15 +17,40 @@ DBT_PROJECT_FILE = "dbt_project.yml"
 PRUNED = {".git", ".venv", "node_modules", ".metrics_book", "transform/dbt_packages"}
 
 
+def _belongs_to_dbt(folder: Path) -> bool:
+    """Whether folder is in a project's transform or among dbt's installed packages,
+    where a .git is a package's own and starts no checkout."""
+    return "dbt_packages" in folder.parts or any(
+        each.name == "transform" and os.path.lexists(each.parent / "stack.yml")
+        for each in (folder, *folder.parents)
+    )
+
+
+def outermost_with(marker: str, path: Path) -> Path | None:
+    """The outermost folder at or above path that holds marker, in path's checkout.
+
+    A worktree can sit inside another checkout of its project, as coding agents'
+    do, so the walk up ends at the first checkout that holds marker. Only a checkout
+    the command runs in counts: a submodule below it must not hide the project.
+    """
+    found = None
+    for folder in (path, *path.parents):
+        if os.path.lexists(folder / marker):
+            found = folder
+        if (
+            found
+            and os.path.lexists(folder / ".git")
+            and Path.cwd().is_relative_to(folder)
+            and not _belongs_to_dbt(folder)
+        ):
+            break
+    return found
+
+
 def conventions_root(project: Path) -> Path:
     """The stack owning a dbt project, or its standalone conventions root."""
-    return next(
-        (
-            p
-            for p in reversed((project, *project.parents))
-            if (p / "stack.yml").is_file()
-        ),
-        project.parent if project.name == "transform" else project,
+    return outermost_with("stack.yml", project) or (
+        project.parent if project.name == "transform" else project
     )
 
 
@@ -36,14 +61,10 @@ def dbt_project_of(path: Path) -> Path | None:
     of its own, and the project is what dbt parses and builds.
     """
     path = Path(os.path.abspath(path))
-    for home in reversed([path, *path.parents]):
-        if os.path.lexists(home / "stack.yml"):
-            transform = home / "transform"
-            return transform if path.is_relative_to(transform) else None
-    for directory in reversed([path, *path.parents]):
-        if (directory / DBT_PROJECT_FILE).is_file():
-            return directory
-    return None
+    if home := outermost_with("stack.yml", path):
+        transform = home / "transform"
+        return transform if path.is_relative_to(transform) else None
+    return outermost_with(DBT_PROJECT_FILE, path)
 
 
 def _print(file: str, refusal: Refusal) -> None:
