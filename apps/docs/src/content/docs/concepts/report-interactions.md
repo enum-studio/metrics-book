@@ -36,7 +36,7 @@ Each pattern shows the interaction working, and its "Copy magic" button copies a
 
 - **Rows behind a number.** anfra's own "View underlying data" menu item needs a plugin that Metrics Book does not load. Your agent lists the rows with a second query, which keeps your row rules and masks.
 - **Images.** A report runs in a sandboxed frame and shows only images stored inside the report itself. It cannot load one from another site.
-- **Opening another page.** A report cannot open one. Use a `table` or `map` block on a Page, where each row or point links to its own page.
+- **Opening another page.** A report cannot open one. Use a Page: each row of a `table` and point of a `map` links to its own page, and a `custom` block with `link` opens one too.
 
 `mb help reports` tells your agent which pattern fits which question.
 

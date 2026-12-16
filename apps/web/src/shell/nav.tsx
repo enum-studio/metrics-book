@@ -970,7 +970,7 @@ export function NavigationSpace() {
 }
 
 /**
- * "Sources" or "Guides / Read a dashboard": the section the page belongs
+ * "Sources" or "Guides / Read a data app": the section the page belongs
  * to, a link to its own page, and on a guide the guide's title. On that page
  * the bar carries the name and the page's large heading steps aside
  * (`shell.tsx` marks the root when they match).

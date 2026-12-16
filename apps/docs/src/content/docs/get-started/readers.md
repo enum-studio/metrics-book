@@ -8,7 +8,7 @@ description: For the people who read the numbers. Sign in, open your team's page
 Sign in with your own account. Your home shows the pages your team works from, and every number on them is the governed metric your team agreed on.
 
 - [Find your way around](/docs/use/find-your-way/)
-- [Read a dashboard](/docs/use/dashboards/)
+- [Read a data app](/docs/use/dashboards/)
 - [Follow your goals](/docs/use/goals/)
 
 ## Ask Claude or ChatGPT about the numbers
@@ -35,4 +35,4 @@ Follow a metric, and choose how alerts reach you.
 
 ## For the people who build it
 
-The features behind these screens, and how a project sets them up: [Dashboards](/docs/features/dashboards/), [Metric catalog](/docs/features/metric-catalog/), [Alerts and notifications](/docs/guides/notifications/) and [Connect through MCP](/docs/guides/connecting-mcp/).
+The features behind these screens, and how a project sets them up: [Data apps](/docs/features/data-apps/), [Metric catalog](/docs/features/metric-catalog/), [Alerts and notifications](/docs/guides/notifications/) and [Connect through MCP](/docs/guides/connecting-mcp/).
