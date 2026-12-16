@@ -88,7 +88,10 @@ confirm: false
 ```
 
 `connections/<name>.yml` declares an HTTPS origin, allowed HTTP operations
-and secret names declared in `secrets.yml`, with `used_by: [jobs]`.
+and secret names declared in `secrets.yml`, with `used_by: [jobs]`. `auth`
+says how they are sent: named headers, Basic, a secret webhook URL or a
+body signature. `headers` are public and may hold `{send_id}`. A path may
+hold `{entity_key}`, and an action that sends a `DELETE` sets `confirm: true`.
 `alerts/<name>.yml` declares a metric threshold or period change and optional
 follow-up records. Run `mb check` after editing any of these files.
 Definitions change in git. These declarations do not execute writes.
