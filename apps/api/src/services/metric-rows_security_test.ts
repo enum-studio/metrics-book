@@ -186,15 +186,7 @@ function service(
     semanticSourceDigest: fixtureSemanticDigest(),
     fixedCalendarSource: false,
     rowRules,
-    // As the build writes them: the rule's table is found through the date.
-    rowJoins: () => [
-      {
-        from_table: `marts.${ORDERS}`,
-        from_column: "order_created_date",
-        to_table: "marts.dim_ecommerce_high_level__dates",
-        to_column: "calendar_date",
-      },
-    ],
+    rowJoins: () => [],
   };
   const limiter = createRateLimiter(pool, {
     limit: 1000,
@@ -512,6 +504,20 @@ describe("a list is the reader's own query", () => {
     const { read } = service((name) => (name === dataset ? [rule] : []));
     const limited = (countries: string[]) =>
       caller(["viewer"], "person", { countries });
+    // No calendar row can be tied to the rule, so no query under one joins it.
+    expect(await read(limited(["DK"]), ORDER_COUNT)).toMatchObject({
+      status: "none",
+      rows: null,
+      reason: { code: "row_rules" },
+    });
+    // A project with row rules dates its metrics by the row's own date.
+    const { rows: nodes } = await migrator.query<{ values: object | null }>(
+      "select attrs->'values' as values from catalog_node where id = $1",
+      [`metric:${ORDER_COUNT}`],
+    );
+    await patch(`metric:${ORDER_COUNT}`, {
+      values: { ...nodes[0]?.values, date: `${ORDERS}.order_created_date` },
+    });
     const danish = await read(limited(["DK"]), ORDER_COUNT, {
       ...AUGUST,
       page_size: 1000,
@@ -523,6 +529,7 @@ describe("a list is the reader's own query", () => {
     expect(
       new Set(danish.rows?.records.map((record) => record[at ?? -1])),
     ).toEqual(new Set(["DK"]));
+    expect(Number(danish.value)).toBeGreaterThan(0);
     const none = await read(limited([]), ORDER_COUNT);
     expect(none.rows?.listed ?? 0).toBe(0);
   });

@@ -166,7 +166,10 @@ export const rowsAnswer = z.object({
           mask: z.enum(MASKS).nullable(),
         }),
       ),
-      /** Columns left out because their mask cannot name a row. */
+      /**
+       * Columns left out: their mask cannot name a row, or they would be
+       * joined on a masked field.
+       */
       hidden_columns: z.array(z.string()),
       records: z.array(z.array(z.union([z.string(), z.boolean(), z.null()]))),
       result_id: z.string(),
