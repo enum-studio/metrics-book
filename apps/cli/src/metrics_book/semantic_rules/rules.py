@@ -3,6 +3,7 @@
 """
 
 import re
+import unicodedata
 from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass
 from difflib import get_close_matches
@@ -58,6 +59,8 @@ ENCODED_BRACKET = re.compile(
     r"\\[\[\]]|%5[bd]|&(#0*9[13]|#x0*5[bd]|lbrack|rbrack|lsqb|rsqb);", re.I
 )
 LINE_LABEL = re.compile(r"^\*\*([^*\n]+):\*\*", re.MULTILINE)
+# A dimension's other names: the label's own line, whatever stands below it.
+ALIASES_LINE = re.compile(r"^\*\*Aliases:\*\*[ \t]*(.*)$", re.MULTILINE)
 OLD_LINES = {
     "Aliases": "move the content into **Also called:**",
     "Grain and filters": "move the content into Formula",
@@ -257,6 +260,9 @@ def check_aml(
                 )
             )
     found.extend(reading_problems(root, blocks, conventions, default_paths, exceptions))
+    found.extend(shared_name_problems(root, metrics, line="Also called"))
+    dimensions = [field for field in fields if field.kind == "dimension"]
+    found.extend(shared_name_problems(root, dimensions, line="Aliases"))
     return sorted(found, key=lambda problem: (problem.path, problem.line))
 
 
@@ -600,6 +606,102 @@ def _token_metric_links(text: str) -> set[str]:
 def metric_sections(text: str) -> dict[str, str]:
     parts = LINE_LABEL.split(text)
     return {parts[i]: parts[i + 1].strip() for i in range(1, len(parts), 2)}
+
+
+def metric_aliases(text: str) -> list[str]:
+    """The other names a metric's description gives it, as search and the catalog
+    read them: its **Also called:** section, else the sentence an older Definition
+    holds. A metric link is no name."""
+    sections = metric_sections(text)
+    names = (
+        sections["Also called"].split(",")
+        if "Also called" in sections
+        else [
+            name
+            for sentence in re.findall(
+                r"Also called ([^.]+)\.", sections.get("Definition", "")
+            )
+            for name in re.split(r",\s*|\s+or\s+", sentence)
+        ]
+    )
+    return [
+        name.strip() for name in names if name.strip() and not METRIC_LINK.search(name)
+    ]
+
+
+def same_name(name: str) -> str:
+    """What two names share when people read them as one: case, the width of a
+    character and the space around it do not tell them apart."""
+    return unicodedata.normalize("NFKC", name).casefold().strip()
+
+
+def dimension_aliases(text: str) -> list[str]:
+    """The other names a dimension's description gives it on its **Aliases:** line.
+    What stands below the line is prose, and `None` is no name."""
+    line = ALIASES_LINE.search(text)
+    return [
+        name.strip()
+        for name in (line[1] if line else "").split(",")
+        if name.strip().lower() not in ("", "none")
+    ]
+
+
+def shared_name_problems(
+    root: Path, fields: Sequence[AmlField], *, line: str
+) -> Iterator[Problem]:
+    """Each other name, from the description's **line:**, that points at two of the
+    metrics or two of the dimensions people can see: both write it, or it is the
+    other's label or key. Two datasets that write one dimension of a model write
+    the same field, as the catalog reads it."""
+    metrics = line == "Also called"
+    aliases_of = metric_aliases if metrics else dimension_aliases
+    # Each name as written, then every field that has it and as what.
+    holders: dict[str, tuple[str, dict[str, tuple[AmlField, str]]]] = {}
+    for field in fields:
+        if field.hidden:
+            continue
+        for name, how in (
+            (field.name, "name"),
+            (field.label or "", "label"),
+            *((alias, line) for alias in aliases_of(field.description or "")),
+        ):
+            if key := same_name(name):
+                held = holders.setdefault(key, (name, {}))[1]
+                held.setdefault(_qualified(field), (field, how))
+    for name, held in holders.values():
+        borrowing = [key for key, (_, how) in held.items() if how == line]
+        if len(held) < 2 or not borrowing:
+            continue
+        kind = "metric" if metrics else "field"
+        if len(borrowing) < len(held):
+            # Whoever has it as its label or key keeps it.
+            suggestion = f"Remove {name!r} from **{line}:** of " + ", ".join(borrowing)
+        else:
+            usually = "" if metrics else ", usually the dimension table's,"
+            suggestion = (
+                f"Keep {name!r} under **{line}:** of one {kind}{usually} and on the "
+                f"others remove it or write a name that says which {kind} it is"
+            )
+        listed = ", ".join(
+            f"{key} ({field.path.relative_to(root.parent)}:{field.start_line}, {how})"
+            for key, (field, how) in held.items()
+        )
+        first = held[borrowing[0]][0]
+        yield Problem(
+            first.path,
+            first.start_line,
+            f"{name!r} names {len(held)} {kind}s: {listed}; {suggestion}",
+            codes.SEMANTIC_NAME_SHARED,
+            f"description.{line}",
+            name,
+            f"A name people use for a {kind} points at one {kind}",
+            suggestion,
+            name=f"{first.owner}.{first.name}",
+        )
+
+
+def _qualified(field: AmlField) -> str:
+    return f"{field.model or field.owner}.{field.name}"
 
 
 def dimension_sentences(

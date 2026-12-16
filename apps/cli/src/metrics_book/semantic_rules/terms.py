@@ -6,7 +6,6 @@ points at. The schema says the rest, and those rules run once the frontmatter ke
 Also the reading of YAML with line numbers that the `_meta.yaml` rules share.
 """
 
-import re
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass, replace
 from difflib import get_close_matches
@@ -22,13 +21,13 @@ from metrics_book.semantic_roots import TERM_SUFFIX, terms_folder_of
 from metrics_book.semantic_rules.aml import AmlBlock, AmlField, files_under
 from metrics_book.semantic_rules.rules import (
     Problem,
+    dimension_aliases,
     starts_with_sentence,
     template_key_problem,
     template_tag_of,
     words_of,
 )
 
-ALIASES_LINE = re.compile(r"^\*\*Aliases:\*\*[ \t]*(.*)$", re.MULTILINE)
 DELIMITER = "---"
 FRONTMATTER = f"needs frontmatter between {DELIMITER} lines, with name, aliases, "
 FRONTMATTER += "related and owner"
@@ -196,10 +195,8 @@ def spellings_of(dimension: AmlField) -> Iterator[Spelling]:
     yield Spelling(dimension.name, "the name in words", dimension)
     if dimension.label:
         yield Spelling(dimension.label, "the label", dimension)
-    aliases = ALIASES_LINE.search(dimension.description or "")
-    for alias in aliases[1].split(",") if aliases else []:
-        if alias.strip().lower() not in ("", "none"):
-            yield Spelling(alias, "an alias", dimension)
+    for alias in dimension_aliases(dimension.description or ""):
+        yield Spelling(alias, "an alias", dimension)
 
 
 def relatable_names(blocks: Sequence[AmlBlock]) -> dict[str, set[str]]:

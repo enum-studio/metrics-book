@@ -166,6 +166,7 @@ and add a line under Changes. Do not delete the row.
 | `semantic.moves_with_form` | current |
 | `semantic.moves_with_repeated` | current |
 | `semantic.moves_with_twice` | current |
+| `semantic.name_shared` | current |
 | `semantic.raw_sql_reads_beyond_arguments` | current |
 | `semantic.read_it_by_unknown` | current |
 | `semantic.section_aliases` | current |
@@ -1108,6 +1109,10 @@ owner and decides access; a label never does (`docs/decisions/access.md`).
 
 ## Changes
 
+- 2026-12-16: `semantic.name_shared` added. `mb check` refuses an **Also called**
+  name that two visible metrics share, or that is another visible metric's label
+  or key, and the same for the **Aliases** of two visible fields. The finding
+  lists every metric or field that has the name.
 - 2026-12-16: `semantic.ai_context_unread` added, a warning. anfra accepts
   `ai_context` and nothing reads it; the warning names the description section
   for the note.
@@ -1355,6 +1360,7 @@ Metric reading metadata refuses these forms:
 | semantic.section_form | Write nonempty sections once, in their documented order. |
 | semantic.section_generated | Remove the section because it is generated. |
 | semantic.section_aliases | Separate plain alias names with commas. |
+| semantic.name_shared | Give each **Also called** name to one visible metric in the project, and each of the **Aliases** to one visible field. It may not be another one's label or key either. That holds for fields of the same name on two models too: keep the aliases on one of them, usually the dimension table's. Case, character width and outer spaces do not tell names apart. |
 | semantic.section_comparison | Link a metric in every comparison sentence. |
 | semantic.section_link_unknown | Use an existing dimension or term. The finding suggests the nearest name. |
 | semantic.section_missing | A warning, not a refusal: write the listed sections of a critical or high importance metric. |
