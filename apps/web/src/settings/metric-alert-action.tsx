@@ -61,7 +61,7 @@ export function MetricAlertAction({
         }}
       >
         <Bell size={16} aria-hidden="true" />
-        <span className="button-words">Set up alert</span>
+        Set up alert
         <ChevronDown size={16} aria-hidden="true" />
       </button>
       {open && (

@@ -21,10 +21,9 @@ import { streetsQuery } from "./streets";
 import "../../../styles.css";
 
 /*
- * A page whose only block is a street map, and the page each place opens,
- * drawn by the app's own router from answers already in the cache. With
- * `?below` the page has a second block under its map. Only
- * map-page-browser.test.ts serves it.
+ * A page with a street map, and the page each place opens,
+ * drawn by the app's own router from answers already in the cache. Only
+ * phone-browser.test.ts serves it.
  */
 const TODAY = new Date().toISOString().slice(0, 10);
 const VISITS = { metric: "store_visits", dataset: "shop" };
@@ -95,12 +94,7 @@ const PAGE: Page = {
   parameter: null,
   sections: [
     {
-      blocks: [
-        { map: MAP },
-        ...(location.search.includes("below")
-          ? [{ prose: { text: "A note below the map." } }]
-          : []),
-      ],
+      blocks: [{ map: MAP }, { prose: { text: "A note below the map." } }],
     },
   ],
   exports: ["pdf", "pptx"],

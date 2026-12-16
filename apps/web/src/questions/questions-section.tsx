@@ -11,7 +11,6 @@ import {
   resourceQuestionsQuery,
   verifiedAnswersQuery,
   type QuestionKind,
-  type ResourceCounts,
   type VerifiedAnswer,
 } from "./data";
 import { answerCount, StatusPill } from "./parts";
@@ -54,15 +53,6 @@ export function questionKind(kind: ResourceKind): QuestionKind | null {
     kind === "report"
     ? kind
     : null;
-}
-
-/** "2 questions", from a resource's count. */
-export function questionsCount(counts: ResourceCounts | undefined) {
-  const total =
-    counts === undefined ? 0 : counts.open + counts.answered + counts.verified;
-  return total === 0
-    ? null
-    : `${String(total)} ${total === 1 ? "question" : "questions"}`;
 }
 
 /**

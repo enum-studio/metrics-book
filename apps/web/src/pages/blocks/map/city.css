@@ -112,14 +112,12 @@
 
 /* On touch the block's Add button (space.css) always shows. It stands in this
    row too, beside Full screen, as one more of the map's own buttons. The map
-   stands 1px inside the block, for its border (a map that is the page has
-   none), and an open place's raised page covers the row. */
+   stands 1px inside the block, for its border. An open place's raised page
+   covers the row. */
 @media (pointer: coarse) {
   .block-host:has(.city-screen) > .space-add {
-    inset-block-start: calc(10px + var(--city-edge, 1px));
-    inset-inline-end: calc(
-      var(--space-3) + 40px + var(--city-edge, 1px) + var(--space-2)
-    );
+    inset-block-start: 11px;
+    inset-inline-end: calc(var(--space-3) + 41px + var(--space-2));
     inline-size: 40px;
     block-size: 40px;
     border: 0;
@@ -127,7 +125,7 @@
     box-shadow: var(--shadow-float);
   }
   .block-host:has(.city[data-layout="beside"] .city-screen) > .space-add {
-    inset-block-start: calc(14px + var(--city-edge, 1px));
+    inset-block-start: 15px;
   }
   .block-host:has(.city[data-raised]) > .space-add {
     display: none;

@@ -43,10 +43,8 @@ import {
 import { BlockIdContext } from "./page-read";
 import { TrendStepsContext, type TrendSteps } from "./trend-steps";
 import { PageFailureNotices } from "./failures";
-import { isMapPage } from "./map-page";
 import "./dashboard.css";
 import "./guide.css";
-import "./map-page.css";
 import "./print.css";
 
 const SPAN = {
@@ -450,7 +448,6 @@ function PageBody({
     exportFormat === undefined;
   // A guide is read top to bottom like an article: one column, no folding.
   const guide = page.kind === "guide";
-  const mapPage = dashboard && waiting === undefined && isMapPage(page);
   const selectedSections = useMemo(
     () => exportSections(page, exportFormat),
     [page, exportFormat],
@@ -596,9 +593,7 @@ function PageBody({
           data-print={print === null ? undefined : ""}
         >
           {guide && <OnThisPage entries={contents} folded={false} />}
-          <div
-            className={guide ? "guide-main" : mapPage ? "map-page" : "contents"}
-          >
+          <div className={guide ? "guide-main" : "contents"}>
             <span hidden data-export-filters>
               {[
                 `${sentence(filters.period)}: ${filters.range.start} to ${filters.range.end}`,
