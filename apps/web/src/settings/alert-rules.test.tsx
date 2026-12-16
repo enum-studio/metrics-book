@@ -903,8 +903,26 @@ function settingsServer(start: typeof SETTINGS, cache: () => QueryClient) {
     onRequest: async ({ request }: { request: Request }) => {
       if (request.method === "PUT") {
         const body = (await request.clone().json()) as {
-          rule_channels: Record<string, string[] | null>;
+          muted?: boolean;
+          rule_channels?: Record<string, string[] | null>;
         };
+        if (body.rule_channels === undefined) {
+          sent.push(body);
+          cache().setQueryData<Alerts>(
+            personalAlertsQuery.queryKey,
+            (data) =>
+              data && {
+                ...data,
+                team_alerts: data.team_alerts.map((alert) => ({
+                  ...alert,
+                  muted: body.muted === true,
+                })),
+              },
+          );
+          return new Response(JSON.stringify({ muted: body.muted }), {
+            headers: { "content-type": "application/json" },
+          });
+        }
         sent.push(body.rule_channels);
         const next = new Map(Object.entries(stored.rule_channels));
         for (const [name, channels] of Object.entries(body.rule_channels))
@@ -1007,4 +1025,45 @@ it("shows a team alert off when no channel is left, and turns it on", async () =
     server.stop();
   }
   expect(server.sent).toEqual([{ team_rule: null }]);
+});
+it("clears both the mute and the empty channel list in one press", async () => {
+  const settings = {
+    ...SETTINGS,
+    rule_channels: { team_rule: [] } as typeof SETTINGS.rule_channels,
+  };
+  let cache = new QueryClient();
+  const server = settingsServer(settings, () => cache);
+  const data = structuredClone(TEAM_DATA);
+  Object.assign(data.team_alerts[0] ?? {}, { muted: true });
+  try {
+    await openAt("/settings/alerts", (client) => {
+      cache = client;
+      client.setQueryData(notificationSettingsQuery.queryKey, settings);
+      client.setQueryData(personalAlertsQuery.queryKey, data);
+    });
+    const found = () => {
+      const input = document.querySelector<HTMLInputElement>(
+        'section[aria-label="Finance team"] input[role="switch"]',
+      );
+      if (!input) throw new Error("Missing switch");
+      return input;
+    };
+    expect(found().checked).toBe(false);
+    await act(async () => {
+      found().click();
+      await vi.waitFor(() => {
+        expect(server.sent).toHaveLength(2);
+      });
+    });
+    await act(async () => {
+      await vi.waitFor(() => {
+        expect(found().checked).toBe(true);
+      });
+    });
+  } finally {
+    server.stop();
+  }
+  expect(server.sent).toHaveLength(2);
+  expect(server.sent).toContainEqual({ muted: false });
+  expect(server.sent).toContainEqual({ team_rule: null });
 });

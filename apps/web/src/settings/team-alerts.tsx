@@ -90,11 +90,13 @@ function TeamRow({
   const mute = useMutation({
     mutationFn: () => muteTeamAlert(alert),
     onSuccess: async () => {
-      notice(
-        alert.muted
-          ? `You get ${label} again`
-          : `Muted ${label} for you. The rest of ${sentence(alert.team)} still gets it.`,
-      );
+      // Unmuting is not "you get it" while no channel is left to send it by.
+      if (!alert.muted)
+        notice(
+          `Muted ${label} for you. The rest of ${sentence(alert.team)} still gets it.`,
+        );
+      else if (notify.channels(alert.name).length > 0)
+        notice(`You get ${label} again`);
       await refresh();
     },
   });
