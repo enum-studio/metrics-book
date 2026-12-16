@@ -38,6 +38,24 @@ RUN WAREHOUSE_READER_DATABASE_URL=postgres://warehouse_reader@postgres.railway.i
     mbr write-data-source --out /tmp/out \
     && find /tmp/out -type f -exec chmod 0444 {} +
 
+# Extract the pinned helpers on an empty project with no network or project
+# credentials. Copy only the executables into the serving image.
+# anfra-node also unpacks the Rust engine's library, into its temp folder. The
+# second validate runs from that folder made read-only, as the image holds it,
+# so a library that does not load stops the build.
+FROM ${BASE_IMAGE} AS sidecars
+USER 1000:1000
+WORKDIR /tmp/anfra-bootstrap
+RUN --network=none export ANFRA_HOME=/tmp/anfra-unpack ANFRA_NO_UPDATE_NOTIFIER=1 ANFRA_QUERY_CACHE_ENABLED=0 \
+    ANFRA_NODE_ENV_ANFRA_AML_ENGINE=rust ANFRA_NODE_ENV_TMPDIR=/tmp/anfra-rust \
+  && mkdir -m 0700 /tmp/anfra-rust \
+  && anfra validate \
+  && chmod -R u=rX,go= /tmp/anfra-rust \
+  && anfra validate \
+  && anfra ingest \
+  && test -x /tmp/anfra-unpack/sidecars/anfra-node-* \
+  && test -x /tmp/anfra-unpack/sidecars/anfra-canal-*
+
 FROM ${BASE_IMAGE} AS project
 # The user compose runs this image as, stated here too so a layer cannot make it
 # root and a scan sees a non-root image.
@@ -91,23 +109,18 @@ USER 1000:1000
 COPY --chown=1000:1000 secrets /project/secrets
 ENTRYPOINT ["with_secrets.sh", "anfra", "--", "anfra_render.sh", "/usr/bin/tini", "--", "anfra"]
 ENV ANFRA_HIDE_ERROR_CAUSES=0 ANFRA_QUERY_CACHE_ENABLED=0
+# anfra compiles with its Rust engine, whose library it loads from here and not
+# from /tmp, which runs no files. anfra-node refuses a library its own user does
+# not own (docs/decisions/anfra.md, "The Rust engine is on").
+COPY --from=sidecars --chown=1000:1000 --chmod=u=rX,go= /tmp/anfra-rust/ /opt/anfra-rust/
+RUN chmod 0500 /opt/anfra-rust
+ENV ANFRA_NODE_ENV_ANFRA_AML_ENGINE=rust ANFRA_NODE_ENV_TMPDIR=/opt/anfra-rust
 CMD ["serve", "--no-apps", "--no-mcp", "--addr", "0.0.0.0:7878"]
 
 # /repo/.anfra is root-owned and 0555 from the project stage, so UID 1000 can
 # traverse to the read-only files it holds.
 FROM project AS railway
 COPY --from=data_source --chown=0:0 /tmp/out/ /repo/.anfra/
-
-# Extract the pinned helpers on an empty project with no network or project
-# credentials. Copy only the executables into the serving image.
-FROM ${BASE_IMAGE} AS sidecars
-USER 1000:1000
-WORKDIR /tmp/anfra-bootstrap
-RUN --network=none export ANFRA_HOME=/tmp/anfra-unpack ANFRA_NO_UPDATE_NOTIFIER=1 ANFRA_QUERY_CACHE_ENABLED=0 \
-  && anfra validate \
-  && anfra ingest \
-  && test -x /tmp/anfra-unpack/sidecars/anfra-node-* \
-  && test -x /tmp/anfra-unpack/sidecars/anfra-canal-*
 
 # Keep compose last so a build without --target still uses the shared manifest.
 # Docker gives a new volume the owner and mode of the image's folder it covers,

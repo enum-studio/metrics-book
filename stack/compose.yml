@@ -250,6 +250,8 @@ services:
       # reads them; all stay in anfra's log too (docs/decisions/anfra.md).
       ANFRA_HIDE_ERROR_CAUSES: "0"
       ANFRA_QUERY_CACHE_ENABLED: "0"
+      # The image sets rust. Set ts here to go back without a new image.
+      ANFRA_NODE_ENV_ANFRA_AML_ENGINE:
     # That log quotes failing queries and paths, so it may not grow without end.
     logging:
       driver: json-file

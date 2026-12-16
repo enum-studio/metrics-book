@@ -21,11 +21,14 @@ import json
 import os
 import shutil
 import subprocess
+import time
 from collections.abc import Iterator
+from functools import partial
 from pathlib import Path
 
 import pytest
 import testkit
+import yaml
 from cli_support import docker, resource_prefix
 from dev_support import COMMIT
 
@@ -520,6 +523,69 @@ def test_anfra_image_has_sops_name_filter_tools(sops_images: dict[str, str]) -> 
     )
     assert result.returncode == 0, result.stderr
     assert result.stdout.strip() == "4"
+
+
+# Every native library anfra-node has mapped, or "none".
+ADDONS = """for process in /proc/[0-9]*; do
+  case "$(tr '\\0' ' ' < "$process/cmdline" 2> /dev/null)" in
+    /home/anfra/.anfra/sidecars/anfra-node-*)
+      grep -oE '/[^ ]+[.]node' "$process/maps" | sort -u | grep . || echo none ;;
+  esac
+done"""
+
+
+@pytest.mark.parametrize("engine", [None, "ts"])
+def test_anfra_compiles_with_rust_from_a_library_it_cannot_change(
+    sops_images: dict[str, str], tmp_path: Path, repo_root: Path, engine: str | None
+) -> None:
+    (tmp_path / "data_sources.yml").write_text(
+        "data_sources:\n  serve:\n    type: duckdb\n"
+        "    connection:\n      path: ':memory:'\n"
+    )
+    tmp_path.chmod(0o755)
+    compose = yaml.safe_load((repo_root / "stack/compose.yml").read_text())
+    service = compose["services"]["anfra"]
+    name = f"{resource_prefix()}-anfra-engine-{engine or 'default'}"
+    setting = "ANFRA_NODE_ENV_ANFRA_AML_ENGINE"
+    assert service["environment"][setting] is None
+    # As compose runs it; only the entrypoint's secrets step is left out.
+    docker(
+        *("run", "--detach", "--name", name, "--network", "none", "--read-only"),
+        *(f"--label={key}={value}" for key, value in resource_labels().items()),
+        *("--cap-drop", "ALL", "--security-opt", "no-new-privileges:true"),
+        *("--memory", "2g", "--pids-limit", "512"),
+        *(word for mount in service["tmpfs"] for word in ("--tmpfs", mount)),
+        *("--volume", f"{tmp_path}:/data/anfra_config:ro"),
+        *(("--env", f"{setting}={engine}") if engine else ()),
+        *("--entrypoint", "/usr/bin/tini", sops_images["anfra"]),
+        *("--", "anfra", *service["command"]),
+    )
+    try:
+        inside = partial(docker, "exec", name)
+        deadline = time.monotonic() + 60
+        while True:
+            try:
+                inside("anfra", "status")
+                break
+            except AssertionError:
+                if time.monotonic() > deadline:
+                    raise
+                time.sleep(0.5)
+        assert "valid: true" in inside("anfra", "validate")
+        folder = "/opt/anfra-rust"
+        held = inside("find", folder, "-printf", "%y %U %m %p\n").splitlines()
+        (top, library) = sorted(held)
+        assert top == f"d 1000 500 {folder}"
+        assert library.startswith(f"f 1000 400 {folder}/")
+        loaded = inside("sh", "-c", ADDONS).split()
+        assert loaded == (["none"] if engine == "ts" else [library.split()[-1]])
+        mounts = inside("cat", "/proc/mounts").splitlines()
+        (root,) = (line.split()[3] for line in mounts if line.split()[1] == "/")
+        (scratch,) = (line.split()[3] for line in mounts if line.split()[1] == "/tmp")
+        assert "ro" in root.split(",")
+        assert "noexec" in scratch.split(",")
+    finally:
+        docker("rm", "--force", "--volumes", name)
 
 
 def test_database_project_image_preserves_readonly_service_declarations(

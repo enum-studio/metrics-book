@@ -105,6 +105,7 @@ NOT_SECRETS = {
     "ANFRA_URL": "anfra's address on the internal query network",
     "ANFRA_HIDE_ERROR_CAUSES": "whether anfra hides query error causes",
     "ANFRA_QUERY_CACHE_ENABLED": "the core-owned result cache switch",
+    "ANFRA_NODE_ENV_ANFRA_AML_ENGINE": "which engine compiles AML, rust or ts",
     "ANFRA_QUERIES_IN_FLIGHT": "the anfra queries the api runs at once, from mb sizing",
     "ANFRA_PROCESSES": "the anfra processes at ANFRA_URL's host, from mb sizing",
     "ANFRA_MEMORY": "each anfra process's memory limit, from mb sizing",
