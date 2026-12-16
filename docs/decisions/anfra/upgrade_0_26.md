@@ -191,25 +191,26 @@ to 13). Durations are not measurements.
 | Every template metric and golden query of `anfra_upgrade_duckdb`, captured on 0.25.1 and on 0.26.0 from the same code and sample data | all 351 answers the same |
 | Grouped answers of `anfra_upgrade_grouped_duckdb` | 519 answers, equal to the pinned digest |
 | `MB_RECORD_WARNING_DECISIONS=1` sweep | all 10,954 pairs agree; counts and digests unchanged |
-| `MB_RECORD_ANFRA=1` cassette (metric values, template semantics, anfra check) | the same 427 calls and exit codes; answers differ only in `transform` and row order. 166 passed, 1 failed: `test_a_server_that_ignores_sigterm_is_killed`, which runs a fake anfra |
+| `MB_RECORD_ANFRA=1` cassette (metric values, template semantics, anfra check) | the same 427 calls and exit codes; answers differ only in `transform` and row order. One test failed while recording, `test_a_server_that_ignores_sigterm_is_killed`, which runs a fake anfra. The replay passed, all 167 |
 | `unique()` predictions against the pinned image | passed |
 | API: allowlist, one-compile path, passthrough, masked plans, row plans, masking, caller SQL, engine errors, the compiled SQL store | passed |
 | Image pins, credential render, serving through the real anfra, the eval image | passed |
 
-### The upgrade numbers test needs a repair of its own
+### The old engine in the upgrade tests
 
-`anfra_upgrade_duckdb` and its grouped twin do not pass as they stand, on
-0.25.1 either:
-- **The old engine cannot open today's marts.** The full mode compares with
-  anfra 0.14.2, whose DuckDB 1.4.2 reads storage versions up to 67. Publish has
-  written version 68 since 15 December (the native tables of
-  [serve_storage.md](../serve_storage.md)). Every query on that engine answers
-  `query_failed`.
-- **The pinned digest of the plain numbers is out of date.** On main with
-  0.25.1 they digest to `caf4bd55...`, and `stack/e2e/anfra_answers.json` pins
-  `2714fe00...`. 0.26.0 gives the same `caf4bd55...`, so the upgrade did not move
-  them.
+The full mode of `anfra_upgrade_duckdb` and `anfra_upgrade_grouped_duckdb` also
+asks anfra 0.14.2, and that half does not pass, whatever the pin:
+- **Plain numbers.** The first query on 0.14.2 was refused with `query_failed`,
+  and the capture stops there. DuckDB 1.4.2 in that image reads storage
+  versions up to 67, and publish has written 68 since 15 December (the native
+  tables of [serve_storage.md](../serve_storage.md)).
+- **Grouped answers.** The run was stopped before the old engine had finished.
+  All 519 answers of 0.26.0 were in by then, and they match the pinned digest.
 
-This change leaves the digest as it is: what moved it on main has to be found
-first (rule 15). The comparison above was made directly instead, by capturing
-the same 351 answers on both pins.
+The repair is a baseline that can read today's marts, such as the previous pin.
+It is a change of its own. The comparison that counts for this upgrade, 0.25.1
+against 0.26.0, was made directly, by capturing the same 351 answers on both.
+
+Both captures digest to `caf4bd55...`. On 15 December main still pinned
+`2714fe00...`; #660 renewed it to the same `caf4bd55...` and names the cause, a
+golden query that gave its first column a name (#409).
