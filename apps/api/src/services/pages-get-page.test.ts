@@ -481,7 +481,9 @@ it("names the page that lists an entity page's entities, where its reader may op
   });
   expect(await list(["page:overview", "page:customers"])).toBeUndefined();
   // A picture has nothing to press.
-  expect(await list([], { observePreviewCatalog: true })).toBeUndefined();
+  expect(
+    await list([], { observePreviewCatalog: () => Promise.resolve() }),
+  ).toBeUndefined();
 });
 
 it("asks whether the reader may query an entity page's datasets in the page's one check", async () => {

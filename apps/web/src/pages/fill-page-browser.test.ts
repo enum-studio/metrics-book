@@ -446,20 +446,14 @@ it.each([
     expect(await facts.locator("[data-masked-value]").count()).toBe(1);
     const top = await page.locator("#main").evaluate((main) => {
       const from = main.getBoundingClientRect().top;
-      const boxes = [
-        ...main.querySelectorAll(
-          ".page-crumb, h1, [data-entity-switcher], .hint-button, .page-status, .page-fact, .tabs a, .page-filters [data-filter], .views-line",
-        ),
-      ]
-        .map((each) => ({
-          name: each.className || each.tagName,
-          box: each.getBoundingClientRect(),
-        }))
-        .filter(({ box }) => box.width > 1 && box.left < innerWidth);
-      const block = main.querySelector("[data-block]");
-      return {
-        first: (block?.getBoundingClientRect().top ?? Infinity) - from,
-        over: boxes.flatMap(({ name, box: a }, at) =>
+      const over = (selector: string) => {
+        const boxes = [...main.querySelectorAll(selector)]
+          .map((each) => ({
+            name: each.getAttribute("class") ?? each.tagName,
+            box: each.getBoundingClientRect(),
+          }))
+          .filter(({ box }) => box.width > 1 && box.left < innerWidth);
+        return boxes.flatMap(({ name, box: a }, at) =>
           boxes
             .slice(at + 1)
             .filter(
@@ -470,11 +464,22 @@ it.each([
                 b.top < a.bottom - 1,
             )
             .map((other) => `${name} over ${other.name}`),
+        );
+      };
+      const controls =
+        "[data-entity-switcher], .tabs a, .page-filters [data-filter], .views-line";
+      const block = main.querySelector("[data-block]");
+      return {
+        first: (block?.getBoundingClientRect().top ?? Infinity) - from,
+        // The (?)'s clear target may reach over words, never over a control.
+        drawn: over(
+          `.page-crumb, h1, .hint-button svg, .page-status, .page-fact, ${controls}`,
         ),
+        pressed: over(`.hint-button, ${controls}`),
       };
     });
     expect(top.first).toBeLessThanOrEqual(most);
-    expect(top.over).toEqual([]);
+    expect([top.drawn, top.pressed]).toEqual([[], []]);
     expect(
       await page.evaluate(
         () =>

@@ -207,22 +207,26 @@ def test_check_counts_what_the_top_of_an_entity_page_reads(page_project: Path) -
         "datasets:\n  sales:\n    date: partners.partner_id\n"
     )
     trend = {"trend": {"metrics": ["number_of_partners"]}}
-    bare = {"page": "Partner", "subpages": ["notes"], "sections": []}
-    tab = "pages/partners/[partner]/notes.yml"
-    (page_project / tab).parent.mkdir()
-    (page_project / tab).write_text(
-        yaml.safe_dump(
-            {"page": "Notes", "sections": [{"blocks": [trend] * 39}]}, sort_keys=False
-        )
-    )
+    tab = page_project / "pages/partners/[partner]/notes.yml"
+    tab.parent.mkdir()
 
-    def counted() -> list[Any]:
+    def counted(trends: int) -> list[Any]:
+        blocks = [trend] * trends
+        tab.write_text(
+            yaml.safe_dump({"page": "Notes", "sections": [{"blocks": blocks}]})
+        )
         return [
             p.value for p in findings(page_project) if p.code == "page.too_many_queries"
         ]
 
     # The entity's own facts and the header's metric: two more than its 39.
     write(page_project, HEADER, subpages=["notes"])
-    assert counted() == [41]
-    (page_project / ENTITY).write_text(yaml.safe_dump(bare, sort_keys=False))
-    assert counted() == []
+    assert counted(39) == [41]
+    # Without a header only its name is read, where a block gives it one.
+    labelled = {"statement": {"label": "partners.partner", "dataset": "sales"}}
+    for blocks, count in (([], []), ([labelled], [41])):
+        page = {"page": "Partner", "subpages": ["notes"]}
+        (page_project / ENTITY).write_text(
+            yaml.safe_dump({**page, "sections": [{"blocks": blocks}]})
+        )
+        assert counted(40) == count

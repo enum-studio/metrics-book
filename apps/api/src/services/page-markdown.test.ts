@@ -910,7 +910,16 @@ it("writes an entity page's header as the screen shows it, masked where it is ma
     dataset: "sales",
     input: { filters: [{ field: "partners.partner_id", values: ["P-1"] }] },
   });
-  // The filters leave the entity out: nothing is said of it, and no "none".
+  // A metric is: it answers for the entity under the same filters as a block.
+  expect(reads[1]?.input).toMatchObject({
+    input: {
+      filters: [
+        { field: "partners.country", values: ["DK"] },
+        { field: "partners.partner_id", values: ["P-1"] },
+      ],
+    },
+  });
+  // No row for the entity: nothing is said of it, and no "none".
   entity = { result: { fields: [], records: [] } };
   expect(await markdown(principal, partner, {})).toContain(
     "# Sales\n\nNet sales: 123.4500.\n\nDaily",
