@@ -9,9 +9,17 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 Nothing yet.
 
-## 0.5.17 (2026-12-16)
+## 0.5.18 (2026-12-16)
 
-Project format 4. To upgrade: `mb upgrade 0.5.17`.
+Project format 4. To upgrade: `mb upgrade 0.5.18`.
+
+0.5.17 was tagged but never published: its images did not pass the vulnerability
+scan. Everything meant for it is in this release.
+
+**Patched images.** sops, age and supercronic are built with Go 1.27.5, which
+fixes CVE-2026-97044, 97047, 97048, 97049 and 97053. The api, jobs and anfra
+images carry Debian's fix for CVE-2026-150246
+([#721](https://github.com/enum-studio/metrics-book/pull/721)).
 
 **Before you upgrade.** These can ask something of an existing project:
 
