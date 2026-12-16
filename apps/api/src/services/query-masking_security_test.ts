@@ -908,6 +908,20 @@ describe("a function that reads a column the plan does not name (P-C1)", () => {
       [
         {
           ...empty,
+          filters: [
+            {
+              or: [
+                { filters: [{ field: C, operator: "is", values: ["c_1"] }] },
+              ],
+            },
+          ],
+        },
+        "input.filters[0].or[0].filters[0].field",
+        "sql_text",
+      ],
+      [
+        {
+          ...empty,
           conditions: [{ expr: `sql_truefalse('starts_with', ${C}, 'c_1')` }],
         },
         "input.conditions[0].expr",
@@ -1687,6 +1701,7 @@ describe("a metric limited by dates inside the query", () => {
         filters: [inCountry, { ...inCountry, operator: "is_null", values: [] }],
       },
     ],
+    ["an or of groups", { filters: [{ or: [{ filters: [inCountry] }] }] }],
     [
       "a condition",
       { conditions: [{ expr: `${orders}.shipping_country_code is 'DK'` }] },
@@ -1746,10 +1761,16 @@ describe("a metric limited by dates inside the query", () => {
     // A structured filter on it, which the plan's proof sees as well.
     await withNodes([metricNode()], [], async () => {
       const { queries, asked } = services();
-      const filters = [
+      const customers = [
         { field: `${orders}.customer_id`, operator: "is", values: ["5"] },
       ];
-      for (const aql of [explore(one), alone])
+      const cases: [string, QueryTransforms["filters"]][] = [
+        [explore(one), customers],
+        [alone, customers],
+        // Inside an or group too, beside a group that names no masked field.
+        [alone, [{ or: [{ filters: customers }, { filters: [inCountry] }] }]],
+      ];
+      for (const [aql, filters] of cases)
         expect(
           await refusal(ask(aql, viewer(), queries, { ...none, filters })),
           aql,

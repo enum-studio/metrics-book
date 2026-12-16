@@ -2296,14 +2296,6 @@ Crossing: authorization questions, the api's reads and writes.
   starting a download. The server's fixed `query-result.csv` header stays;
   no report input selects that header. The host's existing CSP permits the
   same-origin fetch and download. The report frame's CSP is unchanged.
-- The report host turns the SDK's `or` filter, its cross-filter, into one AQL
-  condition before the API sees it. Report code wrote that filter, so the host
-  accepts only a plain field name, three operators, dates and numbers in their
-  own grammar, and text escaped as a JSON string. It refuses the rest. This
-  keeps a picked value from changing the condition. It is not an access
-  boundary: report code can already send any AQL condition. The API still
-  refuses `or` filters, and it decides, scans, proves and audits the condition
-  like any other.
 - A CSV read asks Cerbos for `query`; there is no separate export permission.
 - A separate four-connection result pool serves writers and readers. CSV
   admits one stream per principal and two per deployment, refusing excess
@@ -3551,7 +3543,7 @@ explicit list (`and`, `or`, `not`, `in`, `is`, `between`, and `like`and`ilike` o
 Postgres raised "LIKE pattern must not end with escape character" on the
 lines scan before the rule's join), structured filter operators on an
 explicit list (pattern operators only with values holding no backslash),
-the pipe and the functions that cannot raise on a stored value
+in an `or` filter's groups as anywhere, the pipe and the functions that cannot raise on a stored value
 (`ROW_SAFE_FUNCTIONS`in`apps/api/src/semantic/row-scoped-aql.ts`: the
 aggregates, which run after the rules limit their rows, the date grains,
 the metric modifiers, `interval`up to 1000 years summed over the whole
@@ -5273,7 +5265,8 @@ passthrough_not_allowed` with the field and the function, after Cerbos and
   median included. No aggregate may be filtered or sorted on while the query
   names a field with such a masked tag, unless the tag's `aggregates` is
   `allowed`. A name counts in the AQL and in the parts of the structured input
-  anfra reads as AQL, never in a filter's values. It counts at the end of a
+  anfra reads as AQL, an `or` filter's groups included, never in a filter's
+  values. It counts at the end of a
   longer word too, unless that word is itself a listed field joined by an
   underscore (`plan_x` is no `x`); a field of another model with the same name
   counts, which masks more. One ad hoc measure takes neither: a listed metric
@@ -5290,8 +5283,8 @@ passthrough_not_allowed` with the field and the function, after Cerbos and
   `is` filters on a plain `model.field`, with a value and no modifier or
   aggregation, and an export's pinned periods of one date field as a
   condition. Each of their fields adds its tags as a field of the `where`
-  does. Any other operator or condition, a sort or a date drill keeps the
-  wider rule. A condition or filter on a field the catalog does not list,
+  does. Any other operator or condition, an `or` filter, a sort or a date
+  drill keeps the wider rule. A condition or filter on a field the catalog does not list,
   whose tag does not fit or sits on no column it reads adds every tag of its
   model and the ad hoc ones. The plan's proof runs on it unchanged, so a
   filter on a masked column is refused as before. Under a row rule the row
@@ -7019,7 +7012,7 @@ guard in Phase 7.
     misparses, for the writer and the lister alike. A step already had anfra's
     DuckDB parse its Parquet, in the same read-only container; the native file
     reader is other code in the same library. The worker's checks run on the
-    pinned DuckDB 1.5.6, the version anfra 0.26.0 runs too. The file is in
+    pinned DuckDB 1.5.6, the version anfra 0.25.1 runs too. The file is in
     DuckDB's 1.5 format, and a test refuses a format newer than the version
     anfra's probe recorded.
   - The record holds the copy's size and SHA-256, worked out over the bytes the

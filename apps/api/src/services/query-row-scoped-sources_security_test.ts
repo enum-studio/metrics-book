@@ -263,6 +263,66 @@ describe("AQL under a row rule, from every source", () => {
     expect(answer.result.records).toHaveLength(1);
   }, 60_000);
 
+  it("answers an or filter inside the rule, and reads its values as data", async () => {
+    const { queries } = services();
+    const country = `${order}.shipping_country_code`;
+    const is = (field: string, value: string) => ({
+      field,
+      operator: "is",
+      values: [value],
+    });
+    const ask = async (...groups: ReturnType<typeof is>[][]) => {
+      const answer = await queries.queryDataset(
+        denmark,
+        {
+          dataset,
+          aql: `explore { dimensions { country: ${country}, channel: ${order}.channel } measures { v: ${GROSS.metric} } }`,
+          input: {
+            filters: groups.length
+              ? [{ or: groups.map((filters) => ({ filters })) }]
+              : [],
+            conditions: [],
+            sorts: [],
+            dateDrills: [],
+          },
+        },
+        { requestId: randomUUID() },
+      );
+      return answer.result.records
+        .map((record) => JSON.stringify(record))
+        .sort();
+    };
+    const all = await ask();
+    const [first = "", second = ""] = all;
+    expect(all.length).toBeGreaterThan(2);
+    const channel = (row: string) => String((JSON.parse(row) as unknown[])[1]);
+    // Every country in a group of its own still answers Denmark's rows alone.
+    expect(await ask([is(country, "DK")], [is(country, "SE")])).toEqual(all);
+    expect(await ask([is(country, "SE")], [is(country, "DE")])).toEqual([]);
+    // A row matches any group, and every filter of that group.
+    expect(
+      await ask(
+        [is(country, "DK"), is(`${order}.channel`, channel(first))],
+        [is(`${order}.channel`, channel(second))],
+        [is(country, "SE"), is(`${order}.channel`, channel(all[2] ?? ""))],
+      ),
+    ).toEqual([first, second]);
+    // Text that reads as AQL matches no row and changes no filter.
+    for (const value of [
+      `\${${order}.channel}`,
+      `x" or true or ${order}.channel is "`,
+      "a\\",
+      "US$ 5 \u2028 O'Brien",
+    ])
+      expect(
+        await ask(
+          [is(`${order}.channel`, value)],
+          [is(`${order}.channel`, channel(first))],
+        ),
+        value,
+      ).toEqual([first]);
+  }, 120_000);
+
   it("scans what a reader adds to a page's or report's AQL", async () => {
     const { queries } = services();
     const aql = PLAIN;

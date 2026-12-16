@@ -115,3 +115,48 @@ test("a filter's values are data: quotes, long text and plain words pass", () =>
     }),
   ).toBeUndefined();
 });
+
+test("an or filter takes groups of field filters, and nothing beside them", () => {
+  const filter = { field: "orders.status", operator: "is", values: ["paid"] };
+  const group = { filters: [filter, filter] };
+  const accepts = (filters: unknown[]) =>
+    queryTransforms.safeParse({ ...base, filters }).success;
+  expect(accepts([filter, { or: [group, { filters: [filter] }] }])).toBe(true);
+  for (const refused of [
+    { or: [] },
+    { or: [{ filters: [] }] },
+    { or: [group, {}] },
+    { or: [{ filters: [{ or: [group] }] }] },
+    { or: [{ ...group, or: [group] }] },
+    { ...filter, or: [group] },
+    { or: [group], conditions: [] },
+    { or: [{ filters: [{ ...filter, values: [17] }] }] },
+    { or: Array.from({ length: 1001 }, () => group) },
+  ])
+    expect(accepts([refused]), JSON.stringify(refused).slice(0, 80)).toBe(
+      false,
+    );
+});
+
+test("every AQL field inside an or group is scanned at its own place", () => {
+  const plain = { field: "a.b", operator: "is", values: ["x"] };
+  for (const key of ["field", "operator", "modifier", "aggregation"])
+    expect(
+      scan({
+        filters: [
+          plain,
+          {
+            or: [
+              { filters: [plain] },
+              { filters: [plain, { ...plain, [key]: "space(9)" }] },
+            ],
+          },
+        ],
+      })?.field,
+    ).toBe(`input.filters[1].or[1].filters[1].${key}`);
+  expect(
+    scan({
+      filters: [{ or: [{ filters: [{ ...plain, values: ["repeat (x)"] }] }] }],
+    }),
+  ).toBeUndefined();
+});

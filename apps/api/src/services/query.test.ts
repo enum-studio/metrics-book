@@ -2430,6 +2430,27 @@ it.each([
   ).toBeDefined();
 });
 
+it("checks an or filter on one field, and reports one over several as not checked", () => {
+  const plain = { field: CHANNEL, operator: "is", values: ["web"] };
+  const plan = (...fields: string[]) =>
+    warningPlan("explore { measures { m } }", {
+      filters: [
+        { or: fields.map((field) => ({ filters: [{ ...plain, field }] })) },
+      ],
+      conditions: [],
+      sorts: [],
+      dateDrills: [],
+    });
+  expect(plan(CHANNEL, CHANNEL)).toMatchObject({
+    filters: new Set([CHANNEL]),
+    unchecked: undefined,
+  });
+  expect(plan(CHANNEL, REASON)).toMatchObject({
+    filters: new Set([CHANNEL, REASON]),
+    unchecked: expect.stringContaining("could not be proved") as string,
+  });
+});
+
 it("does not assume a field-free bracketed clause is checked", () => {
   expect(warningPlan("explore { filters { (true) } }").unchecked).toBeDefined();
 });
