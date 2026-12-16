@@ -334,7 +334,9 @@ export function maskedQueryColumn(
   mask: Mask,
 ): QueryColumn {
   const rest = { ...column };
+  // Neither grain fits a masked value, and the mask hides which date it was.
   delete rest.date_grain;
+  delete rest.transform;
   if (mask === "round") return rest;
   if (mask === "sha256_number" || mask === "year")
     return {

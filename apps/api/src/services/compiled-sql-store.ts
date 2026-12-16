@@ -5,7 +5,7 @@ import type { Logger } from "../log.js";
 import { ANFRA_AML_ENGINE } from "../semantic/anfra-aml-engine.js";
 import type { SemanticEngine } from "../semantic/engine.js";
 import { passthroughOffList } from "../semantic/passthrough.js";
-import { parseCompiledColumns } from "../semantic/parse.js";
+import { COLUMNS_VERSION, parseCompiledColumns } from "../semantic/parse.js";
 import { queryTransforms } from "../semantic/query-input.js";
 import {
   canonicalJson,
@@ -205,13 +205,14 @@ export type RecheckReport = { checked: number; changed: number; ms: number };
  * The compiler a row was compiled by: anfra's version, its engine and the week
  * start the api sends. A row from another compiler is never served, only
  * compiled again, so switching engines leaves nothing of the old one behind.
+ * Kept answers share the stamp.
  */
 export async function compilerStamp(
   engine: Pick<SemanticEngine, "status" | "weekStarts">,
   amlEngine: string,
 ): Promise<string> {
   const { version } = await engine.status();
-  return `anfra ${version} ${amlEngine}; week ${engine.weekStarts}`;
+  return `anfra ${version} ${amlEngine}; week ${engine.weekStarts}; columns ${String(COLUMNS_VERSION)}`;
 }
 
 /**
