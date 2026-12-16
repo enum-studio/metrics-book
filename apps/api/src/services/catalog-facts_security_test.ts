@@ -709,6 +709,24 @@ it("offers the Values breakdowns to split by, each once, without hidden ones", a
   // cust_id is hidden in AML; restricted_key belongs to finance alone.
   expect((await net(["sales_viewer"])).split_by).toEqual(visible);
   expect((await net(["admin"])).split_by).toEqual(visible);
+  // Each offered field says what it is, in this reader's words: one sentence,
+  // a metric they may not see unnamed, and no word of a field not offered.
+  const margin = fixture.id.margin.slice("metric:".length);
+  for (const [field, description] of [
+    [fixture.id.channel, `Where it sold, next to ${margin}. More.`],
+    [fixture.id.restrictedKey, "A finance secret."],
+  ])
+    await fixture.db.query(
+      "update catalog_node set description = $2, attrs = attrs || '{\"defined_in_dataset\": false}'::jsonb where id = $1",
+      [field, description],
+    );
+  const said = (await net(["sales_viewer"])).split_by_descriptions;
+  expect(said?.[`${prefix}_sales_m.channel`]).toEqual({
+    label: "Channel",
+    text: "Where it sold, next to another metric.",
+  });
+  expect(visible).toEqual(expect.arrayContaining(Object.keys(said ?? {})));
+  expect(JSON.stringify(said)).not.toMatch(/secret/u);
   await fixture.db.query(
     "update catalog_node set attrs = attrs || '{\"hidden\": true}'::jsonb where id = $1",
     [fixture.id.channel],
@@ -716,6 +734,9 @@ it("offers the Values breakdowns to split by, each once, without hidden ones", a
   expect((await net(["sales_viewer"])).split_by).toEqual([
     `${prefix}_sales_m.customer_key`,
   ]);
+  expect(
+    (await net(["sales_viewer"])).split_by_descriptions ?? {},
+  ).not.toHaveProperty([`${prefix}_sales_m.channel`]);
 });
 
 it("leaves a dimension out of split_by when the reader's mask would refuse the breakdown", async () => {
