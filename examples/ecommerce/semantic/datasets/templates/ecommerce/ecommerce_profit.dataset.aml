@@ -828,7 +828,7 @@ Dataset ecommerce_profit {
       - Positive means ahead of plan, even when the plan is a loss.
 
       **Why it matters:** A contribution gap prioritizes corrective action even when revenue meets plan.
-      **Also called:** plan variance
+      **Also called:** contribution profit plan variance
       **Not the same as:** [[plan_total_expected_contribution_profit_excl_vat]] is the target itself, while this is the gap as a share of its size.
       **Caveats:** A positive value means ahead of plan, even when the plan is a loss. Days before the plan starts read high. Channel and product rows repeat the whole plan rather than allocating it.
       **Decisions:** Finance uses it to decide whether to look into what drives a profit gap.

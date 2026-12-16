@@ -47,6 +47,19 @@ decides each one before it reaches anfra.
 - Opening a report never grants data. Every query passes the same dataset
   check as any other query, so a viewer sees only what their roles may query.
 
+## A page's custom block: save and open
+
+A `custom` block or a `draw:` script on a page has two functions of Metrics
+Book's own. `Anfra` is the SDK's name; `mb` is ours.
+
+- `mb.action("add_note", {entity_key, fields})` runs an action the block lists
+  under `actions`, as the person looking, from their click.
+- `mb.open(key)` opens the entity page the block names in `link`, and
+  `mb.open(key, "people/[member]")` one it lists in `links`, from a click.
+
+`Anfra.block.action` and `Anfra.block.open` are the same two functions and keep
+working.
+
 ## Notes on a trend in a custom draw
 
 A page's `draw:` function reads a trend's notes in

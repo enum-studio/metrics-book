@@ -519,7 +519,7 @@ Dataset ecommerce_sales {
       - Shipping and VAT excluded from both sides.
 
       **Why it matters:** The share of value conceded puts discounting intensity on a comparable basis across periods.
-      **Also called:** discount percentage, average discount, discount penetration
+      **Also called:** discount percentage, average discount
       **Not the same as:** [[markdown_rate]] counts sale prices only, while this adds codes and bundle deals.
       **Caveats:** It is a share of list-price sales, so it can rise from deeper cuts or from more items sold on offer. Shipping and VAT are excluded from both sides.
       **Decisions:** Commercial reads the rate beside orders and net sales before deciding which price reductions need review.
@@ -941,7 +941,7 @@ Dataset ecommerce_sales {
       - Other-table fields repeat plan and give wrong rates.
 
       **Why it matters:** The sales gap identifies when trading performance needs intervention against the agreed plan.
-      **Also called:** plan variance
+      **Also called:** net sales plan variance
       **Not the same as:** [[plan_total_net_sales_excl_vat]] is the target itself, while this is the gap as a share of it.
       **Caveats:** A positive value means ahead of plan. Days before the plan starts read high. Other-table fields repeat the plan and give wrong rates.
       **Decisions:** Commercial uses it to decide whether to look into what drives a gap: orders or order value.
@@ -1029,7 +1029,7 @@ Dataset ecommerce_sales {
       - Other-table fields repeat plan and give wrong rates.
 
       **Why it matters:** The order gap separates demand shortfalls from price and basket effects in the sales plan.
-      **Also called:** plan variance
+      **Also called:** orders plan variance
       **Not the same as:** [[plan_number_of_orders]] is the target itself, while this is the gap as a share of it.
       **Caveats:** A positive value means ahead of plan. Days before the plan starts read high. Other-table fields repeat the plan and give wrong rates.
       **Decisions:** Commercial uses it to see whether volume is the reason net sales are off plan.
