@@ -38,14 +38,14 @@ const OWN = [
 it("saves and opens through mb only from a click and only what the block declares, and leaves a script its own mb", async () => {
   const posted: string[] = [];
   const vite = await startTestVite({
-    name: "mb-test",
+    name: "custom-block-mb",
     configureServer(server) {
       server.middlewares.use((request, response, next) => {
         if (request.url?.startsWith("/api/v1/actions/")) {
           posted.push(request.url);
           response.setHeader("content-type", "application/json");
           response.end(JSON.stringify({ record_id: "note" }));
-        } else if (request.url === "/mb-test") {
+        } else if (request.url === "/custom-block-mb") {
           response.setHeader("content-type", "text/html");
           const html = `<!doctype html><body><script type="module">
         import {mountReport} from "/src/reports/host.ts";
@@ -59,9 +59,11 @@ it("saves and opens through mb only from a click and only what the block declare
         mount(${JSON.stringify(SCRIPT)}, async (page) => { console.log("mb opened: " + page); });
         for (const script of ${JSON.stringify(OWN)}) mount(script);
       </script>`;
-          void server.transformIndexHtml("/mb-test", html).then((html) => {
-            response.end(html);
-          }, next);
+          void server
+            .transformIndexHtml("/custom-block-mb", html)
+            .then((html) => {
+              response.end(html);
+            }, next);
         } else next();
       });
     },
@@ -75,7 +77,7 @@ it("saves and opens through mb only from a click and only what the block declare
     page.on("console", (message) => {
       if (/^(mb|own) /.test(message.text())) said.push(message.text());
     });
-    await page.goto(`${vite.origin}/mb-test`);
+    await page.goto(`${vite.origin}/custom-block-mb`);
     await expect
       .poll(() => [...said].sort())
       .toEqual(
