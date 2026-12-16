@@ -76,6 +76,14 @@
   inset-inline-end: calc(var(--mb-density-pad) * 0.5 + 1.75rem);
 }
 
+/* Level with the rows control, which a finger gets as a full target. */
+@media (pointer: coarse) {
+  [data-kpi-tile]:has(> .rows-button) > .tile-hint {
+    inset-block-start: calc((var(--tap) - var(--space-6)) / 2);
+    inset-inline-end: calc((var(--tap) - var(--space-6)) / 2 + 1.75rem);
+  }
+}
+
 [data-kpi-tile]:has(> .rows-button):has(> .tile-hint) [data-kpi-label] {
   padding-inline-end: 3.5rem;
 }

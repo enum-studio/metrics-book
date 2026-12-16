@@ -151,6 +151,7 @@ export default function Table(props: BlockProps) {
       descriptors?.[`${column.dataset ?? ""}.${metric}`]?.label ??
         readable(metric),
       column,
+      nameOf,
     );
   };
   // A column withheld from this reader has no value to sort by.
