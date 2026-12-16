@@ -12,7 +12,14 @@ import {
 import { useQuery } from "@tanstack/react-query";
 import { ChartLine, Table } from "lucide-react";
 import { useNavigate, useLocation } from "@tanstack/react-router";
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import {
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import type { SeriesScope } from "../../charts/hover-sync";
 import { verdict, type Direction } from "../../charts/change";
 import { lastToDate, type ToDate } from "../../charts/to-date";
@@ -535,6 +542,82 @@ function StepRead({
 /** How many metrics show as buttons; a longer list is a menu. */
 const CHOICES = 6;
 
+/** The trend's metrics as one row of buttons, or as a menu where that row has no room. */
+function MetricChoice({
+  choices,
+  chosen,
+  choose,
+}: {
+  choices: readonly { id: string; name: string; about: string }[];
+  chosen: number;
+  choose: (index: number) => void;
+}) {
+  const box = useRef<HTMLDivElement>(null);
+  const buttons = useRef<HTMLDivElement>(null);
+  const [menu, setMenu] = useState(choices.length > CHOICES);
+  useLayoutEffect(() => {
+    const held = box.current;
+    // The row's own width, read once while it is drawn: the menu that takes
+    // its place has another.
+    const needed = buttons.current?.scrollWidth;
+    if (held === null || needed === undefined) return;
+    const fit = () => {
+      setMenu(needed > held.clientWidth);
+    };
+    fit();
+    if (!("ResizeObserver" in window)) return;
+    const observer = new ResizeObserver(fit);
+    observer.observe(held);
+    return () => {
+      observer.disconnect();
+    };
+  }, []);
+  return (
+    <div ref={box} className="flex min-w-0">
+      {menu ? (
+        <label className="flex min-w-0 max-w-full items-center gap-2 text-meta text-ink-secondary">
+          Metric
+          <Select
+            className="min-w-0 max-w-full"
+            value={chosen}
+            onChange={(event) => {
+              choose(Number(event.target.value));
+            }}
+          >
+            {choices.map(({ id, name }, index) => (
+              <option key={id} value={index}>
+                {name}
+              </option>
+            ))}
+          </Select>
+        </label>
+      ) : (
+        <div
+          ref={buttons}
+          role="tablist"
+          aria-label="Metric"
+          className="mb-segmented max-w-full flex-nowrap"
+        >
+          {choices.map(({ id, name, about }, index) => (
+            <button
+              key={id}
+              type="button"
+              role="tab"
+              title={about}
+              aria-selected={index === chosen}
+              onClick={() => {
+                choose(index);
+              }}
+            >
+              {name}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
 /** One line per metric over the period, the comparison period as a quieter second line, and the annotations on it as markers. */
 export default function Trend(given: BlockProps) {
   const step = useTrendStep(given.inputs, given.place);
@@ -601,49 +684,21 @@ export default function Trend(given: BlockProps) {
         <BlockToolsHint />
         <LargeViewButton large={large} disabled={!drawn} />
       </div>
-      {metrics.length > CHOICES && (
-        <label className="flex min-w-0 max-w-full items-center gap-2 self-start text-meta text-ink-secondary">
-          Metric
-          <Select
-            className="min-w-0 max-w-full"
-            value={chosen}
-            onChange={(event) => {
-              setChosen(Number(event.target.value));
-            }}
-          >
-            {metrics.map((each, index) => (
-              <option key={`${each.dataset}.${figureAql(each)}`} value={index}>
-                {nameOf(each)}
-              </option>
-            ))}
-          </Select>
-        </label>
-      )}
-      {metrics.length > 1 && metrics.length <= CHOICES && (
-        <div
-          role="tablist"
-          aria-label="Metric"
-          className="mb-segmented max-w-full flex-wrap self-start"
-        >
-          {metrics.map((each, index) => (
-            <button
-              key={`${each.dataset}.${figureAql(each)}`}
-              type="button"
-              role="tab"
-              title={
-                each.heading === undefined
-                  ? each.metric
-                  : figureAbout(governedName(each), each)
-              }
-              aria-selected={each === metric}
-              onClick={() => {
-                setChosen(index);
-              }}
-            >
-              {nameOf(each)}
-            </button>
-          ))}
-        </div>
+      {metrics.length > 1 && (
+        <MetricChoice
+          // Other names take other room.
+          key={metrics.map(nameOf).join("\n")}
+          chosen={index}
+          choose={setChosen}
+          choices={metrics.map((each) => ({
+            id: `${each.dataset}.${figureAql(each)}`,
+            name: nameOf(each),
+            about:
+              each.heading === undefined
+                ? each.metric
+                : figureAbout(governedName(each), each),
+          }))}
+        />
       )}
       <StepRead {...stepRead}>
         <TrendLine
