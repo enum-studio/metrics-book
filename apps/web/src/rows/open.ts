@@ -93,24 +93,3 @@ export function pageTarget(
     ],
   };
 }
-
-const DAY = 86_400_000;
-/** The days of one step of a chart, kept inside the range the chart reads. */
-export function stepRange(
-  step: string,
-  grain: "day" | "week" | "month",
-  within: Range,
-): Range {
-  // An answer may write a day with its midnight.
-  const start = step.slice(0, 10);
-  const first = new Date(`${start}T00:00:00Z`);
-  const last =
-    grain === "month"
-      ? new Date(Date.UTC(first.getUTCFullYear(), first.getUTCMonth() + 1, 0))
-      : new Date(first.getTime() + (grain === "week" ? 6 : 0) * DAY);
-  const end = last.toISOString().slice(0, 10);
-  return {
-    start: start < within.start ? within.start : start,
-    end: end > within.end ? within.end : end,
-  };
-}

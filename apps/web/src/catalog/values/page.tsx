@@ -4,6 +4,7 @@ import {
   formatValue,
   memberLabel,
 } from "@metrics-book/charts";
+import { pointDays } from "@metrics-book/charts/page-filters";
 import {
   useQuery,
   useQueryClient,
@@ -17,12 +18,7 @@ import { EmptyState, ErrorState, Loading } from "../../shell/states";
 import { readable, sentence } from "../../shell/text";
 import type { Range } from "../../pages/filters";
 import { RowsNumber } from "../../rows/number";
-import {
-  groupFilter,
-  stepRange,
-  useRowsOpener,
-  type RowsTarget,
-} from "../../rows/open";
+import { groupFilter, useRowsOpener, type RowsTarget } from "../../rows/open";
 import { treeQuery } from "../../api/catalog";
 import type { ValuesState } from "../../url-state";
 import { MetricHeader } from "../metric/header";
@@ -361,9 +357,9 @@ function View({ metric }: { metric: Metric }) {
                 : (start) => {
                     const target = rowsOf(
                       member,
-                      stepRange(start, data.grain, {
-                        start: data.from,
-                        end: data.to,
+                      pointDays(start, {
+                        grain: data.grain,
+                        range: { start: data.from, end: data.to },
                       }),
                     );
                     if (target !== null) open(target, null);

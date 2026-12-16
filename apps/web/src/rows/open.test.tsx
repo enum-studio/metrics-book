@@ -5,13 +5,7 @@ import { HintsDrawn } from "../pages/hint";
 import { pageFilters } from "../pages/filters";
 import { RowsHost } from "./host";
 import { RowsNumber, SeeRowsButton } from "./number";
-import {
-  groupFilter,
-  pageTarget,
-  RowsContext,
-  stepRange,
-  type RowsTarget,
-} from "./open";
+import { groupFilter, pageTarget, RowsContext, type RowsTarget } from "./open";
 
 const viewing = vi.hoisted((): { data: object | null } => ({ data: null }));
 vi.mock("../shell/viewing", () => ({ useViewing: () => viewing }));
@@ -40,30 +34,6 @@ function draw(children: ReactNode): HTMLElement {
   act(() => root?.render(children));
   return host;
 }
-
-it("covers a whole week or month, and only the days the chart reads", () => {
-  const year = { start: "2026-01-01", end: "2026-11-24" };
-  expect(stepRange("2026-11-09", "week", year)).toEqual({
-    start: "2026-11-09",
-    end: "2026-11-15",
-  });
-  expect(stepRange("2026-02-01T00:00:00.000", "month", year)).toEqual({
-    start: "2026-02-01",
-    end: "2026-02-28",
-  });
-  expect(stepRange("2026-11-23", "week", year)).toEqual({
-    start: "2026-11-23",
-    end: "2026-11-24",
-  });
-  expect(stepRange("2025-12-29", "week", year)).toEqual({
-    start: "2026-01-01",
-    end: "2026-01-04",
-  });
-  expect(stepRange("2026-11-09", "day", year)).toEqual({
-    start: "2026-11-09",
-    end: "2026-11-09",
-  });
-});
 
 it("turns a heading's value into the filter that finds it", () => {
   expect(groupFilter("orders.channel", "Web")).toEqual({

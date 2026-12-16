@@ -42,6 +42,7 @@ import {
 } from "../page-read";
 import { useStepRead, useTrendStep } from "../trend-steps";
 import {
+  pointDays,
   trendComparisonName,
   trendGrain,
   trendRanges,
@@ -72,12 +73,7 @@ import { BlockToolsHint } from "../hint";
 import { LargeBlock, LargeViewButton, useLargeView } from "./large-view";
 import { BlockEmpty, BlockFailure } from "./state";
 import { RowsNumber } from "../../rows/number";
-import {
-  pageTarget,
-  stepRange,
-  useRowsOpener,
-  type RowsTarget,
-} from "../../rows/open";
+import { pageTarget, useRowsOpener, type RowsTarget } from "../../rows/open";
 import { metricRefs, type BlockProps, type Parameter } from "./types";
 
 /** The page's filters with the trend's own range and comparison (`trendRanges`), as the page read plans them. */
@@ -393,7 +389,7 @@ function TrendLine({
       label: trend.data?.label ?? readable(metric.metric),
       filters,
       parameter,
-      range: stepRange(date, grain, ranges.range),
+      range: pointDays(date, ranges),
     });
   const shownNotes = visibleNotes ?? [];
   const { data } = trend;
