@@ -565,7 +565,7 @@ def page_catalog_json(project_root: Path) -> str:
 def named_fields(
     values: dict[str, Any], blocks: Sequence[AmlBlock]
 ) -> list[dict[str, Any]]:
-    """The text dimensions whose values are not simply a code in title case:
+    """The dimensions whose values do not just read as a code in title case:
     those metric_values.yml names, and primary keys, whose values may be ids,
     shown as they are stored. A key called `_id`, `_key`, `_sk` or `_sku` is left
     out: the reader's side knows it by its name. Each with the datasets that hold
@@ -576,7 +576,7 @@ def named_fields(
         f"{block.name}.{field.name}": field
         for block in blocks
         for field in block.fields
-        if field.kind == "dimension" and field.type == "text"
+        if field.kind == "dimension" and field.type in ("text", "truefalse")
     }
     return [
         {

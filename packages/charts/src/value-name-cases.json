@@ -16,7 +16,8 @@
     ["2026-01-01", "2026-01-01"],
     ["", ""],
     ["h_ab12cd34ef56ab12", "h_ab12cd34ef56ab12"],
-    ["true", "true"]
+    ["true", "Yes"],
+    ["false", "No"]
   ],
   "names": {
     "tv": "TV",

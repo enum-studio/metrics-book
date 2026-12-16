@@ -889,7 +889,7 @@ then a step needs more than a name.
 
 ## A stored value is named where it is drawn, never before
 
-**A code such as `gift_card` reads "Gift Card" in the last step of every screen,
+**A code such as `gift_card` reads "Gift Card", and true reads "Yes", in the last step of every screen,
 export and message, through one helper, `valueName` in `packages/charts`;
 everything before it holds the stored value.** A pivot's columns, a breakdown's
 parts and a map's categories are also what their cells are looked up, sorted and
@@ -900,6 +900,10 @@ row rules holds and the reader may query, as `value_order` does, and never for a
 field with a policy tag (`mb check`). A primary key's value that holds a digit,
 and any value of a field named as an id, stay as stored, because people copy
 them.
+
+A figure limited by `where` says its filter behind the tile's (?), since a line
+on the tile made every limited tile taller than the ones beside it. Paper and
+exports have no (?), so there the tile keeps the line.
 
 Alert messages are written by the runner, so the rule is also in
 `metrics_book.project.value_names`; one file of cases,

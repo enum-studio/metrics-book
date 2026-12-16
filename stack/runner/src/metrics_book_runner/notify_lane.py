@@ -123,7 +123,11 @@ def _group(group: object, names: ValueNames) -> str:
     """An alert's group with each value as a person reads it on a page."""
     shown = (
         {
-            field: value_name(value, field, names) if isinstance(value, str) else value
+            field: value_name(
+                json.dumps(value) if isinstance(value, bool) else value, field, names
+            )
+            if isinstance(value, str | bool)
+            else value
             for field, value in group.items()
         }
         if isinstance(group, dict)

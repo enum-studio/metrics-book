@@ -82,9 +82,9 @@ function filterText(filter: RowsFilter, nameOf: NameOf): string {
       const values = filter.values.map((value) =>
         value === ""
           ? "no value"
-          : typeof value === "string"
-            ? nameOf(value, filter.field)
-            : String(value),
+          : typeof value === "number"
+            ? String(value)
+            : nameOf(String(value), filter.field),
       );
       const words =
         values.length > 3
@@ -254,7 +254,7 @@ function cellText(
   nameOf: NameOf,
 ): string {
   if (value === null) return "";
-  if (typeof value === "boolean") return value ? "Yes" : "No";
+  if (typeof value === "boolean") return nameOf(String(value), field ?? name);
   if (role === "value") return formatValue(value, format, brand);
   if (mask !== null) return value;
   if (type === "date" && /^\d{4}-\d{2}-\d{2}/u.test(value))

@@ -14,7 +14,7 @@ export function valueNamesPlugin(names: ValueNames): Plugin {
     frame: {
       setup: `var __anfraPlugin = { default(context) {
         const nameOf = ${valueNamerSource(names)};
-        const valueName = (value, field) => typeof value === "string" ? nameOf(value, String(field ?? "")) : value;
+        const valueName = (value, field) => typeof value === "string" || typeof value === "boolean" ? nameOf(String(value), String(field ?? "")) : value;
         context.window.mb = Object.freeze({ ...context.window.mb, valueName });
       }};`,
     },

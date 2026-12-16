@@ -3013,7 +3013,7 @@ describe("a figure limited by where", () => {
     where: [{ field: "orders.channel", label: "Channel", values: ["web"] }],
   };
   const measure = "net_sales | where(orders.channel == 'web')";
-  const named = "Web sales (net_sales, only where Channel is Web)";
+  const named = "Web sales (net_sales, filtered to Channel: Web)";
   const write = async (
     block: PageAnswer["sections"][number]["blocks"][number],
     records: QueryAnswer["result"],
@@ -3064,7 +3064,7 @@ describe("a figure limited by where", () => {
       { fields: ["bucket", "value"], records: [["2026-10", "1.5"]] },
     );
     expect(text).toContain(
-      "### Web sales (sales.net_sales, only where Channel is Web) (Current)",
+      "### Web sales (sales.net_sales, filtered to Channel: Web) (Current)",
     );
     expect(text).toContain("| period | Web sales |");
     expect(asked).toHaveLength(1);

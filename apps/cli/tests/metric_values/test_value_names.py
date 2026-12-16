@@ -17,6 +17,9 @@ Model products {
   dimension launched {
     label: 'Launched' type: 'date' definition: @sql {{ #SOURCE.launched }} ;;
   }
+  dimension is_gift {
+    label: 'Is gift' type: 'truefalse' definition: @sql {{ #SOURCE.is_gift }} ;;
+  }
 }
 """
 
@@ -33,6 +36,7 @@ def found(root: Path, names: str) -> list[Finding]:
         "products.category: {gift_card: Gifts & Cards, tv: TV}",
         "products.category: {tv: 'Skærme <stort> \"4K\"'}",
         f"products.category: {{tv: {'n' * 40}}}",
+        "products.is_gift: {true: Gifts, false: Own use}",
     ],
 )
 def test_a_name_is_any_plain_text(tmp_path: Path, names: str) -> None:
@@ -53,6 +57,12 @@ def test_a_name_is_any_plain_text(tmp_path: Path, names: str) -> None:
             "value_names_not_text",
             "value_names.products.launched",
             "Remove value_names.products.launched",
+        ),
+        (
+            "products.is_gift: {true: Gifts, maybe: Unsure}",
+            "value_names_not_text",
+            "value_names.products.is_gift.maybe",
+            "Name true and false",
         ),
         (
             "products.category: {gift_card: Gifts, present: ' gifts'}",

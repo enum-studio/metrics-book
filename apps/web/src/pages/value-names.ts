@@ -5,7 +5,7 @@ import { shellQuery } from "./data";
 import { PageDefinition } from "./definition-context";
 
 /**
- * Writes a text dimension's stored value as a person reads it. For display
+ * Writes a text or true/false dimension's stored value as a person reads it. For display
  * alone: links, filters, queries, CSV, sorting, colours and React keys keep the
  * stored value.
  */

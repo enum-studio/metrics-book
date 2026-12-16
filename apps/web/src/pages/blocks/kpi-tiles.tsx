@@ -37,6 +37,7 @@ import { arriveMorph, morphKey, startMorph } from "../../charts/morph";
 import { calendarDate } from "../../shell/dates";
 import { brandQuery, type Brand } from "../../shell/brand";
 import { isLocked, Loading } from "../../shell/states";
+import { Hint } from "../../shell/hint";
 import { readable } from "../../shell/text";
 import {
   HEADLINE_STATUS,
@@ -372,8 +373,9 @@ function TileView({
         : null;
   const changed = value !== null && comparison !== null;
   const reading = { format, direction, compare: filters.compare, brand };
-  // A limited figure says so on the tile: its label alone could read as the
-  // whole metric. A renamed one names its metric with the change's sentence.
+  // A limited figure says so behind its (?), and on the tile where nobody can
+  // open one: its label alone could read as the whole metric. A renamed one
+  // names its metric with the change's sentence.
   const limited = metric.where !== undefined;
   const renamed = limited ? undefined : about;
   const hint =
@@ -464,6 +466,7 @@ function TileView({
         {limited && about !== undefined && (
           <span
             data-figure-about
+            data-behind-hint={drawn ? "" : undefined}
             className="text-meta text-ink-secondary wrap-anywhere"
           >
             {about}
@@ -493,6 +496,13 @@ function TileView({
         <SeeRowsButton
           target={pageTarget(metric, { label, filters, parameter })}
         />
+      )}
+      {limited && about !== undefined && drawn && (
+        <div className="tile-hint">
+          <Hint about={label} description={about}>
+            {about}
+          </Hint>
+        </div>
       )}
       {breakdown !== undefined && (
         <TileBreakdown

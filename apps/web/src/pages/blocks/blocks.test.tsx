@@ -1775,7 +1775,7 @@ describe("a figure limited by where", () => {
   };
   const FIGURE = metricRef(LIMITED);
   if (FIGURE === undefined) throw new Error("Expected a figure");
-  const ABOUT = "Net sales. Only where Channel is Web.";
+  const ABOUT = "Net sales, filtered to Channel: Web.";
 
   it("has its own number, title and filter on a tile beside the whole metric", async () => {
     await show([{ kpi_tiles: { metrics: [SALES, LIMITED] } }], (client) => {
@@ -1813,12 +1813,11 @@ describe("a figure limited by where", () => {
     );
   });
 
-  it("says its filter in view on the tile, not in the sentence that opens on hover", async () => {
+  it("says its filter behind the (?) of the tile, and on the tile where there is no (?)", async () => {
     const css = document.createElement("style");
-    css.textContent = readFileSync(
-      join(import.meta.dirname, "tiles.css"),
-      "utf8",
-    );
+    css.textContent = ["tiles.css", "../../rows/rows.css"]
+      .map((sheet) => readFileSync(join(import.meta.dirname, sheet), "utf8"))
+      .join("\n");
     document.head.append(css);
     try {
       await show([{ kpi_tiles: { metrics: [LIMITED] } }], (client) => {
@@ -1845,6 +1844,15 @@ describe("a figure limited by where", () => {
       expect(inView(hint)).toBe(false);
       const about = tile?.querySelector("[data-figure-about]");
       expect(about?.textContent).toBe(ABOUT);
+      expect(about?.hasAttribute("data-behind-hint")).toBe(true);
+      const button = tile?.querySelector<HTMLElement>(".tile-hint button");
+      expect(button?.getAttribute("aria-label")).toBe("About Web sales");
+      act(() => {
+        button?.click();
+      });
+      expect(tile?.querySelector("[data-hint-text]")?.textContent).toBe(ABOUT);
+      // An export draws no (?), so the sentence is in view.
+      about?.removeAttribute("data-behind-hint");
       expect(inView(about)).toBe(true);
     } finally {
       css.remove();

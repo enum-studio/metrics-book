@@ -45,7 +45,7 @@ it("names a figure by the page's own label, and says the governed metric and fil
     governed: "Net sales",
   });
   expect(figureAbout("Net sales", limited)).toBe(
-    "Net sales. Only where Channel is web or app and Gift is false.",
+    "Net sales, filtered to Channel: web or app and Gift: false.",
   );
   expect(
     tileDefinition(metric, { ...ref, heading: "Sales after returns" }),

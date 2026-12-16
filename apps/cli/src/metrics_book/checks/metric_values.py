@@ -121,13 +121,22 @@ def check_root(root: Path) -> list[Finding]:
                 or f"Remove {setting}",
             )
             continue
-        if described[field].type != "text":
+        flag = described[field].type == "truefalse"
+        if flag and (unknown := sorted(names.keys() - {"true", "false"})):
+            refuse(
+                "value_names_not_text",
+                f"{setting}.{unknown[0]}",
+                unknown[0],
+                "A true/false dimension holds only the values true and false",
+                f"Name true and false under {setting}",
+            )
+        if described[field].type not in ("text", "truefalse"):
             refuse(
                 "value_names_not_text",
                 setting,
                 field,
-                "Only the values of a text dimension have names",
-                f"Remove {setting}; a number, date or true/false is shown as it is",
+                "Only the values of a text or true/false dimension have names",
+                f"Remove {setting}; a number or a date is shown as it is",
             )
         named: dict[str, list[str]] = {}
         for value, name in names.items():

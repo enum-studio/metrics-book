@@ -66,10 +66,7 @@ export const figureAbout = (
   name: string,
   figure: Pick<Figure, "where">,
   nameOf?: NameOf,
-) =>
-  [name, figureFilter(figure, nameOf)]
-    .flatMap((line) => (line === null ? [] : [`${line}.`]))
-    .join(" ");
+) => `${[name, figureFilter(figure, nameOf)].filter(Boolean).join(", ")}.`;
 
 export function tileDefinition(
   metric: Pick<PageMetricDescriptor, "label" | "format" | "tags">,

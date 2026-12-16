@@ -503,8 +503,9 @@ export default function Table(props: BlockProps) {
         ? formatValue(number, format, brand.data)
         : text(
             formatResultCell(
-              column.kind === "dimension" && typeof value === "string"
-                ? nameOf(value, fieldOf(column.name))
+              column.kind === "dimension" &&
+                (typeof value === "string" || typeof value === "boolean")
+                ? nameOf(String(value), fieldOf(column.name))
                 : value,
               {
                 semantic_type: answer.data.types[column.name] ?? undefined,

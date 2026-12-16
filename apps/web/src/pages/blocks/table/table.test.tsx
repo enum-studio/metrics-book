@@ -893,7 +893,7 @@ it("draws two columns of one metric apart, and sorts by the limited one's label"
   // The heading says what the column measures.
   expect(
     headings.map((each) => each.querySelector("button")?.title ?? ""),
-  ).toEqual(["", "", "Sales. Only where Status is watch."]);
+  ).toEqual(["", "", "Sales, filtered to Status: Watch."]);
   expect(document.querySelector("[data-bar]")?.getAttribute("aria-label")).toBe(
     "Sales to watch: 9",
   );

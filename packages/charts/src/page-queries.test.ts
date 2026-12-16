@@ -1084,10 +1084,10 @@ describe("a figure limited by where", () => {
     );
     expect(figureMetric(figureAql(both))).toBe("visits");
     expect(figureFilter(both)).toBe(
-      "Only where Coverage is no_terms and Active is true",
+      "filtered to Coverage: no_terms and Active: true",
     );
     expect(figureFilter({ where: limited(["a", "b", "c"]) })).toBe(
-      "Only where Coverage is a, b or c",
+      "filtered to Coverage: a, b or c",
     );
   });
 

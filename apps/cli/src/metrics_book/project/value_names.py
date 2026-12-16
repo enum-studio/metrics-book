@@ -1,5 +1,5 @@
-"""What a person reads for a text dimension's stored value, in messages sent from
-Python. `valueName` in packages/charts does the same on a page, and
+"""What a person reads for a text or true/false dimension's stored value, in
+messages sent from Python. `valueName` in packages/charts does the same on a page, and
 value-name-cases.json keeps the two in step."""
 
 import re
@@ -10,7 +10,8 @@ from typing import Any
 ValueNames = Mapping[str, Mapping[str, Any]]
 
 _CODE = re.compile(r"[a-z][a-z0-9]*(?:_[a-z0-9]+)*")
-_NOT_A_CODE = re.compile(r"h_[0-9a-f]{16}|true|false|null")
+_NOT_A_CODE = re.compile(r"h_[0-9a-f]{16}|null")
+_YES_NO = {"true": "Yes", "false": "No"}
 _ID_FIELD = re.compile(r"(?:^|[._])(?:id|key|sk|sku)$")
 _SMALL = re.compile(
     r"a|an|and|as|at|but|by|for|from|in|of|on|or|per|the|to|via|vs|with"
@@ -22,13 +23,15 @@ _ACRONYM = re.compile(
 
 
 def value_name(value: str, field: str, names: ValueNames) -> str:
-    """The project's own name for the value, else a code in title case, else
-    the value as it is, as an id and a masked value are. A primary key's value
-    is an id when it holds a digit."""
+    """The project's own name for the value, else Yes or No for true or false,
+    else a code in title case, else the value as it is, as an id and a masked
+    value are. A primary key's value is an id when it holds a digit."""
     about = names.get(field, {})
     own = about.get("names", {}).get(value)
     if isinstance(own, str):
         return own
+    if value in _YES_NO:
+        return _YES_NO[value]
     if (
         (about.get("key") is True and any(each.isdigit() for each in value))
         or _ID_FIELD.search(field)

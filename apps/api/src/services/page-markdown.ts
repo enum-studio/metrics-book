@@ -453,7 +453,7 @@ const figureText = (
   const filter = figureFilter(ref, nameOf);
   return ref.label === undefined
     ? metric
-    : `${ref.label} (${metric}${filter === null ? "" : `, ${filter.replace(/^O/u, "o")}`})`;
+    : `${ref.label} (${metric}${filter === null ? "" : `, ${filter}`})`;
 };
 
 /**
@@ -555,12 +555,13 @@ export function createPageMarkdown(deps: Deps) {
     // says only that it is missing.
     const blockNames = new AsyncLocalStorage<StoredNames>();
     function shownAs<T>(value: T, field: string): T | string {
-      if (typeof value !== "string") return value;
-      const name = valueName(value, field, page.value_names);
-      if (name !== value) {
+      if (typeof value !== "string" && typeof value !== "boolean") return value;
+      const held = String(value);
+      const name = valueName(held, field, page.value_names);
+      if (name !== held) {
         const into = blockNames.getStore() ?? stored;
         const values = into.get(field) ?? new Map<string, string>();
-        into.set(field, values.set(value, name));
+        into.set(field, values.set(held, name));
       }
       return name;
     }

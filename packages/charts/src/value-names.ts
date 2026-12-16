@@ -1,12 +1,12 @@
 /**
- * What a person reads for a text dimension's stored value. Display only:
+ * What a person reads for a text or true/false dimension's stored value. Display only:
  * addresses, filters, queries, CSV, sorting and colours keep the stored value.
  */
 
 import { ACRONYM_WORDS } from "./acronyms.js";
 
 /**
- * What the api sends about text dimensions, by `model.field`: the project's
+ * What the api sends about those dimensions, by `model.field`: the project's
  * own names by stored value, and whether the field is a primary key.
  */
 export type ValueNames = Readonly<
@@ -22,8 +22,8 @@ export type ValueNames = Readonly<
  */
 function valueNamer(fields: ValueNames, acronyms: string) {
   const code = /^[a-z][a-z0-9]*(?:_[a-z0-9]+)*$/;
-  // What a sha256 mask and a flag leave behind: no code a person named.
-  const notCode = /^(?:h_[0-9a-f]{16}|true|false|null)$/;
+  // What a sha256 mask leaves behind: no code a person named.
+  const notCode = /^(?:h_[0-9a-f]{16}|null)$/;
   // A field that holds ids by its name: they are copied and looked up as stored.
   const idField = /(?:^|[._])(?:id|key|sk|sku)$/;
   const small =
@@ -33,6 +33,8 @@ function valueNamer(fields: ValueNames, acronyms: string) {
     const about = Object.hasOwn(fields, field) ? fields[field] : undefined;
     if (about?.names && Object.hasOwn(about.names, value))
       return about.names[value] ?? value;
+    if (value === "true") return "Yes";
+    if (value === "false") return "No";
     if (
       (about?.key === true && /\d/.test(value)) ||
       idField.test(field) ||
@@ -54,11 +56,12 @@ function valueNamer(fields: ValueNames, acronyms: string) {
 }
 
 /**
- * The name of one stored value of the text dimension `field` (`model.field`):
- * the project's own from metric_values.yml, else a code in title case
- * (`pay_per_use` reads "Pay per Use"), else the value as it is, as an id and a
- * masked value are. A primary key's value is an id when it holds a digit;
- * `paid_search` in a list of channels is a name.
+ * The name of one stored value of the text or true/false dimension `field`
+ * (`model.field`): the project's own from metric_values.yml, else Yes or No for
+ * true or false, else a code in title case (`pay_per_use` reads "Pay per Use"),
+ * else the value as it is, as an id and a masked value are. A primary key's
+ * value is an id when it holds a digit; `paid_search` in a list of channels is
+ * a name.
  */
 export const valueName = (
   value: string,
