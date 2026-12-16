@@ -16,6 +16,7 @@ from uuid import uuid4
 
 import duckdb
 import pytest
+from duckdb import ColumnExpression, ConstantExpression, FunctionExpression
 from warehouses.lake_support import (
     ORDERS,
     built_lake,
@@ -613,12 +614,18 @@ def child_request(
 
 def test_wide_marts_are_written_alone_in_very_little_memory(tmp_path: Path) -> None:
     # 90 such columns need 1 GB, so 30 need a third of that, two marts at once more.
-    columns = ", ".join(f"md5((i * {n})::varchar) as c{n}" for n in range(1, 31))
+    i = ColumnExpression("i")
+    columns = [
+        FunctionExpression("md5", (i * ConstantExpression(n)).cast("VARCHAR")).alias(
+            f"c{n}"
+        )
+        for n in range(1, 31)
+    ]
     source = tmp_path / "wide.parquet"
     with duckdb.connect() as connection:
-        connection.sql(f"select {columns} from range(130000) t(i)").write_parquet(
-            str(source)
-        )
+        connection.sql("select i from range(130000) t(i)").select(
+            *columns
+        ).write_parquet(str(source))
     tables = [
         f"create table marts.m{n} as select * from read_parquet('{source}')"
         for n in range(2)
