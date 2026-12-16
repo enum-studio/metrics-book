@@ -533,3 +533,78 @@ from a compromised renderer. Report values and encoded tokens in an unknown
 hostname are not retained.
 Chromium archives are SHA-256 pinned per architecture in the Dockerfile as
 well as revision pinned by Playwright. Runtime asset hashes remain checked.
+
+## Saving and opening from an HTML app
+
+**An HTML app may run the actions, and open the entity pages, that its own
+entry in `_meta.yaml` declares, through `mb.action` and `mb.open`, under the
+rules a page's custom block follows.** Written before the code.
+
+```yaml
+apps:
+  follow_ups.html:
+    audience: [sales_viewer]
+    owner: data@example.com
+    actions: [log_customer_note]
+    link: stores/[store]
+    links: [products/[product]]
+```
+
+The three keys and their meaning are those of a `custom` block: `mb.open(key)`
+opens `link`, `mb.open(key, page)` a page in `link` or `links`. `mb check`
+refuses an action the project does not declare (`report.unknown_action`) and a
+page that is not an entity page of the project (`report.unknown_page`).
+
+**The declaration is read from git, never from the frame.** `mb build` writes
+it into `catalog/reports.json`, the report's definition answer carries it
+beside the HTML, after the same Cerbos `view` decision, and the host page
+keeps it. A meta tag in the HTML was the other place. It would make the file
+that is limited the one that sets the limit, and the server would have to
+parse HTML to learn it.
+
+**The frame stays as it is.** `sandbox="allow-scripts"`, an opaque origin, no
+credential, `connect-src` closed. It gains two host calls, `mb.action` and
+`mb.open`, and nothing else. A call names an action or a key. The host, in the
+page that holds the session:
+
+1. refuses an action the app does not declare;
+2. refuses without the person's recent click on the page, and runs one action
+   at a time, as for a block;
+3. asks the person to confirm an action declared `confirm: true`, and every
+   request that hides a record, in a dialog of its own that names the action,
+   the record and every value;
+4. posts to `POST /api/v1/actions/{name}` with the person's session, where
+   Cerbos decides, the database checks the input and `audit_event` records, as
+   for any other caller.
+
+The host never takes a URL from the script: it builds an entity page's path
+from the declared page and one key.
+
+**The confirm step is the host's, so it covers custom blocks too.** Until now
+`confirm: true` was asked by the table's record panel alone, and a block's
+script posted on one click. The dialog is one piece of code for both. It is
+outside the frame, so a script cannot read, draw over or press it. Its Cancel
+button has the focus, and its Confirm button takes no press for half a second
+and no second click of a double click, so a click the script invited does not
+land on it. The API does not ask for a confirmation: a person's own CLI or
+MCP client is the person, and this dialog stands between a person and a
+drawing that acts in their name.
+
+**Nothing is saved without a signed-in person.** The API leaves the actions out
+of an anonymous visitor's definition, the host passes none to the frame unless
+the viewer is a person, and the actions route refuses them as before. The
+preview renderer's host declares nothing, so a call in a stored preview is
+refused, and its request allowlist has no `POST` to an action.
+
+**What this does not add.** A script with a declared action that needs no
+confirmation can run it on any click the person makes on the page, with values
+the script chooses, as that person. That is what a custom block can already
+do. The controls are the same: the file is reviewed code in git, its external
+scripts are pinned, the action's roles decide who may write, the record names
+the person, and a sensitive action says `confirm: true`. There is no way to
+save without a click.
+
+This stops being right when an app must save on its own, such as an autosave
+or a timer; that needs its own grant and its own decision, not a weaker click
+rule. It also stops being right when a confirmation has to bind the API, for
+example for a write that must never happen without a person seeing it.
