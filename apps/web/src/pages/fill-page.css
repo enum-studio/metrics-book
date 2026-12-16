@@ -89,13 +89,27 @@
     block-size: 100% !important;
   }
 
-  /* What stands in the block's place: its loading line, a refusal. */
+  /* A street map: from edge to edge, so without the border and the corners of
+     a block. Its own full screen keeps the size it has there. */
   .fill-page
     > .block-stack
     > section
     > .report-section-blocks
     > [data-block]
-    > :not(iframe) {
+    > .city:not([data-fills-screen]) {
+    block-size: 100%;
+    border: 0;
+    border-radius: var(--radius-none);
+  }
+
+  /* What stands in the block's place: its loading line, a refusal, the plain
+     map where a browser cannot draw streets. */
+  .fill-page
+    > .block-stack
+    > section
+    > .report-section-blocks
+    > [data-block]
+    > :not(iframe, .city) {
     margin: var(--space-4) var(--sheet-pad-x);
   }
 

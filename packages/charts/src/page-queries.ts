@@ -711,6 +711,12 @@ export type TableColumn = {
   hideWhenAllZero?: boolean;
 };
 
+/** A table column's dimension in full: a bare name is a field of the rows' model. */
+export const qualifiedField = (rows: unknown, name: string): string =>
+  name.includes(".") || typeof rows !== "string" || !rows.includes(".")
+    ? name
+    : `${rows.slice(0, rows.lastIndexOf("."))}.${name}`;
+
 /** A column's declared heading; `mb check` refuses an empty or long one, so a page that got past it reads the text as written. */
 const headingOf = (value: unknown): { label?: string } =>
   typeof value === "string" &&

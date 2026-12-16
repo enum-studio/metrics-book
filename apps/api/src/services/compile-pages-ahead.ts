@@ -236,6 +236,7 @@ export function createPagePlanner(deps: {
     | "forPrincipal"
     | "catalogTree"
     | "pageMetricDescriptors"
+    | "pageDescriptions"
     | "pageDataFreshness"
   >;
   weekStarts: string;

@@ -157,6 +157,15 @@
   display: block;
 }
 
+/* Pointing at the change says the change; the name has a text of its own. */
+[data-kpi-meaning] {
+  display: none;
+}
+
+.kpi-link:focus-visible [data-kpi-meaning] {
+  display: block;
+}
+
 /* A status change line wraps between its figure and its words. The figure
    stays whole; the words wrap, and a long word breaks, so the line never
    spills past a narrow tile. */

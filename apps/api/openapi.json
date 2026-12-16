@@ -36572,6 +36572,25 @@
                       },
                       "type": "array"
                     },
+                    "split_by_descriptions": {
+                      "additionalProperties": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "label": {
+                            "type": ["string", "null"]
+                          },
+                          "text": {
+                            "type": "string"
+                          }
+                        },
+                        "required": ["label", "text"],
+                        "type": "object"
+                      },
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "type": "object"
+                    },
                     "summary": {
                       "type": ["string", "null"]
                     },
@@ -42765,6 +42784,54 @@
                         }
                       },
                       "required": ["transformed_at", "inputs", "complete"],
+                      "type": "object"
+                    },
+                    "descriptions": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "dimensions": {
+                          "additionalProperties": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "label": {
+                                "type": ["string", "null"]
+                              },
+                              "text": {
+                                "type": "string"
+                              }
+                            },
+                            "required": ["label", "text"],
+                            "type": "object"
+                          },
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "metrics": {
+                          "additionalProperties": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "label": {
+                                "type": ["string", "null"]
+                              },
+                              "text": {
+                                "type": "string"
+                              }
+                            },
+                            "required": ["label", "text"],
+                            "type": "object"
+                          },
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "viewer": {
+                          "type": "string"
+                        }
+                      },
+                      "required": ["metrics", "dimensions", "viewer"],
                       "type": "object"
                     },
                     "exports": {
