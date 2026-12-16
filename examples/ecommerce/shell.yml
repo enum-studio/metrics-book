@@ -7,7 +7,7 @@ groups: [
     # prettier-ignore
     {"name": "Marketing", "teams": ["marketing"], "pages": ["management/acquisition", "management/retention", "management/funnel"]},
     # prettier-ignore
-    {"name": "Operational", "pages": ["operations/orders", "operations/performance", "products/overview", {"page": "products/[product]", "icon": "package"}, "products/inventory", "products/merchandising"]},
+    {"name": "Operational", "pages": ["operations/orders", {"page": "operations/follow-ups", "icon": "clipboard-list"}, "operations/performance", {"page": "operations/deliveries", "icon": "map-pin"}, "products/overview", {"page": "products/[product]", "icon": "package"}, "products/inventory", {"page": "products/reorder", "icon": "shopping-cart"}, "products/merchandising"]},
     # prettier-ignore
     {"name": "Metrics Book", "book": true, "pages": ["guides/how-the-shop-makes-money", "guides/reading-a-metric-name"]},
     # template:ecommerce@1 shell groups end
@@ -19,6 +19,8 @@ filters:
   # template:ecommerce@1 shell filters begin
   - name: channel
     dimension: fct_orders_base__orders.channel
+  - name: delivery
+    dimension: fct_orders_base__orders.delivery_status
   # template:ecommerce@1 shell filters end
 home:
   metrics: [

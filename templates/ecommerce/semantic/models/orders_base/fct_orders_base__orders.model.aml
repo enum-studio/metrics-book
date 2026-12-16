@@ -130,6 +130,12 @@ Model fct_orders_base__orders {
     description: '''The country the order ships to, in upper case. Values: 'DK', 'SE', 'DE', 'NL'.'''
     definition: @sql {{ #SOURCE.shipping_country_code }};;
   }
+  dimension shipping_city_id {
+    label: 'Shipping city ID'
+    type: 'text'
+    description: '''Unique ID for the city the order ships to. Join to dim_orders_base__shipping_cities. Null when the source gives no city.'''
+    definition: @sql {{ #SOURCE.shipping_city_id }};;
+  }
   dimension financial_status {
     label: 'Financial status'
     type: 'text'
@@ -274,6 +280,12 @@ Model fct_orders_base__orders {
     type: 'truefalse'
     description: '''True when the carrier could not deliver at least one parcel. False when every parcel was delivered or is on its way, and for orders with no parcel.'''
     definition: @sql {{ #SOURCE.is_failed_delivery }};;
+  }
+  dimension delivery_status {
+    label: 'Delivery status'
+    type: 'text'
+    description: '''How the delivery went, over all the order's parcels. Values: 'on_time' (every parcel by its promised day), 'late' (every parcel arrived, at least one after its promised day), 'failed' (the carrier could not deliver a parcel), 'on_the_way' (shipped and not all arrived), 'no_parcel' (nothing shipped: store orders, cancelled orders and orders not sent yet).'''
+    definition: @sql {{ #SOURCE.delivery_status }};;
   }
   dimension shipping_price_excl_vat_eur {
     label: 'Shipping price excl VAT EUR'
