@@ -2320,8 +2320,10 @@ any organisation does.
 - `mb check` refuses the file when it names any role but `viewer`, when any
   installed source is not a sample source, or when `secrets.yml` names a key.
   The required check runs on every change and cannot be disabled. Every file
-  under pipelines, transform, semantic, access/policies, jobs, terms and brand must match
-  the installed sample template or mb init byte for byte. The warehouse must be the
+  under pipelines, transform, semantic, access/policies, jobs, terms, brand, palettes,
+  pages, blocks, goals, actions, records, connections and alerts must match the
+  installed sample template or mb init byte for byte, and so must `shell.yml`, apart
+  from its default period and comparison. The warehouse must be the
   default DuckDB configuration, with no search provider and no project keys.
   `mb build` checks before baking the file into the api image. Startup
   requires a nonempty catalog with every dataset template-labelled.
