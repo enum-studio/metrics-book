@@ -1,13 +1,16 @@
 import { randomUUID } from "node:crypto";
-import type { NumberBrand } from "@metrics-book/charts";
+import { percentFormat, type NumberBrand } from "@metrics-book/charts";
 import {
   guideRanges,
   pageFilters,
   rangeFilter,
+  tableSplitKeys,
+  tableSplitsOf,
   trendComparisonName,
   trendGrain,
   trendRanges,
   type FilterSearch,
+  type Range,
 } from "@metrics-book/charts/page-filters";
 import { mapDataset, mapQuery } from "@metrics-book/charts/page-queries";
 import {
@@ -36,25 +39,29 @@ import {
   statementValues,
 } from "@metrics-book/charts/profit-and-loss";
 import {
-  compareTableKeys,
   joinTableRows,
+  orderTableRows,
   refuseSharedKeyMask,
   tableColumnsQuery,
+  tableComparison,
   tableDataset,
   passOverHidden,
   tableDatasetOrder,
   TableJoinError,
   tableLabel,
+  tableLostRows,
   tableParts,
   tableQuery,
   tableRecordKey,
-  tableSortKey,
   tableRowsFilter,
   tableRowsRefused,
   tableTotal,
+  tableTotalChanges,
   tableTotalLabel,
   tableTotalQuery,
   tableTotals as totalsOver,
+  withTableChanges,
+  type TableColumn,
   type TablePart,
 } from "@metrics-book/charts/page-queries";
 import {
@@ -1234,6 +1241,14 @@ export function createPageMarkdown(deps: Deps) {
         return table;
       });
     }
+    /** The filter that picks each table's split, by the table's inputs. */
+    const splitKeys = new Map<object, string>(
+      Object.entries(tableSplitKeys(page.sections)).flatMap(([place, key]) => {
+        const [section = -1, block = -1] = place.split(".").map(Number);
+        const table = page.sections[section]?.blocks[block]?.table;
+        return table === undefined ? [] : [[table, key] as const];
+      }),
+    );
     /**
      * Every row of a table whose metric columns come from several datasets,
      * through the queries the screen sends, joined on the row key. Each is
@@ -1253,6 +1268,8 @@ export function createPageMarkdown(deps: Deps) {
         range: applied.range,
       };
       const [{ dataset }, ...rest] = parts;
+      const dateOf = (name: string) =>
+        dates[parts.findIndex((part) => part.dataset === name)] ?? null;
       const built = tableQuery(inputs, schema, {
         ...options,
         date: dates[0] ?? null,
@@ -1298,27 +1315,86 @@ export function createPageMarkdown(deps: Deps) {
           date: dates[index + 1] ?? null,
         }),
       }));
-      const [main, ...others] = await mapReads(
-        [{ dataset, aql, limit, page_size, fields }, ...queries],
+      const before = applied.comparison;
+      const changing =
+        before === null
+          ? []
+          : tableComparison(
+              inputs,
+              dataset,
+              key,
+              (name) => dateOf(name) !== null,
+            ).map(({ dataset, metrics, changing, beside }) => ({
+              metrics,
+              changing,
+              query: {
+                dataset,
+                ...tableColumnsQuery(key, metrics, {
+                  anonymous,
+                  date: dateOf(dataset),
+                  range: before,
+                  beside,
+                }),
+              },
+            }));
+      const [main, ...beside] = await mapReads(
+        [
+          { dataset, aql, limit, page_size, fields },
+          ...queries,
+          ...changing.map((each) => each.query),
+        ],
         readAll,
       );
       if (main === undefined) throw new Error("The table's rows are missing.");
+      const others = beside.slice(0, queries.length);
+      const compared = changing.map(({ metrics, changing, query }, index) => {
+        const rows = beside[queries.length + index]?.rows ?? [];
+        return {
+          dataset: query.dataset,
+          metrics,
+          changing,
+          rows,
+          cut: rows.length >= query.limit,
+        };
+      });
       const keyAlias = fields.find(({ name }) => name === key)?.alias ?? "";
-      if (rest.length > 0)
+      if (rest.length > 0 || compared.length > 0)
         refuseSharedKeyMask(main.answer.masked_fields, keyAlias);
-      if (anonymous && main.rows.length >= limit) main.rows.length = limit - 1;
+      const cut = main.rows.length >= limit;
+      if (anonymous && cut) main.rows.length = limit - 1;
+      const found = [
+        ...main.rows,
+        ...tableLostRows(
+          inputs,
+          key,
+          { rows: main.rows, cut },
+          compared.find((each) => each.dataset === dataset),
+        ),
+      ];
       // A table of one dataset, read whole for a Total of its rows, joins nothing.
-      const rows =
+      const joined =
         rest.length === 0
-          ? main.rows
+          ? found
           : joinTableRows(
               key,
-              main.rows,
+              found,
               rest.map((part, index) => ({
                 ...part,
                 rows: others[index]?.rows ?? [],
                 limit,
               })),
+            );
+      const factsOf = await changeFacts(inputs, dataset, before !== null);
+      const rows =
+        before === null
+          ? joined
+          : withTableChanges(
+              columnsOf(inputs),
+              key,
+              dataset,
+              joined,
+              compared,
+              factsOf,
             );
       const csv = [main, ...others].flatMap(({ answer }, index) =>
         linked && answer.result_id !== null
@@ -1333,7 +1409,38 @@ export function createPageMarkdown(deps: Deps) {
       const keyType = main.answer.columns.find(
         ({ name }) => name === keyAlias,
       )?.semantic_type;
-      return { key, rows, csv, masked: keyMasked, type: keyType ?? null };
+      return {
+        key,
+        rows,
+        csv,
+        masked: keyMasked,
+        type: keyType ?? null,
+        compared,
+        factsOf,
+      };
+    }
+    /** What each changing column's metric is, for its change (`tableChange`). */
+    async function changeFacts(
+      inputs: CatalogBlock[string],
+      main: string,
+      comparing: boolean,
+    ) {
+      const facts = new Map(
+        await mapReads(
+          columnsOf(inputs, comparing).flatMap(({ change }) =>
+            change === undefined ? [] : [change.of],
+          ),
+          async ({ name, dataset = main }) => {
+            const { tags, format } = await metric({
+              dataset,
+              metric: figureMetric(name),
+            });
+            return [name, { tags, format }] as const;
+          },
+        ),
+      );
+      return ({ name }: TableColumn) =>
+        facts.get(name) ?? { tags: [], format: null };
     }
     /** The date field a table's query on one dataset filters: its first metric's. */
     async function tableDate({ dataset, metrics: [first] }: TablePart) {
@@ -1350,6 +1457,7 @@ export function createPageMarkdown(deps: Deps) {
      */
     async function tableTotals(
       parts: readonly TablePart[],
+      range: Range,
       narrow?: (typeof input)["filters"][number],
     ) {
       const narrowed =
@@ -1361,7 +1469,7 @@ export function createPageMarkdown(deps: Deps) {
         async (part) => {
           const { aql, fields } = tableTotalQuery(part.metrics, {
             date: await tableDate(part),
-            range: applied.range,
+            range,
           });
           const { result } = await query({
             dataset: part.dataset,
@@ -1514,7 +1622,13 @@ export function createPageMarkdown(deps: Deps) {
           const over = totalsOver(inputs);
           // A Total of the shown rows needs every row's key, so such a table
           // reads its rows whole, as a table of several datasets does.
-          const joins = parts.length > 1 || over === "rows";
+          // So does one that shows a change, which is placed on its row by key.
+          const shownColumns = columnsOf(inputs, applied.comparison !== null);
+          const changing = shownColumns.flatMap(({ name, change }) =>
+            change === undefined ? [] : [{ name, of: change.of }],
+          );
+          const joins =
+            parts.length > 1 || over === "rows" || changing.length > 0;
           const detail =
             first && !joins
               ? await metric({ dataset, metric: first.metric })
@@ -1524,7 +1638,7 @@ export function createPageMarkdown(deps: Deps) {
             field.includes(".") || !model ? field : `${model.name}.${field}`;
           type Column =
             | {
-                kind: "dimension" | "metric";
+                kind: "dimension" | "metric" | "change";
                 name: string;
                 /** What a limited metric is headed by: its name would pass for the whole one. */
                 heading?: string;
@@ -1547,32 +1661,51 @@ export function createPageMarkdown(deps: Deps) {
                 typeof column === "string" ||
                 !("record" in column),
             )
-            .map((column, index): Column => {
+            .flatMap((column, index): Column[] => {
               const alias = `column_${String(index)}`;
               if (typeof column === "string" || "dimension" in column) {
                 const field =
                   typeof column === "string" ? column : column.dimension;
-                return {
-                  kind: "dimension",
-                  name: field,
-                  alias,
-                  expression: qualify(field),
-                };
+                return [
+                  {
+                    kind: "dimension",
+                    name: field,
+                    alias,
+                    expression: qualify(field),
+                  },
+                ];
               }
-              if ("metric" in column)
-                return {
+              if ("metric" in column) {
+                const name = figureAql(column);
+                const shown: Column = {
                   kind: "metric",
-                  name: figureAql(column),
+                  name,
                   ...(column.where && { heading: figureName(column) }),
                   alias,
-                  expression: figureAql(column),
+                  expression: name,
                 };
-              return {
-                kind: "record",
-                name: `record:${column.record}${column.show === "count" ? "_count" : ""}`,
-                type: column.record,
-                show: column.show,
-              };
+                const change = changing.find((each) => each.of.name === name);
+                return change === undefined
+                  ? [shown]
+                  : [
+                      shown,
+                      {
+                        kind: "change",
+                        name: change.name,
+                        heading: `${shown.heading ?? name} change`,
+                        alias: "",
+                        expression: "",
+                      },
+                    ];
+              }
+              return [
+                {
+                  kind: "record",
+                  name: `record:${column.record}${column.show === "count" ? "_count" : ""}`,
+                  type: column.record,
+                  show: column.show,
+                },
+              ];
             });
           const recordColumns = columns.filter(
             (column) => column.kind === "record",
@@ -1600,8 +1733,8 @@ export function createPageMarkdown(deps: Deps) {
           );
           // The rows open in the table's declared order, as on the screen.
           const sort =
-            tableSortColumn(columnsOf(inputs), inputs.sort)?.name ??
-            inputs.sort;
+            tableSortColumn(shownColumns, inputs.sort)?.name ?? inputs.sort;
+          const sortsChange = changing.some(({ name }) => name === sort);
           const sortAlias =
             label !== undefined && sort === label
               ? "row_label"
@@ -1630,7 +1763,7 @@ export function createPageMarkdown(deps: Deps) {
           const direction =
             inputs.direction === "asc" || inputs.direction === "desc"
               ? inputs.direction
-              : sortMetric
+              : sortMetric || sortsChange
                 ? "desc"
                 : "asc";
           const sorts =
@@ -1638,9 +1771,22 @@ export function createPageMarkdown(deps: Deps) {
               ? ""
               : ` sorts { ${sortAlias} ${direction} }`;
           const linked = !anonymous && page.csv && inputs.csv !== false;
+          /** A change in words a reader cannot mistake for the metric's own value. */
+          const saidChange = (name: string, value: unknown) => {
+            if (typeof value !== "number") return "";
+            const change = shownColumns.find(
+              (column) => column.name === name,
+            )?.change;
+            if (change === undefined || joined === null) return "";
+            return percentFormat(joined.factsOf(change.of).format)
+              ? `${String(value * 100)} pp`
+              : change.as === "percent"
+                ? `${String(value * 100)}%`
+                : value;
+          };
           const size =
             typeof inputs.page_size === "number" ? inputs.page_size : 50;
-          let joined;
+          let joined: Awaited<ReturnType<typeof joinedRows>> | null = null;
           try {
             joined = joins
               ? await joinedRows(inputs, schema, parts, linked)
@@ -1686,19 +1832,11 @@ export function createPageMarkdown(deps: Deps) {
             const ordered =
               typeof sort !== "string"
                 ? rows
-                : rows
-                    .map((row) => ({
-                      row,
-                      by: tableSortKey(row[sort]),
-                      tie: tableSortKey(row[key]),
-                    }))
-                    .sort(
-                      (left, right) =>
-                        (direction === "desc" ? -1 : 1) *
-                          compareTableKeys(left.by, right.by) ||
-                        compareTableKeys(left.tie, right.tie),
-                    )
-                    .map(({ row }) => row);
+                : orderTableRows(rows, (row) => row[sort], {
+                    key,
+                    descending: direction === "desc",
+                    emptyLast: sortsChange,
+                  });
             shown = ordered.slice(0, size).map((row) => ({
               key: recordKey(row[key]),
               label: label === undefined ? null : row[label],
@@ -1730,6 +1868,8 @@ export function createPageMarkdown(deps: Deps) {
             columns.map((column, index) => {
               if (index === 0 && typeof label === "string" && label !== "")
                 return label;
+              if (column.kind === "change")
+                return saidChange(column.name, value(column));
               if (column.kind !== "record") return value(column);
               const joined = (records.get(column.type) ?? [])
                 .filter((record) => key !== null && record.key === key)
@@ -1774,10 +1914,45 @@ export function createPageMarkdown(deps: Deps) {
               ? narrowing.missing
               : undefined;
           let totals: Map<string, unknown> | undefined;
-          if (over === "all") totals = await tableTotals(parts);
+          /** The Total of both periods, and each change between them. */
+          const totalled = async (
+            narrow?: (typeof input)["filters"][number],
+          ) => {
+            const before = applied.comparison;
+            const compared =
+              before === null || joined === null
+                ? []
+                : joined.compared.map(({ dataset, changing }) => ({
+                    dataset,
+                    metrics: changing,
+                  }));
+            const [now, then] = await mapReads(
+              [
+                { parts, range: applied.range },
+                ...(before === null || compared.length === 0
+                  ? []
+                  : [{ parts: compared, range: before }]),
+              ],
+              ({ parts, range }) => tableTotals(parts, range, narrow),
+            );
+            return new Map<string, unknown>([
+              ...(now ?? []),
+              ...Object.entries(
+                then === undefined || joined === null
+                  ? {}
+                  : tableTotalChanges(
+                      shownColumns,
+                      Object.fromEntries(now ?? []),
+                      Object.fromEntries(then),
+                      joined.factsOf,
+                    ),
+              ),
+            ]);
+          };
+          if (over === "all") totals = await totalled();
           else if (rowsFilter !== undefined)
             try {
-              totals = await tableTotals(parts, rowsFilter);
+              totals = await totalled(rowsFilter);
             } catch (error) {
               // The rows stand without their total, which says why. A failed
               // audit, a limit or an unavailable service still ends the block.
@@ -1796,10 +1971,20 @@ export function createPageMarkdown(deps: Deps) {
                   ? tableTotalLabel(over === "rows" ? total : undefined)
                   : column.kind === "metric"
                     ? answered.get(column.name)
-                    : "",
+                    : column.kind === "change"
+                      ? saidChange(column.name, answered.get(column.name))
+                      : "",
               ),
             )}`;
           }
+          const others = tableSplitsOf(inputs).filter(
+            ({ rows }) => rows !== inputs.rows,
+          );
+          const splitKey = splitKeys.get(inputs);
+          if (others.length > 0 && splitKey !== undefined)
+            text += `\n\nSplit by \`${inputs.rows}\`. Read it by another with the filter \`${splitKey}\`: ${others.map(({ rows }) => `\`${rows}\``).join(", ")}.`;
+          if (changing.length > 0)
+            text += `\n\nChanges are on ${applied.comparison?.start ?? ""} to ${applied.comparison?.end ?? ""}.`;
           text += `\n\nFirst ${String(shown.length)} of ${String(total)} rows.${shown.length < total ? (totals === undefined ? "" : over === "all" ? " The total covers every row." : ` The total covers all ${String(total)} rows.`) : ""}${totalMissing === undefined ? "" : ` ${totalMissing}`}${csv}`;
           break;
         }

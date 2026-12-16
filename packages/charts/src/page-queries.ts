@@ -1,6 +1,8 @@
 import {
   formatValue,
   isDecimal,
+  percentFormat,
+  relativeChange,
   sentence,
   type NumberBrand,
 } from "@metrics-book/charts";
@@ -8,6 +10,7 @@ import {
   guideRanges,
   pageFilters,
   rangeFilter,
+  tableSplitsOf,
   type PageFilters,
   type Range,
   type ShellFilter,
@@ -366,6 +369,10 @@ export const partNames = {
    * never plans it.
    */
   tableRowsTotal: (dataset: string) => `table_rows_total:${dataset}`,
+  /** The comparison period's values of one dataset's columns that show a change. */
+  tableCompared: (dataset: string) => `table_comparison:${dataset}`,
+  /** The comparison period's Total of them. */
+  tableTotalCompared: (dataset: string) => `table_total_comparison:${dataset}`,
   statement: "statement",
   /** A map block's metric at `index` in its list: `map:0:current`, `map:0:comparison`. */
   map: (index: number) => `map:${String(index)}`,
@@ -587,6 +594,21 @@ export function breakdownColours(
  */
 export type BreakdownForm = "stack" | "meter" | "dot";
 
+/** The value of a metric's tag in one family: `rate` of `unit:rate`. */
+const tagOf = (tags: readonly string[], family: string) =>
+  tags
+    .find((each) => each.startsWith(`${family}:`))
+    ?.slice(family.length + 1) ?? "";
+
+/**
+ * Whether a metric counts or adds up something (docs/standards/naming.md,
+ * `unit:` and `rollup:`), so a group with no rows has none of it. A rate or an
+ * average of no rows is not zero: it has no value.
+ */
+export const countsUp = (tags: readonly string[]) =>
+  ["count", "quantity", "money"].includes(tagOf(tags, "unit")) &&
+  ["sum", "last", "first", "distinct"].includes(tagOf(tags, "rollup"));
+
 /**
  * The form a metric's tags ask for (docs/standards/naming.md, `unit:` and
  * `rollup:`): a rate is a meter, unless no part reaches 20%, where the bars
@@ -600,18 +622,13 @@ export function breakdownForm(
   parts: readonly (number | null)[],
   total: number | null,
 ): BreakdownForm {
-  const tag = (family: string) =>
-    tags
-      .find((each) => each.startsWith(`${family}:`))
-      ?.slice(family.length + 1) ?? "";
   const values = parts.filter((part): part is number => part !== null);
-  if (tag("unit") === "rate")
+  if (tagOf(tags, "unit") === "rate")
     return values.every((part) => part >= 0) && Math.max(...values) >= 0.2
       ? "meter"
       : "dot";
   const sum = values.reduce((all, part) => all + part, 0);
-  return ["count", "quantity", "money"].includes(tag("unit")) &&
-    ["sum", "last", "first", "distinct"].includes(tag("rollup")) &&
+  return countsUp(tags) &&
     values.every((part) => part >= 0) &&
     sum > 0 &&
     total !== null &&
@@ -623,7 +640,7 @@ export function breakdownForm(
 export type TableColumn = {
   /** What the column's cells are keyed by: a metric column's `figureAql`, a dimension's name. */
   name: string;
-  kind: "dimension" | "metric" | "record";
+  kind: "dimension" | "metric" | "record" | "change";
   bar: boolean;
   dataset?: string;
   type?: string;
@@ -634,7 +651,17 @@ export type TableColumn = {
   where?: FigureFilter[];
   /** A printed table leaves the column out when every row is zero (or has no value). */
   hideWhenAllZero?: boolean;
+  /** What a `change` column measures: the metric column it stands beside, and how it is said. */
+  change?: {
+    of: TableColumn;
+    as: "percent" | "number";
+    /** A group whose comparison value is below this shows no percent. */
+    min?: number;
+  };
 };
+
+/** The name of the column that shows a metric column's change on the comparison period. */
+const changeName = (metric: string) => `change:${metric}`;
 
 /** A table column's dimension in full: a bare name is a field of the rows' model. */
 export const qualifiedField = (rows: unknown, name: string): string =>
@@ -650,8 +677,17 @@ const headingOf = (value: unknown): { label?: string } =>
     ? { label: value }
     : {};
 
-/** A table block's columns: its rows dimension first, then each declared column. */
+/**
+ * A table block's columns: its rows dimension first, then each declared
+ * column, a metric's change right after it. A change needs a comparison, so a
+ * page that compares nothing leaves those out (`comparing` false).
+ */
 export const columnsOf = (
+  inputs: Readonly<Record<string, unknown>>,
+  comparing = true,
+): TableColumn[] =>
+  declaredColumns(inputs).filter(({ kind }) => comparing || kind !== "change");
+const declaredColumns = (
   inputs: Readonly<Record<string, unknown>>,
 ): TableColumn[] => {
   const columns: unknown[] = Array.isArray(inputs.columns)
@@ -664,18 +700,34 @@ export const columnsOf = (
     if (typeof column.metric === "string") {
       const figure = figureOf(column);
       if (figure === null) return [];
+      const shown: TableColumn = {
+        name: figureAql(figure),
+        kind: "metric",
+        bar: column.bar === true,
+        dataset:
+          typeof column.dataset === "string" ? column.dataset : undefined,
+        ...headingOf(column.label),
+        ...(figure.where && { where: figure.where }),
+        ...(column.hide_when_all_zero === true
+          ? { hideWhenAllZero: true }
+          : {}),
+      };
+      if (column.change !== "percent" && column.change !== "number")
+        return [shown];
       return [
+        shown,
         {
-          name: figureAql(figure),
-          kind: "metric",
-          bar: column.bar === true,
-          dataset:
-            typeof column.dataset === "string" ? column.dataset : undefined,
-          ...headingOf(column.label),
-          ...(figure.where && { where: figure.where }),
-          ...(column.hide_when_all_zero === true
-            ? { hideWhenAllZero: true }
-            : {}),
+          name: changeName(shown.name),
+          kind: "change",
+          bar: false,
+          dataset: shown.dataset,
+          change: {
+            of: shown,
+            as: column.change,
+            ...(typeof column.change_min === "number" && {
+              min: column.change_min,
+            }),
+          },
         },
       ];
     }
@@ -704,10 +756,15 @@ export const columnsOf = (
 
 /**
  * What a table's `sort`, in the page file or the address, calls a column: a
- * limited metric its label, as the reader sees it, anything else its name.
+ * limited metric its label, as the reader sees it, a change the same of its
+ * metric and `.change`, anything else its name.
  */
 export const tableSortName = (column: TableColumn): string =>
-  column.where === undefined ? column.name : (column.label ?? column.name);
+  column.change !== undefined
+    ? `${tableSortName(column.change.of)}.change`
+    : column.where === undefined
+      ? column.name
+      : (column.label ?? column.name);
 
 /** The column a table's `sort` names, by `tableSortName`. */
 export const tableSortColumn = (
@@ -1011,11 +1068,13 @@ export function tableQuery(
     return null;
   const qualify = (name: string) =>
     name.includes(".") || !model ? name : `${model.name}.${name}`;
+  // A table that offers several splits groups by the chosen one alone.
   const entityRows =
-    options.entity ||
-    typeof inputs.link === "string" ||
-    (Array.isArray(inputs.actions) && inputs.actions.length > 0) ||
-    columns.some((column) => column.kind === "record");
+    tableSplitsOf(inputs).length === 0 &&
+    (options.entity ||
+      typeof inputs.link === "string" ||
+      (Array.isArray(inputs.actions) && inputs.actions.length > 0) ||
+      columns.some((column) => column.kind === "record"));
   const primaryKey = entityRows
     ? model?.fields.find((field) => field.primary_key)?.name
     : undefined;
@@ -1114,19 +1173,30 @@ const periodFilter = (date: string | null, range: Range) =>
 export function tableColumnsQuery(
   key: string,
   metrics: readonly string[],
-  options: { anonymous: boolean; date: string | null; range: Range },
+  options: {
+    anonymous: boolean;
+    date: string | null;
+    range: Range;
+    /** Fields read beside the key, such as the label of a row only this query finds. */
+    beside?: readonly string[];
+  },
 ): {
   aql: string;
   fields: { name: string; alias: string }[];
   limit: number;
   page_size: number;
 } {
-  const alias = readableAliases([key])[0] ?? "key";
-  const measures = measuresOf([key], metrics);
+  const names = [...new Set([key, ...(options.beside ?? [])])];
+  const dimensions = readableAliases(names).map((alias, index) => ({
+    name: names[index] ?? key,
+    alias,
+  }));
+  const alias = dimensions[0]?.alias ?? "key";
+  const measures = measuresOf(names, metrics);
   return {
     // A cut answer keeps the highest keys first, as a cut table does.
-    aql: `explore { dimensions { ${alias}: ${key} } ${measureList(measures)}${periodFilter(options.date, options.range)}${options.anonymous ? ` sorts { ${alias} desc }` : ""} }`,
-    fields: [{ name: key, alias }, ...measures],
+    aql: `explore { dimensions { ${dimensions.map((field) => `${field.alias}: ${field.name}`).join(", ")} } ${measureList(measures)}${periodFilter(options.date, options.range)}${options.anonymous ? ` sorts { ${alias} desc }` : ""} }`,
+    fields: [...dimensions, ...measures],
     limit: options.anonymous ? ANONYMOUS_TABLE_ROWS + 1 : 50_000,
     page_size: 1000,
   };
@@ -1327,6 +1397,223 @@ export function joinTableRows(
   return [...joined.values()];
 }
 
+/**
+ * What a table's changes read of the comparison period, one entry per dataset
+ * that answers one: the metrics that show a change, and the fields that name a
+ * row only that period has. Empty when no column shows a change.
+ *
+ * The main dataset decides the rows, so when any column shows a change it is
+ * asked too, by its first metric if none of its own does: a group with nothing
+ * this period still shows. `changing` are the metrics a Total compares, none
+ * for a dataset asked for its rows alone. `dated` says which datasets have a date to compare
+ * by; without one both periods are the same number, and no change is shown.
+ */
+export function tableComparison(
+  inputs: Readonly<Record<string, unknown>>,
+  main: string,
+  key: string,
+  dated: (dataset: string) => boolean,
+): (TablePart & { changing: string[]; beside: string[] })[] {
+  const changing = columnsOf(inputs).flatMap(({ change }) =>
+    change === undefined ? [] : [change.of],
+  );
+  if (changing.length === 0) return [];
+  return tableParts(inputs, main).flatMap(({ dataset, metrics }) => {
+    const own = changing.filter((each) => (each.dataset ?? main) === dataset);
+    const shown = metrics.filter((name) =>
+      own.some((each) => each.name === name),
+    );
+    const read =
+      shown.length > 0 ? shown : dataset === main ? metrics.slice(0, 1) : [];
+    if (read.length === 0 || !dated(dataset)) return [];
+    return [
+      {
+        dataset,
+        metrics: read,
+        changing: shown,
+        beside: dataset === main ? rowNames(inputs, key) : [],
+      },
+    ];
+  });
+}
+
+/**
+ * The fields beside its key that name a table's row: the rows dimension and
+ * the label. None when the table shows more of a row than that, because a row
+ * only the comparison period has could not fill those columns.
+ */
+function rowNames(
+  inputs: Readonly<Record<string, unknown>>,
+  key: string,
+): string[] {
+  if (!namesOnly(inputs)) return [];
+  const rows = typeof inputs.rows === "string" ? inputs.rows : key;
+  const label = tableLabel(inputs);
+  return [rows, ...(label === undefined ? [] : [label])].filter(
+    (name) => name !== key,
+  );
+}
+const namesOnly = (inputs: Readonly<Record<string, unknown>>) =>
+  Object.keys(inputsOf(inputs.segments)).length === 0 &&
+  columnsOf(inputs)
+    .slice(1)
+    .every(({ kind }) => kind === "metric" || kind === "change");
+
+/** One dataset's comparison period, as its query answered it. */
+export type TableCompared = {
+  dataset: string;
+  metrics: readonly string[];
+  rows: TableRows;
+  /** The answer reached its row limit, so a key it lacks may still have a value. */
+  cut: boolean;
+};
+
+/**
+ * The rows only the comparison period has, to show beside the main ones: their
+ * names, and no value for this period yet. None when either answer was cut, as
+ * such a row may just be past the cut.
+ */
+export function tableLostRows(
+  inputs: Readonly<Record<string, unknown>>,
+  key: string,
+  main: { rows: TableRows; cut: boolean },
+  compared: TableCompared | undefined,
+): Record<string, unknown>[] {
+  if (compared === undefined || compared.cut || main.cut || !namesOnly(inputs))
+    return [];
+  const known = new Set(main.rows.map((row) => rowId(row, key)));
+  return compared.rows
+    .filter((row) => !known.has(rowId(row, key)))
+    .map((row) =>
+      Object.fromEntries(
+        Object.entries(row).filter(
+          ([name]) => !compared.metrics.includes(name),
+        ),
+      ),
+    );
+}
+const rowId = (row: Readonly<Record<string, unknown>>, key: string) =>
+  JSON.stringify(row[key] ?? null);
+
+const asNumber = (value: unknown): number | null =>
+  (typeof value === "number" && Number.isFinite(value)) ||
+  (typeof value === "string" && isDecimal(value))
+    ? Number(value)
+    : null;
+
+/** What a change needs to know of its metric: its `unit:` and `rollup:` tags and its number format. */
+export type ChangeFacts = { tags: readonly string[]; format: string | null };
+
+/**
+ * A change on the comparison period as a table holds it: a share of the
+ * comparison value (`percent`), or a difference, which a rate always shows, in
+ * points, as a tile does. A metric that counts something had none of it in the
+ * period a group is missing from; a rate had no value there, so it has no
+ * change. Null is no change to show.
+ */
+export function tableChange(
+  { as, min }: { as: "percent" | "number"; min?: number },
+  value: unknown,
+  before: unknown,
+  { tags, format }: ChangeFacts,
+): number | null {
+  const counted = countsUp(tags);
+  const [now, then] = [asNumber(value), asNumber(before)];
+  if (now === null && then === null) return null;
+  const current = now ?? (counted ? 0 : null);
+  const earlier = then ?? (counted ? 0 : null);
+  if (current === null || earlier === null) return null;
+  if (as === "number" || percentFormat(format)) return current - earlier;
+  return min !== undefined && Math.abs(earlier) < min
+    ? null
+    : relativeChange(current, earlier);
+}
+
+/**
+ * The rows with each change column filled from the comparison period. A metric
+ * that counts something reads 0, not empty, where only the comparison period
+ * has a value, so the change beside it has a number to belong to.
+ */
+export function withTableChanges(
+  columns: readonly TableColumn[],
+  key: string,
+  main: string,
+  rows: TableRows,
+  compared: readonly TableCompared[],
+  factsOf: (column: TableColumn) => ChangeFacts,
+): Record<string, unknown>[] {
+  const before = new Map(
+    compared.map((each) => {
+      const found = new Map(each.rows.map((row) => [rowId(row, key), row]));
+      if (found.size !== each.rows.length) throw severalRows();
+      return [each.dataset, { found, cut: each.cut }];
+    }),
+  );
+  if (
+    compared.length > 0 &&
+    new Set(rows.map((row) => rowId(row, key))).size !== rows.length
+  )
+    throw severalRows();
+  const changes = columns.flatMap((column) =>
+    column.change === undefined
+      ? []
+      : [
+          {
+            name: column.name,
+            change: column.change,
+            facts: factsOf(column.change.of),
+            earlier: before.get(column.dataset ?? main),
+          },
+        ],
+  );
+  return rows.map((row) => {
+    const filled: Record<string, unknown> = { ...row };
+    for (const { name, change, facts, earlier } of changes) {
+      const metric = change.of.name;
+      const match = earlier?.found.get(rowId(row, key));
+      if (earlier === undefined || (match === undefined && earlier.cut)) {
+        filled[name] = null;
+        continue;
+      }
+      const value = row[metric] ?? null;
+      const then = match?.[metric] ?? null;
+      filled[name] = tableChange(change, value, then, facts);
+      if (value === null && then !== null && countsUp(facts.tags))
+        filled[metric] = 0;
+    }
+    return filled;
+  });
+}
+const severalRows = () =>
+  new TableJoinError(
+    "This table has several rows with the same key, so a change on the comparison period cannot be placed on one row. Remove the dimension columns finer than its rows.",
+  );
+
+/** Every change of a Total row, from the totals of both periods by metric. */
+export const tableTotalChanges = (
+  columns: readonly TableColumn[],
+  totals: Readonly<Record<string, unknown>>,
+  before: Readonly<Record<string, unknown>>,
+  factsOf: (column: TableColumn) => ChangeFacts,
+): Record<string, number | null> =>
+  Object.fromEntries(
+    columns.flatMap(({ name, change }) =>
+      change === undefined || !Object.hasOwn(before, change.of.name)
+        ? []
+        : [
+            [
+              name,
+              tableChange(
+                change,
+                totals[change.of.name],
+                before[change.of.name],
+                factsOf(change.of),
+              ),
+            ],
+          ],
+    ),
+  );
+
 // A value's text as a table sorts and searches it.
 export const tableText = (value: unknown): string => {
   if (value === null || value === undefined) return "";
@@ -1349,6 +1636,36 @@ export const compareTableKeys = (a: TableSortKey, b: TableSortKey) =>
     : a.text.localeCompare(b.text);
 
 /**
+ * A table's rows in order: by a value, then by their key. `emptyLast` keeps the
+ * rows without that value under the others whichever way they run, so a group
+ * with no percent to show never tops a list of changes.
+ */
+export const orderTableRows = <T extends Readonly<Record<string, unknown>>>(
+  rows: readonly T[],
+  value: (row: T) => unknown,
+  {
+    key,
+    descending,
+    emptyLast = false,
+  }: { key: string; descending: boolean; emptyLast?: boolean },
+): T[] =>
+  rows
+    .map((row) => ({
+      row,
+      by: tableSortKey(value(row)),
+      tie: tableSortKey(row[key]),
+    }))
+    .sort(
+      (left, right) =>
+        (emptyLast
+          ? Number(left.by.text === "") - Number(right.by.text === "")
+          : 0) ||
+        (descending ? -1 : 1) * compareTableKeys(left.by, right.by) ||
+        compareTableKeys(left.tie, right.tie),
+    )
+    .map(({ row }) => row);
+
+/**
  * The record key a table's rows carry for a reader: the key of the page's
  * record type for the rows' entity, for a signed-in reader only.
  */
@@ -1359,7 +1676,7 @@ export const tableRecordKey = (
     | undefined,
   anonymous: boolean,
 ): string | undefined =>
-  anonymous
+  anonymous || tableSplitsOf(inputs).length > 0
     ? undefined
     : recordTypes?.find((type) => type.entity === inputs.rows)?.key;
 

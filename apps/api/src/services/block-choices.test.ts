@@ -1,7 +1,7 @@
 import { pageFilters } from "@metrics-book/charts/page-filters";
 import { expect, it } from "vitest";
 import type { PageAnswer } from "./pages.js";
-import { refuseTrendGrains, renderedTrendGrains } from "./trend-grains.js";
+import { refuseBlockChoices, renderedBlockChoices } from "./block-choices.js";
 
 const metrics = [{ dataset: "sales", metric: "net_sales" }];
 const applied = pageFilters(
@@ -19,7 +19,7 @@ const sections: PageAnswer["sections"] = [
 ];
 const refusal = (search: Record<string, string | string[]>): unknown => {
   try {
-    refuseTrendGrains(sections, search, applied);
+    refuseBlockChoices(sections, search, applied);
     return null;
   } catch (error) {
     return error;
@@ -82,7 +82,7 @@ it("names each step as an export's renderer names its trend", () => {
   };
   // The renderer's page has no finance, so its net sales trends move up one.
   expect(
-    renderedTrendGrains(
+    renderedBlockChoices(
       page,
       search,
       ({ trend }) => trend?.metrics?.[0]?.dataset !== "finance",
@@ -93,5 +93,56 @@ it("names each step as an export's renderer names its trend", () => {
     "trend.net_sales.grain": "week",
     "trend.net_sales.2.grain": ["quarter"],
   });
-  expect(renderedTrendGrains(page, search, () => true)).toEqual(search);
+  expect(renderedBlockChoices(page, search, () => true)).toEqual(search);
+});
+
+const split = (rows: string, dataset = "sales") => ({
+  table: {
+    rows,
+    dataset,
+    splits: [
+      { rows, dataset },
+      { rows: "orders.customer", dataset },
+    ],
+  },
+});
+
+it("says which splits a table offers, and names the page's tables", () => {
+  const page = [{ blocks: [split("orders.country")] }];
+  const asked = (search: Record<string, string>): unknown => {
+    try {
+      refuseBlockChoices(page, search, applied);
+      return null;
+    } catch (error) {
+      return error;
+    }
+  };
+  expect(asked({ "table.orders.country.by": "orders.customer" })).toBeNull();
+  // A table's own search and sort are not a split.
+  expect(asked({ "table.0.0.search": "ann" })).toBeNull();
+  expect(asked({ "table.orders.country.by": "orders.channel" })).toMatchObject({
+    status: 400,
+    code: "pages.split_not_offered",
+    field: "filters.table.orders.country.by",
+    value: "orders.channel",
+    suggestion:
+      "Use orders.country, orders.customer, or leave the key out for the one the page opens on.",
+  });
+  expect(asked({ "table.orders.channel.by": "orders.country" })).toMatchObject({
+    code: "pages.split_not_offered",
+    suggestion: "Use table.orders.country.by.",
+  });
+});
+
+it("names each split as an export's renderer names its table", () => {
+  const page = [
+    { blocks: [split("orders.country", "finance"), split("orders.country")] },
+  ];
+  expect(
+    renderedBlockChoices(
+      page,
+      { "table.orders.country.2.by": "orders.customer" },
+      ({ table }) => table?.dataset !== "finance",
+    ),
+  ).toEqual({ "table.orders.country.by": "orders.customer" });
 });

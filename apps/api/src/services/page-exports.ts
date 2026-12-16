@@ -14,7 +14,7 @@ import { and, eq, gt, sql } from "drizzle-orm";
 import {
   pageFilters,
   trendRanges,
-  withTrendGrains,
+  withBlockChoices,
   type Range,
 } from "@metrics-book/charts/page-filters";
 import { pageExport } from "../db/schema.js";
@@ -39,7 +39,7 @@ import type { createPageService } from "./pages.js";
 import type { createPageMarkdown } from "./page-markdown.js";
 import { linked } from "./links.js";
 import { refuseOpenFilters } from "./needed-filters.js";
-import { refuseTrendGrains, renderedTrendGrains } from "./trend-grains.js";
+import { refuseBlockChoices, renderedBlockChoices } from "./block-choices.js";
 import type { Ui } from "./ui.js";
 import { ServiceError, unavailable, notFound } from "./query.js";
 import {
@@ -466,8 +466,8 @@ export function createPageExports(deps: {
         },
       );
       // Before any block is left out, so each trend keeps its name.
-      refuseTrendGrains(answer.sections, input.filters ?? {}, applied);
-      answer.sections = withTrendGrains(answer.sections, input.filters ?? {});
+      refuseBlockChoices(answer.sections, input.filters ?? {}, applied);
+      answer.sections = withBlockChoices(answer.sections, input.filters ?? {});
       const allowed = new Set(
         await visibleDatasets(
           deps.authorizer,
@@ -729,7 +729,7 @@ export function createPageExports(deps: {
             ...[...recordSources.values()].flat(),
           ]),
         };
-        const filters = renderedTrendGrains(
+        const filters = renderedBlockChoices(
           sections,
           input.filters ?? {},
           (block) => blockVisible(block, rendered.described, rendered.queried),

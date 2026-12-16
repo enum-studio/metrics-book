@@ -1,7 +1,7 @@
 import { z } from "zod";
 import {
   pageFilters,
-  withTrendGrains,
+  withBlockChoices,
 } from "@metrics-book/charts/page-filters";
 import { figureRanges } from "@metrics-book/charts/page-queries";
 import type { Principal } from "../access/principal.js";
@@ -24,7 +24,7 @@ import type { PageMetricDescriptor } from "./catalog-shapes.js";
 import type { CatalogTreeWithDates } from "./catalog-tree.js";
 import { sqlKept } from "./compiled-sql.js";
 import { refuseOpenFilters } from "./needed-filters.js";
-import { refuseTrendGrains } from "./trend-grains.js";
+import { refuseBlockChoices } from "./block-choices.js";
 import { descriptorMetricNames } from "./page-metric-names.js";
 import {
   pageAsks,
@@ -403,15 +403,16 @@ export function createPageRead(deps: Deps) {
     );
     refuseOpenFilters(page.filter_definitions ?? [], input.filters ?? {});
     const entity = page.parameter;
-    // A plan answers someone who asked for this very step. A page opened on an
-    // address whose step no longer fits its period draws the author's.
+    // A plan answers someone who asked for this very step or split. A page
+    // opened on an address whose step no longer fits its period draws the
+    // author's, and so does one whose split is gone.
     if (input.plan)
-      refuseTrendGrains(page.sections, input.filters ?? {}, filters);
+      refuseBlockChoices(page.sections, input.filters ?? {}, filters);
     // Named before a format leaves a block out, as the browser names them.
     const sections = exportedSections(
       {
         ...page,
-        sections: withTrendGrains(page.sections, input.filters ?? {}),
+        sections: withBlockChoices(page.sections, input.filters ?? {}),
       },
       principal.page_export?.format,
     );

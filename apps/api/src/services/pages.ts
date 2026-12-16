@@ -1,4 +1,13 @@
-import { segmentKey } from "@metrics-book/charts/page-filters";
+import {
+  segmentKey,
+  tableSplitsOf,
+  withTableSplit,
+} from "@metrics-book/charts/page-filters";
+import {
+  columnsOf,
+  tableDataset,
+  tableSortColumn,
+} from "@metrics-book/charts/page-queries";
 import type { Pool } from "pg";
 import type { AccessResource, Authorizer } from "../access/authorize.js";
 import {
@@ -213,6 +222,66 @@ export const blockVisible = (
       ),
   );
 
+type Block = CatalogPage["sections"][number]["blocks"][number];
+
+/**
+ * A table as this reader may have it: without the metric columns of a dataset
+ * they may not read, and without the splits whose own dataset they may not,
+ * so neither the answer nor any export says they exist. The dataset that
+ * decides the rows is not such a one: without it there is no table, and
+ * `blockVisible` hides the block, as it does one left with no metric of the
+ * columns it declared. A script's table reads what its code names, so it is
+ * never cut.
+ */
+export function tableInView(
+  block: Block,
+  datasets: ReadonlySet<string>,
+  queryable: ReadonlySet<string>,
+): Block {
+  const { table } = block;
+  if (table === undefined || table.code !== undefined) return block;
+  const open = (name: string) => datasets.has(name) && queryable.has(name);
+  const splits = tableSplitsOf(table);
+  const offered = splits.filter(
+    ({ dataset }) => dataset === undefined || open(dataset),
+  );
+  const [first] = offered;
+  // Every split closed: the block names the first one's dataset and goes.
+  if (splits.length > 0 && first === undefined) return block;
+  const opened =
+    first === undefined ? table : withTableSplit(table, first.rows);
+  const main = tableDataset(opened);
+  const columns = Array.isArray(opened.columns) ? opened.columns : [];
+  const closed = (column: (typeof columns)[number]) =>
+    typeof column !== "string" &&
+    "metric" in column &&
+    column.dataset !== main &&
+    !open(column.dataset);
+  const gone = columns.filter(closed);
+  if (gone.length === 0 && offered.length === splits.length) return block;
+  const kept = columns.filter((column) => !closed(column));
+  if (
+    gone.length > 0 &&
+    !kept.some((column) => typeof column !== "string" && "metric" in column)
+  )
+    return block;
+  const { sort, direction, ...rest } = opened;
+  // A table sorted by a column that is gone opens in its usual order.
+  const sorts =
+    tableSortColumn(columnsOf({ columns: gone }), sort) === undefined;
+  return {
+    ...block,
+    table: {
+      ...rest,
+      ...(sorts && sort !== undefined && { sort }),
+      ...(sorts && direction !== undefined && { direction }),
+      ...(Array.isArray(opened.columns) && { columns: kept }),
+      // With one split left there is nothing to choose, and its rows are its own.
+      ...(splits.length > 0 && { splits: [...offered] }),
+    },
+  };
+}
+
 /** The sections without the blocks the reader may not see, and without a section that empties. */
 const sectionsInView = (
   sections: CatalogPage["sections"],
@@ -220,9 +289,9 @@ const sectionsInView = (
   queryable: ReadonlySet<string>,
 ) =>
   sections.flatMap((section) => {
-    const blocks = section.blocks.filter((block) =>
-      blockVisible(block, datasets, queryable),
-    );
+    const blocks = section.blocks
+      .map((block) => tableInView(block, datasets, queryable))
+      .filter((block) => blockVisible(block, datasets, queryable));
     return blocks.length === 0 && section.blocks.length > 0
       ? []
       : [{ ...section, blocks }];
@@ -880,11 +949,15 @@ export function createPageService({
           // A print sees only the datasets its export pinned. The same person
           // without those pins is the reader whose screen it draws.
           const { page_export: pins, ...reader } = principal;
+          // A script's block and a table of several datasets are cut by what
+          // the reader may query, not only by what they may see described.
           const hasCustom = page.sections.some((section) =>
             section.blocks.some((block) =>
               Object.entries(block).some(
                 ([name, inputs]) =>
-                  name === "custom" || inputs.code !== undefined,
+                  name === "custom" ||
+                  inputs.code !== undefined ||
+                  (name === "table" && pageDatasets(inputs).length > 1),
               ),
             ),
           );
