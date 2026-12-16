@@ -1154,6 +1154,23 @@ the rows, a filter the page shows or the entity parameter
 (`pages.table_dataset`, naming the metric, dataset and field), `totals` with
 `segments` (`pages.table_totals`), a label outside the rows' model
 (`pages.unknown_dimension`) and a sort naming no column (`pages.table_sort`).
+A reader who may not open one of the other datasets gets the table without its
+columns and without a word about them, so one table serves both.
+
+Build one table, not one page per group: `rows` also takes a list of 2 to 6, each
+a dimension name or `{dimension: orders.country, button: Country, label:
+orders.country_name, link: "countries/[country]"}`. The table opens on the first
+and the reader switches with buttons; only the chosen one is read. Its columns
+are metrics only, with no `segments` or `actions` (`pages.table_splits`). Pass a
+choice as `--filter table.orders.country.by=orders.campaign`, which names the
+table by its first split, also on `mb pages plan` and in `get_page`'s `filters`.
+Another table opening on the same split is `table.orders.country.2.by`. A split
+the table does not offer gets `pages.split_not_offered` with the ones that work.
+`change: percent` or `change: number` on a metric column, also with one `rows`,
+adds its change on the comparison period, and `sort: net_sales.change` opens on
+the biggest one: the largest group always leads on size alone. `change_min: 1000`
+with `percent` shows no percent for a group whose comparison is below it. A rate
+moves in points. A group with nothing left this period keeps its row.
 
 A `map` block places one point per value of `points` (a dimension such as
 `stores.location_id`) at its `latitude` and `longitude`, two dimensions of the
@@ -1168,7 +1185,8 @@ the points; `mb check` refuses a map no one dataset answers
 demo shows at most 2,000 points. Without `places` the basemap is Natural Earth's countries at 1:50m,
 with no street-level detail. `places` gives streets: 1 to 30 entries such as
 `{name: Lisbon, bounds: {west: -9.25, south: 38.68, east: -9.08, north: 38.80}}`, each side 0.01 to 5
-degrees (`pages.map_places`). The map opens on the first. The `map_tiles` job fetches the tiles from
+degrees (`pages.map_places`). The map opens on the first. `layout: fill` on a page whose one block is a map with
+`places` gives it the whole window; its list has the search, filters and CSV, so no table is needed. The `map_tiles` job fetches the tiles from
 OpenStreetMap data after the deploy and the stack serves them, so a page loads nothing from another site.
 Every signed-in reader can read the bounds and district names of all listed places, so list no secret location.
 `image` names a dimension of the map's dataset holding a small photo of each point as text, such as

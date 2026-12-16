@@ -419,7 +419,13 @@ file and grants no read or write operation.
   Otherwise its name and teams would reach a person outside the team. A hidden page answers `page_not_found` with the bytes of a page that
   does not exist; an entity page is reached by value (`customers/C-1042`
   resolves to `customers/[customer]`) and the value is never checked against
-  the warehouse here. The page answer omits `audience`. Every read is written
+  the warehouse here. The page answer omits `audience`. A table's columns from
+  a dataset the person may not read are cut from the answer before the plan,
+  the read, the exports and MCP `get_page` see it, with the sort that names
+  one, and a split whose dataset they may not read is cut from its list
+  (`tableInView`, `apps/api/src/services/table-in-view_security_test.ts`).
+  Nothing says a column is missing. A table whose rows that dataset decides
+  goes as a whole. Every read is written
   to `audit_event` as a `page` view, the same way a report read is; a
   nonexistent path is audited as a digest of the text sent, never the text.
   A path that names no page is still decided by one Cerbos call, so Cerbos

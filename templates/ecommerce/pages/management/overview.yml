@@ -28,16 +28,25 @@ sections:
             - total_net_sales_excl_vat
           grain: month
           draw: step_chart
-  - title: Sales by channel
+  - title: Where sales grow and fall
     blocks:
       - table:
-          rows: fct_orders_base__orders.sales_channel
+          rows:
+            - dimension: fct_orders_base__orders.channel
+              button: Channel
+            - dimension: fct_orders_base__orders.shipping_country_code
+              button: Country
+            - dimension: fct_orders_base__orders.customer_type
+              button: New or returning
           columns:
             - metric: total_net_sales_excl_vat
-              bar: true
-            - share_of_total_net_sales_excl_vat
-            - number_of_orders
+              change: percent
+              change_min: 1000
+            - metric: number_of_orders
+              change: number
             - average_order_value_excl_vat
+            - share_of_total_net_sales_excl_vat
+          totals: true
   - title: Sales and orders against plan
     blocks:
       - trend:

@@ -510,7 +510,8 @@ writes a joined table's CSV, and Markdown links each dataset's.
 
 A table catalog entry includes its dataset when its row dimension identifies
 one unambiguously, even without a metric column. The page answer drops that
-built-in table when the person cannot describe its dataset. This tightens
+built-in table when the person cannot describe its dataset, and the columns of
+any other dataset they cannot (see below). This tightens
 visibility for existing tables as well as custom drawings.
 
 Stops being right when the SDK provides a built-in block or action protocol.
@@ -960,3 +961,56 @@ window can take the same one.
 
 This stops being right when a page needs two apps side by side, or an app must
 share the window with the stack's own blocks.
+
+## A table's rows may be a choice, and its columns may show their change
+
+One table lists the dimensions it can be read by, and buttons switch between
+them, so "by channel", "by country" and "by customer type" are one block and not
+three pages of the same columns.
+
+- **`rows` takes a name or a list; there is no new block.** The columns, the
+  total, the sort, the search and the CSV are the table's own. The buttons are
+  the kit's segmented control, where the segments of a plain table stand.
+- **The choice is an address key that names the table by its first split,**
+  `table.orders.country.by=orders.campaign`, for the reasons a trend's step is
+  one (`trend.net_sales.grain`). It travels with the filters into reads, saved
+  views, exports and `get_page`, with no field of its own in any contract. A
+  link to another page leaves it behind.
+- **Only the chosen split is read.** The other buttons cost nothing until they
+  are pressed, and the plan of `mb pages plan` counts one split.
+- **On the screen an unknown split opens the first; a plan, an export and
+  `get_page` refuse it** with `pages.split_not_offered`. An old link still shows
+  a table, and an agent is told what it may ask for.
+- **The compiled table holds the first split as a plain table** and the list
+  beside it, so what reads a table's rows without knowing of splits reads the
+  one it opens on.
+- **A change is the same query over the comparison period,** one per dataset
+  that has one, never a number worked out in the warehouse. So row rules, masks
+  and the audit apply to it as to any read. A rate is compared in points, since
+  a percent of a percent misleads.
+- **A group that fell to nothing keeps its row.** The comparison's rows that the
+  period lacks join the table: 0 for a metric that counts or adds up, empty for
+  a rate.
+- **`change_min` is a floor on the comparison's number, not on the change.** A
+  percent of a very small number is noise whichever way it went.
+
+This stops being right when the semantic layer answers a metric and its change
+in one query.
+
+## A reader without one of a table's datasets keeps the rest of it
+
+A table of several datasets used to go as a whole when the reader might not open
+one of them. Now its columns from that dataset go, and the table stays, so one
+table serves the people who may see the cost and the people who may not. The
+alternative is a second page without the column, which the two then drift apart
+on. The api cuts the columns out of the page before anything else reads it
+(`tableInView`), so the answer, the plan, the CSV, an export and `get_page` hold
+no name, no empty column and no sort by it. The dataset that decides the rows is
+the table itself: without it the block goes, as before. A split whose own
+dataset is closed has no button.
+
+A metric a policy tag withholds is another case and stays as it was: its column
+shows, empty and marked, because the reader may open the dataset.
+
+This stops being right if a column's absence itself must be explained to the
+reader.
