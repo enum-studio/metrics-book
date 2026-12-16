@@ -12,7 +12,7 @@ import {
 import { recordQueryUsage } from "../embedding/usage.js";
 import type { ReadPool } from "./catalog.js";
 import { distinctionOf, firstSentence, metricText } from "./metric-text.js";
-import { nodeAttrs } from "./catalog-shapes.js";
+import { nodeAttrs, summaryOf } from "./catalog-shapes.js";
 import { LABEL_NAME } from "../access/labels.js";
 import { catalogSync } from "./freshness.js";
 import {
@@ -385,9 +385,7 @@ export function createSearchService(deps: SearchDeps): SearchService {
               kind: row.kind,
               id: row.id,
               name: row.name,
-              summary: firstSentence(
-                text(attrs.summary ?? row.description, row.id),
-              ),
+              summary: firstSentence(text(summaryOf(row, attrs), row.id)),
               aliases: attrs.aliases.map((alias) => text(alias, row.id)),
               // A dimension's section can be one dataset's text, and every
               // dataset that lists its model finds the dimension.

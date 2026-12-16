@@ -733,7 +733,22 @@ file and grants no read or write operation.
   model, since they are how the dimension is listed and found. The aliases are
   the `**Aliases:**` line alone, never the prose below it
   (`stack/runner/tests/catalog/test_semantic.py`).
-  Tests: `tools_security_test.ts`, `catalog_security_test.ts`.
+  Every list reads the rule from one place, `isOneDatasetsDimension` in
+  `catalog-shapes.ts`. `getDataset`, search, lineage and `getLabel` show such a
+  dimension by its catalog summary, and by nothing when it has none, never by
+  its description. `describeDataset`, which no route or tool calls, does the
+  same and gives no text for a field the catalog lacks. Search indexes and
+  embeds its names, labels, aliases, lineage and the 240 characters of summary
+  a list can show, so a search does not find it by any other word of its
+  description. `description_text_rule` in the catalog job's input hash makes the
+  first sync after a change of these rules rewrite the index, also for a project
+  whose files did not change. The catalog
+  keeps only `**Not the same as:**` and `**Aliases:**` of the sections in a
+  description that is not a metric's: no other label becomes a catalog
+  attribute. The catalog tree gives a folder (`group`) to terms alone.
+  Tests: `tools_security_test.ts`, `catalog_security_test.ts`,
+  `catalog-tree_security_test.ts`,
+  `stack/runner/tests/catalog/metric_links_security_test.py`.
 - A dbt model's `manifest.primary_key` names columns, so the lineage answer
   gives it only when the caller sees every column of it, and null otherwise.
   Test: `lineage-manifest_security_test.ts`.

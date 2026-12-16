@@ -7,6 +7,9 @@ from metrics_book.project.labels import Label
 from metrics_book.semantic_rules.links import METRIC_LINK
 from metrics_book_runner.catalog.graph import Graph, Node
 
+# The characters of a summary the api shows in a list.
+SUMMARY_LIMIT = 240
+
 
 def lineage_parents(graph: Graph) -> dict[str, list[str]]:
     parents: dict[str, list[str]] = {}
@@ -50,11 +53,16 @@ def search_text(
         for linked in [graph.nodes[id]]
         if linked.dataset == node.dataset
     }
-    if node.description:
-        description = METRIC_LINK.sub(
-            lambda match: labels.get(match[1], "another metric"), node.description
+    # The api gives a dimension one dataset declares by its summary alone, so a
+    # search finds it by nothing more (isOneDatasetsDimension in the api).
+    short = (
+        node.kind == "dimension" and node.attrs.get("defined_in_dataset") is not False
+    )
+    if text := str(node.attrs.get("summary") or "") if short else node.description:
+        shown = METRIC_LINK.sub(
+            lambda match: labels.get(match[1], "another metric"), text
         )
-        lines.append(description)
+        lines.append(shown[:SUMMARY_LIMIT] if short else shown)
     alias_text = ", ".join(str(a) for a in aliases) if isinstance(aliases, list) else ""
     lines.append(
         "Aliases: "
