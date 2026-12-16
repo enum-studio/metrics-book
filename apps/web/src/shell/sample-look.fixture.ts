@@ -1,11 +1,21 @@
+import { DEFAULT_NUMBER_BRAND } from "@metrics-book/charts";
+import { applyBrand, parseBrand, type Brand } from "./brand";
 import { DEFAULT_LOOK } from "./brand-look.fixture";
 
-const written = document.getElementById("sample-look")?.textContent;
-if (!written) throw new Error("The page needs sampleLook() in its head");
-
-/** The sample shop's look fields of brand.json, from the head that sampleLook()
- * in test-palettes.ts writes. */
-export const SAMPLE_LOOK: typeof DEFAULT_LOOK = {
-  ...DEFAULT_LOOK,
-  ...(JSON.parse(written) as Partial<typeof DEFAULT_LOOK>),
-};
+/** Acme's brand in the sample shop's look, put on the page as the app's start
+ * does it. Its settings are in the head that sampleLook() in test-palettes.ts
+ * writes. */
+export function sampleBrand(own: { kit?: unknown } = {}): Brand {
+  const written = document.getElementById("sample-look")?.textContent;
+  if (!written) throw new Error("The page needs sampleLook() in its head");
+  const brand = parseBrand({
+    name: "Acme",
+    paths: {},
+    ...DEFAULT_NUMBER_BRAND,
+    ...DEFAULT_LOOK,
+    ...(JSON.parse(written) as object),
+    ...own,
+  });
+  applyBrand(brand);
+  return brand;
+}

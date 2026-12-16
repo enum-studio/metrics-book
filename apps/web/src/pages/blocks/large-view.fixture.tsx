@@ -1,4 +1,3 @@
-import { DEFAULT_NUMBER_BRAND } from "@metrics-book/charts";
 import { statementLines } from "@metrics-book/charts/profit-and-loss";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
@@ -10,8 +9,8 @@ import { createRoot } from "react-dom/client";
 import { treeQuery } from "../../api/catalog";
 import { ownHomeQuery } from "../../api/curation";
 import { routeTree } from "../../router";
-import { brandQuery, parseBrand } from "../../shell/brand";
-import { SAMPLE_LOOK } from "../../shell/sample-look.fixture";
+import { brandQuery } from "../../shell/brand";
+import { sampleBrand } from "../../shell/sample-look.fixture";
 import { meQuery } from "../../shell/theme";
 import { viewingQuery } from "../../shell/viewing";
 import { pageQuery, shellQuery, type Page, type Shell } from "../data";
@@ -207,15 +206,7 @@ function seed(client: QueryClient) {
     format: "present",
     page: PAGE.path,
   });
-  client.setQueryData(
-    brandQuery.queryKey,
-    parseBrand({
-      name: "Acme",
-      paths: {},
-      ...DEFAULT_NUMBER_BRAND,
-      ...SAMPLE_LOOK,
-    }),
-  );
+  client.setQueryData(brandQuery.queryKey, sampleBrand());
   client.setQueryData(meQuery.queryKey, {
     kind: "person",
     id: "viewer",
