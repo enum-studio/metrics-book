@@ -4,6 +4,7 @@ import type { EngineOptions, SemanticEngine } from "./engine.js";
 import type { ValuesQueries } from "../services/metric-values.js";
 import type { createOpsRuntime } from "../services/ops-runtime.js";
 import {
+  COLUMNS_VERSION,
   parseCompiledSql,
   parseQueryResult,
   parseStatusResult,
@@ -191,4 +192,35 @@ test.each([
 ])("drops a transform with %s and keeps the column", (_, transform) => {
   for (const column of columnsOf(transform))
     expect(column).toStrictEqual(dayColumn);
+});
+
+test("a compile's column keeps these keys; add one to COLUMNS_VERSION with a new one", () => {
+  const every = {
+    ...dayColumn,
+    modelId: "dates",
+    aggregation: "max",
+    transform: { kind: "date_trunc", grain: "month" },
+    expression: "dropped",
+    models: ["dropped"],
+  };
+  const [kept] =
+    parseCompiledSql({ sql: "select 1", columns: [every] }, "compile")
+      .columns ?? [];
+  expect({
+    version: COLUMNS_VERSION,
+    keys: Object.keys(kept ?? {}).sort(),
+  }).toEqual({
+    version: 2,
+    keys: [
+      "adhoc",
+      "aggregation",
+      "fieldName",
+      "isMeasure",
+      "label",
+      "modelId",
+      "name",
+      "semantic_type",
+      "transform",
+    ],
+  });
 });

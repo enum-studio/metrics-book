@@ -208,17 +208,28 @@ first day: 944.6522 of 30,037.4791 in the sample data, with no error. The api no
 answers it, for a week, quarter and year too.
 
 - **Strictly typed.** `date_trunc` with one of seven grains, year to minute.
-  Any other kind or grain is left out of the column, never refused.
+  Any other kind or grain is left out of the column, never refused, and a pick
+  on it filters on the bucket's first value, as before.
+- **Not on a date by day.** It shows the date itself, so a picked day stays an
+  `is` filter, which was always exact. With the grain it would turn into a
+  `matches` filter, beside which masking no longer reads a metric limited to one
+  value as that metric, so a reader with a masked tag could lose the figure. A
+  column with a time of day keeps the grain: there a picked day used to filter on
+  midnight alone.
 - **Never on a masked column.** Another grain than the mask's does not fit the
   value, and a mask should not be read through one.
 - **Never in an answer row rules limited.** Once the SDK knows the grain it
-  sends `matches` for every bucket, a day too, and row rules refuse `matches`.
-  Their readers would lose the day picks that work today. The request's own row
-  rules decide it, after the kept answer is read, so a kept answer gives neither
-  reader the other's columns.
+  sends `matches`, which row rules refuse. That would refuse some picks that are
+  right today, such as a month of a field that already holds each month's first
+  day. The request's own row rules decide it, after the kept answer is read, so a
+  kept answer gives neither reader the other's columns.
 - **SQL and answers kept by an older api are not read.** They hold no
   `transform`, and SQL with fixed dates would have kept the gap for as long as
   it held. The compiler stamp now names the version of the columns.
+
+For a reader with a masked tag, a picked week or longer keeps the wider masking
+rule beside such a limited metric, as a date drill does. It masks more, never
+less.
 
 **The gap that stays.** On a dataset with row rules, a picked week, month,
 quarter or year still filters on its first day only, with no error. That holds

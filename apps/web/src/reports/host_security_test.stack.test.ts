@@ -165,7 +165,8 @@ it.each([
 
 // The source groups by a date's bucket in its own AQL, with no mapped date
 // drill, so only the column's `transform` tells the SDK how long the bucket is.
-it.each(["week", "month", "quarter", "year"])(
+// A date by day has none, and needs none.
+it.each(["day", "week", "month", "quarter", "year"])(
   "filters the whole %s a picked bar stands for, grouped in AQL",
   async (grain) => {
     await stack.freshAllowance();

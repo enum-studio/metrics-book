@@ -4028,7 +4028,13 @@ export function createQueryService(deps: QueryDeps): QueryService {
                 // without it would fail. This request's own rules decide it,
                 // on a copy: the kept answer below may serve another reader.
                 const original = { ...answered };
-                if (rules.length) delete original.transform;
+                // A date by day is the date itself. Without a grain its pick
+                // stays an `is` filter, which is exact there and which
+                // masking (filtered-metrics.ts) and kept SQL read.
+                const dateItself =
+                  original.semantic_type === "date" &&
+                  original.transform?.grain === "day";
+                if (rules.length || dateItself) delete original.transform;
                 const field = `${original.modelId ?? ""}.${original.fieldName}`;
                 const override = input?.dateDrills.find(
                   (drill) => drill.field === field || drill.field === name,

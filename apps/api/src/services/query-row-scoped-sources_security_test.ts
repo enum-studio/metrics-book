@@ -342,19 +342,20 @@ describe("AQL under a row rule, from every source", () => {
   it("names no date grain under the rule, so a day picked still answers", async () => {
     const { queries } = services();
     const day = `${order}.order_created_date`;
-    const ask = (filters: FieldFilter[]) =>
+    const ask = (filters: FieldFilter[], grain = "day") =>
       queries.queryDataset(
         denmark,
         {
           dataset,
-          aql: `explore { dimensions { day: ${day} | day() } measures { v: ${GROSS.metric} } }`,
+          aql: `explore { dimensions { day: ${day} | ${grain}() } measures { v: ${GROSS.metric} } }`,
           input: { filters, conditions: [], sorts: [], dateDrills: [] },
         },
         { requestId: randomUUID() },
       );
     const all = await ask([]);
     expect(all.columns[0]).toMatchObject({ name: "day" });
-    expect(all.columns[0]).not.toHaveProperty("transform");
+    for (const { columns } of [all, await ask([], "month")])
+      expect(columns[0]).not.toHaveProperty("transform");
     const row = all.result.records[0] ?? [];
     const picked = row[0];
     if (typeof picked !== "string") throw new Error("No day was answered");

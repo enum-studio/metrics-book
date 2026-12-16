@@ -154,8 +154,8 @@ const queryValue: Parser<QueryValue> = (value, at) => {
 
 /**
  * A column's date grain. A kind or a grain this api does not know is left out,
- * never refused: the answer is right without it, and a client that cannot read
- * a grain must not guess one.
+ * never refused: the rows are right without it. A report then reads the column
+ * as the field itself, so a picked bucket filters on its first value.
  */
 const columnTransform: Parser<ColumnTransform | undefined> = (value) => {
   if (!isObject(value) || value.kind !== "date_trunc") return undefined;
@@ -185,6 +185,12 @@ const describedOptional = {
   ),
   transform: columnTransform,
 };
+/**
+ * The version of the keys kept above. Add one when a compile's column keeps
+ * more: stored columns outlive an upgrade (compiled-sql-store.ts), and older
+ * ones would lack the new key for as long as their SQL holds. 2: `transform`.
+ */
+export const COLUMNS_VERSION = 2;
 /** A compile's columns, which say what each output is but not yet its types. */
 export const parseCompiledColumns: Parser<CompiledColumn[]> = array(
   object(describedColumn, describedOptional),

@@ -95,7 +95,7 @@ export const queryAnswer = z.object({
         })
         .optional()
         .describe(
-          "The function of its field the column shows: date_trunc with its grain, as AQL's field | month() writes it, so a value stands for that whole period. Absent when the column shows the field itself, when it is masked, and when row rules limit the rows this caller may read.",
+          "The function of its field the column shows: date_trunc with its grain, as AQL's field | month() writes it, so a value stands for that whole period. Absent when the column shows the field itself, as a date by day does, when it is masked, when row rules limit the rows this caller may read, and for a grain this API does not know.",
         ),
       db_type: z.string().optional(),
     }),

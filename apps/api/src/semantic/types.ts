@@ -106,8 +106,9 @@ export type QueryColumn = {
     | "truefalse"
     | "unknown";
   /**
-   * Absent when the column shows the field itself. The query service also
-   * leaves it out of a masked column and of an answer row rules limited.
+   * Absent when the column shows the field itself, and when anfra names a kind
+   * or grain this api does not know. The query service also leaves it out of a
+   * date by day, a masked column and an answer row rules limited.
    */
   transform?: ColumnTransform;
   /** Arrow's type. Every key after label is answered but not in the OpenAPI. */

@@ -5,7 +5,7 @@ import type { Logger } from "../log.js";
 import { ANFRA_AML_ENGINE } from "../semantic/anfra-aml-engine.js";
 import type { SemanticEngine } from "../semantic/engine.js";
 import { passthroughOffList } from "../semantic/passthrough.js";
-import { parseCompiledColumns } from "../semantic/parse.js";
+import { COLUMNS_VERSION, parseCompiledColumns } from "../semantic/parse.js";
 import { queryTransforms } from "../semantic/query-input.js";
 import {
   canonicalJson,
@@ -200,13 +200,6 @@ const sqlHash = (sql: string) => createHash("sha256").update(sql).digest("hex");
 
 /** One batch of held SQL compiled again: counts only, never a request. */
 export type RecheckReport = { checked: number; changed: number; ms: number };
-
-/**
- * What parse.ts keeps of a column, as a number. Add one when it keeps more:
- * stored columns outlive an upgrade, and older ones would lack the new key for
- * as long as their SQL holds. 2: `transform`.
- */
-const COLUMNS_VERSION = 2;
 
 /**
  * The compiler a row was compiled by: anfra's version, its engine and the week
