@@ -9,9 +9,11 @@ Dataset ecommerce_operations {
     fct_orders_base__orders,
     fct_service_base__complaints,
     dim_ecommerce_high_level__dates,
+    dim_orders_base__shipping_cities,
   ]
   relationships: [
     relationship(fct_orders_base__orders.order_created_date > dim_ecommerce_high_level__dates.calendar_date, true),
+    relationship(fct_orders_base__orders.shipping_city_id > dim_orders_base__shipping_cities.shipping_city_id, true),
     relationship(fct_service_base__complaints.order_id > fct_orders_base__orders.order_id, true, 'one_way'),
   ]
 
@@ -130,6 +132,43 @@ Dataset ecommerce_operations {
       **Read it by:** dim_ecommerce_high_level__dates.calendar_date, fct_orders_base__orders.sales_channel, fct_orders_base__orders.shipping_country_code
     '''
     definition: @aql safe_divide(coalesce(fct_orders_base__orders.number_of_orders_delivered_on_time, 0), fct_orders_base__orders.number_of_delivered_orders) ;;
+  }
+
+  @tag('label:operations')
+  @tag('domain:operations.delivery')
+  @tag('unit:rate')
+  @tag('tier:diagnostic')
+  @tag('direction:lower_is_better')
+  @tag('rollup:ratio')
+  @tag('template:ecommerce@1')
+  @tag('importance:high')
+  @tag('owner:operations')
+  metric late_delivery_rate {
+    label: 'Late delivery rate'
+    type: 'number'
+    format: '0.0%'
+    description: '''
+      **Definition:** The share of delivered orders with a parcel that arrived after its promised day.
+
+      **When to use:** To find where the delivery promise is broken most, such as the cities with the most late orders for their size.
+      - To report how often the shop keeps its promise, use [[on_time_delivery_rate]].
+      - For parcels that never arrive, use [[failed_delivery_rate]].
+
+      **Formula:** Fully delivered orders less those with every parcel on time, divided by fully delivered orders.
+      - One order per row, on the day placed.
+      - Incomplete and failed deliveries and test orders left out.
+      - Cancellation is not separately filtered.
+
+      **Why it matters:** A late order breaks a promise the customer planned around.
+      **Also called:** late rate, late orders, delayed deliveries
+      **Not the same as:** [[on_time_delivery_rate]] is the rest of the same delivered orders, so the two add up to 100%.
+      **Caveats:** Orders still travelling are left out, so recent days read low until slower parcels arrive. A city with few orders moves a lot on one late parcel.
+      **Decisions:** Operations uses shipping city to choose which deliveries to raise with the carrier, or where to promise a later day.
+      **When it moves:** Operations checks delivered-order coverage first, then shipping city and dispatch time for the affected order dates.
+      **Moves with:** [[median_time_to_deliver_in_days]]: same way, slower delivery misses more promised days unless the promise is longer too.
+      **Read it by:** dim_ecommerce_high_level__dates.calendar_date, dim_orders_base__shipping_cities.shipping_city, fct_orders_base__orders.shipping_country_code
+    '''
+    definition: @aql safe_divide(fct_orders_base__orders.number_of_delivered_orders - coalesce(fct_orders_base__orders.number_of_orders_delivered_on_time, 0), fct_orders_base__orders.number_of_delivered_orders) ;;
   }
 
   @tag('label:operations')

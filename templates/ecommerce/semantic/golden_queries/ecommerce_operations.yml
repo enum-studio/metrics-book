@@ -19,6 +19,13 @@
   tolerance: 0.000001
   expected:
     - ["2026-09-01", "0.943750"]
+- question: What share of September 2026's delivered orders arrived after the promised day?
+  dataset: ecommerce_operations
+  aql: >-
+    explore { dimensions { month: fct_orders_base__orders.order_created_date | month() } measures { late_delivery_rate } filters { fct_orders_base__orders.order_created_date | month() == @2026-09 } }
+  tolerance: 0.000001
+  expected:
+    - ["2026-09-01", "0.056250"]
 - question: What share of September 2026's shipped orders had a parcel the carrier could not deliver?
   dataset: ecommerce_operations
   aql: >-
