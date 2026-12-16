@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { chromium, type Browser, type Page } from "@playwright/test";
 import { afterAll, beforeAll, expect, it } from "vitest";
-import { coreLook, corePalettes } from "../../../shell/test-palettes";
+import { sampleLook } from "../../../shell/test-palettes";
 import { startTestVite } from "../../../test-vite-server";
 
 // The street map under a moving mouse, drawn by MapLibre in a real browser:
@@ -18,9 +18,7 @@ let vite: Awaited<ReturnType<typeof startTestVite>> | undefined;
 let browser: Browser | undefined;
 let page: Page;
 beforeAll(async () => {
-  const palette = corePalettes()["harbor"];
-  if (palette === undefined) throw new Error("No harbor palette");
-  const html = `<!doctype html><html lang="en"><head><style>${palette}\n${coreLook()}\nbody{margin:0}</style></head>
+  const html = `<!doctype html><html lang="en"><head><style>${sampleLook()}\nbody{margin:0}</style></head>
 <body><div id="root"></div><script type="module" src="/src/pages/blocks/map/city-hover.fixture.tsx"></script></body></html>`;
   vite = await startTestVite({
     name: "city-hover-test",
