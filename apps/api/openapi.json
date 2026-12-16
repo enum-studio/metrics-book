@@ -25893,6 +25893,8 @@
                                         "type": "string"
                                       },
                                       {
+                                        "maximum": 1e308,
+                                        "minimum": -1e308,
                                         "type": "number"
                                       },
                                       {
@@ -26055,6 +26057,8 @@
                                             "type": "string"
                                           },
                                           {
+                                            "maximum": 1e308,
+                                            "minimum": -1e308,
                                             "type": "number"
                                           },
                                           {
@@ -26240,6 +26244,8 @@
                                                             "type": "string"
                                                           },
                                                           {
+                                                            "maximum": 1e308,
+                                                            "minimum": -1e308,
                                                             "type": "number"
                                                           },
                                                           {
@@ -26418,6 +26424,8 @@
                                                             "type": "string"
                                                           },
                                                           {
+                                                            "maximum": 1e308,
+                                                            "minimum": -1e308,
                                                             "type": "number"
                                                           },
                                                           {
@@ -26838,6 +26846,8 @@
                                 "type": "string"
                               },
                               {
+                                "maximum": 1e308,
+                                "minimum": -1e308,
                                 "type": "number"
                               },
                               {
@@ -26983,6 +26993,8 @@
                                   "type": "string"
                                 },
                                 {
+                                  "maximum": 1e308,
+                                  "minimum": -1e308,
                                   "type": "number"
                                 },
                                 {
@@ -52795,6 +52807,8 @@
                                 "type": "string"
                               },
                               {
+                                "maximum": 1e308,
+                                "minimum": -1e308,
                                 "type": "number"
                               },
                               {
@@ -52952,6 +52966,8 @@
                                           "type": "string"
                                         },
                                         {
+                                          "maximum": 1e308,
+                                          "minimum": -1e308,
                                           "type": "number"
                                         },
                                         {
@@ -53137,6 +53153,8 @@
                                                           "type": "string"
                                                         },
                                                         {
+                                                          "maximum": 1e308,
+                                                          "minimum": -1e308,
                                                           "type": "number"
                                                         },
                                                         {
@@ -53312,6 +53330,8 @@
                                                           "type": "string"
                                                         },
                                                         {
+                                                          "maximum": 1e308,
+                                                          "minimum": -1e308,
                                                           "type": "number"
                                                         },
                                                         {
@@ -53957,6 +53977,8 @@
                                 "type": "string"
                               },
                               {
+                                "maximum": 1e308,
+                                "minimum": -1e308,
                                 "type": "number"
                               },
                               {
@@ -54116,6 +54138,8 @@
                                           "type": "string"
                                         },
                                         {
+                                          "maximum": 1e308,
+                                          "minimum": -1e308,
                                           "type": "number"
                                         },
                                         {
@@ -54301,6 +54325,8 @@
                                                           "type": "string"
                                                         },
                                                         {
+                                                          "maximum": 1e308,
+                                                          "minimum": -1e308,
                                                           "type": "number"
                                                         },
                                                         {
@@ -54476,6 +54502,8 @@
                                                           "type": "string"
                                                         },
                                                         {
+                                                          "maximum": 1e308,
+                                                          "minimum": -1e308,
                                                           "type": "number"
                                                         },
                                                         {
@@ -55002,6 +55030,8 @@
                                                     "type": "string"
                                                   },
                                                   {
+                                                    "maximum": 1e308,
+                                                    "minimum": -1e308,
                                                     "type": "number"
                                                   },
                                                   {
@@ -55170,6 +55200,8 @@
                                                     "type": "string"
                                                   },
                                                   {
+                                                    "maximum": 1e308,
+                                                    "minimum": -1e308,
                                                     "type": "number"
                                                   },
                                                   {

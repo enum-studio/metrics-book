@@ -22,7 +22,9 @@ const filterValue = z.union([
         !/\p{Cc}/u.test(value) &&
         aqlLiteral(value) !== null,
       "Use a value with no control characters.",
-    ),
+    )
+    // JSON Schema counts characters too, so the contract states the bound.
+    .meta({ maxLength: 200 }),
   z.number().min(-1e308).max(1e308),
   z.boolean(),
 ]);
