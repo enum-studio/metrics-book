@@ -899,10 +899,33 @@ def test_no_docker_leaves_out_web_tests_that_start_a_stack(
 
 
 @pytest.mark.parametrize("flag", ["--area", "--all", "--e2e"])
-def test_no_docker_requires_the_core_light_set(core: Repository, flag: str) -> None:
-    result = CliRunner().invoke(app, ["check", "--no-docker", flag, "--json"])
+@pytest.mark.parametrize("option", ["--no-docker", "--no-tests"])
+def test_leaving_tests_out_requires_the_core_light_set(
+    core: Repository, option: str, flag: str
+) -> None:
+    result = CliRunner().invoke(app, ["check", option, flag, "--json"])
     assert result.exit_code == 2
-    assert json.loads(result.stdout)["refusals"][0]["field"] == "--no-docker"
+    assert json.loads(result.stdout)["refusals"][0]["field"] == option
+
+
+def test_no_tests_keeps_the_other_checks_and_names_each_test(core: Repository) -> None:
+    core.write("apps/cli/pyproject.toml", "")
+    core.write("apps/cli/src/metrics_book/change.py", "VALUE = 1\n")
+    core.write("apps/cli/tests/check/test_other.py", "def test_plain(): pass\n")
+    core.commit("change")
+    whole = plan()
+
+    document = plan("--no-tests")
+
+    assert document["tests"] == []
+    assert [each["name"] for each in document["planned"]] == [
+        each["name"]
+        for each in whole["planned"]
+        if not each["name"].startswith("light ")
+    ]
+    assert {each["path"].split("::")[0] for each in whole["tests"]} <= set(
+        document["area_tests_not_run"]
+    )
 
 
 def test_docker_requirement_follows_check_metadata() -> None:

@@ -9,6 +9,172 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 Nothing yet.
 
+## 0.5.17 (2026-12-16)
+
+Project format 4. To upgrade: `mb upgrade 0.5.17`.
+
+**Before you upgrade.** These can ask something of an existing project:
+
+- Upgrade the `mb` command together with the deployment: an older `mb` refuses
+  answers that carry the new fields.
+- `mb check` refuses a name that two metrics or two fields share
+  (`semantic.name_shared`). Keep the name on one and reword it on the others. If
+  you use the ecommerce template, run `mb templates install ecommerce` first: it
+  updates the template files you have not edited.
+- A project with its own `jobs/serving_tables.py` is refused: the name is now the
+  core's. Rename the project's job.
+- A `value_order` over a dimension that takes a policy tag from a metric is
+  refused with `policy_tags.value_order_tagged`. Remove the order.
+- A project that is open without sign-in fails `mb check` when it sets a palette
+  of its own. Run `mb templates look ecommerce`, or remove the palette.
+- **Breaking for MCP clients that parse `get_dataset`:** `dimensions` and `marts`
+  are gone. Each field stands under its model in `models`, and `freshness` says
+  when the data was published.
+- After the upgrade, run `mb build` once, so pages know each metric's finest step,
+  and let one catalog sync pass: it writes policy tags, search text and the
+  dimensions' aliases again.
+
+**See the rows behind a number.** Click a point in a trend, a number in a table or
+pivot, the value on a metric's page, or the small rows button on a key number
+tile. A panel lists the rows with the same filters and period, a count and a CSV
+download. It says so when the rows do not add up to the number, and why. Agents
+use `get_metric_rows` over MCP, `mb metric rows` or
+`POST /api/v1/metrics/{name}/rows`. It needs no setup. A model needs one
+`primary_key: true` dimension for its rows to be listed, and the panel shows a
+model's visible dimensions in the order its file lists them. Readers see only what
+they could query themselves. `hidden: true` only keeps a field off screens, so
+give a column that points to a person a policy tag.
+
+**Readers choose a chart's step.** A trend on a page has a menu that draws it by
+day, week, month, quarter or year. It offers the steps that give the chart 3 to
+120 points, and the page still opens on yours. The step stands in the address, so
+a link, a saved view and an export show the same chart. Agents pass it as a
+filter, such as `--filter trend.net_sales.grain=week`. Set `grain_switch: false`
+on a trend to leave the menu off. A chart's metrics stay on one row: where their
+names do not fit, they are a menu.
+
+`grain` in `semantic/metric_values.yml` now does two things. It still sets the
+step a metric opens by on its own page, and it is now also the finest step that a
+page's charts offer for it. A metric with `grain: month` offers no day or week on
+any chart that holds it. The step you set on the chart itself always stays. Set it
+where a metric means nothing by day, such as a monthly target, and take it off
+where you only meant the opening step.
+
+**Three data apps in the e-commerce sample.** A reorder planner, a delivery map
+and an order follow-up list show what a data app can do: answer a question, help
+with a decision and save what someone did. The sample orders now carry a shipping
+city and a delivery status, `late_delivery_rate` is a new sample metric, and
+`shell.yml` has a `delivery` filter. A page of yours that leaves out `filters:`
+offers this filter too; list the filters you want to leave it out.
+
+**The sample shop has a look of its own.** `mb templates look ecommerce` puts the
+template's colours, fonts and sign-in picture on a project that still has the
+default brand. Installing the template does not, so your project keeps its own.
+
+**The app and the docs say data app instead of dashboard.** A team's home card
+reads "Data app", and the guide is now "Read a data app". Files, addresses,
+`kind: dashboard` and the API stay as they are.
+
+**Alert rules are one plain list.** It shows your, your team's and your company's
+alerts, each with a switch to turn it off for yourself.
+
+**The Secrets page has a type filter and a shorter list.** A click opens one
+secret's details in a side panel: what it is for, what uses it, when to replace it
+and how to get it, with commands to copy.
+
+**A data app can fill the window.** Set `layout: fill` in a page file, and its one
+`custom` block takes everything beside the menu, down to the bottom of the window.
+The title, tabs, filters and buttons stand in one slim bar above it, and the page
+no longer scrolls around the app's own scroll. Exports, previews and Present keep
+the block's `height`. `mb check` refuses a page that cannot fill the window, such
+as one with two blocks, with `pages.fill_layout`.
+
+**An HTML app can save and open pages.** An app in `semantic/apps/` can run the
+actions and open the entity pages its `_meta.yaml` entry declares, with
+`mb.action` and `mb.open`. `mb check` refuses one the project does not have
+(`report.unknown_action`, `report.unknown_page`). A save runs as the person
+looking, with their roles, and is audited. A custom page block can use the same
+two names; `Anfra.block` keeps working. `Anfra.block.actions` lists the actions
+the reader may run, so a block can hide a button the reader cannot use.
+
+**A script's save asks first.** A save from a custom block or an app now asks the
+person to confirm every hide, every action with `confirm: true` and every action
+that calls a connection. A block used to save on one click. A save on the click
+that brought the person to the page is refused, and a refused save tells the
+script why.
+
+**Queries compile with anfra's Rust engine.** Pages are quicker to answer after a
+restart, and anfra uses less memory. Numbers stay the same, and there is nothing to
+do when you upgrade. If a query that worked before now fails to compile, set
+`ANFRA_NODE_ENV_ANFRA_AML_ENGINE=ts` and run `dc up -d`. That restarts `anfra` and
+`api` on the older engine, with no new image. On Railway, set the variable on
+`anfra`, wait until it is healthy, then set `ANFRA_AML_ENGINE=ts` on `api`.
+
+**New numbers are live sooner on large projects.** A publish of 256 MB of Parquet
+or more is served at once from views, and its fast tables are written right after,
+by the new job `serving_tables`. Charts are slower until then. Going back to an
+older version while a large run is still on its views makes that version refuse the
+manifest with `serving_manifest_unsupported`. Do not remove the manifest:
+`docs/operations/serving-state.md` has the one edit that fixes it.
+
+**Agents choose the right metric more often.** `search` and `get_dataset` give each
+metric's "Not the same as" section. `get_dataset` gives a short answer first, each
+metric and field once with one line, and the whole text of the fields an agent asks
+for with `fields`. The sample project's sales dataset goes from 51 KB to 23 KB.
+`mb check` warns with `semantic.ai_context_unread` when a project writes anfra's
+`ai_context`, which nothing reads, and names the section to use instead.
+
+**Policy tags follow a metric into a dimension.** A dimension that a dataset builds
+from its own metric, such as a total per team, now carries the policy tags of what
+that metric reads. A reader the tag is masked for may then be refused a filter or
+sort on totals over that model, when the tag is `count_only` or `deny`. `mb check`
+can give new `policy_tags.target_untagged`, `policy_tags.narrow_by_tagged` and
+`policy_tags.split_by_tagged` warnings, which never fail the check.
+
+**A dataset's own dimension is shown by its summary** in every list and by
+`get_term`. Search no longer finds it by a word that stands only further down in
+its description: put the word in the first sentence or on the `**Aliases:**` line.
+Aliases are read from that one line alone, with that spelling, separated by commas.
+
+**`or` filters in the API.** `POST /api/v1/query` takes an `or` filter: groups of
+filters, any of which a row may match. It also answers a column's date grain as
+`transform`, which is absent for a date by day, a masked column and an answer
+limited by row rules.
+
+**Reports move to report SDK 0.26.0.** Cross-filters between charts return the same
+rows as before. If you write your own reports, a filter's `options` and
+`loadOptions()` still work but log a warning. Use `suggestedOptions`, a list of
+`{ value }`, and `loadSuggestedOptions()` instead. Picking a week, month, quarter
+or year in a report chart filters the other charts on the whole period. On a
+dataset with row rules it still filters on the period's first day.
+
+**A PDF keeps every figure you have on screen.** A PDF or PowerPoint left out a
+whole block when one of its figures was hidden from the reader. It now leaves out
+that figure alone, as the page does.
+
+**A lost query on Postgres ends after 30 seconds.** If the semantic engine loses
+its connection to the Postgres warehouse in the middle of a query, Postgres stops
+the query instead of running it to the end.
+
+Smaller changes:
+
+- The heatmap on a street map is yellow, orange and red, and red is always the
+  busiest area of the whole map, at every zoom.
+- Markers on a street map no longer flicker under the mouse. On a phone, the map
+  opens on its city, and a swipe raises an open place to the map's full height.
+- Tiles that show the week pointed at on a chart no longer grow, so the chart
+  stays still under the mouse.
+- Pages fit a phone again: a chart's legend no longer covers its top label, and a
+  table with bars no longer makes the page scroll sideways.
+- The buttons of a narrow side panel stay inside it, and the labels of a minimised
+  panel's icons show in front of the page.
+- A connected app's name breaks between words, and its permissions are in words.
+- An open filter closes when you press inside an app, and a filter or form opened
+  from a side sheet shows on top of it and can be used.
+- A metric's Targets chart stops at the last whole month or day, instead of falling
+  to the one still in progress, which looked like a target of zero. The table still
+  shows the figure to date. A target set for a single period shows as a dot.
+
 ## 0.5.16 (2026-12-16)
 
 Project format 4. To upgrade: `mb upgrade 0.5.16`.

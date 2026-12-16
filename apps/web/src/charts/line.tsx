@@ -111,6 +111,9 @@ const ZOOM_POINTS = 5;
  * goes when the data changes.
  * `toDate` names the step that holds only part of its days: the piece of a
  * solid line that leads to it is dashed, and its tooltip says so.
+ * `dotLonePoints` marks a value with none on either side, which a line without
+ * symbols does not draw. `fromZero` starts the value axis at zero instead of
+ * near the smallest value.
  * `onSelect` hears the category of a point a reader clicks; its tooltip says
  * what a click opens.
  */
@@ -130,6 +133,8 @@ export function LineView({
   steppable = true,
   toDate,
   onSelect,
+  dotLonePoints = false,
+  fromZero = false,
 }: {
   categories: readonly string[];
   lines: readonly Line[];
@@ -148,6 +153,8 @@ export function LineView({
   steppable?: boolean;
   toDate?: ToDate;
   onSelect?: (category: string) => void;
+  dotLonePoints?: boolean;
+  fromZero?: boolean;
 }) {
   const target = useRef<HTMLDivElement>(null);
   const chartRef = useRef<ReturnType<typeof echarts.init>>(null);
@@ -236,6 +243,26 @@ export function LineView({
                 ...line,
                 data,
                 lineStyle: { ...lineStyle, type: "dashed" as const },
+                markPoint: undefined,
+              },
+            ];
+      }),
+      ...whole.flatMap((line, index) => {
+        const values = lines[index]?.values ?? [];
+        const data = values.map((value, at) =>
+          values[at - 1] == null && values[at + 1] == null ? value : null,
+        );
+        return !dotLonePoints || data.every((value) => value === null)
+          ? []
+          : [
+              {
+                ...line,
+                data,
+                showSymbol: true,
+                // Also where the axis has no room to label the category.
+                showAllSymbol: true,
+                symbol: "circle",
+                symbolSize: 7,
                 markPoint: undefined,
               },
             ];
@@ -403,7 +430,7 @@ export function LineView({
           },
           yAxis: {
             type: "value",
-            scale: true,
+            scale: !fromZero,
             axisLabel: {
               formatter: (value: number) =>
                 formatValue(value, format, {
@@ -521,6 +548,8 @@ export function LineView({
     label,
     toDate,
     selectable,
+    dotLonePoints,
+    fromZero,
   ]);
   const summary = sparkline
     ? rangeSummary({

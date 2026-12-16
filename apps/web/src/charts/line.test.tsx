@@ -493,6 +493,59 @@ it("starts the plot under every row of a legend that wraps, also after a resize"
   wide.mockRestore();
 });
 
+it("dots lone values and starts the axis at zero only where asked", () => {
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      observe = vi.fn();
+      disconnect = vi.fn();
+    },
+  );
+  const render = (asked: boolean) => {
+    act(() => {
+      root = createRoot(
+        document.body.appendChild(document.createElement("div")),
+      );
+      root.render(
+        <LineView
+          categories={["Jan", "Feb", "Mar", "Apr"]}
+          lines={[
+            { name: "Actual", values: [1, 2, null, 3] },
+            { name: "Target", values: [null, 5, null, null], plan: true },
+          ]}
+          format="#,##0"
+          brand={{ locale: "en-US", currency: "GBP" }}
+          label="Lines"
+          dotLonePoints={asked}
+          fromZero={asked}
+        />,
+      );
+    });
+    return chart.setOption.mock.calls.at(-1)?.[0];
+  };
+  const asked = render(true);
+  expect(asked?.yAxis).toMatchObject({ scale: false });
+  expect(asked?.series).toMatchObject([
+    { name: "Actual", showSymbol: false },
+    { name: "Target", showSymbol: false },
+    {
+      name: "Actual",
+      data: [null, null, null, 3],
+      showSymbol: true,
+      itemStyle: { color: "current-role" },
+    },
+    {
+      name: "Target",
+      data: [null, 5, null, null],
+      showSymbol: true,
+      itemStyle: { color: "plan-role" },
+    },
+  ]);
+  const usual = render(false);
+  expect(usual?.yAxis).toMatchObject({ scale: true });
+  expect(usual?.series).toHaveLength(2);
+});
+
 function renderSparkline(steppable = true, toDate?: ToDate) {
   vi.stubGlobal(
     "ResizeObserver",
