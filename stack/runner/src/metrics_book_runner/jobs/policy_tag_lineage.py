@@ -595,6 +595,11 @@ def _recorded(
 # a build may take them away. A passed lineage step that lists no model at all had a
 # selection that matched none.
 #
+# A run that said it would build nothing, before dbt started, and whose dbt then
+# passed, left every row alone too, with or without a lineage step (`idle`). Its
+# `dbt select` step holds an empty `building`. One without that key, or where it is
+# null, never said what it would build, and one that failed or stopped says nothing.
+#
 # This runs before every publish, over every run on record. So what it asks of
 # each run it asks once, not once for each model: `lineage` unpacks a step's
 # detail once, `named` finds the marts an older core's columns name, `rollback`
@@ -628,7 +633,11 @@ with model as (
          exists (select from policy_tag_lineage l where l.run_id = r.id) as vouches,
          exists (select from failed_build f where f.run_id = r.id) as judged,
          exists (select from run_step s where s.run_id = r.id
-                  and s.kind = 'dbt_model') as listed
+                  and s.kind = 'dbt_model') as listed,
+         coalesce(b.status = 'passed', false) and exists (
+           select from run_step k where k.run_id = r.id and k.kind = 'dbt_build'
+              and k.name = 'dbt select' and k.detail->'building' = '[]'::jsonb
+         ) as idle
     from run r left join run_step b
       on b.run_id = r.id and b.kind = 'dbt_build' and b.name = 'dbt build'
    where r.trigger <> 'bench' and r.id <> %(run)s
@@ -646,7 +655,8 @@ with model as (
          a.started_at, a.detail, a.published, s.status,
          a.vouches and s.status is not null as vouches,
          (a.vouches or a.judged) and s.status is not null as recorded,
-         s.status is not null or a.stopped or not (a.listed or a.vouches) as wrote
+         s.status is not null or a.stopped or not (a.listed or a.vouches or a.idle)
+           as wrote
     from model join attempt a on a.published or a.intended or not model.mart
     left join run_step s
       on s.run_id = a.run_id and s.kind = 'dbt_model' and s.name = model.id
@@ -654,7 +664,7 @@ with model as (
       -- A selection may have left the model out, unless the run stopped while
       -- its models were written down.
       or (s.status is null
-          and (a.stopped or not (a.listed or a.vouches)
+          and (a.stopped or not (a.listed or a.vouches or a.idle)
                or not a.detail ? 'selection'))
 ), named as (
   select distinct c.run_id, model.id as model

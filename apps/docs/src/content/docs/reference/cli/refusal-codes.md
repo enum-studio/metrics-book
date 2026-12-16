@@ -158,6 +158,7 @@ and add a line under Changes. Do not delete the row.
 | `areas.unknown_domain` | current |
 | `areas.unknown_metric` | current |
 | `run.failed` | current |
+| `semantic.ai_context_unread` | current |
 | `semantic.breakdown_metric` | current |
 | `semantic.file_linked` | current |
 | `semantic.format_invalid` | current |
@@ -663,6 +664,9 @@ and add a line under Changes. Do not delete the row.
 | `staging_contract.sample_mixed` | current |
 | `staging_contract.type_differs` | current |
 | `staging_contract.unfilled` | current |
+| `state_baseline_missing` | current |
+| `state_baseline_project_changed` | current |
+| `state_baseline_unreadable` | current |
 | `statement_footer_control_character` | current |
 | `statement_footer_length` | current |
 | `support_invalid` | current |
@@ -1102,6 +1106,13 @@ owner and decides access; a label never does (`docs/decisions/access.md`).
 
 ## Changes
 
+- 2026-12-16: `semantic.ai_context_unread` added, a warning. anfra accepts
+  `ai_context` and nothing reads it; the warning names the description section
+  for the note.
+- 2026-12-16: `state_baseline_missing`, `state_baseline_unreadable` and
+  `state_baseline_project_changed` added. A `state:` run refuses before it loads
+  or builds when it has nothing to compare with, and prints the command that builds
+  everything.
 - 2026-12-15: `domains.compiled_outdated` and `build.dbt_path_outside` added. The
   jobs image keeps a restricted project's compiled models between builds, so the
   api build refuses a compile of other files than the commit's, and the jobs build
@@ -1332,6 +1343,7 @@ Metric reading metadata refuses these forms:
 
 | Code | Rule |
 |---|---|
+| semantic.ai_context_unread | A warning, not a refusal: move the note into the description, where agents and people both read it, and remove `ai_context`. |
 | semantic.breakdown_metric | A warning, not a refusal: remove the metric and query the one it names by the field it names, in the page, the report or AQL. |
 | semantic.file_linked | Replace the symlinked `.aml` file with a regular file. The project image follows no link. |
 | semantic.format_invalid | Write a format of at most 4 sections whose brackets are one condition such as [>=2], one status of [status:better], [status:warning] or [status:worse], or a currency such as [$€], and order conditions so every section can be reached. |

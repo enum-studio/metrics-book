@@ -955,8 +955,11 @@ with psycopg.connect(
         "from report_preview "
         "where report_path='synthetic_preview.html'"
     )
+    # About 250 KB compressed: an archive that fits in a pipe hides a reader that
+    # stops early, as pg_restore --list does.
     source.execute(
-        "insert into public.backup_sentinel values ('synthetic_literal_9383')"
+        "insert into public.backup_sentinel select 'synthetic_literal_9383 ' || "
+        "string_agg(md5(i::text), '') from generate_series(1, 16000) i"
     )
     source.execute(
         "insert into query_execution(request_id, sql, git_sha) values "

@@ -58,7 +58,7 @@ Rollback without `--expect` only reads the confirmed serving stamp and refuses; 
 
 ## Build only what changed
 
-A chain builds the whole dbt project unless you name part of it. Its `select` and `exclude` arguments take dbt's own [node selection syntax](https://docs.getdbt.com/reference/node-selection/syntax) and reach `dbt build` unchanged, each as one argument and never through a shell:
+A chain builds the whole dbt project unless you name part of it. Its `select` and `exclude` arguments take dbt's own [node selection syntax](https://docs.getdbt.com/reference/node-selection/syntax). Each reaches `dbt build` as one argument and never through a shell. `exclude` arrives as you wrote it, and `select` with the marts your syncs send added to it:
 
 ```bash
 mbr run chain --args '{"select": "state:modified+"}'
@@ -68,19 +68,52 @@ mbr run chain --args '{"exclude": "fct_events"}'
 
 | Selector | Builds |
 | --- | --- |
-| `state:modified+` | the models whose code changed since the last published full build, and everything downstream |
+| `state:modified+` | the models whose code differs from what their data was built from, and everything downstream |
 | `fct_orders+` | `fct_orders` and everything downstream of it |
 | `+fct_orders` | `fct_orders` and everything upstream of it |
 | `stg_orders+,+fct_orders` | the models between `stg_orders` and `fct_orders` |
 | `tag:nightly`, `path:models/marts` | models with a tag, or under a folder |
 
-`state:modified+` compares against the manifest of the run that is served now, and only when three things hold:
+`state:modified+` compares each model with the code its data was built from:
 
-- That run built the whole project, or built `state:modified+` with no `exclude` against such a baseline. Any other selection leaves marts built from older code.
-- Nothing was built after it, not even a build that failed, was never published, was rolled back from or was stopped when the runner died. Such a build may have left other code behind.
-- Its `dbt_project.yml`, `packages.yml` and `dependencies.yml` are the ones the chain reads now. dbt's own comparison does not see a changed `var`.
+- A mart is compared with the run that is served now. After a rollback, that is the run you rolled back to.
+- Any other model, seed or snapshot is compared with the last build that ran it, published or not.
+- A model whose last build failed, or was cut off when the runner died, counts as changed. So does a model that was left out while something upstream of it changed.
 
-Otherwise the chain builds everything the rest of its selection allows, and the build step records `fallback: no_state_baseline`, or `state_baseline_unreadable` when the baseline's saved manifest cannot be read. dbt does not compare environment variables either: after changing one a model reads, run a full chain. Each build step records its selection under `detail.selection`, which `mb ops run RUN_ID --json` shows.
+So a named selection, an `exclude`, a failed build or an edit to `dbt_project.yml` does not cost you the comparison. The next `state:modified+` run builds what is still behind, and nothing else. A full run leaves nothing behind.
+
+dbt does not compare `vars`. When one changed, the chain also builds every model whose code, configuration or macros read a `var`, and everything downstream.
+
+Before it builds, the run prints one line: how many models it builds, and how many changed or are downstream of a change. The run's `dbt build` step records the selection under `detail.selection`, and its `dbt select` step the nodes under `detail.building`.
+
+A `state:` run never turns into a full one. It refuses before it loads or builds anything when it has nothing to compare with, and names the command that builds everything:
+
+| Code | Why |
+| --- | --- |
+| `state_baseline_missing` | Nothing has been published yet, or no run has a record to compare with: the last run by an older core built only part of the project, a later build failed or was stopped, a later build was never published, or `dbt_project.yml` or a package file changed since. |
+| `state_baseline_unreadable` | The saved manifest of the served run or of the latest build cannot be read. |
+| `state_baseline_project_changed` | `dispatch`, `quoting` or an `on-run-start` hook changed in `dbt_project.yml`, or a macro or `var` such a hook reads. Or an override of one of dbt's own macros changed, and the refusal names the macro. Each can change what any model returns. |
+
+An override of one of dbt's own macros is a macro of your project or a package with the same name, such as `create_table_as`, also with an adapter's prefix, or any materialization or incremental strategy. dbt can build any model with it. So after you add, change or remove one, or a macro or `var` it reads, a `state:` run stops and prints the command that builds everything. It never starts that build by itself. An override whose text holds the word `context` makes every macro edit stop the run, since it may look up any macro by a name it puts together. A named selection costs the comparison too, while `dispatch`, `quoting` or a hook setting differs from the last build. Run the printed command once, and `state:modified+` works again. If an incremental model must not keep rows the old macro wrote, add `"full_refresh": true` to it.
+
+A chain parses the project before it loads to find such a change, in its `dbt compare` step. With `"skip_load": true` the build's own `dbt select` step finds it.
+
+A macro counts for every model that calls it, directly or through another macro. That includes an override of a package's macro, added or removed. It also counts when a macro is held in a variable, passed as an argument, or only named. Code that looks a macro up by a name it puts together, such as `context['mask_' ~ kind]`, counts as calling every macro of the project and its packages, so a change to any of them builds the models that use it.
+
+Some changes count without a model's own file changing:
+
+- `generate_alias_name`, `generate_schema_name` and `generate_database_name`. A change builds the models whose name in the warehouse it changes.
+- The columns a `.yml` file declares, for a model whose code or macros read `model` or `graph`. Its own columns and those of the models and sources it reads count: their names, order, types, `meta` and tags, but not a description.
+- The tags a `.yml` file or `dbt_project.yml` gives a model, for a model whose code or macros read `model`, `graph` or `config.get('tags')`. A tag change on a model whose code reads none of them selects nothing.
+
+Some changes neither dbt nor the chain can see. Run a full chain after you change:
+
+- an environment variable a model reads
+- a `+tags` setting that a macro reads through a name it puts together, such as `config.get(key)`, or through a variable that holds `config`
+- a column of a model that a macro finds through `graph` and the changed model does not `ref`
+- an `on-run-end` hook that rewrites a table
+
+When an incremental model changed, or something it reads did, new rows use the new code and the rows it already has stay as they are. The run names each such model and prints the command that rebuilds it, also under `detail.incremental_code_changed`. It does not rebuild by itself.
 
 A mart dbt skips is served as the served generation has it, so its data is only as fresh as its last build, and the catalog shows that build's time. A mart that reads another mart through `ref` reads the copy served now. A test that ran on a skipped mart keeps its last result unless a model it reads was rebuilt.
 
@@ -89,9 +122,9 @@ A skipped model also keeps its policy tags. Its rows are from its last build, so
 Some marts cannot be skipped:
 
 - A mart that has never been served. The chain refuses with `partial_build_mart_unserved` and names it.
-- A mart a sync sends. A sync reads its mart's own build and tests, so the chain refuses with `partial_build_synced_mart_skipped`. A project with a sync can still run `state:modified+` with the synced marts added to `select`, but such a run is not a baseline, so the next `state:` run after it builds everything.
+- A mart a sync sends. A sync reads its mart's own build and tests, so the chain adds such marts to your selection and says so, also under `detail.selection.synced_marts_added`. If your `exclude` names one, the chain refuses with `partial_build_synced_mart_skipped` before dbt builds anything.
 
-Both refusals come after dbt has built, and nothing is published. Partial builds work on DuckDB; other warehouses refuse them with `partial_build_unsupported` before the chain loads anything. `state:modified+` selects changed code, not new data: a chain that should pick up new rows builds the models that read them.
+A mart that was never served is refused after dbt has built, and nothing is published. Partial builds work on DuckDB; other warehouses refuse them with `partial_build_unsupported` before the chain loads anything. `state:modified+` selects changed code, not new data: a chain that should pick up new rows builds the models that read them.
 
 ### Skip loading the sources
 
@@ -103,7 +136,7 @@ mbr run chain --args '{"select": "fct_orders+", "skip_load": true}'
 
 It builds from the rows the last load left. A chain loads unless you ask it not to, and a scheduled one always does. `mb ops run RUN_ID --json` shows such a run's `load` as `skipped`.
 
-- The last load must have loaded every source the project has now, and its run must have passed or gone on to build. Otherwise the chain refuses with `chain_load_incomplete` before it builds anything, because a load that failed or was stopped may have left half of its rows. A load by a core without `skip_load` does not count, so load once after that upgrade.
+- The last load must have loaded every source the project has now, and its run must have passed or gone on to dbt. Otherwise the chain refuses with `chain_load_incomplete` before it builds anything, because a load that failed or was stopped may have left half of its rows. A load by a core without `skip_load` does not count, so load once after that upgrade.
 - Every source and metric keeps the time its data last loaded, and the `transform_freshness` budget counts from the last load, not from this build.
 - A pass is not reported to monitoring, so it cannot clear the alert of a chain that fails. A failure is reported, and its alert clears at the next chain that loads.
 - A change under `pipelines/` or `records/`, such as a column to drop before load, takes effect at the next load. Run a full chain for it.

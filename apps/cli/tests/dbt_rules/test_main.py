@@ -5,11 +5,12 @@ from pathlib import Path
 import pytest
 from dbt_rules_support import write_project
 
+from metrics_book.checks.syncs import project_of
 from metrics_book.conventions.exceptions import Exceptions
 from metrics_book.conventions.model import Conventions
 from metrics_book.dbt_rules import __main__ as entry
 from metrics_book.dbt_rules.__main__ import main
-from metrics_book.dbt_rules.projects import dbt_project_of
+from metrics_book.dbt_rules.projects import conventions_root, dbt_project_of
 from metrics_book.dbt_rules.rules import Failure
 
 UNTESTED = {
@@ -25,8 +26,6 @@ UNTESTED = {
 def test_conventions_root_uses_stack_owner_then_standalone_layout(
     tmp_path: Path, name: str, managed: bool
 ) -> None:
-    from metrics_book.dbt_rules.projects import conventions_root
-
     project = write_project(tmp_path / name, {})
     if managed:
         (tmp_path / "stack.yml").touch()
@@ -137,3 +136,60 @@ def test_a_project_uses_transform_despite_a_root_decoy(tmp_path: Path) -> None:
 
     assert dbt_project_of(installed / "models/a.sql") == tmp_path / "transform"
     assert dbt_project_of(tmp_path / "elsewhere/b.sql") is None
+
+
+@pytest.mark.parametrize("managed", [False, True])
+def test_a_worktree_inside_another_checkout_is_its_own_project(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, managed: bool
+) -> None:
+    worktree = tmp_path / ".claude/worktrees/inner"
+    for checkout in (tmp_path, worktree):
+        write_project(checkout / "transform" if managed else checkout, {})
+        if managed:
+            (checkout / "stack.yml").touch()
+    (tmp_path / ".git").mkdir()
+    (worktree / ".git").write_text("gitdir: elsewhere\n")
+    project = worktree / "transform" if managed else worktree
+    monkeypatch.chdir(worktree)
+
+    assert dbt_project_of(project / "models/a.sql") == project
+    assert conventions_root(project) == worktree
+    assert project_of(worktree / "syncs.yml") == (worktree if managed else None)
+
+
+@pytest.mark.parametrize("folder", ["dbt_packages/hub", "packages/shared"])
+def test_a_package_with_a_git_folder_still_belongs_to_the_project(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, folder: str
+) -> None:
+    (tmp_path / "stack.yml").touch()
+    transform = write_project(tmp_path / "transform", {})
+    package = write_project(transform / folder, {}, name="shared")
+    (package / ".git").mkdir()
+    (package / "stack.yml").touch()
+    monkeypatch.chdir(package)
+
+    assert dbt_project_of(package / "models/a.sql") == transform
+    assert conventions_root(package) == tmp_path
+
+
+def test_a_git_package_belongs_to_its_standalone_project(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project = write_project(tmp_path / "acme", {})
+    package = write_project(project / "dbt_packages/hub", {}, name="hub")
+    (package / ".git").mkdir()
+    monkeypatch.chdir(package)
+
+    assert dbt_project_of(package / "models/a.sql") == project
+
+
+def test_a_checkout_without_a_project_belongs_to_the_one_around_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (tmp_path / "stack.yml").touch()
+    transform = write_project(tmp_path / "transform", {})
+    (tmp_path / "pipelines/.git").mkdir(parents=True)
+    monkeypatch.chdir(tmp_path / "pipelines")
+
+    assert project_of(tmp_path / "pipelines/acme.py") == tmp_path
+    assert dbt_project_of(transform / "models/a.sql") == transform

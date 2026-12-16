@@ -342,8 +342,10 @@ umask 077
 : "${BACKUP_ARCHIVE:?}" "${AGE_IDENTITY_FILE:?}" "${RECOVERY_DIR:?}"
 test "$PGUSER" = migrator
 test "$PGDATABASE" = metrics_book
+# pg_restore stops at the end of the contents list. cat reads the rest, or age
+# fails on the closed pipe and pipefail ends this block without a message.
 age --decrypt --identity "$AGE_IDENTITY_FILE" "$BACKUP_ARCHIVE" |
-  pg_restore --list > "$RECOVERY_DIR/restore-toc.txt"
+  { pg_restore --list > "$RECOVERY_DIR/restore-toc.txt" && cat > /dev/null; }
 awk '!/ ACL public (FUNCTION pg_stat_statements\(|FUNCTION pg_stat_statements_info\(|TABLE pg_stat_statements |TABLE pg_stat_statements_info )/ && !/ TRIGGER public team_home_item team_home_item_cap /' \
   "$RECOVERY_DIR/restore-toc.txt" > "$RECOVERY_DIR/restore-app-toc.txt"
 trap 'psql --no-psqlrc --set=ON_ERROR_STOP=1 --dbname=metrics_book --command "REVOKE CREATE ON SCHEMA public FROM access_owner, sync_owner"' EXIT

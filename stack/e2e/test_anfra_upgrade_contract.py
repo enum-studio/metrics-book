@@ -1,4 +1,4 @@
-"""Accept only the explicitly approved historical answer additions."""
+"""Refuse every answer an anfra upgrade moves that nobody approved."""
 
 import json
 import os
@@ -9,17 +9,24 @@ from pathlib import Path
 from typing import Any
 from unittest.mock import Mock
 
+import anfra_upgrade_support as support
 import pytest
 from anfra_upgrade_support import (
     DISPATCH_SCRIPT,
+    ENGINE_PINS,
     GROUPED_SCRIPT,
     VERSION_PROBE,
+    answer_digest,
     capture_snapshot,
+    compared_pins,
+    engine_version,
     grouped_snapshot,
+    moved_answers,
     read_snapshot_batch,
     snapshot_batch_timeout,
 )
-from test_anfra_upgrade import QUERIES, matches_expected_changes
+from e2e_support import CORE_ROOT
+from test_anfra_upgrade import QUERIES
 
 from metrics_book.semantic_rules.golden import read_golden
 
@@ -27,74 +34,106 @@ from metrics_book.semantic_rules.golden import read_golden
 def test_version_probe_reads_the_native_engine_responses() -> None:
     transport = """
 const replies = new Map([
-  ['http://historical:7878/api/core.version', {version: '0.14.2'}],
-  ['http://anfra:7878/api/core.version', {version: '0.26.0'}],
+  ['http://previous:7878/api/core.version', {version: '1.2.3'}],
+  ['http://anfra:7878/api/core.version', {version: '1.2.4'}],
 ]);
 globalThis.fetch = async (url) => Response.json(replies.get(url));
 """
     versions = subprocess.check_output(
         ["node", "--input-type=module", "-e", transport + VERSION_PROBE],
-        input=json.dumps({"before": "historical", "after": "anfra"}),
+        input=json.dumps({"before": "previous", "after": "anfra"}),
         text=True,
         timeout=10,
     )
-    assert json.loads(versions) == {"before": "0.14.2", "after": "0.26.0"}
+    assert json.loads(versions) == {"before": "1.2.3", "after": "1.2.4"}
 
 
-@pytest.mark.parametrize("value", ["-1", "-1.000000000"])
-def test_accepts_only_the_approved_day_and_value(value: str) -> None:
-    before: dict[str, Any] = {
+def test_the_comparison_runs_the_pin_before_the_current_one() -> None:
+    previous, current = compared_pins()
+    assert current in (CORE_ROOT / "stack/compose.yml").read_text()
+    assert len(set(ENGINE_PINS)) == len(ENGINE_PINS)
+    assert engine_version(previous) != engine_version(current)
+    assert engine_version("registry.test:5000/anfra:1.2.3@sha256:ab") == "1.2.3"
+
+
+def test_a_pin_missing_from_the_list_says_what_to_do(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(support, "ENGINE_PINS", ("anfra:1.2.3", "anfra:1.2.4"))
+    with pytest.raises(AssertionError, match="add it last to ENGINE_PINS"):
+        compared_pins()
+
+
+def number_answer() -> dict[str, Any]:
+    return {
         "fields": ["day", "metric"],
-        "records": [["2025-06-26", "2"]],
+        "columns": [{"semantic_type": "date"}, {"semantic_type": "number"}],
+        "records": [["2025-06-26", "2"], ["2025-06-27", "3"]],
     }
-    after = deepcopy(before)
-    after["records"].append(["2025-06-27", value])
-    assert matches_expected_changes(
-        {"metric.day": {"before": before, "after": after}},
-        {"metric.day": ["2025-06-27"]},
-    )
 
 
 @pytest.mark.parametrize(
-    "case",
-    [
-        "existing_row",
-        "extra_day",
-        "wrong_value",
-        "rounded",
-        "fields",
-        "missing",
-        "extra",
-    ],
+    "case", ["value", "tiny", "added_row", "removed_row", "null", "fields"]
 )
-def test_refuses_any_change_beyond_the_approved_addition(case: str) -> None:
-    before: dict[str, Any] = {
-        "fields": ["day", "metric"],
-        "records": [["2025-06-26", "2"]],
-    }
+def test_names_every_number_an_upgrade_moves(case: str) -> None:
+    before = {"kept.day": number_answer(), "moved.day": number_answer()}
     after = deepcopy(before)
-    after["records"].append(["2025-06-27", "-1"])
-    changed = {"metric.day": {"before": before, "after": after}}
-    if case == "existing_row":
-        after["records"][0][1] = "3"
-    elif case == "extra_day":
-        after["records"].append(["2025-06-28", "-1"])
-    elif case == "wrong_value":
-        after["records"][1][1] = "0"
-    elif case == "rounded":
-        after["records"][1][1] = "-1.000000001"
-    elif case == "fields":
-        after["fields"][1] = "other"
-    elif case == "missing":
-        changed.clear()
+    answer = after["moved.day"]
+    if case == "value":
+        answer["records"][0][1] = "4"
+    elif case == "tiny":
+        answer["records"][0][1] = "2.000000001"
+    elif case == "added_row":
+        answer["records"].append(["2025-06-28", "-1"])
+    elif case == "removed_row":
+        answer["records"].pop()
+    elif case == "null":
+        answer["records"][0][1] = None
     else:
-        changed["other.day"] = {"before": before, "after": after}
-    assert not matches_expected_changes(changed, {"metric.day": ["2025-06-27"]})
+        answer["fields"][1] = "other"
+    assert moved_answers(before, after) == ["moved.day"]
+
+
+def test_row_order_and_the_spelling_of_a_date_move_nothing() -> None:
+    before = {"kept.day": number_answer()}
+    after = deepcopy(before)
+    after["kept.day"]["records"] = [
+        ["2025-06-27T00:00:00.000Z", "3"],
+        ["2025-06-26T00:00:00.000Z", "2"],
+    ]
+    assert moved_answers(before, after) == []
+
+
+@pytest.mark.parametrize("case", ["value", "member", "scope", "refused", "answered"])
+def test_names_every_grouped_answer_an_upgrade_moves(case: str) -> None:
+    def field() -> dict[str, Any]:
+        return {
+            "count": {"status": 200, "scope": ["count"], "records": [["a", "7"]]},
+            "rate": {"status": 422},
+        }
+
+    before = {"sales|orders.kept": field(), "sales|orders.moved": field()}
+    after = deepcopy(before)
+    metrics = after["sales|orders.moved"]
+    if case == "value":
+        metrics["count"]["records"][0][1] = "8"
+    elif case == "member":
+        metrics["count"]["records"][0][0] = "b"
+    elif case == "scope":
+        metrics["count"]["scope"] = ["count", "rate"]
+    elif case == "refused":
+        metrics["count"] = {"status": 422}
+    else:
+        metrics["rate"] = deepcopy(metrics["count"])
+    assert moved_answers(before, after) == ["sales|orders.moved"]
+
+
+def test_a_query_only_one_engine_answered_is_refused() -> None:
+    with pytest.raises(AssertionError, match="asked different queries"):
+        moved_answers({"a": number_answer()}, {})
 
 
 def test_pinned_answer_digest_refuses_a_planted_number() -> None:
-    from anfra_upgrade_support import answer_digest
-
     answer = {"total": "1.000000001", "count": "2"}
     digest = answer_digest(answer)
     assert answer_digest(dict(reversed(list(answer.items())))) == digest

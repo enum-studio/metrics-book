@@ -36,6 +36,7 @@ from metrics_book_runner.artifacts import (
     read_file,
     read_run_manifest,
 )
+from metrics_book_runner.baseline import EVALUATOR_PACKAGE
 from metrics_book_runner.catalog.graph import (
     Edge,
     Graph,
@@ -47,12 +48,7 @@ from metrics_book_runner.catalog.graph import (
     raw_table_id,
 )
 from metrics_book_runner.context import JobContext
-from metrics_book_runner.jobs.transform import (
-    DBT,
-    EVALUATOR_PACKAGE,
-    TARGET_NAME,
-    attached_model,
-)
+from metrics_book_runner.jobs.transform import DBT, TARGET_NAME, attached_model
 from metrics_book_runner.warehouses import manifest_mart_nodes, model_layer
 from metrics_book_runner.warehouses.model_profile import (
     PROFILE_ROLES,
