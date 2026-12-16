@@ -43,7 +43,8 @@ const alertRulesRoute = getRouteApi("/shell/notree/settings/alerts");
 /** Turns one alert's delivery to the reader off or back on. */
 type Notify = {
   channels: (name: string, chosen?: readonly string[] | null) => string[];
-  toggle?: (name: string, channels: readonly string[]) => void;
+  /** `chosen` is the personal alert's own channel list, where it has one. */
+  toggle?: (name: string, chosen?: readonly string[] | null) => void;
   pending?: boolean;
 };
 
@@ -91,7 +92,7 @@ function PersonalAlerts({
               checked: channels.length > 0,
               disabled: !notify.toggle || notify.pending,
               onChange: () => {
-                notify.toggle?.(alert.name, channels);
+                notify.toggle?.(alert.name, alert.channels);
               },
             }}
             actions={
@@ -214,7 +215,7 @@ function AlertRulesContent({
           hint={
             demo
               ? undefined
-              : "Your company set these up and chose who gets them. The switch is for you alone."
+              : "Your company set these up. One reaches you only if it names you. The switch turns it off for you alone."
           }
         >
           {rules.map((rule) => {
@@ -243,14 +244,14 @@ function AlertRulesContent({
                 }
                 mark={<Building2 size={15} />}
                 reaches="Selected people"
-                channels={channels}
+                channels={channels.length ? undefined : channels}
                 quiet={channels.length === 0}
                 notify={{
                   label: `Notify me: ${sentence(rule.name)}`,
                   checked: channels.length > 0,
                   disabled: !notify.toggle || notify.pending,
                   onChange: () => {
-                    notify.toggle?.(rule.name, channels);
+                    notify.toggle?.(rule.name);
                   },
                 }}
               />
@@ -287,8 +288,8 @@ export default function AlertRules() {
   const [revision, setRevision] = useState(0);
   const [notice, setNotice] = useState<string>();
   const [openNew, setOpenNew] = useState(false);
-  /** The channels a switch turned off, put back when it is turned on again. */
-  const [silenced, setSilenced] = useState<Record<string, string[]>>({});
+  /** What a rule had before its switch turned it off; null is the defaults. */
+  const [silenced, setSilenced] = useState<Record<string, string[] | null>>({});
   const navigate = useNavigate();
   const { metric, starter } = alertRulesRoute.useSearch();
   const open = openNew || Boolean(metric || starter);
@@ -370,27 +371,32 @@ export default function AlertRules() {
     },
     onSuccess: refresh,
   });
+  const override = (name: string, own?: readonly string[] | null) =>
+    own ?? settings.data?.rule_channels[name] ?? null;
   const chosen: Notify["channels"] = (name, own) => [
-    ...(own ??
-      settings.data?.rule_channels[name] ??
-      settings.data?.channels ??
-      []),
+    ...(override(name, own) ?? settings.data?.channels ?? []),
   ];
   const notify: Notify = {
     channels: chosen,
     pending: mute.isPending,
-    toggle: (name, channels) => {
+    toggle: (name, own) => {
       setNotice(undefined);
-      if (channels.length > 0) {
-        setSilenced((value) => ({ ...value, [name]: [...channels] }));
+      if (chosen(name, own).length > 0) {
+        const before = override(name, own);
+        setSilenced((value) => ({
+          ...value,
+          [name]: before && [...before],
+        }));
         mute.mutate({ name, channels: [] });
         return;
       }
-      // Back to what it had, or to the reader's defaults; with no default at
-      // all, to the inbox, so that on means something.
-      const before =
-        silenced[name] ?? (settings.data?.channels.length ? null : ["inbox"]);
-      mute.mutate({ name, channels: before });
+      // Back to what it had. With no default channel to fall back on, to the
+      // inbox, so that on means something.
+      const before = silenced[name] ?? null;
+      mute.mutate({
+        name,
+        channels: before ?? (settings.data?.channels.length ? null : ["inbox"]),
+      });
     },
   };
   const empty =
@@ -448,7 +454,7 @@ export default function AlertRules() {
                 teams={personal.data.teams}
                 alerts={personal.data.team_alerts}
                 notice={setNotice}
-                channels={chosen}
+                notify={notify}
               />
             )
           }

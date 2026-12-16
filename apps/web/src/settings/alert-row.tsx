@@ -1,5 +1,5 @@
 import { Bell, Hash, Mail } from "lucide-react";
-import { useId, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import { Hint } from "../shell/hint";
 import { sentence } from "../shell/text";
 
@@ -83,7 +83,8 @@ export function AlertRow({
   /** The initials or icon of whoever it reaches. */
   mark: ReactNode;
   reaches: ReactNode;
-  channels: readonly string[];
+  /** Left out where the screen cannot tell that it reaches the reader. */
+  channels?: readonly string[];
   actions?: ReactNode;
   notify: {
     label: string;
@@ -96,12 +97,11 @@ export function AlertRow({
   /** What opens under the row, such as its editor. */
   children?: ReactNode;
 }) {
-  const id = useId();
   const tone = quiet ? "text-ink-muted" : "text-ink";
   return (
     <li className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-6 gap-y-3 px-4 py-4 sm:px-5 xl:grid-cols-[minmax(0,1fr)_15rem_8rem_2.25rem]">
       <div className="min-w-0 wrap-anywhere">
-        <h3 className={`font-semibold ${tone}`} title={titleName} id={id}>
+        <h3 className={`font-semibold ${tone}`} title={titleName}>
           {title}
         </h3>
         {detail !== undefined && <p className="text-ink-secondary">{detail}</p>}
@@ -131,7 +131,7 @@ export function AlertRow({
         </span>
         <span className="grid min-w-0">
           <span className={`wrap-anywhere ${tone}`}>{reaches}</span>
-          <Channels channels={channels} />
+          {channels && <Channels channels={channels} />}
         </span>
       </div>
       <div

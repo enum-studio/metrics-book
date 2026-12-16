@@ -27,4 +27,6 @@ The delivery schedule sends each alert as it fires, or one daily digest at the h
 
 ## Turn an alert off for yourself
 
-Settings, under Alert rules, lists the alerts you made, your teams' alerts and your company's. Each has a switch. Turning it off stops that alert from reaching you, and nobody else.
+Settings, under Alert rules, lists the alerts you made, your teams' alerts and your company's. A company alert reaches you only if it names you. Each has a switch. Turning it off stops that alert from reaching you, and nobody else.
+
+Turn it on again later and it uses your default channels. If you had chosen others for that alert, choose them again under Notifications.

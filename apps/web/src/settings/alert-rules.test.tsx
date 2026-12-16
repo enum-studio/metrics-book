@@ -1,3 +1,4 @@
+import { QueryClient } from "@tanstack/react-query";
 import type * as shellNavigation from "../shell/nav";
 import type * as personalAlertData from "./personal-alert-data";
 import { api, ApiError } from "../api/client";
@@ -357,7 +358,6 @@ it("groups team alerts with their editors and member-only controls", async () =>
   );
   expect(main?.textContent).toContain("Reaches 12 in Finance");
   expect(main?.textContent).toContain("never fired · Muted for you");
-  expect(main?.textContent).toContain("Muted");
   expect(main?.textContent).not.toContain("last fired Never");
   // The first entry is the creation, which "Made by Ana" already says.
   expect(main?.textContent).toContain("Made by Ana");
@@ -892,42 +892,119 @@ it("says how many of the team an alert reaches, and when it was last fired", asy
   ).toBe("Notify me: Watch margin");
 });
 
-it("turns an alert off for the reader and back to what it had", async () => {
-  const bodies: unknown[] = [];
+/**
+ * Answers the settings write the way the API does and keeps what was sent.
+ * Queries are off in these tests, so it also seeds what a refetch would read.
+ */
+function settingsServer(start: typeof SETTINGS, cache: () => QueryClient) {
+  let stored = structuredClone(start);
+  const sent: Record<string, unknown>[] = [];
   const middleware = {
     onRequest: async ({ request }: { request: Request }) => {
-      if (request.method !== "PUT") return new Response("{}", { status: 500 });
-      bodies.push(await request.clone().json());
-      return new Response(JSON.stringify(SETTINGS), {
+      if (request.method === "PUT") {
+        const body = (await request.clone().json()) as {
+          rule_channels: Record<string, string[] | null>;
+        };
+        sent.push(body.rule_channels);
+        const next = new Map(Object.entries(stored.rule_channels));
+        for (const [name, channels] of Object.entries(body.rule_channels))
+          if (channels === null) next.delete(name);
+          else next.set(name, channels);
+        stored = { ...stored, rule_channels: Object.fromEntries(next) };
+        cache().setQueryData(notificationSettingsQuery.queryKey, stored);
+      }
+      return new Response(JSON.stringify(stored), {
         headers: { "content-type": "application/json" },
       });
     },
   };
   api.use(middleware);
-  await teamPage();
-  const project = () => {
-    const found = document.querySelector<HTMLInputElement>(
-      'section[aria-label="From your company"] input[role="switch"]',
-    );
-    if (!found) throw new Error("Missing switch");
-    return found;
+  return {
+    sent,
+    stop: () => {
+      api.eject(middleware);
+    },
   };
-  expect(project().checked).toBe(true);
+}
+async function flip(section: string, writes: unknown[], checked: boolean) {
+  const count = writes.length;
+  const found = () => {
+    const input = document.querySelector<HTMLInputElement>(
+      `section[aria-label="${section}"] input[role="switch"]`,
+    );
+    if (!input) throw new Error("Missing switch");
+    return input;
+  };
   await act(async () => {
-    project().click();
+    found().click();
     await vi.waitFor(() => {
-      expect(bodies).toHaveLength(1);
+      expect(writes).toHaveLength(count + 1);
     });
   });
-  api.eject(middleware);
-  const rule = SETTINGS.rules[0];
-  if (!rule) throw new Error("Missing rule");
-  expect(bodies[0]).toEqual({
-    timezone: SETTINGS.timezone,
-    quiet_start: SETTINGS.quiet_start,
-    quiet_end: SETTINGS.quiet_end,
-    digest: SETTINGS.digest,
-    digest_hour: SETTINGS.digest_hour,
-    rule_channels: { [rule.name]: [] },
+  await act(async () => {
+    await vi.waitFor(() => {
+      expect(found().checked).toBe(checked);
+      expect(found().disabled).toBe(false);
+    });
   });
+}
+const RULE = SETTINGS.rules[0]?.name ?? "";
+it.each([
+  ["the reader's defaults", {}, ["inbox"], null],
+  ["channels chosen for it", { [RULE]: ["email"] }, ["inbox"], ["email"]],
+  ["the inbox when there is no default", {}, [], ["inbox"]],
+])("turns an alert back on to %s", async (_, overrides, defaults, again) => {
+  const settings = {
+    ...SETTINGS,
+    channels: defaults,
+    rule_channels: overrides,
+  };
+  let cache = new QueryClient();
+  const server = settingsServer(settings, () => cache);
+  try {
+    await openAt("/settings/alerts", (client) => {
+      cache = client;
+      client.setQueryData(notificationSettingsQuery.queryKey, settings);
+      client.setQueryData(personalAlertsQuery.queryKey, {
+        alerts: [],
+        teams: [],
+        team_alerts: [],
+      });
+    });
+    // With no default channel it starts off, so the first press turns it on.
+    if (defaults.length) await flip("From your company", server.sent, false);
+    await flip("From your company", server.sent, true);
+  } finally {
+    server.stop();
+  }
+  expect(server.sent).toEqual([
+    ...(defaults.length ? [{ [RULE]: [] }] : []),
+    { [RULE]: again },
+  ]);
+});
+it("shows a team alert off when no channel is left, and turns it on", async () => {
+  const settings = {
+    ...SETTINGS,
+    rule_channels: { team_rule: [] } as typeof SETTINGS.rule_channels,
+  };
+  let cache = new QueryClient();
+  const server = settingsServer(settings, () => cache);
+  try {
+    await openAt("/settings/alerts", (client) => {
+      cache = client;
+      client.setQueryData(notificationSettingsQuery.queryKey, settings);
+      client.setQueryData(
+        personalAlertsQuery.queryKey,
+        structuredClone(TEAM_DATA),
+      );
+    });
+    const found = document.querySelector<HTMLInputElement>(
+      'section[aria-label="Finance team"] input[role="switch"]',
+    );
+    expect(found?.checked).toBe(false);
+    await flip("Finance team", server.sent, true);
+  } finally {
+    server.stop();
+  }
+  expect(server.sent).toEqual([{ team_rule: null }]);
 });

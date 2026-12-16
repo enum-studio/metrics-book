@@ -55,16 +55,23 @@ function History({ alert }: { alert: TeamAlert }) {
     </ol>
   );
 }
+/** How a team alert reaches the reader, and putting its channels back. */
+type TeamNotify = {
+  channels: (name: string) => string[];
+  toggle?: (name: string) => void;
+  pending?: boolean;
+};
+
 function TeamRow({
   alert,
   team,
   notice,
-  channels,
+  notify,
 }: {
   alert: TeamAlert;
   team: AlertTeam;
   notice: (text: string) => void;
-  channels: readonly string[];
+  notify: TeamNotify;
 }) {
   const client = useQueryClient();
   const visible = isVisible(alert) ? alert : null;
@@ -113,6 +120,9 @@ function TeamRow({
     },
   });
   const failure = mute.error ?? save.error ?? remove.error;
+  // Off is either a mute on this alert or no channel left to send it by.
+  const channels = notify.channels(alert.name);
+  const on = !alert.muted && channels.length > 0;
   const open = editing && visible && alert.can_edit;
   return (
     <AlertRow
@@ -144,14 +154,19 @@ function TeamRow({
           ? `Reaches ${String(alert.recipient_count)} in ${sentence(alert.team)}`
           : `Reaches ${String(alert.recipient_count)} of ${String(team.member_count)} in ${sentence(alert.team)}`
       }
-      channels={alert.muted ? [] : channels}
-      quiet={!alert.enabled || alert.muted}
+      channels={on ? channels : []}
+      quiet={!alert.enabled || !on}
       notify={{
         label: `Notify me: ${label}`,
-        checked: !alert.muted,
-        disabled: mute.isPending,
+        checked: on,
+        disabled: mute.isPending || notify.pending,
         onChange: () => {
-          mute.mutate();
+          if (on) {
+            mute.mutate();
+            return;
+          }
+          if (alert.muted) mute.mutate();
+          if (channels.length === 0) notify.toggle?.(alert.name);
         },
       }}
       actions={
@@ -237,13 +252,12 @@ export function TeamAlerts({
   teams,
   alerts,
   notice,
-  channels,
+  notify,
 }: {
   teams: AlertTeam[];
   alerts: TeamAlert[];
   notice: (text: string) => void;
-  /** How one alert reaches the reader. */
-  channels: (name: string) => string[];
+  notify: TeamNotify;
 }) {
   return teams.map((team) => {
     const rows = alerts.filter((alert) => alert.team === team.role);
@@ -265,7 +279,7 @@ export function TeamAlerts({
             alert={alert}
             team={team}
             notice={notice}
-            channels={channels(alert.name)}
+            notify={notify}
           />
         ))}
       </AlertGroup>
