@@ -284,12 +284,16 @@ and `shell.yml`. Until 16 December 2026 it did not, so an edited sample page wit
 title and an outside link passed. `shell.yml` must be the text mb init and mb templates
 install write. A project may set only the default period and comparison in it, each a
 word of a fixed list, so an own group, filter, comment or `ui` link is refused.
-The check refuses changed and extra files, not missing ones. It skips `__pycache__`,
-`.DS_Store` and `semantic/.anfra`, and neither catalog takes a project's own text from
-them. A metric tree or dataset policy in the first two can still change a metric's
-neighbours or its fixed "who may see" line. `labels.yml`,
-`conventions.yml`, `access/domains.yml` and `access/policy_tags.yml` are not compared:
-a project's own text in labels, domains and policy tags still passes. The brand is one of two exact states:
+`labels.yml`, `access/domains.yml` and `access/policy_tags.yml` must be the text mb init
+and mb templates install write, so no label, owner or tag of a project's own shows.
+`conventions.yml`, `syncs.yml` and `access/apps.yml` are refused, because the sample has
+none. The check refuses changed and extra files, not missing ones. It skips
+`__pycache__`, `.DS_Store` and `semantic/.anfra`, and neither catalog takes anything
+from them. An open demo's catalog leaves out the git history of the metric files, whose
+commit subjects a visitor would read. Of `stack.yml` the check compares the warehouse,
+brand, palette and search: `sign_in.oidc_label` still shows on the sign-in page.
+`access/service_accounts.yml` is not compared: it names accounts that need a key an
+operator enrolled, and a visitor holds none. The brand is one of two exact states:
 the default, with no file under brand or palettes, or the look the installed template
 ships, with stack.yml's `brand` and `palette` equal to it and every look file equal to its
 bytes. One changed setting loses the look's files too, so no part of it can be mixed
