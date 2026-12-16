@@ -9,6 +9,11 @@ import {
   figureAql,
   figureMetric,
   figureOf,
+  HEADER_BLOCK,
+  headerDimensions,
+  headerLabel,
+  headerOf,
+  headerQuery,
   mapDataset,
   mapMetricPlanned,
   mapQuery,
@@ -32,6 +37,7 @@ import {
   tableWithout,
   trendTabPlanned,
   type FigureFilter,
+  type PageHeader,
   type PartPeriod,
   type Grain,
   type TableSchema,
@@ -103,7 +109,13 @@ export type PageReadContext = {
   };
   /** The ranges guide figures read (`figureRanges`). */
   figures: { range: Range; comparison: Range | null };
-  parameter: { dimension: string; value: string } | null;
+  parameter: {
+    dimension: string;
+    value: string;
+    choices?: { dataset: string; label: string | null };
+  } | null;
+  /** What an entity page shows under its title (`headerOf`). */
+  header?: PageHeader;
   anonymous: boolean;
   /** The project's areas, for a metrics block's reading order. */
   areas?: readonly { name: string }[];
@@ -265,13 +277,19 @@ export async function pageAsks(
     await Promise.allSettled(refs.map(metricDate));
   };
 
-  const blocks = context.sections
-    .flatMap((section, sectionIndex) =>
+  const header = headerOf(context);
+  const blocks = [
+    // The top of the page: read before every block below it.
+    ...(header === undefined
+      ? []
+      : [{ entry: { header }, block: "header" satisfies typeof HEADER_BLOCK }]),
+    ...context.sections.flatMap((section, sectionIndex) =>
       section.blocks.map((entry, blockIndex) => ({
         entry,
         block: `${String(sectionIndex)}.${String(blockIndex)}`,
       })),
-    )
+    ),
+  ]
     .map((block, priority) => ({ ...block, priority }))
     .filter(({ block }) => only === undefined || only.has(block));
   const result = {
@@ -572,6 +590,26 @@ export async function pageAsks(
       for (const { part, ask } of planned.parts) asks.push(own(part, ask));
     } else if (kind === "profit_and_loss") {
       await statementAsks();
+    } else if (at.block === HEADER_BLOCK) {
+      if (header === undefined || context.parameter === null) return;
+      const { parameter } = context;
+      asks.push(
+        own(partNames.entity, {
+          dataset: header.dataset,
+          ...headerQuery(
+            parameter.dimension,
+            headerLabel(header, parameter),
+            headerDimensions(header),
+          ),
+        }),
+      );
+      const measured = header.facts.flatMap((fact) => refOf(fact) ?? []);
+      await lookAhead(measured);
+      for (const ref of measured) {
+        const part = partNames.period(partNames.figure(ref), "current");
+        const date = await shownDate(part, ref);
+        if (date !== null) asks.push(scalar(part, ref, date, range));
+      }
     } else if (kind === "statement") {
       const { label, dataset } = inputs;
       if (label === undefined || context.parameter === null) return;

@@ -56,9 +56,11 @@ afterAll(async () => {
 async function open(
   [width, height]: readonly [number, number],
   which = "app",
+  before: (page: Page) => Promise<unknown> = () => Promise.resolve(),
 ): Promise<{ page: Page; app: FrameLocator }> {
   if (!browser || !vite) throw new Error("No browser");
   const page = await browser.newPage({ viewport: { width, height } });
+  await before(page);
   await page.goto(`${vite.origin}${path}?case=${which}`);
   const app = page.frameLocator("[data-block] > iframe").frameLocator("iframe");
   if (which === "needed") await page.locator("[data-choose-filter]").waitFor();
@@ -149,25 +151,29 @@ it.each(WINDOWS)(
             "h1, .hint-button, [data-entity-switcher], .tabs, .views-bar, .page-filters > *, .page-actions > * :is(a, button), .space-add",
           ),
         ]
-          .map((each) => each.getBoundingClientRect())
-          .filter((each) => each.width > 1 && each.left < innerWidth);
+          .map((each) => ({
+            name: each.className || each.tagName,
+            box: each.getBoundingClientRect(),
+          }))
+          .filter(({ box }) => box.width > 1 && box.left < innerWidth);
         return {
           height: bar.getBoundingClientRect().height,
           title: bar.querySelector("h1")?.getBoundingClientRect().height,
-          over: boxes.some((a, at) =>
+          over: boxes.flatMap(({ name, box: a }, at) =>
             boxes
               .slice(at + 1)
-              .some(
-                (b) =>
+              .filter(
+                ({ box: b }) =>
                   a.left < b.right - 1 &&
                   b.left < a.right - 1 &&
                   a.top < b.bottom - 1 &&
                   b.top < a.bottom - 1,
-              ),
+              )
+              .map((other) => `${name} over ${other.name}`),
           ),
         };
       });
-      expect(parts.over, which).toBe(false);
+      expect(parts.over, which).toEqual([]);
       expect(parts.title, which).toBeLessThan(40);
       // A line is at most a tap target and the room around it; what a window has no room
       // for beside the title takes one more.
@@ -177,7 +183,9 @@ it.each(WINDOWS)(
           : which === "tabs"
             ? 3
             : 2;
-      expect(parts.height, which).toBeLessThanOrEqual(52 * lines + 14);
+      // An entity's name has the page's own, small, above it.
+      const crumb = which === "entity" ? 22 : 0;
+      expect(parts.height, which).toBeLessThanOrEqual(52 * lines + 14 + crumb);
       await page.close();
     }
   },
@@ -380,7 +388,101 @@ it("leaves the same block on an ordinary page a box of its own height", async ()
   expect(await page.locator(".fill-bar").count()).toBe(0);
   const frame = await page.locator("[data-block] > iframe").boundingBox();
   expect(frame?.height).toBe(820);
-  expect(await page.locator(".page-note").count()).toBe(1);
+  // Its subtitle opens beside the title too, so it takes no line.
+  expect(await page.locator(".page-note").count()).toBe(0);
   expect(await page.locator("[data-questions-section]").count()).toBe(1);
   await page.close();
 }, 60_000);
+
+/** The header's answers, as the page read sends them. */
+const answered = (fields: string[], record: string[], more = {}) => ({
+  result_id: null,
+  request_id: "1",
+  next_cursor: null,
+  total_rows: 1,
+  columns: fields.map((name) => ({ name, semantic_type: "text" })),
+  result: { fields, records: [record] },
+  ...more,
+});
+const READ = [
+  {
+    block: "header",
+    part: "entity",
+    answer: answered(
+      ["entity_key", "value_0", "value_1", "value_2"],
+      ["fjord-coat", "autumn_winter", "Fjord", "9f2c41d0"],
+      { masked_fields: [{ field: "value_2", tag: "pii", mask: "sha256" }] },
+    ),
+  },
+  {
+    block: "header",
+    part: "figure:shop.net_sales:current",
+    answer: answered(["value"], ["48200"]),
+  },
+  { done: true, queries: 2 },
+]
+  .map((line) => `${JSON.stringify(line)}\n`)
+  .join("");
+
+// Ten more pixels than it takes, for another machine's letters.
+it.each([
+  [WINDOWS[0], 220],
+  [WINDOWS[1], 220],
+  [WINDOWS[2], 245],
+  [WINDOWS[3], 310],
+] as const)(
+  "keeps the top of an entity page with tabs and filters short at %o",
+  async ([width, height], most) => {
+    const { page } = await open([width, height], "head&views=3", (each) =>
+      each.route(/\/read(\?|$)/u, (route) =>
+        route.fulfill({ contentType: "application/x-ndjson", body: READ }),
+      ),
+    );
+    const facts = page.locator("[data-page-facts]");
+    await facts.getByText("48,200").waitFor();
+    expect(await page.locator("[data-page-status]").textContent()).toBe(
+      "Autumn winter",
+    );
+    expect(await facts.locator("[data-masked-value]").count()).toBe(1);
+    const top = await page.locator("#main").evaluate((main) => {
+      const from = main.getBoundingClientRect().top;
+      const boxes = [
+        ...main.querySelectorAll(
+          ".page-crumb, h1, [data-entity-switcher], .hint-button, .page-status, .page-fact, .tabs a, .page-filters [data-filter], .views-line",
+        ),
+      ]
+        .map((each) => ({
+          name: each.className || each.tagName,
+          box: each.getBoundingClientRect(),
+        }))
+        .filter(({ box }) => box.width > 1 && box.left < innerWidth);
+      const block = main.querySelector("[data-block]");
+      return {
+        first: (block?.getBoundingClientRect().top ?? Infinity) - from,
+        over: boxes.flatMap(({ name, box: a }, at) =>
+          boxes
+            .slice(at + 1)
+            .filter(
+              ({ box: b }) =>
+                a.left < b.right - 1 &&
+                b.left < a.right - 1 &&
+                a.top < b.bottom - 1 &&
+                b.top < a.bottom - 1,
+            )
+            .map((other) => `${name} over ${other.name}`),
+        ),
+      };
+    });
+    expect(top.first).toBeLessThanOrEqual(most);
+    expect(top.over).toEqual([]);
+    expect(
+      await page.evaluate(
+        () =>
+          document.documentElement.scrollWidth -
+          document.documentElement.clientWidth,
+      ),
+    ).toBe(0);
+    await page.close();
+  },
+  60_000,
+);

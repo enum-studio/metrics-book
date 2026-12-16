@@ -9,7 +9,13 @@ import {
   trendRanges,
   type FilterSearch,
 } from "@metrics-book/charts/page-filters";
-import { mapDataset, mapQuery } from "@metrics-book/charts/page-queries";
+import {
+  headerDimensions,
+  headerLabel,
+  headerQuery,
+  mapDataset,
+  mapQuery,
+} from "@metrics-book/charts/page-queries";
 import {
   columnsOf,
   figureAql,
@@ -304,7 +310,11 @@ const hintText = (hint: string) =>
     .map((line) => `> ${line}`.trimEnd())
     .join("\n");
 export function renderPageMarkdown(
-  page: Pick<PageAnswer, "title" | "subtitle"> & { hint?: string },
+  page: Pick<PageAnswer, "title" | "subtitle"> & {
+    hint?: string;
+    /** An entity page's header, on one line under the title as on the screen. */
+    facts?: string;
+  },
   filters: string,
   sections: { title?: string; hint?: string; blocks: string[] }[],
   metrics: Map<string, Definition>,
@@ -312,6 +322,7 @@ export function renderPageMarkdown(
   return (
     [
       `# ${page.title}`,
+      page.facts ?? "",
       page.subtitle,
       page.hint ?? "",
       filters,
@@ -2292,6 +2303,63 @@ export function createPageMarkdown(deps: Deps) {
         throw error;
       }
     }
+    /**
+     * An entity page's header as the screen draws it: the entity's name, and
+     * its facts in one line, read by the queries the screen sends. Without it
+     * the page keeps its own title, as a reader who may not see one block
+     * still reads the others.
+     */
+    async function headerText(): Promise<{ name?: string; facts?: string }> {
+      const { header } = page;
+      if (header === undefined || !entity) return {};
+      const dimensions = headerDimensions(header);
+      const label = headerLabel(header, entity);
+      try {
+        const answer = await query({
+          dataset: header.dataset,
+          ...headerQuery(entity.dimension, label, dimensions),
+          input,
+        });
+        const { fields, records } = answer.result;
+        const shown = (alias: string) => {
+          const values = new Set(
+            records.map((row) => cell(row[fields.indexOf(alias)])),
+          );
+          const tag = answer.masked_fields?.find(
+            ({ field }) => field === alias,
+          )?.tag;
+          const [first = ""] = values;
+          const value = values.size > 1 ? "several" : first || "none";
+          return tag === undefined
+            ? value
+            : `${value} (masked for you by the policy tag ${cell(tag)})`;
+        };
+        const alias = (dimension: string) =>
+          shown(`value_${String(dimensions.indexOf(dimension))}`);
+        const words = await mapReads(header.facts, async (fact) =>
+          "dimension" in fact
+            ? `${cell(fact.label)}: ${alias(fact.dimension)}.`
+            : `${cell(fact.label ?? fact.metric)}: ${cell(await value(fact, applied.range))}.`,
+        );
+        if (header.status !== undefined)
+          words.unshift(`Status: ${alias(header.status)}.`);
+        // A title names one entity: a masked name, or two of them, is none.
+        const names = new Set(
+          label === null ||
+            answer.masked_fields?.some(({ field }) => field === "entity_name")
+            ? []
+            : records.map((row) => cell(row[fields.indexOf("entity_name")])),
+        );
+        const [name = ""] = names.size === 1 ? names : [];
+        return {
+          ...(name !== "" && { name }),
+          facts: words.join(" "),
+        };
+      } catch (error) {
+        if (refusedBlock(error)) return {};
+        throw error;
+      }
+    }
     // Every block is read before any is kept, and they are kept in page
     // order, so the text, the definitions and a failure are the ones a read
     // of one block after another gives.
@@ -2309,9 +2377,14 @@ export function createPageMarkdown(deps: Deps) {
             ),
           ),
         );
+    const top = await headerText().then(
+      (text) => ({ text }),
+      (error: unknown) => ({ error }),
+    );
     if (settled !== null) await Promise.all(settled.flat());
     // Every block has its answers: what the read still runs, nothing reads.
     shared?.stop();
+    if ("error" in top) throw top.error;
     const pageHint = await keptHint(page.hint);
     const sections = [];
     for (const [at, section] of page.sections.entries()) {
@@ -2342,7 +2415,15 @@ export function createPageMarkdown(deps: Deps) {
       ...(entity ? [`${entity.name}: ${parameter ?? entity.value}.`] : []),
     ].join(" ");
     const markdown = renderPageMarkdown(
-      { title: page.title, subtitle: page.subtitle, hint: pageHint },
+      {
+        title:
+          top.text.name === undefined
+            ? page.title
+            : `${page.title}: ${top.text.name}`,
+        ...(top.text.facts !== undefined && { facts: top.text.facts }),
+        subtitle: page.subtitle,
+        hint: pageHint,
+      },
       words,
       sections,
       metrics,

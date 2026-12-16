@@ -931,3 +931,41 @@ window, such as a street map, can take the same one.
 
 This stops being right when a page needs two apps side by side, or an app must
 share the window with the stack's own blocks.
+
+## The top of a page is short
+
+A reader opens a page for its numbers. The title, the subtitle, the saved views,
+the tabs and the filters once took a line each, and an entity page then spent a
+table on one row. The first number of one product stood 557 px down the page at
+1280 px wide; it now stands at 72.
+
+- **A line shows only when it has something on it.** The saved views stand at the
+  end of the filter bar, and only for a reader who has one. Save view shows once
+  a filter is changed. A table offers its segments only when there are two.
+- **The subtitle opens from the (?) beside the title.** The same box says what the
+  page is for, and the subtitle is its first sentence. A PDF, a slide, Present
+  and a preview have nothing to open, so there it keeps its line.
+- **Tabs stand above the filters.** One line for both saves 41 px on a wide window
+  and nothing from 768 px down, and it needs a second line again with a few more
+  tabs or filters, so the filters would move from page to page.
+- **An entity page is titled with the entity's name.** The page's name stands above
+  it and leads to the page whose block links to this one, if the reader may open
+  that page.
+- **`header:` names the facts, and the stack draws them.** One status and up to six
+  facts, so it stays a line and not a second page. It is a setting of the page and
+  not a block: a block could stand anywhere, and the tabs would each repeat it. A
+  tab shows the header of its page and has none of its own.
+- **The dimensions are one query on one dataset,** with the entity's name in it, so
+  the title costs no query of its own. `mb check` finds the dataset, and refuses
+  a field it does not hold. The query states no period: an order's status is true
+  on a day nothing was sold. A metric is read for the page's period, as its tile
+  is.
+- **Access is the block's.** A reader who may not query the header's dataset gets
+  no header, a metric of another dataset is left out alone, and a masked field
+  shows masked. Markdown, `get_page` and exports read the same queries.
+- **A `statement` is left out on the screen where the top already says it.** It
+  stays where a project draws it with a script, and in a PDF, where it names the
+  entity and its dates.
+
+This stops being right when an entity needs more than one status, or a picture
+of its own.

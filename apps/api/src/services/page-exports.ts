@@ -535,11 +535,12 @@ export function createPageExports(deps: {
             values: [input.parameter ?? answer.parameter.value],
           });
         const datasets = [
-          ...new Set(
-            answer.sections.flatMap((section) =>
+          ...new Set([
+            ...pageDatasets(answer.header),
+            ...answer.sections.flatMap((section) =>
               section.blocks.flatMap(pageDatasets),
             ),
-          ),
+          ]),
         ];
         const queryDatasets = datasets.filter((dataset) =>
           allowed.has(dataset),

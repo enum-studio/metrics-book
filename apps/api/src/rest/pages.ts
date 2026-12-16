@@ -247,6 +247,26 @@ const pageAnswer = z.object({
         .optional(),
     })
     .nullable(),
+  /**
+   * What an entity page says of the open entity on one line under its name.
+   * `status` and each `dimension` are read on `dataset` for the entity's key
+   * with no period; a `metric` is read for the page's period and filters.
+   * Left out when the page declares none.
+   */
+  header: z
+    .object({
+      dataset: z.string(),
+      status: z.string().optional(),
+      facts: z.array(
+        z.union([
+          z.object({ dimension: z.string(), label: z.string().optional() }),
+          metric.extend({ label: z.string().optional() }),
+        ]),
+      ),
+    })
+    .optional(),
+  /** The page that lists this entity page's entities, where the reader may open it. */
+  list: z.object({ path: z.string(), title: z.string() }).optional(),
   filters: z.array(z.string()),
   exports: exportsAnswer,
   csv: z.boolean(),

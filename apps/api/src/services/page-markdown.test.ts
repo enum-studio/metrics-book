@@ -864,6 +864,79 @@ it("writes a statement's declared entity label and resolved period under the cal
   });
 });
 
+it("writes an entity page's header as the screen shows it, masked where it is masked there", async () => {
+  const { dependencies, reads } = reader();
+  const { queries } = dependencies;
+  let entity: Partial<QueryAnswer> = {
+    result: {
+      fields: ["entity_key", "entity_name", "value_0", "value_1"],
+      records: [["P-1", "Acme Ltd", "active", "ab12"]],
+    },
+    masked_fields: [{ field: "value_1", tag: "pii", mask: "sha256" }],
+  };
+  const markdown = createPageMarkdown({
+    ...dependencies,
+    queries: {
+      ...queries,
+      queryDataset: async (as, asked, ...rest) => ({
+        ...(await queries.queryDataset(as, asked, ...rest)),
+        ...(asked.aql.includes("entity_key") && entity),
+      }),
+    },
+  });
+  const partner: PageAnswer = {
+    ...page,
+    parameter: {
+      name: "partner",
+      dimension: "partners.partner_id",
+      value: "P-1",
+      choices: { dataset: "sales", label: "partners.name" },
+    },
+    header: {
+      dataset: "sales",
+      status: "partners.stage",
+      facts: [
+        { dimension: "partners.email", label: "Contact" },
+        { ...ref, label: "Net sales" },
+      ],
+    },
+  };
+  const text = await markdown(principal, partner, { country: ["DK"] });
+  expect(text).toContain(
+    "# Sales: Acme Ltd\n\nStatus: active. Contact: ab12 (masked for you by the policy tag pii). Net sales: 123.4500.\n\nDaily",
+  );
+  expect(reads[0]?.input).toMatchObject({
+    dataset: "sales",
+    input: {
+      filters: [
+        { field: "partners.country", values: ["DK"] },
+        { field: "partners.partner_id", values: ["P-1"] },
+      ],
+    },
+  });
+  // Two names, or a masked one, name no entity: the page keeps its own title.
+  entity = {
+    result: {
+      fields: ["entity_key", "entity_name", "value_0", "value_1"],
+      records: [
+        ["P-1", "Acme Ltd", "active", "a"],
+        ["P-1", "Other", "active", "b"],
+      ],
+    },
+  };
+  expect(await markdown(principal, partner, {})).toContain(
+    "# Sales\n\nStatus: active. Contact: several. Net sales",
+  );
+  entity = {
+    result: {
+      fields: ["entity_key", "entity_name", "value_0", "value_1"],
+      records: [["P-1", "ab12", "active", "a"]],
+    },
+    masked_fields: [{ field: "entity_name", tag: "pii", mask: "sha256" }],
+  };
+  expect(await markdown(principal, partner, {})).toContain("# Sales\n\nStatus");
+});
+
 it("shows no ambiguous statement label instead of choosing another entity's name", async () => {
   const { markdown } = reader(["First", "Second"]);
   const text = await markdown(principal, {

@@ -654,21 +654,24 @@ export default function Table(props: BlockProps) {
   const view = (whole: boolean) => (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center gap-3">
-        <div className="edge-strip">
-          <fieldset className="mb-segmented flex-wrap" aria-label="Segments">
-            {choices.map((entry) => (
-              <button
-                key={entry.value}
-                aria-current={segment === entry.value ? "page" : undefined}
-                onClick={() => {
-                  set({ segment: entry.value, page: undefined });
-                }}
-              >
-                {entry.title} ({searched.filter(entry.matches).length})
-              </button>
-            ))}
-          </fieldset>
-        </div>
+        {/* One segment is no choice. */}
+        {choices.length > 1 && (
+          <div className="edge-strip">
+            <fieldset className="mb-segmented flex-wrap" aria-label="Segments">
+              {choices.map((entry) => (
+                <button
+                  key={entry.value}
+                  aria-current={segment === entry.value ? "page" : undefined}
+                  onClick={() => {
+                    set({ segment: entry.value, page: undefined });
+                  }}
+                >
+                  {entry.title} ({searched.filter(entry.matches).length})
+                </button>
+              ))}
+            </fieldset>
+          </div>
+        )}
         {inputs.search === true && (
           <input
             className="field min-w-0"

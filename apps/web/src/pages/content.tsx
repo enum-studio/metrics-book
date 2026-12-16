@@ -33,6 +33,7 @@ import type { Page } from "./data";
 import type { PageFilters } from "./filters";
 import { BlockHint, Hinted, HintsDrawn, ToolsHint } from "./hint";
 import { PageDefinition } from "./definition-context";
+import { EntityHead } from "./page-head";
 import { PreviewIdentity } from "./preview-context";
 import {
   PrintMode,
@@ -55,6 +56,15 @@ const SPAN = {
 } as const;
 const memberBlock = (block: Page["sections"][number]["blocks"][number]) =>
   "alerts" in block || "records" in block;
+
+/** A statement the top of its page leaves nothing to: its own drawing, or a fact no header shows, stays. */
+const saidAbove = (
+  page: Page,
+  { statement }: Page["sections"][number]["blocks"][number],
+) =>
+  statement !== undefined &&
+  inputsOf(statement).draw === undefined &&
+  (page.header !== undefined || inputsOf(statement).facts === undefined);
 
 type SectionBlock = { name: string; inputs: unknown; index: number };
 
@@ -467,20 +477,30 @@ function PageBody({
     viewer?.kind !== "person";
   // Each block keeps its place in the page's file, which names it in the
   // page read, even where member blocks are left out.
+  // On screen the title already names the entity, the bar its dates and the
+  // header its facts, so a statement would say it all again.
+  const said =
+    dashboard &&
+    print === null &&
+    previewIdentity === undefined &&
+    parameter !== null;
   const sections = useMemo(
     () =>
       placedSections(page, exportFormat).flatMap((section): PlacedSection[] => {
         const blocks = section.blocks.filter(
           ({ block, index }) =>
             !(hideMemberBlocks && memberBlock(block)) &&
+            !(said && saidAbove(page, block)) &&
             (only === undefined ||
               only.has(`${String(section.index)}.${String(index)}`)),
         );
-        return (hideMemberBlocks || only !== undefined) && blocks.length === 0
+        const left = said && blocks.length < section.blocks.length;
+        return (hideMemberBlocks || left || only !== undefined) &&
+          blocks.length === 0
           ? []
           : [{ ...section, blocks }];
       }),
-    [hideMemberBlocks, page, exportFormat, only],
+    [hideMemberBlocks, page, exportFormat, only, said],
   );
   const actions = useMemo(
     () => [
@@ -538,6 +558,9 @@ function PageBody({
   // The block fills the window on the live page alone: an export, Present and a
   // preview have no window to fill, and draw it at its own height.
   const fill = dashboard && page.layout === "fill";
+  // On screen the (?) beside the title opens with the subtitle. Paper, a slide
+  // and a picture have nothing to open, so there it keeps its line.
+  const folded = dashboard && print === null && previewIdentity === undefined;
   const title = guide ? (
     <>
       {eyebrow !== undefined && (
@@ -561,23 +584,27 @@ function PageBody({
   ) : (
     <>
       {print !== null && <PrintLogo theme={theme} />}
-      <div className="page-title-line flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
-        <PageTitle page={page} subtitle={fill ? page.subtitle : undefined}>
-          <h1 className="page-title">
-            {tabs !== undefined && page.family !== null
-              ? page.family.title
-              : page.title}
-          </h1>
-        </PageTitle>
-        {entity}
-      </div>
-      {parameter !== null && entity === undefined && (
-        <p data-parameter-title className="text-section">
-          {sentence(parameter.name)}:{" "}
-          <strong title={parameter.value}>{parameter.value}</strong>
-        </p>
+      {parameter === null ? (
+        <div className="page-title-line">
+          <PageTitle page={page} subtitle={folded ? page.subtitle : undefined}>
+            <h1 className="page-title">
+              {tabs !== undefined && page.family !== null
+                ? page.family.title
+                : page.title}
+            </h1>
+          </PageTitle>
+        </div>
+      ) : (
+        <EntityHead
+          page={page}
+          filters={filters}
+          entity={entity}
+          lead={folded ? page.subtitle : undefined}
+          live={folded}
+          named={print === null}
+        />
       )}
-      {page.subtitle !== "" && !fill && (
+      {page.subtitle !== "" && !folded && (
         <p className="page-note">{page.subtitle}</p>
       )}
       {readingTime(page.reading_minutes) !== null && (
@@ -626,16 +653,10 @@ function PageBody({
                   ? "fill-bar"
                   : controls === undefined
                     ? "mb-(--density-gap)"
-                    : "mb-(--density-gap) flex min-w-0 flex-wrap items-start justify-between gap-2"
+                    : "page-head"
               }
             >
-              <div
-                className={
-                  fill
-                    ? "fill-title"
-                    : "min-w-0 grow basis-[min(100%,18rem)] [overflow-wrap:anywhere]"
-                }
-              >
+              <div className={fill ? "fill-title" : "page-head-title"}>
                 {title}
               </div>
               {headerActions}

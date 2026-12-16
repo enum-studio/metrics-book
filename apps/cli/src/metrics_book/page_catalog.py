@@ -35,6 +35,7 @@ from metrics_book.semantic_rules.aml import AmlBlock, read_repo
 from metrics_book.semantic_rules.pages import (
     check_pages,
     datasets_holding,
+    header_dataset,
     map_datasets,
     name_in_words,
     read_block_script,
@@ -94,6 +95,7 @@ def page_catalog_json(project_root: Path) -> str:
             codes.PAGES_FIGURE_LABEL,
             codes.PAGES_COLUMN_LABEL_EMPTY,
             codes.PAGES_COLUMN_LABEL_LONG,
+            codes.PAGES_HEADER,
             codes.PAGES_HINT_TOO_LONG,
             codes.PAGES_HINT_NEEDS_TITLE,
             codes.PAGES_MAP_DATASET,
@@ -200,6 +202,31 @@ def page_catalog_json(project_root: Path) -> str:
             return dict(named)
         order = values.get("value_order", {}).get(field, [])
         return {**named, "breakdown": {"by": field, "order": order}}
+
+    def header(
+        value: dict[str, Any], entity: str, label: dict[str, Any] | None
+    ) -> dict[str, Any]:
+        """An entity page's header with the dataset that answers it, and each
+        dimension's label as its field states it."""
+        dataset = header_dataset(value, entity, label, blocks)
+        if dataset is None:
+            raise ProjectError(
+                "header: one dataset must hold the entity and every dimension; "
+                "set header.dataset"
+            )
+        facts = []
+        for fact in value.get("facts", []):
+            named = {"dimension": fact} if isinstance(fact, str) else fact
+            if "metric" in named:
+                facts.append({**named, **metric(named["metric"])})
+            else:
+                name = named["dimension"]
+                facts.append({"label": field_labels[name], **named})
+        return {
+            "dataset": dataset,
+            **({"status": value["status"]} if "status" in value else {}),
+            "facts": facts,
+        }
 
     def hint_of(value: dict[str, Any]) -> dict[str, Any]:
         """A hint, and the metrics it links: the api leaves the hint out for a
@@ -399,6 +426,10 @@ def page_catalog_json(project_root: Path) -> str:
                 for b in blocks
                 if b.kind == "dataset" and (b.name == labelled or labelled in b.models)
             )
+        # A tab shows the header of the page it belongs to.
+        head = next(
+            (each for each in project_pages if each.path == page.parent), page
+        ).document.get("header")
         pages.append(
             {
                 "path": page.path,
@@ -423,6 +454,11 @@ def page_catalog_json(project_root: Path) -> str:
                     else {}
                 ),
                 **({"entity_label": label} if label is not None else {}),
+                **(
+                    {"header": header(head, dimension, label)}
+                    if head is not None and dimension is not None
+                    else {}
+                ),
                 "filters": filters,
                 **({"filter_options": filter_options} if filter_options else {}),
                 "exports": exports,

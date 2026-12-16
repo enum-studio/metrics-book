@@ -4,6 +4,14 @@ about:
   - question: What happened with this order?
     decision: Whether the customer needs an answer or a refund.
     action: Customer service leaves a note with what was agreed.
+header:
+  status: fct_orders_base__orders.fulfillment_status
+  facts:
+    - fct_orders_base__orders.sales_channel
+    - dimension: fct_orders_base__orders.order_created_date
+      label: Ordered
+    - metric: total_net_sales_excl_vat
+      label: Net sales
 filters:
   - period
   - compare
@@ -14,15 +22,6 @@ sections:
           label: fct_orders_base__orders.order_number
           dataset: ecommerce_sales
           size: a4
-      - table:
-          rows: fct_orders_base__orders.order
-          columns:
-            - dimension: order_number
-            - dimension: fulfillment_status
-            - total_net_sales_excl_vat
-          actions:
-            - add_order_note
-            - follow_up_order
   - title: Notes and history
     blocks:
       - records:

@@ -141,6 +141,11 @@
     background: none;
   }
 
+  /* Nothing sticks here, so the mark takes no place (and no gap). */
+  .fill-bar > .page-controls > [data-filter-sentinel] {
+    position: absolute;
+  }
+
   /* No filter, no saved view: no empty line for them. */
   .fill-bar > .page-controls:not(:has(button, input)) {
     display: none;
@@ -210,7 +215,20 @@
 
     .fill-title {
       display: flex;
+      flex-wrap: wrap;
       align-items: center;
+      gap: 0 var(--space-2);
+    }
+
+    /* The page, then the entity, on the bar's one line. */
+    .fill-title > .page-crumb::after {
+      margin-inline-start: var(--space-2);
+      color: var(--mb-ink-muted);
+      content: "/" / "";
+    }
+
+    .fill-title > .page-facts {
+      margin: 0;
     }
 
     .fill-bar > .page-actions {
@@ -242,15 +260,6 @@
        their own. */
     .fill-title:has([data-entity-switcher]) {
       flex: 1 1 14rem;
-    }
-
-    .fill-title [data-entity-switcher] {
-      flex: 1 1 7rem;
-      max-inline-size: max-content;
-    }
-
-    .fill-title [data-entity-switcher] > .chip-k {
-      display: none;
     }
 
     .fill-bar .button-words {

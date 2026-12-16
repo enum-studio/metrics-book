@@ -151,7 +151,7 @@ Sections and blocks appear in file order. A section has a `blocks` list and can 
   To keep paragraphs off every Page that is not a guide, set `pages: {prose_blocks: guides_only}` in `conventions.yml`. `mb check` then refuses a `prose` block there and suggests a `hint:`.
 
 - For a guide, set `kind: guide` and combine `prose`, `areas`, `metrics`, `metric_card`, `metric_list`, `equation`, `naming` or `glossary`. The default kind is `dashboard`, the file's word for a data app.
-- For entity details, use `statement` to show a display label and `records` to show attached notes and their history.
+- For entity details, say who or what it is in the Page's `header:`, and use `records` to show attached notes and their history. Use `statement` on a Page people export as a PDF.
 - For a custom chart, add `draw: step_chart` to a supported built-in block and create `blocks/step_chart.js`. The script draws the data supplied by that block. For SDK queries, use a `custom` block with `script` and an explicit `datasets` list. The frame receives `Anfra.theme` from the query engine's SDK, and `Anfra.block` and `mb` from Metrics Book. `mb.action(name, body)` runs an action and `mb.open(key)` opens a Page; `Anfra.block.action` and `Anfra.block.open` still work and do the same. The host checks reads and only bridges actions declared on that Page.
 - To let a `custom` block open an entity Page, such as a row's full profile, give it `link: stores/[store]`. When a person clicks, the script calls `mb.open(key)`, and the app opens that Page for the key at its own address, with the current filters, so the address can be copied and Back returns. The script chooses the key and never the Page or an address. To open more than one kind of Page, list the others in `links:` and call `mb.open(key, "people/[member]")`, the Page written exactly as declared; any other Page is refused. A `table` or `map` with a `link` and `draw` has the same call.
 - To draw several `custom` blocks with one script, give each block its own `settings`: up to 16 plain values the script reads as data in `Anfra.block.inputs.settings`. A value is text, a number, true or false, or a list of up to 12 of them. Text written as a model or dataset, a dot and a name must name a field or metric it has, or `mb check` refuses it with `blocks.unknown_field`. Everyone who may see the block can read its settings, so write no secret there. A dataset the script queries still goes in `datasets`. A program that reads the Page from the API gets the settings as a list of `name` and `value`.
@@ -253,6 +253,26 @@ groups:
 Groups without `teams` appear under every team selection. The team switcher filters groups using their `teams` names. Its choices include team names attached to visible groups and curated homes available to the reader. Use `{page: sales/overview, badge: number_of_orders}` as a group entry to show a metric count when the reader can query it. The Page's `audience` controls who can open it under the default Page policy. It defaults to `everyone`. Set `audience: [sales_viewer]` to restrict it to that role and admins. Dataset and row permissions still apply to each read. See [access policies](/docs/guides/access-policies/).
 
 Name the icon in front of a page with `icon`, as in `{page: sales/overview, icon: circle-dollar-sign, badge: number_of_orders}`. The value is a [lucide](https://lucide.dev/icons) icon name in kebab-case. The sidebar and the home draw only the curated set in `apps/cli/src/metrics_book/assets/shell_icons.json`, and `mb check` refuses another name with `pages.unknown_icon` and the nearest allowed names. A page without `icon` keeps the icon guessed from its path. Sub pages and guides keep theirs. A badge whose number cannot be read shows a small dash, and the page still opens.
+
+An entity page is titled with the entity's own name. The Page's name stands above it, small, and opens the Page that lists the entities. Add a `header:` to say more about the entity on one line under its name, instead of a table with one row:
+
+```yaml
+page: Order details
+header:
+  status: orders.fulfillment_status        # drawn as a chip beside the name
+  facts:                                   # one to six, in this order
+    - orders.sales_channel
+    - {dimension: orders.order_created_date, label: Ordered}
+    - {metric: total_net_sales_excl_vat, label: Net sales}
+```
+
+- A dimension shows the entity's own value, with no period. A metric shows its value for the Page's period and filters.
+- `label` is at most 24 characters. Without one, the field's own label stands there.
+- The tabs of an entity page show its header, so write it once, on the Page the tabs belong to.
+- Metrics Book finds the dataset that holds the dimensions. Name it with `dataset:` when several do.
+- A field with a policy tag shows masked to a reader who may not see it. A reader who may not query the dataset gets no line.
+- The Markdown export, `get_page` and the PDF show the same line. `mb check` refuses a field or metric the dataset cannot answer for this entity with `pages.header`.
+- On the screen a `statement` block is left out where the top of the Page already says what it would. The PDF keeps it.
 
 An entity page, such as `pages/products/[product].yml`, sits in a group like any page. Quote its path, because of the brackets:
 
@@ -400,7 +420,7 @@ Anyone who can sign in, and any visitor where you allow anonymous access, can re
 
 ## Let a reader act on a row
 
-In the ecommerce project, open **Orders** under **Operational**. Its table in `pages/operations/orders.yml` has `link: operations/[order]` and lists `add_order_note` under `actions`. The row opens `pages/operations/[order].yml` using the stable order key. The detail Page's `statement` shows the human-readable order number and its `records` block displays note history.
+In the ecommerce project, open **Orders** under **Operational**. Its table in `pages/operations/orders.yml` has `link: operations/[order]` and lists `add_order_note` under `actions`. The row opens `pages/operations/[order].yml` using the stable order key. The detail Page's title is the human-readable order number, the line under it comes from `header:`, and its `records` block displays note history.
 
 To build a similar flow, put the record type and its stable key in `records/TYPE.yml`. Declare the form fields, role list and record target in `actions/NAME.yml`. Set `confirm: true` to ask for confirmation when the reader submits the form, or when a script runs the action with `mb.action`. It defaults to false. Reference that action by file stem in the Page. The caller needs the action's role and the required entity data and record access. The ecommerce action is available to `admin` and `sales_viewer` with the required access. Open a sample order and use the last segment of its Page URL, decoded as needed, in place of `ORDER_KEY` below.
 

@@ -34,11 +34,15 @@ import "../styles.css";
  * filter, `bare` one with nothing to filter, `long` one with a long title and
  * an alert to set, `entity` one for a product, `gone` one whose block the
  * reader may not see, `word` one with a single long word for a title, and
- * `refused` one whose block cannot be drawn. Only fill-page-browser.test.ts serves it.
+ * `refused` one whose block cannot be drawn. `head` is an ordinary page for a
+ * product with tabs and a header. `?views=` gives the reader that many saved
+ * views, and `?set=` changes a filter and `?facts=` adds the header. fill-page-browser.test.ts and
+ * page-top-browser.test.ts serve it.
  */
 const ASKED = new URLSearchParams(location.search);
 const CASE = ASKED.get("case") ?? "app";
-const PATH = CASE === "entity" ? "products/fjord-coat" : "products/explorer";
+const ENTITY = CASE === "entity" || CASE === "head";
+const PATH = ENTITY ? "products/fjord-coat" : "products/explorer";
 const PRODUCT = {
   name: "product",
   dimension: "shop.product",
@@ -83,7 +87,7 @@ const PAGE: Page = {
         ? "Produktgruppenumsatzentwicklung"
         : "Products",
   family:
-    CASE === "tabs"
+    CASE === "tabs" || CASE === "head"
       ? {
           title: "Products",
           tabs: ["Explorer", "Stock", "Returns", "Suppliers"].map((tab) => ({
@@ -95,7 +99,30 @@ const PAGE: Page = {
   subtitle:
     "Every product, what it sells and how often it comes back. Open one to see its year.",
   kind: "dashboard",
-  ...(CASE === "box" ? {} : { layout: "fill" }),
+  ...(CASE === "box" || CASE === "head" ? {} : { layout: "fill" }),
+  ...((CASE === "head" || ASKED.has("facts")) && {
+    header: {
+      dataset: "shop",
+      status: "shop.season",
+      facts: [
+        { dimension: "shop.brand" },
+        { dimension: "shop.supplier_email", label: "Supplier" },
+        { metric: "net_sales", dataset: "shop", label: "Net sales" },
+      ],
+    },
+    list: { path: "products/overview", title: "All products" },
+    metric_descriptors: {
+      viewer: "person:viewer",
+      items: {
+        "shop.net_sales": {
+          label: "Total net sales",
+          format: "#,##0",
+          tags: [],
+          values: { date: "shop.day" },
+        },
+      },
+    },
+  }),
   filters: CASE === "bare" ? [] : ["period", "compare", "country"],
   ...(CASE === "needed" && {
     filter_definitions: SHELL.filters.map((filter) =>
@@ -104,7 +131,7 @@ const PAGE: Page = {
         : filter,
     ),
   }),
-  parameter: CASE === "entity" ? PRODUCT : null,
+  parameter: ENTITY ? PRODUCT : null,
   sections:
     CASE === "gone"
       ? []
@@ -204,7 +231,18 @@ client.setQueryData(
     masked: false,
   },
 );
-client.setQueryData(viewsQuery(PATH).queryKey, { views: [] });
+client.setQueryData(viewsQuery(PATH).queryKey, {
+  views: ["Last month", "Nordics this quarter", "Returns watch"]
+    .slice(0, Number(ASKED.get("views") ?? 0))
+    .map((name, at) => ({
+      id: String(at),
+      name,
+      page_path: PATH,
+      search_params: { period: at === 0 ? "last_month" : "quarter_to_date" },
+      created_at: "2026-11-20T10:00:00Z",
+      updated_at: "2026-11-20T10:00:00Z",
+    })),
+});
 client.setQueryData(savedStateQuery("page", PATH).queryKey, {
   pinned: false,
   saved: false,
@@ -242,7 +280,11 @@ client.setQueryData(treeQuery.queryKey, {
 const router = createRouter({
   routeTree,
   context: { queryClient: client },
-  history: createMemoryHistory({ initialEntries: [`/pages/${PATH}`] }),
+  history: createMemoryHistory({
+    initialEntries: [
+      `/pages/${PATH}${ASKED.has("set") ? "?period=year_to_date" : ""}`,
+    ],
+  }),
 });
 const root = document.querySelector("#root");
 if (root === null) throw new Error("No root");

@@ -54,6 +54,14 @@ const product = {
   ...overview,
   path: "products/[product]",
   title: "Product",
+  header: {
+    dataset: "sales",
+    status: "products.stage",
+    facts: [
+      { dimension: "products.brand", label: "Brand" },
+      { dataset: "profit", metric: "margin" },
+    ],
+  },
   parameter: "product",
   dimension: "products.product",
   entity_datasets: ["profit", "sales"],
@@ -399,6 +407,50 @@ it("names where an entity page's entities are read: the label's dataset, else an
   });
   // Nothing to choose from where no dataset that holds them is the reader's.
   expect(await answer(["sales", "profit"])).toEqual(parameter);
+});
+
+it("says of an entity only what its reader may query", async () => {
+  const header = async (refused: string[]) =>
+    (
+      await service(new Set(refused)).pageService.getPage(
+        person,
+        "products/SKU-1",
+      )
+    ).header;
+  expect(await header([])).toEqual(product.header);
+  // The metric's dataset is not theirs: the fact goes, the line stays.
+  for (const refused of ["profit", "query profit"])
+    expect(await header([refused])).toEqual({
+      ...product.header,
+      facts: [{ dimension: "products.brand", label: "Brand" }],
+    });
+  // The line's own dataset is not theirs: neither its fields nor its words.
+  for (const refused of ["sales", "query sales"])
+    expect(await header([refused])).toBeUndefined();
+});
+
+it("names the page that lists an entity page's entities, where its reader may open it", async () => {
+  const listing = [
+    { blocks: [{ table: { metrics: [], link: "products/[product]" } }] },
+  ];
+  const list = async (refused: string[], session: object = {}) =>
+    (
+      await service(
+        new Set(refused),
+        new Set(),
+        [],
+        listing,
+        listing,
+      ).pageService.getPage({ ...person, ...session }, "products/SKU-1")
+    ).list;
+  expect(await list([])).toEqual({ path: "overview", title: "Overview" });
+  expect(await list(["overview"])).toEqual({
+    path: "customers",
+    title: "Overview",
+  });
+  expect(await list(["overview", "customers"])).toBeUndefined();
+  // A picture has nothing to press.
+  expect(await list([], { observePreviewCatalog: true })).toBeUndefined();
 });
 
 it("asks whether the reader may query an entity page's datasets in the page's one check", async () => {

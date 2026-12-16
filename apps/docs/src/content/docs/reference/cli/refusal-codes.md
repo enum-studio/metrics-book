@@ -795,6 +795,7 @@ and add a line under Changes. Do not delete the row.
 | `brand.media_metadata` | current |
 | `pages.filter_conflict` | current |
 | `pages.filter_repeated` | current |
+| `pages.header` | current |
 | `saved.target_unavailable` | current |
 | `saved.folder_unavailable` | current |
 | `saved.folder_limit` | current |
@@ -1110,6 +1111,9 @@ owner and decides access; a label never does (`docs/decisions/access.md`).
 
 ## Changes
 
+- 2026-12-16: `pages.header` added. A page's `header` stands on an entity page, not
+  on a tab of one, and names only fields and metrics that its dataset can answer
+  for the page's entity.
 - 2026-12-16: `pages.fill_layout` added. A page with `layout: fill` fills the window
   with one `custom` block, so it holds no other block or section, no section
   title, no hint but the page's own, and no `width`.

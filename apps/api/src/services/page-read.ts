@@ -25,7 +25,10 @@ import type { CatalogTreeWithDates } from "./catalog-tree.js";
 import { sqlKept } from "./compiled-sql.js";
 import { refuseOpenFilters } from "./needed-filters.js";
 import { refuseTrendGrains } from "./trend-grains.js";
-import { descriptorMetricNames } from "./page-metric-names.js";
+import {
+  descriptorMetricNames,
+  withHeaderMetrics,
+} from "./page-metric-names.js";
 import {
   pageAsks,
   partRefusal,
@@ -306,7 +309,7 @@ type Deps = {
         PageAnswer,
         "sections" | "filter_definitions" | "filters" | "parameter" | "areas"
       > &
-        Partial<Pick<PageAnswer, "record_types" | "exports">>
+        Partial<Pick<PageAnswer, "record_types" | "exports" | "header">>
     >;
   };
   catalog: { forPrincipal(principal: Principal): PageReadCatalog };
@@ -418,7 +421,11 @@ export function createPageRead(deps: Deps) {
     // Which metrics no aggregate of may reach this reader: the read leaves
     // them out of its queries. The plan prover still checks every query.
     const withholding = deps.queries.metricWithholding?.(principal);
-    const lookups = catalogLookups(principal, sections, withholding);
+    const lookups = catalogLookups(
+      principal,
+      withHeaderMetrics(sections, page.header),
+      withholding,
+    );
     const {
       asks: found,
       refused,
@@ -434,7 +441,11 @@ export function createPageRead(deps: Deps) {
             : {
                 dimension: entity.dimension,
                 value: input.parameter ?? entity.value,
+                ...(entity.choices !== undefined && {
+                  choices: entity.choices,
+                }),
               },
+        ...(page.header !== undefined && { header: page.header }),
         anonymous: principal.kind === "anonymous",
         areas: page.areas,
         recordTypes: page.record_types,

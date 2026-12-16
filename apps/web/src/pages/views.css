@@ -1,12 +1,17 @@
-/* Saved views: one row of tabs above the filter bar. On a phone it scrolls
-   sideways on its own, so the page never does. */
+/* Saved views stand after the filters, on their line while they fit. Many of
+   them scroll sideways on their own, so the page never does. */
 .views-bar {
+  display: flex;
+  flex: 1 1 12rem;
+  flex-wrap: wrap;
+  align-items: center;
   min-inline-size: 0;
-  margin-block-end: var(--space-2);
+  max-inline-size: 100%;
 }
 
 .views {
   display: flex;
+  flex: 0 1 auto;
   align-items: center;
   gap: 2px;
   min-inline-size: 0;
@@ -125,6 +130,14 @@
 
 .view-new {
   color: var(--mb-accent);
+}
+
+/* Saving stays in sight while the views beside it scroll. */
+.views-line {
+  display: flex;
+  align-items: center;
+  min-inline-size: 0;
+  max-inline-size: 100%;
 }
 
 .views-error {

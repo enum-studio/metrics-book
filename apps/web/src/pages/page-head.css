@@ -1,0 +1,210 @@
+/* The top of a page (docs/decisions/pages.md, The top of a page is short):
+   the title with what stands beside it, an entity's facts on one line, then
+   the tabs and the filters. */
+.page-title-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-2);
+  min-inline-size: 0;
+}
+
+.page-crumb {
+  color: var(--mb-ink-secondary);
+  font-size: var(--type-meta);
+  line-height: 1.4;
+}
+
+.page-crumb > a {
+  position: relative;
+  color: inherit;
+  text-decoration: none;
+}
+
+/* The words are small; what a finger presses is not. */
+.page-crumb > a::after {
+  position: absolute;
+  inset: calc(var(--space-2) * -1) calc(var(--space-1) * -1) 0;
+  content: "";
+}
+
+.page-crumb > a:hover {
+  color: var(--mb-ink);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+/* Quiet beside the name: the palette's badge is a filled chip in some looks. */
+.page-status {
+  display: inline-flex;
+  align-items: center;
+  padding-inline: var(--space-2);
+  border: 1px solid var(--mb-border);
+  border-radius: var(--radius-pill);
+  background: var(--mb-sunken);
+  color: var(--mb-ink);
+  font-size: var(--type-meta);
+  font-weight: 500;
+  line-height: 1.6;
+}
+
+/* Only the key is known yet. */
+.page-title[data-waiting] {
+  color: var(--mb-ink-muted);
+}
+
+.page-facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--space-5);
+  margin-block-start: var(--space-1);
+  font-size: var(--type-ui);
+}
+
+.page-fact {
+  display: flex;
+  gap: calc(var(--space-1) * 1.5);
+  min-inline-size: 0;
+  line-height: 1.6;
+}
+
+.page-fact > dt {
+  flex: none;
+  color: var(--mb-ink-muted);
+}
+
+.page-fact > dd {
+  min-inline-size: 0;
+  margin: 0;
+  color: var(--mb-ink);
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+
+.page-fact-wait {
+  display: inline-block;
+  inline-size: 4rem;
+  block-size: 0.75em;
+  border-radius: var(--radius-control);
+  background: var(--mb-sunken);
+}
+
+/* The buttons share the title's line while both fit, else they take the next. */
+.page-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-1) var(--space-3);
+  min-inline-size: 0;
+  margin-block-end: var(--space-2);
+}
+
+.page-title-line > .hinted {
+  gap: var(--space-2);
+}
+
+.page-head-title {
+  flex: 1 1 min(100%, 12rem);
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+
+.page-head > .page-actions > .resource-meta {
+  margin: 0;
+}
+
+/* Beside the title: opens the picker of the page's other entities. */
+.entity-switch {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  inline-size: var(--space-8);
+  block-size: var(--space-8);
+  border: 1px solid var(--mb-border);
+  border-radius: var(--radius-control);
+  background: var(--mb-surface);
+  color: var(--mb-ink-secondary);
+  cursor: pointer;
+}
+
+.entity-switch:hover,
+.entity-switch[aria-expanded="true"] {
+  border-color: color-mix(in srgb, var(--mb-input) 48%, var(--mb-border));
+  color: var(--mb-ink);
+}
+
+@media (pointer: coarse), (width < 640px) {
+  .entity-switch {
+    inline-size: var(--tap);
+    block-size: var(--tap);
+  }
+
+  /* Its target reaches the next thing on the line, and not over it. */
+  .page-title-line .hint-button {
+    margin-inline: calc(var(--space-2) * -1);
+  }
+}
+
+/* A phone's buttons say what they do with their icons, so they stay beside
+   the title, and an entity's facts take the whole width under both. */
+@media (width < 640px) {
+  .page-head {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    row-gap: 0;
+  }
+
+  .page-head-title {
+    display: contents;
+  }
+
+  .page-head-title > * {
+    grid-column: 1 / -1;
+  }
+
+  .page-head-title > :is(.page-crumb, .page-title-line) {
+    grid-column: 1;
+  }
+
+  .page-head > .page-actions {
+    grid-row: 1;
+    grid-column: 2;
+    flex-wrap: nowrap;
+    gap: var(--space-1);
+  }
+
+  /* An entity's name is as long as it is: it takes the next line whole. */
+  .page-crumb + .page-title-line {
+    grid-column: 1 / -1;
+  }
+
+  .page-head > .page-actions .mb-button {
+    justify-content: center;
+    inline-size: var(--tap);
+    min-inline-size: 0;
+    padding-inline: 0;
+  }
+
+  .page-head > .page-actions .button-words ~ svg {
+    display: none;
+  }
+
+  /* The counts stand under the sections too, where the questions are. */
+  .page-head .resource-meta > :is(.u-chip, [data-questions-chip]) {
+    display: none;
+  }
+
+  .page-head .button-words {
+    position: absolute;
+    overflow: hidden;
+    inline-size: 1px;
+    block-size: 1px;
+    clip-path: inset(50%);
+  }
+
+  .page-head .button-icon {
+    display: block;
+  }
+}

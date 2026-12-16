@@ -23,7 +23,10 @@ import { auditedRead } from "./audited-read.js";
 import { type DatasetCatalog, notFound, unavailable } from "./query.js";
 import { inOrder } from "./priority-gate.js";
 import { recordDatasets } from "./records.js";
-import { descriptorMetricNames } from "./page-metric-names.js";
+import {
+  descriptorMetricNames,
+  withHeaderMetrics,
+} from "./page-metric-names.js";
 import { readableFigures, wholeFigures } from "./page-figures.js";
 import { createPlacementReader } from "./query-masking.js";
 import { withParameter } from "./page-export-scope.js";
@@ -129,6 +132,8 @@ export type PageAnswer = Omit<
   filter_definitions?: PageFilterDefinition[];
   areas?: PageCatalog["areas"];
   data_freshness?: PageDataFreshness;
+  /** The page that lists this entity page's entities, where the reader may open it. */
+  list?: { path: string; title: string };
   parameter:
     | (EntityParameter & {
         /** The open entity's key; `[name]` at the page's own path, with none chosen. */
@@ -201,6 +206,26 @@ export const blockVisible = (
           (inputs.code === undefined || queryable.has(name)),
       ),
   );
+
+/**
+ * An entity page's header as this reader may have it: none when they may not
+ * query the dataset its dimensions are read from, as a block over it is left
+ * out, and without a metric of a dataset they may not.
+ */
+export const visibleHeader = (
+  header: CatalogPage["header"],
+  datasets: ReadonlySet<string>,
+  queryable: ReadonlySet<string>,
+): CatalogPage["header"] => {
+  const reads = (name: string) => datasets.has(name) && queryable.has(name);
+  if (header === undefined || !reads(header.dataset)) return undefined;
+  return {
+    ...header,
+    facts: header.facts.filter(
+      (fact) => "dimension" in fact || reads(fact.dataset),
+    ),
+  };
+};
 
 /** The sections without the blocks the reader may not see, and without a section that empties. */
 const sectionsInView = (
@@ -280,6 +305,28 @@ export function createPageService({
       if (!groupOf.has(path)) groupOf.set(path, group.name);
     }
   const resourcesOf = pageResourcesOf(pages);
+  // The pages that list an entity page's entities: a block there links to it.
+  // One beside it comes first, then the catalog's own order.
+  const listsOf = new Map<string, CatalogPage[]>();
+  for (const page of pages.pages)
+    if (page.parameter === null)
+      for (const link of new Set(
+        page.sections.flatMap(({ blocks }) =>
+          blocks.flatMap((block) =>
+            Object.values(block).flatMap(({ link }) =>
+              typeof link === "string" ? [link] : [],
+            ),
+          ),
+        ),
+      ))
+        listsOf.set(link, [...(listsOf.get(link) ?? []), page]);
+  const folder = (path: string) => path.slice(0, path.lastIndexOf("/") + 1);
+  for (const [link, listed] of listsOf)
+    listed.sort(
+      (one, other) =>
+        Number(folder(other.path) === folder(link)) -
+        Number(folder(one.path) === folder(link)),
+    );
   // Tags are read across datasets here, so one kept catalog is enough.
   const placements = createPlacementReader(pool, 1);
 
@@ -339,6 +386,18 @@ export function createPageService({
         tab,
       })),
     };
+  }
+
+  /** The page that lists an entity page's entities, the first this reader may open. */
+  async function listOf(principal: Principal, page: CatalogPage) {
+    const listed =
+      page.parameter === null
+        ? []
+        : (listsOf.get(page.parent ?? page.path) ?? []);
+    if (listed.length === 0) return undefined;
+    const decisions = await decide(principal, listed);
+    const found = listed.find((_, index) => decisions[index]);
+    return found && { path: found.path, title: found.title };
   }
 
   /** The exact page, then the entity page whose other segments match, with the value its parameter takes. */
@@ -469,8 +528,9 @@ export function createPageService({
   }
 
   /**
-   * The dataset whose label names the entities, else another that holds them,
-   * whichever the reader may query. The label is named only with a dataset
+   * The dataset the page's header reads where it holds the label, so one query
+   * names the entity and reads its facts, else the dataset whose label names
+   * the entities, else another that holds them, whichever the reader may query. The label is named only with a dataset
    * that holds it, so it never names a field of one the reader may not query.
    */
   function entityParameter(
@@ -481,7 +541,9 @@ export function createPageService({
     const { dimension = null, dataset: named = null } = page.entity_label ?? {};
     const labelled = page.entity_label?.datasets ?? [];
     const holding = page.entity_datasets ?? [];
+    const headed = page.header?.dataset;
     const dataset = [
+      ...(headed !== undefined && labelled.includes(headed) ? [headed] : []),
       ...(named === null ? [] : [named]),
       ...holding.filter((name) => labelled.includes(name)),
       ...holding,
@@ -889,6 +951,7 @@ export function createPageService({
               memberships,
             ],
             family,
+            list,
             queriedForPage,
             onScreen,
           ] = inOrder(
@@ -897,6 +960,12 @@ export function createPageService({
                 inOrder(outcomes),
               ),
               familyOf(principal, page, value),
+              // The way back is the screen's: a plan, a print and a preview have none.
+              mode === "display" &&
+              pins === undefined &&
+              !principal.observePreviewCatalog
+                ? listOf(principal, page)
+                : undefined,
               hasCustom && !queriesAnyway
                 ? visibleDatasets(authorizer, catalog, principal, "query")
                 : undefined,
@@ -938,6 +1007,8 @@ export function createPageService({
             [sectionsInView(page.sections, seen, askable)],
           );
           const sections = visibleSections(figures, datasets, queryable);
+          const header = visibleHeader(page.header, datasets, queryable);
+          const measured = withHeaderMetrics(sections, header);
           const needsAreas = sections.some((section) =>
             section.blocks.some((block) =>
               ["areas", "metrics", "metric_list"].some((name) => name in block),
@@ -953,12 +1024,12 @@ export function createPageService({
             !principal.impersonation;
           const nativeMetrics =
             displayMetadata && principal.kind !== "service_account"
-              ? descriptorMetricNames(sections)
+              ? descriptorMetricNames(measured)
               : [];
           // Only the metrics of sections this principal may see: the
           // freshness of a hidden block's metric is never asked for.
           const freshnessMetrics = displayMetadata
-            ? pageMetricNames(sections)
+            ? pageMetricNames(measured)
             : [];
           // Three catalog reads of the sections this principal sees, none
           // needing another's answer, asked at once.
@@ -1047,6 +1118,8 @@ export function createPageService({
             path: page.path,
             title: page.title,
             family,
+            ...(list !== undefined && { list }),
+            ...(header !== undefined && { header }),
             subtitle: page.subtitle,
             ...visibleHint(page, datasets),
             // Who may open the page sees what it is for; a print and a

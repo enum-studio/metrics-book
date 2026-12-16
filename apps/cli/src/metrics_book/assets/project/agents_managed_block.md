@@ -1275,6 +1275,12 @@ script sets `html, body {height: 100%}` and scrolls inside, with no border aroun
 the whole. `height` then counts only in a PDF, a PowerPoint, a preview, Present
 and a person's space. `mb check` refuses anything beside that block
 (`pages.fill_layout`).
+Say who or what an entity page shows in `header:`, not in a table with one row:
+`header: {status: orders.status, facts: [orders.channel, {metric: net_sales,
+label: Net sales}]}`. The entity's name is the title; the status is a chip and the
+facts, at most six, stand on one line under it. Write it on the page, not on its
+tabs, which show it too. A dimension must be one the dataset can answer for that
+entity (`pages.header`).
 Give a `custom` block `link: stores/[store]` to let it open that entity page:
 from a click, `mb.open(key)` opens the page for the key at its own
 address with the page's filters. The block names only the key. To open
