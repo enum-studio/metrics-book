@@ -37,6 +37,7 @@ def test_writes_a_regular_password_free_data_source_from_project_config(
         "data_sources": {
             "serve": {
                 "type": "postgresql",
+                "settings": {"statement_timeout_ms": 30_000},
                 "connection": {
                     "host": "postgres.railway.internal",
                     "port": 5432,

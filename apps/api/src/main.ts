@@ -64,7 +64,7 @@ import { createPreferences } from "./services/preferences.js";
 import { createSecrets } from "./services/secrets.js";
 import { serve } from "@hono/node-server";
 import { createApp } from "./app.js";
-import { createOpsRuntime } from "./services/ops-runtime.js";
+import { ANFRA_TIMEOUT_MS, createOpsRuntime } from "./services/ops-runtime.js";
 import { createMonitoringClient } from "./ops/monitoring-client.js";
 import { createAuth } from "./auth/auth.js";
 import {
@@ -169,9 +169,6 @@ import {
 } from "./services/answer-warm-up.js";
 import { queryAnswerCache } from "./services/query-answers.js";
 import { ANSWER_CACHE_BYTES, anfraAdmission } from "./semantic/engine.js";
-
-/** A query that anfra has not answered in this long is given up on. */
-const ANFRA_TIMEOUT_MS = 30_000;
 
 const config = loadConfig(process.env, loadDatabaseProjectAccess);
 const logger = createLogger(config.logLevel);
