@@ -3514,7 +3514,7 @@ class DuckdbWarehouse(PruningWarehouse):
             file, limited = anfra_limits.split(path)
             tables = self._selected_tables(file)
             selected = tables or self._selected_views(file)
-            # A core before 0.5.17 gave the views the run's own folder too.
+            # An older core gave the views the run's own folder too.
             folders = {None, selected[0]}
             if tables is None and selected[0] != UNPUBLISHED:
                 folders.add(selected[0] + anfra_limits.VIEWS)

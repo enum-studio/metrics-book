@@ -136,18 +136,20 @@ served. From `serving_tables`, the new run stays served from its views. `value`
 names what it found. Run the chain again; if it refuses again, the build's marts
 are what to look at.
 
-**Pages stay slow after a publish.** `mb ops runs` shows the `serving_tables`
-runs. A run that stopped for another one has a skipped step with `gave_way`, and is
-asked for again once the worker is idle. A failed one is tried again after five
-minutes. After three failed runs the worker waits for the next publish. The step's
-`error` in the chain, or the run's own error, says why.
+**Pages stay slow after a publish.** See which file `path` names in
+`data_sources.yml` in the config volume. `<run>/.serve/serve.duckdb` is the tables.
+`serve-<run>.duckdb` is the views, so the tables are not written yet. The job gives
+way to another run that waits, and is asked for again once the worker is idle. A
+failed one is tried again after five minutes. After three failed runs the worker
+waits for the next publish. The jobs container's log says why.
 
-**`serving_manifest_unsupported` after going back to a core before 0.5.17.** That
-core does not know the scratch folder `<run>.views`, which a run has while it is
+**`serving_manifest_unsupported` after going back to an older core.** It may be one
+that does not know the scratch folder `<run>.views`, which a run has while it is
 served from its views. Do not remove the manifest, as the refusal suggests: that
-serves empty marts. Go back to the newer core and wait until `mb ops runs` shows
-the tables written. Or remove `.views` from `temp_directory` in `data_sources.yml`
-in the config volume, and start the older core again.
+serves empty marts. Remove `.views` from `temp_directory` in `data_sources.yml` in
+the config volume, and start the older core again. Edit the file as uid 1001, which
+must stay its owner, and keep its mode. Or go back to the newer core and wait until
+`path` names the tables.
 
 **A query fails with DuckDB's out-of-memory error.** It needed more than its run's
 share of anfra's memory and could not spill the rest. anfra keeps answering

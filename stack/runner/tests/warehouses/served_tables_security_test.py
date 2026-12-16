@@ -1364,7 +1364,7 @@ def test_a_new_stack_hands_anfras_limits_to_its_first_publish(
     manifest = warehouse.anfra_config / "data_sources.yml"
     monkeypatch.setenv("ANFRA_MEMORY", "2048m")
     start(warehouse, tmp_path)
-    # A core before 0.5.17 reads this folder too, so it can still take over.
+    # An older core reads this folder too, so it can still take over.
     assert "&memory_limit=512MiB&temp_directory=/tmp/anfra_scratch/.unpublished&" in (
         manifest.read_text()
     )
