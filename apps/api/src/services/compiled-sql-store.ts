@@ -2,6 +2,7 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import { createHash, createHmac, hkdfSync, timingSafeEqual } from "node:crypto";
 import type pg from "pg";
 import type { Logger } from "../log.js";
+import { ANFRA_AML_ENGINE } from "../semantic/anfra-aml-engine.js";
 import type { SemanticEngine } from "../semantic/engine.js";
 import { passthroughOffList } from "../semantic/passthrough.js";
 import { parseCompiledColumns } from "../semantic/parse.js";
@@ -201,14 +202,16 @@ const sqlHash = (sql: string) => createHash("sha256").update(sql).digest("hex");
 export type RecheckReport = { checked: number; changed: number; ms: number };
 
 /**
- * The compiler a row was compiled by: anfra's version and the week start the
- * api sends. A row from another compiler is never served, only compiled again.
+ * The compiler a row was compiled by: anfra's version, its engine and the week
+ * start the api sends. A row from another compiler is never served, only
+ * compiled again, so switching engines leaves nothing of the old one behind.
  */
 export async function compilerStamp(
   engine: Pick<SemanticEngine, "status" | "weekStarts">,
+  amlEngine: string,
 ): Promise<string> {
   const { version } = await engine.status();
-  return `anfra ${version}; week ${engine.weekStarts}`;
+  return `anfra ${version} ${amlEngine}; week ${engine.weekStarts}`;
 }
 
 /**
@@ -239,6 +242,8 @@ export function sharedCompiledSql(options: {
   };
   logger: Logger;
   now?: () => number;
+  /** anfra's engine; ANFRA_AML_ENGINE unless a test says. */
+  amlEngine?: "rust" | "ts" | undefined;
   /** How long boot waits for its compiles: BOOT_COMPILE_MS, shorter in tests. */
   bootMs?: number;
   /** From AUTH_SECRET; without it no row is MACed or read back. */
@@ -346,7 +351,7 @@ export function sharedCompiledSql(options: {
       now() - stampAt > (stampOk ? COMPILER_READ_MS : 60_000)
     ) {
       stampAt = now();
-      stamp = compilerStamp(engine).then(
+      stamp = compilerStamp(engine, options.amlEngine ?? ANFRA_AML_ENGINE).then(
         (read) => {
           stampOk = true;
           // Another compiler's SQL is never run: memory holds no stamp, so

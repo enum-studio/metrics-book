@@ -68,6 +68,21 @@ def test_project_anfra_image_serves_the_settings_mb_check_stages(
     assert yaml.safe_load(probe) == yaml.safe_load(CORE_ANFRA_SETTINGS)
 
 
+def test_checks_and_tests_compile_with_the_engine_the_stack_serves_with(
+    repo_root: Path,
+) -> None:
+    setting = "ANFRA_NODE_ENV_ANFRA_AML_ENGINE=rust"
+    for starts_anfra in (
+        "stack/project/anfra.Dockerfile",
+        "apps/cli/src/metrics_book/anfra_check/container.py",
+        "templates/ecommerce/semantic/scripts/dev_anfra.py",
+        "stack/testkit/src/testkit/anfra.py",
+        "stack/probe/run_probe.py",
+        "apps/api/test/anfra-fixture.ts",
+    ):
+        assert setting in (repo_root / starts_anfra).read_text(), starts_anfra
+
+
 def test_anfra_security_pins_use_signed_immutable_sources(repo_root: Path) -> None:
     text = (repo_root / "stack/project/anfra.Dockerfile").read_text()
     main = "https://snapshot.debian.org/archive/debian/20261119T000000Z/"
@@ -187,8 +202,8 @@ def test_each_project_image_takes_its_base_from_an_argument(
     image = [stage for stage in stages if stage.startswith("${BASE_IMAGE}")]
     if service == "anfra":
         assert [stage.splitlines()[0] for stage in image] == [
-            "${BASE_IMAGE} AS project",
             "${BASE_IMAGE} AS sidecars",
+            "${BASE_IMAGE} AS project",
         ]
     else:
         assert image[-1].splitlines()[0] in (
@@ -198,9 +213,13 @@ def test_each_project_image_takes_its_base_from_an_argument(
     if service in ("api", "jobs"):
         assert stages[-1] == "project_${INFISICAL}_infisical\n"
     elif service == "anfra":
-        assert stages[-3].startswith("project AS railway\nCOPY --from=data_source ")
-        assert stages[-2].startswith("${BASE_IMAGE} AS sidecars\nUSER 1000:1000\n")
-        assert "RUN --network=none " in stages[-2]
+        assert stages[-4].startswith("${BASE_IMAGE} AS sidecars\nUSER 1000:1000\n")
+        assert "RUN --network=none " in stages[-4]
+        assert (
+            "COPY --from=sidecars --chown=1000:1000 --chmod=u=rX,go= "
+            "/tmp/anfra-rust/ /opt/anfra-rust/\n"
+        ) in stages[-3]
+        assert stages[-2].startswith("project AS railway\nCOPY --from=data_source ")
         assert stages[-1].startswith(
             "project AS compose\nCOPY --from=sidecars --chown=0:0 --chmod=0555 "
         )
@@ -235,7 +254,7 @@ def test_each_project_image_builds_as_a_non_root_user(
         "1000:1000" if service == "jobs" else compose["services"][service]["user"]
     )
     if service == "anfra":
-        assert users == ["1000:1000", "0", "1000:1000", "1000:1000", "0", "1000:1000"]
+        assert users == ["1000:1000", "1000:1000", "0", "1000:1000", "0", "1000:1000"]
         assert "&& find /tmp/out -type f -exec chmod 0444 {} +" in text
         assert "COPY --from=data_source --chown=0:0 /tmp/out/ /repo/.anfra/" in text
         assert (

@@ -232,50 +232,70 @@ lose. anfra does not document the setting for either, so neither has it.
 This stops being right when the api's deadline becomes a setting: then both must
 come from it.
 
-## The Rust engine stays off, 16 December 2026
+## The Rust engine is on, 16 December 2026
 
-anfra 0.26.0 can compile AML with a Rust engine
-(`ANFRA_NODE_ENV_ANFRA_AML_ENGINE=rust`). We do not turn it on yet, because
-anfra's maintainers do not call it ready for production. They have not called
-it unfit either. What they have written, read on 16 December:
-- [The settings page](https://github.com/holistics/anfra/blob/v0.26.0/docs/usage/configs.md)
-  calls it opt-in, faster and lighter on memory. The default is `ts`.
-- [The 0.26.0 notes](https://github.com/holistics/anfra/releases/tag/v0.26.0)
-  list only a "usage doc" for it. The open 0.27.0-rc.1 does not mention it, and
-  neither does anfra's roadmap.
-- [On issue 199](https://github.com/holistics/anfra/issues/199#issuecomment-7727157406)
-  a maintainer wrote on 15 December, hours before 0.26.0 came out, that the
-  Rust compiler and the worker pool "have to wait a bit longer", until that
-  week or the next. Nobody has written there since.
+anfra compiles AML with its Rust engine on every stack. The project image sets
+it (`ANFRA_NODE_ENV_ANFRA_AML_ENGINE=rust` in `stack/project/anfra.Dockerfile`),
+and `mb check` and the tests use the same engine.
 
-The gain is real, and it is why we look again. Measured for
+anfra's team confirmed on 16 December 2026 that the engine is safe to use. That
+was the open question when we first kept it off, earlier the same day. Their
+[settings page](https://github.com/holistics/anfra/blob/v0.26.0/docs/usage/configs.md)
+still calls it opt-in, faster and lighter on memory, and the default is `ts`.
+Martin decided to turn it on: the gain is large, the answers are the same, and
+going back is one setting.
+
+The gain, measured for
 [the 0.26.0 upgrade](https://github.com/enum-studio/metrics-book/pull/650) on a
-shared host, and not measured again here: the first compile after a start falls
-from 1,565 to 202 ms, the first on the widest dataset from 382 to 72 ms, and
-memory from 642 to 468 MiB. The SQL of 1,721 sample queries was the same, byte
-for byte.
+shared host and not measured again for this change: the first compile after a
+start falls from 1,565 to 202 ms, the first on the widest dataset from 382 to
+72 ms, a warm compile by 7 to 34%, and memory from 642 to 468 MiB.
 
-Waiting is the safer side for two reasons:
-- **It has no fallback.** If its native library does not load, every compile
-  answers 500.
-- **It needs a setup anfra does not document.** It unpacks the library into its
-  temp folder and loads it from there. Our `/tmp` is `noexec` and stays so.
-  What worked is the library baked into the image, in a folder that anfra's user
-  owns with mode 0500, and `ANFRA_NODE_ENV_TMPDIR` pointing there. anfra's docs
-  ask for a writable folder, so a later release may stop accepting ours.
+How it is built:
+- **The library is in the image.** anfra-node unpacks a native library into its
+  temp folder and loads it from there. The image build does that once, offline,
+  from the anfra image pinned by digest. The result is copied to
+  `/opt/anfra-rust`, and `ANFRA_NODE_ENV_TMPDIR` points there. `/tmp` still runs
+  no files.
+- **anfra's user owns it, and cannot change it.** anfra-node refuses a library
+  that its own user does not own, root's included. So uid 1000 owns the folder,
+  mode 0500, and the file, mode 0400, and Compose's read-only root keeps both as
+  they are. On Railway, which has no read-only root, anfra's own user could
+  change them, as it can the sidecars it unpacks there.
+- **A library that does not load stops the build.** anfra has no fallback:
+  every compile would answer 500. The build validates an empty project from the
+  locked folder before it copies it, and stops if no library was unpacked.
+- **The engine comes with the image.** An older image has no library and starts
+  with `ts`, as before.
+- **The api is told of a switch.** Both engines report the same anfra version,
+  so the api is told the engine too (`ANFRA_AML_ENGINE`). It is part of the
+  stamp on stored SQL and kept answers, so after a switch either way every
+  query compiles again.
 
-Look again when a maintainer says it is ready for production, when a release
-makes it the default, or when the worker pool ships with it. Then, in a change
-of its own:
-1. Bake the library into the project image at build time, from the anfra image
-   pinned by digest, and check the library's own digest too.
-2. Make the engine a setting that can go back to `ts` without a new image.
-3. Prove the same SQL, warning decisions and recorded answers on both engines.
-4. Get an independent security review. This is native code in the container that
-   reads the marts.
+To go back, set `ANFRA_NODE_ENV_ANFRA_AML_ENGINE=ts` where the stack's other
+settings are, and run `dc up -d` for the whole stack, so anfra and the api change
+together. Railway sets each service by itself: set it on anfra, wait until anfra
+is healthy, then set `ANFRA_AML_ENGINE=ts` on the api. The api cannot see a
+mismatch. If it is told first, or never told, it keeps the old engine's SQL and
+answers under the new name, and an answer can then last until the next publish or
+24 hours. Going back needs no new image.
 
-If anfra by then ships the library unpacked, or documents a path for it, use
-that and skip step 1.
+Compared on the Linux test host, anfra 0.26.0 with both engines, the library in
+anfra's own folder and `/tmp` running no files:
+- 1,167 compiles of the template's metrics, alone, by day, by month and by up to
+  six text dimensions, plus wrong queries on purpose. The SQL, the columns and
+  the refusals are the same.
+- The 351 number answers of the upgrade test are the same on 0.25.1, which has
+  no Rust engine, and on 0.26.0 with it.
+- The template's recorded warning decisions did not change.
+
+One risk stays. anfra's docs ask for a writable temp folder, and ours is not. A
+later release may stop accepting it. The image build would then fail, and not a
+running stack.
+
+Look again at each anfra pin, with the same comparison of both engines. Stops
+being right when anfra makes Rust its default, or ships the library unpacked or
+with a path of its own: then drop the setting or the copied folder.
 
 ## AQL compiler v2, 8 December 2026
 

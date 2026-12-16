@@ -106,7 +106,7 @@ export type KeptAnswerStore = ReturnType<typeof keptAnswerStore>;
 
 export function keptAnswerStore(options: {
   pool: pg.Pool;
-  /** The compiler stamp (anfra's version and week start), or null if unread. */
+  /** The compiler stamp (anfra's version, engine and week start), or null if unread. */
   compiler: () => Promise<string | null>;
   maskingKey: Buffer | undefined;
   logger: Logger;
