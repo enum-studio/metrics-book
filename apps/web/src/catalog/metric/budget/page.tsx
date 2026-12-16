@@ -1323,7 +1323,13 @@ export function BudgetView({
     const lines: Line[] = [
       {
         name: "Actual",
-        values: drawnPeriods.map((p) => trend.data?.total.get(p.from) ?? null),
+        // The period that holds today is not whole. A line down to it reads
+        // as a fall, so the chart leaves it to the table.
+        values: drawnPeriods.map((p) =>
+          p.from <= today && today <= p.to
+            ? null
+            : (trend.data?.total.get(p.from) ?? null),
+        ),
       },
     ];
     // The published plan where the metric has one, else the targets themselves.
@@ -1341,18 +1347,19 @@ export function BudgetView({
         plan: true,
       });
     return lines;
-  }, [drawnPeriods, trend.data, hasPlan, records.data, budget.kind, undrawn]);
+  }, [
+    drawnPeriods,
+    trend.data,
+    hasPlan,
+    records.data,
+    budget.kind,
+    undrawn,
+    today,
+  ]);
   const categories = useMemo(
     () => drawnPeriods.map((period) => period.label),
     [drawnPeriods],
   );
-  // The actual of the period that holds today is not whole yet.
-  const toDate = useMemo(() => {
-    const running = drawnPeriods.find(
-      (period) => period.from <= today && today <= period.to,
-    );
-    return running && { category: running.label, words: "to date" };
-  }, [drawnPeriods, today]);
   const drawn = trendLines.some((line) =>
     line.values.some((value) => value !== null),
   );
@@ -1546,7 +1553,9 @@ export function BudgetView({
           <LineView
             categories={categories}
             lines={trendLines}
-            toDate={toDate}
+            dotLonePoints
+            // A level, such as a rate, is read around its own values.
+            fromZero={amount}
             format={metric.format}
             brand={brand}
             label={`Actual and ${hasPlan ? "plan" : "target"} by ${byDay ? "day" : "month"}. The ${hasPlan ? "plan" : "target"} is dashed from start to end.`}

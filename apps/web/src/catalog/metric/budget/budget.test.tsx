@@ -22,8 +22,21 @@ import type { BudgetState } from "./search";
 // The chart is drawn by the shared LineView, which has its own tests; here it
 // reports the lines it was given.
 vi.mock("../../../charts/line", () => ({
-  LineView: ({ lines }: { lines: unknown[] }) => (
-    <div data-plan-chart data-lines={JSON.stringify(lines)} />
+  LineView: ({
+    lines,
+    dotLonePoints,
+    fromZero,
+  }: {
+    lines: unknown[];
+    dotLonePoints?: boolean;
+    fromZero?: boolean;
+  }) => (
+    <div
+      data-plan-chart
+      data-lines={JSON.stringify(lines)}
+      data-dot-lone-points={String(dotLonePoints)}
+      data-from-zero={String(fromZero)}
+    />
   ),
 }));
 useDialogs();
@@ -355,6 +368,20 @@ it("runs the year's periods down, with target, actual and variance across", asyn
   // Without a plan metric the chart draws the targets themselves.
   expect(container.textContent).not.toContain("in the plan after the next run");
   expect(chart().map((line) => line.name)).toEqual(["Actual", "Target"]);
+});
+
+it("leaves the period in progress off the chart's actual line, not off the table", async () => {
+  const months = actuals([
+    ["2026-10-01", 700],
+    ["2026-11-01", 45],
+  ]);
+  seed(2026, [], months, { trend: months });
+  await show({ year: 2026 });
+  expect(chart()[0]?.values.slice(9, 11)).toEqual([700, null]);
+  expect(rowsShown()[10]?.textContent).toContain("45");
+  const drawn = container.querySelector("[data-plan-chart]");
+  expect(drawn?.getAttribute("data-dot-lone-points")).toBe("true");
+  expect(drawn?.getAttribute("data-from-zero")).toBe("true");
 });
 
 it("reads a past year's actuals and plan, not a trailing window", async () => {

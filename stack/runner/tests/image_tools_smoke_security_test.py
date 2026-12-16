@@ -28,6 +28,7 @@ def test_shipped_secret_tools_encrypt_and_decrypt(
         SOPS_DISABLE_VERSION_CHECK=1 sops --version
         age --version
         age-keygen --version
+        supercronic -version
         age-keygen -o /tmp/identity 2>/dev/null
         age-keygen -y /tmp/identity > /tmp/recipient
         printf 'test: throwaway\\n' > /tmp/plain.yaml
@@ -40,3 +41,4 @@ def test_shipped_secret_tools_encrypt_and_decrypt(
     )
     assert "sops 3.13.3" in output
     assert output.count("v1.3.2") == 2
+    assert "v0.2.51" in output

@@ -1,8 +1,10 @@
 # Install the hook once per checkout with `pnpm exec lefthook install`. Both
-# commands are the CLI's own, so the hook and `mb check` can not drift apart.
+# commands are the CLI's own, so the hook and `mb check` can not drift apart. A
+# commit runs no test: name the tests of your change and run them once, before
+# the merge (AGENTS.md, How to check).
 pre-commit:
   jobs:
     - name: format
       run: uv run mb fmt --check
     - name: check
-      run: uv run mb check --staged
+      run: uv run mb check --staged --no-tests
