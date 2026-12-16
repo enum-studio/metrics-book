@@ -278,7 +278,7 @@ export function ChangeRoles({
   return (
     <Modal
       title={
-        rule.email === null ? admits(rule) : `Change roles of ${rule.email}`
+        rule.email === null ? admits(rule) : `Change access of ${rule.email}`
       }
       submit="Save"
       pending={change.isPending}

@@ -434,7 +434,7 @@ it("shows loading and a real API failure, then a read-only team home while viewi
     ).status(),
   ).toBe(200);
   await member.close();
-  await page.goto("/admin/people");
+  await page.goto("/admin/access");
   await page
     .getByRole("button", { name: "Impersonate team@example.com" })
     .click();

@@ -71,7 +71,7 @@ No. People's roles are kept in the app database and looked up on every request, 
 
 ### Can an admin check what someone else sees?
 
-Yes, with **Impersonate** beside their name in People. It works only in the browser, is read only, never targets another admin and ends after 15 minutes. Both people are on record. See [Impersonate a person](/docs/guides/access-policies/#impersonate-a-person).
+Yes, with **Impersonate** beside their name in Access. It works only in the browser, is read only, never targets another admin and ends after 15 minutes. Both people are on record. See [Impersonate a person](/docs/guides/access-policies/#impersonate-a-person).
 
 ### Who can read the audit log?
 

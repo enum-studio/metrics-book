@@ -305,7 +305,7 @@ it("shows the roles to a reader, and the people only to an admin", async () => {
   const admin = await show(<PolicyTagContent tag={tag} />, true);
   expect(admin.textContent).toContain("dana@example.com");
   expect(admin.textContent).toContain("crm-sync");
-  expect(hrefs(admin)).toContain("/admin/people");
+  expect(hrefs(admin)).toContain("/admin/access");
 });
 
 it("leaves out roles, owner and people for a visitor who is not signed in", async () => {

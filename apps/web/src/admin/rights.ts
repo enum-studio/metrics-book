@@ -1,0 +1,219 @@
+import { sentence } from "../shell/text";
+import type { AccessRoles, PersonAccess } from "./access";
+import { admits } from "./access-forms";
+import { ADMIN, asSentence, folderWords, named, OPS } from "./roles";
+
+type Role = Pick<AccessRoles["roles"][number], "role" | "source" | "scope">;
+const list = new Intl.ListFormat("en-GB");
+
+/** Roles that are one right with a scope, and how a person says each. */
+const SCOPED = {
+  restricted_data: { verb: "Reads", words: sentence },
+  hidden_values: { verb: "Sees", words: sentence },
+  target_folder: { verb: "Sets targets for", words: folderWords },
+} as const;
+const scopedOf = ({ source, scope }: Role) =>
+  scope !== null && source in SCOPED
+    ? { ...SCOPED[source as keyof typeof SCOPED], scope }
+    : undefined;
+/** True for a role that is one right with a scope, not a name for a person's job. */
+export const isRight = (role: Role) => scopedOf(role) !== undefined;
+
+/**
+ * The rights on top of a role, one sentence a kind, then the attributes. Only
+ * the api knows whether a row rule reads one, so here it is just named.
+ */
+export function extrasOf(
+  roles: readonly Role[],
+  attributes: readonly Readonly<Record<string, readonly string[]>>[],
+): string {
+  const by = new Map<string, string[]>();
+  for (const role of roles) {
+    const right = scopedOf(role);
+    if (right === undefined) continue;
+    by.set(right.verb, [
+      ...(by.get(right.verb) ?? []),
+      right.words(right.scope),
+    ]);
+  }
+  const values = new Map<string, string[]>();
+  for (const each of attributes)
+    for (const [name, held] of Object.entries(each))
+      values.set(name, [...new Set([...(values.get(name) ?? []), ...held])]);
+  return [
+    ...[...by].map(([verb, scopes]) => `${verb} ${named(scopes)}`),
+    ...[...values].map(
+      ([name, held]) => `${sentence(name)}: ${named(held) || "none"}`,
+    ),
+  ].join(". ");
+}
+
+export type Right = {
+  label: string;
+  value: string;
+  /** What gives it: a role's name, "Given to this person", or the sign-in rule. */
+  through: string;
+  /** Where it counts, for a right that does not count everywhere. */
+  where?: string;
+};
+
+/**
+ * What a person can do, a line for each right and what gives it. What every
+ * viewer opens, runs or writes says nothing about this person and is left out.
+ */
+export function rightsOf(
+  access: PersonAccess,
+  project: AccessRoles | undefined,
+  nameOf: (role: string) => string,
+): Right[] {
+  const { together, assignments } = access;
+  const giver = (role: PersonAccess["roles"][number]) => {
+    const rules = assignments.filter(({ roles }) => roles.includes(role.role));
+    const own = rules.some(({ email }) => email !== null);
+    // A sign-in rule is named, since changing the person does not change it.
+    const shared = own ? [] : rules.map(admits);
+    if (isRight(role))
+      return own || shared.length === 0
+        ? "Given to this person"
+        : list.format(shared);
+    return shared.length === 0
+      ? nameOf(role.role)
+      : `${nameOf(role.role)}, ${list.format(shared)}`;
+  };
+  const through = (gives: (role: PersonAccess["roles"][number]) => boolean) =>
+    list.format([...new Set(access.roles.filter(gives).map(giver))]) ||
+    "Several roles together";
+  /** One line for the names the same roles give. */
+  const lines = (
+    label: string,
+    names: readonly string[],
+    of: (role: PersonAccess["roles"][number]) => readonly string[],
+    words: (name: string) => string = sentence,
+  ): Right[] => {
+    const by = new Map<string, string[]>();
+    for (const name of names) {
+      const from = through((role) => of(role).includes(name));
+      by.set(from, [...(by.get(from) ?? []), words(name)]);
+    }
+    return [...by].map(([from, values]) => ({
+      label,
+      value: values.join(", "),
+      through: from,
+    }));
+  };
+  const viewer = project?.roles.find((each) => each.role === "viewer");
+  const own = (kind: "pages" | "reports" | "actions" | "record_types") =>
+    together[kind].filter((name) => viewer?.[kind].includes(name) !== true);
+  const open = together.datasets - together.restricted_datasets;
+  const everyOpen = open === access.datasets - access.restricted_datasets;
+  const count = (n: number, kind: string) =>
+    `${String(n)} ${kind} ${n === 1 ? "dataset" : "datasets"}`;
+  const all = together.datasets > 0 && together.datasets === access.datasets;
+  return [
+    ...(together.admin_actions.length > 0
+      ? [
+          {
+            label: "Manages",
+            value: asSentence(together.admin_actions.map((a) => ADMIN[a])),
+            through: through((role) => role.admin_actions.length > 0),
+          },
+        ]
+      : []),
+    ...(all
+      ? [
+          {
+            label: "Reads",
+            value: "All data",
+            through: through((role) => role.datasets === access.datasets),
+          },
+        ]
+      : [
+          ...(open > 0
+            ? [
+                {
+                  label: "Reads",
+                  value: everyOpen ? "All open data" : count(open, "open"),
+                  through: through(
+                    (role) => role.datasets - role.restricted_datasets === open,
+                  ),
+                },
+              ]
+            : []),
+          ...lines(
+            "Reads",
+            together.restricted_domains,
+            (role) => role.restricted_domains,
+          ),
+          // A dataset that declares no domain is restricted and has no name here.
+          ...(together.restricted_datasets > 0 &&
+          together.restricted_domains.length === 0
+            ? [
+                {
+                  label: "Reads",
+                  value: count(together.restricted_datasets, "restricted"),
+                  through: through((role) => role.restricted_datasets > 0),
+                },
+              ]
+            : []),
+        ]),
+    ...lines("Hidden values seen", together.policy_tags, (r) => r.policy_tags),
+    ...(access.hidden_policy_tags.length > 0
+      ? [
+          {
+            label: "Hidden from them",
+            value: access.hidden_policy_tags.map(sentence).join(", "),
+            through: "",
+          },
+        ]
+      : []),
+    ...lines(
+      "Opens",
+      [...new Set([...own("pages"), ...own("reports")])],
+      (role) => [...role.pages, ...role.reports],
+      (title) => title,
+    ),
+    ...(together.secrets
+      ? [
+          {
+            label: "Opens",
+            value: "Secrets",
+            through: through((role) => role.secrets),
+          },
+        ]
+      : []),
+    ...lines("Runs", own("actions"), (role) => role.actions),
+    ...lines("Writes", own("record_types"), (role) => role.record_types),
+    ...lines(
+      "Sets targets for",
+      together.target_folders,
+      (role) => role.target_folders,
+      folderWords,
+    ),
+    ...(together.ops_actions.length > 0
+      ? [
+          {
+            label: "Operations",
+            value: asSentence(together.ops_actions.map((a) => OPS[a])),
+            through: through((role) => role.ops_actions.length > 0),
+          },
+        ]
+      : []),
+    ...access.row_limits.map(({ attribute, values, datasets }) => ({
+      label: "Only these rows",
+      value:
+        values.length > 0
+          ? `${sentence(attribute)}: ${values.join(", ")}`
+          : `${sentence(attribute)}: no value given, so no rows`,
+      through: list.format([
+        ...new Set(
+          assignments
+            .filter((rule) => attribute in rule.attributes)
+            .map((rule) =>
+              rule.email !== null ? "Given to this person" : admits(rule),
+            ),
+        ),
+      ]),
+      where: `Counts in ${list.format(datasets.map(sentence))}.`,
+    })),
+  ];
+}

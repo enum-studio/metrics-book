@@ -38,6 +38,21 @@ export const accessRolesQuery = queryOptions({
   staleTime: 5 * 60_000,
 });
 
+export type PersonAccess =
+  operations["get_person_access"]["responses"][200]["content"]["application/json"];
+/** What one person can do now, as the policies decide it, and what gives it. */
+export const personAccessQuery = (id: string) =>
+  queryOptions({
+    // Under "access", so a change of anyone's access reads it again.
+    queryKey: ["access", "person", id],
+    queryFn: () =>
+      read(
+        api.GET("/api/v1/admin/people/{id}/access", {
+          params: { path: { id } },
+        }),
+      ),
+  });
+
 export const changeAccess = (change: AccessChange) =>
   read(api.POST("/api/v1/admin/access/changes", { body: change }));
 

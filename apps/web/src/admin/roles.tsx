@@ -5,7 +5,7 @@ import { accessRolesQuery, type AccessRoles } from "./access";
 import { BUTTON, INPUT, Refused } from "./ui";
 
 const list = new Intl.ListFormat("en-GB");
-const named = (names: readonly string[], most = 3) =>
+export const named = (names: readonly string[], most = 3) =>
   list.format(
     names.length <= most
       ? names
@@ -13,13 +13,16 @@ const named = (names: readonly string[], most = 3) =>
   );
 
 type Role = AccessRoles["roles"][number];
-const OPS = {
+/** A metric folder as its parents lead to it: sales.orders is Sales › Orders. */
+export const folderWords = (folder: string) =>
+  folder.split(".").map(sentence).join(" › ");
+export const OPS = {
   read: "sees runs and system health",
   queue: "starts runs",
   rollback: "rolls builds back",
   discard: "discards deliveries",
 } as const;
-const ADMIN = {
+export const ADMIN = {
   manage_access: "decides who has access",
   impersonate: "impersonates other people",
   manage_credentials: "makes keys for service accounts",
@@ -28,7 +31,7 @@ const ADMIN = {
   read_audit: "reads the audit log",
   test_alerts: "tests alert rules",
 } as const;
-const asSentence = (parts: readonly string[]) => {
+export const asSentence = (parts: readonly string[]) => {
   const text = list.format(parts);
   return `${text.charAt(0).toUpperCase()}${text.slice(1)}.`;
 };
@@ -75,7 +78,9 @@ export function meaningOf(
       (name) => !project.roles.every((each) => each[kind].includes(name)),
     );
   const opens = [...own("pages"), ...own("reports")];
-  const runs = own("actions").map(sentence);
+  // Setting targets says more than the name of the action behind it.
+  const runs =
+    role.target_folders.length > 0 ? [] : own("actions").map(sentence);
   const writes = own("record_types").map(sentence);
   const said = [
     role.admin_actions.length > 0 &&
@@ -86,6 +91,9 @@ export function meaningOf(
       asSentence(role.ops_actions.map((action) => OPS[action])),
     runs.length > 0 && `Runs ${named(runs)}.`,
     writes.length > 0 && `Writes ${named(writes)}.`,
+    role.target_folders.length > 0 &&
+      `Sets targets for ${named(role.target_folders.map(folderWords))}.`,
+    role.secrets && "Opens Secrets.",
     role.policy_tags.length > 0 &&
       `Sees hidden values tagged ${named(role.policy_tags.map(sentence))}.`,
   ].filter((part) => part !== false);
@@ -104,6 +112,7 @@ export function useRoles() {
   return {
     /** A team goes by the name its home and the sidebar give it. */
     nameOf: (name: string) => find(name)?.heading ?? sentence(name),
+    find,
     isTeam: (name: string) => find(name)?.team === true,
     hasTeams: data?.roles.some(({ team }) => team) === true,
     meaning: (name: string) => {

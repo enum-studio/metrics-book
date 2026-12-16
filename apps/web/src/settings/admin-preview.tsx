@@ -20,8 +20,8 @@ export const ADMIN_SETTINGS = [
     heading: "Workspace",
     pages: [
       {
-        to: "/admin/people",
-        label: "People",
+        to: "/admin/access",
+        label: "Access",
       },
       {
         to: "/admin/curation",
