@@ -1768,9 +1768,9 @@ def test_warning_oracle(
     actual_refusals = Counter((r[0], r[3], r[4]) for r in refused_groups)
     if full_warning_sweep(FULL_WARNING_SWEEP, stack.warehouse):
         # One observation per candidate and use, refused breakdowns included,
-        # so the count follows the template: 2 x 10,968 since the template grew
-        # past the 10,629 pairs of the last completed sweep (21,258 rows).
-        assert len(every_candidate) == 10968
+        # so the count follows the template: 10,968 pairs until #298 took
+        # is_variant_for_sale out of the inventory dataset, beside 14 metrics.
+        assert len(every_candidate) == 10954
         assert sorted(tuple(r[:4]) for r in observations) == sorted(
             (d, m, f, kind)
             for d, m, f in candidates

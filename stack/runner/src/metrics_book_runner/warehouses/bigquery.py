@@ -12,6 +12,9 @@ History does not survive a Postgres restore separately. Restore before the next
 flip. Retention runs only after the publish step is recorded.
 """
 
+import metrics_book.dlt_json  # noqa: F401
+
+# isort: split
 import json
 import logging
 import os

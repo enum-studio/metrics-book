@@ -8,6 +8,9 @@ creates nothing (duckdb's is opened read-only), in a working directory that goes
 with this call.
 """
 
+import metrics_book.dlt_json  # noqa: F401
+
+# isort: split
 import json
 import tempfile
 from dataclasses import replace

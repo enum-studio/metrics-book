@@ -174,15 +174,10 @@ def check(
     models = [m for document in documents for m in document.get("models", [])]
     mart = next(m for m in models if m["name"] == "fct_orders_base__order_lines")
     description = mart["description"].lower()
-    headings = [
-        "description",
-        "business purpose and context",
-        "data overview",
-        "key business rules",
-        "usage",
-    ]
+    # The parts a mart's description has (docs/standards/sql.md).
+    parts = ["purpose", "how it is worked out", "leaves out", "known limits"]
     documented = "wholesale" in description and all(
-        "### " + heading in description for heading in headings
+        f"**{part}:**" in description for part in parts
     )
     tests = [t for document in documents for t in document.get("unit_tests", [])]
     tested = any(

@@ -909,7 +909,7 @@ def mutate_solution(seed: Path, tree: Path, task: str, bad: str | None) -> None:
             )
         elif bad == "no_heading":
             path = package / "marts/marts.yml"
-            path.write_text(path.read_text().replace("### Usage", "Usage"))
+            path.write_text(path.read_text().replace("**Leaves out:**", "Leaves out:"))
         elif bad == "changed_sales":
             path = next(
                 (tree / "semantic/datasets").rglob("ecommerce_sales.dataset.aml")

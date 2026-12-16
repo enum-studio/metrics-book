@@ -51,7 +51,7 @@ function login(
 }
 
 it("reads with the read login, applies once after a lost reply, and clears repeatably", async () => {
-  const current = await startCliStack({ access: true });
+  const current = await startCliStack({ access: true, teams: ["viewer"] });
   stack = current;
   const admin = await current.deviceIdentity("admin");
   const member = await current.deviceIdentity("viewer");
@@ -151,6 +151,7 @@ it("passes database refusals unchanged and requires a person admin with the sele
   });
   const current = await startCliStack({
     access: true,
+    teams: ["viewer"],
     cerbosUrl: curationPolicy.url,
   });
   stack = current;

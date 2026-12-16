@@ -13,6 +13,11 @@ def prepare(root: Path) -> None:
     from testkit.reports import report_only
 
     report_only(root)
+    # A team is one shell.yml declares, and only a team has a home to edit
+    # (test_team_home_matches_person_cli). The group lists no page to preview.
+    (root / "shell.yml").write_text(
+        "groups:\n  - name: Marketing\n    teams: [marketing]\n    pages: []\n"
+    )
     config = root / "stack.yml"
     document = yaml.safe_load(config.read_text())
     document.setdefault("reports", {})["previews"] = True

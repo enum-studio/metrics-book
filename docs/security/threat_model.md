@@ -4586,7 +4586,8 @@ nothing until someone reads.
   that something else shed with a 429 is read again, at most 6 times per shape
   and page in one generation, the wait doubling from 15 s to 10 minutes, and nothing is read
   while anfra fails its health check. The ops query latency budget leaves the
-  warm-up's account out; the usage rollup still counts it as an agent until
+  warm-up's account out, and `mb ops queries` lists its SQL only in the places
+  readers' SQL leaves free; the usage rollup still counts it as an agent until
   its own change.
 - **It never crowds out readers.** Its reads take the background admission
   lane, behind every reader's: a read starts only while no query waits for

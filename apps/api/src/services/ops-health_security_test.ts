@@ -998,7 +998,7 @@ it("never passes the secrets checks on a report that is stale or from another ve
   ]);
   for (const change of [
     "update secret_report set reported_at = reported_at - interval '4 hours' where container = 'jobs'",
-    `update secret_report set reported_at = now(), commit = '${"b".repeat(40)}' where container = 'jobs'`,
+    "update secret_report set reported_at = now(), commit = 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb' where container = 'jobs'",
   ]) {
     await superuser.query(change);
     expect(await states()).toEqual([

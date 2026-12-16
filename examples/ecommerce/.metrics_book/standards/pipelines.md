@@ -311,6 +311,10 @@ def source(...) -> Iterable[DltResource]: ...
   `"12.5000"`, so money keeps its decimals until staging casts it.
 - Column hints cover the record's own columns only. A key inside the JSON
   gets its type where staging casts it.
+- JSON holds no NaN, infinity or UUID. The load writes NaN and the infinities
+  as null and a UUID as text, in a column of its own and inside the JSON. A
+  transformer reads its parent's rows after that step. A whole number outside
+  64 bits stops the load: yield it as text or as a `Decimal`.
 - `_dlt_id` stays on each row as dlt's load key. No model joins on it: a child
   row links to its parent by the parent's own key.
 

@@ -123,8 +123,8 @@ def reclassified_grader(folder: Path, phase: str) -> Path:
 
     source = Path(grading.__file__).read_text()
     moved = {
-        "agent": ('"python_package_assets"', '"python_package_assets sqlfluff_lint"'),
-        "file": ("sqlfmt ", "sqlfluff_lint sqlfmt "),
+        "agent": ("AGENT_CHECKS = (\n", 'AGENT_CHECKS = (\n    "sqlfluff_lint "\n'),
+        "file": ("FILE_CHECKS = (\n", 'FILE_CHECKS = (\n    "sqlfluff_lint "\n'),
     }[phase]
     report = (
         "            reap()\n            if result.returncode in (-9, 137):\n",

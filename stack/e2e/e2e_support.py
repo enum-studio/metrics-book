@@ -791,6 +791,9 @@ def clean_copy(
         if base is not None:
             run(["git", "switch", "--quiet", "--create", "change"], cwd=clean)
             run(["git", "branch", "--force", "main", base], cwd=clean)
+            # mb check measures from the closer of the two mains, and the one
+            # cloned from root already holds the change.
+            run(["git", "update-ref", "refs/remotes/origin/main", base], cwd=clean)
         (clean / "compose.yml").write_text(
             project_compose(
                 load_project(clean).stack.name,

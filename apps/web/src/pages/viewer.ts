@@ -9,6 +9,9 @@ export type SignedInPageViewer =
   `person:${string}` | `preview:${PreviewViewer}`;
 export type PageViewer = SignedInPageViewer | "anonymous";
 
+/** The scope a person's own page answers are kept under. */
+export const personViewer = (id: string): SignedInPageViewer => `person:${id}`;
+
 /** A cache scope from the effective profile or an isolated preview client. */
 export function usePageViewer(
   required: boolean,
@@ -22,7 +25,7 @@ export function usePageViewer(
   if (preview !== undefined) return `preview:${preview}`;
   if (me.isError) return null;
   if (me.data === undefined) return undefined;
-  return me.data.kind === "person" ? `person:${me.data.id}` : "anonymous";
+  return me.data.kind === "person" ? personViewer(me.data.id) : "anonymous";
 }
 
 /** Why the profile behind usePageViewer could not load, so a block can say so. */

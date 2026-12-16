@@ -443,30 +443,14 @@ def prepare_api_semantic() -> Path:
     return testkit.semantic()
 
 
-def seed_semantic() -> Path:
-    """The semantic build the seed reads: a preview's own, or the API tests' one."""
-    preview = os.environ.get("MB_PREVIEW_SEMANTIC_STATE")
-    return Path(preview) if preview else prepare_api_semantic()
-
-
 def run_catalog_job(project_root: Path) -> None:
     # Words only: a seed for screenshots must not spend money on embeddings.
     for name in KEY_NAMES.values():
         os.environ.pop(name, None)
-    testkit_on_path()
-    from testkit.dbt import run_dbt
-
-    run_dbt(
-        "deps",
-        "--project-dir",
-        str(project_root / "transform"),
-        cwd=CHECKOUT,
-        capture_output=False,
-        timeout=600,
-    )
+    # stage() installed the project's dbt packages.
     project = load_project(project_root)
     git_sha = os.environ["GIT_SHA"]
-    build = seed_semantic() / "build"
+    build = prepare_api_semantic() / "build"
     # dbt opens the warehouse read-write, so the job gets a private copy of the
     # build, as the runner's lineage test does, and the shared one stays as
     # every other reader expects it.
@@ -529,7 +513,7 @@ def require_loopback(*extra: str) -> None:
 def seed(project_root: Path, cache: Path, client: str) -> None:
     require_loopback()
     key = seed_key()
-    if not os.environ.keys() & {"MB_PREVIEW_SEMANTIC_STATE", "MB_WEB_SEEDED_STACK"}:
+    if "MB_WEB_SEEDED_STACK" not in os.environ:
         prepare_api_semantic()
     saved = cache / key
     with psycopg.connect(os.environ["MIGRATOR_DATABASE_URL"]) as owner:

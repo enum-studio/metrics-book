@@ -6,6 +6,9 @@ dbt project reads. The dbt rules call it to build a project's models, and the
 dlt it runs with is the one the runner pins (a test holds the two together).
 """
 
+import metrics_book.dlt_json  # noqa: F401
+
+# isort: split
 import argparse
 import importlib
 import sys

@@ -203,7 +203,15 @@ def test_wholesale_decisions(
             warehouse=warehouse,
             catalog=grading_data.catalog,
         )
-        warehouse = grading_data.catalog
+        # A build without the portal's lines: the webshop's marts alone.
+        warehouse = tmp_path / "webshop.duckdb"
+        marts = runpy.run_path(str(CORE / "stack/agent_evals/execute.py"))["MARTS_FILE"]
+        shutil.copyfile(wholesale_capture[1].parent / marts, tmp_path / marts)
+        with duckdb.connect(str(tmp_path / marts)) as database:
+            database.execute(
+                "delete from marts.marts.fct_orders_base__order_lines "
+                "where order_line_id like 'wholesale_portal:%'"
+            )
     else:
         for node in capture["nodes"].values():
             if node.get("compiled_code"):

@@ -68,6 +68,14 @@ inspection as well as ops permission. An allowed reader can see another person's
 literals, except in a query whose caller saw a policy tag in the clear that this
 reader sees masked: its SQL, hash and plan are withheld, as for a dataset with
 row rules (`apps/api/src/services/clear-evidence.ts`). Hidden query evidence is indistinguishable from missing evidence.
+`mb ops queries` lists ten statements, each by its slowest run. The answer
+warm-up runs every page's SQL after a publish and waits behind readers, so its
+SQL takes only the places readers' SQL leaves free, and a reader's run stands
+for a statement both ran. That run may be a kept answer, so the row also gives
+the warm-up's slowest run (`warm_up_ms`) and ranks by the slower of the two.
+`warm_up_only` marks SQL no reader ran, and `--slow` keeps SQL that either ran
+slowly. Both times include the wait for a free engine slot, and the warm-up
+waits behind every reader, so its time can overstate what the SQL costs.
 Model inspection checks the latest passed catalog SHA first. With a stale
 catalog, an exact hidden model request id can return 409 with the sync id where
 a random request id returns 404; it still requires `ops/read`.
