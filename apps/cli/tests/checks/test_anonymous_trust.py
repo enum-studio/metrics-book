@@ -430,6 +430,28 @@ def test_a_metric_tree_or_policy_the_check_skips_never_reaches_the_catalog(
     assert catalog_json(sample_project) == before
 
 
+def test_an_open_demo_shows_no_commit_subject(sample_project: Path) -> None:
+    dataset = next((sample_project / "semantic/datasets").rglob("*.dataset.aml"))
+    shipped = dataset.read_text()
+    dataset.write_text(shipped + "\n")
+    identity = ("-c", "user.name=t", "-c", "user.email=t@example.com")
+    for arguments in (("add", "--all"), ("commit", "-qm", "Private subject")):
+        subprocess.run(["git", *identity, *arguments], cwd=sample_project, check=True)
+    dataset.write_text(shipped)
+    assert "Private subject" in catalog_json(sample_project)
+    commands = project_build_commands(
+        locate(sample_project),
+        "test",
+        CoreImages("api", "jobs"),
+        {"anfra": "anfra", "cerbos": "cerbos"},
+    )
+    assert commands
+    (baked,) = (sample_project / ".metrics_book/state").rglob("datasets.json")
+    assert "Private subject" not in baked.read_text()
+    metrics = json.loads(baked.read_text())["metrics"]
+    assert metrics and not any("changes" in metric for metric in metrics.values())
+
+
 @pytest.mark.parametrize(
     "relative", ["labels.yml", "access/domains.yml", "access/policy_tags.yml"]
 )

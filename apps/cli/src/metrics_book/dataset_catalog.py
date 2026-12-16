@@ -218,10 +218,12 @@ def compile_context(project_root: Path) -> bytes:
     ).encode()
 
 
-def catalog_json(project_root: Path, *, include_sync_examples: bool = False) -> str:
-    """The file's text. ASCII preserves lookalike tags exactly in the image."""
+def catalog_json(project_root: Path, *, anonymous: bool = False) -> str:
+    """The file's text. ASCII preserves lookalike tags exactly in the image. A demo
+    open without sign-in gets the sample's sync examples and no git history, whose
+    commit subjects are the project's own words."""
     datasets = dataset_catalog(project_root)
-    examples = _sync_examples(project_root) if include_sync_examples else []
+    examples = _sync_examples(project_root) if anonymous else []
     source = semantic_source_catalog(
         project_root / SEMANTIC_FOLDER,
         compile_context=compile_context(project_root),
@@ -236,7 +238,7 @@ def catalog_json(project_root: Path, *, include_sync_examples: bool = False) -> 
             ),
             **({"calendar_replay_version": 1} if source.fixed_calendar_source else {}),
             "datasets": datasets,
-            "metrics": metric_documentation(project_root),
+            "metrics": metric_documentation(project_root, history=not anonymous),
             **({"sync_examples": examples} if examples else {}),
         },
         ensure_ascii=True,
@@ -403,7 +405,9 @@ def _domain_audience(root: Path, dataset: str) -> str | None:
     )
 
 
-def metric_documentation(root: Path) -> dict[str, dict[str, object]]:
+def metric_documentation(
+    root: Path, *, history: bool = True
+) -> dict[str, dict[str, object]]:
     semantic = root / SEMANTIC_FOLDER
     blocks = read_repo(semantic) if semantic.is_dir() else ()
     metrics = {
@@ -414,9 +418,8 @@ def metric_documentation(root: Path) -> dict[str, dict[str, object]]:
         if field.kind == "metric"
     }
     domains = load_domains(root)
-    history = definition_history(
-        root, {_relative(root, field.path) for _, field in metrics.values()}
-    )
+    files = {_relative(root, field.path) for _, field in metrics.values()}
+    commits = definition_history(root, files) if history else None
     edges: list[dict[str, Any]] = []
     roots: set[str] = set()
     for path in sorted(definition_inputs(root, f"{SEMANTIC_FOLDER}/metric_tree")):
@@ -479,8 +482,8 @@ def metric_documentation(root: Path) -> dict[str, dict[str, object]]:
             "moves_with": moves[name],
             "technical_owner": technical_owner(domains, block.tags),
             **(
-                {"changes": history.get(_relative(root, field.path), NO_CHANGES)}
-                if history is not None
+                {"changes": commits.get(_relative(root, field.path), NO_CHANGES)}
+                if commits is not None
                 else {}
             ),
         }
