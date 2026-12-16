@@ -15,16 +15,16 @@ A page writes those three down in its `about`: the question, the decision and th
 |---|---|
 | Read governed metrics, with each reader's own access | Either |
 | Answer what-if questions | Either |
-| Save notes and decisions | A page |
-| Open another page, such as one order | A page |
+| Save notes and decisions | Either |
+| Open another page, such as one order | Either |
 | Export to PDF and PowerPoint | A page |
 | Lay out the whole screen its own way | An HTML app |
 
 A page is a YAML file in `pages/`, made of built-in blocks and custom blocks in JavaScript. A custom block can work like a small tool, such as a planner whose numbers move as you change an input. It saves through [actions you declare](/docs/guides/pages/#let-a-reader-act-on-a-row).
 
-An HTML app is one HTML file in `semantic/apps/`. It lays out the whole screen, and it only reads.
+An HTML app is one HTML file in `semantic/apps/`. It lays out the whole screen. It [saves and opens what it declares](/docs/guides/pages/#save-and-open-from-an-html-app), with the same access check and audit as a page.
 
-Start with a page. Choose an HTML app when the layout is the point and reading is enough, such as a one-screen flash report.
+Start with a page. Choose an HTML app when the layout is the point, such as a work queue with one record beside it. An HTML app exports to no PDF or PowerPoint.
 
 ## Ship either one like any definition
 

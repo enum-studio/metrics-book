@@ -102,6 +102,20 @@ export type ReportDeps = {
   ui: Ui;
 };
 
+/**
+ * What the report's script may do through its host, as git declares it. An
+ * anonymous visitor is offered no action: nothing they click can save.
+ */
+function declared(report: Report, principal: Principal) {
+  const { actions, link, links } = report;
+  return {
+    ...(actions !== undefined &&
+      principal.kind !== "anonymous" && { actions: [...actions] }),
+    ...(link !== undefined && { link }),
+    ...(links !== undefined && { links: [...links] }),
+  };
+}
+
 export function createReportService({
   pool,
   reports,
@@ -252,7 +266,11 @@ export function createReportService({
           if ((await realpath(file)) !== file || !(await stat(file)).isFile())
             throw unavailable();
           return {
-            answer: { path: report.path, html: await readFile(file, "utf8") },
+            answer: {
+              path: report.path,
+              html: await readFile(file, "utf8"),
+              ...declared(report, principal),
+            },
             rows: 1,
           };
         },

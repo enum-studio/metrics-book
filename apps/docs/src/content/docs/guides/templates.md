@@ -40,6 +40,15 @@ Catalog and search answers expose template provenance. Search prefers the projec
 
 The sample customers carry one invented personal column, `email`, as `customer_<n>@example.com`. The template tags it `pii` on the dbt source in `meta: {policy_tags: [pii]}` and on every column built from it, written by `mb tags apply pii sample_ecommerce.customers.email --downstream`: the staging columns, the customers mart, and so the `customer_email` dimension of the customers dataset. The template's `pii` tag in `access/policy_tags.yml` uses the `sha256` mask and `count_only` aggregates. A viewer, and an anonymous visitor of the public demo, sees `h_` and 16 hex characters for each address, can count distinct addresses, and cannot filter, sort or sum them. A person with the `pii_reader` role, or an admin, sees the address.
 
+## Put the template's look on
+
+```sh
+mb templates look ecommerce --dry-run --json
+mb templates look ecommerce --json
+```
+
+Install leaves the look out, so your project keeps its own brand. This command writes the sample shop's colours, fonts and sign-in picture into `stack.yml`, `brand/` and `palettes/`. It refuses a project that already has a brand. Afterwards the look is yours: change it with `mb brand`. To take it off, run `mb brand reset`, then delete `palettes/ecommerce.yml` and the font licences left in `brand/fonts/`.
+
 ## Copy just one item
 
 ```sh

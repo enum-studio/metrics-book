@@ -1079,6 +1079,7 @@ export function createPageService({
               !principal.observePreviewCatalog && { about: page.about }),
             labels: page.labels ?? [],
             kind: page.kind,
+            ...(page.layout !== undefined && { layout: page.layout }),
             ...(page.reading_minutes !== undefined && {
               reading_minutes: page.reading_minutes,
             }),

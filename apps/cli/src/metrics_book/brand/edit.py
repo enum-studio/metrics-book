@@ -201,7 +201,7 @@ def run(
     context = {mode: c for mode, c in measured.items() if mode not in after.colours}
     refusals += [finding.refusal for finding in rules.check(context)]
     text = (root / STACK_FILE).read_text()
-    new_text = _with_palette(_with_block(text, after.settings), after.palette)
+    new_text = stack_text(text, after.settings, after.palette)
     if not refusals:
         try:
             parse_stack(
@@ -239,6 +239,11 @@ def _in_modes(brand: Brand) -> Brand:
     if len(colours) < len(offered):
         colours = resolve(brand.palette, brand.root, modes=offered)
     return replace(brand, colours=colours)
+
+
+def stack_text(text: str, settings: Settings, palette: str) -> str:
+    """stack.yml's text with this `brand:` block and this `palette:` line."""
+    return _with_palette(_with_block(text, settings), palette)
 
 
 def _with_block(text: str, settings: Settings) -> str:

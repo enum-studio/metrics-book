@@ -1759,18 +1759,18 @@ def test_warning_oracle(
     # joins to the metric's with "Relationship not found". The api reads that
     # message, classifies it and answers 400 unrelated_dimensions without a
     # retry. Counted by compiling every refused field's metrics alone on the
-    # pinned anfra: customers grew from 63 with the template, inventory
-    # stayed at 517.
+    # pinned anfra: customers grew from 64 with the two order fields of #694,
+    # which cannot split number_of_active_customers; inventory stayed at 517.
     expected_refusals = {
-        ("ecommerce_customers", 400, "unrelated_dimensions"): 64,
+        ("ecommerce_customers", 400, "unrelated_dimensions"): 66,
         ("ecommerce_inventory", 400, "unrelated_dimensions"): 517,
     }
     actual_refusals = Counter((r[0], r[3], r[4]) for r in refused_groups)
     if full_warning_sweep(FULL_WARNING_SWEEP, stack.warehouse):
         # One observation per candidate and use, refused breakdowns included,
-        # so the count follows the template: 10,968 pairs until #298 took
-        # is_variant_for_sale out of the inventory dataset, beside 14 metrics.
-        assert len(every_candidate) == 10954
+        # so the count follows the template: 10,954 pairs until #694 added
+        # late_delivery_rate, two order fields and the city fields of the map.
+        assert len(every_candidate) == 11255
         assert sorted(tuple(r[:4]) for r in observations) == sorted(
             (d, m, f, kind)
             for d, m, f in candidates

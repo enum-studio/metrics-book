@@ -463,6 +463,7 @@ and add a line under Changes. Do not delete the row.
 | `ops.write_uncertain` | current |
 | `pages.entity_parameter` | current |
 | `pages.app_guide_too_long` | current |
+| `pages.fill_layout` | current |
 | `pages.area_too_long` | current |
 | `pages.book_group_repeated` | current |
 | `pages.book_too_long` | current |
@@ -597,6 +598,8 @@ and add a line under Changes. Do not delete the row.
 | `perf_rules_stale` | current |
 | `remote.url` | current |
 | `report.preview.attributes` | current |
+| `report.unknown_action` | current |
+| `report.unknown_page` | current |
 | `repository.not_found` | current |
 | `secrets.already_set` | current |
 | `secrets.backup_keygen_required` | current |
@@ -1113,6 +1116,9 @@ owner and decides access; a label never does (`docs/decisions/access.md`).
 
 ## Changes
 
+- 2026-12-16: `pages.fill_layout` added. A page with `layout: fill` fills the window
+  with one `custom` block, so it holds no other block or section, no section
+  title, no hint but the page's own, and no `width`.
 - 2026-12-16: `policy_tags.value_names_tagged` added. `mb check` refuses
   `value_names` in `semantic/metric_values.yml` over a dimension carrying a
   policy tag, since the names are sent with the page unmasked.

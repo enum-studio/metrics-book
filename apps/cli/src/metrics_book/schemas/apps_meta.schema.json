@@ -56,6 +56,31 @@
           "icon": { "$ref": "#/$defs/icon" },
           "tags": { "$ref": "#/$defs/tags" },
           "endorsed": { "type": "boolean" },
+          "actions": {
+            "description": "The declared actions the report's script may run with mb.action(name, body), as the person looking, from their click.",
+            "type": "array",
+            "uniqueItems": true,
+            "minItems": 1,
+            "maxItems": 32,
+            "items": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9_]*$",
+              "patternErrorMessage": "an action is named by its file in actions/, like log_customer_note"
+            }
+          },
+          "link": {
+            "description": "The entity page the report may open with mb.open(key), such as stores/[store].",
+            "type": "string",
+            "minLength": 1
+          },
+          "links": {
+            "description": "More entity pages the report may open with mb.open(key, page), page written exactly as here.",
+            "type": "array",
+            "uniqueItems": true,
+            "minItems": 1,
+            "maxItems": 8,
+            "items": { "type": "string", "minLength": 1 }
+          },
           "order": { "$ref": "#/$defs/host" },
           "audience": {
             "description": "The roles that may open the report.",

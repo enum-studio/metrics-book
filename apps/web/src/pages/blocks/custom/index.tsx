@@ -1,23 +1,15 @@
 import type { NumberBrand } from "@metrics-book/charts";
 import { useQuery } from "@tanstack/react-query";
-import { useNavigate } from "@tanstack/react-router";
-import {
-  useCallback,
-  useContext,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-} from "react";
+import { useContext, useEffect, useMemo, useRef, useState } from "react";
 import {
   ownFontsQuery,
   withOwnFonts,
   type OwnFonts,
 } from "../../../reports/fonts";
+import { useActionConfirm, useOpenPage } from "../../../reports/action-confirm";
 import { mountReport, type Datasets } from "../../../reports/host";
 import { brandQuery } from "../../../shell/brand";
 import { Loading } from "../../../shell/states";
-import { otherPageSearch } from "../../../url-state";
 import { BlockFailure } from "../state";
 import { usePageMetricDescriptors, usePageViewer } from "../../viewer";
 import { scopedInput, type BlockProps } from "../types";
@@ -46,6 +38,7 @@ const frameHeight = (height: unknown) =>
   typeof height === "number" ? height : 320;
 
 const NO_FONTS: OwnFonts = {};
+const NO_ACTIONS: never[] = [];
 
 export function CustomFrame({
   script,
@@ -86,15 +79,9 @@ export function CustomFrame({
     [props.filters, props.parameter, props.width, props.inputs],
   );
   const names = usePageValueNames();
-  const navigate = useNavigate();
-  const open = useCallback(
-    (page: string) =>
-      navigate({
-        to: "/pages/$",
-        params: { _splat: page },
-        search: (previous) => otherPageSearch(previous),
-      }),
-    [navigate],
+  const open = useOpenPage();
+  const { confirm, dialog } = useActionConfirm(
+    useContext(PageDefinition)?.actions ?? NO_ACTIONS,
   );
   const scheme = useRef(props.theme);
   scheme.current = props.theme;
@@ -126,7 +113,14 @@ export function CustomFrame({
       brand,
       {
         plugins: [
-          blockPlugin(shared, data, actions, Object.keys(datasets), open),
+          blockPlugin(
+            shared,
+            data,
+            actions,
+            Object.keys(datasets),
+            open,
+            confirm,
+          ),
         ],
         queryInput: (dataset) => ({
           ...scopedInput(shared.filters.input, shared.parameter),
@@ -146,6 +140,7 @@ export function CustomFrame({
           frame.current?.toggleAttribute("data-loading", state === "pending");
         },
       },
+      undefined,
       names,
     );
     // Named for a screen reader without `title`, which a browser also shows as
@@ -170,6 +165,7 @@ export function CustomFrame({
     brand,
     dateConditions,
     open,
+    confirm,
     names,
   ]);
   useEffect(() => {
@@ -178,6 +174,7 @@ export function CustomFrame({
   return (
     <>
       {error && <BlockFailure error={error} />}
+      {dialog}
       <iframe
         ref={frame}
         hidden={error !== undefined}
