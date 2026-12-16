@@ -309,7 +309,7 @@ const page = z
     subtitle: z.string(),
     ...hint,
     kind: z.enum(["dashboard", "guide"]),
-    /** The page's one custom block fills the screen; mb check holds it to that. */
+    /** The page's one block fills the window; mb check holds it to that. */
     layout: z.literal("fill").optional(),
     parameter: name.nullable(),
     dimension: name.nullable(),

@@ -217,6 +217,10 @@ const FILE_IMPORTS = new Set(
     ["@metrics-book/charts/page-queries", "services/page-figures.ts", "columnsOf"],
     ["@metrics-book/charts/page-queries", "services/page-figures.ts", "tableSortColumn"],
     ["@metrics-book/charts/page-queries", "services/page-markdown.ts", "columnsOf"],
+    // The names a page shows: a table's columns from the page's own inputs, and
+    // a bare field name joined to its model's. Neither awaits or fetches.
+    ["@metrics-book/charts/page-queries", "services/page-metric-names.ts", "columnsOf"],
+    ["@metrics-book/charts/page-queries", "services/page-metric-names.ts", "qualifiedField"],
     ["@metrics-book/charts/page-queries", "services/page-markdown.ts", "figureAql"],
     ["@metrics-book/charts/page-queries", "services/page-markdown.ts", "figureFilter"],
     ["@metrics-book/charts/page-queries", "services/page-markdown.ts", "figureMetric"],

@@ -5,6 +5,7 @@ import {
   metricLabel,
 } from "../metric-list/data";
 import { GlossaryTerms } from "../glossary";
+import { MetricName } from "../../../catalog/metric/metric-name";
 import { MetricLink } from "../../../catalog/metric/sheet-link";
 
 const PARTS = [
@@ -101,9 +102,14 @@ export default function Naming() {
                   dataset={example.dataset}
                   metric={example.name}
                   className="link"
-                  title={example.name}
                 >
-                  {metricLabel(example)}
+                  <MetricName
+                    tree={tree}
+                    dataset={example.dataset}
+                    metric={example.name}
+                  >
+                    {metricLabel(example)}
+                  </MetricName>
                 </MetricLink>{" "}
                 <code className="mt-1 block break-all">{example.name}</code>
               </p>

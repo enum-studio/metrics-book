@@ -1,4 +1,4 @@
-import { KindLink } from "../shell/ui";
+import { KindLink, useOpens } from "../shell/ui";
 import {
   changeText,
   formatValue,
@@ -13,6 +13,7 @@ import { verdict } from "../charts/change";
 import { brandQuery } from "../shell/brand";
 import { EmptyState, ErrorState, Loading, RefusalState } from "../shell/states";
 import { calendarDate } from "../shell/dates";
+import { CatalogMetricName } from "../catalog/metric/metric-name";
 import { readable, sentence } from "../shell/text";
 import {
   goalsQuery,
@@ -100,6 +101,19 @@ function MetricLink({
     >
       {children}
     </KindLink>
+  );
+}
+
+function GoalName({ goal }: { goal: Goal }) {
+  const { dataset, name } = goal.metric;
+  return (
+    <CatalogMetricName
+      dataset={dataset}
+      metric={name}
+      alone={!useOpens("metric", { dataset, name })}
+    >
+      {goal.metric.label ?? readable(goal.metric.name)}
+    </CatalogMetricName>
   );
 }
 
@@ -251,7 +265,7 @@ function Row({
           <div className="font-medium">
             {value === undefined ? (
               <MetricLink goal={goal} className="goal-name">
-                {goal.metric.label ?? readable(goal.metric.name)}
+                <GoalName goal={goal} />
               </MetricLink>
             ) : (
               value
@@ -449,7 +463,7 @@ function MapNode({ goal, brand }: { goal: Goal; brand: NumberBrand }) {
     <li>
       <MetricLink goal={goal} className="goal-map-card panel">
         <span className="font-medium">
-          {goal.metric.label ?? readable(goal.metric.name)}
+          <GoalName goal={goal} />
         </span>
         <span className="flex flex-wrap items-center justify-between gap-1">
           {goal.unavailable ? (

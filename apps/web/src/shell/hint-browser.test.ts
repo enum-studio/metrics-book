@@ -11,7 +11,7 @@ import { startTestVite } from "../test-vite-server";
 const path = "/hint-test";
 const SHOTS = process.env["MB_SHOTS_DIR"];
 const html = `<!doctype html><html lang="en"><meta name="viewport" content="width=device-width, initial-scale=1">
-<body><main style="padding:16px"></main><script type="module">
+<body style="--mb-accent: rgb(0, 90, 200)"><main style="padding:16px"></main><script type="module">
   import "/src/styles.css";
   import "/src/pages/dashboard.css";
   import "/src/space/space.css";
@@ -20,6 +20,7 @@ const html = `<!doctype html><html lang="en"><meta name="viewport" content="widt
   import { createElement as h, useState } from "react";
   import { createRoot } from "react-dom/client";
   import { Hint } from "/src/shell/hint.tsx";
+  import { Explained } from "/src/shell/explained.tsx";
   function Section({ title, hinted, children }) {
     const [open, setOpen] = useState(true);
     const heading = h("h2", { className: "mb-section-title dashboard-section-title" },
@@ -45,6 +46,10 @@ const html = `<!doctype html><html lang="en"><meta name="viewport" content="widt
       h("div", { className: "hinted kpi-hinted" },
         h("h3", { "data-kpi-title": true }, "Net sales, orders and new customers in every country. ".repeat(6)),
         h(Hint, { about: "these tiles" }, "Short."))),
+    h("div", { style: { marginTop: "48px", overflow: "hidden" } },
+      h("button", { type: "button", id: "sort", onClick: (event) => event.currentTarget.toggleAttribute("data-sorted") },
+        h(Explained, { meaning: { name: "Net sales", text: "What customers paid after returns. ".repeat(3) } }, "Sales")),
+      h("p", { id: "row" }, "A first row")),
     h("div", { className: "guide-reading" }, h("div", { className: "prose" },
       h("section", null, h("h2", null, "First")),
       h("section", { "data-guide": true }, h("div", { className: "hinted section-hinted" },
@@ -262,3 +267,85 @@ it.each([
   },
   60_000,
 );
+
+it("says what a heading means, moves nothing, and closes the moment the pointer goes down into the rows", async () => {
+  const page = await open(1280);
+  const sort = page.locator("#sort");
+  const text = page.locator("[data-explained]");
+  const places = () =>
+    page.evaluate(() =>
+      [
+        ...document.querySelectorAll(
+          "main *:not([data-explained], [data-explained] *)",
+        ),
+      ].map((each) => JSON.stringify(each.getBoundingClientRect())),
+    );
+  // A font that arrives late changes every width on the page.
+  await page.evaluate(() => document.fonts.ready.then(() => undefined));
+  const before = await places();
+  const name = sort.locator(".explained-name");
+  const look = () =>
+    name.evaluate((each) => {
+      const { color, textDecorationLine, cursor } = getComputedStyle(each);
+      return { color, textDecorationLine, cursor };
+    });
+  const rest = await look();
+  expect(rest.textDecorationLine).toBe("none");
+  await sort.hover();
+  await text.waitFor();
+  await page.waitForTimeout(200);
+  expect(await places()).toEqual(before);
+  const pointed = await look();
+  expect(pointed.color).not.toBe(rest.color);
+  expect(pointed).toEqual({ ...rest, color: pointed.color });
+  // The row it covers has the pointer, and the text is gone in that move.
+  const row = await page.locator("#row").boundingBox();
+  const box = await text.boundingBox();
+  if (box === null || row === null) throw new Error("nothing is drawn");
+  const at = { x: box.x + 10, y: row.y + row.height / 2 };
+  expect(at.y > box.y && at.y < box.y + box.height).toBe(true);
+  await page.mouse.move(at.x, at.y);
+  expect(await text.count()).toBe(0);
+  expect(
+    await page.locator("#row").evaluate((it) => it.matches(":hover")),
+  ).toBe(true);
+  await page.context().close();
+}, 60_000);
+
+it("says it to the keyboard on focus, and Enter still sorts", async () => {
+  const page = await open(1280);
+  const sort = page.locator("#sort");
+  await page.getByRole("button", { name: "Add tiles" }).focus();
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("Tab");
+  await page.locator("[data-explained]").waitFor();
+  await page.keyboard.press("Enter");
+  expect(await sort.getAttribute("data-sorted")).toBe("");
+  await page.context().close();
+}, 60_000);
+
+it("says it to a finger that holds the heading, inside a phone's screen, and a tap sorts", async () => {
+  const page = await open(375, true);
+  const sort = page.locator("#sort");
+  await sort.scrollIntoViewIfNeeded();
+  const at = await sort.boundingBox();
+  if (at === null) throw new Error("no heading");
+  const touch = await page.context().newCDPSession(page);
+  const points = [{ x: at.x + 8, y: at.y + at.height / 2 }];
+  await touch.send("Input.dispatchTouchEvent", {
+    type: "touchStart",
+    touchPoints: points,
+  });
+  const text = page.locator("[data-explained]");
+  await text.waitFor();
+  await touch.send("Input.dispatchTouchEvent", {
+    type: "touchEnd",
+    touchPoints: [],
+  });
+  const box = await text.boundingBox();
+  expect(box !== null && box.x >= 0 && box.x + box.width <= 375).toBe(true);
+  expect(await sort.getAttribute("data-sorted")).toBeNull();
+  await sort.tap();
+  expect(await sort.getAttribute("data-sorted")).toBe("");
+  await page.context().close();
+}, 60_000);

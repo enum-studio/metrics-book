@@ -18,6 +18,7 @@ import { words } from "../formula/formula";
 import { Markdown } from "../markdown/markdown";
 import { linked, operands } from "../metric/queries";
 import { datasetQuery, traceQuery, type Dataset, type Model } from "./queries";
+import { FieldName } from "./field-name";
 import { rowsFor } from "./layout";
 import { useEffect, useRef, useState } from "react";
 import "./diagram.css";
@@ -374,9 +375,11 @@ function Content({ dataset }: { dataset: Dataset }) {
                             key={field.name}
                             cells={[
                               <span key="field">
-                                <span className="font-medium">
-                                  {field.label ?? sentence(field.name)}
-                                </span>
+                                <FieldName
+                                  dataset={dataset}
+                                  model={selected}
+                                  field={field}
+                                />
                                 <span className="field-notes">
                                   <TechnicalName value={field.name} />
                                   {field.primary_key && (

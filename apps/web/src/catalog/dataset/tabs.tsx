@@ -4,6 +4,7 @@ import { TechnicalName } from "../../shell/page";
 import { PolicyTags } from "../../shell/policy-tags";
 import { fieldType, readable, sentence } from "../../shell/text";
 import { words } from "../formula/formula";
+import { FieldName } from "./field-name";
 import type { Dataset, Model } from "./queries";
 import { DATASET_TABS, type DatasetTab } from "../../url-state";
 
@@ -46,8 +47,6 @@ export function DatasetTabs({ name, tab }: { name: string; tab: DatasetTab }) {
   );
 }
 
-const label = (field: { label: string | null; name: string }) =>
-  field.label ?? sentence(field.name);
 const modelLabel = (model: Model) => model.label ?? readable(model.name);
 
 /** What the viewer gets for a field: its tags decide, never its values. */
@@ -88,7 +87,11 @@ export function FieldsTab({
                     key={field.name}
                     cells={[
                       <span key="field">
-                        <span className="font-medium">{label(field)}</span>
+                        <FieldName
+                          dataset={dataset}
+                          model={model}
+                          field={field}
+                        />
                         <span className="field-notes">
                           <TechnicalName value={field.name} />
                           {field.primary_key && <span>Primary key</span>}
@@ -216,7 +219,7 @@ export function AccessTab({ dataset }: { dataset: Dataset }) {
                 key={`${model.name}.${field.name}`}
                 cells={[
                   <span key="field">
-                    <span className="font-medium">{label(field)}</span>
+                    <FieldName dataset={dataset} model={model} field={field} />
                     <span className="field-notes">
                       <TechnicalName value={field.name} />
                     </span>
