@@ -9,7 +9,11 @@ import {
   type HeaderFact,
   type PageHeader,
 } from "@metrics-book/charts/page-queries";
-import { queryOptions, useQuery } from "@tanstack/react-query";
+import {
+  queryOptions,
+  useQuery,
+  type QueryFunctionContext,
+} from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { type ReactNode } from "react";
 import { api, read } from "../api/client";
@@ -17,7 +21,7 @@ import { brandQuery } from "../shell/brand";
 import { MASKED_VALUE, maskedValueTitle } from "../shell/policy-tags";
 import { readable, sentence } from "../shell/text";
 import { PageTitle } from "./about";
-import { tileQuery } from "./blocks/data";
+import { tileQuery, type TileSummary } from "./blocks/data";
 import { figureSource, isHidden } from "./blocks/guide/value";
 import { scopedInput } from "./blocks/types";
 import { pageRead, type Page } from "./data";
@@ -43,34 +47,87 @@ type Cell = {
   masked: Parameters<typeof maskedValueTitle>[0];
 };
 
-/** The open entity's name and the header's dimensions, from the page read or on its own. */
+/**
+ * A refusal as data: one fact the reader may not see says so and leaves the
+ * page drawn, where a failed query would fail a whole export or preview.
+ */
+const unlessHidden = async <T,>(reading: Promise<T>): Promise<T | null> => {
+  try {
+    return await reading;
+  } catch (error) {
+    if (isHidden(error)) return null;
+    throw error;
+  }
+};
+
+/** A header's metric, as its tile reads it, with a refusal as its data. */
+const headerFigureQuery = (...asked: Parameters<typeof tileQuery>) => {
+  const [ref, filters, parameter, , descriptor, source] = asked;
+  const { queryFn } = tileQuery(...asked);
+  const tile = queryFn as (
+    context: QueryFunctionContext,
+  ) => Promise<TileSummary>;
+  return queryOptions({
+    ...readKeyed(
+      [
+        "pages",
+        "header-figure",
+        ref,
+        filters.range,
+        filters.input,
+        parameter,
+        descriptor ?? null,
+      ],
+      source,
+    ),
+    retry: false,
+    queryFn: (context) => unlessHidden(tile(context)),
+  });
+};
+
+/**
+ * The open entity's name and the header's dimensions, from the page read or on
+ * its own. They are the entity's own, so the page's filters do not narrow
+ * them; an export's queries all carry its filters (`exported`).
+ */
 const entityFactsQuery = (
   header: PageHeader,
   parameter: EntityParameter & { value: string },
   filters: PageFilters,
+  exported: boolean,
   source?: PartSource,
 ) =>
   queryOptions({
-    ...readKeyed(["pages", "header", header, parameter, filters.input], source),
+    ...readKeyed(
+      ["pages", "header", header, parameter, filters.input, exported],
+      source,
+    ),
     retry: false,
     queryFn: async ({ client, signal }) => {
       const dimensions = headerDimensions(header);
       const label = headerLabel(header, parameter);
-      const answer =
+      const answer = await unlessHidden(
         source === undefined
-          ? await pageRead(client, signal, () =>
+          ? pageRead(client, signal, () =>
               read(
                 api.POST("/api/v1/query", {
                   signal,
                   body: {
                     dataset: header.dataset,
                     ...headerQuery(parameter.dimension, label, dimensions),
-                    input: scopedInput(filters.input, parameter),
+                    input: scopedInput(
+                      exported
+                        ? filters.input
+                        : { ...filters.input, filters: [] },
+                      parameter,
+                    ),
                   },
                 }),
               ),
             )
-          : await pagePart(client, source, partNames.entity, signal);
+          : pagePart(client, source, partNames.entity, signal),
+      );
+      if (answer === null) return null;
       const { fields, records } = answer.result;
       const cell = (alias: string): Cell => {
         const values = records.map(
@@ -89,6 +146,8 @@ const entityFactsQuery = (
         };
       };
       return {
+        // No row says nothing of the entity: an export's period may leave it out.
+        found: records.length > 0,
         name: label === null ? null : cell("entity_name"),
         cells: new Map(
           dimensions.map((dimension, index) => [
@@ -136,7 +195,7 @@ function MetricFact({
   const viewer = usePageViewer(true);
   const descriptor = usePageMetricRead(viewer, ref);
   const block = useBlockRead();
-  const query = tileQuery(
+  const query = headerFigureQuery(
     ref,
     { ...filters, comparison: null },
     parameter,
@@ -152,10 +211,8 @@ function MetricFact({
   const label = fact.label ?? data?.label ?? sentence(fact.metric);
   return (
     <Fact label={label}>
-      {error !== null ? (
-        <span className="text-ink-muted">
-          {isHidden(error) ? "Not visible to you" : "Not available right now"}
-        </span>
+      {data === null || error !== null ? (
+        <Unread hidden={data === null} />
       ) : data === undefined || brand.data === undefined ? (
         <Waiting />
       ) : (
@@ -168,6 +225,12 @@ function MetricFact({
     </Fact>
   );
 }
+
+const Unread = ({ hidden }: { hidden: boolean }) => (
+  <span className="text-ink-muted">
+    {hidden ? "Not visible to you" : "Not available right now"}
+  </span>
+);
 
 const Waiting = () => (
   <span data-loading className="page-fact-wait">
@@ -193,6 +256,8 @@ type HeadProps = {
   lead: string | undefined;
   /** Links work here: an export and a picture draw the words alone. */
   live: boolean;
+  /** The page's tabs are drawn, so they say which one is open. */
+  tabbed: boolean;
   /** A printed statement names the entity itself, under the page's own title. */
   named: boolean;
 };
@@ -219,13 +284,14 @@ function HeadWithFacts({
   header,
   ...props
 }: HeadProps & { header: PageHeader }) {
-  const { page, filters } = props;
+  const { page, filters, live } = props;
   const block = useBlockRead();
   const parameter = page.parameter ?? { name: "", dimension: "", value: "" };
   const query = entityFactsQuery(
     header,
     parameter,
     filters,
+    !live,
     partSource(block ?? undefined, partNames.entity),
   );
   const { data, error } = useQuery(
@@ -233,13 +299,12 @@ function HeadWithFacts({
   );
   const status =
     header.status === undefined ? undefined : data?.cells.get(header.status);
+  const facts = header.facts.filter(
+    (fact) => "metric" in fact || data?.found !== false,
+  );
   const shown = (fact: Extract<HeaderFact, { dimension: string }>) => {
-    if (error !== null)
-      return (
-        <span className="text-ink-muted">
-          {isHidden(error) ? "Not visible to you" : "Not available right now"}
-        </span>
-      );
+    if (data === null || error !== null)
+      return <Unread hidden={data === null} />;
     const cell = data?.cells.get(fact.dimension);
     if (cell === undefined) return <Waiting />;
     return <Masked cell={cell}>{written(cell) || "None"}</Masked>;
@@ -254,24 +319,22 @@ function HeadWithFacts({
       }
       status={
         status !== undefined && (written(status) !== "" || status.masked[0]) ? (
-          <Masked cell={status}>
-            <span
-              data-page-status
-              className="page-status"
-              title={sentence(header.status?.split(".").at(-1) ?? "")}
-            >
-              {readable(written(status))}
-            </span>
-          </Masked>
+          <span
+            data-page-status
+            className="page-status"
+            title={sentence(header.status?.split(".").at(-1) ?? "")}
+          >
+            <Masked cell={status}>{readable(written(status))}</Masked>
+          </span>
         ) : undefined
       }
       facts={
-        header.facts.length === 0 ? null : (
+        facts.length === 0 ? null : (
           <dl className="page-facts" data-page-facts>
-            {header.facts.map((fact) =>
+            {facts.map((fact, index) =>
               "dimension" in fact ? (
                 <Fact
-                  key={fact.dimension}
+                  key={index}
                   label={
                     fact.label ??
                     sentence(fact.dimension.split(".").at(-1) ?? fact.dimension)
@@ -281,7 +344,7 @@ function HeadWithFacts({
                 </Fact>
               ) : (
                 <MetricFact
-                  key={`${fact.dataset}.${fact.metric}`}
+                  key={index}
                   fact={fact}
                   filters={filters}
                   parameter={page.parameter}
@@ -300,6 +363,7 @@ function Head({
   entity,
   lead,
   live,
+  tabbed,
   named,
   name,
   status,
@@ -308,9 +372,9 @@ function Head({
   const known = useEntityName(page.parameter);
   const key = page.parameter?.value ?? "";
   const title = name ?? known;
-  // A tab of the entity is named by the tab that is open, so the line above
-  // the name is the page the tabs belong to.
-  const kind = page.family?.title ?? page.title;
+  // Where the tabs say which one is open, the line above the name is the page
+  // they belong to.
+  const kind = (tabbed ? page.family?.title : undefined) ?? page.title;
   if (!named)
     return (
       <>
@@ -342,7 +406,7 @@ function Head({
           <h1
             className="page-title"
             data-entity-title={entityHead(page.path) || undefined}
-            data-waiting={title === undefined ? "" : undefined}
+            data-waiting={live && title === undefined ? "" : undefined}
             title={key}
           >
             {title ?? key}

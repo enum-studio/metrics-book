@@ -226,6 +226,7 @@ const FILE_IMPORTS = new Set(
     ["@metrics-book/charts/page-queries", "services/page-asks.ts", "headerLabel"],
     ["@metrics-book/charts/page-queries", "services/page-asks.ts", "headerOf"],
     ["@metrics-book/charts/page-queries", "services/page-asks.ts", "headerQuery"],
+    ["@metrics-book/charts/page-queries", "services/page-markdown.ts", "HEADER_BLOCK"],
     ["@metrics-book/charts/page-queries", "services/page-markdown.ts", "headerDimensions"],
     ["@metrics-book/charts/page-queries", "services/page-markdown.ts", "headerLabel"],
     ["@metrics-book/charts/page-queries", "services/page-markdown.ts", "headerQuery"],

@@ -9,7 +9,10 @@ import {
   type ReactNode,
 } from "react";
 import { ChevronDown } from "lucide-react";
-import { tilesBreakDown } from "@metrics-book/charts/page-queries";
+import {
+  headerDimensions,
+  tilesBreakDown,
+} from "@metrics-book/charts/page-queries";
 import {
   exportSections,
   placedSections,
@@ -33,6 +36,7 @@ import type { Page } from "./data";
 import type { PageFilters } from "./filters";
 import { BlockHint, Hinted, HintsDrawn, ToolsHint } from "./hint";
 import { PageDefinition } from "./definition-context";
+import { useEntityName } from "./entity";
 import { EntityHead } from "./page-head";
 import { PreviewIdentity } from "./preview-context";
 import {
@@ -57,14 +61,18 @@ const SPAN = {
 const memberBlock = (block: Page["sections"][number]["blocks"][number]) =>
   "alerts" in block || "records" in block;
 
-/** A statement the top of its page leaves nothing to: its own drawing, or a fact no header shows, stays. */
+/** A statement the top of its page leaves nothing to: its own drawing, or a fact the header does not show, stays. */
 const saidAbove = (
   page: Page,
   { statement }: Page["sections"][number]["blocks"][number],
-) =>
-  statement !== undefined &&
-  inputsOf(statement).draw === undefined &&
-  (page.header !== undefined || inputsOf(statement).facts === undefined);
+) => {
+  if (statement === undefined || inputsOf(statement).draw !== undefined)
+    return false;
+  const { facts } = inputsOf(statement);
+  const shown: unknown[] =
+    page.header === undefined ? [] : headerDimensions(page.header);
+  return !Array.isArray(facts) || facts.every((fact) => shown.includes(fact));
+};
 
 type SectionBlock = { name: string; inputs: unknown; index: number };
 
@@ -538,8 +546,10 @@ function PageBody({
   const hasNaming = sections.some((section) =>
     section.blocks.some(({ block }) => "naming" in block),
   );
-  // A guide's meta line: its minutes and, on a business guide, the period.
-  const meta = [readingTime(page.reading_minutes), period].filter(
+  // A guide's meta line: what it is open for, its minutes and, on a business
+  // guide, the period.
+  const known = useEntityName(parameter);
+  const meta = [known, readingTime(page.reading_minutes), period].filter(
     (part) => part !== null && part !== undefined && part !== "",
   );
   const anchors = sectionAnchors(sections);
@@ -601,6 +611,7 @@ function PageBody({
           entity={entity}
           lead={folded ? page.subtitle : undefined}
           live={folded}
+          tabbed={tabs !== undefined}
           named={print === null}
         />
       )}
@@ -653,10 +664,20 @@ function PageBody({
                   ? "fill-bar"
                   : controls === undefined
                     ? "mb-(--density-gap)"
-                    : "page-head"
+                    : guide
+                      ? "mb-(--density-gap) flex min-w-0 flex-wrap items-start justify-between gap-2"
+                      : "page-head"
               }
             >
-              <div className={fill ? "fill-title" : "page-head-title"}>
+              <div
+                className={
+                  fill
+                    ? "fill-title"
+                    : guide
+                      ? "min-w-0 grow basis-[min(100%,18rem)] [overflow-wrap:anywhere]"
+                      : "page-head-title"
+                }
+              >
                 {title}
               </div>
               {headerActions}

@@ -485,6 +485,33 @@ def test_page_targets_leave_out_the_cores_own_guides() -> None:
     assert [target["path"] for target in targets] == ["overview", "guides/our-way"]
 
 
+def test_page_targets_name_the_datasets_the_top_of_an_entity_page_reads() -> None:
+    from metrics_book_runner.jobs.report_previews import page_targets
+
+    page = {
+        "path": "products/[product]",
+        "parameter": "product",
+        "dimension": "products.product_id",
+        "audience": "everyone",
+        "sections": [{"blocks": [{"table": {"dataset": "stock"}}]}],
+        "entity_label": {"dimension": "products.name", "datasets": ["returns"]},
+    }
+    header = {
+        "dataset": "catalogue",
+        "facts": [
+            {"dimension": "products.brand"},
+            {"metric": "net_sales", "dataset": "sales"},
+        ],
+    }
+    bare, headed = page_targets(
+        {"pages": [page, {**page, "header": header}], "alert_rules": []}, ["viewer"]
+    )
+    # The blocks' own stay apart: a page is opened for an entity they hold.
+    assert bare["datasets"] == headed["datasets"] == ["stock"]
+    assert bare["top_datasets"] == ["returns"]
+    assert headed["top_datasets"] == ["catalogue", "sales"]
+
+
 def test_page_targets_keep_all_pages_and_only_the_accounts_roles() -> None:
     from metrics_book_runner.jobs.report_previews import entity_path, page_targets
 

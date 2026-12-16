@@ -447,6 +447,7 @@ export function createPageRead(deps: Deps) {
               },
         ...(page.header !== undefined && { header: page.header }),
         anonymous: principal.kind === "anonymous",
+        exported: principal.page_export !== undefined,
         areas: page.areas,
         recordTypes: page.record_types,
         closedTrends: options.closedTrends === true,

@@ -1,3 +1,4 @@
+import { withHeaderMetrics } from "./page-metric-names.js";
 import type { CatalogPage, PageCatalog } from "../access/page-catalog.js";
 import { pageResourceOf } from "../access/page-catalog.js";
 import type { Authorizer } from "../access/authorize.js";
@@ -157,6 +158,12 @@ function namesOf(page: NamingPage): PageNames {
   return { full, bare, datasets };
 }
 
+/** A page with its header's metrics among its blocks', which name them alike. */
+const withHeader = (page: CatalogPage) => ({
+  ...page,
+  sections: withHeaderMetrics(page.sections, page.header),
+});
+
 export type MetricRef = { dataset: string; metric: string };
 
 const namesAny = (names: PageNames, metrics: readonly MetricRef[]) =>
@@ -203,7 +210,8 @@ export async function pagesNaming(
     ),
   );
   const candidates = deps.pages.pages.filter(
-    (page) => inShell.has(page.path) && namesAny(namesOf(page), metrics),
+    (page) =>
+      inShell.has(page.path) && namesAny(namesOf(withHeader(page)), metrics),
   );
   if (candidates.length === 0) return [];
   // A block the page service would drop for this reader names nothing here.
@@ -214,7 +222,7 @@ export async function pagesNaming(
   const shown = new Set(describable);
   const sections = wholeFigures(
     candidates.map((page) =>
-      visibleSections(page.sections, shown, new Set(queryable)),
+      visibleSections(withHeader(page).sections, shown, new Set(queryable)),
     ),
   );
   const named = candidates.filter((page, index) =>

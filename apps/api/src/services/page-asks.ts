@@ -117,6 +117,8 @@ export type PageReadContext = {
   /** What an entity page shows under its title (`headerOf`). */
   header?: PageHeader;
   anonymous: boolean;
+  /** An export's read: every query carries all of the export's filters. */
+  exported?: boolean;
   /** The project's areas, for a metrics block's reading order. */
   areas?: readonly { name: string }[];
   /** The page's record types the reader may see, whose keys a table's rows may carry. */
@@ -594,14 +596,23 @@ export async function pageAsks(
       if (header === undefined || context.parameter === null) return;
       const { parameter } = context;
       asks.push(
-        own(partNames.entity, {
-          dataset: header.dataset,
-          ...headerQuery(
-            parameter.dimension,
-            headerLabel(header, parameter),
-            headerDimensions(header),
-          ),
-        }),
+        // The entity's own facts: the page's filters do not narrow them.
+        {
+          ...own(partNames.entity, {
+            dataset: header.dataset,
+            ...headerQuery(
+              parameter.dimension,
+              headerLabel(header, parameter),
+              headerDimensions(header),
+            ),
+          }),
+          ...(context.exported !== true && {
+            input: scopedInput(
+              { ...context.filters.input, filters: [] },
+              parameter,
+            ),
+          }),
+        },
       );
       const measured = header.facts.flatMap((fact) => refOf(fact) ?? []);
       await lookAhead(measured);

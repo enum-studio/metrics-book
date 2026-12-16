@@ -845,13 +845,20 @@ describe("a page's blocks as asks", () => {
     expect(asks[0]).toMatchObject({
       dataset: "sales",
       aql: "explore { dimensions { entity_key: orders.id, entity_name: orders.customer, value_0: orders.segment, value_1: orders.country } }",
-      input: scoped,
+      // The entity's own facts: the page's country filter does not narrow them.
+      input: { ...scoped, filters: scoped.filters.slice(1) },
     });
     expect(asks[1]).toMatchObject({
       metric: "net_sales",
       range,
       input: scoped,
     });
+    // An export's queries all carry its filters.
+    const exported = await pageAsks(
+      context(blocks, { parameter, header, exported: true }),
+      lookups,
+    );
+    expect(exported.asks[0]).toMatchObject({ input: scoped });
     // With no header of its own, an entity page still reads the name it opens with.
     const named = await pageAsks(context(blocks, { parameter }), lookups);
     expect(named.asks[0]).toMatchObject({

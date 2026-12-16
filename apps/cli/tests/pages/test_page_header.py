@@ -96,6 +96,13 @@ def test_a_header_stands_on_an_entity_page(page_project: Path) -> None:
     assert (problem.code, problem.field) == ("pages.header", "header")
 
 
+def test_a_guide_takes_no_header(page_project: Path) -> None:
+    write(page_project, HEADER, kind="guide")
+    assert ("pages.header", "Remove header, or remove kind: guide") in [
+        (problem.code, problem.suggestion) for problem in findings(page_project)
+    ]
+
+
 @pytest.mark.parametrize(
     ("header", "code", "field", "suggestion"),
     [

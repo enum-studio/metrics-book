@@ -10,6 +10,7 @@ import {
   type FilterSearch,
 } from "@metrics-book/charts/page-filters";
 import {
+  HEADER_BLOCK,
   headerDimensions,
   headerLabel,
   headerQuery,
@@ -670,6 +671,7 @@ export function createPageMarkdown(deps: Deps) {
               );
             },
             stores: ({ block }) => {
+              if (block === HEADER_BLOCK) return false;
               const [section, index] = block.split(".").map(Number);
               const entry = page.sections[section ?? -1]?.blocks[index ?? -1];
               if (entry === undefined) return true;
@@ -2205,6 +2207,9 @@ export function createPageMarkdown(deps: Deps) {
         detail: MetricAnswer;
       }[];
     } | null;
+    /** A refusal of one thing the page reads, which leaves the rest standing. */
+    const notShown = (error: unknown) =>
+      locked(error) || refusedBlock(error) || (!anonymous && refusal(error));
     async function readBlock(block: CatalogBlock): Promise<Rendered> {
       reserve();
       const entry = Object.entries(block)[0];
@@ -2305,9 +2310,9 @@ export function createPageMarkdown(deps: Deps) {
     }
     /**
      * An entity page's header as the screen draws it: the entity's name, and
-     * its facts in one line, read by the queries the screen sends. Without it
-     * the page keeps its own title, as a reader who may not see one block
-     * still reads the others.
+     * its facts in one line, read by the queries the screen sends. What is
+     * refused is left out or said of one fact alone, as a block's refusal is,
+     * and the page keeps its own title.
      */
     async function headerText(): Promise<{ name?: string; facts?: string }> {
       const { header } = page;
@@ -2318,7 +2323,8 @@ export function createPageMarkdown(deps: Deps) {
         const answer = await query({
           dataset: header.dataset,
           ...headerQuery(entity.dimension, label, dimensions),
-          input,
+          // The entity's own facts: the page's filters do not narrow them.
+          input: { ...input, filters: input.filters.slice(-1) },
         });
         const { fields, records } = answer.result;
         const shown = (alias: string) => {
@@ -2334,15 +2340,27 @@ export function createPageMarkdown(deps: Deps) {
             ? value
             : `${value} (masked for you by the policy tag ${cell(tag)})`;
         };
-        const alias = (dimension: string) =>
-          shown(`value_${String(dimensions.indexOf(dimension))}`);
+        // No row says nothing of the entity: the reader may not see it.
+        const said = (dimension: string, words: string) =>
+          records.length === 0
+            ? ""
+            : `${words}: ${shown(`value_${String(dimensions.indexOf(dimension))}`)}.`;
+        const measured = async (fact: { metric: string; dataset: string }) => {
+          try {
+            return cell(await value(fact, applied.range));
+          } catch (error) {
+            if (refusedBlock(error)) return "not visible to you";
+            if (notShown(error)) return "not available right now";
+            throw error;
+          }
+        };
         const words = await mapReads(header.facts, async (fact) =>
           "dimension" in fact
-            ? `${cell(fact.label)}: ${alias(fact.dimension)}.`
-            : `${cell(fact.label ?? fact.metric)}: ${cell(await value(fact, applied.range))}.`,
+            ? said(fact.dimension, cell(fact.label))
+            : `${cell(fact.label ?? fact.metric)}: ${await measured(fact)}.`,
         );
         if (header.status !== undefined)
-          words.unshift(`Status: ${alias(header.status)}.`);
+          words.unshift(said(header.status, "Status"));
         // A title names one entity: a masked name, or two of them, is none.
         const names = new Set(
           label === null ||
@@ -2353,10 +2371,10 @@ export function createPageMarkdown(deps: Deps) {
         const [name = ""] = names.size === 1 ? names : [];
         return {
           ...(name !== "" && { name }),
-          facts: words.join(" "),
+          facts: words.filter((each) => each !== "").join(" "),
         };
       } catch (error) {
-        if (refusedBlock(error)) return {};
+        if (notShown(error)) return {};
         throw error;
       }
     }

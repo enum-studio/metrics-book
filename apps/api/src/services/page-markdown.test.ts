@@ -914,6 +914,11 @@ it("writes an entity page's header as the screen shows it, masked where it is ma
       ],
     },
   });
+  // The filters leave the entity out: nothing is said of it, and no "none".
+  entity = { result: { fields: [], records: [] } };
+  expect(await markdown(principal, partner, {})).toContain(
+    "# Sales\n\nNet sales: 123.4500.\n\nDaily",
+  );
   // Two names, or a masked one, name no entity: the page keeps its own title.
   entity = {
     result: {
@@ -935,6 +940,24 @@ it("writes an entity page's header as the screen shows it, masked where it is ma
     masked_fields: [{ field: "entity_name", tag: "pii", mask: "sha256" }],
   };
   expect(await markdown(principal, partner, {})).toContain("# Sales\n\nStatus");
+  // A refused metric is one fact's, and a refused header leaves the page.
+  const refusing = (said: string) =>
+    createPageMarkdown({
+      ...dependencies,
+      queries: {
+        ...queries,
+        queryDataset: (as, asked, ...rest) =>
+          asked.aql.includes("entity_key") === (said === "header")
+            ? Promise.reject(new ServiceError(403, "forbidden", "No"))
+            : markdownQuery(as, asked, ...rest),
+      },
+    })(principal, partner, {});
+  const markdownQuery: typeof queries.queryDataset = async (...asked) => ({
+    ...(await queries.queryDataset(...asked)),
+    ...entity,
+  });
+  expect(await refusing("metric")).toContain("Net sales: not visible to you.");
+  expect(await refusing("header")).toContain("# Sales\n\nDaily");
 });
 
 it("shows no ambiguous statement label instead of choosing another entity's name", async () => {

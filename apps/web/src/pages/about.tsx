@@ -15,7 +15,10 @@ import { Hinted, HintsDrawn, HintText, plainHint } from "./hint";
 import { PreviewIdentity } from "./preview-context";
 
 type Answers = NonNullable<Page["about"]>[number];
-type Told = Pick<Page, "title" | "hint" | "sections" | "data_freshness"> & {
+type Told = Pick<
+  Page,
+  "title" | "hint" | "header" | "sections" | "data_freshness"
+> & {
   about: Answers[];
 };
 
@@ -28,8 +31,11 @@ const day = new Intl.DateTimeFormat("en-GB", {
 
 type Reference = { dataset: string; metric: string };
 
-/** Every metric the page's blocks name, each once, in the page's order. */
-function metricsOf(sections: Page["sections"]): Reference[] {
+/** Every metric the page's header and blocks name, each once, in the page's order. */
+function metricsOf({
+  header,
+  sections,
+}: Pick<Page, "header" | "sections">): Reference[] {
   const named = new Map<string, Reference>();
   const read = (value: unknown) => {
     if (Array.isArray(value)) {
@@ -43,6 +49,7 @@ function metricsOf(sections: Page["sections"]): Reference[] {
     for (const [key, entry] of Object.entries(inputsOf(value)))
       if (key !== "hint_metrics" && key !== "where") read(entry);
   };
+  read(header?.facts);
   for (const { blocks } of sections) read(blocks);
   return [...named.values()];
 }
@@ -87,9 +94,9 @@ function Part({ title, children }: { title: string; children: ReactNode }) {
 }
 
 /** The page's numbers with one line each, as the catalog this reader sees names them. */
-function Numbers({ sections }: Pick<Page, "sections">) {
+function Numbers({ page }: { page: Pick<Page, "header" | "sections"> }) {
   const tree = useQuery(treeQuery);
-  const metrics = metricsOf(sections);
+  const metrics = metricsOf(page);
   if (metrics.length === 0) return null;
   const known = new Map(
     tree.data?.domains.flatMap((domain) =>
@@ -178,7 +185,7 @@ function AboutSheet({
             <HintText text={page.hint} plain={plainHint(page.hint)} />
           </Part>
         )}
-        <Numbers sections={page.sections} />
+        <Numbers page={page} />
         {through !== null && (
           <p className="border-t border-border pt-4 text-meta text-ink-secondary">
             Data through{" "}
@@ -203,7 +210,10 @@ export function PageTitle({
 }: {
   /** The page's subtitle, where the (?) is its only place (an app's bar). */
   subtitle?: string;
-  page: Pick<Page, "title" | "hint" | "sections" | "data_freshness" | "about">;
+  page: Pick<
+    Page,
+    "title" | "hint" | "header" | "sections" | "data_freshness" | "about"
+  >;
   children: ReactNode;
 }) {
   const [open, setOpen] = useState(false);

@@ -266,7 +266,7 @@ header:
     - {metric: total_net_sales_excl_vat, label: Net sales}
 ```
 
-- A dimension shows the entity's own value, with no period. A metric shows its value for the Page's period and filters.
+- A dimension shows the entity's own value, whatever the period and filters. A metric shows its value for the Page's period and filters.
 - `label` is at most 24 characters. Without one, the field's own label stands there.
 - The tabs of an entity page show its header, so write it once, on the Page the tabs belong to.
 - Metrics Book finds the dataset that holds the dimensions. Name it with `dataset:` when several do.

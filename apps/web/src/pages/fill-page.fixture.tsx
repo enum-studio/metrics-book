@@ -36,8 +36,8 @@ import "../styles.css";
  * reader may not see, `word` one with a single long word for a title, and
  * `refused` one whose block cannot be drawn. `head` is an ordinary page for a
  * product with tabs and a header. `?views=` gives the reader that many saved
- * views, and `?set=` changes a filter and `?facts=` adds the header. fill-page-browser.test.ts and
- * page-top-browser.test.ts serve it.
+ * views, and `?set=` changes a filter and `?facts=` adds the header. fill-page-browser.test.ts
+ * serves it.
  */
 const ASKED = new URLSearchParams(location.search);
 const CASE = ASKED.get("case") ?? "app";

@@ -23,6 +23,7 @@ import type { Authorizer } from "../access/authorize.js";
 import type { Principal } from "../access/principal.js";
 import type { AuditLog } from "../audit/audit-log.js";
 import { pageExportPeriods } from "./page-export-periods.js";
+import { withHeaderMetrics } from "./page-metric-names.js";
 import { recordDatasets } from "./records.js";
 import {
   blockVisible,
@@ -673,7 +674,7 @@ export function createPageExports(deps: {
           ...(await pageExportPeriods(
             principal,
             deps.metricCatalog,
-            answer.sections,
+            withHeaderMetrics(answer.sections, answer.header),
             [
               applied.range,
               ...(applied.comparison ? [applied.comparison] : []),

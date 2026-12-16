@@ -955,14 +955,19 @@ table on one row. The first number of one product stood 557 px down the page at
   facts, so it stays a line and not a second page. It is a setting of the page and
   not a block: a block could stand anywhere, and the tabs would each repeat it. A
   tab shows the header of its page and has none of its own.
-- **The dimensions are one query on one dataset,** with the entity's name in it, so
-  the title costs no query of its own. `mb check` finds the dataset, and refuses
-  a field it does not hold. The query states no period: an order's status is true
-  on a day nothing was sold. A metric is read for the page's period, as its tile
-  is.
+- **The dimensions are one query on one dataset,** with the entity's name in it where
+  the dataset holds it. `mb check` finds the dataset, and refuses a field it does
+  not hold. The query states neither a period nor the page's filters: an order's
+  status is true on a day nothing was sold. A metric is read for the page's period
+  and filters, as its tile is.
+- **An export keeps its own bounds, also for the header.** Each of its queries carries
+  the export's filters and periods (`docs/security/threat_model.md`, page exports).
+  For an entity with no row inside them a file leaves the facts out, and never
+  writes "None". The file is titled with the key when the header's dataset does
+  not hold the name.
 - **Access is the block's.** A reader who may not query the header's dataset gets
-  no header, a metric of another dataset is left out alone, and a masked field
-  shows masked. Markdown, `get_page` and exports read the same queries.
+  no header, a metric of another dataset is left out alone, a metric withheld
+  from them says so in its place, and a masked field shows masked. Markdown, `get_page` and exports read the same queries.
 - **A `statement` is left out on the screen where the top already says it.** It
   stays where a project draws it with a script, and in a PDF, where it names the
   entity and its dates.

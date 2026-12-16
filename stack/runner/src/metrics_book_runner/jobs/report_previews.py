@@ -670,6 +670,7 @@ def page_targets(
             **page,
             "kind": "page",
             "datasets": sorted(datasets(page["sections"]) | reads(page["sections"])),
+            "top_datasets": sorted(top_datasets(page)),
             # The filters the page reads nothing without, but for one with a
             # default, which the page opens on as a reader's does.
             "needed_filters": [
@@ -706,6 +707,20 @@ def page_targets(
         for page in catalog["pages"]
         if page["path"] not in core
     ]
+
+
+def top_datasets(page: dict[str, Any]) -> set[str]:
+    """The datasets the top of an entity page reads beside its blocks' own: its
+    header's, else any that may name the open entity (`headerOf` and
+    `entityParameter` in the api)."""
+    header = page.get("header")
+    if header is not None:
+        return {header["dataset"]} | {
+            fact["dataset"] for fact in header["facts"] if "metric" in fact
+        }
+    label = page.get("entity_label", {})
+    named = label.get("dataset")
+    return set(label.get("datasets", [])) | ({named} if named is not None else set())
 
 
 def admits(page: dict[str, Any], role: str) -> bool:
@@ -2463,7 +2478,10 @@ def run(context: JobContext) -> None:
                                         "path": sample[0],
                                         "filters": sample[1],
                                         "theme": mode,
-                                        "datasets": later["datasets"],
+                                        "datasets": [
+                                            *later["datasets"],
+                                            *later.get("top_datasets", []),
+                                        ],
                                         "kind": later.get("kind", "report"),
                                         "alert_rules": later_rules,
                                         "public": public,

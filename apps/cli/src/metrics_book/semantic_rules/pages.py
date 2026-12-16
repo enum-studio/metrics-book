@@ -1190,6 +1190,14 @@ def check_pages(
                 f"Move header to pages/{parent}.yml",
             )
             return
+        if document.value.get("kind") == "guide":
+            refuse_here(
+                (),
+                ", ".join(header),
+                "A guide opens with its title and its words, and draws no header",
+                "Remove header, or remove kind: guide",
+            )
+            return
         named = header_dimensions(header)
         known = True
         for where, value in named:
