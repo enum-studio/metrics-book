@@ -5,10 +5,13 @@ import { needsConsent } from "../auth/client-ids.js";
 import { grantShape } from "../access/database-access.js";
 import { teamSuggestion, alertCondition } from "../access/page-catalog.js";
 import type { createPersonalAlerts } from "./personal-alerts.js";
-import { describedAlertDatasets } from "./team-alert-visibility.js";
+import {
+  alertWithholding,
+  describedAlertDatasets,
+} from "./team-alert-visibility.js";
 import { alertRule } from "./alert-rule.js";
 import { alertField, alertFilters, type AlertFilter } from "./alert-fields.js";
-import { checkAlertFields, maskedAlertFields } from "./alert-field-access.js";
+import { checkAlertFields } from "./alert-field-access.js";
 import { authorizedAlertSource } from "./alert-source.js";
 import { notFound, ServiceError, unavailable } from "./query.js";
 
@@ -396,51 +399,14 @@ export function createTeamAlerts(deps: Deps) {
       client.release(discard);
     }
   }
-  /** The filter fields of these rules a reader may not read in the clear. */
-  async function hiddenFilterFields(
-    principal: Principal,
-    rules: { metric: string | null; filters: readonly AlertFilter[] | null }[],
-  ) {
-    const byDataset = new Map<string, Set<string>>();
-    for (const rule of rules) {
-      const dataset = rule.metric?.split(".")[0];
-      if (!dataset || !rule.filters?.length) continue;
-      const fields = byDataset.get(dataset) ?? new Set<string>();
-      for (const filter of rule.filters) fields.add(filter.field);
-      byDataset.set(dataset, fields);
-    }
-    const hidden = new Set<string>();
-    for (const [dataset, fields] of byDataset)
-      for (const field of await maskedAlertFields(
-        deps.pool,
-        deps.authorizer,
-        principal,
-        dataset,
-        [...fields],
-        "masked",
-      ))
-        hidden.add(`${dataset}\u0000${field}`);
-    return (rule: {
-      metric: string | null;
-      filters: readonly AlertFilter[] | null;
-    }) =>
-      (rule.filters ?? []).some((filter) =>
-        hidden.has(`${rule.metric?.split(".")[0] ?? ""}\u0000${filter.field}`),
-      );
-  }
   type Snapshot = z.infer<typeof snapshot>;
   function redactHistory(
     change: z.infer<typeof teamAlertHistory>,
-    described: Set<string>,
-    filtered: (rule: Snapshot) => boolean,
+    isWithheld: (rule: Snapshot) => boolean,
   ) {
-    // A filter value can be personal data: a reader who may not see a filter
-    // field's values sees no metric, condition, filters or breakdown.
-    const hide = (value: Snapshot | null) =>
-      value &&
-      (!value.metric ||
-        !described.has(value.metric.split(".")[0] ?? "") ||
-        filtered(value));
+    // Each snapshot is withheld on its own terms (alertWithholding), so an
+    // edit that dropped a masked filter redacts only the snapshot holding it.
+    const hide = (value: Snapshot | null) => value && isWithheld(value);
     const withheld = Boolean(hide(change.before) || hide(change.after));
     const redact = (value: Snapshot | null) =>
       value && hide(value)
@@ -462,26 +428,17 @@ export function createTeamAlerts(deps: Deps) {
   }
   async function present(principal: Principal, values: unknown[]) {
     const alerts = values.map((value) => teamAlertShape.parse(value));
-    const described = await describedAlertDatasets(
-      principal,
-      alerts.flatMap((a) => (a.metric ? [a.metric] : [])),
-      deps.datasets,
-      deps.authorizer,
-    );
     const snapshots = alerts.flatMap((alert) =>
       [alert.latest_change?.before, alert.latest_change?.after].filter(
         (value): value is Snapshot => Boolean(value),
       ),
     );
-    const filtered = await hiddenFilterFields(principal, [
+    const hidden = await alertWithholding(deps, principal, [
       ...alerts,
       ...snapshots,
     ]);
     return alerts.map((alert) => {
-      const withheld =
-        !alert.metric ||
-        !described.has(alert.metric.split(".")[0] ?? "") ||
-        filtered(alert);
+      const withheld = hidden(alert);
       return {
         ...alert,
         withheld,
@@ -489,7 +446,7 @@ export function createTeamAlerts(deps: Deps) {
           ? { label: null, metric: null, when: null, filters: null, by: null }
           : {}),
         latest_change: alert.latest_change
-          ? redactHistory(alert.latest_change, described, filtered)
+          ? redactHistory(alert.latest_change, hidden)
           : null,
       };
     });
@@ -561,17 +518,8 @@ export function createTeamAlerts(deps: Deps) {
           [id],
         );
         const history = rows.rows.map((r) => teamAlertHistory.parse(r.change));
-        const described = await describedAlertDatasets(
-          live,
-          history.flatMap((h) =>
-            [h.before?.metric, h.after?.metric].filter(
-              (metric): metric is string => Boolean(metric),
-            ),
-          ),
-          deps.datasets,
-          deps.authorizer,
-        );
-        const filtered = await hiddenFilterFields(
+        const hidden = await alertWithholding(
+          deps,
           live,
           history.flatMap((h) =>
             [h.before, h.after].filter((value): value is Snapshot =>
@@ -580,7 +528,7 @@ export function createTeamAlerts(deps: Deps) {
           ),
         );
         return {
-          history: history.map((h) => redactHistory(h, described, filtered)),
+          history: history.map((h) => redactHistory(h, hidden)),
         };
       });
     },
@@ -671,15 +619,20 @@ export function createTeamAlerts(deps: Deps) {
               throw notFound("metric_not_found");
             }
             // Every filter and breakdown field, stored or sent, needs this
-            // editor's query rights, unmasked.
-            await checkAlertFields(
-              deps,
-              live,
-              rule.metric.dataset,
-              definition,
-              body.filters ?? [],
-              body.by,
+            // editor's query rights, unmasked, on every edit but a pause or
+            // resume alone: that changes no field, and a field masked for this
+            // editor since must not keep them from stopping the rule.
+            const onlyEnabled = Object.keys(parsed.data).every(
+              (key) => key === "revision" || key === "enabled",
             );
+            if (operation === "create" || !onlyEnabled)
+              await checkAlertFields(
+                deps,
+                live,
+                definition,
+                body.filters ?? [],
+                body.by,
+              );
           }
           return transaction(
             dryRun,

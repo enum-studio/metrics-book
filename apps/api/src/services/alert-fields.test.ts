@@ -1,22 +1,53 @@
 import { expect, it } from "vitest";
-import { alertFilters, filterClauses } from "./alert-fields.js";
+import {
+  AlertFilterValueError,
+  alertFilters,
+  filterClauses,
+} from "./alert-fields.js";
 import { alertRule } from "./alert-rule.js";
 
 const COUNTRY = "fct_orders_base__orders.shipping_country_code";
 const CHANNEL = "fct_orders_base__orders.channel";
 
-it("writes each filter value through aqlLiteral, one value as == and several as in", () => {
+it("writes each filter value as its field's type takes it, one value as == and several as in", () => {
+  const IS_TEST = "fct_orders_base__orders.is_test";
+  const ITEMS = "fct_orders_base__orders.items";
+  const DAY = "fct_orders_base__orders.order_date";
+  const types = new Map<string, string | null>([
+    [COUNTRY, "text"],
+    [IS_TEST, "truefalse"],
+    [ITEMS, "number"],
+    [DAY, "date"],
+  ]);
   expect(
-    filterClauses([
-      { field: COUNTRY, values: ["DK"] },
-      { field: CHANNEL, values: ["web", "it's \\ $x"] },
-      { field: "fct_orders_base__orders.is_test", values: [false, 3] },
-    ]),
+    filterClauses(
+      [
+        { field: COUNTRY, values: ["DK"] },
+        { field: CHANNEL, values: ["web", "it's \\ $x", 3, true] },
+        { field: IS_TEST, values: [false, "true"] },
+        { field: ITEMS, values: [3, "-2.5"] },
+        { field: DAY, values: ["2026-12-01"] },
+      ],
+      types,
+    ),
   ).toEqual([
     `${COUNTRY} == 'DK'`,
-    `${CHANNEL} in ['web', 'it\\'s \\\\ \\$x']`,
-    "fct_orders_base__orders.is_test in [false, 3]",
+    // A field the catalog does not type is text: a number is quoted.
+    `${CHANNEL} in ['web', 'it\\'s \\\\ \\$x', '3', 'true']`,
+    `${IS_TEST} in [false, true]`,
+    `${ITEMS} in [3, -2.5]`,
+    `${DAY} == @2026-12-01`,
   ]);
+  for (const [field, value] of [
+    [IS_TEST, "no"],
+    [IS_TEST, 1],
+    [ITEMS, "three"],
+    [ITEMS, true],
+    [DAY, "1 Dec"],
+  ] as const)
+    expect(() => filterClauses([{ field, values: [value] }], types)).toThrow(
+      AlertFilterValueError,
+    );
 });
 
 it("refuses filters the database would refuse, before the database sees them", () => {

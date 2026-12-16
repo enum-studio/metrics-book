@@ -544,8 +544,12 @@ function ownPeriod(
   return [{ field: date, operator: "between", values: [from, to] }];
 }
 
-/** A filter value as the AQL literal its field's type takes. */
-function literalOf(
+/**
+ * A filter value as the AQL literal its field's type takes, or null when the
+ * value is not one of that type. Personal and team alerts write their filters
+ * with it too (alert-fields.ts).
+ */
+export function literalOf(
   value: string | number | boolean,
   type: string | null,
 ): string | null {

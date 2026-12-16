@@ -27,6 +27,7 @@ import { unstoredQuery } from "./query-unstored.js";
 import type { Mask } from "./masking.js";
 import type { EvaluatedAlertRule } from "./alert-rule.js";
 import { filterClauses } from "./alert-fields.js";
+import { alertFieldTypes } from "./alert-field-access.js";
 
 export type AlertWindow = { rule: string; metric: string; period: string };
 
@@ -130,12 +131,19 @@ export function createAlertService({
     const sourceCheck = `mb_source_${sourceDigest}`;
     const source = `, source_check: ${sourceCheck}`;
     const metric = `${rule.metric.dataset}.${rule.metric.metric}`;
-    // A personal or team rule's filters, each value through aqlLiteral.
-    const filterFields = (rule.filters ?? []).map((filter) => filter.field);
+    // A personal or team rule's filters, each value as its field's catalog
+    // type takes it, by the same writer that accepted the rule.
+    const ruleFilters = rule.filters ?? [];
     const filters = [
       `${date} >= @${period.start}`,
       `${date} < @${period.end}`,
-      ...filterClauses(rule.filters ?? []),
+      ...filterClauses(
+        ruleFilters,
+        await alertFieldTypes(
+          pool,
+          ruleFilters.map((filter) => filter.field),
+        ),
+      ),
     ].join(", ");
     const note = (entry: AlertMaskedField) =>
       masked.set(`${entry.field}\u0000${entry.tag}`, entry);
@@ -179,11 +187,14 @@ export function createAlertService({
         typeof error.value !== "string"
       )
         throw error;
-      // A filter this principal may not read in the clear gives no value
-      // and no group at all: whether a notice arrives must not tell a masked
-      // recipient anything about a value they may not see.
-      if (filterFields.includes(error.field ?? "")) {
-        note({ field: error.field ?? metric, tag: error.value });
+      // A rule with filters gives no value and no group at all on any
+      // masking refusal: whether a notice arrives must not tell a masked
+      // recipient anything about a value they may not see. The refusal's
+      // field is named from the compiled plan (masked-plan.ts), a column
+      // rather than the filter's dimension, so it cannot say which part of
+      // the query was refused; the filters alone decide this branch.
+      if (ruleFilters.length > 0) {
+        note({ field: metric, tag: error.value });
         return [];
       }
       note({

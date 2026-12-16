@@ -404,7 +404,6 @@ export function createPersonalAlerts(deps: {
           await checkAlertFields(
             { pool, authorizer },
             principal,
-            dataset,
             definition,
             filters,
             by,

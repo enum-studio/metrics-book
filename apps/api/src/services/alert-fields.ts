@@ -1,5 +1,6 @@
 import { aqlLiteral } from "@metrics-book/charts/page-queries";
 import { z } from "zod";
+import { literalOf } from "./metric-rows.js";
 
 /** A dimension a personal or team alert filters or breaks down by. */
 export const alertField = z
@@ -51,15 +52,39 @@ export const alertFilters = z
   );
 export type AlertFilter = z.infer<typeof alertFilters>[number];
 
-/** The AQL filter clauses of an alert's filters, every value through aqlLiteral. */
-export function filterClauses(filters: readonly AlertFilter[]): string[] {
+/** A filter value its field's catalog type cannot take. */
+export class AlertFilterValueError extends Error {
+  constructor(
+    readonly field: string,
+    readonly value: string | number | boolean,
+    readonly type: string | null,
+  ) {
+    super(`A value of ${field} is not of type ${type ?? "text"}.`);
+  }
+}
+
+/**
+ * The AQL filter clauses of an alert's filters. Each value is written as its
+ * field's catalog type takes it, by the rules a metric's rows use (literalOf):
+ * a number or true or false is read as its text, so a text field gets it
+ * quoted and a number or true/false field gets it bare. A value its type
+ * cannot take throws AlertFilterValueError. Creation and evaluation both
+ * write through this, so a rule that was accepted is the rule that runs.
+ */
+export function filterClauses(
+  filters: readonly AlertFilter[],
+  types: ReadonlyMap<string, string | null>,
+): string[] {
   return filters.map(({ field, values }) => {
     if (!alertField.safeParse(field).success)
       throw new Error("Invalid alert filter field");
+    const type = types.get(field) ?? null;
     const literals = values.map((value) => {
-      const literal = aqlLiteral(value);
-      if (literal === null)
-        throw new Error("An alert filter holds a control character.");
+      const literal = literalOf(
+        typeof value === "string" ? value : String(value),
+        type,
+      );
+      if (literal === null) throw new AlertFilterValueError(field, value, type);
       return literal;
     });
     return literals.length === 1
