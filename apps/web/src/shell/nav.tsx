@@ -236,7 +236,8 @@ function Logo({
   const full = phone ? "max-[30rem]:hidden" : "";
   const small = phone ? "hidden max-[30rem]:inline" : "";
   const homeOn = useSectionOn("home");
-  const className = `flex h-8 min-w-0 shrink-0 items-center text-ink ${compact ? "rail-head justify-center" : ""} ${phone ? "topbar-logo" : ""}`;
+  // In the column the logo gives way, so its buttons stay inside at any width.
+  const className = `flex h-8 min-w-0 items-center text-ink ${compact ? "rail-head justify-center" : ""} ${phone ? "topbar-logo shrink-0" : ""}`;
   const frame = (children: ReactNode) =>
     homeOn ? (
       <Link to="/" aria-label={`${brand.name} home`} className={className}>
@@ -269,7 +270,7 @@ function Logo({
           <img
             src={logo}
             alt={brand.name}
-            className={`h-(--logo-height) w-auto ${full}`}
+            className={`h-(--logo-height) w-auto min-w-0 object-contain object-left ${full}`}
           />
           {phone && <img src={mark} alt="" className={`size-6 ${small}`} />}
         </>
@@ -750,7 +751,7 @@ function NavContent({
       >
         <Logo brand={brand} compact={compact} />
         <div
-          className={`flex items-center gap-1 ${compact ? "flex-col" : "ml-auto"}`}
+          className={`flex shrink-0 items-center gap-1 ${compact ? "flex-col" : "ml-auto"}`}
         >
           {desktop && (
             <AlertsBell
@@ -879,6 +880,16 @@ function useRailTips(compact: boolean) {
   useEffect(() => {
     if (!compact) setLabel(undefined);
   }, [compact]);
+  const shown = label !== undefined;
+  useLayoutEffect(() => {
+    const element = tip.current;
+    // The top layer, as the page's sticky headings would cover the column's own.
+    if (!shown || element === null || !("showPopover" in element)) return;
+    element.showPopover();
+    return () => {
+      element.hidePopover();
+    };
+  }, [shown]);
   return {
     handlers: {
       onPointerOver: (event: PointerEvent<HTMLElement>) => {
@@ -893,9 +904,10 @@ function useRailTips(compact: boolean) {
     tip: (
       <div
         ref={tip}
+        popover="manual"
         className="rail-tip"
         aria-hidden="true"
-        hidden={label === undefined}
+        hidden={!shown}
       >
         {label}
       </div>
