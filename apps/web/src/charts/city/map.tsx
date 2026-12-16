@@ -26,6 +26,7 @@ import {
   FOCUS,
   focusData,
   focusLayers,
+  heatStrength,
   HOT_LAYER,
   imagesInUse,
   MOST_PILLS,
@@ -193,9 +194,10 @@ function cityStyle(
   view: CityView,
   features: PointData,
   open: string | null,
+  strength: ReturnType<typeof heatStrength>,
 ): StyleSpecification {
   const base = basemapLayers(roles, looks.colours);
-  const points = pointLayers(view, looks, open);
+  const points = pointLayers(view, looks, open, strength);
   // The heat lies on the land but under the names, so they stay readable.
   const names = base.findIndex(({ type }) => type === "symbol");
   return {
@@ -284,9 +286,15 @@ export default function CityMap({
     () => pointFeatures(points, looks, lowest, pilled),
     [points, looks, lowest, pilled],
   );
+  // It follows the points' values alone, not which of them carry a number now.
+  const strength = useMemo(
+    () =>
+      view === "heatmap" ? heatStrength(pointFeatures(points, looks)) : [],
+    [view, points, looks],
+  );
   const style = useMemo(
-    () => cityStyle(roles, tiles, looks, view, features, openId),
-    [roles, tiles, looks, view, features, openId],
+    () => cityStyle(roles, tiles, looks, view, features, openId, strength),
+    [roles, tiles, looks, view, features, openId, strength],
   );
 
   // The map outlives renders, so its handlers read the last render's values.

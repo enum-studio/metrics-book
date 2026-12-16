@@ -1,6 +1,12 @@
 import { expect, it } from "vitest";
 import type { MapPoint } from "../map-layout";
-import { MOST_PILLS, pilledPoints } from "./points";
+import {
+  heatStrength,
+  pointSource,
+  MOST_PILLS,
+  pilledPoints,
+  type PointData,
+} from "./points";
 
 const VIEW = { west: 0, south: 0, east: 10, north: 10 };
 const SIZE = { width: 1000, height: 1000 };
@@ -42,4 +48,95 @@ it("never gives more numbers than the map can hold", () => {
     point(index, index / 500, index),
   );
   expect(pilledPoints(points, false, VIEW, wide)?.size).toBe(MOST_PILLS);
+});
+
+type Place = readonly [longitude: number, latitude: number, weight: number];
+const strengthOf = (places: readonly Place[]) =>
+  new Map(
+    heatStrength({
+      type: "FeatureCollection",
+      features: places.map(([longitude, latitude, weight], id) => ({
+        type: "Feature",
+        id,
+        properties: { weight },
+        geometry: { type: "Point", coordinates: [longitude, latitude] },
+      })),
+    } satisfies PointData),
+  );
+
+/** The most heat MapLibre's shader makes of the points, where 1 is the last colour. */
+function hottest(places: readonly Place[], zoom: number, radius: number) {
+  const strength = strengthOf(places).get(zoom) ?? Number.NaN;
+  const world = 512 * 2 ** zoom;
+  const px = places.map(([longitude, latitude, weight]) => ({
+    x: (longitude / 360) * world,
+    y:
+      (-Math.asinh(Math.tan((latitude * Math.PI) / 180)) / (2 * Math.PI)) *
+      world,
+    weight,
+  }));
+  return Math.max(
+    ...px.map((middle) =>
+      px.reduce(
+        (sum, { x, y, weight }) =>
+          sum +
+          weight *
+            strength *
+            0.3989 *
+            Math.exp(
+              -4.5 *
+                (((x - middle.x) ** 2 + (y - middle.y) ** 2) / radius ** 2),
+            ),
+        0,
+      ),
+    ),
+  );
+}
+
+/** A wide grid of equal places, and after them as many again in one street. */
+const CITY: Place[] = Array.from({ length: 225 }, (_, index) => [
+  -9.3 + (index % 15) / 50,
+  38.6 + Math.floor(index / 15) / 50,
+  1,
+]);
+const STREET: Place[] = CITY.map((_, index) => [
+  -9.14 + index / 1_000_000,
+  38.71,
+  0.2,
+]);
+
+// Each zoom with the radius the layer draws a point at there.
+it.each([
+  [8, 18],
+  [11, 36],
+  [13, 64],
+  [16, 130],
+  [18, 130],
+])("gives the busiest land the last colour at zoom %i", (zoom, radius) => {
+  expect(hottest([[-9.1, 38.7, 1]], zoom, radius)).toBeCloseTo(1, 2);
+  for (const places of [CITY, [...CITY, ...STREET]]) {
+    const found = hottest(places, zoom, radius);
+    expect(found).toBeGreaterThan(0.85);
+    expect(found).toBeLessThan(1.2);
+  }
+});
+
+it("does not call a map without values busy", () => {
+  expect(strengthOf([[-9.1, 38.7, 0]]).get(12)).toBe(
+    strengthOf([[-9.1, 38.7, 1]]).get(12),
+  );
+});
+
+it("is not thrown off by a place at a pole", () => {
+  expect(strengthOf([...CITY, [0, -90, 0]])).toEqual(strengthOf(CITY));
+});
+
+it("draws points beside each other as one at every zoom the map reaches", () => {
+  const source = pointSource(
+    { type: "FeatureCollection", features: [] },
+    "heatmap",
+  );
+  expect(source.cluster).toBe(true);
+  expect(source.clusterMaxZoom).toBeGreaterThanOrEqual(18);
+  expect(source.maxzoom).toBeGreaterThan(source.clusterMaxZoom ?? 0);
 });
