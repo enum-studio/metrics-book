@@ -2,6 +2,7 @@
 
 import subprocess
 import sys
+import time
 
 import psycopg
 import pytest
@@ -184,11 +185,14 @@ def test_the_idle_worker_asks_by_itself(
         text=True,
     )
     tables = tables_path(warehouse, run)
+    # It ends as soon as the tables are served. A worker that stops, or waits and does
+    # nothing, fails below with what it printed, which wait_until would not show.
+    deadline = time.monotonic() + 120
     try:
-        # Long, for a busy host: it ends as soon as the tables are served.
-        wait_until(
-            lambda: worker.poll() is not None or served_path(warehouse) == tables, 300
-        )
+        while worker.poll() is None and time.monotonic() < deadline:
+            if served_path(warehouse) == tables:
+                break
+            time.sleep(0.2)
     finally:
         worker.terminate()
         output, _ = worker.communicate(timeout=20)
