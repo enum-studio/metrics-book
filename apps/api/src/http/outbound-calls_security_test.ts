@@ -99,7 +99,7 @@ const FILE_IMPORTS = new Set(
     ["@metrics-book/charts/page-filters", "services/page-exports.ts", "withTrendGrains"],
     ["@metrics-book/charts/page-filters", "services/page-markdown.ts", "trendGrain"],
     ["@metrics-book/charts/page-filters", "services/trend-grains.ts", "isTrendGrainKey"],
-    ["@metrics-book/charts/page-filters", "services/trend-grains.ts", "trendGrainKey"],
+    ["@metrics-book/charts/page-filters", "services/trend-grains.ts", "trendGrainKeys"],
     ["@metrics-book/charts/page-filters", "services/trend-grains.ts", "trendSteps"],
     ["@metrics-book/charts/page-filters", "services/page-export-scope.ts", "keySegment"],
     ["@metrics-book/charts/page-filters", "services/pages.ts", "segmentKey"],

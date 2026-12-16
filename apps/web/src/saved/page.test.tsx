@@ -577,9 +577,9 @@ it("draws nothing of a block whose page the person can no longer open", async ()
   expect(document.querySelector("[data-block]")).toBeNull();
 });
 
-it("reads a kept step at the place its block has on the page now", async () => {
-  // Kept when the block stood elsewhere on the page.
-  const saved = withBlock({ country: "DK", "trend.2.1.grain": "week" });
+it("reads a kept step under the name its chart has on the page now", async () => {
+  // Kept when another chart of the same metric stood before it.
+  const saved = withBlock({ country: "DK", "trend.sales.2.grain": "week" });
   mockReads(NONE, saved);
   const held: QueryClient[] = [];
   await openAt("/saved?folder=f3", (client) => {
@@ -588,6 +588,19 @@ it("reads a kept step at the place its block has on the page now", async () => {
     client.setQueryData(pageQuery("sales/overview").queryKey, {
       ...BLOCK_PAGE,
       filters: ["country"],
+      sections: [
+        {
+          blocks: [
+            {
+              trend: {
+                metrics: [{ dataset: "shop", metric: "sales" }],
+                grain: "month",
+                window: 13,
+              },
+            },
+          ],
+        },
+      ],
     });
   });
   const reads = held[0]
@@ -595,8 +608,8 @@ it("reads a kept step at the place its block has on the page now", async () => {
     .findAll({ queryKey: ["pages", "read"] })
     .map(({ queryKey }) => JSON.stringify(queryKey));
   expect(reads).toHaveLength(1);
-  expect(reads?.[0]).toContain('"trend.0.0.grain":"week"');
-  expect(reads?.[0]).not.toContain("trend.2.1.grain");
+  expect(reads?.[0]).toContain('"trend.sales.grain":"week"');
+  expect(reads?.[0]).not.toContain("trend.sales.2.grain");
   expect(document.querySelector(".sv-sub-line")?.textContent).toContain(
     "By week",
   );

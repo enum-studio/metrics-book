@@ -1484,8 +1484,16 @@ it.each([
     const session = await signIn(fixture.built, ["viewer", "finance_viewer"]);
     await withBlocks(
       [
-        // Its dataset is in no block the PDF draws, so the renderer's page lacks it.
-        { kpi_tiles: { metrics: [PROFIT], exports: ["pptx"] } },
+        // One of its datasets is in no block the PDF draws, so the renderer's
+        // page lacks it and the trend behind it is the first of its name.
+        {
+          trend: {
+            metrics: [RULE.metric, PROFIT],
+            grain: "month",
+            window: 13,
+            exports: ["pptx"],
+          },
+        },
         { trend: { metrics: [RULE.metric], grain: "month", window: 13 } },
       ],
       "month_to_date",
@@ -1494,17 +1502,20 @@ it.each([
         const { export_id } = await queue(
           "pdf",
           app,
-          { channel: ["web"], "trend.0.1.grain": [step] },
+          {
+            channel: ["web"],
+            [`trend.${RULE.metric.metric}.2.grain`]: [step],
+          },
           session,
         );
-        // The renderer asks for the step where its own page has the trend.
+        // The renderer asks for the step by the name its own page gives the trend.
         const { rows } = await pool.query<{ filters: unknown }>(
           "select filters from page_export where id=$1",
           [export_id],
         );
         expect(rows[0]?.filters).toEqual({
           channel: ["web"],
-          "trend.0.0.grain": [step],
+          [`trend.${RULE.metric.metric}.grain`]: [step],
         });
         const render = createPageExportRender(fixture.built.auth);
         const { access_token } = await render.exchange(await claim(export_id));

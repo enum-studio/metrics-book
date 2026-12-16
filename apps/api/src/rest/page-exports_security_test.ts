@@ -415,13 +415,13 @@ it("refuses a trend's step the page does not offer, before any data read or job"
       format,
       undefined,
       {
-        "trend.9.9.grain": "week",
+        "trend.no_such_metric.grain": "week",
       },
     );
     expect(result.status).toBe(400);
     expect(await result.json()).toMatchObject({
       error: "pages.grain_not_offered",
-      field: "filters.trend.9.9.grain",
+      field: "filters.trend.no_such_metric.grain",
     });
   }
   expect(runtime.reads).toEqual([]);

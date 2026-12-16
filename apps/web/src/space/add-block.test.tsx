@@ -137,20 +137,27 @@ it("keeps the step a trend is drawn by, and never one it does not offer", async 
     ...PAGE,
     sections: [
       {
-        blocks: ["week", "day"].map(() => ({
-          trend: { metrics: ["shop.sales"], grain: "month", window: 13 },
+        blocks: ["sales", "orders"].map((metric) => ({
+          trend: {
+            metrics: [{ dataset: "shop", metric }],
+            grain: "month",
+            window: 13,
+          },
         })),
       },
     ],
   };
   await openAt(
-    "/pages/sales/overview?trend.0.0.grain=week&trend.0.1.grain=day",
+    "/pages/sales/overview?trend.sales.grain=week&trend.orders.grain=day",
     (client) => {
       client.setQueryData(pageQuery(PAGE.path).queryKey, trends);
       seedSaved(client);
     },
   );
-  for (const [at, filters] of [{ "trend.0.0.grain": "week" }, null].entries()) {
+  for (const [at, filters] of [
+    { "trend.sales.grain": "week" },
+    null,
+  ].entries()) {
     await click(adds()[at]);
     await click(popButton("To read"));
     await click(popButton("Add"));

@@ -407,9 +407,13 @@ export function createPageRead(deps: Deps) {
     // address whose step no longer fits its period draws the author's.
     if (input.plan)
       refuseTrendGrains(page.sections, input.filters ?? {}, filters);
-    const sections = withTrendGrains(
-      exportedSections(page, principal.page_export?.format),
-      input.filters ?? {},
+    // Named before a format leaves a block out, as the browser names them.
+    const sections = exportedSections(
+      {
+        ...page,
+        sections: withTrendGrains(page.sections, input.filters ?? {}),
+      },
+      principal.page_export?.format,
     );
     // Which metrics no aggregate of may reach this reader: the read leaves
     // them out of its queries. The plan prover still checks every query.

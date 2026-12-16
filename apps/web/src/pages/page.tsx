@@ -29,7 +29,7 @@ import {
   openFilters,
   readFilters,
   takenOff,
-  trendGrainKeyAt,
+  trendGrainKeys,
   trendGrains,
 } from "./filters";
 import { FreshnessPill } from "./freshness";
@@ -367,9 +367,10 @@ export default function PageScreen() {
     spaceOn &&
     me.data?.kind === "person" &&
     viewingAs === null;
+  const trendKeys = trendGrainKeys(page.data.sections);
   const blockControls = addable
     ? (place: string, name: string) => {
-        const key = trendGrainKeyAt(place);
+        const key = trendKeys[place] ?? "";
         const step = drawnSteps[key];
         return (
           <AddBlock

@@ -465,7 +465,7 @@ export function createPageExports(deps: {
           shown: page.filters,
         },
       );
-      // Before any block is left out, so each trend keeps its place.
+      // Before any block is left out, so each trend keeps its name.
       refuseTrendGrains(answer.sections, input.filters ?? {}, applied);
       answer.sections = withTrendGrains(answer.sections, input.filters ?? {});
       const allowed = new Set(

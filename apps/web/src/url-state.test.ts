@@ -154,7 +154,7 @@ it("leaves a chart's own choices on the page they were made on", () => {
   expect(
     otherPageSearch({
       period: "last_month",
-      "trend.0.1.grain": "week",
+      "trend.net_sales.grain": "week",
       "trend.0.1.view": "table",
     }),
   ).toEqual({ period: "last_month" });

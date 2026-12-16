@@ -11239,8 +11239,8 @@ configured date remain nontemporal. A trend block with its own `window`, or a
 month trend, reads its own range and a comparison (a year earlier for a
 month trend or `prior_year`), both computed by `trendRanges` from the page's
 reviewed definition and filters; a malformed window falls back to the page
-range. A reader may ask for a trend by another step (`trend.0.1.grain` in the
-filters). An export refuses a step `trendSteps` does not offer. A step moves a
+range. A reader may ask for a trend by another step (`trend.net_sales.grain` in
+the filters). An export refuses a step `trendSteps` does not offer. A step moves a
 window's first day back at most to the start of the week, month, quarter or
 year that holds it. Where the trend compares, its comparison becomes the one
 of its step: a month, quarter or year step, and any step of a month trend,

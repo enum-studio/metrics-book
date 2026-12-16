@@ -8,7 +8,7 @@ import {
   pointDays,
   segmentKey,
   trendComparisonName,
-  trendGrainKey,
+  trendGrainKeys,
   trendGrains,
   trendRanges,
   trendSteps,
@@ -377,37 +377,68 @@ describe("a reader's step", () => {
     },
   );
 
-  it("takes each trend's step by its place on the page", () => {
-    const trend = { grain: "month", window: 13 };
+  const monthly = (...names: string[]) => ({
+    trend: {
+      metrics: names.map((metric) => ({ dataset: "shop", metric })),
+      grain: "month",
+      window: 13,
+    },
+  });
+
+  it("names a trend by its first metric, with a number from the second on", () => {
     const sections = [
-      { blocks: [{ text: {} }, { trend }] },
-      { blocks: [{ trend }] },
+      { blocks: [{ text: {} }, monthly("net_sales", "orders")] },
+      { blocks: [monthly("orders"), monthly("net_sales"), monthly()] },
+    ];
+    const keys = trendGrainKeys(sections);
+    expect(keys).toEqual({
+      "0.1": "trend.net_sales.grain",
+      "1.0": "trend.orders.grain",
+      "1.1": "trend.net_sales.2.grain",
+    });
+    // A section put in front, or the sections turned round, leaves a chart its name.
+    expect(trendGrainKeys([{ blocks: [{ text: {} }] }, ...sections])).toEqual({
+      "1.1": keys["0.1"],
+      "2.0": keys["1.0"],
+      "2.1": keys["1.1"],
+    });
+    expect(trendGrainKeys([...sections].reverse())["0.0"]).toBe(keys["1.0"]);
+  });
+
+  it("takes each trend's step by its name", () => {
+    const sections = [
+      { blocks: [{ text: {} }, monthly("net_sales")] },
+      { blocks: [monthly("orders")] },
     ];
     const search = {
-      [trendGrainKey(0, 0)]: "week",
       // As `mb page export --filter` sends it.
-      [trendGrainKey(0, 1)]: ["week"],
-      [trendGrainKey(1, 0)]: "day",
-      [trendGrainKey(9, 9)]: "week",
+      "trend.net_sales.grain": ["week"],
+      "trend.orders.grain": "day",
+      "trend.margin.grain": "week",
       period: "last_30_days",
     };
+    const [sales, orders] = [monthly("net_sales"), monthly("orders")];
     expect(withTrendGrains(sections, search)).toEqual([
-      { blocks: [{ text: {} }, { trend: { ...trend, shown_grain: "week" } }] },
-      { blocks: [{ trend: { ...trend, shown_grain: "day" } }] },
+      {
+        blocks: [
+          { text: {} },
+          { trend: { ...sales.trend, shown_grain: "week" } },
+        ],
+      },
+      { blocks: [{ trend: { ...orders.trend, shown_grain: "day" } }] },
     ]);
-    // Thirteen months by day is not offered, and 0.0 and 9.9 are no trends.
+    // Thirteen months by day is not offered, and no chart is named margin.
     expect(offeredTrendGrains(sections, search, page())).toEqual({
-      "trend.0.1.grain": "week",
+      "trend.net_sales.grain": "week",
     });
     expect(
       trendGrains({
-        "trend.0.1.grain": "week",
+        "trend.net_sales.2.grain": "week",
         "trend.0.1.view": "table",
-        "trend.x.grain": "day",
-        "trend.1.1.grain": "hour",
+        "trend.orders.grain": "hour",
         period: "week",
       }),
-    ).toEqual({ "trend.0.1.grain": "week" });
+    ).toEqual({ "trend.net_sales.2.grain": "week" });
   });
 
   it("says which days a point holds, cut to those the line covers", () => {

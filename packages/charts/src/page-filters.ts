@@ -483,17 +483,39 @@ export function trendSteps(inputs: TrendInputs, page: TrendPage): TrendGrain[] {
   });
 }
 
+type TrendSections = readonly {
+  blocks: readonly Readonly<Record<string, unknown>>[];
+}[];
+
 /**
- * The filter key that holds a reader's step for one trend, named by the
- * block's place on the page (section, then block, from 0). It stands in the
- * page's address, a saved view and the `filters` of a read or an export.
+ * The filter key that holds a reader's step for each trend of a page, by its
+ * block's place (`1.0`, section then block, as `data-block-id` holds it). It
+ * stands in the page's address, a saved view and the `filters` of a read or
+ * an export.
+ *
+ * A key names a trend by its first metric, `trend.net_sales.grain`, so it
+ * holds the same chart after its author adds or moves a section. A page's
+ * second trend with that first metric is `trend.net_sales.2.grain`.
  */
-export const trendGrainKey = (section: number, block: number) =>
-  trendGrainKeyAt(`${String(section)}.${String(block)}`);
-/** The same key from a block's place in one word, as `data-block-id` holds it: `1.0`. */
-export const trendGrainKeyAt = (place: string) => `trend.${place}.grain`;
-export const isTrendGrainKey = (key: string) =>
-  /^trend\.\d+\.\d+\.grain$/u.test(key);
+export function trendGrainKeys(
+  sections: TrendSections,
+): Record<string, string> {
+  const seen = new Map<string, number>();
+  const keys: Record<string, string> = {};
+  for (const [section, { blocks }] of sections.entries())
+    for (const [block, { trend }] of blocks.entries()) {
+      const metric = (
+        trend as { metrics?: readonly { metric?: unknown }[] } | undefined
+      )?.metrics?.[0]?.metric;
+      if (typeof metric !== "string") continue;
+      const count = (seen.get(metric) ?? 0) + 1;
+      seen.set(metric, count);
+      keys[`${String(section)}.${String(block)}`] =
+        `trend.${metric}${count === 1 ? "" : `.${String(count)}`}.grain`;
+    }
+  return keys;
+}
+export const isTrendGrainKey = (key: string) => /^trend\..+\.grain$/u.test(key);
 
 /** The step a value names, alone or as a list of one, as `mb page export --filter` sends it. */
 const trendGrainOf = (value: unknown): TrendGrain | undefined => {
@@ -529,40 +551,41 @@ export const withTrendGrains = <
 >(
   sections: readonly Section[],
   search: FilterSearch,
-): Section[] =>
-  sections.map((section, at) => ({
+): Section[] => {
+  const keys = trendGrainKeys(sections);
+  return sections.map((section, at) => ({
     ...section,
     blocks: section.blocks.map((block, index) => {
-      const chosen = search[trendGrainKey(at, index)];
-      const { trend } = block;
-      return chosen === undefined || typeof trend !== "object" || trend === null
+      const key = keys[`${String(at)}.${String(index)}`];
+      const chosen = key === undefined ? undefined : search[key];
+      return chosen === undefined
         ? block
         : {
             ...block,
-            trend: withTrendGrain(trend as TrendInputs, chosen),
+            trend: withTrendGrain(block.trend as TrendInputs, chosen),
           };
     }),
   }));
+};
 
-/** The steps in `search` that the trends at those places offer: what an export takes. */
+/** The steps in `search` that the page's trends offer: what an export takes. */
 export const offeredTrendGrains = (
-  sections: readonly {
-    blocks: readonly Readonly<Record<string, unknown>>[];
-  }[],
+  sections: TrendSections,
   search: Readonly<Record<string, unknown>>,
   page: TrendPage,
-): Record<string, TrendGrain> =>
-  Object.fromEntries(
-    Object.entries(trendGrains(search)).filter(([key, grain]) => {
-      const [, section, block] = key.split(".").map(Number);
-      const trend = sections[section ?? -1]?.blocks[block ?? -1]?.trend;
-      return (
-        typeof trend === "object" &&
-        trend !== null &&
-        trendSteps(trend as TrendInputs, page).includes(grain)
-      );
+): Record<string, TrendGrain> => {
+  const chosen = trendGrains(search);
+  return Object.fromEntries(
+    Object.entries(trendGrainKeys(sections)).flatMap(([place, key]) => {
+      const [section = -1, block = -1] = place.split(".").map(Number);
+      const trend = sections[section]?.blocks[block]?.trend as TrendInputs;
+      const grain = chosen[key];
+      return grain !== undefined && trendSteps(trend, page).includes(grain)
+        ? [[key, grain] as const]
+        : [];
     }),
   );
+};
 
 /**
  * The one place a trend's ranges are decided (docs/specs/2026-12-07-trend-window.md),
