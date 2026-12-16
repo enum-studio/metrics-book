@@ -1,9 +1,12 @@
 """A large run gets its tables after it is served, from its chain or the worker."""
 
+import subprocess
+import sys
+
 import psycopg
 import pytest
 from jobs_support import Runs, served_run, steps
-from runner_support import GIT_SHA, mbr, wait_until
+from runner_support import GIT_SHA, wait_until
 from test_publish import build_and_publish
 from testkit.postgres import Database
 from warehouses.warehouses_support import served_path, tables_path, views_path
@@ -15,6 +18,18 @@ from metrics_book_runner.warehouses import Warehouse, serve_tables
 from metrics_book_runner.warehouses.duckdb import DuckdbWarehouse
 
 pytestmark = pytest.mark.parametrize("job_project", ["duckdb"], indirect=True)
+
+# The worker, but the lane check passes: on Linux the tests often run as the build
+# lane's own uid, and the worker would wait for them for ever. conftest.py does the
+# same for a job in this process (build_lane_quiet_on_a_test_host). Entering the lane
+# would start another process, without this.
+WORKER = """
+from metrics_book_runner import cli
+from metrics_book_runner.lane_environment import CONSOLE_ENTRY
+cli.build_lane_quiet = lambda *, wait=0: True
+CONSOLE_ENTRY.set(False)
+cli.app()
+"""
 
 
 @pytest.fixture
@@ -162,13 +177,22 @@ def test_the_idle_worker_asks_by_itself(
     warehouse, run = served
     # The build lock and the run locks of the run that published.
     runs.connection.execute("select pg_advisory_unlock_all()")
-    worker = mbr("worker")
+    worker = subprocess.Popen(
+        [sys.executable, "-c", WORKER, "worker"],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+    )
+    tables = tables_path(warehouse, run)
     try:
         # Long, for a busy host: it ends as soon as the tables are served.
-        wait_until(lambda: served_path(warehouse) == tables_path(warehouse, run), 300)
+        wait_until(
+            lambda: worker.poll() is not None or served_path(warehouse) == tables, 300
+        )
     finally:
         worker.terminate()
         output, _ = worker.communicate(timeout=20)
+    assert served_path(warehouse) == tables, output
     assert "Traceback" not in output
 
 
