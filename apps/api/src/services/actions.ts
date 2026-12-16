@@ -15,6 +15,7 @@ import {
   connectionOperation,
   connectionOperationDigest,
 } from "./action-send.js";
+import { checkLimits } from "./action-limits.js";
 import { checkBudgetItems, checkBudgetValue } from "./budget-input.js";
 import { createActionStatus } from "./actions-status.js";
 import { invalidName } from "./audit-name.js";
@@ -461,7 +462,22 @@ export function createActionService({
       const parsed = singleActionBody.safeParse(raw);
       if (!parsed.success) throw invalidBody();
       body = parsed.data;
-      if ("fields" in body) checkFields(action, body.fields);
+      if ("fields" in body) {
+        checkFields(action, body.fields);
+        if ("records" in action.target) {
+          // An explanation's fields are written to the type it explains with.
+          const written = byType.get(
+            action.target.explanation ?? action.target.records,
+          );
+          if (written !== undefined)
+            checkLimits(
+              action,
+              written,
+              body.fields,
+              written.name === "budget",
+            );
+        }
+      }
     } catch (error) {
       if (error instanceof ServiceError)
         await record(principal, requestId, action.name, {

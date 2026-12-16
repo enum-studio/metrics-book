@@ -1,0 +1,136 @@
+import type {
+  CatalogAction,
+  CatalogRecordType,
+} from "../access/page-catalog.js";
+import { MAX_BUDGET_DIGITS } from "./budget-input.js";
+import { editDistance, recordRefusal } from "./record-store.js";
+
+type Field = CatalogAction["fields"][number];
+
+/** A decimal as whole digits and the number of them after the point. */
+function scaled(text: string) {
+  const [mantissa = "", exponent = "0"] = text.split("e");
+  const [whole = "", part = ""] = mantissa.split(".");
+  return {
+    digits: BigInt(whole + part),
+    scale: part.length - Number(exponent),
+  };
+}
+
+/** Whether decimal text is below the limit, with no float in between. */
+function below(left: string, right: string): boolean {
+  const a = scaled(left);
+  const b = scaled(right);
+  const scale = Math.max(a.scale, b.scale);
+  return (
+    a.digits * 10n ** BigInt(scale - a.scale) <
+    b.digits * 10n ** BigInt(scale - b.scale)
+  );
+}
+
+/**
+ * The value as a number to compare: a JSON number, or a budget's exact decimal
+ * text. Text too long for a budget is left to the refusal of its digits.
+ */
+function decimalOf(value: unknown, exactText: boolean): string | null {
+  if (typeof value === "number") return String(value);
+  return exactText &&
+    typeof value === "string" &&
+    value.length <= MAX_BUDGET_DIGITS + 2 &&
+    /^-?[0-9]+(\.[0-9]+)?$/u.test(value)
+    ? value
+    : null;
+}
+
+/** A value of another type than the field's is left to Postgres to refuse. */
+function limitProblem(field: Field, value: unknown, exactText: boolean) {
+  const at = { field: field.name };
+  if (field.type === "text" && typeof value === "string") {
+    // Code points, as Postgres counts characters.
+    const length = Array.from(value).length;
+    if (field.max !== undefined && length > field.max)
+      return {
+        ...at,
+        code: "records.field_too_long" as const,
+        value: length,
+        rule: `at most ${String(field.max)} characters`,
+      };
+  }
+  if (field.type === "number") {
+    const given = decimalOf(value, exactText);
+    if (
+      given !== null &&
+      ((field.min !== undefined && below(given, String(field.min))) ||
+        (field.max !== undefined && below(String(field.max), given)))
+    )
+      return {
+        ...at,
+        code: "records.field_out_of_range" as const,
+        value: typeof value === "number" ? value : given,
+        rule: [
+          field.min === undefined ? null : `at least ${String(field.min)}`,
+          field.max === undefined ? null : `at most ${String(field.max)}`,
+        ]
+          .filter((part) => part !== null)
+          .join(" and "),
+      };
+  }
+  if (
+    field.type === "choice" &&
+    typeof value === "string" &&
+    field.options !== undefined &&
+    !field.options.includes(value)
+  )
+    return {
+      ...at,
+      code: "records.choice_unknown" as const,
+      value,
+      rule: `one of ${field.options.join(", ")}`,
+    };
+  return null;
+}
+
+/** Whether the action holds a value to less than its record type's field does. */
+function narrows(field: Field, type: Field): boolean {
+  return (
+    (field.max !== undefined &&
+      (type.max === undefined || field.max < type.max)) ||
+    (field.min !== undefined &&
+      (type.min === undefined || field.min > type.min)) ||
+    (field.options !== undefined &&
+      (type.options?.some((option) => !field.options?.includes(option)) ??
+        false))
+  );
+}
+
+/**
+ * Refuses a value outside a max, min or options the action narrows: `mb check`
+ * allows that, and Postgres checks the record type's limits only. A field the
+ * action does not narrow stays with Postgres. A connection action needs no
+ * call: action_send_enqueue checks its fields.
+ */
+export function checkLimits(
+  action: CatalogAction,
+  declared: CatalogRecordType,
+  given: Record<string, unknown>,
+  exactText: boolean,
+): void {
+  const types = new Map(declared.fields.map((field) => [field.name, field]));
+  for (const field of action.fields) {
+    const type = types.get(field.name);
+    if (type === undefined || !narrows(field, type)) continue;
+    const value = given[field.name];
+    const problem = limitProblem(field, value, exactText);
+    if (problem === null) continue;
+    const nearest =
+      problem.code === "records.choice_unknown" && typeof value === "string"
+        ? (field.options
+            ?.map((option) => ({
+              option,
+              distance: editDistance(value, option),
+            }))
+            .sort((a, b) => a.distance - b.distance)[0]?.option ?? null)
+        : null;
+    recordRefusal(action.name, problem, nearest);
+  }
+}
