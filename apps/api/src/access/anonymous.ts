@@ -58,11 +58,20 @@ export function isPageReadRequest(method: string, path: string): boolean {
   return method === "POST" && /^\/api\/v1\/pages\/.+\/read$/u.test(path);
 }
 
+/**
+ * The rows behind a number (POST /api/v1/metrics/{name}/rows): queries of the
+ * reader's own, each decided by Cerbos as POST /api/v1/query is.
+ */
+export function isMetricRowsRequest(method: string, path: string): boolean {
+  return method === "POST" && /^\/api\/v1\/metrics\/[^/]+\/rows$/u.test(path);
+}
+
 export function anonymousMayReach(method: string, path: string): boolean {
   if (path === "/api/mcp") return ["GET", "POST", "DELETE"].includes(method);
   if (path === "/api/v1/query") return method === "POST";
   if (isPageExportRequest(method, path)) return true;
   if (isPageReadRequest(method, path)) return true;
+  if (isMetricRowsRequest(method, path)) return true;
   return (
     ["GET", "HEAD"].includes(method) &&
     (READ_PATHS.some((pattern) => pattern.test(path)) || isMapTilePath(path))

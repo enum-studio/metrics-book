@@ -26,7 +26,7 @@
     "feature": null,
     "order": 2,
     "section": "start",
-    "digest": "24f58fb799a77fb1",
+    "digest": "e1c79db13ec82a11",
     "jobs": [
       {
         "title": "Connect Claude or ChatGPT",
@@ -44,7 +44,7 @@
     "feature": null,
     "order": 3,
     "section": "start",
-    "digest": "35127b58f59bd14f",
+    "digest": "73233d798bc20282",
     "jobs": [
       {
         "title": "Ask about a number",
@@ -56,7 +56,7 @@
   {
     "slug": "dashboards",
     "path": "help/dashboards",
-    "title": "Read a dashboard",
+    "title": "Read a data app",
     "description": "Pick a period, compare it, filter it, and export or download what you see.",
     "screens": [
       "/pages/*"
@@ -64,11 +64,11 @@
     "feature": null,
     "order": 4,
     "section": "read",
-    "digest": "58f7ff650585d0fd",
+    "digest": "67b7fa979f914ac3",
     "jobs": [
       {
-        "title": "Change a dashboard's period",
-        "line": "Open a dashboard and pick the months you want to read.",
+        "title": "Change a data app's period",
+        "line": "Open a data app and pick the months you want to read.",
         "anchor": "pick-the-period-you-want-to-read"
       }
     ]
@@ -133,7 +133,7 @@
     "feature": null,
     "order": 8,
     "section": "plan",
-    "digest": "b8a5594a84125f42",
+    "digest": "70351c73e08ff71c",
     "jobs": []
   },
   {
@@ -152,7 +152,7 @@
     "slug": "saved",
     "path": "help/saved",
     "title": "Your space",
-    "description": "Arrange what you come back to in your own sections, from whole pages to single blocks, pin it to your home, and keep views of a dashboard.",
+    "description": "Arrange what you come back to in your own sections, from whole pages to single blocks, pin it to your home, and keep views of a data app.",
     "screens": [
       "/saved",
       "/saved/*"
@@ -160,12 +160,12 @@
     "feature": null,
     "order": 10,
     "section": "follow",
-    "digest": "16246c5407851ff3",
+    "digest": "a9090a90a59e5070",
     "jobs": [
       {
         "title": "Save a view",
-        "line": "Keep a dashboard's filters to open again later.",
-        "anchor": "keep-a-view-of-a-dashboard"
+        "line": "Keep a data app's filters to open again later.",
+        "anchor": "keep-a-view-of-a-data-app"
       }
     ]
   },
@@ -201,7 +201,7 @@
     "feature": null,
     "order": 12,
     "section": "follow",
-    "digest": "bf4b2450fea5d0f4",
+    "digest": "d7cc34f44d86f033",
     "jobs": [
       {
         "title": "Set an alert",

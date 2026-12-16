@@ -124,7 +124,7 @@ def add_page(
     ] = None,
     kind: Annotated[
         Literal["dashboard", "guide"],
-        typer.Option(help="dashboard is a report; a guide needs no answers."),
+        typer.Option(help="dashboard is a data app; a guide needs no answers."),
     ] = "dashboard",
     dry_run: DryRunOption = False,
     json_output: JsonOption = False,

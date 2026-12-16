@@ -1,15 +1,15 @@
 ---
-title: Read a dashboard
+title: Read a data app
 description: Pick a period, compare it, filter it, and export or download what you see.
 screens: ["/pages/*"]
 order: 4
 section: read
-jobs: [{ title: Change a dashboard's period, line: Open a dashboard and pick the months you want to read., section: Pick the period you want to read }]
+jobs: [{ title: Change a data app's period, line: Open a data app and pick the months you want to read., section: Pick the period you want to read }]
 ---
 
 ## Pick the period you want to read
 
-Every dashboard has a filter bar. The period chip sets the days every number covers. It runs from Today to Last year, with Month to date and Last 30 days in between. Your team chose the period a page opens on.
+A data app is a page built for one job your team does, on your company's metrics. Its filter bar sits at the top. The period chip sets the days every number covers. It runs from Today to Last year, with Month to date and Last 30 days in between. Your team chose the period a page opens on.
 
 ## Compare it with the period before or last year
 
@@ -17,7 +17,7 @@ The Compare chip measures each change against the period before, the same days l
 
 ## Narrow every number with a filter
 
-Press **+ Filter**, or `F`, to add one, such as a channel or a market, and tick as many values as you need. Each filter shows as a chip: press its × to remove it. Some dashboards open with their main filters in view. Remove one you do not need, and press **Default** to get them back. A report about one customer or store first asks you to choose which.
+Press **+ Filter**, or `F`, to add one, such as a channel or a market, and tick as many values as you need. Each filter shows as a chip: press its × to remove it. Some pages open with their main filters in view. Remove one you do not need, and press **Default** to get them back. A report about one customer or store first asks you to choose which.
 
 A filter you set carries over to the next page that has the same filter, in this browser.
 

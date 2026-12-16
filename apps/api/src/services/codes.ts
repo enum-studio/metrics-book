@@ -320,6 +320,7 @@ export const SERVICE_CODES = [
   "stored_result_masking_changed",
   "reserved_source_check",
   "metric_values.not_offered",
+  "metric_rows.invalid",
   "metric_tree.no_sum_edge",
   "metric_tree.no_positive_term",
   "metric_tree.no_product_edge",

@@ -211,8 +211,8 @@ export function TeamSection() {
           }
         >
           {team === undefined
-            ? "This project has no dashboards or guides yet. Its metrics are in the catalog."
-            : "This team has no dashboards or guides yet. Its metrics are in the catalog."}
+            ? "This project has no data apps or guides yet. Its metrics are in the catalog."
+            : "This team has no data apps or guides yet. Its metrics are in the catalog."}
         </EmptyState>
       </HomeSection>
     );
@@ -252,7 +252,7 @@ export function TeamSection() {
                             ? page.reading_minutes === undefined
                               ? "Guide"
                               : `Guide · ${String(page.reading_minutes)} min read`
-                            : "Dashboard"
+                            : "Data app"
                         }
                       />
                     </Link>

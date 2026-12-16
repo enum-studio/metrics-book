@@ -1,10 +1,10 @@
 ---
 title: Your space
-description: Arrange what you come back to in your own sections, from whole pages to single blocks, pin it to your home, and keep views of a dashboard.
+description: Arrange what you come back to in your own sections, from whole pages to single blocks, pin it to your home, and keep views of a data app.
 screens: ["/saved", "/saved/*"]
 order: 10
 section: follow
-jobs: [{ title: Save a view, line: Keep a dashboard's filters to open again later., section: Keep a view of a dashboard }]
+jobs: [{ title: Save a view, line: Keep a data app's filters to open again later., section: Keep a view of a data app }]
 ---
 
 ## Make sections for how you work
@@ -21,7 +21,7 @@ Until you have pinned a metric, your list starts as the numbers your project cho
 
 Press Save in a page's, a report's or a metric's header to pin it to your home, in your order, or to put it in a section. `P` pins or unpins it at once.
 
-On a dashboard, each block has an "Add to Your space" button in its corner. Pick a section, or name a new one, and whether the block keeps the filters you see now or follows the page's own. The block shows its numbers live in your space, read exactly as on its page.
+In a data app, each block has an "Add to Your space" button in its corner. Pick a section, or name a new one, and whether the block keeps the filters you see now or follows the page's own. The block shows its numbers live in your space, read exactly as on its page.
 
 ## When you can no longer open something
 
@@ -31,8 +31,8 @@ Something you saved or pinned that you can no longer open shows as "No longer av
 
 Each section and each item has a menu: Move up, Move down, move to another section, Rename and Remove. Removing a section moves what it held up a level, and Undo brings it back. The menus work the same on a phone.
 
-## Keep a view of a dashboard
+## Keep a view of a data app
 
-On a dashboard, "Save view" keeps the period, the comparison and every filter under a name. It shows as a tab beside Default, so one click brings it back. "Delete view" offers Undo.
+In a data app, "Save view" keeps the period, the comparison and every filter under a name. It shows as a tab beside Default, so one click brings it back. "Delete view" offers Undo.
 
 You can keep up to 100 views. Delete one to save another.

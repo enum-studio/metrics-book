@@ -11,7 +11,7 @@ Two things changed. Agent harnesses such as Claude Code can now work in a reposi
 
 Done right, an agent is now better at helping a person act on data than that person is at analysing it alone. So most analysis becomes a conversation: you ask, the agent queries, explains and suggests the change.
 
-That does not remove dashboards. You still want a few reports that show where you stand at a glance, and Metrics Book keeps them, as anfra reports in git. The deep questions are where the agent takes over.
+You still want to see where you stand at a glance, and to act on it. For that, Metrics Book has data apps: small apps built around one team's job, kept as files in git. The deep questions are where the agent takes over.
 
 ## So the stack under BI should change too
 

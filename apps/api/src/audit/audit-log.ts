@@ -36,6 +36,24 @@ export type AuditEvent = {
    */
   masking?: { unmasked: readonly string[]; masked: readonly string[] };
   /**
+   * The number whose rows a query lists: its metric, the part listed and its
+   * filters. Kept in the row's `after` column as rows_behind, because a
+   * query's hash does not tell an admin whose rows were listed. A filter on a
+   * field with a policy tag keeps its name and leaves its values out.
+   */
+  rowsBehind?: {
+    metric: string;
+    part: string;
+    filters: readonly {
+      field: string;
+      operator: string;
+      /** Absent for a tagged field. */
+      values?: readonly string[];
+      /** How many values it had, when some are left out. */
+      count?: number;
+    }[];
+  };
+  /**
    * The secrets an answer held, by their positions in catalog/secrets.json at
    * this commit, never a name. Kept in the row's `after` column as {commit,
    * secrets}, and taken with the two SECRET_ACTIONS alone.
@@ -284,8 +302,16 @@ export function createAuditLog(auditPool: Pool, accessPool: Pool): AuditLog {
   return log;
 }
 
-/** What a row keeps in `after`: the tags a query read, or the positions of the secrets an answer held. */
-function after({ action, masking, secrets }: AuditEvent): string | null {
+/**
+ * What a row keeps in `after`: the tags a query read and the number whose rows
+ * it lists, or the positions of the secrets an answer held.
+ */
+function after({
+  action,
+  masking,
+  rowsBehind,
+  secrets,
+}: AuditEvent): string | null {
   if (secrets !== undefined) {
     if (!SECRET_ACTIONS.includes(action))
       throw new Error("Only a read of secrets records their positions");
@@ -294,9 +320,20 @@ function after({ action, masking, secrets }: AuditEvent): string | null {
       secrets: secrets.positions,
     });
   }
-  return masking === undefined
+  return masking === undefined && rowsBehind === undefined
     ? null
-    : JSON.stringify({ unmasked: masking.unmasked, masked: masking.masked });
+    : JSON.stringify(
+        {
+          ...(masking && {
+            unmasked: masking.unmasked,
+            masked: masking.masked,
+          }),
+          ...(rowsBehind && { rows_behind: rowsBehind }),
+        },
+        // One value that holds a credential is hashed, not the whole object.
+        (_key, value: unknown) =>
+          typeof value === "string" ? auditValue(value) : value,
+      );
 }
 
 /** One row's values, in the insert's column order. */

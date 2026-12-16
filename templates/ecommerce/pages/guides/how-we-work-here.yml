@@ -9,14 +9,14 @@ sections:
     blocks:
       - prose:
           text: |
-            You see the dashboards, metrics and notes your role allows. If a page or a number
+            You see the data apps, metrics and notes your role allows. If a page or a number
             is missing for you, ask the person who runs Metrics Book for the shop. Tell them
             which page you tried to open and what you needed it for, and they can widen your
             role.
 
             A number hidden from you says so on the page. It is not a mistake, and nothing is
             wrong with your sign-in.
-  - title: Each team starts from its own dashboards
+  - title: Each team starts from its own data apps
     blocks:
       - prose:
           text: |
@@ -38,7 +38,7 @@ sections:
           text: |
             Guides in the left column holds two kinds of help. The Metrics Book section
             explains how the shop makes money and how to read a metric name, in the shop's own
-            words. The other sections show how to use each screen, from reading a dashboard to
+            words. The other sections show how to use each screen, from reading a data app to
             setting an alert.
 
             Open the guide for the screen you are on with the help button at the top of the

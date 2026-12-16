@@ -1,0 +1,60 @@
+/* A number that opens its rows reads as the number it was: the same text, in
+   the same place, underlined under a pointer and on focus. */
+.rows-number {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-feature-settings: inherit;
+  letter-spacing: inherit;
+  text-align: inherit;
+  cursor: pointer;
+}
+
+.rows-number:hover,
+.rows-number:focus-visible {
+  text-decoration: underline;
+  text-decoration-color: var(--mb-ink-muted);
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.2em;
+}
+
+/* A finger gets the whole height of the cell around a short number. */
+@media (pointer: coarse) {
+  .rows-number {
+    position: relative;
+  }
+
+  .rows-number::after {
+    position: absolute;
+    inset: calc(-1 * var(--space-2));
+    content: "";
+  }
+}
+
+/* The tile's control sits in its top corner, over the tile's link, and the
+   label leaves it that room. */
+.rows-button {
+  position: absolute;
+  inset-block-start: calc(var(--mb-density-pad) * 0.75 - 2px);
+  inset-inline-end: calc(var(--mb-density-pad) * 0.5);
+  z-index: 1;
+}
+
+@media (pointer: coarse) {
+  .rows-button {
+    inset-block-start: 0;
+    inset-inline-end: 0;
+  }
+}
+
+[data-kpi-tile]:has(> .rows-button) [data-kpi-label] {
+  padding-inline-end: 1.75rem;
+}
+
+/* On a card a long column name wraps, so a key or a date beside it, which
+   never breaks, keeps its room. */
+[data-rows-panel] .data-table tr.data-row {
+  grid-template-columns: fit-content(45%) minmax(0, 1fr);
+}

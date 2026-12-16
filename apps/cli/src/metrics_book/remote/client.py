@@ -46,6 +46,7 @@ ANONYMOUS_OPERATIONS = frozenset(
         "get_raw_table_profile",
         "get_metric",
         "get_metric_values",
+        "list_metric_rows",
         "get_dataset",
         "get_term",
         "trace_lineage",
