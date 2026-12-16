@@ -4281,6 +4281,10 @@ from runtime resolution to the merge.
   back (`publishedRowPolicies`). This happens before the page is planned, so the
   planner still emits no filtered measure on a ruled dataset. `linkPages` drops
   the same figures, so a block saved by its place is the block the reader saw.
+  A PDF or PowerPoint render leaves out the same figures before it applies the
+  export's pins, so it keeps the rest of their block, as the screen does. It
+  starts from what the requester may describe and query at that moment, and the
+  pins then drop every block that still names a dataset the export did not pin.
   It never sends the whole metric instead, and a failed
   Cerbos call refuses the page and the save. When only links to pages are
   asked for and the decision cannot be read, every limited figure is left out
@@ -4289,8 +4293,8 @@ from runtime resolution to the merge.
   masked field whoever sends it. Residual: a figure on a field with no tag, over a
   dataset with no row rule, shows its values to every reader of the page, as a
   page's prose does. `rest/page-read_security_test.ts`,
-  `rest/pages_security_test.ts` and `services/query-masking_security_test.ts`
-  prove these.
+  `rest/pages_security_test.ts`, `rest/page-export-pdf_security_test.ts` and
+  `services/query-masking_security_test.ts` prove these.
 - **A plan's binding to the recorded columns is kept with its tag catalog,
   14 December 2026.** Every query also bound each column reference of its
   plan to the columns the served run's lineage step recorded
