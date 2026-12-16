@@ -59,6 +59,7 @@ import { anonymousPrincipal } from "./access/anonymous.js";
 import {
   anonymousMayReach,
   isPageExportRequest,
+  isMetricRowsRequest,
   isPageReadRequest,
 } from "./access/anonymous.js";
 import type { AccessManagement } from "./services/access-management.js";
@@ -164,13 +165,18 @@ import type { Logger } from "./log.js";
 import { mcpEndpoint, refuseForeignOrigin } from "./mcp/endpoint.js";
 import { protectedResourceMetadata } from "./mcp/metadata.js";
 import { serverInfo } from "./mcp/server-info.js";
-import { ServiceError, type QueryService } from "./services/query.js";
+import {
+  openPrepaidRead,
+  ServiceError,
+  type QueryService,
+} from "./services/query.js";
 import { meRoutes } from "./rest/me.js";
 import { contractRoutes } from "./rest/contract.js";
 import type { createPreferences } from "./services/preferences.js";
 import { catalogRoutes } from "./rest/catalog.js";
 import { qualityRoutes } from "./rest/quality.js";
 import type { QualityService } from "./services/quality.js";
+import { metricRowsRoutes } from "./rest/metric-rows.js";
 import { metricValuesRoutes } from "./rest/metric-values.js";
 import {
   createMetricValuesService,
@@ -220,11 +226,15 @@ import { modelPreviewRoutes } from "./rest/model-previews.js";
 import { bookRoutes, metricExplainRoutes } from "./rest/book.js";
 import type { BookService } from "./services/book.js";
 import { createMetricExplain } from "./services/metric-explain.js";
+import { createMetricRows } from "./services/metric-rows.js";
+import type { RateLimiter } from "./services/rate-limit.js";
 import { modelProfileRoutes } from "./rest/model-profiles.js";
 import type { createModelProfiles } from "./services/model-profiles.js";
 import type { createModelPreviews } from "./services/model-previews.js";
 
 export type AppDeps = {
+  /** The query service's own limiter: the rows behind a number pay it once a click. */
+  queryLimiter?: RateLimiter;
   myMetrics?: MyMetrics;
   goals?: GoalsService;
   pages?: PageCatalog;
@@ -667,6 +677,7 @@ export function createApp(
         c.req.path === "/api/v1/query" ||
         isPageExportRequest(c.req.method, c.req.path) ||
         isPageReadRequest(c.req.method, c.req.path) ||
+        isMetricRowsRequest(c.req.method, c.req.path) ||
         /^\/api\/v1\/metrics\/[^/]+\/values$/.test(c.req.path) ||
         /^\/api\/v1\/metrics\/[^/]+\/[^/]+\/(?:bridge|drivers)$/.test(
           c.req.path,
@@ -737,6 +748,20 @@ export function createApp(
   // session. Each path is named in public-paths.ts.
   app.route("/", brandRoutes(brand));
 
+  const { queryLimiter } = deps;
+  const metricRows =
+    catalog !== undefined &&
+    deps.queries !== undefined &&
+    queryLimiter !== undefined
+      ? createMetricRows({
+          catalog,
+          queries: deps.queries,
+          links,
+          openRead: (principal) =>
+            openPrepaidRead(queryLimiter, principal, true),
+        })
+      : undefined;
+
   // Behind the gate, and checks its own credential: a Bearer access token.
   app.all(
     MCP_PATH,
@@ -753,6 +778,7 @@ export function createApp(
             queries: deps.queries,
             links,
             reports: deps.reports,
+            ...(metricRows && { metricRows }),
             pageExports: deps.pageExports,
             book: deps.book,
             myMetrics: deps.myMetrics,
@@ -1076,6 +1102,11 @@ export function createApp(
         resources.api,
         createMetricExplain({ catalog, queries: deps.queries }),
       ),
+    );
+  if (metricRows !== undefined)
+    app.route(
+      "/api/v1",
+      metricRowsRoutes(authenticate, resources.api, metricRows),
     );
   if (deps.book !== undefined)
     app.route("/api/v1", bookRoutes(authenticate, resources.api, deps.book));

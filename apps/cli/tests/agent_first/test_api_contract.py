@@ -259,8 +259,11 @@ def test_every_phase_6_operation_has_a_response_contract() -> None:
         "remove_saved_view",
     }
     assert saved_view_operations <= operations
+    rows_operations = {"list_metric_rows"}
+    assert rows_operations <= operations
     phase_6_operations = (
         operations
+        - rows_operations
         - book_operations
         - quality_operations
         - map_operations
@@ -297,6 +300,7 @@ def test_every_phase_6_operation_has_a_response_contract() -> None:
     assert len(phase_6_operations) == 21
     for name in (
         phase_6_operations
+        | rows_operations
         | warehouse_operations
         | (ops_operations - {"ops_metrics"})
         | {"read_audit"}

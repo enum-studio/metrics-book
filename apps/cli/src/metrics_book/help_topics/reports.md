@@ -126,6 +126,11 @@ the reader, so row rules and masks apply. Where the key is masked for them,
 the rows come back hidden or the query is refused: show the group's count and
 say that the rows need another role.
 
+`mb metric rows NAME --from 2026-08-01 --to 2026-08-31 --json` writes that
+query for you. `rows.aql` is the list, and `status` says whether its rows add
+up to the number. Start from it, and keep its key and filters. On a Page
+nothing needs writing: the built-in blocks open the rows on a click.
+
 ### What a report or custom block cannot do
 
 Both run in a sandboxed frame:

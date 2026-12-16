@@ -4,6 +4,7 @@ import type { Principal } from "../access/principal.js";
 import type { AppDeps } from "../app.js";
 import { loggedRefusal, refusalFields } from "../http/refusal-log.js";
 import type { Logger } from "../log.js";
+import type { MetricRows } from "../services/metric-rows.js";
 import { ServiceError, queryDateGrains } from "../services/query.js";
 
 export type ToolServices = Required<
@@ -19,9 +20,11 @@ export type ToolServices = Required<
     | "questions"
     | "syncRequests"
     | "recordService"
-  >;
+  > & { metricRows?: MetricRows };
 export type ToolContext = {
   services: ToolServices;
+  /** This deployment's own origin, for a link an answer carries. */
+  origin?: string;
   tools: Map<string, (input: unknown) => Promise<CallToolResult>>;
   principal: Principal;
   logger: Logger;

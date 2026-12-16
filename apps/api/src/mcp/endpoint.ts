@@ -43,6 +43,7 @@ import { labelTools } from "./tools/labels.js";
 import { policyTagTools } from "./tools/policy-tags.js";
 import { traceLineage } from "./tools/trace-lineage.js";
 import { query, queryToolInput } from "./tools/query.js";
+import { getMetricRows } from "./tools/get-metric-rows.js";
 import { getQueryPage, queryPageInput } from "./tools/get-query-page.js";
 import {
   withQueryResponse,
@@ -181,6 +182,7 @@ export function mcpEndpoint(
       const context: ToolContext = {
         tools: new Map(),
         services,
+        origin,
         principal,
         logger: services.logger,
         requestId: c.get("requestId"),
@@ -200,6 +202,7 @@ export function mcpEndpoint(
         traceLineage,
         query,
         getQueryPage,
+        getMetricRows,
         listReports,
         getReport,
         myMetrics,
@@ -226,6 +229,7 @@ export function mcpEndpoint(
           if (
             isQuery ||
             isPage ||
+            request.params.name === "get_metric_rows" ||
             (principal.kind === "anonymous" &&
               request.params.name === "get_page")
           )

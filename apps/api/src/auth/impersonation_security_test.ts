@@ -657,6 +657,7 @@ it.each(["timeout", "ban", "role_change", "session_end"])(
       ["GET", "/report-frame"],
       ["GET", "/api/v1/query-results/missing.csv"],
       ["POST", "/api/v1/query"],
+      ["POST", "/api/v1/metrics/sales/rows"],
       ["PUT", "/api/v1/me/preferences"],
       ["POST", "/api/auth/impersonation/start"],
       ["POST", "/"],
@@ -797,6 +798,19 @@ it("serves query POST and authenticated CSV with target permissions and no beare
     aql: "explore { measures { total_net_sales_excl_vat } }",
   });
   expect(hidden.status).toBe(404);
+  // Its rows are not listed: the record has no place for the filters.
+  for (const path of ["rows", "owner"]) {
+    const closed = await request(
+      `/api/v1/metrics/sales/${path}`,
+      cookie,
+      "POST",
+      {},
+    );
+    expect(closed.status).toBe(403);
+    expect(await closed.json()).toMatchObject({
+      code: "access.impersonation_read_only",
+    });
+  }
   const readEvents = await owner.query<{
     actor_person_id: string;
     impersonation_id: string | null;

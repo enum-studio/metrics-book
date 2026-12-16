@@ -323,6 +323,7 @@ function start(
       logger,
       gitSha,
       apiKeys: apiKeyRuntime(pool),
+      queryLimiter: createRateLimiter(pool),
       ...(extra.recordService && { recordService: extra.recordService }),
       spa: {
         index: new TextEncoder().encode(
@@ -1460,6 +1461,8 @@ it("walks every registered route and refuses every non-allowlisted route before 
       "GET /api/v1/query-results/:csv_id{[^\\x2f]+\\.csv}",
       "GET /api/v1/query-results/:id",
       "POST /api/v1/query",
+      // Queries of the visitor's own, as POST /api/v1/query.
+      "POST /api/v1/metrics/:name/rows",
       "GET /api/v1/reports",
       "GET /api/v1/reports/:path{.+\\.html}",
       "GET /api/v1/reports/:path{.+\\.html}/definition",
@@ -1514,8 +1517,14 @@ it("walks every registered route and refuses every non-allowlisted route before 
     "/api/v1/pages/folder/page/actions",
     "/api/v1/pages/folder/page/export/extra",
     "/api/v1/page-export-render/exchange",
+    "/api/v1/metrics/sample",
+    "/api/v1/metrics/sample/owner",
+    "/api/v1/metrics/sample/rows/extra",
+    "/api/v1/metrics/sample/more/rows",
   ])
-    expect(anonymousMayReach("POST", candidate)).toBe(false);
+    expect(anonymousMayReach("POST", candidate), candidate).toBe(false);
+  for (const verb of ["GET", "PUT", "PATCH", "DELETE"])
+    expect(anonymousMayReach(verb, "/api/v1/metrics/sample/rows")).toBe(false);
   expect(
     (
       await app.request("/api/v1/me/preferences", {

@@ -280,6 +280,7 @@ const app = createApp({
   ...deps,
   pageRead: { start: unreachable },
   openedPages: { record: unreachable },
+  queryLimiter: createRateLimiter(pool),
 });
 const FONT = "acme-400.woff2";
 const FONT_PATH = `/brand/fonts/${FONT}`;
@@ -858,6 +859,7 @@ const PINNED_REST_PATHS: readonly string[] = [
   "/api/v1/metrics/:name",
   "/api/v1/metrics/:name/owner",
   "/api/v1/metrics/:name/owners",
+  "/api/v1/metrics/:name/rows",
   "/api/v1/metrics/:name/values",
   "/api/v1/metrics/owners",
   "/api/v1/openapi.json",
@@ -973,7 +975,10 @@ describe("every REST endpoint", () => {
     // 147: /api/v1/catalog/models/:name/pages, the pages that use a model. The
     // walk above proves it refuses without a credential, and
     // services/catalog-facts_security_test.ts which pages it names to whom.
-    expect(paths.size).toBe(147);
+    // 148: /api/v1/metrics/:name/rows, the rows behind a number. The walk above
+    // proves it refuses without a credential, and
+    // services/metric-rows_security_test.ts who may list which rows.
+    expect(paths.size).toBe(148);
     for (const path of [
       "/api/v1/cache",
       "/api/v1/alerts",
@@ -1025,6 +1030,7 @@ describe("every REST endpoint", () => {
     expect(paths.has("/api/v1/me/preferences")).toBe(true);
     expect(paths.has("/api/v1/catalog/tree")).toBe(true);
     expect(paths.has("/api/v1/metrics/:name/values")).toBe(true);
+    expect(paths.has("/api/v1/metrics/:name/rows")).toBe(true);
     expect(paths.has("/api/v1/metrics/:dataset/:metric/bridge")).toBe(true);
     expect(paths.has("/api/v1/metrics/:dataset/:metric/drivers")).toBe(true);
     expect(paths.has("/api/v1/book")).toBe(true);
@@ -1105,6 +1111,7 @@ it("walks every route group mounted by app.ts", () => {
     modelPreviewRoutes: "/api/v1/catalog/models/:name/preview",
     modelProfileRoutes: "/api/v1/catalog/models/:name/profile",
     metricValuesRoutes: "/api/v1/metrics/:name/values",
+    metricRowsRoutes: "/api/v1/metrics/:name/rows",
     metricExplainRoutes: "/api/v1/metrics/:dataset/:metric/bridge",
     bookRoutes: "/api/v1/book",
     queryRoutes: "/api/v1/query",
