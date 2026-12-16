@@ -34,6 +34,12 @@ import type { RateLimiter } from "./rate-limit.js";
 import type { Secrets } from "./secrets.js";
 import type { AheadRequest } from "./compile-ahead.js";
 
+/**
+ * A query that anfra has not answered in this long is given up on. Postgres
+ * ends one after the same time (READ_TIMEOUT_MS in the runner's postgres.py);
+ * raise both together.
+ */
+export const ANFRA_TIMEOUT_MS = 30_000;
 /** How long closing waits for kept answers still being written or dropped. */
 const CLOSE_FLUSH_MS = 3_000;
 
@@ -103,7 +109,7 @@ export function createOpsRuntime(deps: {
       admitWarehouseQuery: deps.admitWarehouseQuery,
       anfraUrl: deps.anfraUrl,
       weekStarts: deps.weekStarts,
-      timeoutMs: 30_000,
+      timeoutMs: ANFRA_TIMEOUT_MS,
       logger: deps.logger,
     }),
   );

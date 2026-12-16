@@ -12251,6 +12251,7 @@ export interface operations {
             description: string | null;
             dimensions: {
               aliases: string[];
+              details?: string;
               from_template: boolean;
               id: string;
               /** @enum {string} */
@@ -12307,6 +12308,7 @@ export interface operations {
                 | "report";
               labels?: string[];
               name: string;
+              not_the_same_as?: string;
               summary: string;
             }[];
             models: {
@@ -26882,6 +26884,7 @@ export interface operations {
                 | "page";
               labels?: string[];
               name: string;
+              not_the_same_as?: string;
               score: number;
               summary: string;
             }[];

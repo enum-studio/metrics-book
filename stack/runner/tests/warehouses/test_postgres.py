@@ -186,6 +186,7 @@ def test_anfra_logs_in_as_the_reader_from_a_file_with_no_password(
         "data_sources": {
             "serve": {
                 "type": "postgresql",
+                "settings": {"statement_timeout_ms": 30_000},
                 "connection": {
                     "host": "127.0.0.1",
                     "port": postgres_warehouse.port,
