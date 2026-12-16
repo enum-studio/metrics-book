@@ -37,6 +37,7 @@ import { adminPeopleRoutes } from "./admin-people.js";
 const routes = [
   ["GET", "/admin/people"],
   ["GET", "/admin/access/roles"],
+  ["GET", "/admin/people/missing_person/access"],
   ["POST", "/admin/access-test"],
   ["GET", "/admin/service-accounts"],
   ["GET", "/admin/policy-tags/matrix_tag/people"],

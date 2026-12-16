@@ -105,7 +105,13 @@ const NOTHING: Role = {
   reports: [],
   actions: [],
   record_types: [],
+  target_folders: [],
   policy_tags: [],
+  source: "project",
+  scope: null,
+  people: 0,
+  invited: 0,
+  service_accounts: 0,
 };
 const meaning = (over: Partial<Role>) => {
   const role = { ...NOTHING, ...over };

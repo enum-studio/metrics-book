@@ -116,10 +116,9 @@ to others, that rule must be added first.
 
 ## What it means elsewhere
 
-- **`mb`**: `mb access roles` gains `list`, `show`, `create`, `update` and
-  `delete`, with `--json` and `--dry-run`. Writing needs the same one-hour
-  `access:write` sign-in. `mb access person` shows the same rights and reasons
-  as the panel. Role names typed by hand still work.
+- **`mb`**: whatever the page can do, `mb` can do too (the table below).
+  Writing needs the same one-hour `access:write` sign-in. Role names typed by
+  hand still work.
 - **API**: the list of roles says where each comes from, its scope and how many
   people hold it. A person's answer holds their rights and the reason for each.
   Both are additions. Writing a role is new.
@@ -131,6 +130,25 @@ to others, that rule must be added first.
 - **Existing projects**: no change to files or assignments. Only "All folders"
   needs `mb access policies sync`, and the form leaves it out until then.
 - **Backup**: the new table joins the restore check's list.
+
+### The page and `mb` can do the same
+
+Each pull request below brings both sides.
+
+| On the page | In `mb` |
+|---|---|
+| People, with what each has on top of the role | `mb access people list` |
+| One person: what they can do, and what gives it | `mb access people explain ADDRESS` |
+| Add a person | `mb access invitations create` |
+| Give or take one role or right, and see what changes first | `mb access give` and `mb access take`, with `--dry-run` |
+| Suspend, title, remove | `mb access people suspend`, `mb access title`, `mb access assignments revoke` |
+| Roles, and who has each | `mb access roles list` and `show` |
+| Create, change or delete a role | `mb access roles create`, `update` and `delete` |
+| Policy tags, and who sees each | `mb access tags list` and `show` |
+| Sign-in rules | `mb access assignments` |
+
+Impersonation is the one exception. It stays in the browser, as
+`docs/decisions/people_access.md` decides.
 
 ## The references, and what each one gives us
 

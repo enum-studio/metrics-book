@@ -178,7 +178,13 @@ const ROLE = {
   reports: [],
   actions: [],
   record_types: [],
+  target_folders: [],
   policy_tags: [],
+  source: "project" as const,
+  scope: null,
+  people: 0,
+  invited: 0,
+  service_accounts: 0,
 };
 const ROLES = {
   datasets: 4,

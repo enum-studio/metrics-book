@@ -1654,7 +1654,18 @@ file and grants no read or write operation.
   names no person. It asks about at most 100 roles, four at a time, answers
   one person at most 20 times a minute, and shares one run between calls that
   overlap, since the answer never depends on who asked. A Cerbos failure
-  refuses the answer.
+  refuses the answer. Beside each role it counts the people, open invitations
+  and service accounts that hold it, and says whether the name comes from the
+  core, the project, a restricted domain, a policy tag or a metric folder.
+- What one person can do. `GET /admin/people/{id}/access` needs the same admin
+  person and `read_access`, and each read names the person's id in the audit.
+  It takes the roles and attributes `access_person` gives the person's next
+  request, asks Cerbos what they open together and what each role opens alone,
+  and shows the rules that give them. It decides nothing and grants nothing; a
+  suspended person holds no role and opens nothing. An id that is nobody's
+  answers 404 before Cerbos is asked, and a Cerbos failure refuses the answer.
+  One person asks at most 60 times a minute. An address never goes in the path:
+  `mb access people explain ADDRESS` finds the id in the people list.
 - People, access tests and own connections. The people and service-account
   reads and address-only access test require an admin person through Cerbos
   `read_audit`; service accounts are refused before lookup. Sign-in events

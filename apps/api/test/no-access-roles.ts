@@ -1,10 +1,33 @@
-import type { AccessRoles } from "../src/services/access-roles.js";
+import type { AccessRolesReader } from "../src/services/access-roles.js";
 
 /** For an app whose test is not about what each role opens. */
-export const noAccessRoles = (): Promise<AccessRoles> =>
-  Promise.resolve({
-    roles: [],
-    datasets: 0,
-    restricted_datasets: 0,
-    truncated: false,
-  });
+export const noAccessRoles: AccessRolesReader = {
+  list: () =>
+    Promise.resolve({
+      roles: [],
+      datasets: 0,
+      restricted_datasets: 0,
+      truncated: false,
+    }),
+  held: () =>
+    Promise.resolve({
+      roles: [],
+      together: {
+        admin_actions: [],
+        ops_actions: [],
+        datasets: 0,
+        restricted_datasets: 0,
+        restricted_domains: [],
+        pages: [],
+        reports: [],
+        actions: [],
+        record_types: [],
+        target_folders: [],
+        policy_tags: [],
+      },
+      hidden_policy_tags: [],
+      datasets: 0,
+      restricted_datasets: 0,
+      truncated: false,
+    }),
+};

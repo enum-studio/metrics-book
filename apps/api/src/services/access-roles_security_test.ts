@@ -7,7 +7,7 @@ import {
   createAuthorizer,
 } from "../access/authorize.js";
 import type { ReportCatalog } from "../access/report-catalog.js";
-import { createAccessRoles, ROLE_LIMIT } from "./access-roles.js";
+import { createAccessRoles, folderRoles, ROLE_LIMIT } from "./access-roles.js";
 
 /**
  * As the catalog sends them: one open dataset, one of finance, the domain the
@@ -43,6 +43,12 @@ const reports = new Map([
   ],
 ]) as unknown as ReportCatalog;
 
+const access = {
+  serviceAccounts: new Map([
+    ["crm", { name: "crm", roles: ["pii_reader", "held_role"] }],
+  ]),
+} as unknown as Parameters<typeof createAccessRoles>[0]["access"];
+
 let isolated: Awaited<ReturnType<typeof createCliDatabase>>;
 let owner: pg.Pool;
 let pool: pg.Pool;
@@ -56,7 +62,8 @@ const rolesOf = (authorizer: Authorizer) =>
     },
     pages,
     reports,
-  })();
+    access,
+  });
 
 beforeAll(async () => {
   isolated = await createCliDatabase();
@@ -84,7 +91,7 @@ afterAll(async () => {
 });
 
 it("says what each role opens by itself, as the policies decide it", async () => {
-  const answer = await rolesOf(createAuthorizer(cerbosUrl()));
+  const answer = await rolesOf(createAuthorizer(cerbosUrl())).list();
   const by = Object.fromEntries(answer.roles.map((each) => [each.role, each]));
   expect(Object.keys(by)).toEqual([
     "admin",
@@ -139,7 +146,13 @@ it("says what each role opens by itself, as the policies decide it", async () =>
       reports: [],
       actions: [],
       record_types: [],
+      target_folders: [],
       policy_tags: [],
+      source: "project",
+      scope: null,
+      people: 0,
+      invited: 0,
+      service_accounts: 0,
     },
   ]);
   expect(by.viewer?.heading).toBeNull();
@@ -183,11 +196,14 @@ it("asks as a person who holds that role alone, and refuses when Cerbos does not
       return Promise.resolve(resources.map(() => false));
     },
   };
-  const answer = await rolesOf(none);
+  const answer = await rolesOf(none).list();
   expect(asked.size).toBe(answer.roles.length);
   expect(answer.roles.every((each) => each.datasets === 0)).toBe(true);
   await expect(
-    rolesOf({ ...none, authorize: () => Promise.reject(new Error("down")) }),
+    rolesOf({
+      ...none,
+      authorize: () => Promise.reject(new Error("down")),
+    }).list(),
   ).rejects.toThrow("down");
 });
 
@@ -205,12 +221,165 @@ it("shares one run between calls that overlap, and asks again after it", async (
     datasets: { names: () => [], attributes: () => Promise.resolve(null) },
     pages,
     reports,
+    access,
   });
-  const [one, two] = await Promise.all([roles(), roles()]);
+  const [one, two] = await Promise.all([roles.list(), roles.list()]);
   expect(two).toBe(one);
   const once = calls;
-  await roles();
+  await roles.list();
   expect(calls).toBe(2 * once);
+});
+
+it("says where each role's name comes from, and how many hold it", async () => {
+  await owner.query(`insert into "user"(id,name,email,provider,email_verified_at_sign_in,banned,ban_reason) values
+    ('lead','Lead','lead@example.net','dev',true,false,null),
+    ('both','Both','both@example.net','dev',true,false,null),
+    ('gone','Gone','gone@example.net','dev',true,true,'Test suspension')`);
+  await owner.query(`insert into access_assignment(email,provider,roles,state,created_by,accepted_user_id,accepted_at,expires_at) values
+    ('lead@example.net','dev','{finance_viewer}','active','test','lead',now(),null),
+    ('both@example.net','dev','{finance_viewer,pii_reader}','active','test','both',now(),null),
+    ('gone@example.net','dev','{finance_viewer}','active','test','gone',now(),null),
+    ('soon@example.net','dev','{finance_viewer}','pending','test',null,null,now() + interval '1 day')`);
+  const { roles } = await rolesOf(createAuthorizer(cerbosUrl())).list();
+  const origin = Object.fromEntries(
+    roles.map((each) => [each.role, [each.source, each.scope]]),
+  );
+  expect(origin).toEqual({
+    admin: ["core", null],
+    viewer: ["core", null],
+    ops_reader: ["core", null],
+    sales: ["project", null],
+    board_member: ["project", null],
+    order_editor: ["project", null],
+    finance_viewer: ["restricted_data", "finance"],
+    pii_reader: ["hidden_values", "pii"],
+    held_role: ["assignment", null],
+  });
+  const held = (role: string) => {
+    const found = roles.find((each) => each.role === role);
+    return [found?.people, found?.invited, found?.service_accounts];
+  };
+  // The suspended person has no role now, and the invited one not yet.
+  expect(held("finance_viewer")).toEqual([2, 1, 0]);
+  expect(held("pii_reader")).toEqual([1, 0, 1]);
+  expect(held("board_member")).toEqual([0, 0, 0]);
+});
+
+it("names the roles that own a folder as the catalog does", () => {
+  expect(folderRoles("sales.orders")).toEqual([
+    ["sales_budget_owner", "sales"],
+    ["sales__orders_budget_owner", "sales.orders"],
+  ]);
+  for (const tagged of ["", "Sales", "sales__x", "sales_", "sales..x", "1x"])
+    expect(folderRoles(tagged)).toEqual([]);
+});
+
+it("gives a folder's targets to its role alone, and only where the policies do", async () => {
+  await owner.query(
+    `insert into catalog_node (id, kind, layer, name, dataset, datasets, attrs) values
+      ('metric:sales.orders', 'metric', 'semantic', 'orders', 'sales', '{sales}',
+       '{"tags":["domain:sales.orders","label:finance.x"]}'),
+      ('metric:sales.doubled', 'metric', 'semantic', 'doubled', 'sales', '{sales}',
+       '{"tags":["domain:twice"]}')`,
+  );
+  const owned = {
+    ...pages,
+    actions: [
+      {
+        name: "set_budget",
+        roles: ["sales_budget_owner", "sales__orders_budget_owner"],
+        target: { records: "budget" },
+      },
+    ],
+    record_types: [
+      {
+        name: "budget",
+        edit: "owner",
+        owners_from: ["domain"],
+        attach: {
+          date: "period",
+          metrics: [
+            { dataset: "sales", metric: "orders" },
+            { dataset: "sales", metric: "doubled" },
+            { dataset: "profit", metric: "doubled" },
+          ],
+        },
+      },
+    ],
+  } as unknown as typeof pages;
+  const reader = createAccessRoles({
+    pool,
+    authorizer: createAuthorizer(cerbosUrl()),
+    datasets: {
+      names: () => Object.keys(DATASETS),
+      attributes: (id) => Promise.resolve(DATASETS[id] ?? null),
+    },
+    pages: owned,
+    reports,
+    access,
+  });
+  const { roles } = await reader.list();
+  const folders = roles.filter((each) => each.source === "target_folder");
+  // The label names no folder, and neither does a metric of two datasets.
+  expect(folders.map((each) => [each.role, each.target_folders])).toEqual([
+    ["sales__orders_budget_owner", ["sales.orders"]],
+    ["sales_budget_owner", ["sales"]],
+  ]);
+  expect(roles.slice(-2)).toEqual(folders);
+  expect(
+    roles
+      .filter((each) => each.record_types.includes("budget"))
+      .map(({ role }) => role),
+  ).toEqual(["admin"]);
+
+  const person = {
+    id: "lead",
+    roles: ["finance_viewer", "sales_budget_owner", "viewer"],
+    attributes: { department: ["finance"] },
+  };
+  const answer = await reader.held(person);
+  expect(answer.together).toMatchObject({
+    datasets: 2,
+    restricted_domains: ["finance"],
+    target_folders: ["sales"],
+    policy_tags: [],
+    admin_actions: [],
+  });
+  expect(answer.hidden_policy_tags).toEqual(["pii"]);
+  expect(
+    answer.roles.map((each) => [each.role, each.datasets, each.target_folders]),
+  ).toEqual([
+    ["finance_viewer", 1, []],
+    ["sales_budget_owner", 0, ["sales"]],
+    ["viewer", 1, []],
+  ]);
+  // A person with no role opens nothing but what is for everyone.
+  expect(
+    (await reader.held({ id: "none", roles: [], attributes: {} })).together,
+  ).toMatchObject({ datasets: 0, policy_tags: [], target_folders: [] });
+
+  // A policy that gives a folder's role nothing shows nothing.
+  const cerbos = createAuthorizer(cerbosUrl());
+  const asked: unknown[] = [];
+  const refused = await createAccessRoles({
+    pool,
+    authorizer: {
+      ...cerbos,
+      authorize: (principal, action, resources) => {
+        asked.push(principal.attributes);
+        return Promise.resolve(resources.map(() => false));
+      },
+    },
+    datasets: { names: () => [], attributes: () => Promise.resolve(null) },
+    pages: owned,
+    reports,
+    access,
+  }).held(person);
+  expect(refused.together.target_folders).toEqual([]);
+  // Every question carries the person's own attributes.
+  expect(new Set(asked.map((each) => JSON.stringify(each)))).toEqual(
+    new Set([JSON.stringify(person.attributes)]),
+  );
 });
 
 it("describes a bounded number of roles, the core's own first, and says when some are left out", async () => {
@@ -225,7 +394,7 @@ it("describes a bounded number of roles, the core's own first, and says when som
     authorize: (_principal, _action, resources) =>
       Promise.resolve(resources.map(() => false)),
   };
-  const answer = await rolesOf(none);
+  const answer = await rolesOf(none).list();
   expect(answer.truncated).toBe(true);
   expect(answer.roles).toHaveLength(ROLE_LIMIT);
   expect(answer.roles.slice(0, 3).map(({ role }) => role)).toEqual([

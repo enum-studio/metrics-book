@@ -1060,6 +1060,7 @@ const app = createApp({
       datasets: catalog,
       pages,
       reports,
+      access: config.access,
     }),
     authorizer,
     adminActions,

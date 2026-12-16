@@ -1,11 +1,16 @@
 import json
 from pathlib import Path
+from types import SimpleNamespace
+from typing import cast
 
 import pytest
 from typer.testing import CliRunner
 
 from metrics_book.cli import app
-from metrics_book.remote import store
+from metrics_book.output.refusal import RefusalError
+from metrics_book.remote import JsonObject, store
+from metrics_book.remote.access import person_id, person_text
+from metrics_book.remote.client import ApiClient
 
 ASSIGNMENT = "f6cce546-f39c-444e-9d01-65ab4af16c7a"
 
@@ -160,3 +165,81 @@ def test_access_local_preview_and_help_exclude_remote_url() -> None:
         assert "a@example.com" not in result.stdout
         if command == "recover-admin":
             assert "Operator recovery" not in result.stdout
+
+
+RIGHTS: JsonObject = {
+    "admin_actions": [],
+    "ops_actions": [],
+    "datasets": 0,
+    "restricted_datasets": 0,
+    "restricted_domains": [],
+    "pages": [],
+    "reports": [],
+    "actions": [],
+    "record_types": [],
+    "target_folders": [],
+    "policy_tags": [],
+}
+
+
+def test_person_text_names_the_roles_that_give_each_right() -> None:
+    data: JsonObject = {
+        "email": "dina@example.com",
+        "suspended": False,
+        "datasets": 9,
+        "roles": [
+            {**RIGHTS, "role": "viewer", "datasets": 7},
+            {
+                **RIGHTS,
+                "role": "sales_budget_owner",
+                "target_folders": ["sales"],
+            },
+            {**RIGHTS, "role": "email_reader", "policy_tags": ["email"]},
+        ],
+        "together": {
+            **RIGHTS,
+            "datasets": 7,
+            "target_folders": ["sales"],
+            "policy_tags": ["email", "pay"],
+        },
+        "hidden_policy_tags": ["salary"],
+        "attributes": {"markets": ["dk", "se"]},
+    }
+    assert person_text(data).splitlines() == [
+        "dina@example.com",
+        "Roles: viewer, sales_budget_owner, email_reader",
+        "Reads datasets: 7 of 9 (viewer)",
+        "Sees hidden values: email (email_reader)",
+        "Sees hidden values: pay (several roles together)",
+        "Sets targets for: sales (sales_budget_owner)",
+        "Hidden from them: salary",
+        "Only these rows: markets dk, se",
+    ]
+
+
+def test_person_id_finds_an_address_on_a_later_page_and_sends_it_nowhere() -> None:
+    pages = {
+        None: {"people": [{"id": None, "email": "a@x.test"}], "next_cursor": "two"},
+        "two": {
+            "people": [{"id": "person_1", "email": "Dina@x.test"}],
+            "next_cursor": None,
+        },
+    }
+    asked: list[dict[str, str]] = []
+
+    class Client:
+        def call(self, operation: str, *, parameters: dict[str, str]) -> object:
+            assert operation == "list_people"
+            asked.append(dict(parameters))
+            return SimpleNamespace(data=pages[parameters.get("cursor")])
+
+    client = cast(ApiClient, Client())
+    assert person_id(client, "person_1") == "person_1"
+    assert asked == []
+    assert person_id(client, "dina@x.test") == "person_1"
+    assert "dina" not in str(asked).casefold()
+    # An address without an account is refused, as nobody has an ID for it.
+    for missing in ("a@x.test", "nobody@x.test"):
+        with pytest.raises(RefusalError) as refused:
+            person_id(client, missing)
+        assert refused.value.refusals[0].code == "access.target_unavailable"
