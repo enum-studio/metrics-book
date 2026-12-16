@@ -73,13 +73,13 @@ function draw(current: number, previous: number) {
   // The block runs as a script in its frame: run it in this page, in a
   // scope of its own so each run can declare its names again.
   runInThisContext(`(() => {\n${script}\n})();`);
-  // The x-axis dates: the 11 px labels drawn without a vertical nudge.
-  return [...document.querySelectorAll('g[font-size="11"] > text')]
+  // The x-axis dates: the axis labels drawn without a vertical nudge.
+  return [...document.querySelectorAll("g.mb-chart-axis > text")]
     .filter((text) => !text.hasAttribute("dy"))
     .map((text) => {
       const x = Number(text.getAttribute("x"));
-      // About 6 px a character at 11 px, wider than the real glyphs.
-      const size = text.textContent.length * 6;
+      // About 6.6 px a character at 12 px, wider than the real glyphs.
+      const size = text.textContent.length * 6.6;
       return text.getAttribute("text-anchor") === "end"
         ? { from: x - size, to: x }
         : { from: x - size / 2, to: x + size / 2 };

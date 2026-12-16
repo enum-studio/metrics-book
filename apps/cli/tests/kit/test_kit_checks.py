@@ -91,7 +91,9 @@ def found(css: str) -> list[tuple[str, object, object]]:
             "var(--mb-font-text), or var(--mb-font-numbers) for figures",
         ),
         ("font-weight: 300;", "kit.literal.weight", "300", "400"),
-        ("font-weight: bolder;", "kit.literal.weight", "bolder", "700"),
+        ("font-weight: bolder;", "kit.literal.weight", "bolder", "600"),
+        ("font-weight: 700;", "kit.literal.weight", "700", "600"),
+        ("font-weight: 550;", "kit.literal.weight", "550", "500"),
         (
             "transition: opacity 150ms ease-out;",
             "kit.literal.motion",
@@ -132,8 +134,8 @@ def test_each_check_warns_a_literal_with_the_nearest_token(
         "box-shadow: inset 0 -1px 0 var(--mb-border);",
         "font-family: var(--mb-font-numbers);",
         "font-family: inherit;",
-        "font-weight: 550;",
-        "font-weight: bold;",
+        "font-weight: 500;",
+        "stroke: var(--mb-surface);",
         "font-weight: normal;",
         "transition: opacity var(--mb-duration-short) var(--mb-ease);",
         "transition: opacity var(--mb-duration-medium);",
@@ -407,7 +409,10 @@ def test_a_scroll_driven_animation_is_not_a_motion_literal() -> None:
             [("kit.literal.weight", "300", "400")],
         ),
         ("font: 600 var(--mb-type-ui)/1.4 var(--mb-font-numbers);", []),
-        ("font: bold var(--mb-type-body) / 1.5 var(--mb-font-text);", []),
+        (
+            "font: bold var(--mb-type-body) / 1.5 var(--mb-font-text);",
+            [("kit.literal.weight", "bold", "600")],
+        ),
         ("font: inherit;", []),
         ("font: caption;", []),
         ("font: var(--own-font);", []),
@@ -657,3 +662,130 @@ def test_a_state_layers_content_through_an_own_property_is_left_out() -> None:
     assert [(f.refusal.code, f.refusal.value) for f in check_text(text, "a.html")] == [
         ("kit.role.property", "ink")
     ]
+
+
+def drawn(script: str) -> list[tuple[int | None, str, object, object]]:
+    return [
+        (f.line, f.refusal.code, f.refusal.value, f.refusal.suggestion)
+        for f in check_text(script, "blocks/a.js")
+    ]
+
+
+@pytest.mark.parametrize(
+    ("script", "expected"),
+    [
+        (
+            'node("text", { x: 1, "font-size": 12, fill: ink }, name);',
+            [("kit.literal.size", "12", "var(--mb-type-meta)")],
+        ),
+        (
+            "label.setAttribute('font-size', 11);",
+            [("kit.literal.size", "11", "var(--mb-type-label)")],
+        ),
+        (
+            'g.innerHTML = `<text x="1" font-size="14px">A</text>`;',
+            [("kit.literal.size", "14px", "var(--mb-type-ui)")],
+        ),
+        (
+            'node("text", { "font-size": wide ? 13 : "var(--mb-type-meta)" });',
+            [("kit.literal.size", "13", "var(--mb-type-ui)")],
+        ),
+        (
+            'node("text", { "font-weight": 700 });',
+            [("kit.literal.weight", "700", "600")],
+        ),
+        (
+            'node("text", { "font-family": "Arial" });',
+            [
+                (
+                    "kit.literal.font",
+                    "Arial",
+                    "var(--mb-font-text), or var(--mb-font-numbers) for figures",
+                )
+            ],
+        ),
+        (
+            'node("text", { font: "600 12px var(--mb-font-text)" });',
+            [("kit.literal.size", "12px", "var(--mb-type-meta)")],
+        ),
+        # What the kit sets, or what is only known at run time.
+        ('node("text", { class: "mb-chart-value" });', []),
+        ('node("text", { "font-size": "var(--mb-type-meta)" });', []),
+        ('node("text", { "font-weight": 600, "font-size": size });', []),
+        ('node("text", { "stroke-width": 12, "data-font": "Arial" });', []),
+        ("const css = `.a { font: 400 var(--mb-type-ui) var(--mb-font-text) }`;", []),
+    ],
+)
+def test_a_chart_drawn_in_script_takes_its_text_from_the_kit(
+    script: str, expected: list[tuple[str, str, str]]
+) -> None:
+    assert [each[1:] for each in drawn(script)] == expected
+
+
+def test_a_stylesheet_written_in_script_is_read_at_its_own_lines() -> None:
+    script = """const look = new CSSStyleSheet();
+look.replaceSync(`
+.bar { width: ${size}px; margin: 10px; }
+.${name} b { font-weight: 700; }
+`);
+caption.textContent = `Sold: ${count}`;
+"""
+
+    assert drawn(script) == [
+        (3, "kit.literal.space", "10px", "var(--mb-space-2)"),
+        (4, "kit.literal.weight", "700", "600"),
+    ]
+
+
+STRETCHED = "kit.chart.stretched"
+
+
+@pytest.mark.parametrize(
+    ("script", "refused"),
+    [
+        (
+            '<svg viewBox="0 0 760 280" width="100%"><text x="1">A</text></svg>',
+            True,
+        ),
+        (
+            "<style>.plot { width: 100% }</style>"
+            '<svg class="plot" viewBox="0 0 760 280"><text>A</text></svg>',
+            True,
+        ),
+        (
+            'const plot = node("svg", { viewBox: "0 0 760 280", width: "100%" });'
+            'plot.append(node("text", {}, name));',
+            True,
+        ),
+        (
+            'const plot = node("svg", { width: "100%" });'
+            'plot.setAttribute("viewBox", "0 0 760 280");'
+            'plot.append(node("text", {}, name));',
+            True,
+        ),
+        # Measured, at its own size, without text, or an icon.
+        (
+            'const plot = node("svg", { width: "100%" });'
+            'plot.setAttribute("viewBox", `0 0 ${width} ${height}`);'
+            'plot.append(node("text", {}, name));',
+            False,
+        ),
+        ('<svg viewBox="0 0 760 280" width="760"><text>A</text></svg>', False),
+        ('<svg viewBox="0 0 760 280" width="100%"><path d="M0 0" /></svg>', False),
+        (
+            'node("svg", { viewBox: "0 0 24 24", width: "100%" });'
+            'node("text", {}, name);',
+            False,
+        ),
+    ],
+)
+def test_a_chart_whose_text_would_scale_with_the_window_refuses(
+    script: str, refused: bool
+) -> None:
+    assert [each[1] for each in drawn(script)] == ([STRETCHED] if refused else [])
+
+
+def test_every_chart_text_class_passes_the_kits_own_check() -> None:
+    kit = (Path(__file__).resolve().parents[4] / "packages/kit/kit.css").read_text()
+    for name in ("headline", "value", "label", "axis"):
+        assert f".mb-chart-{name}" in kit

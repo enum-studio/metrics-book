@@ -48,6 +48,7 @@ app = typer.Typer(
         codes.KIT_LITERAL_FOCUS,
         codes.KIT_LITERAL_MOTION,
         codes.KIT_ROLE_PROPERTY,
+        codes.KIT_CHART_STRETCHED,
         codes.KIT_COMPOSE_KPI_ROW,
         codes.KIT_COMPOSE_GLOW,
         codes.KIT_COMPOSE_PRIMARY,
@@ -57,17 +58,16 @@ app = typer.Typer(
 def check(json_output: JsonOption = False) -> None:
     """Run only the kit's file checks on every report and custom block.
 
-    A literal, a misused role or a composition refuses, and the command exits 1.
-    Each refusal carries `code`, `field` (the file, the line and the selector),
-    `value` (the literal, the role or the count), `rule` and a `suggestion`
-    naming the nearest token. The refusing codes: kit.literal.size, .space,
-    .radius, .shadow, .font, .weight, .focus, .motion, kit.role.property,
+    A literal, a misused role or a composition refuses, and the command exits 1. Each
+    refusal carries `code`, `field` (the file, the line and the selector), `value`
+    (the literal, the role or the count), `rule` and a `suggestion` naming the nearest
+    token. The refusing codes: kit.literal.size, .space, .radius, .shadow, .font,
+    .weight, .focus, .motion, kit.role.property, kit.chart.stretched,
     kit.compose.kpi_row (a page), kit.compose.glow (a report, block or page),
-    kit.compose.primary (a report or block) and kit.file.encoding (a file that
-    is not UTF-8, which the kit cannot check; save it as UTF-8). One is a
-    warning and leaves the exit at 0: kit.variant.stale (a kit component's
-    data- variant attribute in a report that differs from the look, with the
-    look's value as the suggestion).
+    kit.compose.primary (a report or block) and kit.file.encoding (a file that is not
+    UTF-8, which the kit cannot check; save it as UTF-8). One is a warning and leaves
+    the exit at 0: kit.variant.stale (a kit component's data- variant attribute in a
+    report that differs from the look, with the look's value as the suggestion).
     With --json, `warnings` holds each warning with `file`, `line` and `what`
     besides its code, and `refusals_by_code` and `warnings_by_code` count them.
     `mb upgrade` rewrites an exact type-size or space literal to its token and

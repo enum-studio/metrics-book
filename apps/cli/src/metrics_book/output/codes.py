@@ -136,6 +136,7 @@ KIT_LITERAL_FONT: Final = "kit.literal.font"
 KIT_LITERAL_WEIGHT: Final = "kit.literal.weight"
 KIT_LITERAL_FOCUS: Final = "kit.literal.focus"
 KIT_LITERAL_MOTION: Final = "kit.literal.motion"
+KIT_CHART_STRETCHED: Final = "kit.chart.stretched"
 KIT_ROLE_PROPERTY: Final = "kit.role.property"
 KIT_FILE_ENCODING: Final = "kit.file.encoding"
 # A report's kit block, the core's kit.css (design kit, K2): a warning too.

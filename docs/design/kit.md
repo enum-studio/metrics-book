@@ -39,8 +39,10 @@ What an agent reads: `mb help kit` and the skill `design-with-the-kit`.
   value in each mode the project offers.
 - **The file checks** of K6 layer 1, in `apps/cli/src/metrics_book/kit/`:
   `css.py` reads the declarations of a report or a `blocks/*.js`
-  (`<style>`, `style` attributes, style strings in script) and skips the
-  blocks `mb fmt` writes; `checks.py` finds `kit.literal.size`, `.space`,
+  (`<style>`, `style` attributes, style strings and stylesheets in script)
+  and skips the blocks `mb fmt` writes; `drawn.py` reads what a chart sets
+  outside CSS, the size, weight and face of its text as attributes and a
+  `viewBox` that stretches it (`kit.chart.stretched`); `checks.py` finds `kit.literal.size`, `.space`,
   `.radius`, `.shadow`, `.font`, `.weight`, `.focus`, `.motion` and
   `kit.role.property`. `compose.py` adds `kit.compose.kpi_row` (more than
   eight KPI tiles in one row of a dashboard page, counted as

@@ -17,7 +17,14 @@ from metrics_book.brand import Settings
 from metrics_book.brand.look import with_defaults
 from metrics_book.brand.tokens import PANE_RADIUS, PILL_RADIUS, SPACE, TYPE
 from metrics_book.kit.compose import check_page, check_script
-from metrics_book.kit.css import SCRIPT, STYLE_ATTRIBUTE, Declaration, declarations
+from metrics_book.kit.css import (
+    SCRIPT,
+    STYLE_ATTRIBUTE,
+    Declaration,
+    declarations,
+    own_text,
+)
+from metrics_book.kit.drawn import stretched, text_attributes
 from metrics_book.kit.files import BLOCK_SUFFIX, BLOCKS_FOLDER, PAGES_FOLDER
 from metrics_book.kit.variants import check_variants
 from metrics_book.output import codes
@@ -35,6 +42,8 @@ KEYWORDS = frozenset({"0", "auto", "none", "inherit", "initial", "unset"})
 ZERO = re.compile(r"[+-]?0*\.?0+(?:[a-z]+)?")
 PERCENT = re.compile(r"[+-]?\d*\.?\d+%")
 LENGTH = re.compile(r"(-?\d*\.?\d+)(px|em|rem)")
+# An SVG attribute's size, a number of px.
+NUMBER = re.compile(r"\d*\.?\d+")
 DURATION = re.compile(r"-?\d*\.?\d+m?s")
 VARIABLE = re.compile(r"var\(\s*(--[\w-]+)\s*(?:,(.*))?\)", re.DOTALL)
 NEGATIVE = re.compile(r"calc\(\s*-1\s*\*\s*var\(\s*--mb-([\w-]+)\s*\)\s*\)")
@@ -78,15 +87,19 @@ RADII = {
 }
 # A corner this round or rounder draws a pill on anything the kit lays out.
 PILL_FROM = 100.0
+# The weights kit.css draws its text in.
+WEIGHTS = (400, 500, 600)
+WEIGHT_WORDS = "400 (normal), 500 or 600"
 FOCUS_RING = "outline: var(--mb-focus-width) solid var(--mb-accent)"
 MOTION_TOKENS = "var(--mb-duration-short) and var(--mb-ease)"
 
 # K1: the properties each palette role may set, by property family.
 BACKGROUND = ("background",)
 ROLE_PROPERTIES: dict[str, tuple[str, ...]] = {
-    **dict.fromkeys(
-        ("page", "surface", "surface-raised", "sunken", "accent-soft"), BACKGROUND
-    ),
+    **dict.fromkeys(("page", "sunken", "accent-soft"), BACKGROUND),
+    # A chart's text or mark keeps clear of what is under it by a stroke in the
+    # ground's colour.
+    **dict.fromkeys(("surface", "surface-raised"), ("background", "stroke")),
     **dict.fromkeys(("nav-highlight", "badge"), BACKGROUND),
     **dict.fromkeys(("better-soft", "worse-soft", "warning-soft"), BACKGROUND),
     # The rule above or under a total in a statement is drawn in an ink.
@@ -271,6 +284,13 @@ def check_text(text: str, name: str) -> list[Finding]:
     ]
     hits = [hit for d in found for check in checks for hit in check(d, own)]
     hits += _focus(found)
+    mine = own_text(text)
+    drawn = text_attributes(mine)
+    hits += [
+        hit for d in drawn for check in (_size, _font, _weight) for hit in check(d, own)
+    ]
+    hits += [_stretch(d) for d in stretched(mine, found)]
+    hits.sort(key=lambda hit: hit.declaration.line)
     return [hit.finding(name) for hit in hits]
 
 
@@ -505,7 +525,8 @@ def _literal(
 
 def _size(d: Declaration, own: Mapping[str, list[str]]) -> Iterator[_Hit]:
     def suggest(text: str) -> str:
-        nearest = _nearest(_px(text), SIZES)
+        px = float(text) if NUMBER.fullmatch(text) else _px(text)
+        nearest = _nearest(px, SIZES)
         return f"var(--mb-type-{nearest})" if nearest else _named("type", SIZES)
 
     rule = "a type token, var(--mb-type-...)"
@@ -594,21 +615,37 @@ def _weight(d: Declaration, own: Mapping[str, list[str]]) -> Iterator[_Hit]:
         return
     for term in _resolved(_part(d, codes.KIT_LITERAL_WEIGHT), own):
         text = term.text.lower()
-        if term.token is not None or text in KEYWORDS | {"normal", "bold"}:
+        if term.token is not None or text in KEYWORDS | {"normal"}:
             continue
-        number = float(text) if re.fullmatch(r"\d+(?:\.\d+)?", text) else None
-        if number is not None and 400 <= number <= 700:
+        number = float(text) if NUMBER.fullmatch(text) else None
+        if number in WEIGHTS:
             continue
-        light = text == "lighter" or (number is not None and number < 400)
+        if number is None:
+            nearest = {"lighter": WEIGHTS[0]}.get(text, WEIGHTS[-1])
+        else:
+            nearest = min(WEIGHTS, key=lambda weight: (abs(weight - number), weight))
         yield _Hit(
             d,
             codes.KIT_LITERAL_WEIGHT,
             term.text,
-            "a weight from 400 to 700, normal or bold",
-            "400" if light else "700",
-            f"{d.property} {term.text} is outside 400 to 700",
+            f"a weight the kit draws: {WEIGHT_WORDS}",
+            str(nearest),
+            f"{d.property} {term.text} is not a weight the kit draws",
         )
         return
+
+
+def _stretch(d: Declaration) -> _Hit:
+    return _Hit(
+        d,
+        codes.KIT_CHART_STRETCHED,
+        d.value,
+        "a viewBox as wide as the drawing on the screen, so its text keeps its size",
+        "viewBox `0 0 ${svg.clientWidth} ${svg.clientHeight}`, set again by a "
+        "ResizeObserver",
+        f"viewBox {d.value} at a width in percent scales the chart's text with the "
+        "window",
+    )
 
 
 def _motion(d: Declaration, own: Mapping[str, list[str]]) -> Iterator[_Hit]:

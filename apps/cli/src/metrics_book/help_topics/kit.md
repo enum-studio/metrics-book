@@ -143,8 +143,16 @@ block and a custom block's frame do not carry them, so a report or a block
 never draws glass; `mb brand show --json` lists the opacity each mode keeps
 under `material`, not under `tokens`.
 
-A weight is a number from 400 to 700; small text is never thinner than 400.
-Text is never smaller than 11px, and only a label is that small.
+A weight is 400, 500 or 600, the weights the kit draws in. Text is never
+smaller than 11px, and only a label is that small.
+
+Text drawn on an SVG chart takes a class, so a chart never picks its own
+size, weight or face: `mb-chart-headline` (its one sentence),
+`mb-chart-value` (the value on a mark), `mb-chart-label` (the name of a mark)
+and `mb-chart-axis` (the ticks). Each sets its `fill` too. Draw the SVG at its
+size on the screen, with its `viewBox` set from `clientWidth` and
+`clientHeight` and again when a `ResizeObserver` fires: a fixed `viewBox` at
+100% width makes the text grow with the window.
 
 A state is the content's colour laid over its ground at that strength:
 
@@ -210,7 +218,8 @@ headline, and HIG's headline is body-sized bold. A KPI value is
 
 | Roles | Use as |
 |---|---|
-| `page`, `surface`, `surface-raised`, `sunken`, `accent-soft`, `nav-highlight`, `badge`, `*-soft` | `background` |
+| `page`, `sunken`, `accent-soft`, `nav-highlight`, `badge`, `*-soft` | `background` |
+| `surface`, `surface-raised` | `background`, and the SVG `stroke` that keeps a chart's text or mark clear of what is under it |
 | `ink`, `ink-secondary`, `ink-muted` | `color`, `fill` of SVG text, and `border-top` or `border-bottom` for the rule above or under a total in a statement |
 | `accent` | `background`, `color`, `outline`, `border`, `box-shadow` (a focus ring) |
 | `accent-ink`, `badge-ink` | `color` |
@@ -229,7 +238,11 @@ take `border` or `input`. `stop-color` counts as `fill`;
 
 `mb kit check` reads every report (`semantic/apps/**/*.html`) and every
 `blocks/*.js`: the CSS in `<style>`, in `style` attributes and in style
-strings in script (`el.style.cssText`, `el.style.padding`, `setProperty`).
+strings in script (`el.style.cssText`, `el.style.padding`, `setProperty`),
+a stylesheet a script writes (`style.textContent`, `sheet.replaceSync`), and
+the size, weight and face a script or a tag sets on a chart's text
+(`{ "font-size": 12 }`, `setAttribute("font-size", 12)`,
+`<text font-size="12">`).
 It skips the blocks `mb fmt` writes. `mb check` runs the same checks on
 the files you changed. Each finding refuses, and both exit 1, except
 `kit.variant.stale`, which warns. `mb upgrade` to project format 2 rewrites
@@ -244,10 +257,11 @@ every kit refusal it leaves and every file that is not UTF-8 for you to fix.
 | `kit.literal.radius` | a `border-radius` literal | the radius token of the nearest value |
 | `kit.literal.shadow` | a `box-shadow` literal | `var(--mb-shadow-card)` |
 | `kit.literal.font` | a `font-family` literal, or the family in a `font` | `var(--mb-font-text)`, or `-numbers` for figures |
-| `kit.literal.weight` | a `font-weight`, or the weight in a `font`, under 400 or over 700, `lighter` or `bolder` | 400, or 700 |
+| `kit.literal.weight` | a `font-weight`, or the weight in a `font`, that the kit does not draw: anything but 400, 500, 600 and `normal` | the nearest, such as 600 for `700` or `bold` |
 | `kit.literal.focus` | `outline: none` or `0` with no `:focus-visible` rule of the same selector that draws one | the kit's focus ring on `<selector>:focus-visible` |
 | `kit.literal.motion` | a duration that is not a motion token, or an easing written out, outside a scroll-driven animation | `var(--mb-duration-short)` and `var(--mb-ease)` |
 | `kit.role.property` | a colour outside its row above, such as `color: var(--mb-cat-3)` | the role for that property, such as `var(--mb-ink)`, or where the role belongs, such as `use cat-1 in fill or stroke` |
+| `kit.chart.stretched` | an SVG chart with text in it whose `viewBox` is fixed numbers, over 120 wide, at a width in percent: the text grows and shrinks with the window | a `viewBox` set from `clientWidth` and `clientHeight`, and again by a `ResizeObserver` |
 | `kit.file.encoding` | a report, block or page that is not UTF-8, so none of the other checks reached it | save the file as UTF-8 |
 | `kit.compose.kpi_row` | more than eight KPI tiles in one row of a dashboard page (`pages/**/*.yml`): the adjacent full-width `kpi_tiles` blocks of one section with no `draw` share a row, as the app merges them. Alerts and records blocks are left out, as the app hides them from others. Names the block that brings the ninth; `value` is the row's tile count | move the blocks from the ninth tile on into a new section (a title is optional), since a row ends at a section boundary |
 | `kit.compose.glow` | more than one `mb-glow` in a report, a custom block, or a page (the glows of each block it draws, counted each time it is drawn; the class in markup or in a script string, never a selector or `classList.contains`; a regex literal or a `${}` in a template string is not read); `value` is the count | keep the first glow |
@@ -261,15 +275,15 @@ quarter step (0.25, 0.5, 0.75) or by 2 to 5, or divided by 2 or 4, passes, such 
 factors reach sizes off the scale and refuse, and a type size is never scaled. A
 sum of terms that pass passes too, such as
 `calc(var(--mb-density-pad) - var(--mb-space-1))`; a length in the sum, as
-in `calc(var(--mb-space-8) + 8px)`, still refuses. A weight of `normal` or
-`bold` passes, and so does an easing left out. Your own custom property carries what it is
+in `calc(var(--mb-space-8) + 8px)`, still refuses. An easing left out
+passes. Your own custom property carries what it is
 set to: with `--primary: var(--mb-accent)`, `fill: var(--primary)` is
 the accent as a fill. A shadow in `accent`, `border` or `input` is a
 focus ring or an inset line, and a colour mixed in at a `--mb-state-`
 strength is a state layer, also through your own property, as in
 `color-mix(in srgb, var(--_ink) var(--mb-state-hover), var(--_ground))`;
 neither refuses. A value built at run time,
-such as `` `${pad}px` ``, is not read, and neither are the descriptors
+such as `` `${pad}px` ``, is not read, nor is text on a canvas, and neither are the descriptors
 of `@font-face` and `@page`. A rule that sets `animation-timeline` to
 anything but `auto` runs on scroll, so its animation has no duration to
 check, and so does any other rule for a selector that sets it, such as one

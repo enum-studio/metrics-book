@@ -6,7 +6,6 @@ const grain = inputs.grain ?? "day";
 const svgNamespace = "http://www.w3.org/2000/svg";
 const comparisonLabel = "Comparison period";
 const accent = "var(--anfra-color-accent)";
-const ink = "var(--anfra-color-fg)";
 const muted = "var(--anfra-color-muted)";
 const border = "var(--anfra-color-border)";
 const day = 86_400_000;
@@ -184,7 +183,12 @@ function draw() {
     plot.append(
       node(
         "text",
-        { x: width / 2, y: height / 2, "text-anchor": "middle", fill: ink },
+        {
+          x: width / 2,
+          y: height / 2,
+          "text-anchor": "middle",
+          class: "mb-chart-label",
+        },
         empty,
       ),
     );
@@ -225,7 +229,7 @@ function draw() {
   const y = (value) =>
     bottom - ((value - floor) / (ceiling - floor)) * (bottom - top);
 
-  const labels = node("g", { fill: muted, "font-size": 11 });
+  const labels = node("g", { class: "mb-chart-axis" });
   for (const tick of ticks) {
     const level = y(tick);
     labels.append(
@@ -244,11 +248,11 @@ function draw() {
     );
   }
   // Thin the dates by the room each label needs, so no two ever touch at any
-  // width: a label's width at 11 px with a gap, measured on the drawn
+  // width: a label's width at 12 px with a gap, measured on the drawn
   // spacing (a longer comparison period squeezes the current one), and the
   // last date, drawn from its right end, keeps a label and a half clear.
   const dates = current.map((point) => shortDate.format(point.date));
-  const slot = Math.max(...dates.map((date) => date.length)) * 6.5 + 12;
+  const slot = Math.max(...dates.map((date) => date.length)) * 7.5 + 12;
   const end = x(current.at(-1).offset);
   const spacing =
     current.length > 1
@@ -281,12 +285,11 @@ function draw() {
   if (comparison) {
     const legend = node("g", {
       transform: `translate(${left} ${height - 15})`,
-      fill: ink,
-      "font-size": 11,
+      class: "mb-chart-label",
     });
     [
       { title: "Current period", x: 0, color: accent },
-      { title: comparisonLabel, x: 108, color: muted, dash: "5 4" },
+      { title: comparisonLabel, x: 120, color: muted, dash: "5 4" },
     ].forEach(({ title, x, color, dash }) => {
       legend.append(
         node("line", {

@@ -10,7 +10,7 @@
 # better or worse, on a change; data-status, better, warning or worse, on a
 # status; data-label, the column's name, on a table cell).
 # A look setting a token carries reaches the component by itself.
-version: 0.5.0
+version: 0.6.0
 components:
   - name: pane
     title: Pane
@@ -204,6 +204,10 @@ text_styles: |
   figure), `-title`, `-heading`, `-body`, `-ui`, `-meta` and `-label`. Each
   sets its size, line height, weight and face from the tokens; `-label` also
   the label face, case and tracking. A KPI value is `title`, never display.
+  Text drawn on an SVG chart takes a chart class, one size and weight each:
+  `mb-chart-headline` (the chart's one sentence), `mb-chart-value` (the value
+  on a mark), `mb-chart-label` (the name of a mark) and `mb-chart-axis` (the
+  ticks). They set `fill`, so write no `font-size` or `font-weight` on a chart.
 states: |
   States belong to each component; never draw your own. Hover, pressed and
   disabled mix the content's colour over its ground at --mb-state-hover,
