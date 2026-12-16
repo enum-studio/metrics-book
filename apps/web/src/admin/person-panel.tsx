@@ -12,6 +12,7 @@ import {
   type Assignment,
   type PersonAccess,
 } from "./access";
+import { admits } from "./access-forms";
 import { ImpersonateButton, useImpersonate } from "./impersonate";
 import { STATUS_WORDS, type Entry, type Status } from "./people-list";
 import { rightsOf } from "./rights";
@@ -39,9 +40,7 @@ export function StatusText({ status }: { status: Status }) {
           ? "font-medium text-worse"
           : tone === "warning"
             ? "font-medium text-warning"
-            : status === "active"
-              ? "text-ink"
-              : "text-ink-secondary"
+            : "text-ink-secondary"
       }
     >
       {STATUS_WORDS[status]}
@@ -73,7 +72,7 @@ function Rights({ access }: { access: PersonAccess }) {
                 {label}
               </span>
               <span
-                className={`min-w-0 [overflow-wrap:anywhere] sm:col-start-2 ${label === "Hidden from them" ? "text-ink-secondary" : "text-ink"}`}
+                className={`min-w-0 [overflow-wrap:anywhere] sm:col-start-2 ${label === "Hidden from them" || value === "No data" ? "text-ink-secondary" : "text-ink"}`}
               >
                 {value}
                 {where !== undefined && (
@@ -104,20 +103,44 @@ function Rights({ access }: { access: PersonAccess }) {
 }
 
 /** What someone with an account can do, as the policies decide it now. */
-function CanDo({ id, entry }: { id: string; entry: Entry }) {
+function CanDo({
+  id,
+  suspended,
+  rules,
+}: {
+  id: string;
+  suspended: boolean;
+  /** Every rule that gives them roles, their own and the sign-in rules. */
+  rules: readonly Assignment[];
+}) {
   const access = useQuery(personAccessQuery(id));
+  // Says which pages every viewer opens, so without it the list is too long.
+  const project = useQuery(accessRolesQuery);
   const { nameOf } = useRoles();
-  if (entry.status === "suspended")
+  if (suspended)
     return (
-      <p>
-        Nothing while suspended. Their roles wait for them:{" "}
-        {[...new Set(entry.own.flatMap(({ roles }) => roles))]
-          .map(nameOf)
-          .join(", ") || "none of their own"}
-        .
-      </p>
+      <>
+        <p>
+          Nothing while suspended.
+          {rules.length > 0 && " Unsuspend them and they get back:"}
+        </p>
+        {rules.length > 0 && (
+          <ul
+            className="flex flex-col gap-1 text-ink-secondary"
+            aria-label="Given back"
+          >
+            {rules.map((rule) => (
+              <li key={rule.id}>
+                {rule.roles.map(nameOf).join(", ")}
+                {rule.email === null && `, ${admits(rule)}`}
+              </li>
+            ))}
+          </ul>
+        )}
+      </>
     );
-  if (access.isPending) return <Loading what="what they can do" />;
+  if (access.isPending || project.isPending)
+    return <Loading what="what they can do" />;
   if (access.isError) return <Refused error={access.error} />;
   if (access.data.roles.length === 0)
     return <p className="text-ink-secondary">No roles, so no data.</p>;
@@ -229,11 +252,8 @@ export function PersonPanel({
   const id = person?.id ?? null;
   // A domain or group rule made since the last sign-in is in no record yet.
   // An open invitation gives nothing yet, so it explains no role they hold.
-  const explained = new Set(
-    [...own, ...shared]
-      .filter(({ state }) => state === "active")
-      .flatMap(({ roles }) => roles),
-  );
+  const active = [...own, ...shared].filter(({ state }) => state === "active");
+  const explained = new Set(active.flatMap(({ roles }) => roles));
   const unexplained =
     person?.roles.some((role) => !explained.has(role)) === true;
   const several = own.length > 1;
@@ -324,7 +344,7 @@ export function PersonPanel({
                 left out.
               </Hint>
             </div>
-            <CanDo id={id} entry={entry} />
+            <CanDo id={id} suspended={status === "suspended"} rules={active} />
           </section>
         )}
         {(waiting.length > 0 || several) && (

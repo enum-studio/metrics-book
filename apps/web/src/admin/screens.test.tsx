@@ -1285,6 +1285,12 @@ it("shows what a person can do as the api answers it, and what gives each right"
     ),
     expect.stringMatching(/^Only these rowsRegion: eu/u),
   ]);
+  // Until the roles are in, it cannot tell what every viewer opens.
+  act(() => {
+    void client.resetQueries(accessRolesQuery);
+  });
+  await until(() => front().querySelector("[data-loading]") !== null);
+  expect(front().querySelector('[aria-label="Rights"]')).toBeNull();
   // Every role is explained, so there is nothing left to check.
   expect(button("Check access", front())).toBeUndefined();
 });
@@ -1307,15 +1313,43 @@ it("marks one tab as the open one", async () => {
   }
 });
 
-it("shows that a suspended person can do nothing, and the roles that wait", async () => {
+it("shows that a suspended person can do nothing, and what unsuspending brings back", async () => {
+  const everyone = rule({
+    id: "everyone",
+    email: null,
+    domain: "example.com",
+    roles: ["viewer"],
+  });
   await openPeople(
-    [person("ann@example.com", { suspended: true, access_now: "deny" })],
-    [rule({ email: "ann@example.com" })],
+    [
+      person("ann@example.com", {
+        suspended: true,
+        access_now: "deny",
+        assignments: [everyone],
+      }),
+    ],
+    [
+      everyone,
+      rule({ id: "own", email: "ann@example.com", roles: ["ops_reader"] }),
+      // Ran out before it was accepted, so it brings nothing back.
+      rule({
+        id: "old",
+        email: "ann@example.com",
+        state: "pending",
+        expires_at: "2026-01-01T00:00:00Z",
+        roles: ["admin"],
+      }),
+    ],
   );
   press("ann@example.com");
   expect(front().textContent).toContain(
-    "Nothing while suspended. Their roles wait for them: Viewer.",
+    "Nothing while suspended. Unsuspend them and they get back:",
   );
+  expect(
+    [...front().querySelectorAll('[aria-label="Given back"] li')].map(
+      (each) => each.textContent,
+    ),
+  ).toEqual(["Ops reader", "Viewer, Everyone at example.com"]);
 });
 
 it("formats admin timestamps in UTC and labels pages that show times", async () => {

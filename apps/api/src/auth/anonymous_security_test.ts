@@ -657,6 +657,7 @@ it("opens demo screens and me without granting access to settings data", async (
     "/settings/alerts",
     "/settings/following",
     "/settings/quality",
+    "/admin/access",
     "/admin/people",
     "/admin/service-accounts",
     "/admin/connections",
@@ -684,6 +685,7 @@ it("opens demo screens and me without granting access to settings data", async (
   for (const privatePath of [
     "/settings/sample",
     "/admin/sample",
+    "/admin/access/sample",
     "/admin/people/sample",
     "/admin/warehouse-resources/sample",
     "/api/v1/settings/warehouse-resources",

@@ -95,12 +95,51 @@ it("names what gives each right, and leaves out what every viewer opens", () => 
   ]);
 });
 
+it("names the sign-in rule too when a rule of their own gives the same role", () => {
+  const both = ["viewer", "finance_viewer"];
+  const said = lines({
+    assignments: [
+      rule({ roles: both }),
+      rule({ email: null, idp_group: "finance", roles: both }),
+    ],
+  });
+  expect(said).toContainEqual([
+    "Reads",
+    "All open data",
+    "Viewer, given to this person and Group finance",
+  ]);
+  expect(said).toContainEqual([
+    "Reads",
+    "Finance",
+    "Given to this person and Group finance",
+  ]);
+});
+
 it("says when only several roles together give a right", () => {
+  const together = { ...access({}).together, reports: ["Board pack"] };
+  expect(lines({ together })).toContainEqual([
+    "Opens",
+    "Board pack",
+    "Several roles together",
+  ]);
+  expect(lines({ together, truncated: true })).toContainEqual([
+    "Opens",
+    "Board pack",
+    "A role not named here, or several together",
+  ]);
+});
+
+it("says so when someone reads no data, and names a role that gives nothing", () => {
   expect(
     lines({
-      together: { ...access({}).together, reports: ["Board pack"] },
+      roles: [role("marketing", { team: true }), role("finance_veiwer")],
+      together: role("together"),
+      hidden_policy_tags: [],
     }),
-  ).toContainEqual(["Opens", "Board pack", "Several roles together"]);
+  ).toEqual([
+    ["Reads", "No data", ""],
+    ["Also holds", "finance_veiwer", ""],
+  ]);
 });
 
 it("says a row limit only where the api names one, and when no value means no rows", () => {

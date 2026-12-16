@@ -70,19 +70,30 @@ export function rightsOf(
   const giver = (role: PersonAccess["roles"][number]) => {
     const rules = assignments.filter(({ roles }) => roles.includes(role.role));
     const own = rules.some(({ email }) => email !== null);
-    // A sign-in rule is named, since changing the person does not change it.
-    const shared = own ? [] : rules.map(admits);
+    // A sign-in rule is always named, also beside a rule of their own: taking
+    // the role from the person leaves what the sign-in rule gives.
+    const shared = rules.filter(({ email }) => email === null).map(admits);
     if (isRight(role))
       return own || shared.length === 0
-        ? "Given to this person"
+        ? list.format(["Given to this person", ...shared])
         : list.format(shared);
-    return shared.length === 0
-      ? nameOf(role.role)
+    if (shared.length === 0) return nameOf(role.role);
+    return own
+      ? `${nameOf(role.role)}, ${list.format(["given to this person", ...shared])}`
       : `${nameOf(role.role)}, ${list.format(shared)}`;
   };
-  const through = (gives: (role: PersonAccess["roles"][number]) => boolean) =>
-    list.format([...new Set(access.roles.filter(gives).map(giver))]) ||
-    "Several roles together";
+  const credited = new Set<string>();
+  const through = (gives: (role: PersonAccess["roles"][number]) => boolean) => {
+    const givers = access.roles.filter(gives);
+    for (const { role } of givers) credited.add(role);
+    return (
+      list.format([...new Set(givers.map(giver))]) ||
+      // The role that gives it may be one the api left out of a long list.
+      (access.truncated
+        ? "A role not named here, or several together"
+        : "Several roles together")
+    );
+  };
   /** One line for the names the same roles give. */
   const lines = (
     label: string,
@@ -109,7 +120,7 @@ export function rightsOf(
   const count = (n: number, kind: string) =>
     `${String(n)} ${kind} ${n === 1 ? "dataset" : "datasets"}`;
   const all = together.datasets > 0 && together.datasets === access.datasets;
-  return [
+  const rights: Right[] = [
     ...(together.admin_actions.length > 0
       ? [
           {
@@ -128,6 +139,9 @@ export function rightsOf(
           },
         ]
       : [
+          ...(together.datasets === 0
+            ? [{ label: "Reads", value: "No data", through: "" }]
+            : []),
           ...(open > 0
             ? [
                 {
@@ -216,4 +230,17 @@ export function rightsOf(
       where: `Counts in ${list.format(datasets.map(sentence))}.`,
     })),
   ];
+  // A team is named at the top. Any other role must not go unseen, such as a
+  // mistyped one, or one that only a policy of the project reads.
+  const rest = access.roles.filter(
+    ({ role, team }) => !team && !credited.has(role),
+  );
+  if (rest.length > 0)
+    rights.push({
+      label: "Also holds",
+      value: rest.map(({ role }) => nameOf(role)).join(", "),
+      through: "",
+      where: "This adds nothing to the lines above.",
+    });
+  return rights;
 }
