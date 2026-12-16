@@ -48,7 +48,7 @@ def test_a_dry_run_names_binary_files_and_writes_nothing(project: Path) -> None:
     assert contents(project) == before
     assert "+palette: ecommerce\n" in str(document["diff"])
     picture = find_template("ecommerce").root / "look/brand/sign-in.jpg"
-    assert f"+binary, {picture.stat().st_size} bytes\n" in str(document["diff"])
+    assert f"+binary, {picture.stat().st_size} bytes, sha256 " in str(document["diff"])
 
 
 @pytest.mark.parametrize("own", ["name", "palette", "logo", "file"])
@@ -75,6 +75,61 @@ def test_a_brand_of_the_projects_own_is_never_replaced(project: Path, own: str) 
         ("template.refused", "palettes/ecommerce.yml" if own == "file" else "brand")
     ]
     assert contents(project) == before
+
+
+@pytest.mark.parametrize("extra", [(), ("--dry-run",)], ids=["real", "dry_run"])
+@pytest.mark.parametrize("where", ["outside", "inside"])
+@pytest.mark.parametrize("linked", ["stack.yml", "brand"])
+def test_a_link_is_never_written_through(
+    project: Path, linked: str, where: str, extra: tuple[str, ...]
+) -> None:
+    home = project.parent if where == "outside" else project
+    target = home / f"real-{linked}"
+    if linked == "brand":
+        target.mkdir()
+        before = b""
+    else:
+        (project / linked).rename(target)
+        before = target.read_bytes()
+    (project / linked).symlink_to(target)
+
+    code, document = look(project, *extra)
+
+    assert code == 1, document
+    refusals = document["refusals"]
+    assert isinstance(refusals, list)
+    assert {each["code"] for each in refusals} == {"brand.symlink"}
+    if linked == "brand":
+        assert list(target.iterdir()) == []
+    else:
+        assert target.read_bytes() == before
+
+
+@pytest.mark.parametrize(
+    "ending", ["palette: bottle", "brand: {}", "palette: bottle\n"]
+)
+def test_the_default_written_out_is_replaced(project: Path, ending: str) -> None:
+    stack = project / "stack.yml"
+    stack.write_text(f"{stack.read_text()}{ending}")
+
+    assert look(project)[0] == 0
+    assert stack.read_text().count("palette:") == 1
+
+
+def test_the_advice_for_a_changed_palette_puts_the_look_back(project: Path) -> None:
+    shipped = load_look(find_template("ecommerce"))
+    assert shipped is not None
+    look(project)
+    palette = project / "palettes/ecommerce.yml"
+    palette.write_text("extends: harbor\n")
+    code, document = look(project)
+    assert code == 1
+    assert "Move palettes/ecommerce.yml outside" in json.dumps(document["refusals"])
+
+    palette.rename(project.parent / "moved.yml")
+
+    assert look(project)[1]["changed"] == ["palettes/ecommerce.yml"]
+    assert palette.read_bytes() == shipped.files["palettes/ecommerce.yml"].read_bytes()
 
 
 def test_install_leaves_the_look_out() -> None:

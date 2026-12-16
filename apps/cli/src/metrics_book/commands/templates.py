@@ -487,9 +487,11 @@ def look(
     `brand:` and `palette:` keys of stack.yml, the fonts with their licences and
     the sign-in picture in brand/, and the palette in palettes/. It refuses a
     project that has a brand of its own, and never overwrites a file. The look is
-    then the project's: change it with `mb brand`, and take it off with
-    `mb brand reset`. templates.lock.yml does not list it, and removing the
-    template keeps it. The public demo may wear this exact look or none.
+    then the project's: change it with `mb brand`. To take it off, run
+    `mb brand reset`, then delete palettes/ecommerce.yml and the font licences
+    that are left in brand/fonts/. templates.lock.yml does not list the look, and
+    removing the template keeps it. The public demo may wear this exact look or
+    none.
 
     Example: mb templates look ecommerce --dry-run --json
     """

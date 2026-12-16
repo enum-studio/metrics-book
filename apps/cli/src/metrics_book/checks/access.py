@@ -336,6 +336,15 @@ def check_root(root: Path) -> list[dict[str, object]]:
                 "Use warehouse: {type: duckdb, settings: {}} "
                 "or remove access/anonymous.yml.",
             )
+        for relative in worn.files if worn is not None else ():
+            if not (root / relative).exists():
+                refuse(
+                    "anonymous_not_sample_project",
+                    relative,
+                    "missing",
+                    "The installed sample template's look must be whole",
+                    "Run mb templates look ecommerce, or remove access/anonymous.yml.",
+                )
         if worn is None and stack.get("brand", {}) != {}:
             refuse(
                 "anonymous_not_sample_project",

@@ -95,9 +95,14 @@ project's brand is its own. The look is `templates/<id>/look/`: `look.yml` with 
 - The command refuses a project with a brand of its own and never overwrites a file.
 - Once put on, the look is the project's, as an item from `mb templates copy` is:
   `templates.lock.yml` does not list it and removing the template keeps it.
-  `mb brand reset` takes it off.
+  `mb brand reset` takes it off and leaves the palette file and the font
+  licences, which a person deletes.
 - The public demo may wear this exact look or the default brand. The anonymous
   check compares both, so the look had to ship in the wheel.
+- The check compares `palette:` and `palettes/` since the look shipped, which it
+  did not before. An anonymous project with a palette of its own now fails
+  `mb check`: it takes the look, or removes the palette. No migration does this,
+  because only the owner can say whether that project should stay open.
 - `examples/ecommerce` wears it, and a test compares the two byte for byte.
 - Fonts ship with their licence beside them. The sign-in picture is our own drawing.
 

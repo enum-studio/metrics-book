@@ -13,7 +13,7 @@ from itertools import dropwhile
 from pathlib import Path
 
 from metrics_book.brand import BRAND_FOLDER, edit
-from metrics_book.brand.assets import ensure_inside
+from metrics_book.brand.assets import ensure_inside, safe_write
 from metrics_book.dev.brand_image import checked_brand
 from metrics_book.output import codes
 from metrics_book.output.refusal import Refusal, RefusalError, refuse
@@ -85,16 +85,15 @@ def put_on(root: Path, template: Template) -> None:
             value=template.id,
             suggestion="Run mb help brand to make a look of your own.",
         )
+    # A link in any of these paths is refused before anything is read or written.
+    for name in (STACK_FILE, *look.files):
+        ensure_inside(root, root / name)
     stack = root / STACK_FILE
     text = stack.read_text()
-    current = edit.load(root)
-    own_brand = (
-        current.settings
-        or current.palette != DEFAULT_PALETTE
-        or any(f"{BRAND_FOLDER}/{name}" not in look.files for name in current.files)
-    )
+    # The look already on needs no reading of the brand, so a run puts back a file
+    # of it that is missing, the palette stack.yml names included.
     worn = look.worn_by(parse_yaml(STACK_FILE, text))
-    if own_brand and not worn:
+    if not worn and _own_brand(root, look):
         raise refuse(
             codes.TEMPLATE_REFUSED,
             "the look is put on a project that still has the default brand",
@@ -105,8 +104,6 @@ def put_on(root: Path, template: Template) -> None:
                 f"mb templates look {template.id}."
             ),
         )
-    for name in look.files:
-        ensure_inside(root, root / name)
     in_the_way = [
         name
         for name, source in look.files.items()
@@ -131,13 +128,24 @@ def put_on(root: Path, template: Template) -> None:
             ]
         )
     for name, source in look.files.items():
-        (root / name).parent.mkdir(parents=True, exist_ok=True)
-        (root / name).write_bytes(source.read_bytes())
+        safe_write(root, root / name, source.read_bytes())
     if not worn:
-        default = edit.stack_text(text, {}, DEFAULT_PALETTE).rstrip("\n")
-        stack.write_text(f"{default}\n{look.settings}")
+        default = edit.stack_text(f"{text.rstrip()}\n", {}, DEFAULT_PALETTE).rstrip(
+            "\n"
+        )
+        safe_write(root, stack, f"{default}\n{look.settings}".encode())
     # The same checks mb build runs, on the project as the look leaves it.
     checked_brand(root)
+
+
+def _own_brand(root: Path, look: Look) -> bool:
+    """Whether the project has any brand of its own, beside files of this look."""
+    current = edit.load(root)
+    return (
+        bool(current.settings)
+        or current.palette != DEFAULT_PALETTE
+        or any(f"{BRAND_FOLDER}/{name}" not in look.files for name in current.files)
+    )
 
 
 def _exact(value: object) -> str:

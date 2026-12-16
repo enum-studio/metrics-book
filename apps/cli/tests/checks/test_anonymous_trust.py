@@ -315,6 +315,19 @@ def test_look_files_without_the_look_are_refused(sample_project: Path) -> None:
     assert {"brand/sign-in.jpg", "palettes/ecommerce.yml"} <= refused
 
 
+@pytest.mark.parametrize(
+    "relative", ["brand/fonts/figtree-500.woff2", "brand/fonts/figtree.LICENSE"]
+)
+def test_a_look_with_a_file_missing_is_refused(
+    sample_project: Path, relative: str
+) -> None:
+    put_on(sample_project, find_template("ecommerce"))
+    (sample_project / relative).unlink()
+    assert [(f["field"], f["value"]) for f in check_root(sample_project)] == [
+        (relative, "missing")
+    ]
+
+
 def test_a_link_cannot_supply_a_look_file(sample_project: Path) -> None:
     put_on(sample_project, find_template("ecommerce"))
     picture = sample_project / "brand/sign-in.jpg"

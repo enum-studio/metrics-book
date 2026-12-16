@@ -47,7 +47,7 @@ mb templates look ecommerce --dry-run --json
 mb templates look ecommerce --json
 ```
 
-Install leaves the look out, so your project keeps its own brand. This command writes the sample shop's colours, fonts and sign-in picture into `stack.yml`, `brand/` and `palettes/`. It refuses a project that already has a brand. Afterwards the look is yours: change it with `mb brand`, or take it off with `mb brand reset`.
+Install leaves the look out, so your project keeps its own brand. This command writes the sample shop's colours, fonts and sign-in picture into `stack.yml`, `brand/` and `palettes/`. It refuses a project that already has a brand. Afterwards the look is yours: change it with `mb brand`. To take it off, run `mb brand reset`, then delete `palettes/ecommerce.yml` and the font licences left in `brand/fonts/`.
 
 ## Copy just one item
 

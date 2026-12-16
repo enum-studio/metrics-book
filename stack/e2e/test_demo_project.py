@@ -594,16 +594,11 @@ try {
 def test_sample_look(demo: Demo) -> None:
     response = httpx.get(demo.origin + "/", trust_env=False, timeout=None)
     assert response.status_code == 200
-    served = httpx.get(
-        demo.origin + "/brand/palette.css", trust_env=False, timeout=None
-    )
-    assert served.status_code == 200
-    assert served.content == (demo.sample_look / "palette.css").read_bytes()
-    metadata = httpx.get(
-        demo.origin + "/brand/brand.json", trust_env=False, timeout=None
-    )
-    assert metadata.status_code == 200
-    assert metadata.content == (demo.sample_look / "brand.json").read_bytes()
+    names = ("palette.css", "look.css", "brand.json", "sign-in.jpg")
+    for name in (*names, "fonts/figtree-400.woff2", "fonts/fraunces-600.woff2"):
+        served = httpx.get(f"{demo.origin}/brand/{name}", trust_env=False, timeout=None)
+        assert served.status_code == 200, name
+        assert served.content == (demo.sample_look / name).read_bytes(), name
 
 
 def test_anonymous_identity(demo: Demo) -> None:
