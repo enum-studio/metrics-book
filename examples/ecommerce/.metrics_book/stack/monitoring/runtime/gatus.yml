@@ -93,6 +93,9 @@ external-endpoints:
   - name: rollback
     group: jobs
     token: ${GATUS_TOKEN}
+  - name: serving_tables
+    group: jobs
+    token: ${GATUS_TOKEN}
   - name: transform
     group: jobs
     token: ${GATUS_TOKEN}

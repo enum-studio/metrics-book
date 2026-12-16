@@ -1,6 +1,6 @@
 """What each run anfra has open may take of its memory and its disk.
 
-anfra keeps a run's file open for an hour after its last query, so a process has
+anfra keeps a run's file open for over an hour after its last query, so a process has
 the old runs beside the new one, and DuckDB gives every open file 80% of the
 container unless told otherwise. Two runs of tables then took a 1,536 MiB process
 past its limit, and anfra never starts its query worker again (docs/decisions/
@@ -37,9 +37,13 @@ PROCESSES = "ANFRA_PROCESSES"
 # process's own folder on the anfra_scratch volume.
 SCRATCH = "/tmp/anfra_scratch"
 READ_ONLY = "?access_mode=read_only"
+# After a run's id in its views' scratch folder. anfra can have a run's views and
+# its tables open at once, and DuckDB names spill files alike in every database of
+# a process: two that spill into one folder crash it.
+VIEWS = ".views"
 # anfra itself, and the answers its worker builds outside DuckDB's limit.
 HELD_MIB = 512
-# The run served now, the one before it, and one more published within the hour.
+# The run served now, the one before it, and one more published in that time.
 OPEN_RUNS = 3
 LEAST_MIB = 128
 # The most the pattern below reads back: 9.5 TiB of memory and 95 TiB of disk.
@@ -48,30 +52,30 @@ MOST_SCRATCH_MIB = 99_999_999
 LIMITS = re.compile(
     r"&memory_limit=(?P<memory>[1-9][0-9]{0,6})MiB&temp_directory="
     + re.escape(SCRATCH)
-    + r"/(?P<run>\.unpublished|[A-Za-z0-9-]{1,64})"
+    + r"/(?P<folder>\.unpublished|[A-Za-z0-9-]{1,64}(?:\.views)?)"
     r"&max_temp_directory_size=(?P<scratch>[0-9]{1,8})MiB"
 )
 
 
-def options(run: str, current: str | None) -> str:
+def options(folder: str, current: str | None) -> str:
     """What follows the file in the manifest's path: this host's limits in
     serve_init, and elsewhere those of the path it replaces. Outside a stack
     neither exists, and DuckDB keeps its own. In one, that takes a lost manifest:
     the log says so, and the next serve_init writes limits again."""
     if memory := os.environ.get(MEMORY):
-        return limited(run, *sized(memory))
+        return limited(folder, *sized(memory))
     if current is None:
-        logger.warning("serving_limits_missing run=%s", run)
+        logger.warning("serving_limits_missing run=%s", folder.removesuffix(VIEWS))
         return READ_ONLY
     found = LIMITS.fullmatch(current.partition("?")[2].removeprefix(READ_ONLY[1:]))
     if found is None:
         return READ_ONLY
-    return limited(run, int(found["memory"]), int(found["scratch"]))
+    return limited(folder, int(found["memory"]), int(found["scratch"]))
 
 
-def limited(run: str, memory: int, scratch: int) -> str:
+def limited(folder: str, memory: int, scratch: int) -> str:
     return (
-        f"{READ_ONLY}&memory_limit={memory}MiB&temp_directory={SCRATCH}/{run}"
+        f"{READ_ONLY}&memory_limit={memory}MiB&temp_directory={SCRATCH}/{folder}"
         f"&max_temp_directory_size={scratch}MiB"
     )
 
@@ -104,8 +108,8 @@ def sized(memory: str) -> tuple[int, int]:
 
 
 def split(path: str) -> tuple[str, str | None]:
-    """A manifest path's file, and the run its scratch folder names, or None when it
-    has no limits. Raises ValueError when anything else follows the file."""
+    """A manifest path's file, and its scratch folder's name, or None when it has no
+    limits. Raises ValueError when anything else follows the file."""
     file, mark, rest = path.partition("?")
     limits = (mark + rest).removeprefix(READ_ONLY)
     if not (mark + rest).startswith(READ_ONLY):
@@ -114,4 +118,4 @@ def split(path: str) -> tuple[str, str | None]:
         return file, None
     if (match := LIMITS.fullmatch(limits)) is None:
         raise ValueError("unexpected serving options")
-    return file, match["run"]
+    return file, match["folder"]

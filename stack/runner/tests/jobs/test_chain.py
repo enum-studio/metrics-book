@@ -9,7 +9,10 @@ from pathlib import Path
 import psycopg
 import pytest
 from jobs_support import Runs, served_net_sales, served_run, set_net_sales, steps
+from testkit.postgres import Database
+from warehouses.warehouses_support import served_path, tables_path, views_path
 
+from metrics_book.output.codes import PUBLISH_SERVED_TABLES
 from metrics_book.output.refusal import RefusalError
 from metrics_book.project import Project
 from metrics_book.project.package_hooks import locked_revisions
@@ -17,10 +20,17 @@ from metrics_book_runner import records
 from metrics_book_runner.catalog.dbt import KEPT_TRACES
 from metrics_book_runner.cli import execute
 from metrics_book_runner.context import JobContext
-from metrics_book_runner.jobs import chain, load, policy_tag_lineage, publish
+from metrics_book_runner.jobs import (
+    chain,
+    load,
+    policy_tag_lineage,
+    publish,
+    serving_tables,
+)
 from metrics_book_runner.lock import take_build_lock
 from metrics_book_runner.report import Outcome
-from metrics_book_runner.warehouses import Warehouse, WarehouseRefusal
+from metrics_book_runner.warehouses import Warehouse, WarehouseRefusal, serve_tables
+from metrics_book_runner.warehouses.duckdb import DuckdbWarehouse
 
 PIPELINE = Path(__file__).parent / "fixtures" / "pipelines" / "fixture_orders"
 STG_ORDERS = "model.runner_fixture.stg_orders"
@@ -550,3 +560,46 @@ def test_a_failing_load_stops_the_chain_before_transform(
         ("broken_orders", "failed"),
     ]
     assert served_run(warehouse) == previous
+
+
+@pytest.mark.parametrize("job_project", ["duckdb"], indirect=True)
+@pytest.mark.parametrize("broken", [False, True])
+def test_a_chain_writes_the_tables_right_after_it_publishes(
+    unbuilt_chained: Project,
+    warehouse: Warehouse,
+    database: Database,
+    monkeypatch: pytest.MonkeyPatch,
+    broken: bool,
+) -> None:
+    assert isinstance(warehouse, DuckdbWarehouse)
+    monkeypatch.setattr(serve_tables, "LATER_FROM_BYTES", 1)
+
+    def refuse(*args: object) -> None:
+        raise serve_tables.refused("crashed", "The table writer answers.")
+
+    if broken:
+        monkeypatch.setattr(serve_tables, "refuse_other_contents", refuse)
+    outcome = execute(unbuilt_chained, "chain", trigger="manual", arguments={})
+
+    # The marts are served either way, so the chain goes on to its other steps.
+    assert outcome.status == "passed", outcome.error
+    recorded = steps(outcome.run_id)
+    names = [step.name for step in recorded if step.kind != "dbt_model"]
+    (written,) = [step for step in recorded if step.name == serving_tables.JOB]
+    published = names.index("publish")
+    assert names[published : published + 3] == [
+        "publish",
+        "alert_check",
+        serving_tables.JOB,
+    ]
+    assert served_run(warehouse) == outcome.run_id
+    if broken:
+        assert written.status == "failed"
+        assert written.detail["error"].startswith(f"{PUBLISH_SERVED_TABLES}: ")
+        assert served_path(warehouse) == views_path(warehouse, outcome.run_id)
+        with psycopg.connect(database.url("jobs_rw"), autocommit=True) as worker:
+            assert serving_tables.request_due(worker, warehouse)
+    else:
+        assert (written.status, written.detail["outcome"]) == ("passed", "written")
+        assert served_path(warehouse) == tables_path(warehouse, outcome.run_id)
+        assert warehouse.tables_wanted() is None

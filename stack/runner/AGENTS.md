@@ -90,9 +90,11 @@ Standards: `docs/standards/python.md`; `docs/standards/pipelines.md` and
   (`warehouses/serve_tables.py`, `docs/decisions/serve_storage.md`).
   A uid 1000 child writes the file, the worker copies, hashes and checks it, and
   no uid 1001 process opens it with DuckDB. The manifest names it only after its
-  digest matched the record, or while its inode state is the one publish sealed;
-  otherwise the run's views over the sealed Parquet
-  answer.
+  digest matched the record, or while its inode state is the one the worker sealed;
+  otherwise the run's views over the sealed Parquet answer. A large run is
+  published from those views. Its chain writes the tables right after
+  (`jobs/serving_tables.py`), or the idle worker does; both stop when another run
+  waits.
 - **On duckdb the marts are a DuckLake** (`warehouses/lake*.py`,
   `docs/specs/2026-12-09-ducklake-marts.md`). A build is `lake_prepare`, `dbt
   build` (a mart is a table of the lake's `marts` schema, by the project's

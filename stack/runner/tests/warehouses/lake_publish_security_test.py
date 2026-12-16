@@ -414,6 +414,7 @@ def test_a_table_outside_the_manifest_gets_no_view_and_no_sealed_file(
     run = published(duckdb_warehouse)
     generation = duckdb_warehouse.marts / run
     assert sorted(path.name for path in generation.iterdir()) == [
+        ".empty.parquet",
         ".lake.ducklake",
         ".marts.json",
         ".publication.json",
