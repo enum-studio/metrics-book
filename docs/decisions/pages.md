@@ -961,8 +961,8 @@ table on one row. The first number of one product stood 557 px down the page at
   status is true on a day nothing was sold. A metric is read for the page's period
   and filters, as its tile is.
 - **An export keeps its own bounds, also for the header.** Each of its queries carries
-  the export's filters and periods (`docs/security/threat_model.md`, page exports).
-  For an entity with no row inside them a file leaves the facts out, and never
+  the export's filters, and its periods on every dataset the page reads a metric of
+  (`docs/security/threat_model.md`, page exports). For an entity with no row inside them a file leaves the facts out, and never
   writes "None". The file is titled with the key when the header's dataset does
   not hold the name.
 - **Access is the block's.** A reader who may not query the header's dataset gets

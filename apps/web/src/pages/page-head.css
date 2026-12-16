@@ -56,6 +56,7 @@
 .page-facts {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: 0 var(--space-5);
   margin-block-start: var(--space-1);
   font-size: var(--type-ui);
@@ -136,8 +137,14 @@
 
 @media (pointer: coarse), (width < 640px) {
   .entity-switch {
-    inline-size: var(--tap);
-    block-size: var(--tap);
+    position: relative;
+  }
+
+  /* Small beside the name; what a finger presses is not. */
+  .entity-switch::after {
+    position: absolute;
+    inset: calc((var(--space-8) - var(--tap)) / 2);
+    content: "";
   }
 
   /* Its target reaches the next thing on the line, and not over it. */
@@ -175,9 +182,30 @@
     gap: var(--space-1);
   }
 
-  /* An entity's name is as long as it is: it takes the next line whole. */
+  /* An entity's name is as long as it is: it takes the next line whole, and
+     its buttons follow its last word. */
   .page-crumb + .page-title-line {
+    display: block;
     grid-column: 1 / -1;
+  }
+
+  /* No line breaks between the name and its buttons, only inside the name. */
+  .page-crumb + .page-title-line > .hinted {
+    display: block;
+    white-space: nowrap;
+  }
+
+  .page-crumb + .page-title-line > .hinted > * {
+    white-space: normal;
+  }
+
+  .page-crumb + .page-title-line .page-title {
+    display: inline;
+  }
+
+  .page-crumb + .page-title-line :is(.entity-switch, .hint) {
+    margin-inline-start: var(--space-2);
+    vertical-align: middle;
   }
 
   .page-head > .page-actions .mb-button {

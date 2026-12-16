@@ -286,6 +286,11 @@
     margin-block-end: var(--space-2);
   }
 
+  /* "Last 30 days" says it is the period; its button's name still does too. */
+  .page-controls .chip-k[data-said] {
+    display: none;
+  }
+
   .page-controls > .page-filters,
   [data-dashboard-heading]
     ~ .page-controls

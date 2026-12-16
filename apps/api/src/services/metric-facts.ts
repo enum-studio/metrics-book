@@ -7,7 +7,7 @@ import { areaShown, inArea } from "./area-rule.js";
 import { catalogTag } from "./catalog-tree.js";
 import type { ModelTestsAnswer } from "./model-tests.js";
 import { wholeFigures } from "./page-figures.js";
-import { visibleHint, visibleSections } from "./pages.js";
+import { visibleHint, visibleHeader, visibleSections } from "./pages.js";
 import type { DatasetCatalog } from "./query.js";
 import { authorizeInChunks, visibleDatasets } from "./visibility.js";
 
@@ -159,9 +159,9 @@ function namesOf(page: NamingPage): PageNames {
 }
 
 /** A page with its header's metrics among its blocks', which name them alike. */
-const withHeader = (page: CatalogPage) => ({
+const withHeader = (page: CatalogPage, header = page.header) => ({
   ...page,
-  sections: withHeaderMetrics(page.sections, page.header),
+  sections: withHeaderMetrics(page.sections, header),
 });
 
 export type MetricRef = { dataset: string; metric: string };
@@ -220,9 +220,14 @@ export async function pagesNaming(
     visibleDatasets(deps.authorizer, deps.catalog, principal, "query"),
   ]);
   const shown = new Set(describable);
+  const asked = new Set(queryable);
   const sections = wholeFigures(
     candidates.map((page) =>
-      visibleSections(withHeader(page).sections, shown, new Set(queryable)),
+      visibleSections(
+        withHeader(page, visibleHeader(page.header, shown, asked)).sections,
+        shown,
+        asked,
+      ),
     ),
   );
   const named = candidates.filter((page, index) =>

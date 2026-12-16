@@ -234,6 +234,8 @@ it("draws a header without the metric the reader may not see, and no query fails
       entity={null}
       lead={undefined}
       live={false}
+      exported
+      waiting={false}
       tabbed={false}
       named
     />,

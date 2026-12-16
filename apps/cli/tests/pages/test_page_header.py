@@ -90,6 +90,14 @@ def test_a_tab_shows_the_header_of_its_page(page_project: Path) -> None:
     )
 
 
+def test_a_guide_among_the_tabs_takes_no_header(page_project: Path) -> None:
+    tab = "pages/partners/[partner]/notes.yml"
+    write(page_project, HEADER, subpages=["notes"])
+    (page_project / tab).parent.mkdir(parents=True, exist_ok=True)
+    (page_project / tab).write_text("page: Notes\nkind: guide\nsections: []\n")
+    assert "header" not in compiled(page_project, "partners/[partner]/notes")
+
+
 def test_a_header_stands_on_an_entity_page(page_project: Path) -> None:
     write(page_project, HEADER, "pages/partners/overview.yml")
     [problem] = findings(page_project)

@@ -549,9 +549,11 @@ function PageBody({
   // A guide's meta line: what it is open for, its minutes and, on a business
   // guide, the period.
   const known = useEntityName(parameter);
-  const meta = [known, readingTime(page.reading_minutes), period].filter(
-    (part) => part !== null && part !== undefined && part !== "",
-  );
+  const meta = [
+    known ?? parameter?.value,
+    readingTime(page.reading_minutes),
+    period,
+  ].filter((part) => part !== null && part !== undefined && part !== "");
   const anchors = sectionAnchors(sections);
   const contents = guide
     ? sections.flatMap(({ title: heading, index }) =>
@@ -611,6 +613,8 @@ function PageBody({
           entity={entity}
           lead={folded ? page.subtitle : undefined}
           live={folded}
+          exported={exportFormat === "pdf" || exportFormat === "pptx"}
+          waiting={Boolean(waiting)}
           tabbed={tabs !== undefined}
           named={print === null}
         />

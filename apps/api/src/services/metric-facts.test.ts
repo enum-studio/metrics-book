@@ -7,6 +7,7 @@ import {
   areaOfMetric,
   budgetOwnerOf,
   pageNames,
+  pagesNaming,
   technicalOwnerFor,
   treeEdgesOf,
   trustOf,
@@ -62,6 +63,60 @@ it("finds a metric named by a block or by a prose link", () => {
   expect(pageNames({ sections: prose }, "sales", "orders_count")).toBe(true);
   expect(pageNames({ sections: prose }, "sales", "orders")).toBe(false);
   expect(pageNames({ sections: prose }, "eu", "orders_count")).toBe(false);
+});
+
+it("lists a page by its header's metrics, as far as the reader sees the header", async () => {
+  const page = {
+    path: "orders/[order]",
+    title: "Order",
+    kind: "dashboard",
+    audience: "everyone",
+    parent: null,
+    header: {
+      dataset: "sales",
+      facts: [
+        { metric: "net_sales", dataset: "sales" },
+        { metric: "margin", dataset: "finance" },
+      ],
+    },
+    sections: [],
+  };
+  const listed = async (metric: string, dataset: string, seen: string[]) =>
+    (
+      await pagesNaming(
+        {
+          pages: {
+            shell: { groups: [{ label: "Sales", pages: [page.path] }] },
+            pages: [page],
+            record_types: [],
+          },
+          catalog: {
+            names: () => ["sales", "finance"],
+            attributes: () => Promise.resolve({}),
+          },
+          authorizer: {
+            authorize: (
+              _principal: unknown,
+              _action: string,
+              asked: { kind: string; id: string }[],
+            ) =>
+              Promise.resolve(
+                asked.map(({ kind, id }) =>
+                  kind === "page"
+                    ? true
+                    : seen.some((name) => id.endsWith(name)),
+                ),
+              ),
+          },
+        } as unknown as Parameters<typeof pagesNaming>[0],
+        {} as Principal,
+        [{ metric, dataset }],
+      )
+    ).map(({ path }) => path);
+  expect(await listed("net_sales", "sales", ["sales"])).toEqual([page.path]);
+  expect(await listed("margin", "finance", ["sales"])).toEqual([]);
+  // Without its dimensions' dataset the page draws no header.
+  expect(await listed("margin", "finance", ["finance"])).toEqual([]);
 });
 
 it("finds a metric linked from a page's, a section's or a block's hint", () => {

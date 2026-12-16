@@ -456,7 +456,9 @@ def page_catalog_json(project_root: Path) -> str:
                 **({"entity_label": label} if label is not None else {}),
                 **(
                     {"header": header(head, dimension, label)}
-                    if head is not None and dimension is not None
+                    if head is not None
+                    and dimension is not None
+                    and page.kind != "guide"
                     else {}
                 ),
                 "filters": filters,

@@ -494,7 +494,7 @@ def test_page_targets_name_the_datasets_the_top_of_an_entity_page_reads() -> Non
         "dimension": "products.product_id",
         "audience": "everyone",
         "sections": [{"blocks": [{"table": {"dataset": "stock"}}]}],
-        "entity_label": {"dimension": "products.name", "datasets": ["returns"]},
+        "entity_datasets": ["returns"],
     }
     header = {
         "dataset": "catalogue",
@@ -509,7 +509,17 @@ def test_page_targets_name_the_datasets_the_top_of_an_entity_page_reads() -> Non
     # The blocks' own stay apart: a page is opened for an entity they hold.
     assert bare["datasets"] == headed["datasets"] == ["stock"]
     assert bare["top_datasets"] == ["returns"]
-    assert headed["top_datasets"] == ["catalogue", "sales"]
+    assert headed["top_datasets"] == ["catalogue", "returns", "sales"]
+
+
+def test_only_a_withheld_header_metric_leaves_the_render_standing() -> None:
+    from metrics_book_runner.jobs.report_previews import part_failure
+
+    error = {"status": 403, "code": "masked_field_use"}
+    assert part_failure({"block": "header", "error": error, "withheld": True}) is None
+    assert part_failure({"block": "header", "error": error}) == error
+    assert part_failure({"block": "0.0", "error": error, "withheld": True}) == error
+    assert part_failure({"block": "0.0", "answer": {}}) is None
 
 
 def test_page_targets_keep_all_pages_and_only_the_accounts_roles() -> None:

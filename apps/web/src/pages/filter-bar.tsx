@@ -104,7 +104,12 @@ function ChoiceChip({
           setOpen(!open);
         }}
       >
-        <span className="chip-k">{name}</span>
+        <span
+          className="chip-k"
+          data-said={filter.kind === "period" || undefined}
+        >
+          {name}
+        </span>
         <span className="chip-v">{sentence(value)}</span>
         <ChevronDown size={16} aria-hidden="true" />
       </button>

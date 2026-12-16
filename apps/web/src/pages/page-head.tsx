@@ -256,6 +256,10 @@ type HeadProps = {
   lead: string | undefined;
   /** Links work here: an export and a picture draw the words alone. */
   live: boolean;
+  /** A file's page, whose queries all carry the export's filters. */
+  exported: boolean;
+  /** A filter the page needs is still open: it reads nothing yet. */
+  waiting: boolean;
   /** The page's tabs are drawn, so they say which one is open. */
   tabbed: boolean;
   /** A printed statement names the entity itself, under the page's own title. */
@@ -271,7 +275,7 @@ export function EntityHead(props: HeadProps) {
   const header = headerOf(props.page);
   return (
     <BlockIdContext.Provider value={HEADER_BLOCK}>
-      {header === undefined ? (
+      {header === undefined || props.waiting ? (
         <Head {...props} facts={null} />
       ) : (
         <HeadWithFacts {...props} header={header} />
@@ -284,14 +288,14 @@ function HeadWithFacts({
   header,
   ...props
 }: HeadProps & { header: PageHeader }) {
-  const { page, filters, live } = props;
+  const { page, filters, exported } = props;
   const block = useBlockRead();
   const parameter = page.parameter ?? { name: "", dimension: "", value: "" };
   const query = entityFactsQuery(
     header,
     parameter,
     filters,
-    !live,
+    exported,
     partSource(block ?? undefined, partNames.entity),
   );
   const { data, error } = useQuery(
@@ -307,7 +311,11 @@ function HeadWithFacts({
       return <Unread hidden={data === null} />;
     const cell = data?.cells.get(fact.dimension);
     if (cell === undefined) return <Waiting />;
-    return <Masked cell={cell}>{written(cell) || "None"}</Masked>;
+    return (
+      <Masked cell={cell}>
+        {written(cell) || (cell.masked.length > 0 ? undefined : "None")}
+      </Masked>
+    );
   };
   return (
     <Head
@@ -324,13 +332,15 @@ function HeadWithFacts({
             className="page-status"
             title={sentence(header.status?.split(".").at(-1) ?? "")}
           >
-            <Masked cell={status}>{readable(written(status))}</Masked>
+            <Masked cell={status}>
+              {readable(written(status)) || undefined}
+            </Masked>
           </span>
         ) : undefined
       }
       facts={
         facts.length === 0 ? null : (
-          <dl className="page-facts" data-page-facts>
+          <dl className="contents" data-page-facts>
             {facts.map((fact, index) =>
               "dimension" in fact ? (
                 <Fact
@@ -374,15 +384,21 @@ function Head({
   const title = name ?? known;
   // Where the tabs say which one is open, the line above the name is the page
   // they belong to.
+  const line =
+    status === undefined && facts === null ? null : (
+      <div className="page-facts">
+        {status}
+        {facts}
+      </div>
+    );
   const kind = (tabbed ? page.family?.title : undefined) ?? page.title;
   if (!named)
     return (
       <>
         <div className="page-title-line">
           <h1 className="page-title">{kind}</h1>
-          {status}
         </div>
-        {facts}
+        {line}
       </>
     );
   return (
@@ -413,9 +429,8 @@ function Head({
           </h1>
           {entity}
         </PageTitle>
-        {status}
       </div>
-      {facts}
+      {line}
     </>
   );
 }
