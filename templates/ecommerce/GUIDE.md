@@ -438,7 +438,8 @@ on each metric's Values page. Resolve each key from `defaults`, then the
 dataset, then the metric's `dataset.metric` entry. A dataset names its date
 field and maps breakdown names to AML fields. A metric's `breakdowns` selects
 those names; `[]` means date only. `breakdown: none` opens without a split.
-The default period and breakdown must be offered.
+The default period and breakdown must be offered. `grain` also sets the finest
+step a page's trend offers for the metric: `month` takes day and week off it.
 
 Only exceptions need metric entries. Acquisition cost, marketing efficiency,
 plans and other metrics without a channel path use date only. The file keeps

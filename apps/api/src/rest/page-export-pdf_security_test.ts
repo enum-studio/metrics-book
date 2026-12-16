@@ -1476,19 +1476,21 @@ it("widens only the windowed trend's own dataset's pinned dates", async () => {
 });
 
 it.each([
-  ["week", "2025-12-01", "2024-12-02"],
-  ["quarter", "2025-10-01", "2024-10-01"],
+  // The trend in front also reads a dataset no block of the PDF draws: the
+  // renderer's page lacks that trend, so the one behind it loses its number.
+  ["week", "2025-12-01", "2024-12-02", [RULE.metric, PROFIT], ""],
+  // It reads only what the PDF draws: the renderer's page holds it, the format
+  // leaves it undrawn, and the one behind it stays the second of its name.
+  ["quarter", "2025-10-01", "2024-10-01", [RULE.metric], ".2"],
 ])(
   "pins a trend drawn by %s to that step's own days, past a block the format leaves out",
-  async (step, start, comparison) => {
+  async (step, start, comparison, leftOut, number) => {
     const session = await signIn(fixture.built, ["viewer", "finance_viewer"]);
     await withBlocks(
       [
-        // One of its datasets is in no block the PDF draws, so the renderer's
-        // page lacks it and the trend behind it is the first of its name.
         {
           trend: {
-            metrics: [RULE.metric, PROFIT],
+            metrics: leftOut,
             grain: "month",
             window: 13,
             exports: ["pptx"],
@@ -1515,7 +1517,7 @@ it.each([
         );
         expect(rows[0]?.filters).toEqual({
           channel: ["web"],
-          [`trend.${RULE.metric.metric}.grain`]: [step],
+          [`trend.${RULE.metric.metric}${number}.grain`]: [step],
         });
         const render = createPageExportRender(fixture.built.auth);
         const { access_token } = await render.exchange(await claim(export_id));
@@ -1528,6 +1530,9 @@ it.each([
           body: JSON.stringify({ filters: rows[0]?.filters, plan: true }),
         });
         expect(plan.status).toBe(200);
+        const planned = await plan.text();
+        expect(planned).toContain(`| ${step}(`);
+        expect(planned).not.toContain("| month(");
         const condition =
           (await pinnedConditions(export_id)).find(
             (entry) => entry.dataset === RULE.metric.dataset,

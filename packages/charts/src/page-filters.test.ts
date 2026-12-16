@@ -396,13 +396,19 @@ describe("a reader's step", () => {
       "1.0": "trend.orders.grain",
       "1.1": "trend.net_sales.2.grain",
     });
-    // A section put in front, or the sections turned round, leaves a chart its name.
+    // Another section in front leaves every chart its name.
     expect(trendGrainKeys([{ blocks: [{ text: {} }] }, ...sections])).toEqual({
       "1.1": keys["0.1"],
       "2.0": keys["1.0"],
       "2.1": keys["1.1"],
     });
-    expect(trendGrainKeys([...sections].reverse())["0.0"]).toBe(keys["1.0"]);
+    // Turned round, the one trend of its metric keeps its name, and the two
+    // of one metric swap theirs.
+    expect(trendGrainKeys([...sections].reverse())).toEqual({
+      "0.0": keys["1.0"],
+      "0.1": keys["0.1"],
+      "1.1": keys["1.1"],
+    });
   });
 
   it("takes each trend's step by its name", () => {

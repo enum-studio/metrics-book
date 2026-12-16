@@ -11240,8 +11240,10 @@ month trend, reads its own range and a comparison (a year earlier for a
 month trend or `prior_year`), both computed by `trendRanges` from the page's
 reviewed definition and filters; a malformed window falls back to the page
 range. A reader may ask for a trend by another step (`trend.net_sales.grain` in
-the filters). An export refuses a step `trendSteps` does not offer. A step moves a
-window's first day back at most to the start of the week, month, quarter or
+the filters). An export refuses a step `trendSteps` does not offer, and a name
+no trend has. It stores the filters under the names its renderer gives the
+trends, and the render bearer's read must equal them. A step moves a window's
+first day back at most to the start of the week, month, quarter or
 year that holds it. Where the trend compares, its comparison becomes the one
 of its step: a month, quarter or year step, and any step of a month trend,
 compares a year earlier in place of the page's comparison. A step never adds
