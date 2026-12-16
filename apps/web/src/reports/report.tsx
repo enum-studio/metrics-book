@@ -5,7 +5,7 @@ import { getRouteApi, Link } from "@tanstack/react-router";
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { ApiError } from "../api/client";
 import { words } from "../catalog/formula/formula";
-import { Breadcrumbs, TechnicalName } from "../shell/page";
+import { TechnicalName } from "../shell/page";
 import { Sheet } from "../shell/shell";
 import { ErrorState, Loading } from "../shell/states";
 import { useRecordVisit } from "../home/record-visit";
@@ -13,6 +13,7 @@ import { sentence } from "../shell/text";
 import { shownTheme, useShownTheme } from "../shell/theme";
 import { treeQuery } from "../api/catalog";
 import { MetricAlertAction } from "../settings/metric-alert-action";
+import { AboutTitle } from "../shell/about-title";
 import {
   loadReportDatasets,
   definitionQuery,
@@ -21,6 +22,7 @@ import {
 } from "./data";
 import { ownFontsQuery, withOwnFonts } from "./fonts";
 import { mountReport, type Datasets } from "./host";
+import "../pages/fill-page.css";
 import "./reports.css";
 
 export function ReportFrame({
@@ -130,29 +132,43 @@ export default function ReportPage() {
       </Sheet>
     );
   const data = report.data;
+  // An app fills the window as a page with `layout: fill` does
+  // (docs/decisions/pages.md): one slim bar, and the frame takes the rest.
   return (
-    <main id="main" tabIndex={-1} className="flex flex-1 flex-col outline-none">
-      <div className="flex min-h-10 flex-wrap items-center justify-between gap-2 border-b border-border px-4 py-1.5">
-        <Breadcrumbs
-          className=""
-          trail={[{ label: "Home", link: { to: "/" } }]}
-          current={data.label}
+    <Sheet wide>
+      <div className="fill-page">
+        <div className="fill-bar">
+          <div className="fill-title">
+            <AboutTitle
+              key={path}
+              name={data.label}
+              tip="What this report is, and what it reads"
+              about={<AboutReport report={data} />}
+            >
+              <h1 className="page-title">{data.label}</h1>
+            </AboutTitle>
+          </div>
+          <div className="page-actions flex flex-wrap items-center gap-2">
+            <MetricAlertAction
+              key={path}
+              names={data.metrics}
+              context="report"
+            />
+          </div>
+        </div>
+        <ReportFrame
+          brand={definition.data.brand}
+          key={path}
+          title={data.label}
+          html={drawn}
+          datasets={datasets.data}
         />
-        <MetricAlertAction key={path} names={data.metrics} context="report" />
       </div>
-      <AboutReport report={data} />
-      <ReportFrame
-        brand={definition.data.brand}
-        key={path}
-        title={data.label}
-        html={drawn}
-        datasets={datasets.data}
-      />
-    </main>
+    </Sheet>
   );
 }
 
-/** What the report is, who may open it, who owns it and what it reads, above the frame. */
+/** What the report is, who may open it, who owns it and what it reads. */
 function AboutReport({ report }: { report: Report }) {
   const tree = useQuery(treeQuery);
   const label = (name: string) => {
@@ -167,12 +183,12 @@ function AboutReport({ report }: { report: Report }) {
     return metric?.label ?? sentence(words(name));
   };
   return (
-    <section
-      aria-label="About this report"
-      className="border-b border-border px-4 py-2"
-    >
-      <p className="text-ink-secondary">{report.description}</p>
-      <dl className="facts mt-2 flex-row flex-wrap gap-x-6 gap-y-2">
+    <div data-about>
+      <h2 className="mb-4 text-heading">{report.label}</h2>
+      {report.description !== "" && (
+        <p className="mb-4 text-ink-secondary">{report.description}</p>
+      )}
+      <dl className="facts border-t border-border pt-4">
         {report.audience.length > 0 && (
           <div className="min-w-0">
             <dt>Audience</dt>
@@ -188,7 +204,7 @@ function AboutReport({ report }: { report: Report }) {
         )}
         <div className="min-w-0">
           <dt>Owner</dt>
-          <dd>{report.owner}</dd>
+          <dd className="wrap-anywhere">{report.owner}</dd>
         </div>
         <div className="min-w-0">
           <dt>Source file</dt>
@@ -196,40 +212,41 @@ function AboutReport({ report }: { report: Report }) {
             <TechnicalName value={`semantic/apps/${report.path}`} />
           </dd>
         </div>
-        <div className="min-w-0">
-          <dt>Metrics in this report ({report.metrics.length})</dt>
-          <dd className="flex flex-wrap gap-x-3">
+      </dl>
+      {report.metrics.length > 0 && (
+        <section className="mt-4 border-t border-border pt-4">
+          <h3 className="mb-2 text-meta text-ink-secondary">
+            Metrics in this report ({report.metrics.length})
+          </h3>
+          <ul className="grid gap-2">
             {report.metrics.map((name) => {
               const dot = name.lastIndexOf(".");
+              const dataset = name.slice(0, dot);
+              const metric = name.slice(dot + 1);
               return (
-                <KindLink
-                  kind="metric"
-                  values={{
-                    dataset: name.slice(0, dot),
-                    name: name.slice(dot + 1),
-                  }}
-                  className="link"
-                  render={(content) => (
-                    <Link
-                      key={name}
-                      to="/catalog/metrics/$dataset/$metric"
-                      params={{
-                        dataset: name.slice(0, dot),
-                        metric: name.slice(dot + 1),
-                      }}
-                      className="link"
-                    >
-                      {content}
-                    </Link>
-                  )}
-                >
-                  {label(name)}
-                </KindLink>
+                <li key={name}>
+                  <KindLink
+                    kind="metric"
+                    values={{ dataset, name: metric }}
+                    className="link"
+                    render={(content) => (
+                      <Link
+                        to="/catalog/metrics/$dataset/$metric"
+                        params={{ dataset, metric }}
+                        className="link"
+                      >
+                        {content}
+                      </Link>
+                    )}
+                  >
+                    {label(name)}
+                  </KindLink>
+                </li>
               );
             })}
-          </dd>
-        </div>
-      </dl>
-    </section>
+          </ul>
+        </section>
+      )}
+    </div>
   );
 }
