@@ -721,7 +721,8 @@ file and grants no read or write operation.
   withholds a metric's AQL and the Formula section of its description by the
   same rule. Search hits and `getDataset` carry the summary and a metric's "Not
   the same as" section with the per-name replacement, never the formula or AQL;
-  the residual on prose equations reaches them too. `getDataset` also gives the
+  the residual on prose equations reaches them too. Search gives that section
+  for a term as well, and for no other kind. `getDataset` also gives the
   rest of a dimension's description, but not of one a dataset's file declares:
   every dataset that lists its model sees that dimension, and its text was
   written for one dataset's readers.

@@ -567,6 +567,17 @@ it.each(["sales_viewer", "finance_viewer"])(
   },
 );
 
+const wordSearch = () =>
+  createSearchService({
+    pool: { ...fixture.pool, query: api.query.bind(api) },
+    authorizer: cerbos,
+    catalog: fixture.datasetCatalog,
+    reports: reportsFor(),
+    audit: createAuditLog(auditPool, api),
+    limiter: createRateLimiter(api, { limit: 1000, windowSeconds: 86400 }),
+    embedder: null,
+  });
+
 it.each(["sales_viewer", "finance_viewer"])(
   "leaves a hidden metric's name out of what tells two fields apart for %s",
   async (role) => {
@@ -587,17 +598,8 @@ it.each(["sales_viewer", "finance_viewer"])(
       [field, `A field. ${spelled}`],
     );
     const principal = caller([role]);
-    const search = createSearchService({
-      pool: { ...fixture.pool, query: api.query.bind(api) },
-      authorizer: cerbos,
-      catalog: fixture.datasetCatalog,
-      reports: reportsFor(),
-      audit: createAuditLog(auditPool, api),
-      limiter: createRateLimiter(api, { limit: 1000, windowSeconds: 86400 }),
-      embedder: null,
-    });
     const answer = await service().getDataset(principal, { name: dataset });
-    const found = await search.search(principal, {
+    const found = await wordSearch().search(principal, {
       query: "lookalike",
       kinds: ["metric"],
     });
@@ -621,10 +623,10 @@ it.each(["sales_viewer", "finance_viewer"])(
 );
 
 it.each([true, null, "false"])(
-  "keeps a dimension's details from its model's other readers when defined_in_dataset is %j",
+  "keeps a dimension's own text from its model's other readers when defined_in_dataset is %j",
   async (declared) => {
     await fixture.db.query(
-      "update catalog_node set description = 'A band. Cut at 12 percent.', attrs = (attrs - 'defined_in_dataset') || jsonb_strip_nulls(jsonb_build_object('summary', 'A band.', 'defined_in_dataset', $2::jsonb)) where id = $1",
+      "update catalog_node set search_text = 'lookalike', description = 'A band. Cut at 12 percent.', attrs = (attrs - 'defined_in_dataset') || jsonb_strip_nulls(jsonb_build_object('summary', 'A band.', 'not_the_same_as', 'The band cut at 12 percent.', 'defined_in_dataset', $2::jsonb)) where id = $1",
       [fixture.id.channel, JSON.stringify(declared)],
     );
     const answer = await service().getDataset(caller(["sales_viewer"]), {
@@ -633,6 +635,12 @@ it.each([true, null, "false"])(
     const field = answer.dimensions.find(({ id }) => id === fixture.id.channel);
     expect(field?.summary).toBe("A band.");
     expect(field).not.toHaveProperty("details");
+    const found = await wordSearch().search(caller(["sales_viewer"]), {
+      query: "lookalike",
+    });
+    const hit = found.anchors.find(({ id }) => id === fixture.id.channel);
+    expect(hit?.summary).toBe("A band.");
+    expect(hit).not.toHaveProperty("not_the_same_as");
   },
 );
 

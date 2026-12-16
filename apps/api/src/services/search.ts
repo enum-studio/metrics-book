@@ -389,7 +389,10 @@ export function createSearchService(deps: SearchDeps): SearchService {
                 text(attrs.summary ?? row.description, row.id),
               ),
               aliases: attrs.aliases.map((alias) => text(alias, row.id)),
-              ...distinctionOf(attrs, row.id, text),
+              // A dimension's section can be one dataset's text, and every
+              // dataset that lists its model finds the dimension.
+              ...((row.kind === "metric" || row.kind === "term") &&
+                distinctionOf(attrs, row.id, text)),
               labels: attrs.labels,
               score: row.score,
               from_template: row.from_template,
