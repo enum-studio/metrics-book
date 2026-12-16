@@ -3,7 +3,7 @@ import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import { chromium, type Browser, type Page } from "@playwright/test";
 import { afterAll, beforeAll, expect, it } from "vitest";
-import { coreLook, corePalettes } from "../shell/test-palettes";
+import { sampleLook } from "../shell/test-palettes";
 import { startTestVite } from "../test-vite-server";
 
 // Customize on the home, laid out by a real browser: jsdom measures nothing,
@@ -15,9 +15,7 @@ const SHOTS = process.env["MB_SHOTS_DIR"];
 let vite: Awaited<ReturnType<typeof startTestVite>> | undefined;
 let browser: Browser | undefined;
 beforeAll(async () => {
-  const palette = corePalettes()["harbor"];
-  if (palette === undefined) throw new Error("No harbor palette");
-  const html = `<!doctype html><html lang="en"><head><meta name="viewport" content="width=device-width, initial-scale=1"><style>${palette}\n${coreLook()}</style></head>
+  const html = `<!doctype html><html lang="en"><head><meta name="viewport" content="width=device-width, initial-scale=1"><style>${sampleLook()}</style></head>
 <body><div id="root"></div><script type="module" src="/src/home/customize.fixture.tsx"></script></body></html>`;
   vite = await startTestVite({
     name: "customize-test",
