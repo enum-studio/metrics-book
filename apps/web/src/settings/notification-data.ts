@@ -61,7 +61,3 @@ type SettingsRule = NotificationSettings["rules"][number];
 // Project rules carry no source; personal and team rules name theirs.
 export const isProjectRule = (rule: SettingsRule) =>
   rule.source !== "personal" && rule.source !== "team";
-// The API names the file. The guess serves only the demo's built-in rules,
-// which have none, because the project format makes it alerts/<name>.yml.
-export const ruleFile = (rule: SettingsRule) =>
-  rule.file ?? `alerts/${rule.name}.yml`;

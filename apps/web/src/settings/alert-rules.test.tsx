@@ -1,3 +1,4 @@
+import { QueryClient } from "@tanstack/react-query";
 import type * as shellNavigation from "../shell/nav";
 import type * as personalAlertData from "./personal-alert-data";
 import { api, ApiError } from "../api/client";
@@ -8,7 +9,6 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { alertRecipientDirectoryQuery } from "../admin/data";
 import { close, openAt } from "../pages/test-open";
 import { meQuery } from "../shell/theme";
-import { reachSentence } from "./alert-rules";
 import { metricQuery } from "../catalog/values/queries";
 import {
   notificationSettingsQuery,
@@ -182,18 +182,13 @@ it("lists configured alerts and uses the metric from the setup link in a signed-
   );
 
   const main = document.querySelector("main");
-  expect(main?.textContent).toContain("From the project");
+  expect(main?.textContent).toContain("From your company");
   expect(main?.textContent).toContain(
     "Weekly · Changes by 15% or more compared with last year",
   );
-  expect(main?.textContent).toContain(
-    "Ask your agent to draft a change to alerts/large_change.yml",
-  );
-  expect(
-    main?.querySelector(
-      '[aria-label="Copy the request to change alerts/large_change.yml"]',
-    ),
-  ).not.toBeNull();
+  // A screen carries no file names and nothing to hand an agent.
+  expect(main?.textContent).not.toContain("alerts/large_change.yml");
+  expect(main?.textContent).not.toContain("your agent");
   expect(
     main?.querySelector('a[href="/catalog/metrics/shop/sales"]')?.textContent,
   ).toBe("Sales");
@@ -287,7 +282,9 @@ it("creates an active personal alert and requires confirmation before removal", 
     if (!action) throw new Error("Missing remove action");
     return action;
   });
-  expect(remove.closest("li")?.textContent).toContain("Active");
+  expect(
+    remove.closest("li")?.querySelector('input[role="switch"]'),
+  ).not.toBeNull();
   act(() => {
     remove.click();
   });
@@ -355,9 +352,6 @@ it("groups team alerts with their editors and member-only controls", async () =>
     });
   });
   const main = document.querySelector("main");
-  expect(main?.textContent).toContain(
-    "2 alerts reach you: 0 of your own, 1 from your teams, 1 from the project.",
-  );
   expect(main?.textContent).toContain("Finance team");
   expect(main?.textContent).toContain(
     "Ana can change them. You can mute one for yourself.",
@@ -446,8 +440,7 @@ it.each(["empty", "loading", "error", "refusal"])(
     const main = document.querySelector("main");
     if (state === "empty") {
       expect(main?.textContent).toContain("No alerts yet");
-      expect(main?.textContent).not.toContain("From the project");
-      expect(main?.textContent).not.toContain("alerts reach you");
+      expect(main?.textContent).not.toContain("From your company");
       expect(main?.querySelector("#draft-alert")).toBeNull();
     }
     if (state === "loading")
@@ -827,9 +820,6 @@ it("opens the form from a template and Cancel clears it from the address", async
 it("opens the edit form on the row and closes it with Cancel", async () => {
   await teamPage();
   expect(document.querySelector("#draft-alert")).toBeNull();
-  expect(document.querySelector("main")?.textContent).toContain(
-    "alerts reach you",
-  );
   act(() => {
     button("Edit").click();
   });
@@ -902,11 +892,178 @@ it("says how many of the team an alert reaches, and when it was last fired", asy
   ).toBe("Notify me: Watch margin");
 });
 
-it("counts one alert in the singular", () => {
-  expect(reachSentence(0, 0, 1)).toBe(
-    "1 alert reaches you: 0 of your own, 0 from your teams, 1 from the project.",
-  );
-  expect(reachSentence(0, 1, 1)).toBe(
-    "2 alerts reach you: 0 of your own, 1 from your teams, 1 from the project.",
-  );
+/**
+ * Answers the settings write the way the API does and keeps what was sent.
+ * Queries are off in these tests, so it also seeds what a refetch would read.
+ */
+function settingsServer(start: typeof SETTINGS, cache: () => QueryClient) {
+  let stored = structuredClone(start);
+  const sent: Record<string, unknown>[] = [];
+  const middleware = {
+    onRequest: async ({ request }: { request: Request }) => {
+      if (request.method === "PUT") {
+        const body = (await request.clone().json()) as {
+          muted?: boolean;
+          rule_channels?: Record<string, string[] | null>;
+        };
+        if (body.rule_channels === undefined) {
+          sent.push(body);
+          cache().setQueryData<Alerts>(
+            personalAlertsQuery.queryKey,
+            (data) =>
+              data && {
+                ...data,
+                team_alerts: data.team_alerts.map((alert) => ({
+                  ...alert,
+                  muted: body.muted === true,
+                })),
+              },
+          );
+          return new Response(JSON.stringify({ muted: body.muted }), {
+            headers: { "content-type": "application/json" },
+          });
+        }
+        sent.push(body.rule_channels);
+        const next = new Map(Object.entries(stored.rule_channels));
+        for (const [name, channels] of Object.entries(body.rule_channels))
+          if (channels === null) next.delete(name);
+          else next.set(name, channels);
+        stored = { ...stored, rule_channels: Object.fromEntries(next) };
+        cache().setQueryData(notificationSettingsQuery.queryKey, stored);
+      }
+      return new Response(JSON.stringify(stored), {
+        headers: { "content-type": "application/json" },
+      });
+    },
+  };
+  api.use(middleware);
+  return {
+    sent,
+    stop: () => {
+      api.eject(middleware);
+    },
+  };
+}
+async function flip(section: string, writes: unknown[], checked: boolean) {
+  const count = writes.length;
+  const found = () => {
+    const input = document.querySelector<HTMLInputElement>(
+      `section[aria-label="${section}"] input[role="switch"]`,
+    );
+    if (!input) throw new Error("Missing switch");
+    return input;
+  };
+  await act(async () => {
+    found().click();
+    await vi.waitFor(() => {
+      expect(writes).toHaveLength(count + 1);
+    });
+  });
+  await act(async () => {
+    await vi.waitFor(() => {
+      expect(found().checked).toBe(checked);
+      expect(found().disabled).toBe(false);
+    });
+  });
+}
+const RULE = SETTINGS.rules[0]?.name ?? "";
+it.each([
+  ["the reader's defaults", {}, ["inbox"], null],
+  ["channels chosen for it", { [RULE]: ["email"] }, ["inbox"], ["email"]],
+  ["the inbox when there is no default", {}, [], ["inbox"]],
+])("turns an alert back on to %s", async (_, overrides, defaults, again) => {
+  const settings = {
+    ...SETTINGS,
+    channels: defaults,
+    rule_channels: overrides,
+  };
+  let cache = new QueryClient();
+  const server = settingsServer(settings, () => cache);
+  try {
+    await openAt("/settings/alerts", (client) => {
+      cache = client;
+      client.setQueryData(notificationSettingsQuery.queryKey, settings);
+      client.setQueryData(personalAlertsQuery.queryKey, {
+        alerts: [],
+        teams: [],
+        team_alerts: [],
+      });
+    });
+    // With no default channel it starts off, so the first press turns it on.
+    if (defaults.length) await flip("From your company", server.sent, false);
+    await flip("From your company", server.sent, true);
+  } finally {
+    server.stop();
+  }
+  expect(server.sent).toEqual([
+    ...(defaults.length ? [{ [RULE]: [] }] : []),
+    { [RULE]: again },
+  ]);
+});
+it("shows a team alert off when no channel is left, and turns it on", async () => {
+  const settings = {
+    ...SETTINGS,
+    rule_channels: { team_rule: [] } as typeof SETTINGS.rule_channels,
+  };
+  let cache = new QueryClient();
+  const server = settingsServer(settings, () => cache);
+  try {
+    await openAt("/settings/alerts", (client) => {
+      cache = client;
+      client.setQueryData(notificationSettingsQuery.queryKey, settings);
+      client.setQueryData(
+        personalAlertsQuery.queryKey,
+        structuredClone(TEAM_DATA),
+      );
+    });
+    const found = document.querySelector<HTMLInputElement>(
+      'section[aria-label="Finance team"] input[role="switch"]',
+    );
+    expect(found?.checked).toBe(false);
+    await flip("Finance team", server.sent, true);
+  } finally {
+    server.stop();
+  }
+  expect(server.sent).toEqual([{ team_rule: null }]);
+});
+it("clears both the mute and the empty channel list in one press", async () => {
+  const settings = {
+    ...SETTINGS,
+    rule_channels: { team_rule: [] } as typeof SETTINGS.rule_channels,
+  };
+  let cache = new QueryClient();
+  const server = settingsServer(settings, () => cache);
+  const data = structuredClone(TEAM_DATA);
+  Object.assign(data.team_alerts[0] ?? {}, { muted: true });
+  try {
+    await openAt("/settings/alerts", (client) => {
+      cache = client;
+      client.setQueryData(notificationSettingsQuery.queryKey, settings);
+      client.setQueryData(personalAlertsQuery.queryKey, data);
+    });
+    const found = () => {
+      const input = document.querySelector<HTMLInputElement>(
+        'section[aria-label="Finance team"] input[role="switch"]',
+      );
+      if (!input) throw new Error("Missing switch");
+      return input;
+    };
+    expect(found().checked).toBe(false);
+    await act(async () => {
+      found().click();
+      await vi.waitFor(() => {
+        expect(server.sent).toHaveLength(2);
+      });
+    });
+    await act(async () => {
+      await vi.waitFor(() => {
+        expect(found().checked).toBe(true);
+      });
+    });
+  } finally {
+    server.stop();
+  }
+  expect(server.sent).toHaveLength(2);
+  expect(server.sent).toContainEqual({ muted: false });
+  expect(server.sent).toContainEqual({ team_rule: null });
 });
