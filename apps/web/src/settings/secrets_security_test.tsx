@@ -2,13 +2,23 @@ import { dehydrate, focusManager, onlineManager } from "@tanstack/react-query";
 import { act } from "react";
 import { afterEach, expect, it } from "vitest";
 import { keepAnswers } from "../api/kept-answers";
-import { closeSecrets, SENSITIVE, ROWS, showSecrets } from "./secrets.fixture";
+import { useDialogs } from "../shell/dialog-test";
+import {
+  chooseType,
+  closeSecrets,
+  openSecret,
+  SENSITIVE,
+  ROWS,
+  showSecrets,
+} from "./secrets.fixture";
+import { secretsSearch } from "../url-state";
 import { secretHintsQuery, secretsQuery } from "./secrets-data";
 
 // Security test 7 of docs/specs/2026-12-15-secrets-screen.md: after the page
 // closes, no name and no hint is in any storage, in the address or in the
 // query cache. All names and hints here are made up.
 
+useDialogs();
 afterEach(() => {
   closeSecrets();
   localStorage.clear();
@@ -88,6 +98,58 @@ it("keeps the search text in the page, not in storage or the address", async () 
   window.dispatchEvent(new Event("pagehide"));
   const place = await everywhere(shown.client);
   expect(place).not.toContain("shopify-ish-search");
+});
+
+it("puts the type in the address, and never a name, with a secret open", async () => {
+  const shown = await showSecrets();
+  const stop = keepAnswers(shown.client, sessionStorage);
+  await chooseType("pipelines");
+  const panel = openSecret("SOURCES__SHOP__ACCESS_TOKEN");
+  expect(panel.textContent).toContain("k3P9");
+  act(() => {
+    window.dispatchEvent(new Event("pagehide"));
+  });
+  expect(location.pathname + location.search).toBe(
+    "/settings/secrets?type=pipelines",
+  );
+  const open = JSON.stringify({
+    local: stored(localStorage),
+    session: stored(sessionStorage),
+    history: history.state as unknown,
+  });
+  for (const each of SENSITIVE) expect(open).not.toContain(each);
+  await shown.unmount();
+  const closed = await everywhere(shown.client);
+  for (const each of SENSITIVE) expect(closed).not.toContain(each);
+  stop();
+});
+
+it("takes the last four out of an open panel, and the panel away, with the right to see them", async () => {
+  const { answers, client } = await showSecrets();
+  const panel = openSecret("SOURCES__SHOP__ACCESS_TOKEN");
+  expect(panel.textContent).toContain("k3P9");
+  const again = () =>
+    act(async () => {
+      await client.invalidateQueries({ queryKey: ["secrets"] });
+      await new Promise((resolve) => setTimeout(resolve, 5));
+    });
+  const refusal = { status: 403, body: { error: "forbidden", message: "No." } };
+  answers.hints = refusal;
+  await again();
+  expect(panel.isConnected).toBe(true);
+  expect(document.body.textContent).not.toContain("k3P9");
+  answers.list = refusal;
+  await again();
+  expect(document.querySelector("dialog")).toBeNull();
+  for (const each of SENSITIVE)
+    expect(document.body.textContent).not.toContain(each);
+});
+
+it("takes only a known type from the address", () => {
+  const read = (search: object) => secretsSearch(search as never);
+  expect(read({ type: "pipelines" })).toEqual({ type: "pipelines" });
+  for (const type of ["SOURCES__SHOP__ACCESS_TOKEN", "toString", 1, null])
+    expect(read({ type })).toEqual({});
 });
 
 it("does not read the answers again on focus, on reconnect or on a timer", async () => {

@@ -136,8 +136,9 @@ cross join unnest(json_extract(refunds.refund_lines, '$[*]'))
 
 
 # The baseline's variant days also carried two of today's values, which now sit
-# on the variant's dimensions. Joining them back compares every value it held,
-# and drops the one mart the baseline did not have.
+# on the variant's dimensions. Joining them back compares every value it held.
+# Then goes what the baseline did not have: two marts, and the order's city and
+# delivery status.
 JOIN_MOVED_COLUMNS = """
 create or replace table lake.marts.fct_ecommerce_high_level__variant_days as
 select days.*, variants.is_variant_for_sale, grades.abc_grade
@@ -146,6 +147,9 @@ left join lake.marts.dim_products_base__variants as variants using (variant_id)
 left join
     lake.marts.dim_ecommerce_high_level__variant_grades as grades using (variant_id);
 drop table lake.marts.dim_ecommerce_high_level__variant_grades;
+drop table lake.marts.dim_orders_base__shipping_cities;
+alter table lake.marts.fct_orders_base__orders drop column shipping_city_id;
+alter table lake.marts.fct_orders_base__orders drop column delivery_status;
 """
 
 

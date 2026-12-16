@@ -3869,7 +3869,16 @@ from runtime resolution to the merge.
   inherits a tag through column lineage at runtime, so the runner, the image
   build and `mb check` read the same tags. A semantic field still takes the
   tags of the columns it references, and every tag of its mart when a
-  reference cannot be resolved. A model's dimension that writes no definition
+  reference cannot be resolved. A dimension a dataset declares may name the
+  dataset's metrics bare (`pay | dimensionalize(teams.team_id)`). Since 16
+  December 2026 it takes the tags of each metric it names, in every dataset that
+  declares it, and where a name cannot be resolved every tag of the marts of all
+  those datasets' models. Until then the name was looked up on the dimension's
+  own model alone, so a total over another model's tagged column was published
+  without the tag. In an `@sql` definition a bare word is a column, so a metric
+  of the same name adds its tags and does not resolve the word. Tests:
+  `policy_tags_inheritance_security_test.py`.
+  A model's dimension that writes no definition
   takes the tags of the column of its own name, since 15 December 2026, where
   the linked mart holds exactly that one: the pinned anfra compiles it to that
   column, which `bare-dimension_security_test.ts` checks for DuckDB and Postgres

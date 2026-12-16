@@ -1,0 +1,48 @@
+@tag('label:operations')
+@tag('label:shopify')
+@tag('template:ecommerce@1')
+Model dim_orders_base__shipping_cities {
+  type: 'table'
+  label: 'Shipping cities'
+  description: '''One row per city that orders ship to, with its place on a map.'''
+  data_source_name: 'serve'
+  table_name: 'marts.dim_orders_base__shipping_cities'
+
+  dimension city {
+    label: 'City'
+    type: 'text'
+    description: '''Stable city key used by the entity page.'''
+    definition: @sql {{ #SOURCE.shipping_city_id }};;
+  }
+  dimension shipping_city_id {
+    label: 'Shipping city ID'
+    type: 'text'
+    primary_key: true
+    description: '''Unique ID for the city, such as DK-Aarhus.'''
+    definition: @sql {{ #SOURCE.shipping_city_id }};;
+  }
+  dimension shipping_city {
+    label: 'Shipping city'
+    type: 'text'
+    description: '''The city's name, as the source writes it.'''
+    definition: @sql {{ #SOURCE.shipping_city }};;
+  }
+  dimension shipping_country_code {
+    label: 'Shipping country code'
+    type: 'text'
+    description: '''The country the city is in, in upper case.'''
+    definition: @sql {{ #SOURCE.shipping_country_code }};;
+  }
+  dimension latitude {
+    label: 'Latitude'
+    type: 'number'
+    description: '''The city's latitude in degrees, to two decimals, about a kilometre. Null when its orders have no coordinates.'''
+    definition: @sql {{ #SOURCE.latitude }};;
+  }
+  dimension longitude {
+    label: 'Longitude'
+    type: 'number'
+    description: '''The city's longitude in degrees, to two decimals, about a kilometre. Null when its orders have no coordinates.'''
+    definition: @sql {{ #SOURCE.longitude }};;
+  }
+}

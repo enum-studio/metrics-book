@@ -18,6 +18,10 @@ select
     ) as landing_utm_campaign,
     cast('EUR' as varchar) as currency_code,
     cast(case when is_online then 'DK' end as varchar) as shipping_country_code,
+    cast(null as varchar) as shipping_city_id,
+    cast(null as varchar) as shipping_city,
+    cast(null as double precision) as shipping_latitude,
+    cast(null as double precision) as shipping_longitude,
     cast('authorized' as varchar) as financial_status,
     cast('awaiting_pickup' as varchar) as fulfillment_status,
     cast(

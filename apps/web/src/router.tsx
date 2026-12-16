@@ -54,6 +54,7 @@ import {
   reverseEtlSearch,
   savedPageSearch,
   searchSearch,
+  secretsSearch,
   usageSearch,
   valuesSearch,
 } from "./url-state";
@@ -466,6 +467,7 @@ const notreeScreens = [
   createRoute({
     getParentRoute: () => notreeRoute,
     path: "settings/secrets",
+    validateSearch: secretsSearch,
     component: lazyRouteComponent(() => import("./settings/secrets")),
   }),
   createRoute({
