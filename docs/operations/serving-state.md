@@ -138,8 +138,8 @@ are what to look at.
 
 **Pages stay slow after a publish.** See which file `path` names in
 `data_sources.yml` in the config volume. `<run>/.serve/serve.duckdb` is the tables.
-`serve-<run>.duckdb` is the views, so the tables are not written yet. The job gives
-way to another run that waits, and is asked for again once the worker is idle. A
+`serve-<run>.duckdb` is the views, so the tables are not written yet, or were
+refused (`served_tables_refused` above). The job gives way to another run that waits, and is asked for again once the worker is idle. A
 failed one is tried again after five minutes. After three failed runs the worker
 waits for the next publish. The jobs container's log says why.
 
@@ -159,8 +159,8 @@ give anfra more memory (`MB_ANFRA_MEMORY`). Run the stack's `up -d` after either
 Compose then replaces `serve_init`, which writes the new limits, and anfra,
 which may still have the run open with the old ones.
 
-**Queries answer `sidecar_unavailable` for about a minute after several publishes.**
-anfra keeps each published run open until an hour after its last query, and its
+**Queries answer `engine_unavailable` for about a minute after several publishes.**
+anfra's own code for it is `sidecar_unavailable`. anfra keeps each published run open until an hour after its last query, and its
 query process ran out of memory. Its health check restarts it. On a project whose
 pages read about 290 MiB of tables, an anfra of 1,796 MiB held four publishes within
 an hour and not a fifth. Publish less often, or give anfra more memory
@@ -237,7 +237,9 @@ healthy catalog. Rollback cannot recover the current run itself and refuses if n
 available. Neither action is needed for startup, and marts plants cannot turn
 this warning into a startup refusal.
 
-**`serving_manifest_unsupported`.** The manifest names a legacy catalog or an
+**`serving_manifest_unsupported`.** If `temp_directory` in the manifest ends in
+`.views`, do not remove it: follow "after going back to an older core" above.
+Otherwise the manifest names a legacy catalog or an
 unexpected path, or contains unparsable YAML. Remove it and run serve_init to start
 unpublished, then publish
 a successful run. A planted `marts/current` is ignored, including on a first start.

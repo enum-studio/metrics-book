@@ -597,7 +597,6 @@ def test_a_chain_writes_the_tables_right_after_it_publishes(
         assert written.status == "failed"
         assert written.detail["error"].startswith(f"{PUBLISH_SERVED_TABLES}: ")
         assert served_path(warehouse) == views_path(warehouse, outcome.run_id)
-        monkeypatch.setattr(serving_tables, "RETRY_SECONDS", 0)
         with psycopg.connect(database.url("jobs_rw"), autocommit=True) as worker:
             assert serving_tables.request_due(worker, warehouse)
     else:

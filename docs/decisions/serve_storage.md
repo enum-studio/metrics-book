@@ -95,7 +95,7 @@ now served from its views as soon as its Parquet is sealed. The tables come afte
    writes them again. `.publication.json` stays as it was sealed, because a sync
    reads that file under a grant of its own.
 2. It points the manifest at the file. The run, its history and its numbers stay
-   the same. Later steps wait no longer than when publish wrote the tables itself.
+   the same. Later steps wait about as long as when publish wrote the tables itself.
 3. A failure is recorded as a failed step and the chain goes on, since its marts are
    served. The worker then asks for the job `serving_tables` once it has nothing
    else to do, as it does for a run without tables that is served again.
@@ -138,7 +138,7 @@ What was tried to have fast pages without the wait:
   process, as it is for an hour after each publish.
 - **A file for each mart**, read the same way: no faster than Parquet.
 - **Attaching a second file in anfra.** Its data source takes one path.
-- **Lighter Parquet.** The six light queries took 238 ms in DuckDB alone as zstd,
+- **Lighter Parquet.** Six light queries at once took 238 ms in DuckDB alone as zstd,
   191 as lz4, 211 as snappy and 164 without compression, against 36 from tables.
 - **Copying the last file and replacing the changed marts in it.** The copy of
   7.8 GB alone took over a minute on a busy disk.
