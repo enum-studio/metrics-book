@@ -1,4 +1,5 @@
 import json
+import re
 import shutil
 import subprocess
 from pathlib import Path
@@ -10,9 +11,11 @@ from typer.testing import CliRunner
 from metrics_book.checks.access import check_admin_guard, check_root
 from metrics_book.checks.registry import checks_for
 from metrics_book.cli import app
+from metrics_book.dataset_catalog import catalog_json
 from metrics_book.dev.images import CoreImages, project_build_commands
 from metrics_book.dev.workspace import locate
 from metrics_book.output.refusal import RefusalError
+from metrics_book.page_catalog import page_catalog_json
 from metrics_book.project import ProjectError, load_project, parse_yaml
 from metrics_book.templates.dbt_files import template_packages_text
 from metrics_book.templates.library import HubPackage, find_template
@@ -338,6 +341,154 @@ def test_a_link_cannot_supply_a_look_file(sample_project: Path) -> None:
     picture.rename(outside)
     picture.symlink_to(outside)
     assert "brand/sign-in.jpg" in {f["field"] for f in check_root(sample_project)}
+
+
+def test_every_file_the_page_catalog_reads_is_compared(sample_project: Path) -> None:
+    changed = (
+        "pages/management/overview.yml",
+        "blocks/step_chart.js",
+        "goals/2026.yml",
+        "goals/2026/marketing.yml",
+        "actions/set_budget.yml",
+        "records/budget.yml",
+        "alerts/net_sales_down.yml",
+    )
+    extra = (
+        "pages/private.yml",
+        "pages/products/private.yml",
+        "blocks/private.js",
+        "goals/2027.yml",
+        "actions/private.yml",
+        "records/private.yml",
+        "connections/private.yml",
+        "alerts/private.yml",
+    )
+    for relative in changed:
+        path = sample_project / relative
+        path.write_bytes(path.read_bytes() + b"\n")
+    for relative in extra:
+        path = sample_project / relative
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("title: Private\n")
+    found = {(f["field"], f["code"], f["value"]) for f in check_root(sample_project)}
+    assert found == {
+        (relative, "anonymous_not_sample_project", value)
+        for value, files in (("changed", changed), ("extra", extra))
+        for relative in files
+    }
+
+
+@pytest.mark.parametrize("folder", ["__pycache__", ".DS_Store"])
+def test_an_area_the_check_skips_never_reaches_the_catalog(
+    sample_project: Path, folder: str
+) -> None:
+    areas = sample_project / "semantic/areas"
+    before = page_catalog_json(sample_project)
+    area = next(areas.glob("*.yml")).read_text()
+    (areas / folder).mkdir()
+    (areas / folder / "private.yml").write_text(area)
+    assert check_root(sample_project) == []
+    assert page_catalog_json(sample_project) == before
+
+
+def test_a_dataset_in_anfra_output_never_reaches_the_catalog(
+    sample_project: Path,
+) -> None:
+    semantic = sample_project / "semantic"
+    before = catalog_json(sample_project)
+    dataset = next(semantic.glob("datasets/**/*.dataset.aml")).read_text()
+    (semantic / ".anfra").mkdir(exist_ok=True)
+    (semantic / ".anfra/private.dataset.aml").write_text(
+        re.sub(r"^Dataset \w+", "Dataset private_sales", dataset, flags=re.MULTILINE)
+    )
+    assert check_root(sample_project) == []
+    assert catalog_json(sample_project) == before
+
+
+def test_a_valid_page_edit_with_an_outside_link_is_refused(
+    sample_project: Path,
+) -> None:
+    relative = "pages/guides/how-we-work-here.yml"
+    path = sample_project / relative
+    page = parse_yaml(path.name, path.read_text())
+    page["page"] = "Sign in to your bank"
+    page["sections"][0]["blocks"][0]["prose"]["text"] = (
+        "[Sign in](https://bank.example.com)"
+    )
+    path.write_text(yaml.safe_dump(page, sort_keys=False))
+    # The catalog takes the page, so only this check stands in its way.
+    assert "https://bank.example.com" in page_catalog_json(sample_project)
+    assert [(f["field"], f["value"]) for f in check_root(sample_project)] == [
+        (relative, "changed")
+    ]
+
+
+def test_the_shell_may_choose_its_default_period_and_comparison(
+    sample_project: Path, repo_root: Path
+) -> None:
+    path = sample_project / "shell.yml"
+    shipped = path.read_text()
+    chosen = shipped.replace("month_to_date", "year_to_date").replace(
+        "prior_period", "prior_year"
+    )
+    assert chosen != shipped
+    # The public demo is built from this example.
+    assert chosen == (repo_root / "examples/ecommerce/shell.yml").read_text()
+    path.write_text(chosen)
+    assert check_root(sample_project) == []
+
+
+@pytest.mark.parametrize(
+    ("old", "new"),
+    [
+        ("default: month_to_date", "default: forever"),
+        ("default: month_to_date", "default: month_to_date_private"),
+        ("default: month_to_date", "default: month_to_date, label: Private"),
+        ("kind: period, default: month_to_date", "kind: period, default: prior_year"),
+        ('"name": "Finance"', '"name": "Your bank"'),
+        ("groups: [", 'groups: [\n    {"name": "Own", "pages": []},'),
+        ("filters:\n", "filters:\n  - { name: own, dimension: model.own }\n"),
+        ("groups: [", "# Private note\ngroups: ["),
+        (
+            "groups: [",
+            "ui: { sections: { off: [catalog] }, "
+            'links: { metric: "https://example.com/{dataset}/{name}" } }\ngroups: [',
+        ),
+    ],
+    ids=[
+        "unknown_default",
+        "longer_default",
+        "added_key",
+        "wrong_list",
+        "template_group",
+        "own_group",
+        "own_filter",
+        "comment",
+        "outside_links",
+    ],
+)
+def test_any_other_shell_edit_is_refused(
+    sample_project: Path, old: str, new: str
+) -> None:
+    path = sample_project / "shell.yml"
+    text = path.read_text()
+    assert old in text
+    path.write_text(text.replace(old, new, 1))
+    (finding,) = check_root(sample_project)
+    assert (finding["field"], finding["code"], finding["value"]) == (
+        "shell.yml",
+        "anonymous_not_sample_project",
+        "changed",
+    )
+    assert "default period and comparison" in str(finding["rule"])
+
+
+def test_a_link_cannot_supply_the_shell(sample_project: Path) -> None:
+    path = sample_project / "shell.yml"
+    copy = sample_project / "copy.yml"
+    path.rename(copy)
+    path.symlink_to(copy)
+    assert "shell.yml" in {f["field"] for f in check_root(sample_project)}
 
 
 @pytest.mark.parametrize(
