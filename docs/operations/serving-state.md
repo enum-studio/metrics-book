@@ -159,6 +159,13 @@ give anfra more memory (`MB_ANFRA_MEMORY`). Run the stack's `up -d` after either
 Compose then replaces `serve_init`, which writes the new limits, and anfra,
 which may still have the run open with the old ones.
 
+**Queries answer `sidecar_unavailable` for about a minute after several publishes.**
+anfra keeps each published run open until an hour after its last query, and its
+query process ran out of memory. Its health check restarts it. On a project whose
+pages read about 290 MiB of tables, an anfra of 1,796 MiB held four publishes within
+an hour and not a fifth. Publish less often, or give anfra more memory
+(`MB_ANFRA_MEMORY`) and run the stack's `up -d`.
+
 **`serving_limits_invalid` from serve_init.** `MB_ANFRA_MEMORY` must be a whole
 number followed by `m` or `g`, and `ANFRA_SCRATCH_MAX_BYTES` a whole number of
 bytes. The refusal names the setting. The manifest is unchanged.

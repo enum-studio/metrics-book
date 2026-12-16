@@ -110,16 +110,21 @@ written again.
 A smaller run gets its tables at publish, in a few seconds, so it is never served
 twice.
 
-Measured on 15 December 2026 on a shared server, with 81 made-up marts of 5.8 GB of
-Parquet, 12 CPUs and 14 GB for the job, and anfra 0.25.1 with 4 CPUs:
+Measured on 16 December 2026 on a shared server, with 81 made-up marts of 5.8 GB of
+Parquet, 12 CPUs and 14 GB for the job, and anfra 0.26.0 with 12 CPUs and 1,796 MiB.
+The times to publish with the tables are from the day before:
 
 | | Tables at publish | Switch first |
 |---|---|---|
-| New numbers are served after, every mart rebuilt | 170 s | 30 s |
-| The same, one small mart rebuilt | 151 s | 5 s |
-| Writing the tables after the switch | none | 102 s |
-| Six light queries at once, until the tables are there | 39 ms | 196 ms |
-| Ten queries, some large, until then | 562 ms | 788 ms |
+| New numbers are served after, every mart rebuilt | 170 s | 32 to 37 s |
+| The same, one small mart rebuilt | 151 s | 4 to 5 s |
+| Writing the tables after the switch | none | 109 to 145 s |
+| Nine queries at once, two of them large joins, median | 305 to 407 ms | 626 to 688 ms |
+| A light query among them, median | 15 to 35 ms | 39 to 161 ms |
+
+The right column's queries ran while the tables were being written. In the first three
+publishes none of 3,276 answers was wrong or failed. What more publishes do to anfra's
+memory is under "Memory and scratch disk".
 
 These are queries to anfra, not whole pages.
 
@@ -240,6 +245,28 @@ Checked with three runs of 1.6 GB of tables open in one 1,280 MiB, 2 CPU process
 that memory answered in 11 to 39 seconds and spilled up to 1.9 GB. An answer of
 1,000,000 rows took 29 seconds and spilled 3.2 GB. Seven at once gave six
 answers and one out-of-memory error.
+
+The share bounds one open run, not how many are open. anfra closes a file only an
+hour after its last query, so each publish within the hour adds what the last one
+holds. Measured on 16 December 2026 with anfra 0.26.0 at 1,796 MiB, on the marts of
+the table above, with nine queries at once on every run in turn:
+
+| | Publishes that went well | Nine queries at once, on tables |
+|---|---|---|
+| Tables at publish, 428 MiB for each file | 4, killed at the fifth | 324 to 377 ms |
+| Switch first, 428 MiB for each file | 4, killed at the fifth | 321 to 367 ms |
+| Switch first, 214 MiB and 4 threads | 7, killed at the eighth | 467 to 579 ms |
+
+- A run's tables keep about 290 MiB, as much as these queries read. Its views keep
+  far less, so switching first costs no publish.
+- A smaller share only moves the limit, and makes every page slower. At 160 or
+  214 MiB with all 12 threads, DuckDB also refused some of the queries. So the share
+  stays.
+- Parquet's file cache is not what views hold: 8.5 MiB of it, and turning it off
+  changed nothing.
+
+After the kill, anfra's health check restarts that one process within about a minute.
+anfra closing unused files sooner would remove the limit.
 
 Compared with views, as they were served before, in one 1,536 MiB, 2 CPU process
 on 820 MB of Parquet (770 MB of tables, 341 MiB for each of three open runs):
