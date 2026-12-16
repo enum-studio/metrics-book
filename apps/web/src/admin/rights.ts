@@ -83,8 +83,14 @@ export function rightsOf(
       : `${nameOf(role.role)}, ${list.format(shared)}`;
   };
   const credited = new Set<string>();
-  const through = (gives: (role: PersonAccess["roles"][number]) => boolean) => {
-    const givers = access.roles.filter(gives);
+  type Held = PersonAccess["roles"][number];
+  /** `adds` finds the roles that each give a part, when none gives it alone. */
+  const through = (
+    gives: (role: Held) => boolean,
+    adds: (role: Held) => boolean = () => false,
+  ) => {
+    const alone = access.roles.filter(gives);
+    const givers = alone.length > 0 ? alone : access.roles.filter(adds);
     for (const { role } of givers) credited.add(role);
     return (
       list.format([...new Set(givers.map(giver))]) ||
@@ -120,6 +126,10 @@ export function rightsOf(
   const count = (n: number, kind: string) =>
     `${String(n)} ${kind} ${n === 1 ? "dataset" : "datasets"}`;
   const all = together.datasets > 0 && together.datasets === access.datasets;
+  // Where no single role opens it all, the parts follow, each with its giver.
+  const alone = access.roles.some(
+    ({ datasets }) => datasets === access.datasets,
+  );
   const rights: Right[] = [
     ...(together.admin_actions.length > 0
       ? [
@@ -138,6 +148,9 @@ export function rightsOf(
             through: through((role) => role.datasets === access.datasets),
           },
         ]
+      : []),
+    ...(all && alone
+      ? []
       : [
           ...(together.datasets === 0
             ? [{ label: "Reads", value: "No data", through: "" }]
@@ -149,6 +162,7 @@ export function rightsOf(
                   value: everyOpen ? "All open data" : count(open, "open"),
                   through: through(
                     (role) => role.datasets - role.restricted_datasets === open,
+                    (role) => role.datasets > role.restricted_datasets,
                   ),
                 },
               ]
@@ -240,7 +254,7 @@ export function rightsOf(
       label: "Also holds",
       value: rest.map(({ role }) => nameOf(role)).join(", "),
       through: "",
-      where: "This adds nothing to the lines above.",
+      where: "None of the lines above comes from this alone.",
     });
   return rights;
 }

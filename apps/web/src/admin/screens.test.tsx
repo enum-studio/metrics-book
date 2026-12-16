@@ -1343,13 +1343,15 @@ it("shows that a suspended person can do nothing, and what unsuspending brings b
   );
   press("ann@example.com");
   expect(front().textContent).toContain(
-    "Nothing while suspended. Unsuspend them and they get back:",
+    "Nothing while suspended. Unsuspend them and they get back at least:",
   );
   expect(
     [...front().querySelectorAll('[aria-label="Given back"] li')].map(
       (each) => each.textContent,
     ),
   ).toEqual(["Ops reader", "Viewer, Everyone at example.com"]);
+  // Another sign-in rule may fit them by now; the test asks every one.
+  expect(button("Check access", front())).toBeDefined();
 });
 
 it("formats admin timestamps in UTC and labels pages that show times", async () => {

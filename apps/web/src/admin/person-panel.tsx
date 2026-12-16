@@ -122,7 +122,9 @@ function CanDo({
       <>
         <p>
           Nothing while suspended.
-          {rules.length > 0 && " Unsuspend them and they get back:"}
+          {rules.length > 0
+            ? " Unsuspend them and they get back at least:"
+            : " Unsuspend them and any rule that fits them applies again."}
         </p>
         {rules.length > 0 && (
           <ul
@@ -259,8 +261,8 @@ export function PersonPanel({
   const several = own.length > 1;
   // The api tests every rule against the address, so it can say what is still
   // missing. For someone whose roles are all explained, it adds nothing.
-  const unclear =
-    (status !== "active" && status !== "suspended") || unexplained;
+  // A suspended person's sign-in rules are only those of their last sign-in.
+  const unclear = status !== "active" || unexplained;
   const teams = entry.roles.filter(isTeam).map(nameOf);
   // What a rule of their own will give, where the policies cannot say yet what
   // they can do: no account, or an invitation on top of what they have.

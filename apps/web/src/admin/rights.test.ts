@@ -129,6 +129,22 @@ it("says when only several roles together give a right", () => {
   ]);
 });
 
+it("says all data and its parts when no single role opens all of it", () => {
+  expect(
+    lines({
+      roles: [viewer, finance],
+      datasets: 9,
+      restricted_datasets: 2,
+      hidden_policy_tags: [],
+      together: { ...access({}).together, target_folders: [] },
+    }),
+  ).toEqual([
+    ["Reads", "All data", "Several roles together"],
+    ["Reads", "All open data", "Viewer, Everyone at example.test"],
+    ["Reads", "Finance", "Given to this person"],
+  ]);
+});
+
 it("says so when someone reads no data, and names a role that gives nothing", () => {
   expect(
     lines({
