@@ -599,6 +599,7 @@ and add a line under Changes. Do not delete the row.
 | `report.preview.attributes` | current |
 | `report.unknown_action` | current |
 | `report.unknown_page` | current |
+| `report.unknown_record_type` | current |
 | `repository.not_found` | current |
 | `secrets.already_set` | current |
 | `secrets.backup_keygen_required` | current |

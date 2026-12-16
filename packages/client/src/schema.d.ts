@@ -26963,6 +26963,7 @@ export interface operations {
             link?: string;
             links?: string[];
             path: string;
+            records?: string[];
           };
         };
       };

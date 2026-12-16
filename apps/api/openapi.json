@@ -50170,6 +50170,12 @@
                     },
                     "path": {
                       "type": "string"
+                    },
+                    "records": {
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": "array"
                     }
                   },
                   "required": ["path", "html", "brand"],

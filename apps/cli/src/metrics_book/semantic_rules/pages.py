@@ -56,7 +56,7 @@ from metrics_book.project.pages import (
 )
 from metrics_book.project.ui import ui_problems
 from metrics_book.semantic_rules.aml import AmlBlock
-from metrics_book.semantic_rules.apps import ReportHead
+from metrics_book.semantic_rules.apps import ReportHead, entity_record_types
 from metrics_book.semantic_rules.guides import guide_problems
 from metrics_book.semantic_rules.rules import (
     Problem,
@@ -263,6 +263,7 @@ def check_pages(
         kind: {p.stem for p in definition_inputs(home, kind)}
         for kind in ("records", "actions", "alerts")
     }
+    entity_records = set(entity_record_types(home))
     tree_roots = set()
     edge_parents: dict[str, set[str]] = {"sum": set(), "product": set()}
     # Each sum edge's signed children, the first edge per parent, to prove a
@@ -1630,6 +1631,8 @@ def check_pages(
                     "area": (areas, codes.PAGES_UNKNOWN_AREA),
                     "areas": (areas, codes.PAGES_UNKNOWN_AREA),
                     "actions": (files["actions"], codes.PAGES_UNKNOWN_ACTION),
+                    # A custom block reads records by an entity's keys.
+                    "records": (entity_records, codes.PAGES_UNKNOWN_RECORD_TYPE),
                 }
                 for key, (choices, code) in references.items():
                     if key not in inputs:
@@ -1677,6 +1680,10 @@ def check_pages(
                             code,
                             "Equation metrics must be roots of a metric_tree.yml"
                             if equation
+                            # A type on a metric exists and is still not one.
+                            else "A block reads record types of the project "
+                            "on an entity"
+                            if key == "records"
                             else "Names must exist in the project",
                         )
                 if name == "prose":

@@ -442,10 +442,12 @@ For reports:
   An optional `og:image` meta tag must name an absolute HTTPS URL.
 - A report is an anfra Data App. `mb help reports` covers its file, the
   palette, the checks and how to add an interaction.
-- A report saves or opens an entity page as a `custom` block does, with
-  `mb.action` and `mb.open`, and only what `actions`, `link` and `links` in its
-  `_meta.yaml` entry declare. A script's save asks the person to confirm every
-  hide and every action with `confirm: true`, in a report and in a block.
+- A report saves, reads back and opens an entity page as a `custom` block does,
+  with `mb.action`, `mb.records` and `mb.open`, and only what `actions`,
+  `records`, `link` and `links` in its `_meta.yaml` entry declare. `mb.actions`
+  names the actions the person may run. A script's save asks the person to
+  confirm every hide and every action with `confirm: true`, in a report and in a
+  block. Write record text with `textContent`: people typed it.
 - For what a reader can do (pick dates, filter, drill, compare, save a view),
   start from [anfra's interaction gallery](https://anfra.ai/interaction-patterns/interaction-gallery.html),
   by Holistics. It publishes no licence: link to it, and commit the report
@@ -1258,7 +1260,10 @@ Add `draw: step_chart` to `kpi_tiles`, `trend`, `notice` or `alerts` to draw its
 for SDK queries on named datasets. Scripts run in the report frame without
 credentials. `Anfra.block` carries data, filters, the parameter and width;
 `Anfra.theme` carries the scheme and CSS tokens. `mb.action(name, body)`
-crosses the host bridge for actions declared on that page. For a `trend`,
+crosses the host bridge for actions declared on that page, and `mb.actions`
+names the ones the person may run. `mb.records(type, keys)` reads the current
+records of a type on an entity that the block lists under `records:`, for up to
+200 keys, as the person looking. For a `trend`,
 `Anfra.block.data[i].annotations` holds that trend's notes: id, date (the first
 day), to (the last, or null for one day), text and narrow.
 Keep only used, regular JavaScript files under `blocks/`, each at most 256 KiB.

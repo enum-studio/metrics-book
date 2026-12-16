@@ -31,6 +31,8 @@ import { ServiceError } from "./service-error.js";
 import {
   authorizeEach,
   authorizeInChunks,
+  offeredActions,
+  queryableEntities,
   visibleDatasets,
 } from "./visibility.js";
 
@@ -911,15 +913,7 @@ export function createPageService({
           const queried = queriedAnyway ?? queriedForPage;
           const datasets = new Set(described);
           const queryable = queried === undefined ? datasets : new Set(queried);
-          const visibleEntities = new Set(
-            memberships
-              .filter(
-                ({ datasets }) =>
-                  datasets.length > 0 &&
-                  datasets.every((name) => queryable.has(name)),
-              )
-              .map(({ entity }) => entity),
-          );
+          const visibleEntities = queryableEntities(memberships, queryable);
           // The hidden figures leave their blocks before the export's pins are
           // applied: the export pinned no dataset for them, and the pins drop a
           // whole block for one dataset they lack. So a print keeps the blocks,
@@ -998,9 +992,10 @@ export function createPageService({
             ...(principal.page_export && {
               reference_date: principal.page_export.reference_date,
             }),
-            actions: pages.actions.filter(
-              (action, index) =>
-                actionDecisions[index] && visibleEntities.has(action.entity),
+            actions: offeredActions(
+              pages.actions,
+              actionDecisions,
+              visibleEntities,
             ),
             record_types: pages.record_types
               .filter(
