@@ -41,6 +41,11 @@ def _anchor(value: JsonValue) -> str:
     ]
     if item.get("label"):
         cells[2] = f"{cell(item['label'], table=True)} ({cells[2]})"
+    cells.extend(
+        f"{key}={cell(item[key], table=True)}"
+        for key in ("not_the_same_as", "details")
+        if item.get(key)
+    )
     return " | ".join(cells)
 
 

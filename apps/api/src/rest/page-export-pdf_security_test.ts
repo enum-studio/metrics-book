@@ -301,15 +301,22 @@ it.each(["pdf", "pptx"])(
       expect((await from(app, path, { method: "POST", headers })).status).toBe(
         401,
       );
-    const query = await from(app, "/api/v1/query", {
-      method: "POST",
-      headers: { ...headers, "content-type": "application/json" },
-      body: JSON.stringify({
-        dataset: "ecommerce_sales",
-        aql: "explore { measures { total_net_sales_excl_vat } }",
-      }),
-    });
-    expect(query.status).toBe(401);
+    // Without the export's own filter, or with it in a group a row need not match.
+    const own = { field: "orders.channel", operator: "is", values: ["web"] };
+    for (const filters of [undefined, [{ or: [{ filters: [own] }] }]]) {
+      const query = await from(app, "/api/v1/query", {
+        method: "POST",
+        headers: { ...headers, "content-type": "application/json" },
+        body: JSON.stringify({
+          dataset: "ecommerce_sales",
+          aql: "explore { measures { total_net_sales_excl_vat } }",
+          ...(filters && {
+            input: { filters, conditions: [], sorts: [], dateDrills: [] },
+          }),
+        }),
+      });
+      expect(query.status).toBe(401);
+    }
   },
 );
 
@@ -1200,7 +1207,11 @@ it("answers no note on a restricted domain's metric through the PDF, as the requ
   );
 });
 
-it("masks a note's tagged narrow for a reader without the tag on the page, the REST read and the PDF, and shows it to a pii reader", async () => {
+/**
+ * Tags the customer pii, masked for a viewer and unmasked for pii_reader.
+ * `policy` changes the tag's mask, `remove` takes the tag out of the catalog.
+ */
+async function tagCustomer() {
   const nodes = [
     `dbt_column:${CUSTOMER}`,
     `dimension:${CUSTOMER}`,
@@ -1208,9 +1219,8 @@ it("masks a note's tagged narrow for a reader without the tag on the page, the R
     "policy_tag:pii",
     "dbt_column:orders.channel",
   ];
-  // pii is masked for a viewer and unmasked for pii_reader. orders.channel
-  // reads an untagged column, as the sync records it: with no edge it could
-  // read any column of its model and would take the model's tags.
+  // orders.channel reads an untagged column, as the sync records it: with no
+  // edge it could read any column of its model and would take the model's tags.
   await migrator.query(
     `insert into catalog_node (id, kind, layer, name, attrs, datasets) values
      ($1, 'dbt_column', 'mart', 'customer_id', '{"policy_tags":["pii"]}'::jsonb, array[$4]),
@@ -1235,6 +1245,17 @@ it("masks a note's tagged narrow for a reader without the tag on the page, the R
       [mask],
     );
   await policy("sha256");
+  return {
+    policy,
+    remove: () =>
+      migrator.query("delete from catalog_node where id = any($1::text[])", [
+        nodes,
+      ]),
+  };
+}
+
+it("masks a note's tagged narrow for a reader without the tag on the page, the REST read and the PDF, and shows it to a pii reader", async () => {
+  const { policy, remove } = await tagCustomer();
   const real = "customer-4711";
   const hashed = maskCell(
     real,
@@ -1429,10 +1450,7 @@ it("masks a note's tagged narrow for a reader without the tag on the page, the R
       },
     );
   } finally {
-    await migrator.query(
-      "delete from catalog_node where id = any($1::text[])",
-      [nodes],
-    );
+    await remove();
   }
 });
 
@@ -1474,6 +1492,260 @@ it("widens only the windowed trend's own dataset's pinned dates", async () => {
     },
   );
 });
+
+it.each([
+  // The trend in front also reads a dataset no block of the PDF draws: the
+  // renderer's page lacks that trend, so the one behind it loses its number.
+  ["week", "2025-12-01", "2024-12-02", [RULE.metric, PROFIT], ""],
+  // It reads only what the PDF draws: the renderer's page holds it, the format
+  // leaves it undrawn, and the one behind it stays the second of its name.
+  ["quarter", "2025-10-01", "2024-10-01", [RULE.metric], ".2"],
+])(
+  "pins a trend drawn by %s to that step's own days, past a block the format leaves out",
+  async (step, start, comparison, leftOut, number) => {
+    const session = await signIn(fixture.built, ["viewer", "finance_viewer"]);
+    await withBlocks(
+      [
+        {
+          trend: {
+            metrics: leftOut,
+            grain: "month",
+            window: 13,
+            exports: ["pptx"],
+          },
+        },
+        { trend: { metrics: [RULE.metric], grain: "month", window: 13 } },
+      ],
+      "month_to_date",
+      async () => {
+        const app = application(undefined, { now: NOW });
+        const { export_id } = await queue(
+          "pdf",
+          app,
+          {
+            channel: ["web"],
+            [`trend.${RULE.metric.metric}.2.grain`]: [step],
+          },
+          session,
+        );
+        // The renderer asks for the step by the name its own page gives the trend.
+        const { rows } = await pool.query<{ filters: unknown }>(
+          "select filters from page_export where id=$1",
+          [export_id],
+        );
+        expect(rows[0]?.filters).toEqual({
+          channel: ["web"],
+          [`trend.${RULE.metric.metric}${number}.grain`]: [step],
+        });
+        const render = createPageExportRender(fixture.built.auth);
+        const { access_token } = await render.exchange(await claim(export_id));
+        const plan = await from(app, "/api/v1/pages/sales/overview/read", {
+          method: "POST",
+          headers: {
+            authorization: `Bearer ${access_token}`,
+            "content-type": "application/json",
+          },
+          body: JSON.stringify({ filters: rows[0]?.filters, plan: true }),
+        });
+        expect(plan.status).toBe(200);
+        const planned = await plan.text();
+        expect(planned).toContain(`| ${step}(`);
+        expect(planned).not.toContain("| month(");
+        const condition =
+          (await pinnedConditions(export_id)).find(
+            (entry) => entry.dataset === RULE.metric.dataset,
+          )?.condition ?? "";
+        expect(condition).toContain(`>= @${start} and`);
+        const days = [...condition.matchAll(/@(\d{4}-\d{2}-\d{2})/gu)]
+          .map((match) => match[1] ?? "")
+          .sort();
+        expect(days[0]).toBe(comparison);
+        expect(days.at(-1)).toBe("2026-12-05");
+      },
+    );
+  },
+);
+
+// A figure of finance's dataset limited to two customers. The page holds it
+// beside a sales figure on tiles and a trend, before a trend of sales alone
+// that shares its first metric, so its step's name counts the trend before it.
+const KEY_ACCOUNTS = {
+  ...PROFIT,
+  label: "Key account cost",
+  where: [
+    { field: CUSTOMER, label: "Customer", values: ["customer-4711", "c_2"] },
+  ],
+};
+it.each([
+  ...["pdf", "pptx"].map((format) => ({
+    format,
+    who: "sees the figure masked",
+    roles: ["viewer", "finance_viewer"],
+    shown: [RULE.metric],
+    trend: "0.2",
+    key: `trend.${RULE.metric.metric}.2.grain`,
+    datasets: ["ecommerce_sales"],
+  })),
+  {
+    format: "pdf",
+    who: "may not see the figure's dataset, so no tile on screen either",
+    roles: ["viewer"],
+    shown: undefined,
+    trend: "0.0",
+    key: `trend.${RULE.metric.metric}.grain`,
+    datasets: ["ecommerce_sales"],
+  },
+  {
+    format: "pdf",
+    who: "sees every figure",
+    roles: ["viewer", "finance_viewer", "pii_reader"],
+    shown: [RULE.metric, KEY_ACCOUNTS],
+    trend: "0.2",
+    key: `trend.${RULE.metric.metric}.2.grain`,
+    datasets: ["ecommerce_profit", "ecommerce_sales"],
+  },
+])(
+  "prints in a $format the figures on the reader's own screen, each chart at its chosen step, for a reader who $who",
+  async ({ format, roles, shown, trend, key, datasets }) => {
+    const { remove } = await tagCustomer();
+    try {
+      await withBlocks(
+        [
+          { kpi_tiles: { metrics: [RULE.metric, KEY_ACCOUNTS] } },
+          { trend: { metrics: [RULE.metric, KEY_ACCOUNTS], grain: "month" } },
+          { trend: { metrics: [RULE.metric], grain: "month", window: 13 } },
+        ],
+        "month_to_date",
+        async () => {
+          const app = application(undefined, { now: NOW });
+          const session = await signIn(fixture.built, roles);
+          const filters = {
+            channel: ["web"],
+            [key]: ["week"],
+          };
+          const { export_id } = await queue(format, app, filters, session);
+          const { rows } = await pool.query<{
+            filters: unknown;
+            datasets: string[];
+            required_filters: unknown;
+          }>(
+            "select filters,datasets,required_filters from page_export where id=$1",
+            [export_id],
+          );
+          // The step keeps the name the reader chose it by, and the export
+          // pins the datasets of the figures this reader has, no other.
+          expect(rows[0]?.filters).toEqual(filters);
+          expect([...(rows[0]?.datasets ?? [])].sort()).toEqual(datasets);
+          const pins = z
+            .array(z.record(z.string(), z.unknown()))
+            .parse(rows[0]?.required_filters)
+            .find((scope) => "query_datasets" in scope);
+          expect(pins?.query_datasets).toHaveLength(datasets.length);
+          expect(pins?.catalog_datasets).toEqual(datasets);
+
+          const render = createPageExportRender(fixture.built.auth);
+          const { access_token } = await render.exchange(
+            await claim(export_id),
+          );
+          const bearer = { authorization: `Bearer ${access_token}` };
+          const figures = async (headers: Record<string, string>) => {
+            const response = await from(app, "/api/v1/pages/sales/overview", {
+              headers,
+            });
+            expect(response.status).toBe(200);
+            const body = await response.text();
+            return {
+              body,
+              blocks: z
+                .object({
+                  sections: z.array(
+                    z.object({
+                      blocks: z.array(
+                        z.record(
+                          z.string(),
+                          z.object({ metrics: z.array(z.unknown()) }),
+                        ),
+                      ),
+                    }),
+                  ),
+                })
+                .parse(JSON.parse(body)).sections,
+            };
+          };
+          const printed = await figures(bearer);
+          expect(printed.blocks).toEqual(
+            (await figures({ cookie: session })).blocks,
+          );
+          expect(printed.blocks).toEqual([
+            {
+              blocks: [
+                ...(shown
+                  ? [
+                      { kpi_tiles: { metrics: shown } },
+                      { trend: { metrics: shown } },
+                    ]
+                  : []),
+                { trend: { metrics: [RULE.metric] } },
+              ],
+            },
+          ]);
+          // A figure the reader does not have leaves no trace of itself.
+          if (!shown?.includes(KEY_ACCOUNTS))
+            for (const trace of [
+              PROFIT.dataset,
+              KEY_ACCOUNTS.label,
+              CUSTOMER,
+              "customer-4711",
+            ])
+              expect(printed.body).not.toContain(trace);
+
+          const response = await from(
+            app,
+            "/api/v1/pages/sales/overview/read",
+            {
+              method: "POST",
+              headers: { ...bearer, "content-type": "application/json" },
+              body: JSON.stringify({ filters, plan: true }),
+            },
+          );
+          expect(response.status).toBe(200);
+          const { queries, refused } = z
+            .object({
+              queries: z.array(
+                z.object({
+                  dataset: z.string(),
+                  aql: z.string(),
+                  parts: z.array(z.object({ block: z.string() })),
+                }),
+              ),
+              refused: z.array(z.unknown()),
+            })
+            .parse(await response.json());
+          expect(refused).toEqual([]);
+          expect(
+            [...new Set(queries.map(({ dataset }) => dataset))].sort(),
+          ).toEqual(datasets);
+          const drawn = queries.filter(({ parts }) =>
+            parts.some(({ block }) => block === trend),
+          );
+          expect(drawn.length).toBeGreaterThan(0);
+          for (const { aql } of drawn) expect(aql).toContain("week()");
+          // The trend beside it keeps its author's month.
+          for (const { aql, parts } of queries)
+            if (trend !== "0.1" && parts.some(({ block }) => block === "0.1"))
+              expect(aql).toContain("month()");
+          expect(
+            queries.some(({ parts }) =>
+              parts.some(({ block }) => block !== trend),
+            ),
+          ).toBe(shown !== undefined);
+        },
+      );
+    } finally {
+      await remove();
+    }
+  },
+);
 
 it("pins nothing beyond the page's range for a malformed trend window", async () => {
   let pageOnly: string | undefined;

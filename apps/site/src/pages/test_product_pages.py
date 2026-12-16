@@ -14,6 +14,7 @@ from html import unescape
 from pathlib import Path
 
 import pytest
+import yaml
 
 SITE = Path(__file__).parents[2]
 ROOT = SITE.parents[1]
@@ -25,7 +26,7 @@ PAGES = {
     name: (DIST / path / "index.html").read_text()
     for name, path in [
         ("read", "read"),
-        ("dashboards", "read/dashboards"),
+        ("data-apps", "read/data-apps"),
         ("goals", "read/goals"),
         ("catalog", "read/catalog"),
         ("guides", "read/guides"),
@@ -122,10 +123,10 @@ def test_the_header_reaches_every_product_page(name: str) -> None:
         ("/docs/", "Docs"),
     ]
     hrefs = re.findall(r'href="([^"]+)"', top)
-    for item in ("dashboards", "goals", "catalog", "guides"):
+    for item in ("data-apps", "goals", "catalog", "guides"):
         assert f"/read/{item}/" in hrefs
     # Each Ask item has a page of its own (test_ask_pages.py holds them).
-    for item in ("mcp", "cli", "api", "apps", "frontend", "syncs"):
+    for item in ("mcp", "cli", "api", "frontend", "syncs"):
         assert f"/ask/{item}/" in hrefs
     for href in ("/plan/budgets/", "/plan/notes/"):
         assert href in hrefs
@@ -146,12 +147,6 @@ def test_the_front_page_buttons_lead_to_read_and_ask() -> None:
 
 def test_each_read_item_shows_its_file_beside_its_screenshot() -> None:
     for name, shot, file, sizes in [
-        (
-            "dashboards",
-            "stepchart",
-            "pages/management/overview.yml",
-            ("460.webp", "920.avif"),
-        ),
         (
             "goals",
             "goals",
@@ -177,10 +172,14 @@ def test_each_read_item_shows_its_file_beside_its_screenshot() -> None:
         for size in sizes:
             assert f"/shots/{shot}-{size}" in html, (name, size)
             assert (SITE / "public/shots" / f"{shot}-{size}").exists(), (shot, size)
+    for size in ("460.webp", "920.avif"):
+        assert f"/shots/stepchart-{size}" in PAGES["data-apps"], size
+    assert "blocks/step_chart.js" in text(PAGES["data-apps"])
+    assert (SAMPLE / "blocks/step_chart.js").exists()
     # The overview leads to each item's own page.
     rows = re.findall(r'data-item="([^"]+)"', PAGES["read"])
     assert rows == [
-        "/read/dashboards/",
+        "/read/data-apps/",
         "/read/goals/",
         "/read/catalog/",
         "/read/guides/",
@@ -193,7 +192,7 @@ def test_each_read_item_shows_its_file_beside_its_screenshot() -> None:
 def test_product_pages_follow_one_metric_and_answer_questions() -> None:
     eyebrows = {
         "read": "Read",
-        "dashboards": "Dashboards",
+        "data-apps": "Data apps",
         "goals": "Goals",
         "catalog": "Metric catalog",
         "guides": "Guides",
@@ -227,12 +226,7 @@ def test_read_items_quote_the_project_and_the_code() -> None:
     and on the page, and the commands and tools it names exist."""
     pages = SAMPLE / "pages"
     quoted = {
-        "dashboards": {
-            pages / "management/overview.yml": [
-                "- title: Monthly net sales",
-                "grain: month",
-                "draw: step_chart",
-            ],
+        "data-apps": {
             SAMPLE / "shell.yml": [
                 "- { name: period, kind: period, default: year_to_date }",
                 "- { name: compare, kind: compare, default: prior_year }",
@@ -320,6 +314,67 @@ def test_read_items_quote_the_project_and_the_code() -> None:
     reading = (ROOT / "apps/cli/src/metrics_book/reading_time.py").read_text()
     assert "BOOK_LIMIT_MINUTES = 11" in reading
     assert "over 11 minutes" in text(PAGES["guides"])
+
+
+def test_the_data_apps_page_shows_the_jobs_the_sample_pages_state() -> None:
+    cards = PAGES["data-apps"].split('id="jobs"')[1].split("</section>")[0]
+    shown = re.findall(r"<dd[^>]*>(.*?)</dd>", cards, re.S)
+    stated = []
+    for name in ("operations/orders", "products/inventory", "operations/[order]"):
+        about = yaml.safe_load((SAMPLE / f"pages/{name}.yml").read_text())["about"]
+        stated += [about[0][key] for key in ("question", "decision", "action")]
+    assert [text(line) for line in shown] == stated
+
+
+def test_the_data_apps_page_quotes_an_html_app() -> None:
+    reports = ROOT / "stack/testkit/fixtures/reports/ecommerce/executive"
+    flash = (reports / "flash.html").read_text()
+    shown = squash(text(section(PAGES["data-apps"], "html")))
+    for line in (
+        'const app = Anfra.createApp({ title: "Executive flash" });',
+        'const netSalesByMonth = app.createQuery("netSalesByMonth", {',
+        "period: dim_ecommerce_high_level__dates.calendar_date | month()",
+        "value: total_net_sales_excl_vat,",
+        "plan: plan_total_net_sales_excl_vat,",
+    ):
+        assert line in flash, line
+        assert squash(line) in shown, line
+
+
+def test_the_old_addresses_lead_to_data_apps() -> None:
+    """Both old pages are gone, and nginx sends each to the new one for good."""
+    conf = (SITE / "nginx.conf").read_text()
+    [(pattern, target)] = re.findall(
+        r"location ~ (\S*dashboards\S*) \{\s*return 301 (/[^$;]+)", conf
+    )
+    assert (DIST / target.strip("/") / "index.html").exists()
+    for old in ("/read/dashboards", "/ask/apps"):
+        assert re.fullmatch(pattern.strip("^$"), old + "/"), old
+        assert re.fullmatch(pattern.strip("^$"), old), old
+        assert not (DIST / old.strip("/")).exists(), old
+
+
+def test_our_own_product_is_never_called_a_dashboard() -> None:
+    """The word stays where the Data apps page compares the two, in its search
+    description, and where the manifesto describes the tools people use today."""
+    allowed = {
+        "read/data-apps/index.html": [
+            text("<p" + section(PAGES["data-apps"], "dashboard")),
+            "See how it differs from a dashboard.",
+        ],
+        "manifesto/index.html": ["draws the dashboards, and everyone else clicks"],
+    }
+    for path in DIST.rglob("*.html"):
+        name = path.relative_to(DIST).as_posix()
+        if name.startswith("docs/"):
+            continue
+        html = path.read_text()
+        said = re.findall(r'(?:content|alt|aria-label)="([^"]*)"', html)
+        words = " ".join([text(html), *map(unescape, said)])
+        for phrase in allowed.get(name, []):
+            assert phrase in words, (name, phrase)
+            words = words.replace(phrase, "")
+        assert "dashboard" not in words.lower(), name
 
 
 # The Ask item pages' limits and sync wording: test_ask_pages.py.

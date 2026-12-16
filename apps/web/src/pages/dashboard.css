@@ -360,8 +360,9 @@
   margin-block: var(--space-2);
 }
 
-.dashboard-section [data-block="trend"] [data-loading] {
-  min-block-size: calc(var(--space-8) * 8);
+/* A chart's own height, so nothing below it moves when a step is chosen. */
+.dashboard-section [data-block="trend"] [data-loading]:not(dialog *) {
+  min-block-size: calc(var(--space-8) * 9);
   border-radius: var(--radius-card);
 }
 

@@ -99,9 +99,15 @@ export const nodeAttrs = z.object({
   /** Labels organize and never decide access (docs/decisions/labels.md). */
   labels: z.array(z.string()).default([]),
   when_to_use: z.string().nullable().default(null),
+  /** The look-alikes a metric or term is told apart from. */
   not_the_same_as: z.string().nullable().default(null),
   /** A dimension that is also a glossary term. */
   term: z.boolean().default(false),
+  /**
+   * On a dimension: whether a dataset's file declares it, not its model's. Read
+   * as it is, so only an explicit false says the model's readers all own it.
+   */
+  defined_in_dataset: z.unknown().default(null),
   /** AML's display flag: kept out of lists of dimensions and models, not an access rule. */
   hidden: z.boolean().default(false),
   materialization: z.string().nullable().default(null),
@@ -131,6 +137,28 @@ export const nodeAttrs = z.object({
     .default({}),
 });
 export type NodeAttrs = z.infer<typeof nodeAttrs>;
+
+/**
+ * Whether one dataset's file declares this dimension. Every dataset that lists
+ * the model sees it, and its description was written for that one dataset's
+ * readers, so they get its summary alone. Only an explicit false says the
+ * model declares it; anything else counts as declared by a dataset.
+ */
+export const isOneDatasetsDimension = (
+  row: { kind: string },
+  attrs: NodeAttrs,
+): boolean => row.kind === "dimension" && attrs.defined_in_dataset !== false;
+
+/**
+ * The text a list shows a node by, before redaction: its summary, or its
+ * description when it has none. One dataset's dimension has no such fallback.
+ */
+export const summaryOf = (
+  row: { kind: string; description: string | null },
+  attrs: NodeAttrs,
+): string | null =>
+  attrs.summary ??
+  (isOneDatasetsDimension(row, attrs) ? null : row.description);
 
 /**
  * What a field or column says beside its policy tags: whether they came from
@@ -214,6 +242,12 @@ export const anchor = z.object({
   from_template: z.boolean(),
 });
 export type Anchor = z.infer<typeof anchor>;
+
+/**
+ * How a metric or term differs from its look-alikes, where an agent chooses
+ * between them: its "Not the same as" section, left out when it has none.
+ */
+export const notTheSameAs = z.string().optional();
 
 const metricAnchor = anchor.extend({ label: z.string().nullable() });
 const metricList = z.object({
@@ -458,8 +492,13 @@ export const datasetAnswer = z.object({
   labels: z.array(z.string()).optional(),
   models: z.array(modelAnswer),
   relationships: z.array(relationshipAnswer),
-  dimensions: z.array(anchor),
-  metrics: z.array(anchor),
+  dimensions: z.array(
+    anchor.extend({
+      /** The description after `summary`, left out when that is all of it. */
+      details: z.string().optional(),
+    }),
+  ),
+  metrics: z.array(anchor.extend({ not_the_same_as: notTheSameAs })),
   marts: z.array(z.object({ id: z.string(), name: z.string(), freshness })),
   data_freshness: dataFreshness.optional(),
   /** True when a list was cut at its limit. */

@@ -21,7 +21,7 @@ const scope: NonNullable<Principal["page_export"]> = {
 };
 const query = (
   dataset: string,
-  filters: { field: string; operator: string; values: string[] }[],
+  filters: NonNullable<PlannedQuery["input"]>["filters"],
 ): PlannedQuery => ({
   dataset,
   aql: "explore { measures { value: revenue } }",
@@ -63,6 +63,18 @@ it("refuses a query that drops or changes the export's own filters", () => {
     [],
     [{ field: "orders.country", operator: "is", values: ["SE"] }],
     [{ field: "orders.country", operator: "is_not", values: ["DK"] }],
+    // The very filter, but in a group a row need not match.
+    [
+      {
+        or: [
+          {
+            filters: [
+              { field: "orders.country", operator: "is", values: ["DK"] },
+            ],
+          },
+        ],
+      },
+    ],
   ]) {
     const { planned, outside } = exportScoped(scope, [query("sales", filters)]);
     expect(planned).toEqual([]);

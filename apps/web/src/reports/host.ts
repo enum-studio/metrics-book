@@ -79,6 +79,18 @@ async function refusal<T>(call: Promise<T>): Promise<T> {
   }
 }
 
+type FieldFilter = Exclude<
+  Request["input"]["filters"][number],
+  { or: unknown }
+>;
+// The api takes a number as text, which keeps every digit.
+const asText = (filter: FieldFilter) => ({
+  ...filter,
+  values: filter.values.map((value) =>
+    typeof value === "number" ? String(value) : value,
+  ),
+});
+
 const run = (
   request: Pick<Request, "dataset" | "aql" | "input">,
   signal: AbortSignal,
@@ -101,12 +113,17 @@ const run = (
                 ...(required?.conditions ?? []),
               ],
               filters: [
-                ...request.input.filters.map((filter) => ({
-                  ...filter,
-                  values: filter.values.map((value) =>
-                    typeof value === "number" ? String(value) : value,
-                  ),
-                })),
+                ...request.input.filters.map((filter) =>
+                  "or" in filter
+                    ? {
+                        ...filter,
+                        or: filter.or.map((group) => ({
+                          ...group,
+                          filters: group.filters.map(asText),
+                        })),
+                      }
+                    : asText(filter),
+                ),
                 ...(required?.filters ?? []),
               ],
             },

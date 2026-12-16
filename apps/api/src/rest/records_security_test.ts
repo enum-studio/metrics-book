@@ -219,10 +219,11 @@ it("lists and opens only entity keys visible through the declared stable key", a
       expect(input.dataset).toBe("partners");
       expect(input.aql).toContain(selected);
       const requested = input.input?.filters.find(
-        (filter) => filter.field === selected,
-      )?.values;
+        (filter) => "field" in filter && filter.field === selected,
+      );
       if (requested === undefined) throw new Error("Missing entity filter");
-      const records = requested.includes(key) ? [[key]] : [];
+      const records =
+        "values" in requested && requested.values.includes(key) ? [[key]] : [];
       return Promise.resolve({
         columns: [
           {

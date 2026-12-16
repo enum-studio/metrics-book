@@ -10,7 +10,7 @@ export function getDataset(server: McpServer, context: ToolContext) {
     "get_dataset",
     {
       description:
-        "Read a dataset's models, relationships, dimensions, metrics and freshness. Use get_metric for metric detail, then query with these fields and joins.",
+        "Read a dataset's models, relationships, dimensions, metrics and freshness. A metric's not_the_same_as says how it differs from its look-alikes: read it before you choose one. A dimension's details continue its summary. Use get_metric for metric detail, then query with these fields and joins.",
       inputSchema: nameInput.strict(),
       annotations: ANNOTATIONS,
     },

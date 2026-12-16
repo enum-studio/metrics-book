@@ -162,6 +162,45 @@ describe.each(WIDTHS)("a block's large view at %i px", (width) => {
   }, 60_000);
 });
 
+it("keeps a phone card's amount beside its bar inside the card, whatever the words around it", async () => {
+  const { page } = await open(375, TABLES);
+  try {
+    const found = await page
+      .locator("tr.data-row:has([data-bar-amount])")
+      .first()
+      .evaluate((row) => {
+        const amount = row.querySelector("[data-bar-amount] > :last-child");
+        const title = row.querySelector(".data-title");
+        if (!amount || !title) throw new Error("No amount beside a bar");
+        const room = () => {
+          const padding = Number.parseFloat(getComputedStyle(row).paddingRight);
+          return {
+            over:
+              amount.getBoundingClientRect().right -
+              (row.getBoundingClientRect().right - padding),
+            page: document.documentElement.scrollWidth,
+          };
+        };
+        amount.textContent = "€2,001,422.49";
+        row
+          .querySelector(".data-cell:not(:has([data-bar-amount]))")
+          ?.setAttribute(
+            "data-label",
+            "Total net sales before refunds excl VAT",
+          );
+        const heading = room();
+        title.textContent = `https://example.com/${"landing".repeat(10)}`;
+        return [heading, room()];
+      });
+    for (const { over, page: wide } of found) {
+      expect(over).toBeLessThanOrEqual(0.5);
+      expect(wide).toBeLessThanOrEqual(375);
+    }
+  } finally {
+    await page.close();
+  }
+}, 60_000);
+
 it("presents every value of a table that has no room, without View large", async () => {
   // Wider than a card list turns into a table, narrower than its columns.
   const { page } = await open(1040, "export=present&step=3");

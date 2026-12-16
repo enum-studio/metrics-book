@@ -11,8 +11,8 @@ import {
 } from "../embedding/embedder.js";
 import { recordQueryUsage } from "../embedding/usage.js";
 import type { ReadPool } from "./catalog.js";
-import { firstSentence, metricText } from "./metric-text.js";
-import { nodeAttrs } from "./catalog-shapes.js";
+import { distinctionOf, firstSentence, metricText } from "./metric-text.js";
+import { nodeAttrs, summaryOf } from "./catalog-shapes.js";
 import { LABEL_NAME } from "../access/labels.js";
 import { catalogSync } from "./freshness.js";
 import {
@@ -379,23 +379,23 @@ export function createSearchService(deps: SearchDeps): SearchService {
                 ),
               });
         const catalogHits = searchAnswer.shape.anchors.parse(
-          result.hits.map((row) => ({
-            kind: row.kind,
-            id: row.id,
-            name: row.name,
-            summary: firstSentence(
-              text(
-                nodeAttrs.parse(row.attrs).summary ?? row.description,
-                row.id,
-              ),
-            ),
-            aliases: nodeAttrs
-              .parse(row.attrs)
-              .aliases.map((alias) => text(alias, row.id)),
-            labels: nodeAttrs.parse(row.attrs).labels,
-            score: row.score,
-            from_template: row.from_template,
-          })),
+          result.hits.map((row) => {
+            const attrs = nodeAttrs.parse(row.attrs);
+            return {
+              kind: row.kind,
+              id: row.id,
+              name: row.name,
+              summary: firstSentence(text(summaryOf(row, attrs), row.id)),
+              aliases: attrs.aliases.map((alias) => text(alias, row.id)),
+              // A dimension's section can be one dataset's text, and every
+              // dataset that lists its model finds the dimension.
+              ...((row.kind === "metric" || row.kind === "term") &&
+                distinctionOf(attrs, row.id, text)),
+              labels: attrs.labels,
+              score: row.score,
+              from_template: row.from_template,
+            };
+          }),
         );
         const found = mergeHits(
           { anchors: catalogHits, truncated: result.truncated },

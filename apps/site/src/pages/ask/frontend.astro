@@ -41,7 +41,7 @@ const description =
 
 // The hero's drawing: any interface you build, asking one set of BI APIs.
 const interfaces = [
-  { name: "Your dashboard", where: "in your framework and design" },
+  { name: "Your own app", where: "in your framework and design" },
   { name: "A customer portal", where: "portal.example.com" },
   { name: "A wall screen or a chat", where: "or anything that shows data" },
 ] as const;
@@ -101,7 +101,7 @@ const meaning = [
 
 const reuse = [
   ["GET /api/v1/goals", "each target, and whether it is on track"],
-  ["GET /api/v1/pages/{path}", "a dashboard's blocks with their data"],
+  ["GET /api/v1/pages/{path}", "a page's blocks with their data"],
   ["GET /api/v1/me/alerts", "the alerts set on a metric"],
   ["GET /api/v1/quality", "the tests behind the numbers"],
 ] as const;
@@ -115,7 +115,7 @@ const rules = [
 
 const parts = [
   ["Home", "served"],
-  ["Dashboards", "served"],
+  ["Pages", "served"],
   ["Goals", "served"],
   ["Metric catalog", "off: links go to your portal"],
   ["Reports", "served"],
@@ -184,7 +184,7 @@ const faq = [
     link={{ label: "Read the guide to your own UI", href: LINKS.buildFrontend }}
   >
     Use your own framework and your own design. Metrics Book serves what BI needs as APIs: governed metrics, what they mean, and who may see them.
-    <div class="flow" slot="show" role="img" aria-label="Your dashboard, a customer portal and a wall screen all ask one set of Metrics Book APIs: metrics and queries; definitions, terms and lineage; goals, alerts and data quality; access, masking and audit.">
+    <div class="flow" slot="show" role="img" aria-label="Your own app, a customer portal and a wall screen all ask one set of Metrics Book APIs: metrics and queries; definitions, terms and lineage; goals, alerts and data quality; access, masking and audit.">
       <p class="label">Any interface you build</p>
       <ul class="apps">
         {
@@ -248,8 +248,8 @@ const faq = [
       Each metric comes with its definition, its owner, how fresh it is and where its data comes from.
       <KeyRows slot="show" name="Some of the requests for meaning" rows={meaning} />
     </FeatureRow>
-    <FeatureRow id="reuse" title="Reuse the goals and dashboards you already have">
-      Targets, dashboards, alerts and test results are data too, so your interface shows them in its own way.
+    <FeatureRow id="reuse" title="Reuse the goals and pages you already have">
+      Targets, pages, alerts and test results are data too, so your interface shows them in its own way.
       <KeyRows slot="show" name="Some of the requests for what you already declared" rows={reuse} />
     </FeatureRow>
     <FeatureRow id="rules" title="Apply the same rules in every interface">

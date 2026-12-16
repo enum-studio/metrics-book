@@ -4,7 +4,7 @@ import { ArrowUpRight } from "lucide-react";
 import { useMemo } from "react";
 import { Loading } from "../../../shell/states";
 import { useShownTheme } from "../../../shell/theme";
-import { pagesSearch } from "../../../url-state";
+import { otherPageSearch, pagesSearch } from "../../../url-state";
 import { PinnedBlock } from "../../content";
 import { pageQuery } from "../../data";
 import { PageReadContext, pageReadQuery } from "../../page-read";
@@ -47,7 +47,7 @@ export default function PointPage({ path }: { path: string }) {
         className="mb-button city-page-link"
         to="/pages/$"
         params={{ _splat: path }}
-        search={(previous) => pagesSearch(previous)}
+        search={(previous) => otherPageSearch(previous)}
       >
         Open the full page
         <ArrowUpRight size={15} aria-hidden="true" />

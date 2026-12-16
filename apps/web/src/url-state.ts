@@ -287,6 +287,18 @@ export const pagesSearch = (
   return kept;
 };
 
+/**
+ * The page filters a link to another page carries. A chart's own choices
+ * (`trend.net_sales.grain`) name a chart of the page they were made on, so
+ * they stay there.
+ */
+export const otherPageSearch = (search: Record<string, unknown>) =>
+  Object.fromEntries(
+    Object.entries(pagesSearch(search)).filter(
+      ([key]) => !key.startsWith("trend."),
+    ),
+  );
+
 /** An area page of the Metrics Book: the page filters, plus `show=all` to lift the tier cut. */
 export const bookAreaSearch = (
   search: Record<string, unknown>,

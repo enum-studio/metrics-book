@@ -1,7 +1,7 @@
 ---
 // The Read overview, for the people who read the numbers and whoever picks
 // their BI tool: a hero with a capture, one row for each Read item that leads
-// to its own page (/read/dashboards/, /read/goals/, /read/catalog/,
+// to its own page (/read/data-apps/, /read/goals/, /read/catalog/,
 // /read/guides/), alerts and exports, small features, the guard rails and
 // questions. Every screen is the live demo on sample data. The alert is
 // examples/ecommerce/alerts/net_sales_down.yml in plain words; exports,
@@ -23,14 +23,14 @@ import { LINKS } from "../../links";
 
 const title = "Read the numbers your team runs on | Metrics Book";
 const description =
-  "Dashboards, goals, a metric catalog and guides that all read one set of defined metrics, so every screen shows the same net sales.";
+  "Data apps, goals, a metric catalog and guides that all read one set of defined metrics, so every screen shows the same net sales.";
 
 const items = [
   {
     icon: "layers" as const,
-    title: "Dashboards",
-    line: "Your team's numbers for any period, with the order behind each row.",
-    href: LINKS.dashboards,
+    title: "Data apps",
+    line: "An app for each team's job: its question, its numbers and what to do next.",
+    href: LINKS.dataApps,
   },
   {
     icon: "check" as const,
@@ -75,7 +75,7 @@ const faq = [
     a: "A page's <code>audience</code> decides who may open it, and it defaults to everyone. Dataset and row permissions still apply to every number on it, and to every export.",
   },
   {
-    q: "How does a new dashboard get made?",
+    q: "How does a new data app get made?",
     a: "You ask your agent for it. The agent writes it as a short file in your project, <code>mb check</code> tests it, and it goes live when a person merges it. Admins can pin pages to a team's home in the app.",
   },
   {
@@ -91,7 +91,7 @@ const faq = [
     title="Give your team one version of every number"
     link={{ label: "Read the pages guide", href: LINKS.pagesGuide }}
   >
-    When two dashboards disagree, the meeting is about the numbers instead of the business. Here every screen your team reads uses the same defined metrics, so net sales is the same everywhere.
+    When two reports disagree, the meeting is about the numbers instead of the business. Here every screen your team reads uses the same defined metrics, so net sales is the same everywhere.
     <Shot
       slot="show"
       shot="overview"

@@ -1,10 +1,21 @@
+from collections.abc import Mapping
 from pathlib import Path
+from types import SimpleNamespace
+from typing import cast
 
 import pytest
 
-from metrics_book_runner.catalog.graph import Edge, Graph, GraphError, Node
+from metrics_book_runner.catalog.graph import (
+    Edge,
+    Graph,
+    GraphError,
+    Node,
+    input_hash,
+)
 from metrics_book_runner.catalog.search_text import search_text
 from metrics_book_runner.catalog.semantic import read_semantic
+from metrics_book_runner.context import JobContext
+from metrics_book_runner.jobs import catalog as catalog_job
 
 
 def test_search_text_names_only_same_dataset_links() -> None:
@@ -132,3 +143,108 @@ def test_aliases_never_hold_links(description: str) -> None:
         "AOV",
         "basket size",
     ]
+
+
+ONE_DATASETS_TEXT = """
+      A band of orders.
+      Cut at 12 percent.
+      **Aliases:** Tier
+      **Not the same as:** The band cut at 12 percent.
+      **Group:** Cut at 12 percent.
+      **Hidden:** Cut at 12 percent.
+      **Policy tags:** Cut at 12 percent.
+    """
+
+
+def _described(tmp_path: Path) -> Graph:
+    """Two datasets list one model; the model declares `day`, and the file of
+    sales declares `band` on it with the same text."""
+    folder = tmp_path / "semantic"
+    folder.mkdir()
+    text = f"description: '''{ONE_DATASETS_TEXT}'''"
+    (folder / "orders.model.aml").write_text(
+        f"Model orders {{ dimension day {{ label: 'Day' {text} "
+        "definition: @sql {{ #SOURCE.day }} ;; } }"
+    )
+    (folder / "sales.dataset.aml").write_text(
+        f"Dataset sales {{ models: [orders] dimension band {{ model: orders "
+        f"label: 'Band' {text} definition: @aql orders.day | month() ;; }} }}"
+    )
+    (folder / "finance.dataset.aml").write_text("Dataset finance { models: [orders] }")
+    return read_semantic(tmp_path)
+
+
+def test_search_indexes_one_datasets_dimension_by_names_and_summary_alone(
+    tmp_path: Path,
+) -> None:
+    graph = _described(tmp_path)
+    own = search_text(graph, graph.nodes["dimension:orders.band"])
+    assert own == "Band\nA band of orders.\nAliases: Tier"
+    # The model's own dimension is every reader's, so its text is found.
+    assert "12 percent" in search_text(graph, graph.nodes["dimension:orders.day"])
+
+
+@pytest.mark.parametrize("declared", [True, None, "false", 0])
+def test_search_text_needs_an_explicit_false_to_index_a_description(
+    declared: object,
+) -> None:
+    def indexed(attrs: dict[str, object]) -> str:
+        node = Node(
+            "dimension:orders.band",
+            "dimension",
+            "semantic",
+            "band",
+            description="Cut at 12 percent.",
+            attrs=attrs,
+        )
+        return search_text(Graph([node]), node)
+
+    assert indexed({"defined_in_dataset": declared}) == "band\nAliases: none"
+    assert indexed({}) == "band\nAliases: none"
+    long = indexed({"summary": "x" * 300, "defined_in_dataset": declared})
+    assert long == f"band\n{'x' * 240}\nAliases: none"
+    assert "12 percent" in indexed({"defined_in_dataset": False})
+
+
+def test_a_section_of_a_description_never_becomes_another_attribute(
+    tmp_path: Path,
+) -> None:
+    graph = _described(tmp_path)
+    for name in ("day", "band"):
+        attrs = graph.nodes[f"dimension:orders.{name}"].attrs
+        assert attrs["not_the_same_as"] == "The band cut at 12 percent."
+        assert attrs["hidden"] is False
+        assert not {"group", "policy_tags"} & attrs.keys()
+
+
+def test_a_change_of_the_text_rules_alone_is_no_skipped_sync(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A sync is skipped when its input hash is the last one's, so the rules that
+    build the search text are an input: without them an upgrade under the same
+    project commit would keep the old index."""
+    hashed: dict[str, bytes] = {}
+
+    def recorded(parts: Mapping[str, bytes]) -> str:
+        hashed.update(parts)
+        return input_hash(parts)
+
+    monkeypatch.setattr(catalog_job, "input_hash", recorded)
+    stack = SimpleNamespace(
+        publish_model_sql=False,
+        publish_compiled_model_sql=False,
+        search_provider=None,
+        search_model=None,
+    )
+    project = SimpleNamespace(root=tmp_path, stack=stack)
+    digest = catalog_job.hash_inputs(
+        cast(JobContext, SimpleNamespace(project=project)),
+        Graph(),
+        {"metadata": {"project_name": "shop"}, "nodes": {}, "sources": {}},
+        {"nodes": {}, "sources": {}},
+        Graph(),
+        words_only=True,
+    )
+    assert input_hash({**hashed, "description_text_rule": b"0"}) != digest
+    hashed.pop("description_text_rule")
+    assert input_hash(hashed) != digest

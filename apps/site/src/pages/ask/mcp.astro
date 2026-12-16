@@ -92,7 +92,7 @@ const tools = [
   ["trace_lineage", "where a number comes from"],
   ["query", "run AQL on a dataset and read the first page"],
   ["get_query_page", "read later pages without running it again"],
-  ["get_page", "a dashboard or guide as text"],
+  ["get_page", "a page or guide as text"],
   ["get_goals", "a goal plan with actuals, pace and status"],
   ["my_metrics", "the metrics you own or follow"],
 ] as const;
@@ -153,7 +153,7 @@ const faq = [
   </ProductHero>
 
   <Lead id="how" title="Stop your agent guessing what a metric means">
-    Pointed at raw tables, an agent writes its own SQL and picks its own idea of net sales. Through the connector, it reads your team's definition first, so its answer matches the one on your dashboards.
+    Pointed at raw tables, an agent writes its own SQL and picks its own idea of net sales. Through the connector, it reads your team's definition first, so its answer matches the one in your data apps.
     <Follow slot="thread"><code>total_net_sales_excl_vat</code> as your agent reads it, and as your team does</Follow>
     <div class="pair" slot="show">
       <Code name="The definition your agent reads, shortened" html={metric} />

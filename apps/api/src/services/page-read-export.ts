@@ -50,6 +50,7 @@ function sameFilter(
   required: Filter,
 ) {
   return (
+    !("or" in actual) &&
     Object.keys(actual).length === 3 &&
     actual.field === required.field &&
     actual.operator === required.operator &&
