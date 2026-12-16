@@ -1,4 +1,4 @@
-import { KindLink } from "../../shell/ui";
+import { KindLink, useOpens } from "../../shell/ui";
 import {
   changeRoundsToZero,
   changeText,
@@ -276,6 +276,11 @@ function TileView({
     metric.metric,
     readable(metric.metric),
   );
+  // Without a page to open, the tile is no link and its name is a button.
+  const unlinked = !useOpens("metric", {
+    dataset: metric.dataset,
+    name: metric.metric,
+  });
   const link = useRef<HTMLAnchorElement>(null);
   const hintId = useId();
   const hover = useHoveredPoint();
@@ -433,7 +438,7 @@ function TileView({
         )}
       >
         <p data-kpi-label data-morph="name" className="mb-kpi-label">
-          <Explained meaning={meaning} focus={false} over>
+          <Explained meaning={meaning} alone={unlinked} focus={unlinked} over>
             {label}
           </Explained>
         </p>

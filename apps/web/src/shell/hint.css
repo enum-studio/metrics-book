@@ -78,19 +78,27 @@
   }
 }
 
-/* A name that says what it means (explained.tsx): its line takes no room. A
-   tile's is the brand's choice (components.kpi_tiles.label, styles.css). */
-.explained-name:not([data-kpi-label] *) {
-  text-decoration-line: underline;
-  text-decoration-style: dotted;
-  text-decoration-color: var(--mb-ink-muted);
-  text-decoration-thickness: 1px;
-  text-underline-offset: 3px;
+/* A name that says what it means (explained.tsx). Nothing marks it until the
+   pointer is on it: then it takes the colour a link takes. */
+.explained-name {
+  transition: color 120ms ease-out;
+}
+
+@media (hover: hover) {
+  .explained:hover > .explained-name {
+    color: var(--mb-accent);
+  }
 }
 
 button.explained-name {
   text-align: inherit;
-  cursor: help;
+  cursor: inherit;
+}
+
+/* Opened by pointing, the text lets the pointer through to what it covers, so
+   moving on closes it. A click, a key or a finger keeps it, to read and copy. */
+[data-explained="pointed"] {
+  pointer-events: none;
 }
 
 /* Holding a finger on a heading opens its text, not the browser's selection. */
@@ -112,10 +120,4 @@ button:has(> .explained) {
 .explained-note {
   display: block;
   margin-block-start: var(--space-1);
-}
-
-@media print {
-  .explained-name:not([data-kpi-label] *) {
-    text-decoration-line: none;
-  }
 }

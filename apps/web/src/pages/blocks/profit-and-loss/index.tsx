@@ -16,6 +16,7 @@ import { calendarDate } from "../../../shell/dates";
 import { Explained, type Meaning } from "../../../shell/explained";
 import { brandQuery } from "../../../shell/brand";
 import { Loading } from "../../../shell/states";
+import { readable } from "../../../shell/text";
 import { KindLink, targetOf, useUi } from "../../../shell/ui";
 import type { PageFilters } from "../../filters";
 import { useMeanings, type Meanings } from "../../meanings";
@@ -294,7 +295,7 @@ export function Statement({
                       : meanings?.metric(
                           line.ref.dataset,
                           line.ref.metric,
-                          line.name,
+                          readable(line.ref.metric),
                         )
                   }
                   lines={lines}

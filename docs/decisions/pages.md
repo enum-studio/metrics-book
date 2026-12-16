@@ -769,6 +769,12 @@ catalog's, so a page never writes it again.
   catalog list the app already holds.
 - In a heading that sorts or a link, the click stays the control's. A name with
   nothing else to do is a button of its own.
+- Nothing marks a name until the pointer is on it, then its colour changes: a
+  line under every heading of a page is noise. A brand may still ask for a line
+  under its tiles' names (`components.kpi_tiles.label`).
+- Opened by pointing, the text closes the moment the pointer leaves the name
+  and lets the pointer through, since it covers a table's first rows. A click,
+  a key or a held finger keeps it open.
 - A chart's legend is a drawing, so its names explain nothing.
 
 Stops being right when a page needs more than one sentence about a name: then

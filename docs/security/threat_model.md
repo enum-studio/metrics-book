@@ -11085,6 +11085,19 @@ counts only pages Cerbos shows the caller, after the blocks the caller may not
 see are dropped. Tests: `catalog-facts_security_test.ts`,
 `apps/cli/tests/test_dataset_catalog.py`.
 
+`split_by_descriptions` gives a label and one sentence for the fields in
+`split_by`, and for no other. A page's definition carries the same in
+`descriptions`, for at most 64 metrics and 64 dimensions its visible blocks
+name. Both hold the caller's `VISIBLE` rule and the catalog's per-name
+replacement, applied before the sentence is cut, and a dimension a dataset's
+file declares gives its summary alone. A name the caller may not see is left
+out, the same as one that does not exist. `descriptions` names its reader in
+`viewer`, and the web app drops it for anyone else. A service account, an
+impersonated view, a preview and an export render get none. AML's `hidden` is a
+display flag: a page that names such a field still explains it. Tests:
+`catalog_security_test.ts`, `catalog-facts_security_test.ts`,
+`pages_security_test.ts`.
+
 ## Declared action writes
 
 `POST /api/v1/actions/:name` authenticates its own caller, applies the shared

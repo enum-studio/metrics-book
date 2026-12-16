@@ -152,19 +152,21 @@ export default function Table(props: BlockProps) {
       column,
     );
   };
-  const meaningOf = (column: TableColumn, index: number) =>
-    column.kind === "metric"
+  // The box gives the governed name, never the page's own heading, and the
+  // first column explains the field it shows.
+  const meaningOf = (column: TableColumn, index: number) => {
+    const shown =
+      index === 0 && shownLabel !== undefined ? shownLabel : column.name;
+    return column.kind === "metric"
       ? meanings.metric(
           column.dataset,
           figureMetric(column.name),
           readable(figureMetric(column.name)),
         )
       : column.kind === "dimension"
-        ? meanings.dimension(
-            qualifiedField(inputs.rows, column.name),
-            heading(column, index),
-          )
+        ? meanings.dimension(qualifiedField(inputs.rows, shown), label(shown))
         : undefined;
+  };
   // A column withheld from this reader has no value to sort by.
   const withheld = (column: TableColumn | undefined) =>
     answer.data?.withheld?.find(

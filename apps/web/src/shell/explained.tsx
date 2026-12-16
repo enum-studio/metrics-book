@@ -7,7 +7,7 @@ import {
 } from "react";
 import { useTopLayer } from "./hint";
 
-/** How long the pointer rests on a name before its text opens, and stays after. */
+/** How long the pointer rests on a name before its text opens; leaving closes it at once. */
 const REST_MS = 150;
 /** How long a finger holds a name whose tap does something else. */
 const HOLD_MS = 500;
@@ -18,9 +18,8 @@ const SLIP = 10;
 export type Meaning = { name: string; text: string };
 
 /**
- * A name that says what it means: the line under it says there is something
- * to read, and pointing at it opens the governed name and one sentence, in
- * the same box as a (?) (hint.tsx). A name without a meaning is drawn as it is.
+ * A name that says what it means: pointing at it opens the governed name and
+ * one sentence, in the same box as a (?) (hint.tsx). A name without a meaning is drawn as it is.
  *
  * Inside a button or a link, such as a heading that sorts, the click stays
  * the control's: the text opens on hover, on keyboard focus and, on a button,
@@ -69,7 +68,7 @@ function Name({
   children: ReactNode;
 }) {
   const said = `${meaning.name}: ${meaning.text}${note === undefined ? "" : ` ${note}`}`;
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState<false | "pointed" | "kept">(false);
   const wrapper = useRef<HTMLSpanElement>(null);
   const name = useRef<HTMLElement>(null);
   const panel = useRef<HTMLSpanElement>(null);
@@ -85,7 +84,7 @@ function Name({
   const keep = useCallback(() => {
     clearTimeout(timer.current);
     kept.current = true;
-    setOpen(true);
+    setOpen("kept");
   }, []);
   useEffect(
     () => () => {
@@ -93,7 +92,7 @@ function Name({
     },
     [],
   );
-  useTopLayer(open, close, { wrapper, anchor: name, panel }, over);
+  useTopLayer(open !== false, close, { wrapper, anchor: name, panel }, over);
 
   // The control around the name has the keyboard and the finger.
   useEffect(() => {
@@ -109,10 +108,12 @@ function Name({
     let held = false;
     let from: { x: number; y: number } | null = null;
     let holding: ReturnType<typeof setTimeout> | undefined;
+    let letGo: ReturnType<typeof setTimeout> | undefined;
     const focused = () => {
       if (focus && control.matches(":focus-visible")) keep();
     };
     const down = (event: PointerEvent) => {
+      clearTimeout(letGo);
       held = false;
       // A tap opens a name that stands alone, and a link's long press is the
       // browser's own menu.
@@ -134,6 +135,10 @@ function Name({
     const up = () => {
       clearTimeout(holding);
       from = null;
+      // Not every browser sends a click after a hold: the next one is real.
+      letGo = setTimeout(() => {
+        held = false;
+      }, HOLD_MS);
     };
     // The finger that held the name lets go: that is no tap.
     const click = (event: MouseEvent) => {
@@ -155,6 +160,7 @@ function Name({
     control.addEventListener("contextmenu", menu);
     return () => {
       clearTimeout(holding);
+      clearTimeout(letGo);
       if (focus) control.removeAttribute("aria-description");
       control.removeEventListener("focus", focused);
       control.removeEventListener("blur", close);
@@ -175,13 +181,11 @@ function Name({
         if (event.pointerType !== "mouse" || kept.current) return;
         clearTimeout(timer.current);
         timer.current = setTimeout(() => {
-          setOpen(true);
+          setOpen("pointed");
         }, REST_MS);
       }}
       onPointerLeave={(event) => {
-        if (event.pointerType !== "mouse" || kept.current) return;
-        clearTimeout(timer.current);
-        timer.current = setTimeout(close, REST_MS);
+        if (event.pointerType === "mouse" && !kept.current) close();
       }}
     >
       {alone ? (
@@ -208,13 +212,13 @@ function Name({
           {children}
         </span>
       )}
-      {open && (
+      {open !== false && (
         <span
           ref={panel}
           popover="manual"
           // The control's description says it: here it would join its name.
           aria-hidden="true"
-          data-explained
+          data-explained={open}
           className="mb-tooltip hint-panel"
           // Reading or copying the text is not a click on the control.
           onClick={(event) => {

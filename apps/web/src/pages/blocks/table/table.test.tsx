@@ -418,10 +418,12 @@ const showTables = (
   answer: (
     inputs: Readonly<Record<string, unknown>>,
   ) => ReturnType<typeof answerOf>,
+  descriptions?: Page["descriptions"],
 ) =>
   openAt("/pages/sales/overview", (client) => {
     client.setQueryData(pageQuery(PAGE.path).queryKey, {
       ...PAGE,
+      ...(descriptions && { descriptions }),
       sections: [{ blocks: tables.map((table) => ({ table })) }],
     });
     for (const table of tables)
@@ -897,6 +899,43 @@ it("says what a heading means without reading anything, and the heading still so
   expect(heading(2)?.getAttribute("aria-sort")).not.toBeNull();
   expect(asked).not.toHaveBeenCalled();
   asked.mockRestore();
+});
+
+it("explains the field the first column shows, and names a field as the catalog does, not as the page", async () => {
+  const inputs: Inputs = {
+    ...PLAIN,
+    rows: "shop.id",
+    label: "shop.trading_name",
+    columns: [
+      { dimension: "status", label: "How it goes" },
+      { metric: "sales", dataset: "shop" },
+    ],
+  };
+  await showTables(
+    [inputs],
+    () => ({
+      ...answerOf([{ "shop.id": "p-1", "shop.trading_name": "Zest" }]),
+      key: "shop.id",
+    }),
+    {
+      viewer: "person:viewer",
+      metrics: {},
+      dimensions: {
+        "shop.id": { label: "Shop key", text: "A surrogate key." },
+        "shop.trading_name": { label: null, text: "The name over the door." },
+        "shop.status": { label: null, text: "Open or closed." },
+      },
+    },
+  );
+  expect(
+    [...document.querySelectorAll("thead th button")].map((each) =>
+      each.getAttribute("aria-description"),
+    ),
+  ).toEqual([
+    "Trading name: The name over the door.",
+    "Status: Open or closed.",
+    null,
+  ]);
 });
 
 it("keeps another viewer's descriptions off the page", async () => {

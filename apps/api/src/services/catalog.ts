@@ -1531,38 +1531,42 @@ function catalogService(
       );
     },
     pageDescriptions(principal, names) {
-      return serve(principal, "page-descriptions", (allowed) =>
-        snapshot(async (db) => {
-          const text = await metricText(db, allowed);
-          const { rows } = await db.query<DescribedRow>(
-            CATALOG_STATEMENTS.pageDescriptions,
-            [
-              ...allowed,
+      return serve(
+        principal,
+        "page-descriptions",
+        (allowed) =>
+          snapshot(async (db) => {
+            const text = await metricText(db, allowed);
+            const { rows } = await db.query<DescribedRow>(
+              CATALOG_STATEMENTS.pageDescriptions,
               [
-                ...names.metrics.slice(0, 64).map((name) => `metric:${name}`),
-                ...names.dimensions
-                  .slice(0, 64)
-                  .map((name) => `dimension:${name}`),
+                ...allowed,
+                [
+                  ...names.metrics.slice(0, 64).map((name) => `metric:${name}`),
+                  ...names.dimensions
+                    .slice(0, 64)
+                    .map((name) => `dimension:${name}`),
+                ],
               ],
-            ],
-          );
-          const answer: PageDescriptions = { metrics: {}, dimensions: {} };
-          let shown = 0;
-          for (const row of rows) {
-            const described = describe(row, text);
-            if (described === undefined) continue;
-            const list =
-              row.kind === "metric" ? answer.metrics : answer.dimensions;
-            list[row.id.slice(row.kind.length + 1)] = described;
-            shown += 1;
-          }
-          return {
-            answer,
-            id: "page-descriptions",
-            dataset: null,
-            rows: shown,
-          };
-        }),
+            );
+            const answer: PageDescriptions = { metrics: {}, dimensions: {} };
+            let shown = 0;
+            for (const row of rows) {
+              const described = describe(row, text);
+              if (described === undefined) continue;
+              const list =
+                row.kind === "metric" ? answer.metrics : answer.dimensions;
+              list[row.id.slice(row.kind.length + 1)] = described;
+              shown += 1;
+            }
+            return {
+              answer,
+              id: "page-descriptions",
+              dataset: null,
+              rows: shown,
+            };
+          }),
+        "datasets",
       );
     },
     pageDataFreshness(principal, names) {

@@ -82,13 +82,14 @@ it("names tiles and trends over the whole page before notices and tables", () =>
   ]);
 });
 
-it("names each dimension a table, a pivot or a breakdown shows, in full and once", () => {
+it("names each dimension a table, its label or a pivot shows, in full and once", () => {
   const sections = [
     {
       blocks: [
         {
           table: {
             rows: "products.product",
+            label: "title",
             columns: [
               "brand",
               { dimension: "stores.country" },
@@ -110,10 +111,10 @@ it("names each dimension a table, a pivot or a breakdown shows, in full and once
     },
   ] as unknown as CatalogPage["sections"];
   expect(describedDimensionNames(sections)).toEqual([
+    "products.title",
     "products.product",
     "products.brand",
     "stores.country",
     "dates.month",
-    "orders.channel",
   ]);
 });

@@ -764,8 +764,10 @@ it("leaves a dimension out of split_by when the reader's mask would refuse the b
   });
   await carries(fixture.id.channel, `${prefix}_nulled`);
   await carries(fixture.id.customerKey, `${prefix}_hashed`);
-  expect((await net(["sales_viewer"])).split_by).toEqual([
-    `${prefix}_sales_m.customer_key`,
+  const answer = await net(["sales_viewer"]);
+  expect(answer.split_by).toEqual([`${prefix}_sales_m.customer_key`]);
+  expect(answer.split_by_descriptions ?? {}).not.toHaveProperty([
+    `${prefix}_sales_m.channel`,
   ]);
   // The tag's own readers see the real values, so they may split by it.
   expect(

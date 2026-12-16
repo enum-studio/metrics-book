@@ -218,6 +218,37 @@ it("leaves limited figures out of the page links when they cannot be decided, an
   ).rejects.toMatchObject({ status: 503 });
 });
 
+it("says what a page's names mean to the person reading it, and to nobody in their place", async () => {
+  const metrics = [{ dataset: "sales", metric: "net_sales" }];
+  const { pageService } = service(
+    undefined,
+    undefined,
+    [],
+    [{ blocks: [{ kpi_tiles: { metrics } }] }],
+  );
+  const said = async (principal: Principal) =>
+    (await pageService.getPage(principal, "overview")).descriptions;
+  expect(await said(person)).toEqual({
+    viewer: "person:u1",
+    metrics: {},
+    dimensions: {},
+  });
+  expect(
+    await said({ ...person, kind: "service_account", via: "api" }),
+  ).toBeUndefined();
+  expect(
+    await said({
+      ...person,
+      impersonation: {
+        id: "i1",
+        actor_person_id: "admin",
+        actor_session_id: "s1",
+        expires_at: "2099-01-01T00:00:00.000Z",
+      },
+    }),
+  ).toBeUndefined();
+});
+
 it("asks the page and the reader's datasets and actions in one check", async () => {
   const { pageService, asked } = service();
   await pageService.getPage(person, "overview");

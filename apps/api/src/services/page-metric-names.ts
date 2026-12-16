@@ -59,8 +59,8 @@ export type PageNames = {
 
 /**
  * The dimensions the page's blocks show by name, `model.field`, at most 64:
- * table columns, a pivot's two axes, a map's category, then what tiles break
- * down by.
+ * table columns and the label a table shows for its rows, a pivot's two axes
+ * and a map's category.
  */
 export function describedDimensionNames(
   sections: CatalogPage["sections"],
@@ -70,15 +70,15 @@ export function describedDimensionNames(
     ...blocks.flatMap(({ table }) =>
       table === undefined
         ? []
-        : columnsOf(table)
-            .filter(({ kind }) => kind === "dimension")
-            .map(({ name }) => qualifiedField(table.rows, name)),
+        : [
+            ...(typeof table.label === "string" ? [table.label] : []),
+            ...columnsOf(table)
+              .filter(({ kind }) => kind === "dimension")
+              .map(({ name }) => name),
+          ].map((name) => qualifiedField(table.rows, name)),
     ),
     ...blocks.flatMap(({ pivot }) => [pivot?.rows, pivot?.columns]),
     ...blocks.map(({ map }) => map?.category),
-    ...blocks.flatMap(({ kpi_tiles }) =>
-      (kpi_tiles?.metrics ?? []).map(({ breakdown }) => breakdown?.by),
-    ),
   ].filter((name) => typeof name === "string" && name.includes("."));
   return [...new Set(names as string[])].slice(0, CAP);
 }

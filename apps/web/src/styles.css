@@ -1267,13 +1267,12 @@
     font-family: var(--font-numbers);
   }
 
-  /* A brand's dotted label (components.kpi_tiles.label): a line under a tile's
-     name that has a text to point at. The text is there either way. */
-  :root[data-kpi-label-style="dotted"] [data-kpi-label] .explained-name {
+  /* A brand's dotted label (components.kpi_tiles.label): the tile opens the
+     metric's definition, and its name says so. */
+  :root[data-kpi-label-style="dotted"] [data-kpi-tile] [data-kpi-label] {
     text-decoration-line: underline;
     text-decoration-style: dotted;
     text-decoration-color: var(--mb-ink-muted);
-    text-decoration-thickness: 1px;
     text-underline-offset: 3px;
   }
 

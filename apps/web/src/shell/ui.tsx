@@ -82,6 +82,10 @@ export function targetOf(
   return href === null ? { kind: "none" } : { kind: "external", href };
 }
 
+/** Whether a link of this kind opens anything, in the app or outside it. */
+export const useOpens = (kind: LinkKind, values: Record<string, string>) =>
+  targetOf(useUi(), kind, values).kind !== "none";
+
 /**
  * A link to a definition. `render` draws the in-app link around `children`;
  * when the kind's section is off the same content is an external link to the

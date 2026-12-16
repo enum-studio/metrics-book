@@ -11,7 +11,7 @@ import { startTestVite } from "../test-vite-server";
 const path = "/hint-test";
 const SHOTS = process.env["MB_SHOTS_DIR"];
 const html = `<!doctype html><html lang="en"><meta name="viewport" content="width=device-width, initial-scale=1">
-<body><main style="padding:16px"></main><script type="module">
+<body style="--mb-accent: rgb(0, 90, 200)"><main style="padding:16px"></main><script type="module">
   import "/src/styles.css";
   import "/src/pages/dashboard.css";
   import "/src/space/space.css";
@@ -48,7 +48,8 @@ const html = `<!doctype html><html lang="en"><meta name="viewport" content="widt
         h(Hint, { about: "these tiles" }, "Short."))),
     h("div", { style: { marginTop: "48px", overflow: "hidden" } },
       h("button", { type: "button", id: "sort", onClick: (event) => event.currentTarget.toggleAttribute("data-sorted") },
-        h(Explained, { meaning: { name: "Net sales", text: "What customers paid after returns. ".repeat(3) } }, "Sales"))),
+        h(Explained, { meaning: { name: "Net sales", text: "What customers paid after returns. ".repeat(3) } }, "Sales")),
+      h("p", { id: "row" }, "A first row")),
     h("div", { className: "guide-reading" }, h("div", { className: "prose" },
       h("section", null, h("h2", null, "First")),
       h("section", { "data-guide": true }, h("div", { className: "hinted section-hinted" },
@@ -267,7 +268,7 @@ it.each([
   60_000,
 );
 
-it("says what a heading means above everything, moves nothing, and holds still under the pointer", async () => {
+it("says what a heading means, moves nothing, and closes the moment the pointer goes down into the rows", async () => {
   const page = await open(1280);
   const sort = page.locator("#sort");
   const text = page.locator("[data-explained]");
@@ -280,26 +281,32 @@ it("says what a heading means above everything, moves nothing, and holds still u
       ].map((each) => JSON.stringify(each.getBoundingClientRect())),
     );
   const before = await places();
+  const name = sort.locator(".explained-name");
+  const look = () =>
+    name.evaluate((each) => {
+      const { color, textDecorationLine, cursor } = getComputedStyle(each);
+      return { color, textDecorationLine, cursor };
+    });
+  const rest = await look();
+  expect(rest.textDecorationLine).toBe("none");
   await sort.hover();
   await text.waitFor();
+  await page.waitForTimeout(200);
   expect(await places()).toEqual(before);
-  // The pointer crosses onto the text and back: it opens once and stays.
-  await page.evaluate(() => {
-    const seen = window as unknown as { opened: number };
-    seen.opened = 0;
-    new MutationObserver((changes) => {
-      for (const { addedNodes, removedNodes } of changes)
-        seen.opened += addedNodes.length + removedNodes.length;
-    }).observe(document.body, { childList: true, subtree: true });
-  });
+  const pointed = await look();
+  expect(pointed.color).not.toBe(rest.color);
+  expect(pointed).toEqual({ ...rest, color: pointed.color });
+  // The row it covers has the pointer, and the text is gone in that move.
+  const row = await page.locator("#row").boundingBox();
   const box = await text.boundingBox();
-  if (box === null) throw new Error("the text is not drawn");
-  await page.mouse.move(box.x + 10, box.y + 10, { steps: 8 });
-  await sort.hover();
-  await page.waitForTimeout(400);
-  expect(await page.evaluate<unknown>("window.opened")).toBe(0);
-  await page.mouse.move(1200, 20);
-  await text.waitFor({ state: "detached" });
+  if (box === null || row === null) throw new Error("nothing is drawn");
+  const at = { x: box.x + 10, y: row.y + row.height / 2 };
+  expect(at.y > box.y && at.y < box.y + box.height).toBe(true);
+  await page.mouse.move(at.x, at.y);
+  expect(await text.count()).toBe(0);
+  expect(
+    await page.locator("#row").evaluate((it) => it.matches(":hover")),
+  ).toBe(true);
   await page.context().close();
 }, 60_000);
 

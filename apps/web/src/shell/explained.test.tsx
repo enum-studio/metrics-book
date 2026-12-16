@@ -81,8 +81,8 @@ it("says the governed name and its sentence to a pointer that rests on it, and t
     at("[data-explained]").click();
   });
   expect(sorted).toHaveBeenCalledTimes(1);
+  // Off the name it closes at once, so it never stands over the rows.
   pointer(name, "pointerout", "mouse");
-  wait(150);
   expect(shown()).toBeUndefined();
 });
 
@@ -110,6 +110,18 @@ it("opens while a finger holds a heading, without sorting, and a tap sorts witho
   wait(600);
   expect(sorted).toHaveBeenCalledTimes(1);
   expect(shown()).toBeUndefined();
+});
+
+it("sorts on the next press when a browser sends no click after a hold", () => {
+  const heading = at("#sort");
+  pointer(heading, "pointerdown", "touch");
+  wait(500);
+  pointer(heading, "pointercancel", "touch");
+  wait(500);
+  act(() => {
+    heading.click();
+  });
+  expect(sorted).toHaveBeenCalledTimes(1);
 });
 
 it("opens a name that stands alone on a tap, and closes it on Escape", () => {

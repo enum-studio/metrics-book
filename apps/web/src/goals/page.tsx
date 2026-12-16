@@ -1,4 +1,4 @@
-import { KindLink } from "../shell/ui";
+import { KindLink, useOpens } from "../shell/ui";
 import {
   changeText,
   formatValue,
@@ -105,8 +105,13 @@ function MetricLink({
 }
 
 function GoalName({ goal }: { goal: Goal }) {
+  const { dataset, name } = goal.metric;
   return (
-    <CatalogMetricName dataset={goal.metric.dataset} metric={goal.metric.name}>
+    <CatalogMetricName
+      dataset={dataset}
+      metric={name}
+      alone={!useOpens("metric", { dataset, name })}
+    >
       {goal.metric.label ?? readable(goal.metric.name)}
     </CatalogMetricName>
   );
