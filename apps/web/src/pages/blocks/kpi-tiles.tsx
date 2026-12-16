@@ -558,21 +558,19 @@ function TileView({
             {about}
           </span>
         )}
-        {lastPoint !== undefined && (
-          // Its room is kept while no week is pointed at: a tile that grew
-          // would push the chart that names the week from under the pointer.
-          <span
-            data-kpi-week
-            data-screen-only
-            className="text-meta text-ink-secondary"
-          >
-            <span aria-hidden="true">{weekOf(lastPoint)}</span>
-            {atPoint !== undefined && (
-              <span data-kpi-at>{weekOf(atPoint)}</span>
-            )}
-          </span>
-        )}
       </KindLink>
+      {lastPoint !== undefined && (
+        // Its room is kept while no week is pointed at: a tile that grew
+        // would push the chart that names the week from under the pointer.
+        <span
+          data-kpi-week
+          data-screen-only
+          className="text-meta text-ink-secondary"
+        >
+          <span aria-hidden="true">{weekOf(lastPoint)}</span>
+          {atPoint !== undefined && <span data-kpi-at>{weekOf(atPoint)}</span>}
+        </span>
+      )}
       {weekly?.error != null && <BlockFailure error={weekly.error} />}
       {data.value === null && <FilteredNoData />}
       {spark.length > 1 && (
