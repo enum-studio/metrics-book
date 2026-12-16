@@ -14,7 +14,15 @@ import { Download, X } from "lucide-react";
 import { ApiError } from "../../api/client";
 import { CopyValue, Select } from "../../shell/page";
 import { EmptyState, ErrorState, Loading } from "../../shell/states";
-import { sentence } from "../../shell/text";
+import { readable, sentence } from "../../shell/text";
+import type { Range } from "../../pages/filters";
+import { RowsNumber } from "../../rows/number";
+import {
+  groupFilter,
+  stepRange,
+  useRowsOpener,
+  type RowsTarget,
+} from "../../rows/open";
 import { treeQuery } from "../../api/catalog";
 import type { ValuesState } from "../../url-state";
 import { MetricHeader } from "../metric/header";
@@ -31,6 +39,9 @@ import {
 import { ValuesChart } from "./chart";
 import "./values.css";
 
+/** What a values answer calls the rows without a member. */
+const BLANK_MEMBER = "(blank)";
+
 const route = getRouteApi(
   "/shell/tree/catalog/metrics/$dataset/$metric/values",
 );
@@ -39,11 +50,14 @@ export function Headline({
   brand,
   format,
   compare = "last_year",
+  rows = null,
 }: {
   headline: Values["headline"];
   brand: NumberBrand;
   format: string | null;
   compare?: Values["compare"];
+  /** The number as one that opens its rows. */
+  rows?: RowsTarget | null;
 }) {
   const { change, verdict } = headline;
   return (
@@ -52,7 +66,9 @@ export function Headline({
         data-headline-value
         className="look-numbers text-[2rem] leading-none font-semibold tracking-tight tabular-nums sm:text-[2.5rem]"
       >
-        {formatValue(headline.value, format, brand)}
+        <RowsNumber target={headline.value === null ? null : rows}>
+          {formatValue(headline.value, format, brand)}
+        </RowsNumber>
       </strong>
       {compare !== "none" && (
         <span
@@ -126,6 +142,7 @@ function View({ metric }: { metric: Metric }) {
   const search = route.useSearch();
   const navigate = route.useNavigate();
   const params = route.useParams();
+  const open = useRowsOpener();
   const dataset = metric.dataset ?? params.dataset;
   const name = `${dataset}.${metric.name}`;
   const block = metric.values;
@@ -250,6 +267,28 @@ function View({ metric }: { metric: Metric }) {
     );
   const table = all.data ?? data;
   const command = queryCommand(dataset, data.aql);
+  /** The metric over some days of this view, for one member or all of them. */
+  const rowsOf = (
+    picked: string | undefined,
+    range: Range = { start: data.from, end: data.to },
+  ): RowsTarget | null => {
+    const field =
+      picked === undefined
+        ? undefined
+        : block?.breakdowns[view?.breakdown ?? ""];
+    const group =
+      picked === undefined || field === undefined
+        ? null
+        : groupFilter(field, picked === BLANK_MEMBER ? null : picked);
+    if (picked !== undefined && group === null) return null;
+    return {
+      dataset,
+      metric: metric.name,
+      label: metric.label ?? readable(metric.name),
+      range,
+      filters: group === null ? [] : [group],
+    };
+  };
   const hasValues = data.series.some((series) =>
     series.points.some((point) => point.value !== null),
   );
@@ -298,6 +337,7 @@ function View({ metric }: { metric: Metric }) {
                 headline={data.headline}
                 format={metric.format}
                 compare={data.compare}
+                rows={rowsOf(member)}
               />
               {through}
             </div>
@@ -314,6 +354,20 @@ function View({ metric }: { metric: Metric }) {
               view?.breakdown !== "none" &&
               data.breakdown !== null &&
               member === undefined
+            }
+            onSelect={
+              open === undefined
+                ? undefined
+                : (start) => {
+                    const target = rowsOf(
+                      member,
+                      stepRange(start, data.grain, {
+                        start: data.from,
+                        end: data.to,
+                      }),
+                    );
+                    if (target !== null) open(target, null);
+                  }
             }
           />
         </>
@@ -337,6 +391,7 @@ function View({ metric }: { metric: Metric }) {
           select={(member) => {
             change({ member });
           }}
+          rowsOf={(picked) => rowsOf(picked)}
         />
       )}
       {/* A member the query cannot hold safely: no command to paste. */}

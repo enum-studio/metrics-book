@@ -82,7 +82,29 @@ export interface QueryResultStore {
     input: { cursor?: string; pageSize: number; sort?: string },
   ): Promise<ResultPage | undefined>;
   csv(id: string, owner: Principal): Promise<ResultCsv | undefined>;
+  /**
+   * What the rows of one published result come to, by the number column
+   * `value` and the column `key` that names a row. Undefined when the owner
+   * has no such result.
+   */
+  tally?(
+    id: string,
+    owner: Principal,
+    columns: { value: string; key: string },
+  ): Promise<ResultTally | undefined>;
 }
+
+/** Numbers as text with every digit, null where no row has a value. */
+export type ResultTally = {
+  rows: number;
+  /** How many different keys the rows have: fewer than rows, and one repeats. */
+  keys: number;
+  sum: string | null;
+  average: string | null;
+  median: string | null;
+  lowest: string | null;
+  highest: string | null;
+};
 
 // One arriving answer and one owner's live answers share this storage allowance.
 const OWNER_BYTES = 256 * 1024 * 1024;
@@ -752,6 +774,30 @@ export function createQueryResultStore(
           }
         },
       };
+    },
+    async tally(id, owner, { value, key }) {
+      if (!z.uuid().safeParse(id).success) return undefined;
+      const [stored] = (await read<Stored>(FIND, [id, owner.kind, owner.id]))
+        .rows;
+      const at = (name: string) =>
+        stored?.columns.findIndex((column) => column.name === name) ?? -1;
+      if (stored === undefined || at(value) < 0 || at(key) < 0)
+        return undefined;
+      const [tally] = (
+        await read<ResultTally>(
+          `select count(*)::int as rows, count(distinct coalesce(key, ''))::int as keys,
+                  sum(value)::text as sum, avg(value)::text as average,
+                  percentile_cont(0.5) within group (order by value::float8)::text as median,
+                  min(value)::text as lowest, max(value)::text as highest
+             from (select (r.cells ->> $4::int)::numeric as value, r.cells ->> $5::int as key
+                     from query_result parent
+                     join query_result_row r on r.result_id = parent.id and r.ordinal < parent.total_rows
+                    where parent.id = $1 and parent.principal_kind = $2 and parent.principal_id = $3
+                      and parent.expires_at > now()) listed`,
+          [id, owner.kind, owner.id, at(value), at(key)],
+        )
+      ).rows;
+      return tally;
     },
     async page(id, owner, input) {
       if (!z.uuid().safeParse(id).success) return undefined;

@@ -2998,6 +2998,37 @@ mb metric mine --json
 
 `remote.url`, `remote.network`, `remote.protocol`, `remote.redirect`, `remote.refused`, `remote.unauthenticated`, `remote.forbidden`, `remote.not_found`, `remote.rate_limited`, `remote.unavailable`, `auth.missing`, `auth.config`, `auth.storage`, `auth.expired`, `auth.denied`, `auth.timeout`, `auth.key`, `auth.write_uncertain`, `usage`.
 
+### `mb metric rows`
+
+List the rows behind one number of a metric.
+
+**Usage**
+
+```text
+mb metric rows [OPTIONS] NAME
+```
+
+**Options**
+
+- `--from VALUE`: First day of the period, YYYY-MM-DD.
+- `--to VALUE`: Last day of the period, YYYY-MM-DD.
+- `--filter VALUE`: Apply model.field=value; repeat for several values. Use != to leave a value out. A bare model.field= finds empty values.
+- `--part VALUE`: Which part of a ratio to list; the answer names them.
+- `--page-size VALUE`: Rows per page: 1..1,000.
+- `--csv VALUE`: Download all the rows to a new CSV file.
+- `--url VALUE`: Deployment origin; overrides MB_URL and the saved login.
+- `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
+
+**Example**
+
+```bash
+mb metric rows sales.revenue --from 2026-08-01 --to 2026-08-31 --json
+```
+
+**Refusal codes**
+
+`remote.url`, `remote.network`, `remote.protocol`, `remote.redirect`, `remote.refused`, `remote.unauthenticated`, `remote.forbidden`, `remote.not_found`, `remote.rate_limited`, `remote.unavailable`, `auth.missing`, `auth.config`, `auth.storage`, `auth.expired`, `auth.denied`, `auth.timeout`, `auth.key`, `auth.write_uncertain`, `transaction.busy`, `transaction.rollback_failed`, `usage`, `filesystem.error`, `usage.conflict`, `usage.root_option`, `project.unusable`, `project.input_type`, `project.definition_file`, `project.assignments_retired`, `repository.not_found`, `usage`.
+
 ### `mb metric values`
 
 Read a metric's headline, series and breakdown through governed queries.

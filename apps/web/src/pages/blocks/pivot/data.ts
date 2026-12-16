@@ -193,6 +193,8 @@ export const pivotPartQuery = (
         // The anonymous limit counts one detection cell more than it shows.
         limit: anonymous ? ANONYMOUS_PIVOT_CELLS : built.limit,
         format: definition.format ?? null,
+        /** The field the page's period is on; null when it holds none. */
+        date: definition.values?.date ?? null,
         csv: pageCsv(answer, source, partNames.pivot(index, part)),
       };
     },
@@ -244,16 +246,14 @@ export function pivotGrid(
   const columns = columnsAll.slice(0, PIVOT_MAX_COLUMNS);
   const shownRows = new Set(rows);
   const shownColumns = new Set(columns);
-  const values = new Map<string, unknown>();
+  const values = new Map<string, PivotCell>();
   for (const cell of cells) {
     const row = pivotLabel(cell.r);
     const column = pivotLabel(cell.c);
     if (shownRows.has(row) && shownColumns.has(column))
-      values.set(key(row, column), cell.v);
+      values.set(key(row, column), cell);
   }
-  const numbers = [...values.values()].flatMap(
-    (value) => pivotNumber(value) ?? [],
-  );
+  const numbers = [...values.values()].flatMap(({ v }) => pivotNumber(v) ?? []);
   const low = Math.min(...numbers);
   const high = Math.max(...numbers);
   const heat = (value: unknown): number | null => {
@@ -268,8 +268,10 @@ export function pivotGrid(
     cut: { rows: rowsAll.length, columns: columnsAll.length },
     /** Whether `cut.columns` counts every column of the answer. */
     columnsKnown: !partial || columnsFull,
-    value: (row: string, column: string) => values.get(key(row, column)),
+    value: (row: string, column: string) => values.get(key(row, column))?.v,
     has: (row: string, column: string) => values.has(key(row, column)),
+    /** The answer's own cell, whose labels are the values it was read by. */
+    cell: (row: string, column: string) => values.get(key(row, column)),
     heat,
   };
 }

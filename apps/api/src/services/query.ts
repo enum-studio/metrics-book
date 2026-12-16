@@ -77,6 +77,7 @@ import {
   resultCursor,
   type QueryResultStore,
   type ResultColumn,
+  type ResultTally,
   type ResultWriter,
 } from "./query-results-store.js";
 import {
@@ -397,6 +398,15 @@ export interface QueryService {
   forgetDefinitions?(): void;
   /** Ends every read of definitions ahead, the one in flight too, for good. */
   stopWarmingDefinitions?(): void;
+  /**
+   * The definitions of a dataset as anfra shows them, hidden fields too, or
+   * undefined when it cannot be asked. It decides nothing about any reader:
+   * the caller has already let this one read the dataset's catalog.
+   */
+  definitionOf?(
+    dataset: string,
+    signal: AbortSignal,
+  ): Promise<ShowDataset | undefined>;
   readQueryPage(
     principal: Principal,
     id: string,
@@ -463,6 +473,20 @@ export interface QueryService {
       sourceCheck?: string;
       /** Called with the answer's masking decision once it is decided. */
       onMasking?: (decision: StoredMasking | null) => void;
+      /**
+       * The number whose rows this query lists, for its audit rows. From the
+       * rows service only (metric-rows.ts).
+       */
+      rowsBehind?: NonNullable<AuditEvent["rowsBehind"]>;
+      /**
+       * What the stored rows come to, read once they are stored, for the
+       * caller of this query alone. From the rows service only.
+       */
+      tally?: {
+        value: string;
+        key: string;
+        read: (tally: ResultTally) => void;
+      };
       /** From prepayRead: the caller already paid this query's token. */
       prepaid?: PrepaidRead;
       /**
@@ -2601,6 +2625,9 @@ export function createQueryService(deps: QueryDeps): QueryService {
     stopWarmingDefinitions() {
       definitionsStopped.abort();
     },
+    async definitionOf(dataset, signal) {
+      return (await governedMetricNames(dataset, signal)).definition;
+    },
     forgetDefinitions() {
       governedKept.clear();
       // A read in flight answers those who wait for it and is not kept.
@@ -3056,6 +3083,8 @@ export function createQueryService(deps: QueryDeps): QueryService {
         prepareAnswer,
         sourceCheck,
         onMasking,
+        rowsBehind,
+        tally,
         prepaid,
         okWritten,
         anfraGate,
@@ -3187,6 +3216,7 @@ export function createQueryService(deps: QueryDeps): QueryService {
             resource: { kind: "dataset", id: dataset },
             dataset,
             aqlHash: queryHash(aql, input),
+            ...(rowsBehind !== undefined && { rowsBehind }),
           };
           let masking: QueryMasking | null = null;
           // The runs in force, read once: the masking reads their lineage,
@@ -4311,6 +4341,15 @@ export function createQueryService(deps: QueryDeps): QueryService {
                 }
               }
               whole?.release();
+              if (tally !== undefined) {
+                const read =
+                  answer.result_id === null
+                    ? undefined
+                    : await results.tally?.(answer.result_id, principal, tally);
+                if (read === undefined)
+                  throw new Error("The rows of a number were not stored");
+                tally.read(read);
+              }
               return answer;
             },
             (result) => ({

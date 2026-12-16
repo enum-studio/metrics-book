@@ -7,6 +7,7 @@ import {
   withStaticSessionLookup,
 } from "./impersonation-session.js";
 import type { AppEnv } from "../app.js";
+import { isMetricRowsRequest } from "../access/anonymous.js";
 import { isMapTileRequest } from "../access/map-tile-path.js";
 import { isScreenPath } from "../spa/spa.js";
 import type { Ui } from "../services/ui.js";
@@ -38,9 +39,11 @@ async function landed(response: Response, ui: Ui): Promise<Response> {
   );
 }
 
-// Query POST is a read. New operations stay closed until reviewed here.
+// Query POST is a read, and the rows behind a number are such queries. New
+// operations stay closed until reviewed here.
 function readOperation(method: string, path: string, ui: Ui) {
-  if (method === "POST") return path === "/api/v1/query";
+  if (method === "POST")
+    return path === "/api/v1/query" || isMetricRowsRequest(method, path);
   if (method !== "GET" && method !== "HEAD") return false;
   return (
     (isScreenPath(path, ui) &&

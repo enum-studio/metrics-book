@@ -2,7 +2,7 @@ import { DownloadCsv, DownloadText } from "../download-csv";
 import { Select } from "../../../shell/page";
 import { useQueries, useQuery } from "@tanstack/react-query";
 import { Link, useLocation, useNavigate } from "@tanstack/react-router";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import {
   formatResultCell,
   formatStatus,
@@ -30,6 +30,13 @@ import { LINK_CARD_TARGET } from "../../../shell/link-card";
 import { Loading } from "../../../shell/states";
 import { StatusChip } from "../../../shell/status-chip";
 import { sentence, readable } from "../../../shell/text";
+import { RowsNumber } from "../../../rows/number";
+import {
+  groupFilter,
+  pageTarget,
+  type RowsFilter,
+  type RowsTarget,
+} from "../../../rows/open";
 import { figureAbout } from "../data";
 import { accountQueryReference } from "../../../api/account-reference";
 import { pagesSearch } from "../../../url-state";
@@ -395,6 +402,70 @@ export default function Table(props: BlockProps) {
   const barWidth = "h-2 w-20 min-w-6 shrink sm:@max-[56rem]/data-table:w-10";
   const csv =
     typeof inputs.csv === "boolean" ? inputs.csv : (page?.csv ?? true);
+  const dimensions = declared.flatMap((column) =>
+    column.kind === "dimension" ? [column.name] : [],
+  );
+  const oneRowPerKey =
+    !answer.data.capped &&
+    new Set(rows.map((row) => text(row[key]))).size === rows.length;
+  /** A column's number as one that opens its rows: a row's, or the Total's. */
+  const readBy = answer.data.behind;
+  const behind = (
+    column: TableColumn,
+    index: number,
+    groups: readonly (RowsFilter | null)[],
+  ): RowsTarget | null => {
+    if (readBy === undefined) return null;
+    const dataset = column.dataset ?? readBy.dataset;
+    const date = readBy.dates[dataset] ?? null;
+    const known = groups.filter((group) => group !== null);
+    if (known.length !== groups.length) return null;
+    return pageTarget(
+      {
+        dataset,
+        metric: figureMetric(column.name),
+        where: column.where,
+      },
+      {
+        label: heading(column, index),
+        filters,
+        parameter,
+        range: date === null ? null : filters.range,
+        date,
+        groups: known,
+      },
+    );
+  };
+  /** The filters that find one row: its key, and every group where the key repeats. */
+  const rowGroups = (row: TableRow, dataset: string | undefined) =>
+    (oneRowPerKey || (dataset !== undefined && dataset !== readBy?.dataset)
+      ? [key]
+      : [...new Set([key, ...dimensions])]
+    ).map((name) =>
+      ["datetime", "json"].includes(answer.data.types[name] ?? "")
+        ? null
+        : groupFilter(name, row[name]),
+    );
+  /** A row that opens its own page keeps that link over its numbers. */
+  const linkedRow = (row: TableRow) =>
+    typeof inputs.link === "string" &&
+    linkedPage(inputs.link, text(row[key])) !== null;
+  const opens = (
+    row: TableRow,
+    column: TableColumn,
+    index: number,
+    shown: ReactNode,
+  ) => (
+    <RowsNumber
+      target={
+        column.kind === "metric" && !linkedRow(row)
+          ? behind(column, index, rowGroups(row, column.dataset))
+          : null
+      }
+    >
+      {shown}
+    </RowsNumber>
+  );
   const cell = (
     row: TableRow,
     column: (typeof declared)[number],
@@ -473,7 +544,9 @@ export default function Table(props: BlockProps) {
           </svg>
           <span className="shrink-0 whitespace-nowrap">
             <StatusChip status={formatStatus(number, format)}>
-              {formatted}
+              {number === null
+                ? formatted
+                : opens(row, column, index, formatted)}
             </StatusChip>
           </span>
         </div>
@@ -488,7 +561,7 @@ export default function Table(props: BlockProps) {
     return column.kind === "metric" && !asText ? (
       <span className="block text-right tabular-nums">
         <StatusChip status={formatStatus(number, format)}>
-          {formatted}
+          {number === null ? formatted : opens(row, column, index, formatted)}
         </StatusChip>
       </span>
     ) : (
@@ -504,7 +577,14 @@ export default function Table(props: BlockProps) {
     const value = column.kind === "metric" ? totals?.[column.name] : null;
     if (!numeric(value)) return "";
     const format = answer.data.formats[column.name] ?? null;
-    const formatted = formatValue(value, format, brand.data);
+    const narrow = readBy?.narrow;
+    const formatted = (
+      <RowsNumber
+        target={behind(column, index, narrow === undefined ? [] : [narrow])}
+      >
+        {formatValue(value, format, brand.data)}
+      </RowsNumber>
+    );
     return column.bar ? (
       <div className="flex min-w-0 items-center gap-2 tabular-nums">
         <span aria-hidden="true" className={barWidth} />

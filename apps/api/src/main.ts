@@ -814,6 +814,7 @@ const answerWarmUp = createAnswerWarmUp({
 });
 warmUpRef.current = answerWarmUp;
 const app = createApp({
+  queryLimiter: limiter,
   pageRead,
   openedPages,
   goals: createGoalsService({

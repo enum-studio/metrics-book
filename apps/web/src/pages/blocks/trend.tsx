@@ -54,6 +54,13 @@ import {
 import { BlockToolsHint } from "../hint";
 import { LargeBlock, LargeViewButton, useLargeView } from "./large-view";
 import { BlockEmpty, BlockFailure } from "./state";
+import { RowsNumber } from "../../rows/number";
+import {
+  pageTarget,
+  stepRange,
+  useRowsOpener,
+  type RowsTarget,
+} from "../../rows/open";
 import { metricRefs, type BlockProps, type Parameter } from "./types";
 
 /** The page's filters with the trend's own range and comparison (`trendRanges`), as the page read plans them. */
@@ -122,6 +129,7 @@ export function TrendTable({
   whole = false,
   keep = false,
   toDate,
+  rowsOf = () => null,
 }: {
   label: string;
   grain: Grain;
@@ -137,6 +145,8 @@ export function TrendTable({
   keep?: boolean;
   /** The step that holds only part of its days. */
   toDate?: ToDate;
+  /** A step's value as a number that opens its rows. */
+  rowsOf?: (date: string) => RowsTarget | null;
 }) {
   const compared = previous.length > 0;
   return (
@@ -172,7 +182,13 @@ export function TrendTable({
               ) : (
                 calendarDate(point.date, grain)
               ),
-              formatValue(point.value, format, brand),
+              point.value === null ? (
+                formatValue(point.value, format, brand)
+              ) : (
+                <RowsNumber key="value" target={rowsOf(point.date)}>
+                  {formatValue(point.value, format, brand)}
+                </RowsNumber>
+              ),
               ...(compared
                 ? [
                     formatValue(before, format, brand),
@@ -350,6 +366,14 @@ function TrendLine({
   useEffect(() => {
     onFigure(drawn);
   }, [drawn, onFigure]);
+  const open = useRowsOpener();
+  const rowsOf = (date: string) =>
+    pageTarget(metric, {
+      label: trend.data?.label ?? readable(metric.metric),
+      filters,
+      parameter,
+      range: stepRange(date, grain, ranges.range),
+    });
   const shownNotes = visibleNotes ?? [];
   const { data } = trend;
   const better = data?.direction ?? null;
@@ -384,6 +408,7 @@ function TrendLine({
             whole={whole}
             keep={!large.offered}
             toDate={toDate}
+            rowsOf={rowsOf}
           />
         ) : (
           <ReportLine
@@ -401,6 +426,13 @@ function TrendLine({
             scope={whole ? undefined : seriesScope}
             zoom
             toDate={toDate}
+            onSelect={
+              open === undefined
+                ? undefined
+                : (date) => {
+                    open(rowsOf(date), null);
+                  }
+            }
           />
         )}
         <TrendNotes notes={shownNotes} />

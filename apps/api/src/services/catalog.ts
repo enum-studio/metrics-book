@@ -6,6 +6,7 @@ import type { Principal } from "../access/principal.js";
 import { type AuditLog, AuditUnavailable } from "../audit/audit-log.js";
 import { InvalidPolicyTag, type MaskingAudit } from "../access/policy-tags.js";
 import {
+  type PolicyTagNote,
   type Anchor,
   anchor,
   type DataFreshness,
@@ -104,6 +105,7 @@ import {
 } from "./catalog-models.js";
 import { mayReadModelData } from "./model-preview-access.js";
 import { flagNames } from "./catalog-names.js";
+import { lineageFlags } from "./lineage-untagged.js";
 import { anyMasked, policyTagNotes, policyTagState } from "./policy-tags.js";
 import { GROUPABLE_MASKS } from "./masking.js";
 import { publishedRowPolicies } from "./row-scope.js";
@@ -395,6 +397,31 @@ export type MetricEdges = {
   }[];
 };
 
+/**
+ * What a list of rows is planned from (metric-rows.ts): every model's fields,
+ * the hidden ones too, since a row's key or the key of what it points at often
+ * is. AML's `hidden` is a display flag, never an access rule; `tags` says what
+ * this reader gets of each field.
+ */
+export type RowSchema = {
+  models: {
+    name: string;
+    label: string | null;
+    fields: {
+      name: string;
+      label: string | null;
+      type: string | null;
+      hidden: boolean;
+      primary_key: boolean;
+      tags: PolicyTagNote[];
+      /** Locked for everyone until the project declares the tag in git. */
+      locked: boolean;
+    }[];
+  }[];
+  relationships: RelationshipAnswer[];
+  truncated: boolean;
+};
+
 export interface CatalogService {
   withReports(reports: ReportVisibility): CatalogService;
   /** Reuse visibility only within one read request; metric masking and audit remain per call. */
@@ -441,6 +468,8 @@ export interface CatalogService {
     principal: Principal,
     input: { name: string },
   ): Promise<TableSchema>;
+  /** What a list of rows is planned from, in the same visibility and audit scope as getDataset. */
+  rowSchema(principal: Principal, input: { name: string }): Promise<RowSchema>;
   getTerm(principal: Principal, input: { name: string }): Promise<TermAnswer>;
   traceLineage(
     principal: Principal,
@@ -1060,10 +1089,15 @@ function catalogService(
   function readDataset(
     principal: Principal,
     name: string,
-    mode: "detail" | "table",
-  ): Promise<DatasetAnswer | TableSchema> {
+    mode: "rows",
+  ): Promise<RowSchema>;
+  function readDataset(
+    principal: Principal,
+    name: string,
+    mode: "detail" | "table" | "rows",
+  ): Promise<DatasetAnswer | TableSchema | RowSchema> {
     const fallback = named("dataset", name);
-    return serve<DatasetAnswer | TableSchema>(
+    return serve<DatasetAnswer | TableSchema | RowSchema>(
       principal,
       fallback,
       async (allowed, record) => {
@@ -1120,9 +1154,12 @@ function catalogService(
           const notes = await policyTagNotes(
             db,
             [
-              // Only the tags the answer shows: a hidden field is left out.
+              // Only the tags the answer shows: a hidden field is left out of
+              // every answer but a list of rows' plan.
               ...fieldsShown.flatMap((field) => {
-                return field.attrs.hidden ? [] : field.attrs.policy_tags;
+                return field.attrs.hidden && mode !== "rows"
+                  ? []
+                  : field.attrs.policy_tags;
               }),
               ...shown.flatMap((model) =>
                 Object.values(model.attrs.measure_policy_tags).flat(),
@@ -1181,6 +1218,34 @@ function catalogService(
               })),
               dimensions: names(dimensions),
               metrics: names(metrics),
+              truncated,
+            };
+            return { answer, id: row.id, dataset: name, rows: 1 };
+          }
+          if (mode === "rows") {
+            const answer: RowSchema = {
+              models: shown.map((model) => ({
+                name: model.name,
+                label: model.label,
+                fields: (byModel.get(model.id) ?? []).map(
+                  ({ name, label, attrs }) => ({
+                    name,
+                    label,
+                    type: attrs.type,
+                    hidden: attrs.hidden,
+                    primary_key: attrs.primary_key,
+                    tags:
+                      notes(attrs.policy_tags, attrs.policy_tags_unfit) ?? [],
+                    locked:
+                      lineageFlags(
+                        "",
+                        attrs.policy_tags_lineage_untagged,
+                        attrs.policy_tags_lineage,
+                      ).length > 0,
+                  }),
+                ),
+              })),
+              relationships,
               truncated,
             };
             return { answer, id: row.id, dataset: name, rows: 1 };
@@ -1836,6 +1901,7 @@ function catalogService(
 
     getDataset: (principal, { name }) => readDataset(principal, name, "detail"),
     tableSchema: (principal, { name }) => readDataset(principal, name, "table"),
+    rowSchema: (principal, { name }) => readDataset(principal, name, "rows"),
 
     listLabels: (principal, liveSyncNames) =>
       serve<LabelsAnswer>(principal, "labels", (allowed) =>

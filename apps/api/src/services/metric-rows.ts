@@ -1,0 +1,561 @@
+import { aqlLiteral } from "@metrics-book/charts/page-queries";
+import type { Principal } from "../access/principal.js";
+import type { CatalogService } from "./catalog.js";
+import type { PolicyTagNote } from "./catalog-shapes.js";
+import {
+  type Column,
+  describeParts,
+  exposes,
+  type Field,
+  layOut,
+  maskOf,
+  namesRows,
+} from "./metric-rows-layout.js";
+import { planRows } from "./metric-rows-plan.js";
+import type {
+  RowsAnswer,
+  RowsFilter,
+  rowsInput,
+} from "./metric-rows-shapes.js";
+import { judge, NO_LIST, type Reason, reason } from "./metric-rows-verdict.js";
+import type { QueryResultLinks } from "./query-result-links.js";
+import type { ResultTally } from "./query-results-store.js";
+import {
+  openPrepaidRead,
+  type QueryAnswer,
+  type QueryService,
+  ServiceError,
+} from "./query.js";
+import type { RateLimiter } from "./rate-limit.js";
+import type { z } from "zod";
+
+/**
+ * The rows behind a number (docs/specs/2026-12-16-rows-behind-a-number.md).
+ *
+ * Every list and every number here is a query of the reader's own, sent
+ * through the query service as `POST /query` sends one: Cerbos decides it, row
+ * rules narrow it, tags mask it and `audit_event` records it, with the metric
+ * and its filters. Nothing is read in a way the reader could not read it, so a
+ * list they could not query themselves is refused here too. Two refusals are
+ * stricter than a query's: a value worked out from a masked column, and a key
+ * whose mask cannot name a row.
+ */
+
+/** One answer holds as many rows as one query does. */
+export const ROWS_MAX = 50_000;
+/** Values an audit row keeps of one filter. */
+const AUDIT_VALUES = 20;
+
+type Input = z.output<typeof rowsInput>;
+const invalid = (field: string, value: string, rule: string, next: string) =>
+  new ServiceError(
+    400,
+    "metric_rows.invalid",
+    "These rows cannot be listed as asked.",
+    undefined,
+    { field, value, rule, suggestion: next },
+  );
+
+export function createMetricRows(deps: {
+  catalog: Pick<CatalogService, "getMetric" | "rowSchema">;
+  queries: Pick<QueryService, "queryDataset" | "definitionOf">;
+  links: Pick<QueryResultLinks, "mint">;
+  limiter: RateLimiter;
+}) {
+  const { catalog, queries, links, limiter } = deps;
+
+  return {
+    async read(
+      principal: Principal,
+      name: string,
+      input: Input,
+      responseSignal?: AbortSignal,
+      requestId?: string,
+    ): Promise<RowsAnswer> {
+      const metric = await catalog.getMetric(principal, { name });
+      const { dataset } = metric;
+      if (dataset === null)
+        throw invalid(
+          "name",
+          metric.name,
+          "A list of rows needs a metric of a dataset.",
+          "Use the name of a metric get_metric shows with a dataset.",
+        );
+      const answer = (
+        rest: Pick<RowsAnswer, "status" | "reason"> & Partial<RowsAnswer>,
+      ): RowsAnswer => {
+        const own = {
+          name: metric.name,
+          label: metric.label ?? metric.name,
+        };
+        return {
+          metric: {
+            id: metric.id,
+            name: metric.name,
+            label: metric.label,
+            dataset,
+            format: metric.format,
+          },
+          value: null,
+          parts: [{ ...own, listed: false }],
+          part: { ...own, format: metric.format, value: null, how: null },
+          held_to: null,
+          rows: null,
+          ...rest,
+        };
+      };
+      // A definition that names what this reader may not see is withheld from
+      // them everywhere, and its parts would tell it.
+      if (metric.definition_hidden)
+        return answer({
+          status: "none",
+          reason: reason(
+            "definition_hidden",
+            "This number is built on something your role cannot see, so its rows are not shown.",
+            "Ask who looks after your access for the data it is built on.",
+          ),
+        });
+
+      const schema = await catalog.rowSchema(principal, { name: dataset });
+      const signal = AbortSignal.any([
+        AbortSignal.timeout(30_000),
+        ...(responseSignal ? [responseSignal] : []),
+      ]);
+      const definition = await queries.definitionOf?.(dataset, signal);
+      if (definition === undefined)
+        throw new ServiceError(
+          503,
+          "engine_unavailable",
+          "The metric's definition could not be read. Try again shortly.",
+          1,
+        );
+      const fields: ReadonlyMap<string, Field> = new Map(
+        schema.models.flatMap((model) =>
+          model.fields.map(
+            (field) => [`${model.name}.${field.name}`, field] as const,
+          ),
+        ),
+      );
+      const keys: ReadonlyMap<string, string> = new Map(
+        schema.models.flatMap((model) => {
+          const key = model.fields.filter((field) => field.primary_key);
+          const [only] = key;
+          return only && key.length === 1
+            ? [[model.name, only.name] as const]
+            : [];
+        }),
+      );
+      const plan = planRows(definition, metric.name, keys);
+      const shown = describeParts(
+        plan.kind === "whole" ? [plan.part] : plan.parts,
+        definition,
+        fields,
+        metric,
+      );
+      const chosen =
+        input.part === undefined
+          ? (shown.find(({ part }) => part.kind === "list") ?? shown[0])
+          : shown.find((each) => each.name === input.part);
+      if (chosen === undefined)
+        throw invalid(
+          "part",
+          input.part ?? "",
+          `The parts of this number are ${shown.map((each) => each.name).join(", ")}.`,
+          `Use ${shown[0]?.name ?? "no part"}.`,
+        );
+      const parts = shown.map(({ name, label, part }) => ({
+        name,
+        label,
+        listed: part.kind === "list",
+      }));
+      const { part } = chosen;
+      const own = {
+        name: chosen.name,
+        label: chosen.label,
+        format: chosen.format,
+        value: null,
+        how: part.kind === "list" ? part.how : null,
+      };
+      if (part.kind === "none")
+        return answer({
+          parts,
+          part: own,
+          status: "none",
+          reason: NO_LIST[part.why],
+        });
+
+      const filters = [
+        ...input.filters,
+        ...ownPeriod(input, metric.values?.date ?? null),
+      ];
+      const clauses = filters.flatMap((filter) =>
+        clausesOf(filter, fields.get(filter.field)),
+      );
+      const rowsBehind = {
+        metric: metric.name,
+        part: chosen.name,
+        filters: filters.map((filter) =>
+          audited(filter, fields.get(filter.field)),
+        ),
+      };
+      // One click is one read, whatever it takes to answer it.
+      const prepaid = await openPrepaidRead(limiter, principal, true);
+      const options = { responseSignal, requestId, prepaid, rowsBehind };
+      let masked: readonly string[] = [];
+      const whole = plan.kind === "whole";
+      const numbers = [
+        `value: ${metric.name}`,
+        ...(whole ? [] : [`part: ${part.number}`]),
+        ...part.pins.map((pin, index) => `pin_${String(index)}: ${pin.aql}`),
+      ];
+      let figures: QueryAnswer;
+      try {
+        figures = await queries.queryDataset(
+          principal,
+          {
+            dataset,
+            aql: `explore { measures { ${numbers.join(", ")} }${filtersOf(clauses)} }`,
+            limit: 2,
+            page_size: 2,
+          },
+          {
+            ...options,
+            onMasking: (decision) => {
+              masked = decision?.masked ?? [];
+            },
+          },
+        );
+      } catch (error) {
+        const refused = refusedFor(error, filters, fields);
+        if (refused === null) throw error;
+        return answer({ parts, part: own, status: "none", reason: refused });
+      }
+      const figure = (column: string) =>
+        cellOf(figures, column)?.toString() ?? null;
+      const value = figure("value");
+      const partValue = whole ? value : figure("part");
+      const none = (why: Reason) =>
+        answer({
+          value,
+          parts,
+          part: { ...own, value: partValue },
+          status: "none",
+          reason: why,
+        });
+
+      // Stricter than a query: one row of a total over a masked column is the
+      // masked value itself, and a row listed for a condition on one tells it.
+      const exposed = exposes(part, masked, fields);
+      if (exposed !== null) return none(maskedReason("masked_value", exposed));
+
+      const layout = layOut(
+        { name: chosen.name, label: chosen.label, part },
+        filters,
+        definition,
+        schema,
+        fields,
+      );
+      if (layout === null)
+        return none(
+          reason(
+            "no_key",
+            "The data behind this number has no key that names one row, so its rows cannot be listed.",
+          ),
+        );
+      if (!namesRows(layout.key))
+        return none(
+          maskedReason("masked_key", maskOf(layout.key.tags) ?? null),
+        );
+
+      const pins = part.pins.flatMap(({ field }, index) => {
+        const at = figure(`pin_${String(index)}`);
+        const literal = at && literalOf(at, fields.get(field)?.type ?? null);
+        return at && literal
+          ? [{ field, value: at, clause: `${field} == ${literal}` }]
+          : [];
+      });
+      const present = part.counted ?? part.present;
+      const rowClauses = [
+        ...clauses,
+        ...new Set(pins.map((pin) => pin.clause)),
+        ...(present === null ? [] : [`${present} is not null`]),
+      ];
+      const columns = layout.columns;
+      const valueColumn = columns.find((column) => column.role === "value");
+      const keyColumn = columns.find((column) => column.role === "key");
+      if (valueColumn === undefined || keyColumn === undefined)
+        throw new Error("A list of rows has a key and a value");
+      const aql = `explore { dimensions { ${columns
+        .filter((column) => column.role !== "value")
+        .map((column) => `${column.name}: ${column.aql}`)
+        .join(", ")} } measures { ${valueColumn.name}: ${part.aql} }${filtersOf(
+        rowClauses,
+      )} sorts { ${valueColumn.name} ${part.how === "lowest" ? "asc" : "desc"}, ${keyColumn.name} asc } }`;
+      let tally: ResultTally | undefined;
+      let listed: QueryAnswer;
+      try {
+        listed = await queries.queryDataset(
+          principal,
+          { dataset, aql, limit: ROWS_MAX, page_size: input.page_size },
+          {
+            ...options,
+            tally: {
+              value: valueColumn.name,
+              key: keyColumn.name,
+              read: (read) => {
+                tally = read;
+              },
+            },
+          },
+        );
+      } catch (error) {
+        const refused = refusedFor(error, filters, fields);
+        if (refused === null) throw error;
+        return none(refused);
+      }
+      if (tally === undefined) throw new Error("The rows were not added up");
+      // The proof above read the value alone. Whatever else masked it, a
+      // masked value is never shown as one.
+      const hidden = listed.masked_fields?.find(
+        ({ field }) => field === valueColumn.name,
+      );
+      if (hidden)
+        return none(
+          maskedReason("masked_value", {
+            name: hidden.tag,
+            description: null,
+            masked: true,
+            mask: hidden.mask,
+          }),
+        );
+      const capped = listed.has_more;
+      const verdict = judge(part, partValue, tally, capped);
+      const csv = await links.mint(
+        listed.result_id,
+        principal,
+        principal.connection,
+      );
+      const adds = part.how === "sum";
+      const counts = part.how === "count" || part.how === "distinct";
+      const stored = new Map(listed.columns.map((each) => [each.name, each]));
+      return answer({
+        value,
+        parts,
+        part: { ...own, value: partValue },
+        ...verdict,
+        held_to:
+          pins[0] === undefined
+            ? null
+            : { field: pins[0].field, value: pins[0].value },
+        rows: {
+          total: !capped
+            ? tally.rows
+            : counts && partValue !== null
+              ? Number(partValue)
+              : null,
+          listed: tally.rows,
+          sum: adds || counts ? (tally.sum ?? "0") : null,
+          share:
+            capped && adds && Number(partValue ?? 0) !== 0
+              ? Number(tally.sum ?? 0) / Number(partValue)
+              : null,
+          columns: columns.map((column) => ({
+            name: column.name,
+            label: column.label,
+            field: column.field,
+            role: column.role,
+            type:
+              stored.get(column.name)?.semantic_type ??
+              column.type ??
+              (column.role === "value" ? "number" : null),
+            mask:
+              listed.masked_fields?.find(({ field }) => field === column.name)
+                ?.mask ?? null,
+          })),
+          hidden_columns: layout.hidden,
+          records: inOrder(listed, columns),
+          result_id: listed.result_id,
+          next_cursor: listed.next_cursor,
+          csv_url: csv.url,
+          csv_expires_at: csv.expiresAt,
+          aql,
+        },
+      });
+    },
+  };
+}
+export type MetricRows = ReturnType<typeof createMetricRows>;
+
+/** The answer's rows with their cells in the order the columns are listed. */
+function inOrder(
+  listed: QueryAnswer,
+  columns: readonly Column[],
+): (string | boolean | null)[][] {
+  const at = columns.map(({ name }) => listed.result.fields.indexOf(name));
+  return listed.result.records.map((record) =>
+    at.map((index) => {
+      const cell = record[index];
+      return cell === undefined || cell === null
+        ? null
+        : typeof cell === "object"
+          ? JSON.stringify(cell)
+          : cell;
+    }),
+  );
+}
+
+const cellOf = ({ result }: QueryAnswer, column: string) => {
+  const cell = result.records[0]?.[result.fields.indexOf(column)];
+  return typeof cell === "string" || typeof cell === "boolean" ? cell : null;
+};
+
+const filtersOf = (clauses: readonly string[]) =>
+  clauses.length === 0 ? "" : ` filters { ${clauses.join(", ")} }`;
+
+/** The period asked for by its days alone, on the date the metric is read by. */
+function ownPeriod(
+  { from, to }: Pick<Input, "from" | "to">,
+  date: string | null,
+): RowsFilter[] {
+  if (from === undefined && to === undefined) return [];
+  if (from === undefined || to === undefined || from > to)
+    throw invalid(
+      from === undefined ? "from" : "to",
+      String(from === undefined ? to : (to ?? from)),
+      "A period has a first day and a last day that is not before it.",
+      "Send both from and to, as YYYY-MM-DD.",
+    );
+  if (date === null)
+    throw invalid(
+      "from",
+      from,
+      "This metric has no date of its own.",
+      "Send the period as a filter with between on a date field.",
+    );
+  return [{ field: date, operator: "between", values: [from, to] }];
+}
+
+/** A filter value as the AQL literal its field's type takes. */
+function literalOf(
+  value: string | number | boolean,
+  type: string | null,
+): string | null {
+  if (typeof value !== "string") return String(value);
+  if (type === "date")
+    return /^\d{4}-\d{2}-\d{2}(?:[T ]00:00:00(?:\.0+)?Z?)?$/u.test(value)
+      ? `@${value.slice(0, 10)}`
+      : null;
+  if (type === "number") return /^-?\d+(?:\.\d+)?$/u.test(value) ? value : null;
+  if (type === "truefalse")
+    return value === "true" || value === "false" ? value : null;
+  // A moment has no literal this can write exactly.
+  if (type === "datetime") return null;
+  return aqlLiteral(value);
+}
+
+function clausesOf(filter: RowsFilter, field: Field | undefined): string[] {
+  const at = filter.field;
+  switch (filter.operator) {
+    case "is_null":
+      return [`${at} is null`];
+    case "is_not_null":
+      return [`${at} is not null`];
+    case "between":
+      return [`${at} >= @${filter.values[0]}`, `${at} <= @${filter.values[1]}`];
+    case "is":
+    case "is_not": {
+      const literals = filter.values.map((value) => {
+        const literal = literalOf(value, field?.type ?? null);
+        if (literal === null)
+          throw invalid(
+            "filters",
+            at,
+            `A value of ${at} is ${field?.type === "date" ? "a day, as YYYY-MM-DD" : `of type ${field?.type ?? "text"}`}.`,
+            "Send a value as the number's own answer shows it.",
+          );
+        return literal;
+      });
+      const [only] = literals;
+      const is = filter.operator === "is";
+      return [
+        literals.length === 1 && only !== undefined
+          ? `${at} ${is ? "==" : "!="} ${only}`
+          : `${at} ${is ? "in" : "not in"} [${literals.join(", ")}]`,
+      ];
+    }
+  }
+}
+
+/** A filter as the audit keeps it: a tagged field's values are left out. */
+function audited(filter: RowsFilter, field: Field | undefined) {
+  const { operator } = filter;
+  const values = "values" in filter ? filter.values.map(String) : undefined;
+  const tagged = field === undefined || field.locked || field.tags.length > 0;
+  return {
+    field: filter.field,
+    operator,
+    ...(values !== undefined &&
+      (tagged
+        ? { count: values.length }
+        : {
+            values: values
+              .slice(0, AUDIT_VALUES)
+              .map((value) => value.slice(0, 200)),
+            ...(values.length > AUDIT_VALUES && { count: values.length }),
+          })),
+  };
+}
+
+const MASKED = {
+  masked_value:
+    "Not for your role: one row would show a value that is hidden from you.",
+  masked_key: "Not for your role: what names each row is hidden from you.",
+  masked_filter:
+    "Not for your role: the rows are picked by a value that is hidden from you.",
+} as const;
+const maskedReason = (
+  code: keyof typeof MASKED,
+  tag: PolicyTagNote | null,
+): Reason =>
+  reason(
+    code,
+    MASKED[code],
+    tag === null
+      ? null
+      : `A role that may see ${tag.name} in the clear can open these rows.`,
+    tag,
+  );
+
+/** A query's refusal as a reason to show, or null when it is another failure. */
+function refusedFor(
+  error: unknown,
+  filters: readonly RowsFilter[],
+  fields: ReadonlyMap<string, Field>,
+): Reason | null {
+  if (!(error instanceof ServiceError)) return null;
+  switch (error.code) {
+    case "masked_field_filter":
+    case "masked_field_use":
+    case "masked_field_denied":
+    case "masked_field_passthrough": {
+      const hidden = filters
+        .flatMap((filter) => fields.get(filter.field)?.tags ?? [])
+        .find((tag) => tag.masked);
+      const named = [...fields.values()]
+        .flatMap((field) => field.tags)
+        .find((tag) => tag.masked && tag.name === error.value);
+      return hidden === undefined
+        ? maskedReason("masked_value", named ?? null)
+        : maskedReason("masked_filter", hidden);
+    }
+    case "row_scoped_expression":
+    case "row_scoped_passthrough":
+    case "forbidden":
+      return reason(
+        "row_rules",
+        "Your role sees only some rows of this data, and these rows could not be proved to be among them.",
+      );
+    default:
+      return null;
+  }
+}

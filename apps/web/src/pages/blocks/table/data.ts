@@ -222,6 +222,16 @@ export type TableAnswer = {
   types: Record<string, string | null>;
   /** The metric columns the read left out, each with its refusal: their cells are empty. */
   withheld?: TableLayout["withheld"];
+  /**
+   * What a number's rows are read by: the dataset of a column without its own,
+   * the field each dataset's period is on, and the keys a Total of the shown
+   * rows is held to. An answer kept from before this has none.
+   */
+  behind?: {
+    dataset: string;
+    dates: Readonly<Record<string, string | null>>;
+    narrow?: { field: string; operator: "is"; values: (string | boolean)[] };
+  };
   /** The dataset a column without its own reads from, beside `withheld`. */
   dataset?: string;
   /** The stored answer's CSV; null when `tableCsv` writes it from the rows. */
@@ -510,6 +520,11 @@ export const tableQuery = (
           capped,
           key: layout.key,
           formats,
+          behind: {
+            dataset: layout.dataset,
+            dates: Object.fromEntries(dated),
+            ...(rowsFilter !== undefined && { narrow: rowsFilter }),
+          },
           ...(withheld.length > 0 && { withheld, dataset: layout.dataset }),
           ...(over === "rows" && { totalsOf: main.rows.length }),
           ...(totalsMissing !== undefined && { totalsMissing }),

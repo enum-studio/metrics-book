@@ -64,5 +64,7 @@
   "src/services/lineage-flags.test.ts",
   "src/services/visit-queries.test.ts",
   "src/services/ops-version-setup.test.ts",
-  "src/services/secrets.test.ts"
+  "src/services/secrets.test.ts",
+  "src/services/metric-rows-plan.test.ts",
+  "src/services/metric-rows-layout.test.ts"
 ]

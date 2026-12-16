@@ -195,6 +195,7 @@ const FILE_IMPORTS = new Set(
     ["@metrics-book/charts/page-queries", "access/page-catalog.ts", "aqlLiteral"],
     ["@metrics-book/charts/page-queries", "semantic/engine-errors.ts", "aqlLiteral"],
     ["@metrics-book/charts/page-queries", "services/metric-values-data.ts", "aqlLiteral"],
+    ["@metrics-book/charts/page-queries", "services/metric-rows.ts", "aqlLiteral"],
     ["@metrics-book/charts/page-queries", "services/compiled-sql.ts", "figureAql"],
     // A table without the columns withheld from its reader: the page's own
     // inputs with some of them left out.

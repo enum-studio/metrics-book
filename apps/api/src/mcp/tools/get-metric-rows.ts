@@ -1,0 +1,45 @@
+import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { z } from "zod";
+import { rowsInput } from "../../services/metric-rows-shapes.js";
+import { ANNOTATIONS, type ToolContext } from "../result.js";
+import { registerTool } from "../register.js";
+
+export const metricRowsInput = rowsInput.extend({
+  name: z.string().min(1).max(1024).describe("The metric's name or id."),
+});
+
+export function getMetricRows(server: McpServer, context: ToolContext) {
+  const service = context.services.metricRows;
+  if (service === undefined) return;
+  registerTool(
+    server,
+    context,
+    "get_metric_rows",
+    {
+      description:
+        "List the rows behind one number of a metric: send the filters the number was read with, the period included. status says whether the rows add up to it; when it is differs or none, reason says why, and the rows must not be presented as the number's. A ratio is listed one part at a time: choose with part. Rows come largest first, up to 50,000; read later pages with get_query_page and rows.result_id, or download rows.csv_url into your workspace.",
+      inputSchema: metricRowsInput,
+      annotations: ANNOTATIONS,
+    },
+    async ({ name, ...input }) => {
+      const answer = await service.read(
+        context.principal,
+        name,
+        input,
+        context.responseSignal,
+        context.requestId,
+      );
+      const { rows } = answer;
+      return {
+        ...answer,
+        rows: rows && {
+          ...rows,
+          csv_url:
+            context.origin === undefined
+              ? rows.csv_url
+              : new URL(rows.csv_url, context.origin).href,
+        },
+      };
+    },
+  );
+}

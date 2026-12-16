@@ -3,6 +3,7 @@ import { useQueries, useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import {
   partNames,
+  pivotDataset,
   pivotHeading,
   pivotMetricPlanned,
   pivotOf,
@@ -11,11 +12,19 @@ import {
   ANONYMOUS_PIVOT_CELLS,
   PIVOT_MAX_CELLS,
   type Pivot,
+  type PivotPart,
 } from "@metrics-book/charts/page-queries";
 import { brandQuery } from "../../../shell/brand";
 import { Select } from "../../../shell/page";
 import { Loading } from "../../../shell/states";
 import { readable } from "../../../shell/text";
+import { RowsNumber } from "../../../rows/number";
+import {
+  groupFilter,
+  pageTarget,
+  type RowsFilter,
+  type RowsTarget,
+} from "../../../rows/open";
 import { partSource, useBlockRead, useWithheldParts } from "../../page-read";
 import { usePageDefinition } from "../records/data";
 import { BlockToolsHint } from "../../hint";
@@ -148,6 +157,28 @@ export default function PivotBlock(props: BlockProps) {
               : null
           }
           format={(value) => pivotText(value, cells.format, numbers)}
+          rowsOf={(groups) => {
+            const ref = pivot.metrics[index];
+            const dataset = pivotDataset(pivot);
+            // An answer kept from before this does not say its date.
+            if (
+              ref === undefined ||
+              dataset === null ||
+              (cells.date as string | null | undefined) === undefined
+            )
+              return null;
+            return pageTarget(
+              { dataset, metric: ref.metric },
+              {
+                label: readable(ref.metric),
+                filters,
+                parameter,
+                // A metric without a date is read without the page's period.
+                range: cells.date === null ? null : filters.range,
+                groups,
+              },
+            );
+          }}
         />
       )}
     </div>
@@ -239,6 +270,7 @@ export function PivotGrid({
   capped = false,
   totals,
   format,
+  rowsOf = () => null,
 }: {
   pivot: Pick<Pivot, "rows" | "columns" | "heat">;
   metric: string;
@@ -257,7 +289,30 @@ export function PivotGrid({
     grand: readonly PivotCell[];
   } | null;
   format: (value: unknown) => string;
+  /** The number of some groups as one that opens its rows. */
+  rowsOf?: (groups: readonly RowsFilter[]) => RowsTarget | null;
 }) {
+  /** A cell's number, opening its rows when its labels can find them. */
+  const number = (cell: PivotCell | undefined, by: PivotPart) => {
+    const text = format(cell?.v);
+    if (cell === undefined || pivotNumber(cell.v) === null) return text;
+    const groups = [
+      ...(by === "cells" || by === "rows"
+        ? [groupFilter(pivot.rows, cell.r)]
+        : []),
+      ...(by === "cells" || by === "columns"
+        ? [groupFilter(pivot.columns, cell.c)]
+        : []),
+    ];
+    const known = groups.filter((group) => group !== null);
+    return (
+      <RowsNumber
+        target={known.length === groups.length ? rowsOf(known) : null}
+      >
+        {text}
+      </RowsNumber>
+    );
+  };
   // A capped read holds the first rows of an answer sorted by row, too.
   const first = partial || capped;
   const grid = pivotGrid(cells, {
@@ -266,10 +321,10 @@ export function PivotGrid({
     columnLabels: totals?.columns.map((cell) => pivotLabel(cell.c)),
   });
   const byRow = new Map(
-    (totals?.rows ?? []).map((cell) => [pivotLabel(cell.r), cell.v]),
+    (totals?.rows ?? []).map((cell) => [pivotLabel(cell.r), cell]),
   );
   const byColumn = new Map(
-    (totals?.columns ?? []).map((cell) => [pivotLabel(cell.c), cell.v]),
+    (totals?.columns ?? []).map((cell) => [pivotLabel(cell.c), cell]),
   );
   // A partial read stopped at a row past the cap, so rows are cut.
   const cutRows = first || grid.cut.rows > grid.rows.length;
@@ -345,12 +400,13 @@ export function PivotGrid({
                 <tr key={row}>
                   <th scope="row">{row}</th>
                   {grid.columns.map((column) => {
-                    const value = grid.value(row, column);
+                    const cell = grid.cell(row, column);
+                    const value = cell?.v;
                     // A cell with no answer row, or a null one, takes no heat
                     // and no ground of its own: it keeps the grid's surface,
                     // which in dark mode sits inside the ramp, so a mark and
                     // its name say it is empty.
-                    if (!grid.has(row, column) || value == null)
+                    if (value == null)
                       return (
                         <td key={column} data-empty="" aria-label="No value">
                           <span aria-hidden="true">-</span>
@@ -363,12 +419,14 @@ export function PivotGrid({
                         data-step={step ?? undefined}
                         data-text={pivotNumber(value) === null ? "" : undefined}
                       >
-                        {format(value)}
+                        {number(cell, "cells")}
                       </td>
                     );
                   })}
                   {totals && (
-                    <td className="mb-pivot-total">{format(byRow.get(row))}</td>
+                    <td className="mb-pivot-total">
+                      {number(byRow.get(row), "rows")}
+                    </td>
                   )}
                 </tr>
               ))}
@@ -379,11 +437,11 @@ export function PivotGrid({
                   <th scope="row">Total</th>
                   {grid.columns.map((column) => (
                     <td key={column} className="mb-pivot-total">
-                      {format(byColumn.get(column))}
+                      {number(byColumn.get(column), "columns")}
                     </td>
                   ))}
                   <td className="mb-pivot-total">
-                    {format(totals.grand[0]?.v)}
+                    {number(totals.grand[0], "grand")}
                   </td>
                 </tr>
               </tfoot>

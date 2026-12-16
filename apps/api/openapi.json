@@ -4812,6 +4812,7 @@
               "stored_result_masking_changed",
               "reserved_source_check",
               "metric_values.not_offered",
+              "metric_rows.invalid",
               "metric_tree.no_sum_edge",
               "metric_tree.no_positive_term",
               "metric_tree.no_product_edge",
@@ -37610,6 +37611,637 @@
           }
         ],
         "summary": "List the owners of a metric",
+        "tags": ["Metrics"]
+      }
+    },
+    "/api/v1/metrics/{name}/rows": {
+      "post": {
+        "description": "Takes a metric and the filters of one of its numbers, the period included. Answers the number, whether the rows add up to it and why not, the first page of rows and a link to them as CSV; later pages come from read_query_result.",
+        "operationId": "list_metric_rows",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "maxLength": 1024,
+              "minLength": 1,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "filters": {
+                    "default": [],
+                    "description": "What the number is limited to: {field, operator, values}. between takes a first and a last day.",
+                    "items": {
+                      "oneOf": [
+                        {
+                          "additionalProperties": false,
+                          "properties": {
+                            "field": {
+                              "maxLength": 256,
+                              "pattern": "^[A-Za-z_]\\w*\\.[A-Za-z_]\\w*$",
+                              "type": "string"
+                            },
+                            "operator": {
+                              "enum": ["is", "is_not"],
+                              "type": "string"
+                            },
+                            "values": {
+                              "items": {
+                                "anyOf": [
+                                  {
+                                    "maxLength": 10000,
+                                    "type": "string"
+                                  },
+                                  {
+                                    "type": "boolean"
+                                  },
+                                  {
+                                    "type": "number"
+                                  }
+                                ]
+                              },
+                              "maxItems": 1000,
+                              "minItems": 1,
+                              "type": "array"
+                            }
+                          },
+                          "required": ["field", "operator", "values"],
+                          "type": "object"
+                        },
+                        {
+                          "additionalProperties": false,
+                          "properties": {
+                            "field": {
+                              "maxLength": 256,
+                              "pattern": "^[A-Za-z_]\\w*\\.[A-Za-z_]\\w*$",
+                              "type": "string"
+                            },
+                            "operator": {
+                              "enum": ["is_null", "is_not_null"],
+                              "type": "string"
+                            }
+                          },
+                          "required": ["field", "operator"],
+                          "type": "object"
+                        },
+                        {
+                          "additionalProperties": false,
+                          "properties": {
+                            "field": {
+                              "maxLength": 256,
+                              "pattern": "^[A-Za-z_]\\w*\\.[A-Za-z_]\\w*$",
+                              "type": "string"
+                            },
+                            "operator": {
+                              "const": "between",
+                              "type": "string"
+                            },
+                            "values": {
+                              "items": false,
+                              "maxItems": 2,
+                              "minItems": 2,
+                              "prefixItems": [
+                                {
+                                  "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+                                  "type": "string"
+                                },
+                                {
+                                  "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+                                  "type": "string"
+                                }
+                              ],
+                              "type": "array"
+                            }
+                          },
+                          "required": ["field", "operator", "values"],
+                          "type": "object"
+                        }
+                      ]
+                    },
+                    "maxItems": 50,
+                    "type": "array"
+                  },
+                  "from": {
+                    "description": "First day of the period, on the metric's own date.",
+                    "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+                    "type": "string"
+                  },
+                  "page_size": {
+                    "default": 100,
+                    "maximum": 1000,
+                    "minimum": 1,
+                    "type": "integer"
+                  },
+                  "part": {
+                    "description": "Which part of a ratio or of a number over several models to list, by the name in parts. Defaults to the first.",
+                    "maxLength": 256,
+                    "type": "string"
+                  },
+                  "to": {
+                    "description": "Last day of the period, on the metric's own date.",
+                    "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "held_to": {
+                      "anyOf": [
+                        {
+                          "additionalProperties": false,
+                          "properties": {
+                            "field": {
+                              "type": "string"
+                            },
+                            "value": {
+                              "type": "string"
+                            }
+                          },
+                          "required": ["field", "value"],
+                          "type": "object"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "metric": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "dataset": {
+                          "type": "string"
+                        },
+                        "format": {
+                          "type": ["string", "null"]
+                        },
+                        "id": {
+                          "type": "string"
+                        },
+                        "label": {
+                          "type": ["string", "null"]
+                        },
+                        "name": {
+                          "type": "string"
+                        }
+                      },
+                      "required": ["id", "name", "label", "dataset", "format"],
+                      "type": "object"
+                    },
+                    "part": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "format": {
+                          "type": ["string", "null"]
+                        },
+                        "how": {
+                          "anyOf": [
+                            {
+                              "enum": [
+                                "sum",
+                                "count",
+                                "distinct",
+                                "average",
+                                "median",
+                                "lowest",
+                                "highest"
+                              ],
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "label": {
+                          "type": "string"
+                        },
+                        "name": {
+                          "type": "string"
+                        },
+                        "value": {
+                          "type": ["string", "null"]
+                        }
+                      },
+                      "required": ["name", "label", "format", "value", "how"],
+                      "type": "object"
+                    },
+                    "parts": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "label": {
+                            "type": "string"
+                          },
+                          "listed": {
+                            "type": "boolean"
+                          },
+                          "name": {
+                            "type": "string"
+                          }
+                        },
+                        "required": ["name", "label", "listed"],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "reason": {
+                      "anyOf": [
+                        {
+                          "additionalProperties": false,
+                          "properties": {
+                            "code": {
+                              "enum": [
+                                "share_of_total",
+                                "other_period",
+                                "running_total",
+                                "nested_totals",
+                                "conditional",
+                                "many_parts",
+                                "not_modelled",
+                                "no_key",
+                                "definition_hidden",
+                                "masked_value",
+                                "masked_key",
+                                "masked_filter",
+                                "row_rules",
+                                "ignores_filters",
+                                "rows_repeat",
+                                "does_not_add_up"
+                              ],
+                              "type": "string"
+                            },
+                            "message": {
+                              "type": "string"
+                            },
+                            "suggestion": {
+                              "type": ["string", "null"]
+                            },
+                            "tag": {
+                              "anyOf": [
+                                {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "description": {
+                                      "type": ["string", "null"]
+                                    },
+                                    "name": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "required": ["name", "description"],
+                                  "type": "object"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            }
+                          },
+                          "required": ["code", "message", "suggestion", "tag"],
+                          "type": "object"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "rows": {
+                      "anyOf": [
+                        {
+                          "additionalProperties": false,
+                          "properties": {
+                            "aql": {
+                              "type": "string"
+                            },
+                            "columns": {
+                              "items": {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "field": {
+                                    "type": ["string", "null"]
+                                  },
+                                  "label": {
+                                    "type": "string"
+                                  },
+                                  "mask": {
+                                    "anyOf": [
+                                      {
+                                        "enum": [
+                                          "sha256",
+                                          "sha256_number",
+                                          "round",
+                                          "null",
+                                          "constant",
+                                          "deny",
+                                          "last4",
+                                          "year"
+                                        ],
+                                        "type": "string"
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  },
+                                  "name": {
+                                    "type": "string"
+                                  },
+                                  "role": {
+                                    "enum": ["key", "date", "value", "other"],
+                                    "type": "string"
+                                  },
+                                  "type": {
+                                    "type": ["string", "null"]
+                                  }
+                                },
+                                "required": [
+                                  "name",
+                                  "label",
+                                  "field",
+                                  "type",
+                                  "role",
+                                  "mask"
+                                ],
+                                "type": "object"
+                              },
+                              "type": "array"
+                            },
+                            "csv_expires_at": {
+                              "format": "date-time",
+                              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
+                              "type": "string"
+                            },
+                            "csv_url": {
+                              "type": "string"
+                            },
+                            "hidden_columns": {
+                              "items": {
+                                "type": "string"
+                              },
+                              "type": "array"
+                            },
+                            "listed": {
+                              "maximum": 9007199254740991,
+                              "minimum": -9007199254740991,
+                              "type": "integer"
+                            },
+                            "next_cursor": {
+                              "type": ["string", "null"]
+                            },
+                            "records": {
+                              "items": {
+                                "items": {
+                                  "type": ["string", "boolean", "null"]
+                                },
+                                "type": "array"
+                              },
+                              "type": "array"
+                            },
+                            "result_id": {
+                              "type": "string"
+                            },
+                            "share": {
+                              "type": ["number", "null"]
+                            },
+                            "sum": {
+                              "type": ["string", "null"]
+                            },
+                            "total": {
+                              "anyOf": [
+                                {
+                                  "maximum": 9007199254740991,
+                                  "minimum": -9007199254740991,
+                                  "type": "integer"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            }
+                          },
+                          "required": [
+                            "total",
+                            "listed",
+                            "sum",
+                            "share",
+                            "columns",
+                            "hidden_columns",
+                            "records",
+                            "result_id",
+                            "next_cursor",
+                            "csv_url",
+                            "csv_expires_at",
+                            "aql"
+                          ],
+                          "type": "object"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "status": {
+                      "enum": [
+                        "adds_up",
+                        "summary",
+                        "capped",
+                        "differs",
+                        "none"
+                      ],
+                      "type": "string"
+                    },
+                    "value": {
+                      "type": ["string", "null"]
+                    }
+                  },
+                  "required": [
+                    "metric",
+                    "value",
+                    "parts",
+                    "part",
+                    "status",
+                    "reason",
+                    "held_to",
+                    "rows"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The authorized result."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "Invalid input."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthRefusal"
+                }
+              }
+            },
+            "description": "A valid API credential is required."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Refusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AuthRefusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/OriginRefusal"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "The caller is not allowed."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "Missing or unavailable to this caller."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "The request conflicts with current state."
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BodyTooLargeRefusal"
+                }
+              }
+            },
+            "description": "The request body is too large."
+          },
+          "414": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UriTooLongRefusal"
+                }
+              }
+            },
+            "description": "The request URL is too long."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Refusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AuthMessageRefusal"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "The request limit was reached."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Refusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AuthRefusal"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "The request failed."
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "A required service failed."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Refusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AuthMessageRefusal"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "A required service is unavailable."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "cliToken": ["metrics:read"]
+          },
+          {
+            "sessionCookie": []
+          }
+        ],
+        "summary": "List the rows behind a number",
         "tags": ["Metrics"]
       }
     },

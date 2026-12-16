@@ -1727,6 +1727,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/metrics/{name}/rows": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * List the rows behind a number
+     * @description Takes a metric and the filters of one of its numbers, the period included. Answers the number, whether the rows add up to it and why not, the first page of rows and a link to them as CSV; later pages come from read_query_result.
+     */
+    post: operations["list_metric_rows"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v1/metrics/{name}/values": {
     parameters: {
       query?: never;
@@ -4055,6 +4075,7 @@ export interface components {
         | "stored_result_masking_changed"
         | "reserved_source_check"
         | "metric_values.not_offered"
+        | "metric_rows.invalid"
         | "metric_tree.no_sum_edge"
         | "metric_tree.no_positive_term"
         | "metric_tree.no_product_edge"
@@ -20484,6 +20505,269 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description The request URL is too long. */
+      414: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["UriTooLongRefusal"];
+        };
+      };
+      /** @description The request limit was reached. */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthMessageRefusal"];
+        };
+      };
+      /** @description The request failed. */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthRefusal"];
+        };
+      };
+      /** @description A required service failed. */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description A required service is unavailable. */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthMessageRefusal"];
+        };
+      };
+    };
+  };
+  list_metric_rows: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        name: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: {
+      content: {
+        "application/json": {
+          /**
+           * @description What the number is limited to: {field, operator, values}. between takes a first and a last day.
+           * @default []
+           */
+          filters?: (
+            | {
+                field: string;
+                /** @enum {string} */
+                operator: "is" | "is_not";
+                values: (string | boolean | number)[];
+              }
+            | {
+                field: string;
+                /** @enum {string} */
+                operator: "is_null" | "is_not_null";
+              }
+            | {
+                field: string;
+                /** @constant */
+                operator: "between";
+                values: [string, string];
+              }
+          )[];
+          /** @description First day of the period, on the metric's own date. */
+          from?: string;
+          /** @default 100 */
+          page_size?: number;
+          /** @description Which part of a ratio or of a number over several models to list, by the name in parts. Defaults to the first. */
+          part?: string;
+          /** @description Last day of the period, on the metric's own date. */
+          to?: string;
+        };
+      };
+    };
+    responses: {
+      /** @description The authorized result. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            held_to: {
+              field: string;
+              value: string;
+            } | null;
+            metric: {
+              dataset: string;
+              format: string | null;
+              id: string;
+              label: string | null;
+              name: string;
+            };
+            part: {
+              format: string | null;
+              how:
+                | (
+                    | "sum"
+                    | "count"
+                    | "distinct"
+                    | "average"
+                    | "median"
+                    | "lowest"
+                    | "highest"
+                  )
+                | null;
+              label: string;
+              name: string;
+              value: string | null;
+            };
+            parts: {
+              label: string;
+              listed: boolean;
+              name: string;
+            }[];
+            reason: {
+              /** @enum {string} */
+              code:
+                | "share_of_total"
+                | "other_period"
+                | "running_total"
+                | "nested_totals"
+                | "conditional"
+                | "many_parts"
+                | "not_modelled"
+                | "no_key"
+                | "definition_hidden"
+                | "masked_value"
+                | "masked_key"
+                | "masked_filter"
+                | "row_rules"
+                | "ignores_filters"
+                | "rows_repeat"
+                | "does_not_add_up";
+              message: string;
+              suggestion: string | null;
+              tag: {
+                description: string | null;
+                name: string;
+              } | null;
+            } | null;
+            rows: {
+              aql: string;
+              columns: {
+                field: string | null;
+                label: string;
+                mask:
+                  | (
+                      | "sha256"
+                      | "sha256_number"
+                      | "round"
+                      | "null"
+                      | "constant"
+                      | "deny"
+                      | "last4"
+                      | "year"
+                    )
+                  | null;
+                name: string;
+                /** @enum {string} */
+                role: "key" | "date" | "value" | "other";
+                type: string | null;
+              }[];
+              /** Format: date-time */
+              csv_expires_at: string;
+              csv_url: string;
+              hidden_columns: string[];
+              listed: number;
+              next_cursor: string | null;
+              records: (string | boolean | null)[][];
+              result_id: string;
+              share: number | null;
+              sum: string | null;
+              total: number | null;
+            } | null;
+            /** @enum {string} */
+            status: "adds_up" | "summary" | "capped" | "differs" | "none";
+            value: string | null;
+          };
+        };
+      };
+      /** @description Invalid input. */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description A valid API credential is required. */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AuthRefusal"];
+        };
+      };
+      /** @description The caller is not allowed. */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthRefusal"]
+            | components["schemas"]["OriginRefusal"];
+        };
+      };
+      /** @description Missing or unavailable to this caller. */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description The request conflicts with current state. */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description The request body is too large. */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BodyTooLargeRefusal"];
         };
       };
       /** @description The request URL is too long. */

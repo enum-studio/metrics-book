@@ -4,7 +4,8 @@ A reader clicks a number and sees the rows that make it up: the same filters,
 the same period, a count and a CSV. Agents get the same answer through MCP and
 `mb`. The rows add up to the number, or the answer says why they do not.
 
-Status: proposed. Nothing is built yet.
+Status: approved with changes on 16 December 2026, and built for the built-in
+page blocks, the metric page, MCP and `mb`.
 
 ## What was measured first
 
@@ -44,8 +45,9 @@ and one column from the wrong side of a join breaks the list.
 | Latest day or month | the rows of that day or month | the rows add up, and the period line names the day |
 | Share of total, running total, change on a period, average of daily totals | no list | the answer says why, and links the metric it is built on |
 
-A part that is itself a governed metric carries that metric's name. A metric
-that the reader may not see is not named, as in the metric tree.
+A part that is itself a governed metric carries that metric's name. More than
+eight parts is no list. A total divided by the same total without its filters
+is a share, so it has no list either.
 
 ### R2. Every list is checked against the number
 
@@ -55,22 +57,26 @@ two. This catches every case the table above does not foresee.
 - They match: the panel shows the count and the number, and no more.
 - They do not match: the panel shows both totals and the reason, above the
   rows. A list that fails the check is never shown as if it added up.
-- A join repeats rows: the check also counts the key with and without
-  repeats. When the counts differ the answer says how many rows are counted
-  more than once.
-- Decimals are compared exactly. Floating-point numbers may differ by one
-  part in a billion.
+- A join repeats rows: the check counts the rows and the different keys among
+  them. When the two differ, the answer says so with both counts.
+- An average, a median, a smallest and a largest value are checked the same way.
+- Numbers may differ only by what adding floating points loses.
+
+The check is computed in Postgres over the stored result, so it covers every
+row up to the cap and not only the page shown.
 
 ### R3. Columns
 
 In this order: the row's key, the date the period filters on, what the row adds
-to the number, then the model's visible dimensions in the order the project
-wrote them. A hidden foreign key gives way to the visible key of the model it
-points at.
+to the number, the model's foreign keys, then its visible dimensions in the
+order the project wrote them. A foreign key is listed even when it is hidden,
+because it says which order a line is on.
 
-- A column comes only from the row's own model, or from a model it points at
-  where each row finds at most one match. A column from any other model could
-  repeat rows, so it is never added.
+- A column comes only from the row's own model, so no join can repeat a row.
+  There are two exceptions. A model with no date of its own shows the date the
+  period filters on, where each row finds one such date. A distinct count lists the
+  things counted, so its columns are those of the model the counted field
+  points at, where each value finds one row.
 - The screen shows the first eight columns and the CSV holds them all.
 - Largest contribution first.
 
@@ -81,7 +87,8 @@ says so. Every model of the template has one.
 
 The panel reads 100 rows at a time. The CSV holds up to 50,000, largest first.
 Past the cap the answer gives the true count and how much of the number the
-rows cover: "50,000 of 182,340 rows, 81% of the number".
+rows cover: "50,000 of 182,340 rows, 81% of the number". The share is given only
+where the rows add up, never for a distinct count or an average.
 
 ### R5. A reader may see the rows they could already query
 
@@ -91,7 +98,23 @@ no new action: anyone who may query a dataset can list these rows today with a
 query of their own, so a second permission would protect nothing. A reader who
 may not query the dataset does not see the number either.
 
-Rows can tell more than a total, so three rules are stricter than a query:
+That reasoning holds only if the reader could really get the same rows with a
+query of their own. So the list **is** such a query: the same principal, sent
+through `queryDataset`, with nothing widened. Where that query is refused there
+is no list, and the panel says why. The anonymous demo visitor and a service
+account go through the same call.
+
+Two things follow for hidden definitions:
+
+- A metric whose definition is withheld from the reader has no list. Its
+  definition names something they may not see, and the parts would tell it.
+- `hidden` on a measure or field is a display flag and not an access rule
+  (`docs/decisions/semantic.md`). It keeps a field out of the catalog, and a
+  query that names it still runs. So a metric over a hidden measure has a list:
+  the reader could query that value per row themselves. A field that must not
+  be read needs a policy tag, and then the rules below apply.
+
+Rows can tell more than a total, so four rules are stricter than a query:
 
 1. **A value that reads a tag masked for this reader has no list.** A tag with
    `aggregates: allowed` lets everyone see average salary. One row of that
@@ -102,14 +125,17 @@ Rows can tell more than a total, so three rules are stricter than a query:
    everywhere else. A rounded, shortened or emptied value cannot name a row,
    so the column is left out and named as hidden.
 3. **A masked key that cannot name a row means no list.**
+4. **Rows picked by a filter on a masked column have no list.** Being in the
+   list would give the filtered value away.
 
-In each case the answer says "Not for your role" and names the tag and who can
-open it, with the words the rest of the product uses for a masked field.
+In each case the answer says "Not for your role" and names the tag that would
+open it. Which tags a number reads is taken from its compiled query, not from
+the catalog, so a tag on a hidden field counts too.
 
 What remains: a list of one or two rows can point to a person through columns
 nobody tagged, such as city and date. Masking the name does not prevent that. A
 query has the same exposure today. The remedy is a tag on those columns, and
-the docs say so.
+the guide to policy tags says so.
 
 ### R6. The audit names the metric and its filters
 
@@ -121,8 +147,8 @@ The values of a filter on a tagged field are left out; its name is kept.
 ### R7. One service, four doors
 
 `apps/api/src/services/metric-rows.ts` reads the published definition, plans
-the parts and runs them through `queryDataset`. It takes a metric, a period and
-field filters, never AQL.
+the parts and runs them through `queryDataset`. It takes a metric, a part and
+field filters, never AQL. The period is a filter like any other.
 
 | Door | Call |
 |---|---|
@@ -131,9 +157,9 @@ field filters, never AQL.
 | CLI | `mb metric rows NAME --from --to --filter --part --csv --json` |
 | Web | the panel, through `packages/client` |
 
-The answer holds the number, the row count, the sum, `adds_up`, a `reason` with
-a stable code and plain words, the parts, the columns, the first page, the CSV
-link and the AQL it ran. The next pages and the CSV use the stored result that
+The answer holds the number, the row count, the sum, a `status`, a `reason`
+with a stable code and plain words, the parts, the columns, the first page, the
+CSV link and the AQL it ran. The next pages and the CSV use the stored result that
 every query has.
 
 A click costs two queries, the rows and the check, and counts once against the
@@ -141,9 +167,13 @@ rate limit. Nothing is read, planned or fetched before the click.
 
 ### R8. On screen
 
-- The number is the click target: the value of a tile, a point or bar of a
-  trend, a cell or total of a table or pivot, the value on a metric page. The
-  rest of a tile still opens the metric page. The tooltip says "See the rows".
+- A click on a tile opens the metric page, as before. A small "See the rows"
+  button on the tile opens the rows. It works with a mouse, a keyboard and a
+  finger. Two meanings inside one tile would be easy to miss.
+- In a table, a pivot, a trend and on the metric page, the number or the point
+  itself opens the rows. A number that already links somewhere keeps its link.
+- A point of a trend lists the rows of the step shown: a week's rows on a weekly
+  chart. Adding a note to a chart works as before.
 - It opens the side panel the product already has, wider than usual. From the
   top: the metric and its value, the period and filters, the count and the CSV
   button, then the rows. A ratio has a switch between its parts.
@@ -169,9 +199,10 @@ that step needs its own security review.
 
 The route is shaped for both from the start:
 
-- The request is `{filters, part}` on a named metric, with `dataset` when two
-  datasets share the name. A filter is `{field, operator, values}`. The period,
-  the page's filters, a report's filters and the clicked point are all filters,
+- The request is `{filters, from, to, part, page_size}` on a metric named
+  `dataset.metric`. A filter is `{field, operator, values}`. The period can be given
+  as `from` and `to` or as a filter. The page's filters, a report's filters and
+  the clicked point are all filters,
   and an empty group is `is_null`. Nothing in it names a page or a block.
 - It takes no AQL. A number a report computed itself is not a governed metric,
   and a condition that is not a field filter cannot be sent. Both are refused

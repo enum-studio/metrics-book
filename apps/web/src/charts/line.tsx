@@ -11,6 +11,7 @@ import { pointTooltip, type Direction } from "./change";
 import { echarts, type ChartOption } from "./echarts";
 import { redrawOnResize } from "./resize";
 import { publishHover, type SeriesScope } from "./hover-sync";
+import { onPoint, touched } from "./select-point";
 import {
   placeTooltip,
   pointLines,
@@ -105,6 +106,8 @@ const ZOOM_POINTS = 5;
  * goes when the data changes.
  * `toDate` names the step that holds only part of its days: the piece of a
  * solid line that leads to it is dashed, and its tooltip says so.
+ * `onSelect` hears the category of a point a reader clicks; its tooltip says
+ * what a click opens.
  */
 export function LineView({
   categories,
@@ -121,6 +124,7 @@ export function LineView({
   zoom = false,
   steppable = true,
   toDate,
+  onSelect,
 }: {
   categories: readonly string[];
   lines: readonly Line[];
@@ -138,6 +142,7 @@ export function LineView({
   /** A sparkline takes focus and steps through its points with the arrow keys. */
   steppable?: boolean;
   toDate?: ToDate;
+  onSelect?: (category: string) => void;
 }) {
   const target = useRef<HTMLDivElement>(null);
   const chartRef = useRef<ReturnType<typeof echarts.init>>(null);
@@ -145,6 +150,12 @@ export function LineView({
   const stepped = useRef<number | null>(null);
   /** The series that holds the first line's unfinished step, for the arrow keys. */
   const tail = useRef<{ series: number; at: number }>(null);
+  // Read when a point is clicked, so a new handler never draws the chart again.
+  const select = useRef(onSelect);
+  useEffect(() => {
+    select.current = onSelect;
+  });
+  const selectable = onSelect !== undefined;
   const theme = useChartTheme();
   const plan = lines.find((line) => line.plan === true);
   const actual = lines.find(
@@ -321,7 +332,12 @@ export function LineView({
               const noted = markers
                 .filter((marker) => marker.category === category)
                 .map((marker) => `Note: ${marker.text.replace(/[{}]/gu, "")}`);
-              const withNotes = (text: string) => [text, ...noted].join("\n");
+              const click =
+                selectable && (current?.values[index] ?? null) !== null
+                  ? [`${touched() ? "Tap again" : "Click"} to see the rows`]
+                  : [];
+              const withNotes = (text: string) =>
+                [text, ...noted, ...click].join("\n");
               if (plan !== undefined && actual !== undefined) {
                 // Every line's value, then the variance: actual minus plan,
                 // shown when both have a value. A plan covers its whole
@@ -431,6 +447,16 @@ export function LineView({
         setZoomed(zoomedBy(event, categories.length));
       });
     }
+    const stopSelecting = selectable
+      ? onPoint(chart, element, (index) => {
+          const category = categories[index];
+          if (
+            category !== undefined &&
+            (current?.values[index] ?? null) !== null
+          )
+            select.current?.(category);
+        })
+      : undefined;
     let published = false;
     if (scope !== undefined) {
       chart.on("updateAxisPointer", (event) => {
@@ -450,6 +476,7 @@ export function LineView({
     const observer = redrawOnResize(chart, element);
     return () => {
       observer.disconnect();
+      stopSelecting?.();
       element.removeEventListener("pointerenter", enter);
       element.removeEventListener("pointerdown", pointer, { capture: true });
       if (published) publishHover(null);
@@ -474,6 +501,7 @@ export function LineView({
     zoomable,
     label,
     toDate,
+    selectable,
   ]);
   const summary = sparkline
     ? rangeSummary({

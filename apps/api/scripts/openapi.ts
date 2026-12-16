@@ -66,6 +66,7 @@ function catalogStub(call: () => Promise<never>): CatalogService {
     metricsBehind: call,
     getDataset: call,
     tableSchema: call,
+    rowSchema: call,
     getTerm: call,
     listLabels: call,
     getLabel: call,
@@ -103,6 +104,7 @@ export const openApiApp = createApp({
   gitSha: "openapi",
   logger,
   auth,
+  queryLimiter: { take: notCalled, peek: notCalled },
   queries: {
     weekStarts: "monday",
     readQueryPage: notCalled,
@@ -306,6 +308,7 @@ export const contractDependencies = {
   gitSha: "openapi-contract",
   logger,
   auth,
+  queryLimiter: { take: invalidInput, peek: invalidInput },
   queries: {
     weekStarts: "monday",
     readQueryPage: invalidInput,
