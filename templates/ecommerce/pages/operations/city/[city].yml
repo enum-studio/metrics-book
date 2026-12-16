@@ -1,0 +1,43 @@
+# template: ecommerce@1
+page: City deliveries
+about:
+  - question: What went wrong with the deliveries to this city?
+    decision: Whether it is one bad week or a route that needs a new carrier.
+    action: Operations follows up each order and takes the pattern to the carrier.
+filters:
+  - period
+  - compare
+  - channel
+sections:
+  - blocks:
+      - kpi_tiles:
+          metrics:
+            - on_time_delivery_rate
+            - failed_delivery_rate
+            - median_time_to_deliver_in_days
+      - trend:
+          metrics:
+            - on_time_delivery_rate
+          grain: month
+  - title: Orders that failed or came late
+    blocks:
+      - table:
+          rows: fct_orders_base__orders.order
+          label: fct_orders_base__orders.order_number
+          dataset: ecommerce_operations
+          columns:
+            - dimension: order_created_date
+              label: Ordered
+            - dimension: delivery_status
+            - dimension: time_to_deliver_in_days
+              label: Days to deliver
+            - record: order_follow_up
+              show: latest
+          segments:
+            delivery_status: [failed, late]
+          sort: order_created_date
+          direction: desc
+          search: true
+          link: operations/[order]
+          actions:
+            - follow_up_order

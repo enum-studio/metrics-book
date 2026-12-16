@@ -1,0 +1,44 @@
+# template: ecommerce@1
+page: Delivery map
+subtitle: See where orders arrive late, and open a city to find them.
+about:
+  - question: Where do we break our delivery promise?
+    decision: Which city to raise with the carrier, or promise a later day.
+    action: Operations opens the city and follows up the orders that went wrong.
+filters:
+  - period
+  - compare
+  - channel
+sections:
+  - blocks:
+      - kpi_tiles:
+          metrics:
+            - on_time_delivery_rate
+            - failed_delivery_rate
+            - median_time_to_deliver_in_days
+  - title: Deliveries by city
+    blocks:
+      - map:
+          points: dim_orders_base__shipping_cities.city
+          latitude: dim_orders_base__shipping_cities.latitude
+          longitude: dim_orders_base__shipping_cities.longitude
+          label: dim_orders_base__shipping_cities.shipping_city
+          metrics:
+            - on_time_delivery_rate
+            - failed_delivery_rate
+            - median_time_to_deliver_in_days
+          link: operations/city/[city]
+      - table:
+          rows: dim_orders_base__shipping_cities.city
+          label: dim_orders_base__shipping_cities.shipping_city
+          dataset: ecommerce_operations
+          columns:
+            - dimension: shipping_country_code
+            - on_time_delivery_rate
+            - failed_delivery_rate
+            - median_time_to_deliver_in_days
+          sort: on_time_delivery_rate
+          direction: asc
+          search: true
+          csv: true
+          link: operations/city/[city]

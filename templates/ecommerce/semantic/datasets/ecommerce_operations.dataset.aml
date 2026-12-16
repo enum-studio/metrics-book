@@ -9,9 +9,11 @@ Dataset ecommerce_operations {
     fct_orders_base__orders,
     fct_service_base__complaints,
     dim_ecommerce_high_level__dates,
+    dim_orders_base__shipping_cities,
   ]
   relationships: [
     relationship(fct_orders_base__orders.order_created_date > dim_ecommerce_high_level__dates.calendar_date, true),
+    relationship(fct_orders_base__orders.shipping_city_id > dim_orders_base__shipping_cities.shipping_city_id, true),
     relationship(fct_service_base__complaints.order_id > fct_orders_base__orders.order_id, true, 'one_way'),
   ]
 
