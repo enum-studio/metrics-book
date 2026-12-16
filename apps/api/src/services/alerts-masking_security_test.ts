@@ -55,6 +55,9 @@ const CUSTOMER = `dbt_column:${orders}.customer_id`;
 // The catalog lists the breakdown, as the sync does: a dimension it does not
 // list takes every tag of its model.
 const CHANNEL = `dimension:${orders}.channel`;
+// The mart column behind it: the query proves masking on compiled SQL, so a
+// tagged dimension is masked in a query only where its column is tagged too.
+const CHANNEL_COLUMN = `dbt_column:${orders}.channel`;
 const key = maskingKey("3c".repeat(32));
 const policies = new Map(
   [
@@ -104,7 +107,7 @@ afterEach(async () => {
     [METRIC],
   );
   await migrator.query("delete from catalog_node where id = any($1::text[])", [
-    [CUSTOMER, CHANNEL],
+    [CUSTOMER, CHANNEL, CHANNEL_COLUMN],
   ]);
   await migrator.query("delete from metric_owner where metric_key=$1", [
     metricKey,
@@ -733,8 +736,9 @@ describe("a filtered or broken-down personal or team rule", () => {
   const tagChannel = () =>
     migrator.query(
       `insert into catalog_node (id, kind, layer, name, attrs, datasets)
-       values ($1, 'dimension', 'semantic', 'channel', '{"policy_tags":["pii"],"type":"text"}'::jsonb, array[$2])`,
-      [CHANNEL, dataset],
+       values ($1, 'dimension', 'semantic', 'channel', '{"policy_tags":["pii"],"type":"text"}'::jsonb, array[$3]),
+              ($2, 'dbt_column', 'mart', 'channel', '{"policy_tags":["pii"]}'::jsonb, array[$3])`,
+      [CHANNEL, CHANNEL_COLUMN, dataset],
     );
   const channel = `${orders}.channel`;
   // Each test's own team, so no member of another test's team is told.
@@ -753,16 +757,17 @@ describe("a filtered or broken-down personal or team rule", () => {
       )
     ).rows[0];
     if (!created) throw new Error("Missing team rule");
+    // Every rule's check reads the fixture's week, whichever drain runs it.
+    await migrator.query(
+      "update alert_check set requested_at=$2 where team_rule_id=$1",
+      [created.id, NOW],
+    );
     return created.id;
   }
   // Runs one rule's check: its notifications and the worker's failure count.
   async function runTeam(id: string) {
     const checking = checks([]);
     try {
-      await migrator.query(
-        "update alert_check set requested_at=$2 where team_rule_id=$1",
-        [id, NOW],
-      );
       await checking.drain();
     } finally {
       await checking.stop();
