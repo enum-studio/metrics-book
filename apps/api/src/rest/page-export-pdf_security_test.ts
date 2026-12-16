@@ -1482,6 +1482,79 @@ it("widens only the windowed trend's own dataset's pinned dates", async () => {
   );
 });
 
+it.each([
+  // The trend in front also reads a dataset no block of the PDF draws: the
+  // renderer's page lacks that trend, so the one behind it loses its number.
+  ["week", "2025-12-01", "2024-12-02", [RULE.metric, PROFIT], ""],
+  // It reads only what the PDF draws: the renderer's page holds it, the format
+  // leaves it undrawn, and the one behind it stays the second of its name.
+  ["quarter", "2025-10-01", "2024-10-01", [RULE.metric], ".2"],
+])(
+  "pins a trend drawn by %s to that step's own days, past a block the format leaves out",
+  async (step, start, comparison, leftOut, number) => {
+    const session = await signIn(fixture.built, ["viewer", "finance_viewer"]);
+    await withBlocks(
+      [
+        {
+          trend: {
+            metrics: leftOut,
+            grain: "month",
+            window: 13,
+            exports: ["pptx"],
+          },
+        },
+        { trend: { metrics: [RULE.metric], grain: "month", window: 13 } },
+      ],
+      "month_to_date",
+      async () => {
+        const app = application(undefined, { now: NOW });
+        const { export_id } = await queue(
+          "pdf",
+          app,
+          {
+            channel: ["web"],
+            [`trend.${RULE.metric.metric}.2.grain`]: [step],
+          },
+          session,
+        );
+        // The renderer asks for the step by the name its own page gives the trend.
+        const { rows } = await pool.query<{ filters: unknown }>(
+          "select filters from page_export where id=$1",
+          [export_id],
+        );
+        expect(rows[0]?.filters).toEqual({
+          channel: ["web"],
+          [`trend.${RULE.metric.metric}${number}.grain`]: [step],
+        });
+        const render = createPageExportRender(fixture.built.auth);
+        const { access_token } = await render.exchange(await claim(export_id));
+        const plan = await from(app, "/api/v1/pages/sales/overview/read", {
+          method: "POST",
+          headers: {
+            authorization: `Bearer ${access_token}`,
+            "content-type": "application/json",
+          },
+          body: JSON.stringify({ filters: rows[0]?.filters, plan: true }),
+        });
+        expect(plan.status).toBe(200);
+        const planned = await plan.text();
+        expect(planned).toContain(`| ${step}(`);
+        expect(planned).not.toContain("| month(");
+        const condition =
+          (await pinnedConditions(export_id)).find(
+            (entry) => entry.dataset === RULE.metric.dataset,
+          )?.condition ?? "";
+        expect(condition).toContain(`>= @${start} and`);
+        const days = [...condition.matchAll(/@(\d{4}-\d{2}-\d{2})/gu)]
+          .map((match) => match[1] ?? "")
+          .sort();
+        expect(days[0]).toBe(comparison);
+        expect(days.at(-1)).toBe("2026-12-05");
+      },
+    );
+  },
+);
+
 it("pins nothing beyond the page's range for a malformed trend window", async () => {
   let pageOnly: string | undefined;
   const pinned = async () => {

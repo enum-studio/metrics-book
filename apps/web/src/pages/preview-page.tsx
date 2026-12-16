@@ -1,5 +1,5 @@
 import { useQuery, type QueryClient } from "@tanstack/react-query";
-import { useContext, useEffect } from "react";
+import { useContext, useEffect, useMemo } from "react";
 import { brandQuery } from "../shell/brand";
 import { chooseTheme } from "../shell/theme";
 import { treeQuery } from "../api/catalog";
@@ -13,10 +13,11 @@ import { pageBlocks } from "./blocks/registry";
 import { type BlockProps } from "./blocks/types";
 import { PageContent } from "./content";
 import { pageQuery } from "./data";
-import { pageFilters, WEEK_DAYS } from "./filters";
+import { pageFilters, trendGrains, WEEK_DAYS } from "./filters";
 import { PageReadContext, pageReadQuery } from "./page-read";
 import { PreviewFrame, PreviewProse, PreviewIdentity } from "./preview-context";
 import { watchPageSettled } from "./settled";
+import { TrendStepsContext } from "./trend-steps";
 
 function Prose({ inputs }: BlockProps) {
   const names = useContext(PreviewProse);
@@ -78,6 +79,10 @@ export function PagePreview({
     notifyOnChangeProps: [],
     enabled: content.data !== undefined,
   });
+  const steps = useMemo(
+    () => ({ chosen: trendGrains(parameters.filters ?? {}) }),
+    [parameters.filters],
+  );
   if (content.data === undefined)
     return (
       <p>
@@ -106,13 +111,15 @@ export function PagePreview({
         <PreviewProse.Provider value={names}>
           <main className="preview-sheet min-h-screen bg-surface p-6 text-ink">
             <PageReadContext.Provider value={readOptions}>
-              <PageContent
-                blocks={blocks}
-                exportFormat={parameters.exportFormat}
-                page={page}
-                filters={filters}
-                theme={parameters.theme}
-              />
+              <TrendStepsContext.Provider value={steps}>
+                <PageContent
+                  blocks={blocks}
+                  exportFormat={parameters.exportFormat}
+                  page={page}
+                  filters={filters}
+                  theme={parameters.theme}
+                />
+              </TrendStepsContext.Provider>
             </PageReadContext.Provider>
           </main>
         </PreviewProse.Provider>

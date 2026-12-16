@@ -26,6 +26,8 @@ it.each([
   ["day", "2025-12-29T18:00:00Z", "29 Dec 2025"],
   ["week", "2025-12-29", "29 Dec 2025"],
   ["month", "2025-12-01", "Dec 2025"],
+  ["quarter", "2025-10-01", "Q4 2025"],
+  ["year", "2025-01-01T00:00:00Z", "2025"],
 ] as const)(
   "formats semantic date ticks at %s grain",
   (grain, value, expected) => {

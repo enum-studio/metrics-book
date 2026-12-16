@@ -93,6 +93,14 @@ const FILE_IMPORTS = new Set(
     ["@metrics-book/charts/page-filters", "services/page-asks.ts", "trendRanges"],
     ["@metrics-book/charts/page-filters", "services/page-plan.ts", "rangeFilter"],
     ["@metrics-book/charts/page-filters", "services/page-read.ts", "pageFilters"],
+    // A reader's step for a trend: the address's word against the block's own
+    // steps. Text and dates in, text and dates out.
+    ["@metrics-book/charts/page-filters", "services/page-read.ts", "withTrendGrains"],
+    ["@metrics-book/charts/page-filters", "services/page-exports.ts", "withTrendGrains"],
+    ["@metrics-book/charts/page-filters", "services/page-markdown.ts", "trendGrain"],
+    ["@metrics-book/charts/page-filters", "services/trend-grains.ts", "isTrendGrainKey"],
+    ["@metrics-book/charts/page-filters", "services/trend-grains.ts", "trendGrainKeys"],
+    ["@metrics-book/charts/page-filters", "services/trend-grains.ts", "trendSteps"],
     ["@metrics-book/charts/page-filters", "services/page-export-scope.ts", "keySegment"],
     ["@metrics-book/charts/page-filters", "services/pages.ts", "segmentKey"],
     ["@metrics-book/charts/page-filters", "packages/charts/src/page-queries.ts", "guideRanges"],
