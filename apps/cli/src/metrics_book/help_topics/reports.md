@@ -58,6 +58,10 @@ Metrics Book's own. `Anfra` is the SDK's name; `mb` is ours.
 - `mb.open(key)` opens the entity page declared in `link`, and
   `mb.open(key, "people/[member]")` one listed in `links`, from a click.
 
+The frame does not submit forms: a `<form>` submit does nothing and no handler
+runs. Save from a button's click, with `type="button"`, and show the answer
+beside it. A refused save rejects with the api's own message.
+
 A block declares them in its page file. An HTML app declares them in its entry
 in `_meta.yaml`:
 

@@ -426,3 +426,5 @@ apps:
 ```
 
 The script calls `mb.action("add_product_note", {entity_key, fields})` and `mb.open(key)`, or `mb.open(key, "stores/[store]")`. These are the calls a `custom` block has on a Page. Both take a person's click. In both, the app asks the person to confirm every hide and every action with `confirm: true`, then posts to the same action service as every other save: the person's roles decide it and it is audited. Someone who is not signed in saves nothing.
+
+A `<form>` does not submit inside the frame, so save from a button's click (`type="button"`). A refused save rejects with a message the app can show.
