@@ -1,9 +1,10 @@
 import { formatValue, type NumberBrand } from "@metrics-book/charts";
 import { useQuery } from "@tanstack/react-query";
+import { CatalogMetricName } from "../../../catalog/metric/metric-name";
 import { MetricLink } from "../../../catalog/metric/sheet-link";
 import { brandQuery } from "../../../shell/brand";
 import { Loading } from "../../../shell/states";
-import { behindName, pointsText, shownName } from "../../../shell/text";
+import { pointsText, shownName } from "../../../shell/text";
 import { driversQuery } from "../guide/queries";
 import {
   answerRanges,
@@ -40,10 +41,11 @@ function TermRow({ term, brand }: { term: Term; brand: NumberBrand }) {
       <MetricLink
         dataset={term.dataset}
         metric={term.metric}
-        title={behindName(term, term.metric)}
         className="link min-w-0 break-words"
       >
-        {shownName(term, term.metric)}
+        <CatalogMetricName dataset={term.dataset} metric={term.metric}>
+          {shownName(term, term.metric)}
+        </CatalogMetricName>
       </MetricLink>
       <span className="tabular-nums text-ink-secondary">
         {show(term.current)} against {show(term.prior)}
@@ -76,10 +78,11 @@ function Answer({ data, brand }: { data: Drivers; brand: NumberBrand }) {
             <MetricLink
               dataset={data.dataset}
               metric={data.metric}
-              title={behindName(data, data.metric)}
               className="link min-w-0 break-words"
             >
-              {label}
+              <CatalogMetricName dataset={data.dataset} metric={data.metric}>
+                {label}
+              </CatalogMetricName>
             </MetricLink>
             <NotVisible />
           </li>
@@ -113,10 +116,14 @@ function Answer({ data, brand }: { data: Drivers; brand: NumberBrand }) {
                   <MetricLink
                     dataset={influence.dataset}
                     metric={influence.metric}
-                    title={behindName(influence, influence.metric)}
                     className="link min-w-0 break-words"
                   >
-                    {shownName(influence, influence.metric)}
+                    <CatalogMetricName
+                      dataset={influence.dataset}
+                      metric={influence.metric}
+                    >
+                      {shownName(influence, influence.metric)}
+                    </CatalogMetricName>
                   </MetricLink>
                   <div>
                     {influence.direction !== null && (

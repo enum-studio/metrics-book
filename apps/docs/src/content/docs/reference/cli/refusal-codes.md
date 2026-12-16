@@ -1112,7 +1112,7 @@ owner and decides access; a label never does (`docs/decisions/access.md`).
 ## Changes
 
 - 2026-12-16: `pages.fill_layout` added. A page with `layout: fill` fills the window
-  with one `custom` block, so it holds no other block or section, no section
+  with one `custom` block, or one `map` with `places` or `draw`, so it holds no other block or section, no section
   title, no hint but the page's own, and no `width`.
 - 2026-12-16: `semantic.name_shared` added. `mb check` refuses an **Also called**
   name that two visible metrics share, or that is another visible metric's label

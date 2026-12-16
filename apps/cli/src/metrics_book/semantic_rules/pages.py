@@ -1055,7 +1055,7 @@ def check_pages(
             )
             return
         # The blocks the screen draws from edge to edge.
-        fills = ("custom",)
+        fills = ("custom", "map")
         sections = page["sections"]
         held = [
             (i, j, next(iter(block.items())))
@@ -1085,6 +1085,15 @@ def check_pages(
                 )
         name, inputs = held[0][2]
         where = ("sections", 0, "blocks", 0, name)
+        # A script that draws a map stands in a frame, as a custom block does.
+        if name == "map" and not {"places", "draw"} & inputs.keys():
+            refuse_here(
+                where,
+                "no places",
+                "Only a map with places or draw fills the window: places give it "
+                "streets and a list of its points over them",
+                "Name the map's places, or remove layout: fill",
+            )
         if "hint" in inputs:
             refuse_here(
                 (*where, "hint"),

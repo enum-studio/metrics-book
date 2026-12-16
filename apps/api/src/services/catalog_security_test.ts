@@ -1117,6 +1117,54 @@ it("does not let hidden rows flip an expanded view's truncated flag", async () =
   );
 });
 
+it("explains a page's names in the catalog's own words, and answers a name the reader may not see like one that does not exist", async () => {
+  const { id, prefix } = fixture;
+  const nameOf = (node: string) => node.slice(node.indexOf(":") + 1);
+  const margin = nameOf(id.margin);
+  await fixture.db.query(
+    "update catalog_node set label = 'Net sales', attrs = attrs || jsonb_build_object('summary', $2::text) where id = $1",
+    [id.netSales, `Sales less ${margin}, in euro. Also called revenue.`],
+  );
+  // A dimension one dataset's file declares never shows its whole description.
+  await fixture.db.query(
+    "update catalog_node set attrs = attrs || '{\"defined_in_dataset\": false}' where id = any($1::text[])",
+    [[id.channel, id.restrictedKey, id.restrictedTerm]],
+  );
+  await fixture.db.query(
+    "update catalog_node set description = 'A finance secret.' where id = any($1::text[])",
+    [[id.restrictedKey, id.margin, id.customerKey]],
+  );
+  const asked = {
+    metrics: [id.netSales, id.margin].map(nameOf),
+    dimensions: [
+      id.channel,
+      id.customerKey,
+      // sales sees this field's model, and only finance the field.
+      id.restrictedKey,
+      id.restrictedTerm,
+      `dimension:${prefix}_sales_m.no_such_field`,
+    ].map(nameOf),
+  };
+  const answer = await service().pageDescriptions(
+    caller(["sales_viewer"]),
+    asked,
+  );
+  expect(answer).toEqual({
+    metrics: {
+      [nameOf(id.netSales)]: {
+        label: "Net sales",
+        text: "Sales less another metric, in euro.",
+      },
+    },
+    dimensions: {
+      [nameOf(id.channel)]: {
+        label: "Channel",
+        text: "Where the order was placed.",
+      },
+    },
+  });
+});
+
 it.each(ROLES.slice(0, 4))(
   "filters expanded table and column subgraphs for %j",
   async (roles, visible) => {

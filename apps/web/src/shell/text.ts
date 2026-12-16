@@ -27,10 +27,6 @@ type NamedMetric = { label: string | null; short_name?: string };
 export const shownName = (metric: NamedMetric, key: string) =>
   metric.short_name ?? metric.label ?? sentence(key);
 
-/** What hovering that name says: the full name behind a short one, else the key. */
-export const behindName = (metric: NamedMetric, key: string) =>
-  metric.short_name === undefined ? key : (metric.label ?? sentence(key));
-
 const FIELD_TYPES: Readonly<Record<string, string>> = {
   truefalse: "Yes/no",
   boolean: "Yes/no",

@@ -4,6 +4,7 @@ import {
   memberLabel,
 } from "@metrics-book/charts";
 import { DataRow, DataTable } from "../../shell/data-table";
+import { Explained, type Meaning } from "../../shell/explained";
 import { sentence } from "../../shell/text";
 import { RowsNumber } from "../../rows/number";
 import type { RowsTarget } from "../../rows/open";
@@ -21,6 +22,7 @@ export const percent = (value: number | null, brand: NumberBrand) =>
 export function Breakdown({
   brand,
   breakdown,
+  meaning,
   headline,
   compare,
   format,
@@ -31,6 +33,8 @@ export function Breakdown({
 }: {
   brand: NumberBrand;
   breakdown: NonNullable<Values["breakdown"]>;
+  /** What the field the metric is split by is. */
+  meaning?: Meaning;
   headline: Values["headline"];
   compare: Values["compare"];
   format: string | null;
@@ -49,7 +53,14 @@ export function Breakdown({
     <DataTable
       label={`By ${sentence(breakdown.field)}`}
       head={[
-        sentence(breakdown.field),
+        {
+          label: sentence(breakdown.field),
+          heading: (
+            <Explained alone meaning={meaning}>
+              {sentence(breakdown.field)}
+            </Explained>
+          ),
+        },
         number("Value"),
         ...(share ? [number("Share")] : []),
         ...(compare === "none"

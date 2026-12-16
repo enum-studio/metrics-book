@@ -29,6 +29,7 @@ import { pagesSearch } from "../../url-state";
 import { brandQuery } from "../../shell/brand";
 import { DataRow, DataTable } from "../../shell/data-table";
 import { calendarDate } from "../../shell/dates";
+import { Explained, type Meaning } from "../../shell/explained";
 import { Select } from "../../shell/page";
 import { Loading } from "../../shell/states";
 import { readable } from "../../shell/text";
@@ -40,6 +41,7 @@ import {
   useBlockRead,
   type PartSource,
 } from "../page-read";
+import { useMeanings } from "../meanings";
 import { useStepRead, useTrendStep } from "../trend-steps";
 import {
   pointDays,
@@ -71,6 +73,7 @@ import {
 } from "./data";
 import { BlockToolsHint } from "../hint";
 import { LargeBlock, LargeViewButton, useLargeView } from "./large-view";
+import { MetricSelect } from "./metric-select";
 import { BlockEmpty, BlockFailure } from "./state";
 import { RowsNumber } from "../../rows/number";
 import { pageTarget, useRowsOpener, type RowsTarget } from "../../rows/open";
@@ -132,6 +135,7 @@ const TREND_GIVE = [2, 3];
 /** The trend's points as rows: the value, the comparison period's and the change. */
 export function TrendTable({
   label,
+  meaning,
   grain,
   current,
   previous,
@@ -145,6 +149,8 @@ export function TrendTable({
   rowsOf = () => null,
 }: {
   label: string;
+  /** What the metric the label names is. */
+  meaning?: Meaning;
   grain: TrendGrain;
   current: readonly Point[];
   previous: readonly Point[];
@@ -170,7 +176,22 @@ export function TrendTable({
       keep={keep}
       head={[
         "Date",
-        { label, className: "mb-table-num" },
+        {
+          label,
+          className: "mb-table-num",
+          ...(meaning && {
+            heading: (
+              <Explained alone meaning={meaning}>
+                {label}
+              </Explained>
+            ),
+            card: (
+              <Explained alone meaning={meaning}>
+                {label}
+              </Explained>
+            ),
+          }),
+        },
         ...(compared
           ? [
               { label: comparisonLabel, className: "mb-table-num" },
@@ -301,6 +322,11 @@ function TrendLine({
   const { data: brand, error: brandError } = useQuery(brandQuery);
   const scope = usePageViewer(true);
   const viewerFailure = usePageViewerFailure();
+  const meaning = useMeanings(scope).metric(
+    metric.dataset,
+    metric.metric,
+    readable(metric.metric),
+  );
   const descriptor = usePageMetricRead(scope, metric);
   const read = useBlockRead();
   // The page read answers the tab the trend opens on. Another tab reads on
@@ -409,12 +435,16 @@ function TrendLine({
         {/* A limited line says so: its label alone could read as the metric. */}
         {metric.where !== undefined && (
           <p data-figure-about className="text-meta text-ink-secondary">
-            {data.label}: {data.about}
+            <Explained alone meaning={meaning}>
+              {data.label}
+            </Explained>
+            : {data.about}
           </p>
         )}
         {view === "table" ? (
           <TrendTable
             label={data.label}
+            meaning={meaning}
             grain={grain}
             current={data.current}
             previous={data.previous}
@@ -576,7 +606,14 @@ function MetricChoice({
   chosen,
   choose,
 }: {
-  choices: readonly { id: string; name: string; about: string }[];
+  choices: readonly {
+    id: string;
+    name: string;
+    about: string;
+    meaning: Meaning | undefined;
+    /** What the figure is limited to. */
+    note?: string;
+  }[];
   chosen: number;
   choose: (index: number) => void;
 }) {
@@ -603,22 +640,22 @@ function MetricChoice({
   return (
     <div ref={box} className="flex min-w-0">
       {menu ? (
-        <label className="flex min-w-0 max-w-full items-center gap-2 text-meta text-ink-secondary">
-          Metric
-          <Select
-            className="min-w-0 max-w-full"
-            value={chosen}
-            onChange={(event) => {
-              choose(Number(event.target.value));
-            }}
-          >
-            {choices.map(({ id, name }, index) => (
-              <option key={id} value={index}>
-                {name}
-              </option>
-            ))}
-          </Select>
-        </label>
+        <MetricSelect
+          label="Metric"
+          meaning={choices[chosen]?.meaning}
+          labelClass="flex min-w-0 max-w-full items-center gap-2 text-meta text-ink-secondary"
+          className="min-w-0 max-w-full"
+          value={chosen}
+          onChange={(event) => {
+            choose(Number(event.target.value));
+          }}
+        >
+          {choices.map(({ id, name }, index) => (
+            <option key={id} value={index}>
+              {name}
+            </option>
+          ))}
+        </MetricSelect>
       ) : (
         <div
           ref={buttons}
@@ -626,18 +663,20 @@ function MetricChoice({
           aria-label="Metric"
           className="mb-segmented max-w-full flex-nowrap"
         >
-          {choices.map(({ id, name, about }, index) => (
+          {choices.map(({ id, name, about, meaning, note }, index) => (
             <button
               key={id}
               type="button"
               role="tab"
-              title={about}
+              title={meaning === undefined ? about : undefined}
               aria-selected={index === chosen}
               onClick={() => {
                 choose(index);
               }}
             >
-              {name}
+              <Explained meaning={meaning} note={note}>
+                {name}
+              </Explained>
             </button>
           ))}
         </div>
@@ -668,7 +707,9 @@ export default function Trend(given: BlockProps) {
       resetScroll: false,
     });
   };
-  const descriptors = usePageMetricDescriptors(usePageViewer(true));
+  const viewer = usePageViewer(true);
+  const descriptors = usePageMetricDescriptors(viewer);
+  const meanings = useMeanings(viewer);
   // The governed name; a restricted metric has no descriptor to read it from.
   const governedName = (ref: MetricRef) =>
     descriptors?.[`${ref.dataset}.${ref.metric}`]?.label ??
@@ -724,6 +765,15 @@ export default function Trend(given: BlockProps) {
             about:
               each.heading === undefined
                 ? each.metric
+                : figureAbout(governedName(each), each),
+            meaning: meanings.metric(
+              each.dataset,
+              each.metric,
+              governedName(each),
+            ),
+            note:
+              each.where === undefined
+                ? undefined
                 : figureAbout(governedName(each), each),
           }))}
         />

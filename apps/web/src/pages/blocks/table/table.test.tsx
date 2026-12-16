@@ -1,7 +1,7 @@
 import { notifyManager } from "@tanstack/react-query";
 import { act } from "react";
-import { afterEach, expect, it } from "vitest";
-import { pageQuery } from "../../data";
+import { afterEach, expect, it, vi } from "vitest";
+import { pageQuery, type Page } from "../../data";
 import { pageFilters } from "../../filters";
 import { close, openAt, PAGE, SHELL, TODAY } from "../../test-open";
 import { tableQuery } from "./data";
@@ -43,11 +43,16 @@ const ROWS = [
   sales,
 }));
 afterEach(close);
-const show = (csv = true, records = true) =>
+const show = (
+  csv = true,
+  records = true,
+  descriptions?: Page["descriptions"],
+) =>
   openAt("/pages/sales/overview", (client) => {
     client.setQueryData(pageQuery(PAGE.path).queryKey, {
       ...PAGE,
       csv,
+      ...(descriptions && { descriptions }),
       sections: [{ blocks: [{ table: INPUTS }] }],
     });
     client.setQueryData(
@@ -413,10 +418,12 @@ const showTables = (
   answer: (
     inputs: Readonly<Record<string, unknown>>,
   ) => ReturnType<typeof answerOf>,
+  descriptions?: Page["descriptions"],
 ) =>
   openAt("/pages/sales/overview", (client) => {
     client.setQueryData(pageQuery(PAGE.path).queryKey, {
       ...PAGE,
+      ...(descriptions && { descriptions }),
       sections: [{ blocks: tables.map((table) => ({ table })) }],
     });
     for (const table of tables)
@@ -897,4 +904,105 @@ it("draws two columns of one metric apart, and sorts by the limited one's label"
   await click("Sales");
   expect(cells()[0]).toEqual(["Amber", "20", "1"]);
   expect(cells()[1]).toEqual(["Cedar", "30", "9"]);
+});
+
+it("says what a heading means without reading anything, and the heading still sorts", async () => {
+  await show(true, true, {
+    viewer: "person:viewer",
+    metrics: { "shop.sales": { label: "Net sales", text: "After returns." } },
+    dimensions: { "shop.name": { label: "Shop", text: "One per shop." } },
+  });
+  const heading = (index: number) =>
+    [...document.querySelectorAll("thead th")][index];
+  // Status has no description: nothing to open.
+  expect(
+    [0, 1, 2].map(
+      (index) =>
+        heading(index)?.querySelector(".data-heading .explained-name")
+          ?.textContent,
+    ),
+  ).toEqual(["Name", undefined, "Sales"]);
+  const asked = vi.spyOn(globalThis, "fetch");
+  const sort = heading(2)?.querySelector("button");
+  expect(sort?.getAttribute("aria-description")).toBe(
+    "Net sales: After returns.",
+  );
+  await act(async () => {
+    sort?.click();
+    await Promise.resolve();
+  });
+  expect(heading(2)?.getAttribute("aria-sort")).not.toBeNull();
+  expect(asked).not.toHaveBeenCalled();
+  asked.mockRestore();
+});
+
+it("explains the field the first column shows, and names a field as the catalog does, not as the page", async () => {
+  const inputs: Inputs = {
+    ...PLAIN,
+    rows: "shop.id",
+    label: "shop.trading_name",
+    columns: [
+      { dimension: "status", label: "How it goes" },
+      { metric: "sales", dataset: "shop" },
+    ],
+  };
+  await showTables(
+    [inputs],
+    () => ({
+      ...answerOf([{ "shop.id": "p-1", "shop.trading_name": "Zest" }]),
+      key: "shop.id",
+    }),
+    {
+      viewer: "person:viewer",
+      metrics: {},
+      dimensions: {
+        "shop.id": { label: "Shop key", text: "A surrogate key." },
+        "shop.trading_name": { label: null, text: "The name over the door." },
+        "shop.status": { label: null, text: "Open or closed." },
+      },
+    },
+  );
+  expect(
+    [...document.querySelectorAll("thead th button")].map((each) =>
+      each.getAttribute("aria-description"),
+    ),
+  ).toEqual([
+    "Trading name: The name over the door.",
+    "Status: Open or closed.",
+    null,
+  ]);
+});
+
+it("keeps another viewer's descriptions off the page", async () => {
+  await show(true, true, {
+    viewer: "person:other",
+    metrics: { "shop.sales": { label: "Net sales", text: "After returns." } },
+    dimensions: {},
+  });
+  expect(document.querySelector(".explained-name")).toBeNull();
+});
+
+it("says a short name's full one in the box once, with what the metric means", async () => {
+  await showTables(
+    [
+      {
+        rows: "shop.name",
+        columns: [{ metric: "sales", dataset: "shop", label: "Turnover" }],
+      },
+    ],
+    () => answerOf([{ "shop.name": "Amber", sales: 20 }]),
+    {
+      viewer: "person:viewer",
+      metrics: {
+        "shop.sales": { label: "Total net sales", text: "After returns." },
+      },
+      dimensions: {},
+    },
+  );
+  const heading = [...document.querySelectorAll("thead th button")].at(-1);
+  expect(heading?.textContent).toBe("Turnover");
+  expect(heading?.getAttribute("title")).toBeNull();
+  expect(heading?.getAttribute("aria-description")).toBe(
+    "Total net sales: After returns.",
+  );
 });

@@ -20013,6 +20013,12 @@ export interface operations {
               summary: string;
             }[];
             split_by?: string[];
+            split_by_descriptions?: {
+              [key: string]: {
+                label: string | null;
+                text: string;
+              };
+            };
             summary: string | null;
             tags: string[];
             technical_owner?: string | null;
@@ -23182,6 +23188,21 @@ export interface operations {
                 source_updated_at: string | null;
               }[];
               transformed_at: string | null;
+            };
+            descriptions?: {
+              dimensions: {
+                [key: string]: {
+                  label: string | null;
+                  text: string;
+                };
+              };
+              metrics: {
+                [key: string]: {
+                  label: string | null;
+                  text: string;
+                };
+              };
+              viewer: string;
             };
             exports: ("present" | "markdown" | "pdf" | "pptx")[];
             family: {

@@ -1,6 +1,7 @@
 import { CircleHelp } from "lucide-react";
 import {
   type ReactNode,
+  type RefObject,
   useCallback,
   useEffect,
   useId,
@@ -16,6 +17,72 @@ const LEAVE_MS = 150;
 
 /** Closes the hint that is open, so one shows at a time. */
 let closeShown: (() => void) | null = null;
+
+/**
+ * Keeps an open text under what it explains, in the browser's top layer, and
+ * closes it on Escape, on a press anywhere else and when another one opens.
+ */
+export function useTopLayer(
+  open: boolean,
+  close: () => void,
+  {
+    wrapper,
+    anchor,
+    panel,
+  }: Record<"wrapper" | "anchor" | "panel", RefObject<HTMLElement | null>>,
+  over = false,
+) {
+  useLayoutEffect(() => {
+    const element = panel.current;
+    if (!open || element === null) return;
+    if (closeShown !== close) closeShown?.();
+    closeShown = close;
+    // The top layer keeps the text after its button in the document, so Tab
+    // reaches its links, and lets no ancestor clip it.
+    if ("showPopover" in element) element.showPopover();
+    const follow = () => {
+      placeUnder(element, anchor.current, over);
+    };
+    follow();
+    // Text that arrives late, such as a link's label, changes its size.
+    const resized =
+      "ResizeObserver" in window ? new ResizeObserver(follow) : undefined;
+    resized?.observe(element);
+    const outside = (event: PointerEvent) => {
+      if (
+        event.target instanceof Node &&
+        wrapper.current?.contains(event.target) !== true
+      )
+        close();
+    };
+    // Before a sheet or a drawer around it hears the key: Escape closes the
+    // innermost thing first.
+    const escape = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      event.preventDefault();
+      event.stopPropagation();
+      close();
+    };
+    // A press inside a frame tells this document nothing but that it lost focus.
+    const toFrame = () => {
+      if (document.activeElement instanceof HTMLIFrameElement) close();
+    };
+    window.addEventListener("blur", toFrame);
+    window.addEventListener("resize", follow);
+    window.addEventListener("scroll", follow, true);
+    document.addEventListener("pointerdown", outside, true);
+    document.addEventListener("keydown", escape, true);
+    return () => {
+      if (closeShown === close) closeShown = null;
+      resized?.disconnect();
+      window.removeEventListener("blur", toFrame);
+      window.removeEventListener("resize", follow);
+      window.removeEventListener("scroll", follow, true);
+      document.removeEventListener("pointerdown", outside, true);
+      document.removeEventListener("keydown", escape, true);
+    };
+  }, [open, close, wrapper, anchor, panel, over]);
+}
 
 /**
  * A short explanation behind a small (?) beside a title, a column's name or
@@ -84,56 +151,7 @@ export function Hint({
     [],
   );
 
-  useLayoutEffect(() => {
-    const element = panel.current;
-    if (!open || element === null) return;
-    if (closeShown !== close) closeShown?.();
-    closeShown = close;
-    // The top layer keeps the text after its button in the document, so Tab
-    // reaches its links, and lets no ancestor clip it.
-    if ("showPopover" in element) element.showPopover();
-    const follow = () => {
-      placeUnder(element, button.current);
-    };
-    follow();
-    // Text that arrives late, such as a link's label, changes its size.
-    const resized =
-      "ResizeObserver" in window ? new ResizeObserver(follow) : undefined;
-    resized?.observe(element);
-    const outside = (event: PointerEvent) => {
-      if (
-        event.target instanceof Node &&
-        wrapper.current?.contains(event.target) !== true
-      )
-        close();
-    };
-    // Before a sheet or a drawer around it hears the key: Escape closes the
-    // innermost thing first.
-    const escape = (event: KeyboardEvent) => {
-      if (event.key !== "Escape") return;
-      event.preventDefault();
-      event.stopPropagation();
-      close();
-    };
-    // A press inside a frame tells this document nothing but that it lost focus.
-    const toFrame = () => {
-      if (document.activeElement instanceof HTMLIFrameElement) close();
-    };
-    window.addEventListener("blur", toFrame);
-    window.addEventListener("resize", follow);
-    window.addEventListener("scroll", follow, true);
-    document.addEventListener("pointerdown", outside, true);
-    document.addEventListener("keydown", escape, true);
-    return () => {
-      if (closeShown === close) closeShown = null;
-      resized?.disconnect();
-      window.removeEventListener("blur", toFrame);
-      window.removeEventListener("resize", follow);
-      window.removeEventListener("scroll", follow, true);
-      document.removeEventListener("pointerdown", outside, true);
-      document.removeEventListener("keydown", escape, true);
-    };
-  }, [open, close]);
+  useTopLayer(open, close, { wrapper, anchor: button, panel });
 
   return (
     <span

@@ -22,6 +22,8 @@ import {
   metricAnswer,
   metricNodeAttrs,
   type MetricValues,
+  type NameDescription,
+  type PageDescriptions,
   type PageMetricDescriptor,
   type ModelField,
   isOneDatasetsDimension,
@@ -34,6 +36,7 @@ import {
   type TermAnswer,
   termAnswer,
 } from "./catalog-shapes.js";
+import type { PageNames } from "./page-metric-names.js";
 import { invalidName } from "./audit-name.js";
 import {
   type CatalogTreeWithDates,
@@ -206,6 +209,11 @@ export const CATALOG_STATEMENTS = {
      where ((datasets && $1::text[] or (kind = 'term' and datasets = '{}') or id like 'template:%') and (kind not in ('metric', 'dataset', 'relationship') or dataset = any($1::text[]) or id like 'template:%'))
        and not (kind = 'report' and id <> all($2::text[]))
        and kind = 'metric' and id = any($3::text[])`,
+  pageDescriptions: `select id, kind, label, description, attrs
+      from catalog_node
+     where ((datasets && $1::text[] or (kind = 'term' and datasets = '{}') or id like 'template:%') and (kind not in ('metric', 'dataset', 'relationship') or dataset = any($1::text[]) or id like 'template:%'))
+       and not (kind = 'report' and id <> all($2::text[]))
+       and kind in ('metric', 'dimension') and id = any($3::text[])`,
   // $3 a node, $4 true for its children, $5 edge types, $6 kinds, $7 limit.
   neighbours: `select n.id, n.kind, n.layer, n.name, n.label, n.description, n.attrs, n.dataset, n.template
       from catalog_edge e
@@ -260,7 +268,7 @@ export const CATALOG_STATEMENTS = {
   // sees that AML hides neither by themselves nor by their model, as
   // offeredFields. The ids come from offeredValues, which already drops hidden
   // ones; the check stays here so this statement is safe on its own.
-  splitBy: `select n.id, n.attrs
+  splitBy: `select n.id, n.kind, n.label, n.description, n.attrs
       from catalog_node n
      where ((datasets && $1::text[] or (kind = 'term' and datasets = '{}') or id like 'template:%') and (kind not in ('metric', 'dataset', 'relationship') or dataset = any($1::text[]) or id like 'template:%'))
        and not (kind = 'report' and id <> all($2::text[]))
@@ -462,6 +470,15 @@ export interface CatalogService {
     principal: Principal,
     names: readonly string[],
   ): Promise<Record<string, PageMetricDescriptor>>;
+  /**
+   * What the named metrics and dimensions mean, a sentence each, for a page to
+   * explain a name it shows: the text the catalog shows this principal, under
+   * the catalog's own visibility. One they may not see is left out.
+   */
+  pageDescriptions(
+    principal: Principal,
+    names: PageNames,
+  ): Promise<PageDescriptions>;
   /** The page's freshness over the named metrics, each only as far as the principal may see it. */
   pageDataFreshness(
     principal: Principal,
@@ -630,6 +647,25 @@ const termTexts = (
     return { summary, definition: text(row.description, row.id) };
   const short = summary?.slice(0, 240) ?? null;
   return { summary: short, definition: short };
+};
+
+type DescribedRow = {
+  id: string;
+  kind: "metric" | "dimension";
+  label: string | null;
+  description: string | null;
+  attrs: unknown;
+};
+
+/** A name's label and one sentence, in this reader's words; undefined without one. */
+const describe = (
+  row: DescribedRow,
+  text: Awaited<ReturnType<typeof metricText>>,
+): NameDescription | undefined => {
+  const attrs = nodeAttrs.safeParse(row.attrs);
+  if (!attrs.success) return undefined;
+  const said = firstSentence(text(summaryOf(row, attrs.data), row.id));
+  return said === "" ? undefined : { label: row.label, text: said };
 };
 
 export function createCatalogService(deps: CatalogDeps): CatalogService {
@@ -1498,6 +1534,45 @@ function catalogService(
         "datasets",
       );
     },
+    pageDescriptions(principal, names) {
+      return serve(
+        principal,
+        "page-descriptions",
+        (allowed) =>
+          snapshot(async (db) => {
+            const text = await metricText(db, allowed);
+            const { rows } = await db.query<DescribedRow>(
+              CATALOG_STATEMENTS.pageDescriptions,
+              [
+                ...allowed,
+                [
+                  ...names.metrics.slice(0, 64).map((name) => `metric:${name}`),
+                  ...names.dimensions
+                    .slice(0, 64)
+                    .map((name) => `dimension:${name}`),
+                ],
+              ],
+            );
+            const answer: PageDescriptions = { metrics: {}, dimensions: {} };
+            let shown = 0;
+            for (const row of rows) {
+              const described = describe(row, text);
+              if (described === undefined) continue;
+              const list =
+                row.kind === "metric" ? answer.metrics : answer.dimensions;
+              list[row.id.slice(row.kind.length + 1)] = described;
+              shown += 1;
+            }
+            return {
+              answer,
+              id: "page-descriptions",
+              dataset: null,
+              rows: shown,
+            };
+          }),
+        "datasets",
+      );
+    },
     pageDataFreshness(principal, names) {
       return serve(
         principal,
@@ -1805,13 +1880,16 @@ function catalogService(
               row.dataset !== null &&
               !row.id.startsWith("template:")
                 ? (
-                    await db.query<{ id: string; attrs: unknown }>(
-                      CATALOG_STATEMENTS.splitBy,
-                      [...allowed, row.dataset, FIELD_LIMIT, breakdownIds],
-                    )
+                    await db.query<DescribedRow>(CATALOG_STATEMENTS.splitBy, [
+                      ...allowed,
+                      row.dataset,
+                      FIELD_LIMIT,
+                      breakdownIds,
+                    ])
                   ).rows.map((dimension) => ({
                     name: dimension.id.slice("dimension:".length),
                     attrs: nodeAttrs.parse(dimension.attrs),
+                    described: describe(dimension, text),
                   }))
                 : undefined;
             // One decision for the metric's tags and its dimensions' tags.
@@ -1833,16 +1911,20 @@ function catalogService(
             );
             // A breakdown the query service would refuse this reader is not
             // offered: a mask that merges values, or a lineage lock.
-            const splitBy = dimensionRows
-              ?.filter(
-                ({ attrs: own }) =>
-                  policyTagState(own, names).policy_tags_lineage_untagged ===
-                    undefined &&
-                  (notesOf(own.policy_tags, own.policy_tags_unfit) ?? []).every(
-                    (note) => !note.masked || GROUPABLE_MASKS.has(note.mask),
-                  ),
-              )
-              .map(({ name }) => name);
+            const splitFields = dimensionRows?.filter(
+              ({ attrs: own }) =>
+                policyTagState(own, names).policy_tags_lineage_untagged ===
+                  undefined &&
+                (notesOf(own.policy_tags, own.policy_tags_unfit) ?? []).every(
+                  (note) => !note.masked || GROUPABLE_MASKS.has(note.mask),
+                ),
+            );
+            const splitBy = splitFields?.map(({ name }) => name);
+            const splitDescriptions = Object.fromEntries(
+              (splitFields ?? []).flatMap(({ name, described }) =>
+                described === undefined ? [] : [[name, described]],
+              ),
+            );
             const changes = generated?.changes;
             const answer = metricAnswer.parse({
               who_may_see: generated?.who_may_see ?? null,
@@ -1894,6 +1976,9 @@ function catalogService(
                 time_column: values.date,
               }),
               ...(splitBy !== undefined && { split_by: splitBy }),
+              ...(Object.keys(splitDescriptions).length > 0 && {
+                split_by_descriptions: splitDescriptions,
+              }),
               // Commit subjects are prose people wrote: a hidden metric or
               // field they name is withheld as in the documentation.
               ...(changes !== undefined && {

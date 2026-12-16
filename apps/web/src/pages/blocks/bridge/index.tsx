@@ -1,9 +1,10 @@
 import { formatValue, type NumberBrand } from "@metrics-book/charts";
 import { useQuery } from "@tanstack/react-query";
+import { CatalogMetricName } from "../../../catalog/metric/metric-name";
 import { MetricLink } from "../../../catalog/metric/sheet-link";
 import { brandQuery } from "../../../shell/brand";
 import { Loading } from "../../../shell/states";
-import { behindName, shownName } from "../../../shell/text";
+import { shownName } from "../../../shell/text";
 import { bridgeQuery } from "../guide/queries";
 import {
   answerRanges,
@@ -104,7 +105,6 @@ function Row({
       <MetricLink
         dataset={line.dataset}
         metric={line.metric}
-        title={behindName(line, line.metric)}
         className="link col-start-1 row-start-1 min-w-0 break-words"
       >
         {line.kind === "step" && (
@@ -115,7 +115,9 @@ function Row({
             {line.sign === -1 ? "−" : "+"}{" "}
           </span>
         )}
-        {shownName(line, line.metric)}
+        <CatalogMetricName dataset={line.dataset} metric={line.metric}>
+          {shownName(line, line.metric)}
+        </CatalogMetricName>
       </MetricLink>
       <svg
         data-bridge-bar

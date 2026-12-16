@@ -297,11 +297,17 @@ it("names a bridge's lines by their short names, with the full name behind each"
             : line,
         ),
       });
+      client.setQueryData(
+        treeQuery.queryKey,
+        tree([{ name: "sales", label: "Total net sales" }]),
+      );
     },
   );
   const link = block("bridge").querySelector("[data-bridge-row] a");
   expect(link?.textContent).toBe("Sales");
-  expect(link?.getAttribute("title")).toBe("Total net sales");
+  expect(link?.getAttribute("aria-description")).toBe(
+    "Total net sales: About sales",
+  );
   expect(block("bridge").textContent).toContain("Share of Sales");
 });
 
