@@ -82,13 +82,7 @@ export function blockPlugin(
         },
         open: {
           frame: true,
-          handler: pageOpener(
-            props.inputs?.link,
-            open,
-            props.inputs?.links,
-            "block",
-            arrived,
-          ),
+          handler: pageOpener(props.inputs?.link, open, props.inputs?.links),
         },
       },
       middleware: [

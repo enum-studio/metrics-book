@@ -1109,12 +1109,21 @@ file and grants no read or write operation.
   without posting. A click anywhere on the host page counts as activation,
   including a click inside the child frame. A gesture the host page still
   holds when a frame is mounted is the click that brought the person there, so
-  the frame's saves and opens are refused until it has lapsed
-  (`reports/report_calls_security_test.ts`). The host permits one action call
+  the frame's saves are refused until it has lapsed, and for five seconds at
+  the most, the time a browser holds one. A longer wait would refuse the
+  person's own clicks for as long as they kept clicking
+  (`reports/report_calls_security_test.ts`). An app's page opens wait the same
+  way. A block's page opens do not, as before this change: an open writes
+  nothing and reaches only the block's declared pages. The host permits one action call
   until that activation clears. Pending calls and further calls within the same
   activation receive the same refusal, even after the first call finishes.
   Before it posts, the host asks the person to confirm every hide and every
-  action with `confirm: true`, and any action it holds no declaration for. The
+  action with `confirm: true`, every action that calls a connection, and any
+  action it holds no declaration for. A connection action posts the script's
+  values to an origin outside the project, the one way out of a frame whose
+  `connect-src` is closed, so it is always asked about. A page names each
+  action's target, and `mb build` marks such an action `confirm` in an app's
+  list. The
   dialog is the host's, outside the frame, and shows the action, the record and
   every value from the one parsed body it then posts, each isolated against
   text direction. Cancel holds the focus and Confirm takes no press for half a

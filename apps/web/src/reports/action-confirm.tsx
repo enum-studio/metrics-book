@@ -4,8 +4,16 @@ import { SideSheet } from "../shell/side-sheet";
 import { otherPageSearch } from "../url-state";
 import type { Confirm, Save } from "./calls";
 
-/** An action as the api declares it to the reader. */
-type Declaration = { name: string; label: string; confirm?: boolean };
+/**
+ * An action as the api declares it to the reader. A page names its target; an
+ * app's list marks an action that calls a connection `confirm`.
+ */
+type Declaration = {
+  name: string;
+  label: string;
+  confirm?: boolean;
+  target?: object;
+};
 
 type Pending = Save & {
   label: string;
@@ -15,8 +23,9 @@ type Pending = Save & {
 /**
  * The confirm step for a save a script asks for. The script names the action
  * and its values, so the person reads both outside the frame before anything is
- * posted. It asks for every hide, every action with `confirm: true` and every
- * action it was given no declaration for. `dialog` must be rendered.
+ * posted. It asks for every hide, every action with `confirm: true`, every
+ * action that calls a connection, since that sends the script's values outside,
+ * and every action it was given no declaration for. `dialog` must be rendered.
  */
 export function useActionConfirm(declarations: readonly Declaration[]) {
   const [pending, setPending] = useState<Pending>();
@@ -30,7 +39,9 @@ export function useActionConfirm(declarations: readonly Declaration[]) {
   const confirm = useCallback<Confirm>((save, signal) => {
     const action = declared.current.find(({ name }) => name === save.name);
     const hide = "hide" in save.body;
-    if (action !== undefined && action.confirm !== true && !hide)
+    const outside =
+      action?.target !== undefined && "connection" in action.target;
+    if (action !== undefined && action.confirm !== true && !outside && !hide)
       return Promise.resolve(true);
     if (signal.aborted) return Promise.resolve(false);
     return new Promise<boolean>((resolve) => {

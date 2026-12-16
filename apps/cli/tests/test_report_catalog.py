@@ -302,7 +302,11 @@ def test_a_report_carries_what_it_declares_and_nothing_when_it_declares_nothing(
     entry = "{audience: [viewer], owner: data@example.com%s}"
     (tmp_path / "actions").mkdir()
     (tmp_path / "actions/log_note.yml").write_text("label: Log note\nconfirm: true\n")
-    declared = ", actions: [log_note], link: 'stores/[store]', links: ['p/[p]']"
+    # An action that calls a connection is asked about, whatever its file says.
+    (tmp_path / "actions/notify.yml").write_text(
+        "label: Notify\nconfirm: false\ntarget: {connection: crm, operation: send}\n"
+    )
+    declared = ", actions: [log_note, notify], link: 'stores/[store]', links: ['p/[p]']"
     (apps / "_meta.yaml").write_text(
         f"apps:\n  a.html: {entry % declared}\n  b.html: {entry % ''}\n"
     )
@@ -310,7 +314,10 @@ def test_a_report_carries_what_it_declares_and_nothing_when_it_declares_nothing(
         (apps / name).write_text("<!doctype html>")
     first, second = json.loads(report_catalog_json(tmp_path))["reports"]
     assert (first["actions"], first["link"], first["links"]) == (
-        [{"name": "log_note", "label": "Log note", "confirm": True}],
+        [
+            {"name": "log_note", "label": "Log note", "confirm": True},
+            {"name": "notify", "label": "Notify", "confirm": True},
+        ],
         "stores/[store]",
         ["p/[p]"],
     )

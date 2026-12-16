@@ -115,8 +115,15 @@ it("saves and opens nothing on the click that brought the person to the app, and
       "app load save: This action requires transient user activation on the page",
     );
     expect(posted).toEqual([]);
-    // Once the click that brought them has lapsed, their own click saves.
-    await person.page.waitForTimeout(5_500);
+    // Their own clicks are refused while the click that brought them can still
+    // be live, and no longer: clicking on does not keep the refusal alive.
+    await person.page.waitForTimeout(1_500);
+    await person.save();
+    await person.heard(
+      "app save: This action requires transient user activation on the page",
+    );
+    expect(posted).toEqual([]);
+    await person.page.waitForTimeout(4_000);
     await person.save();
     await person.heard("app save: done");
     expect(posted).toEqual(["/api/v1/actions/add_note"]);

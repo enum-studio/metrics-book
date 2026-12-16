@@ -27,6 +27,7 @@ const APP = `<!doctype html><body><script>
   });
   button("Hide", () => call("hide", save("add_note", {record_id: "r-1", hide: true})));
   button("Open", () => call("open", () => mb.open("A", "people/[member]")));
+  button("Send", () => call("send", save("send_crm", {entity_key: "P-6", fields: {}})));
   button("Elsewhere", () => call("elsewhere", () => mb.open("A", "admin/people")));
   button("Away", () => call("away", () => mb.open("https://example.com")));
   button("Once", () => call("once", save("flag", {entity_key: "P-4", fields: {}})));
@@ -81,6 +82,7 @@ const PAGE = `<!doctype html><body><div id="root"></div><script type="module">
   const actions = [
     {name: "add_note", label: "Add note", confirm: false},
     {name: "flag", label: "Flag product", confirm: true},
+    {name: "send_crm", label: "Send to the CRM", confirm: false, target: {connection: "crm", operation: "send"}},
   ];
   new MutationObserver((records) => {
     for (const node of records.flatMap((record) => [...record.addedNodes]))
@@ -251,6 +253,17 @@ it("lets an HTML app save only what it declares, from a click, after the person 
     expect(posted).toEqual([saved, flagged, once]);
     await answer("Cancel");
     await heard("app forge: The person did not confirm this save");
+    expect(posted).toEqual([saved, flagged, once]);
+
+    // An action that calls a connection asks, whatever it says about itself.
+    await rest();
+    await click("Send");
+    await dialog.waitFor();
+    await answer("Cancel");
+    await heard(
+      "app confirm disabled: true",
+      "app send: The person did not confirm this save",
+    );
     expect(posted).toEqual([saved, flagged, once]);
 
     await click("Elsewhere");

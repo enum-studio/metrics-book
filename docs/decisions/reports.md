@@ -570,8 +570,9 @@ page that holds the session:
 1. refuses an action the app does not declare;
 2. refuses without the person's recent click on the page, and runs one action
    at a time, as for a block;
-3. asks the person to confirm an action declared `confirm: true`, and every
-   request that hides a record, in a dialog of its own that names the action,
+3. asks the person to confirm an action declared `confirm: true`, every action
+   that calls a connection, since it sends the script's values outside, and
+   every request that hides a record, in a dialog of its own that names the action,
    the record and every value;
 4. posts to `POST /api/v1/actions/{name}` with the person's session, where
    Cerbos decides, the database checks the input and `audit_event` records, as

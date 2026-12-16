@@ -80,11 +80,13 @@ apps:
 project does not declare (`report.unknown_action`) and a page that is not an
 entity page (`report.unknown_page`).
 
-- Before it saves, the app shows the person a confirm dialog for every hide and
-  every action with `confirm: true`. The script gets an error when they cancel.
-  Set `confirm: true` on an action whose mistake costs something.
-- One save runs per click. A save or a link at load is refused, also in the
-  first seconds after the click that brought the person to the app.
+- Before it saves, the app shows the person a confirm dialog for every hide,
+  every action that calls a connection and every action with `confirm: true`.
+  The script gets an error when they cancel. Set `confirm: true` on an action
+  whose mistake costs something.
+- One save runs per click. A save or a link at load is refused. A save, and in
+  an app a link, is also refused in the first five seconds after the click that
+  brought the person there.
 - A person's roles still decide each save, and each one is audited. Someone who
   is not signed in saves nothing, and neither does a report preview.
 - A save does not refresh the app's numbers. Show what was saved yourself, and

@@ -57,23 +57,29 @@ function releaseActivation() {
   else actionPending = false;
 }
 
+// How long a browser holds a gesture, so how long the arrival click can be live.
+const GESTURE_MS = 5_000;
+
 /**
  * A gesture the host page still holds when a frame is drawn is the click that
  * brought the person there, not one made in the frame, so a script would save
  * or open at load with it. Call this when the frame is mounted; the answer
- * turns true once that gesture has lapsed.
+ * turns true once that gesture has lapsed, and after five seconds at the
+ * latest: the person's own clicks renew the gesture and must not be refused for
+ * as long as they keep clicking.
  */
 export function pastArrival(): () => boolean {
   // Outside a browser there is no gesture to hold.
   const held = () =>
     "userActivation" in navigator && navigator.userActivation.isActive;
   let arriving = held();
+  const until = performance.now() + GESTURE_MS;
   const wait = () => {
     if (held()) requestAnimationFrame(wait);
     else arriving = false;
   };
   if (arriving) requestAnimationFrame(wait);
-  return () => !arriving;
+  return () => !arriving || performance.now() >= until;
 }
 
 /**
