@@ -52,3 +52,9 @@
 [data-kpi-tile]:has(> .rows-button) [data-kpi-label] {
   padding-inline-end: 1.75rem;
 }
+
+/* On a card a long column name wraps, so a key or a date beside it, which
+   never breaks, keeps its room. */
+[data-rows-panel] .data-table tr.data-row {
+  grid-template-columns: fit-content(45%) minmax(0, 1fr);
+}
