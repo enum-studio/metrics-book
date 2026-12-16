@@ -17,30 +17,52 @@ import {
   loadReportDatasets,
   definitionQuery,
   reportQuery,
+  type Definition,
   type Report,
 } from "./data";
 import { ownFontsQuery, withOwnFonts } from "./fonts";
+import { useActionConfirm, useOpenPage } from "./action-confirm";
+import { appPlugin } from "./calls";
 import { mountReport, type Datasets } from "./host";
+import { usePageViewer } from "../pages/viewer";
 import "./reports.css";
+
+/** What the app's `_meta.yaml` entry lets its script run and open. */
+type Calls = Pick<Definition, "actions" | "link" | "links">;
+const NO_ACTIONS: NonNullable<Calls["actions"]> = [];
 
 export function ReportFrame({
   html,
   brand,
   datasets,
   title,
+  calls,
 }: {
   html: string;
   brand: NumberBrand;
   datasets: Datasets;
   title: string;
+  calls: Calls;
 }) {
   const frame = useRef<HTMLIFrameElement>(null);
   const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState<Error>();
   const theme = useShownTheme();
   const mounted = useRef<ReturnType<typeof mountReport>>(undefined);
+  const declared = calls.actions ?? NO_ACTIONS;
+  const { link, links } = calls;
+  // Only a signed-in person saves; wait to know who reads before drawing.
+  const viewer = usePageViewer(declared.length > 0);
+  const signedIn = viewer != null && viewer !== "anonymous";
+  const actions = useMemo(
+    () => (signedIn ? declared.map(({ name }) => name) : []),
+    [declared, signedIn],
+  );
+  const waiting = viewer === undefined;
+  const open = useOpenPage();
+  const { confirm, dialog } = useActionConfirm(declared);
   useEffect(() => {
-    if (!loaded) return;
+    if (!loaded || waiting) return;
     const body = frame.current?.contentDocument?.body;
     if (!body) {
       setError(new Error("Report frame unavailable"));
@@ -54,18 +76,33 @@ export function ReportFrame({
       title,
       false,
       brand,
+      undefined,
+      appPlugin({ actions, link, links, open, confirm }),
     );
     return () => {
       mounted.current?.unmount();
       mounted.current = undefined;
     };
-  }, [loaded, html, datasets, title, brand]);
+  }, [
+    loaded,
+    waiting,
+    html,
+    datasets,
+    title,
+    brand,
+    actions,
+    link,
+    links,
+    open,
+    confirm,
+  ]);
   useEffect(() => {
     mounted.current?.setTheme(theme);
   }, [theme, loaded]);
   return (
     <>
       {error ? <ErrorState error={error} /> : null}
+      {dialog}
       <iframe
         ref={frame}
         title="Report host"
@@ -147,6 +184,7 @@ export default function ReportPage() {
         title={data.label}
         html={drawn}
         datasets={datasets.data}
+        calls={definition.data}
       />
     </main>
   );

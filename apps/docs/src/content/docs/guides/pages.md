@@ -153,7 +153,7 @@ Sections and blocks appear in file order. A section has a `blocks` list and can 
 
 - For a guide, set `kind: guide` and combine `prose`, `areas`, `metrics`, `metric_card`, `metric_list`, `equation`, `naming` or `glossary`. The default kind is `dashboard`, the file's word for a data app.
 - For entity details, use `statement` to show a display label and `records` to show attached notes and their history.
-- For a custom chart, add `draw: step_chart` to a supported built-in block and create `blocks/step_chart.js`. The script draws the data supplied by that block. For SDK queries, use a `custom` block with `script` and an explicit `datasets` list. The frame receives `Anfra.block` and `Anfra.theme` from the query engine's SDK, and Metrics Book's own `mb`. `mb.action(name, body)` runs an action and `mb.open(key)` opens a Page; `Anfra.block.action` and `Anfra.block.open` still work and do the same. The host checks reads and only bridges actions declared on that Page.
+- For a custom chart, add `draw: step_chart` to a supported built-in block and create `blocks/step_chart.js`. The script draws the data supplied by that block. For SDK queries, use a `custom` block with `script` and an explicit `datasets` list. The frame receives `Anfra.theme` from the query engine's SDK, and `Anfra.block` and `mb` from Metrics Book. `mb.action(name, body)` runs an action and `mb.open(key)` opens a Page; `Anfra.block.action` and `Anfra.block.open` still work and do the same. The host checks reads and only bridges actions declared on that Page.
 - To let a `custom` block open an entity Page, such as a row's full profile, give it `link: stores/[store]`. When a person clicks, the script calls `mb.open(key)`, and the app opens that Page for the key at its own address, with the current filters, so the address can be copied and Back returns. The script chooses the key and never the Page or an address. To open more than one kind of Page, list the others in `links:` and call `mb.open(key, "people/[member]")`, the Page written exactly as declared; any other Page is refused. A `table` or `map` with a `link` and `draw` has the same call.
 - To draw several `custom` blocks with one script, give each block its own `settings`: up to 16 plain values the script reads as data in `Anfra.block.inputs.settings`. A value is text, a number, true or false, or a list of up to 12 of them. Text written as a model or dataset, a dot and a name must name a field or metric it has, or `mb check` refuses it with `blocks.unknown_field`. Everyone who may see the block can read its settings, so write no secret there. A dataset the script queries still goes in `datasets`. A program that reads the Page from the API gets the settings as a list of `name` and `value`.
 
@@ -167,6 +167,19 @@ Sections and blocks appear in file order. A section has a `blocks` list and can 
   ```js
   const { rows, metric, floor } = Anfra.block.inputs.settings;
   ```
+- For an application of its own, such as a list with a search and profiles that open over it, set `layout: fill` on the Page. Its one `custom` block then fills the window beside the menu, from edge to edge and to the bottom of the window. One slim bar above it holds the title, the tabs, the filters and the Page's buttons; the subtitle opens from the (?) beside the title, and the questions open from a button.
+
+  ```yaml
+  page: Products
+  subtitle: Every product, its sales and who buys it.
+  layout: fill
+  filters: [period, {name: country, show: always}]
+  sections:
+    - blocks:
+        - custom: {script: products, datasets: [sales], height: 900}
+  ```
+
+  Such a Page holds one section with that one block; `mb check` refuses anything beside it with `pages.fill_layout`. The Page itself does not scroll, so the script does: set `html, body {height: 100%; margin: 0}`, let the parts that can be long scroll on their own, and draw no border or rounded corners around the whole. The frame follows the window, from 1920 px wide down to a phone, so use media queries as on any Page. In a window too short for the bar and 320 px, the Page scrolls instead. `height` counts only where there is no window to fill: a PDF, a PowerPoint, a preview, Present and a block in a person's space.
 - For a report drawn as one sheet, give the `custom` block a `height` in pixels (160 to 2000, 320 without one) and set `exports: [pdf]` on the Page. Its header then shows a `Download PDF` button in place of the Export menu. The PDF is A4 with 24 px around the Page, so under a one-line Page title a block of 1008 px fills the first page and nothing runs over.
 
   ```yaml
@@ -390,7 +403,7 @@ Anyone who can sign in, and any visitor where you allow anonymous access, can re
 
 In the ecommerce project, open **Orders** under **Operational**. Its table in `pages/operations/orders.yml` has `link: operations/[order]` and lists `add_order_note` under `actions`. The row opens `pages/operations/[order].yml` using the stable order key. The detail Page's `statement` shows the human-readable order number and its `records` block displays note history.
 
-To build a similar flow, put the record type and its stable key in `records/TYPE.yml`. Declare the form fields, role list and record target in `actions/NAME.yml`. Set `confirm: true` to ask for confirmation when the reader submits the form. It defaults to false. Reference that action by file stem in the Page. The caller needs the action's role and the required entity data and record access. The ecommerce action is available to `admin` and `sales_viewer` with the required access. Open a sample order and use the last segment of its Page URL, decoded as needed, in place of `ORDER_KEY` below.
+To build a similar flow, put the record type and its stable key in `records/TYPE.yml`. Declare the form fields, role list and record target in `actions/NAME.yml`. Set `confirm: true` to ask for confirmation when the reader submits the form, or when a script runs the action with `mb.action`. It defaults to false. Reference that action by file stem in the Page. The caller needs the action's role and the required entity data and record access. The ecommerce action is available to `admin` and `sales_viewer` with the required access. Open a sample order and use the last segment of its Page URL, decoded as needed, in place of `ORDER_KEY` below.
 
 ```sh
 mb actions list --json
@@ -408,4 +421,24 @@ Dry-run applies server authorization and input checks and writes a dry-run audit
 
 ## Build a custom HTML report
 
-An HTML app is a data app in one HTML file under `semantic/apps/`, built with anfra's Data App SDK. It reads metrics; it cannot save anything or open another page. [Data apps](/docs/features/data-apps/) compares it with a page. List it in the nearest `_meta.yaml` with its name, order, audience and owner. Add a nonempty description in the HTML head. Use `mb help reports` for the SDK, metadata and palette rules, then run `mb fmt` and `mb check`. The check compiles the report's declared queries and filters. After deployment, `mb reports list --json` lists reports your credential can see. `mb reports preview PATH --theme dark --out report.png --json` downloads a stored PNG for an eligible audience role. Use the report path including `.html`. See [report interactions](/docs/concepts/report-interactions/).
+An HTML app is a data app in one HTML file under `semantic/apps/`, built with anfra's Data App SDK. It reads metrics, and [saves or opens only what it declares](#save-and-open-from-an-html-app). [Data apps](/docs/features/data-apps/) compares it with a page. List it in the nearest `_meta.yaml` with its name, order, audience and owner. Add a nonempty description in the HTML head. Use `mb help reports` for the SDK, metadata and palette rules, then run `mb fmt` and `mb check`. The check compiles the report's declared queries and filters. After deployment, `mb reports list --json` lists reports your credential can see. `mb reports preview PATH --theme dark --out report.png --json` downloads a stored PNG for an eligible audience role. Use the report path including `.html`. See [report interactions](/docs/concepts/report-interactions/).
+
+### Save and open from an HTML app
+
+Declare what the app saves and opens in its `_meta.yaml` entry:
+
+```yaml
+apps:
+  product-desk.html:
+    name: Product desk
+    order: 1
+    audience: [viewer]
+    owner: sales@example.com
+    actions: [add_product_note]
+    link: "products/[product]"
+    links: ["stores/[store]"]
+```
+
+The script calls `mb.action("add_product_note", {entity_key, fields})` and `mb.open(key)`, or `mb.open(key, "stores/[store]")`. These are the calls a `custom` block has on a Page. Both take a person's click. In both, the app asks the person to confirm every hide, every action that calls a connection and every action with `confirm: true`, then posts to the same action service as every other save: the person's roles decide it and it is audited. Someone who is not signed in saves nothing.
+
+A `<form>` does not submit inside the frame, so save from a button's click (`type="button"`). A refused save rejects with a message the app can show.

@@ -7,6 +7,8 @@ import type { Dataset } from "../catalog/dataset/queries";
 
 export type Report =
   paths["/api/v1/reports"]["get"]["responses"][200]["content"]["application/json"][number];
+export type Definition =
+  paths["/api/v1/reports/{path}/definition"]["get"]["responses"][200]["content"]["application/json"];
 export const reportsQuery = queryOptions({
   queryKey: ["reports"],
   queryFn: () => read(api.GET("/api/v1/reports")),

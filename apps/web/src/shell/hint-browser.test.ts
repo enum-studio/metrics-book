@@ -280,6 +280,8 @@ it("says what a heading means, moves nothing, and closes the moment the pointer 
         ),
       ].map((each) => JSON.stringify(each.getBoundingClientRect())),
     );
+  // A font that arrives late changes every width on the page.
+  await page.evaluate(() => document.fonts.ready.then(() => undefined));
   const before = await places();
   const name = sort.locator(".explained-name");
   const look = () =>

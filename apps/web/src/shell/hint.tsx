@@ -63,6 +63,11 @@ export function useTopLayer(
       event.stopPropagation();
       close();
     };
+    // A press inside a frame tells this document nothing but that it lost focus.
+    const toFrame = () => {
+      if (document.activeElement instanceof HTMLIFrameElement) close();
+    };
+    window.addEventListener("blur", toFrame);
     window.addEventListener("resize", follow);
     window.addEventListener("scroll", follow, true);
     document.addEventListener("pointerdown", outside, true);
@@ -70,6 +75,7 @@ export function useTopLayer(
     return () => {
       if (closeShown === close) closeShown = null;
       resized?.disconnect();
+      window.removeEventListener("blur", toFrame);
       window.removeEventListener("resize", follow);
       window.removeEventListener("scroll", follow, true);
       document.removeEventListener("pointerdown", outside, true);

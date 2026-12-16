@@ -66,10 +66,14 @@ export function Popover({
     () => open && window.matchMedia(SHEET_QUERY).matches,
     [open],
   );
-  // Nothing outside a part of the page in full screen shows over it.
+  // Nothing outside an open dialog or a part of the page in full screen shows
+  // over it, and what is outside a dialog takes no click.
   const host = useMemo(
     () =>
-      (open && document.querySelector("[data-fills-screen]")) || document.body,
+      (open &&
+        ([...document.querySelectorAll("dialog[open]")].at(-1) ??
+          document.querySelector("[data-fills-screen]"))) ||
+      document.body,
     [open],
   );
   const titleId = useId();
@@ -127,11 +131,17 @@ export function Popover({
         attributes: true,
         attributeFilter: ["data-material-layer"],
       });
+    // A press inside a frame tells this document nothing but that it lost focus.
+    const toFrame = () => {
+      if (document.activeElement instanceof HTMLIFrameElement) close.current();
+    };
+    window.addEventListener("blur", toFrame);
     window.addEventListener("resize", follow);
     window.addEventListener("scroll", follow, true);
     document.addEventListener("pointerdown", outside);
     return () => {
       layers.disconnect();
+      window.removeEventListener("blur", toFrame);
       window.removeEventListener("resize", follow);
       window.removeEventListener("scroll", follow, true);
       document.removeEventListener("pointerdown", outside);

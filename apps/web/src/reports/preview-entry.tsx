@@ -6,6 +6,7 @@ import {
 import { useEffect, useRef } from "react";
 import { createRoot } from "react-dom/client";
 import { ownFontsQuery, withOwnFonts } from "./fonts";
+import { noAppCalls } from "./calls";
 import { mountReport } from "./host";
 import { loadReportDatasets, definitionQuery, reportQuery } from "./data";
 import { previewParameters } from "./preview-parameters";
@@ -54,6 +55,9 @@ function Preview() {
         content.data.report.label,
         true,
         content.data.definition.brand,
+        undefined,
+        // A preview is a picture: a script's saves and links are refused.
+        noAppCalls(),
       );
     };
     iframe.addEventListener("load", mount);
