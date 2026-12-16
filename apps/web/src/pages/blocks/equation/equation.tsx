@@ -2,6 +2,7 @@ import { useQueries, useQuery } from "@tanstack/react-query";
 import { Fragment, useCallback, useState, type ReactNode } from "react";
 import { treeQuery, type Tree } from "../../../api/catalog";
 import { metricQuery, operands } from "../../../catalog/metric/queries";
+import { MetricName } from "../../../catalog/metric/metric-name";
 import { MetricLink } from "../../../catalog/metric/sheet-link";
 import { Loading } from "../../../shell/states";
 import { sentence } from "../../../shell/text";
@@ -53,12 +54,13 @@ export function EquationContent({
       >
         <MetricLink
           {...target}
-          title={name}
           // On a phone the whole card is the link's target (equation.css); side by
           // side, the label takes the slack so every card's value sits level.
           className={`equation-link md:mb-auto ${result ? "font-semibold text-ink" : "text-accent"}`}
         >
-          {operand?.label ?? sentence(name)}
+          <MetricName tree={tree} {...target}>
+            {operand?.label ?? sentence(name)}
+          </MetricName>
         </MetricLink>
         {figure?.(target, result)}
       </div>
