@@ -276,9 +276,13 @@ query results share one principal; their CSV URL
 uses the normal result route and needs no minted credential. Browser theme
 stays in local storage. The required `anonymous_access` check cannot be named
 in `checks.off` and runs on every change when the file exists. It compares all
-files under pipelines, transform, semantic, access/policies, jobs, terms and brand byte for
-byte with the installed sample template or mb init, including the full report palette
-block from the shipped template. It requires the default DuckDB warehouse,
+files under pipelines, transform, semantic, access/policies, jobs, terms, brand and
+palettes byte for byte with the installed sample template or mb init, including the full
+report palette block from the shipped template. The brand is one of two exact states:
+the default, with no file under brand or palettes, or the look the installed template
+ships, with stack.yml's `brand` and `palette` equal to it and every look file equal to its
+bytes. One changed setting loses the look's files too, so no part of it can be mixed
+with a project's own words, pictures or colours. It requires the default DuckDB warehouse,
 no search provider and no project secret declarations, including paid keys.
 A project-added filler line or a project that removed the sample refuses
 anonymous access.

@@ -1,0 +1,38 @@
+# template: ecommerce@1
+# The sample shop's look. `mb templates install` leaves it out, so a project
+# keeps its own brand; `mb templates look ecommerce` puts it on. `brand` and
+# `palette` become those keys of stack.yml, and the files under brand/ and
+# palettes/ here land in the same folders of the project.
+#
+# The fonts are @fontsource/figtree 5.3.1 and @fontsource/fraunces 5.3.2, latin
+# subset, under the SIL Open Font License beside them. sign-in.jpg is our own
+# drawing, made for this template.
+palette: ecommerce
+brand:
+  fonts:
+    text: { family: Figtree, files: "brand/fonts/figtree-*" }
+    numbers: text
+    display:
+      { family: Fraunces, files: "brand/fonts/fraunces-*", fallback: serif }
+    labels: { font: text, case: upper, tracking: 0.06 }
+  radius: { card: 20, chip: pill, nav_item: 12, control: 12, button: pill }
+  shadow: { card: tinted }
+  density: comfortable
+  components:
+    rail: { style: light, items: large }
+    nav_item: { style: filled }
+    page: { inset: none }
+    kpi_tiles: { layout: cards, change: inline, label: dotted }
+    segmented: { style: pills }
+    section_titles:
+      numbered: true
+      number_font: display
+      number_style: italic
+      number_colour: muted
+    strip: { style: gradient }
+    sign_in:
+      headline: "Every sale,\nevery season."
+      line: The shop's numbers in one place, defined once and read by everyone.
+      inset: none
+      image: brand/sign-in.jpg
+      position: "45% 40%"
