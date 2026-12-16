@@ -3,7 +3,7 @@
 The core pins anfra 0.26.0. The image's multi-platform digest is
 `sha256:cff3e481e5af45c44f47a4e55dd6fd0fdf020667e0968b9ba5f4d049cb5557e5`.
 Why 0.26.0, and what it changes: [upgrade_0_26.md](anfra/upgrade_0_26.md).
-The SDK is at 0.25.1 until its release is a day old, and then follows.
+The SDK is at 0.26.0 too.
 The earlier measurements below describe 0.14.2 unless dated otherwise.
 
 ## Comparing the numbers across a pin change, 16 December 2026

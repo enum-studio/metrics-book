@@ -144,8 +144,14 @@ it.each([
       expect(narrowed).toEqual(picked);
       expect(bodies.at(-1)).toMatchObject({
         input: {
-          filters: [],
-          conditions: [{ expr: expect.stringMatching(/^or\(/) as string }],
+          filters: [
+            {
+              or: Array<unknown>(2).fill({
+                filters: expect.any(Array) as unknown,
+              }),
+            },
+          ],
+          conditions: [],
         },
       });
       expect(problems).toEqual([]);

@@ -27,7 +27,8 @@ const orFilter = z.strictObject({
 const filterList = z.array(z.union([fieldFilter, orFilter])).max(100);
 
 /**
- * The most filters and values the groups of one query may hold together.
+ * The most `or` groups, and filters and values inside them, one query may
+ * hold together.
  * anfra compiles every one of them into the SQL, and the schema's own limits
  * multiply to a hundred million.
  */
@@ -39,7 +40,7 @@ const part = (value: unknown, key: string): unknown =>
     ? (value as Record<string, unknown>)[key]
     : undefined;
 
-/** Filters and values inside the groups, counted no further than the limit. */
+/** The groups with their filters and values, counted no further than the limit. */
 function groupedParts(filters: unknown[]): number {
   let parts = 0;
   for (const filter of filters)
@@ -66,7 +67,7 @@ const filters = z.preprocess((value, context) => {
   if (given.length > 100 || groupedParts(given) > MAX_GROUPED_PARTS) {
     context.addIssue({
       code: "custom",
-      message: `At most 100 filters, and ${String(MAX_GROUPED_PARTS)} filters and values inside their or groups`,
+      message: `At most 100 filters, and ${String(MAX_GROUPED_PARTS)} or groups, filters and values inside them`,
     });
     return z.NEVER;
   }

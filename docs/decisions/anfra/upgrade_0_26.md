@@ -152,10 +152,15 @@ numbers comparison under Checks.
 ## The SDK and its cross-filters
 
 `@holistics/anfra-sdk` 0.26.0 was published on 15 December at 12:36 UTC. The
-release-age rule ([dependencies.md](../dependencies.md)) let it in a day later,
-with no exception. Until then SDK 0.25.1 ran against server 0.26.0. That skew
-was harmless: the api uses only the SDK's types, and the report frame talks to
-our api, never to anfra.
+release-age rule ([dependencies.md](../dependencies.md)) holds a package back for
+a day. The maintainer approved taking this one version four hours early, on
+16 December. Before that we checked that npm's signatures and the build
+attestation verify, that anfra's release workflow built it from its `v0.26.0` tag
+as it built 0.25.1, and that it brings no other new package and no install
+script. The exception was for that one install; none is left in the repository.
+
+Until then SDK 0.25.1 ran against server 0.26.0. That skew was harmless: the api
+uses only the SDK's types, and the report frame talks to our api, never to anfra.
 
 **The SDK changes what a report sends.** When a reader picks rows that filters
 by field cannot say, such as Denmark in January and Sweden in March, 0.25.1
@@ -171,17 +176,18 @@ condition left to the SDK. A person with row rules gains by it: a picked value
 with a `$` was refused in a condition and is data in a filter. Every other pick
 gave them the same answer in both forms (9 kinds, 16 December).
 
-anfra 0.26.0 fails with an internal error on a value holding a U+2028 line
-separator, in any filter. That is anfra's to fix.
+anfra 0.26.0 fails with an internal error on a value holding a U+2028 or U+2029
+line separator, in any filter (holistics/anfra#230).
 
 - **Every check reads inside the groups.** `fieldFilters` in
   `apps/api/src/semantic/query-input.ts` lists each filter with its place. The
   native function scan, the row rule scan, the long constant scan and the
   masking proof read them there.
-- **The groups have a size.** At most 10,000 filters and values together,
+- **The groups have a size.** At most 10,000 groups, filters and values together,
   counted before anything else reads them. On the 12-CPU test server anfra
   compiled 2,000 groups of two filters, the limit, in 5 seconds and 100 groups
-  in 0.4. Five conditions of 100,000 characters, half of what the api takes,
+  in 0.4. The slowest shape we found, 9,800 `is_null` filters, took 7 on a busier
+  server. Five conditions of 100,000 characters, half of what the api takes,
   needed 14.
 - **A row rule stays outside.** The api adds a person's rules as filters of
   their own beside the `or`, so a group can only narrow what the rules leave.

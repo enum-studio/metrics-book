@@ -1108,8 +1108,8 @@ file and grants no read or write operation.
   that arrive, so a chunked body and a `Content-Length` that understates the
   body get 413 `body_too_large` at the first byte over, before any route
   reads it; a `Content-Length` over the limit is refused unread.
-  Inside that limit a query's `or` groups hold at most 10,000 filters and
-  values together, counted before the schema reads them
+  Inside that limit a query holds at most 10,000 `or` groups, filters and
+  values inside them together, counted before the schema reads them
   (`apps/api/src/semantic/query-input.ts`): its own limits multiply, and a
   refused megabyte of nested filters held more memory than the api has.
 - Rate limits per address on sign-in, token and device routes, Better Auth's,
@@ -7024,7 +7024,7 @@ guard in Phase 7.
     misparses, for the writer and the lister alike. A step already had anfra's
     DuckDB parse its Parquet, in the same read-only container; the native file
     reader is other code in the same library. The worker's checks run on the
-    pinned DuckDB 1.5.6, the version anfra 0.25.1 runs too. The file is in
+    pinned DuckDB 1.5.6, the version anfra 0.26.0 runs too. The file is in
     DuckDB's 1.5 format, and a test refuses a format newer than the version
     anfra's probe recorded.
   - The record holds the copy's size and SHA-256, worked out over the bytes the
