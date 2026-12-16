@@ -217,10 +217,64 @@ it("names each container's state when they differ", async () => {
   expect(explained(panel)).toEqual([]);
 });
 
+it("names the container without a hint beside one that has it, and the one that never reports", async () => {
+  const [key] = ROWS.filter(({ name }) => name === "OPENAI_API_KEY");
+  const [none] = ROWS.filter(({ name }) => name === "ALERT_SLACK_WEBHOOK_URL");
+  if (!key || !none) throw new Error("Missing fixture");
+  const unknown = none.containers.flatMap((held) => [
+    { ...held, container: "jobs" },
+    held,
+  ]);
+  await showSecrets({
+    list: list({ secrets: [key, { ...none, containers: unknown }] }),
+    hints: {
+      hints: { OPENAI_API_KEY: [{ container: "api", hint: "m4TA" }] },
+    },
+  });
+  expect(facts(openSecret("OPENAI_API_KEY"))["Last four"]).toBe(
+    "api | …m4TA | jobs | No hint",
+  );
+  const alert = openSecret("ALERT_SLACK_WEBHOOK_URL");
+  expect(facts(alert).Status).toBe(
+    "jobs | Not reported | alertmanager | Not reported",
+  );
+  expect(explained(alert)).toEqual([
+    "alertmanager does not report. Ask whoever runs the server.",
+  ]);
+});
+
+it("closes the panel back to its row, and for good when its secret leaves the list", async () => {
+  const { answers, client } = await showSecrets();
+  const name = "SOURCES__SHOP__ACCESS_TOKEN";
+  const closer =
+    openSecret(name).querySelector<HTMLElement>("[aria-label=Close]");
+  act(() => {
+    closer?.click();
+  });
+  expect(document.querySelector("dialog")).toBeNull();
+  expect(document.activeElement?.id).toBe(`secret-${name}`);
+
+  openSecret(name);
+  for (const secrets of [ROWS.filter((each) => each.name !== name), ROWS]) {
+    answers.list = list({ secrets });
+    await act(async () => {
+      await client.invalidateQueries({ queryKey: ["secrets"] });
+      await new Promise((resolve) => setTimeout(resolve, 5));
+    });
+    expect(document.querySelector("dialog")).toBeNull();
+  }
+});
+
 it("has no Last four column when no secret shows any", async () => {
   await showSecrets({ hints: { hints: { AUTH_SECRET: [] } } });
   expect(heads()).not.toContain("Last four");
-  expect(facts(openSecret("AUTH_SECRET"))["Last four"]).toBeUndefined();
+  const panel = openSecret("AUTH_SECRET");
+  expect(facts(panel)["Last four"]).toBe("No hint");
+  expect(explained(panel)).toContain(
+    "Only secrets marked as a vendor token show their last four characters.",
+  );
+  // This person may not see any of it.
+  expect(facts(openSecret("OPENAI_API_KEY"))["Last four"]).toBeUndefined();
 });
 
 it("calls a rotation overdue only when the api says it is due", async () => {
@@ -261,7 +315,7 @@ it("gives a container without a value no line under Last four", async () => {
   expect(cells("OPENAI_API_KEY")["Last four"]).toBe("…x7Qa");
 });
 
-it("words each state and date as the spec does", async () => {
+it("words each state and date", async () => {
   await showSecrets();
   expect(cells("SOURCES__ADS__DEVELOPER_TOKEN").Status).toBe("Missing");
   expect(cells("SOURCES__ADS__DEVELOPER_TOKEN")["Replace by"]).toBe("");
@@ -291,11 +345,12 @@ it("says in the panel why a date may be wrong and who does not report", async ()
   });
   expect(explained(auth)).toEqual([
     "The first report already had this value, so it may be older. It may have been replaced on 10 December 2026.",
+    "Only secrets marked as a vendor token show their last four characters.",
   ]);
   const alert = openSecret("ALERT_SLACK_WEBHOOK_URL");
   expect(facts(alert).Status).toBe("Not reported");
   expect(explained(alert)).toEqual([
-    "This container does not report. Ask whoever runs the server.",
+    "alertmanager does not report. Ask whoever runs the server.",
   ]);
   expect(facts(openSecret("HOST_ONLY_KEY"))).toEqual({
     Status: "Held on the server",
@@ -319,7 +374,7 @@ it("shows how to get a secret as text, and links only an https address", async (
       ? {
           ...each,
           how_to_get:
-            "Ask for it at http://plain.example.com or javascript:alert(1) or <b>this</b> or https://admin.example.com@evil.example/x or https://\u0430dmin.example.com/x",
+            "Ask for it at http://plain.example.com or javascript:alert(1) or <b>this</b> or https://admin.example.com@evil.example/x or https://\u0430dmin.example.com/x or https://login.example.co`m/tokens`",
         }
       : each,
   );
@@ -384,6 +439,21 @@ it.each([
       ["words", "and paste it."],
     ],
   ],
+  [
+    "Open `settings`, then run `mb x y`.",
+    [
+      ["words", "Open `settings`, then run"],
+      ["command", "mb x y"],
+    ],
+  ],
+  [
+    "Give it `read_orders`, `read_products` and `read_all`.",
+    [["words", "Give it `read_orders`, `read_products` and `read_all`."]],
+  ],
+  // What nobody sees is never offered to copy.
+  ["`mb\u200b x`", [["words", "`mb\u200b x`"]]],
+  ["`mb \u202ex`", [["words", "`mb \u202ex`"]]],
+  ["`mb x\rmb y`", [["words", "`mb x\rmb y`"]]],
   ["An odd ` mark stays", [["words", "An odd ` mark stays"]]],
 ])("splits %j into words and commands", (text, steps) => {
   expect(
@@ -447,6 +517,11 @@ it("tells one login per market apart by its market, together and missing first",
     "Saudi Arabia Shop password",
     "Shop access token",
   ]);
+  // The panel is headed by the same words as its row.
+  expect(
+    openSecret("SOURCES__SHOP__SAUDI_ARABIA__PASSWORD").querySelector("h2")
+      ?.textContent,
+  ).toBe("Saudi Arabia Shop password");
 });
 
 it("tells a stale report from another version and from no report yet", async () => {

@@ -9,30 +9,36 @@ const SPELLINGS: Readonly<Record<string, string>> = {
   crm: "CRM",
   github: "GitHub",
   hmac: "HMAC",
+  json: "JSON",
   jwk: "JWK",
+  oidc: "OIDC",
   openai: "OpenAI",
+  pgpassword: "Postgres password",
   smtp: "SMTP",
   victoriametrics: "VictoriaMetrics",
 };
 
 /** Words that say what a value is, never whose it is. */
 const FIELD =
-  /^(?:access|api|app|auth|bearer|client|consumer|credentials|customer|database|developer|drivername|host|id|key|login|password|port|private|public|refresh|secret|signing|token|url|user|username|webhook)$/u;
+  /^(?:access|account|api|app|auth|bearer|client|consumer|credentials|customer|database|developer|drivername|dsn|email|host|id|json|key|login|password|port|private|public|refresh|role|schema|secret|signing|token|url|user|username|warehouse|webhook)$/u;
 
 /** At least this many alike before a list tells them apart by what differs. */
 const ALIKE = 3;
 
 /** SOURCES__SHOP__ACCESS_TOKEN as shop, access, token: its group says it is a pipeline's. */
 function wordsOf(name: string) {
-  const words = name
-    .replace(/^(?:SOURCES|DESTINATION)__|^DBT_ENV_SECRET_/u, "")
+  const own = name.replace(/^(?:SOURCES|DESTINATION)__|^DBT_ENV_SECRET_/u, "");
+  const words = own
     .toLowerCase()
     .split(/_+/u)
     .filter((word) => word !== "");
-  // dlt's own level between a destination and its field says nothing.
+  // dlt's own level between a source and its field says nothing.
   return words.filter(
     (word, index) =>
-      word !== "credentials" || index === 0 || index === words.length - 1,
+      own === name ||
+      word !== "credentials" ||
+      index === 0 ||
+      index === words.length - 1,
   );
 }
 
@@ -51,6 +57,15 @@ const spell = (words: readonly string[]) =>
 /** "Shop access token" for SOURCES__SHOP__ACCESS_TOKEN. */
 export const secretTitle = (name: string) => spell(wordsOf(name)) || name;
 
+/** "CRM segments" for crm_segments, the name of what uses a secret. */
+export const userTitle = (name: string) =>
+  sentence(
+    name
+      .split("_")
+      .map((word) => SPELLINGS[word] ?? word)
+      .join(" "),
+  );
+
 export type Alike = {
   /** What sets this one apart, such as a market: "SE". */
   part: string;
@@ -60,8 +75,9 @@ export type Alike = {
 
 /**
  * The secrets that are one of several alike, such as one login per market:
- * three names or more that differ only in one or two words after the first,
- * where none of those words says what kind of value it is.
+ * three names or more that differ only in one to three words after the first.
+ * None of those words says what kind of value it is, and one of the rest does:
+ * else they are the fields of one login.
  */
 export function alikeSecrets(
   names: readonly string[],
@@ -69,7 +85,7 @@ export function alikeSecrets(
   const ways = names.flatMap((name) => {
     const words = wordsOf(name);
     return words.flatMap((_word, start) =>
-      [1, 2].flatMap((length) => {
+      [1, 2, 3].flatMap((length) => {
         const part = words.slice(start, start + length);
         if (
           start === 0 ||
@@ -81,6 +97,8 @@ export function alikeSecrets(
           words.slice(0, start),
           words.slice(start + length),
         ];
+        if (!after.concat(before.slice(1)).some((word) => FIELD.test(word)))
+          return [];
         const same = `${before.join("_")} * ${after.join("_")}`;
         return [{ name, part, rest: [...before, ...after], same }];
       }),

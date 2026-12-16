@@ -15,12 +15,13 @@ import { meQuery } from "../shell/theme";
 import { isSecretArea, SECRET_AREAS } from "./secret-areas";
 import { alikeSecrets, secretTitle, type Alike } from "./secret-names";
 import {
+  LAST_FOUR_WHY,
   plural,
   ReplaceBy,
   SecretPanel,
   StateChip,
   stateIn,
-  usersOf,
+  UsedBy,
   type HintsOf,
   type Secret,
 } from "./secret-panel";
@@ -73,10 +74,7 @@ const REPLACE_BY = explained(
   "Replace by",
   "Counted from the day the value was set. Where only the day it was first seen is known, it may be older and due sooner.",
 );
-const LAST_FOUR = explained(
-  "Last four",
-  "Only secrets marked as a vendor token show their last four characters.",
-);
+const LAST_FOUR = explained("Last four", LAST_FOUR_WHY);
 
 const rowId = (name: string) => `secret-${name}`;
 
@@ -122,7 +120,6 @@ function SecretRow({
   now: number;
   onOpen: () => void;
 }) {
-  const users = usersOf(secret);
   const next = soonest(secret);
   return (
     <DataRow
@@ -151,13 +148,7 @@ function SecretRow({
             className="block font-normal text-ink-muted"
           />
         </span>,
-        users.length === 0 ? (
-          <span key="used" className="text-ink-muted">
-            Nothing uses this
-          </span>
-        ) : (
-          users.join(", ")
-        ),
+        <UsedBy key="used" secret={secret} />,
         <Status key="status" secret={secret} />,
         next && <ReplaceBy key="replace" held={next} now={now} />,
         ...(withHints
@@ -449,6 +440,7 @@ function SecretList({
       {opened !== undefined && (
         <SecretPanel
           secret={opened}
+          alike={alike.get(opened.name)}
           hints={hints[opened.name]}
           reporting={new Set(list.containers.map(({ container }) => container))}
           opener={document.getElementById(rowId(opened.name))}

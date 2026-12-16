@@ -124,6 +124,27 @@ it("puts the type in the address, and never a name, with a secret open", async (
   stop();
 });
 
+it("takes the last four out of an open panel, and the panel away, with the right to see them", async () => {
+  const { answers, client } = await showSecrets();
+  const panel = openSecret("SOURCES__SHOP__ACCESS_TOKEN");
+  expect(panel.textContent).toContain("k3P9");
+  const again = () =>
+    act(async () => {
+      await client.invalidateQueries({ queryKey: ["secrets"] });
+      await new Promise((resolve) => setTimeout(resolve, 5));
+    });
+  const refusal = { status: 403, body: { error: "forbidden", message: "No." } };
+  answers.hints = refusal;
+  await again();
+  expect(panel.isConnected).toBe(true);
+  expect(document.body.textContent).not.toContain("k3P9");
+  answers.list = refusal;
+  await again();
+  expect(document.querySelector("dialog")).toBeNull();
+  for (const each of SENSITIVE)
+    expect(document.body.textContent).not.toContain(each);
+});
+
 it("takes only a known type from the address", () => {
   const read = (search: object) => secretsSearch(search as never);
   expect(read({ type: "pipelines" })).toEqual({ type: "pipelines" });

@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { alikeSecrets, secretTitle } from "./secret-names";
+import { alikeSecrets, secretTitle, userTitle } from "./secret-names";
 
 it.each([
   ["SOURCES__SHOP__ACCESS_TOKEN", "Shop access token"],
@@ -7,9 +7,18 @@ it.each([
   ["DESTINATION__POSTGRES__CREDENTIALS__PASSWORD", "Postgres password"],
   ["DBT_ENV_SECRET_PACKAGE_TOKEN", "Package token"],
   ["OPENAI_API_KEY", "OpenAI API key"],
+  ["PGPASSWORD", "Postgres password"],
+  [
+    "WAREHOUSE_BIGQUERY_CREDENTIALS_JSON",
+    "Warehouse BigQuery credentials JSON",
+  ],
   ["SOURCES__", "SOURCES__"],
 ])("reads %s as %s", (name, title) => {
   expect(secretTitle(name)).toBe(title);
+});
+
+it("reads a name that holds a small word as one", () => {
+  expect(userTitle("segments_to_crm")).toBe("Segments to CRM");
 });
 
 const parts = (names: string[]) =>
@@ -29,18 +38,27 @@ it("finds the market wherever a name holds it", () => {
   ] as const)
     expect(
       Object.values(
-        parts(["SE", "UAE", "SAUDI_ARABIA"].map((m) => before + m + after)),
+        parts(
+          ["SE", "SAUDI_ARABIA", "UNITED_ARAB_EMIRATES"].map(
+            (m) => before + m + after,
+          ),
+        ),
       ),
-    ).toEqual([`SE / ${rest}`, `UAE / ${rest}`, `Saudi Arabia / ${rest}`]);
+    ).toEqual([
+      `SE / ${rest}`,
+      `Saudi Arabia / ${rest}`,
+      `United Arab Emirates / ${rest}`,
+    ]);
 });
 
 it("splits a login of several fields by market, not by field", () => {
   const names = ["SE", "DK", "NO"].flatMap((market) =>
-    ["HOST", "USERNAME", "PASSWORD", "DATABASE"].map(
+    ["HOST", "EMAIL", "PASSWORD", "SCHEMA"].map(
       (field) => `SOURCES__SHOP__${market}__${field}`,
     ),
   );
   expect(parts(names)).toMatchObject({
+    SOURCES__SHOP__DK__EMAIL: "DK / Shop email",
     SOURCES__SHOP__DK__HOST: "DK / Shop host",
     SOURCES__SHOP__DK__PASSWORD: "DK / Shop password",
   });
@@ -56,6 +74,10 @@ it("leaves two of a kind, the fields of one login and other sources alone", () =
       "SOURCES__SHOP__CLIENT_SECRET",
       "SOURCES__ADS__ACCESS_TOKEN",
       "SOURCES__CRM__ACCESS_TOKEN",
+      // Fields no list of field names holds.
+      "SOURCES__LAKE__CREDENTIALS__REGION",
+      "SOURCES__LAKE__CREDENTIALS__BUCKET",
+      "SOURCES__LAKE__CREDENTIALS__ENDPOINT",
     ]),
   ).toEqual({});
 });
