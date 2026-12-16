@@ -589,6 +589,8 @@ import { databaseRateLimitStorage } from "../../src/http/rate-limit-storage.js";
 export async function startCliStack(
   options: {
     pages?: PageCatalog;
+    /** The teams shell.yml declares, for a test that serves no pages. */
+    teams?: readonly string[];
     access?: boolean;
     /** stack.yml declares password sign-in. */
     password?: boolean;
@@ -1163,7 +1165,10 @@ export async function startCliStack(
             teamCuration: createTeamCuration({
               ui: DEFAULT_UI,
               teams:
-                options.pages === undefined ? [] : declaredTeams(options.pages),
+                options.teams ??
+                (options.pages === undefined
+                  ? []
+                  : declaredTeams(options.pages)),
               pool: api,
               authorizer,
               baseUrl: new URL(baseUrl),
