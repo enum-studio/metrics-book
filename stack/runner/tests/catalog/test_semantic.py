@@ -244,6 +244,21 @@ def test_dimension_description_sections_keep_their_shape() -> None:
     }
 
 
+@pytest.mark.parametrize(
+    ("line", "aliases"), [(" Tier, Level", ["Tier", "Level"]), ("", []), (" none", [])]
+)
+@pytest.mark.parametrize("gap", ["\n", "\n\n"])
+def test_prose_below_the_aliases_line_is_no_alias(
+    line: str, aliases: list[str], gap: str
+) -> None:
+    assert (
+        description_attrs(f"A band.\n\n**Aliases:**{line}{gap}Cut at 12 percent.")[
+            "aliases"
+        ]
+        == aliases
+    )
+
+
 def test_metric_description_and_aql_have_separate_catalog_fields(
     tmp_path: Path,
 ) -> None:

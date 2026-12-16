@@ -644,6 +644,53 @@ it.each([true, null, "false"])(
   },
 );
 
+it.each(["true", "null", '"false"', "0", undefined, "false"])(
+  "gives a dimension that is a term to its model's other readers by its summary alone when defined_in_dataset is %s",
+  async (declared) => {
+    // finance lists the model too; the text is in the file of sales.
+    await fixture.db.query(
+      "update catalog_node set datasets = array[$2, $3], description = 'A band. Cut at 12 percent.', attrs = (attrs - 'defined_in_dataset') || jsonb_build_object('summary', 'A band.', 'aliases', jsonb_build_array('band'), 'not_the_same_as', 'The band cut at 12 percent.') || $4::jsonb where id = $1",
+      [
+        fixture.id.channel,
+        fixture.sales,
+        fixture.finance,
+        declared === undefined ? "{}" : `{"defined_in_dataset": ${declared}}`,
+      ],
+    );
+    const ask = () =>
+      service().getTerm(caller(["finance_viewer"]), {
+        name: fixture.id.channel,
+      });
+    const answer = await ask();
+    expect(answer).toMatchObject({
+      id: fixture.id.channel,
+      kind: "dimension",
+      summary: "A band.",
+      definition:
+        declared === "false" ? "A band. Cut at 12 percent." : "A band.",
+      aliases: ["band"],
+      related_metrics: [],
+    });
+    if (declared === "false") return;
+    // No other field carries the rest of the text.
+    expect(JSON.stringify(answer)).not.toContain("12 percent");
+    // A sentence that never ends is cut where every list of it is.
+    await fixture.db.query(
+      "update catalog_node set attrs = attrs || jsonb_build_object('summary', $2::text) where id = $1",
+      [fixture.id.channel, "x".repeat(300)],
+    );
+    const long = await ask();
+    expect(long.summary).toBe("x".repeat(240));
+    expect(long.definition).toBe("x".repeat(240));
+    // Without a summary the text is not read in its place.
+    await fixture.db.query(
+      "update catalog_node set attrs = attrs - 'summary' where id = $1",
+      [fixture.id.channel],
+    );
+    expect(await ask()).toMatchObject({ summary: null, definition: null });
+  },
+);
+
 type Dataset = "sales" | "eu" | "finance";
 
 it("redacts hidden metric keys in lower, title and upper case", async () => {

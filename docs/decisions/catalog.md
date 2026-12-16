@@ -504,7 +504,8 @@ What was missing is that an agent did not see them when it chose a field:
   the template, 148 of 268 visible dimensions had text that neither
   `get_dataset` nor `get_term` gave. A dimension that a dataset's file declares
   keeps its summary alone: other datasets with the same model see it too, and
-  its text was written for one dataset's readers.
+  its text was written for one dataset's readers. `get_term` does the same for
+  such a dimension tagged `term`, with the summary as its `definition`.
 - "Not for" and "Caveats" stay in `get_metric`. In `get_dataset` they would add
   about 4,000 characters for the sales dataset, after the choice is made.
 
