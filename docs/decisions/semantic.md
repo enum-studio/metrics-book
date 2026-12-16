@@ -724,7 +724,7 @@ literal, so it needs no special case for another value or an `or`. It executes
 no SQL, compares no numbers and reads no warehouse.
 
 The rule answers what anfra's compile answers: a filter reaches a metric when
-`field == null` and `field != null` compile to different SQL. All 10,954
+`field == null` and `field != null` compile to different SQL. All 11,255
 ecommerce template candidates match decisions recorded from anfra 0.26.0's
 compiles (`query-warning-decisions-{1,2}.test.ts`). `query-filter-reach.test.ts`
 compiles one case per construct on the pinned anfra, and the pinned halves fail

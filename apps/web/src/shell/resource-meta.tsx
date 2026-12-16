@@ -1,17 +1,30 @@
+import { QuestionsSheet } from "../questions/questions-sheet";
 import { QuestionsChip } from "../questions/questions-chip";
 import { SaveButton } from "../saved/save-button";
 import { UsageChip } from "../usage/usage-chip";
 import { QUESTION_KINDS, USAGE_KINDS, type ResourceRef } from "./resource-kind";
 import { usePerson } from "./use-person";
 
-/** The usage and questions chips: facts about a resource, for the line under its name. */
-export function ResourceChips(props: ResourceRef) {
+/**
+ * The usage and questions chips: facts about a resource, for the line under
+ * its name. The questions stand further down the screen, and the chip jumps to
+ * them; a screen with nothing under it opens them in a `sheet`.
+ */
+export function ResourceChips({
+  questions = "below",
+  ...props
+}: ResourceRef & { questions?: "below" | "sheet" }) {
   const person = usePerson();
   if (!person) return null;
   return (
     <>
       {USAGE_KINDS.has(props.kind) && <UsageChip {...props} />}
-      {QUESTION_KINDS.has(props.kind) && <QuestionsChip {...props} />}
+      {QUESTION_KINDS.has(props.kind) &&
+        (questions === "sheet" ? (
+          <QuestionsSheet {...props} />
+        ) : (
+          <QuestionsChip {...props} />
+        ))}
     </>
   );
 }
@@ -25,14 +38,15 @@ export function ResourceChips(props: ResourceRef) {
  */
 export function ResourceMeta({
   chips = true,
+  questions,
   ...props
-}: ResourceRef & { chips?: boolean }) {
+}: ResourceRef & { chips?: boolean; questions?: "below" | "sheet" }) {
   const person = usePerson();
   if (!person) return null;
   return (
     <div className="resource-meta" data-resource-meta={props.kind}>
       <SaveButton {...props} />
-      {chips && <ResourceChips {...props} />}
+      {chips && <ResourceChips {...props} questions={questions} />}
     </div>
   );
 }

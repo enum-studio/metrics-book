@@ -12,6 +12,13 @@ export const validReportPath = (path: string): boolean =>
   !/[\\\p{Cc}]/u.test(path) &&
   path.split("/").every((part) => part !== "" && part !== ".");
 
+/** A declared action, with what the host needs to ask a person about it. */
+export const reportAction = z.strictObject({
+  name: z.string().regex(NAME),
+  label: z.string(),
+  confirm: z.boolean(),
+});
+
 const report = z
   .strictObject({
     path: z.string().refine(validReportPath),
@@ -32,6 +39,10 @@ const report = z
     template: z.string().nullable(),
     datasets: z.array(z.string().regex(NAME)).readonly(),
     metrics: z.array(z.string()).readonly(),
+    // What the report's script may do through the host, from its _meta.yaml.
+    actions: z.array(reportAction).readonly().optional(),
+    link: z.string().optional(),
+    links: z.array(z.string()).readonly().optional(),
     folder: z
       .object({ path: z.string(), label: z.string(), order: z.number() })
       .optional(),

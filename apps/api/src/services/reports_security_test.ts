@@ -288,6 +288,40 @@ it("carries a report's explicit order to its authorized answer", async () => {
   expect(answer.order).toBe(42);
 });
 
+it("hands a report's declared actions to a signed-in reader alone", async () => {
+  const reports = new Map(loadReportCatalog(root));
+  const first = reports.values().next().value;
+  if (!first) throw new Error("No sample report");
+  const declarations = {
+    actions: [{ name: "add_note", label: "Add note", confirm: true }],
+    link: "products/[product]",
+    links: ["stores/[store]"],
+  };
+  reports.set(first.path, { ...first, ...declarations });
+  const definitions = createReportService({
+    ui: DEFAULT_UI,
+    pool: api,
+    reports,
+    catalog: loadDatasetCatalog(root),
+    authorizer,
+    audit,
+    projectRoot: root,
+  });
+  expect(
+    await definitions.getDefinition(person(["viewer"]), first.path),
+  ).toMatchObject(declarations);
+  const anonymous = await definitions.getDefinition(
+    person(["viewer"], "anonymous"),
+    first.path,
+  );
+  // Nothing to run, so the screen has nothing to offer; pages still open.
+  expect(anonymous).not.toHaveProperty("actions");
+  expect(anonymous).toMatchObject({
+    link: declarations.link,
+    links: declarations.links,
+  });
+});
+
 it("links a report to our screen, the project's template or nothing", async () => {
   const first = loadReportCatalog(root).values().next().value;
   if (!first) throw new Error("No sample report");

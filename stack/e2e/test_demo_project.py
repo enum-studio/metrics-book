@@ -36,7 +36,7 @@ class Demo:
     compose: list[str]
     origin: str
     images: dict[str, str]
-    default_brand: Path
+    sample_look: Path
 
     def cli(self, *arguments: str, expected: int = 0) -> dict[str, Any]:
         document: dict[str, Any] = json.loads(
@@ -354,14 +354,14 @@ def demo(installed_wheel: Path, docker_engine: None) -> Iterator[Demo]:
         compose: list[str] = []
         try:
             root = scratch / "metrics-book-demo"
-            default_brand_root = scratch / "default-brand"
+            sample_look_root = scratch / "sample-look"
             command(
                 [
                     str(mb),
                     "init",
-                    str(default_brand_root),
+                    str(sample_look_root),
                     "--name",
-                    "demo_default_brand",
+                    "demo_sample_look",
                     # mb check refuses the placeholder review owner.
                     "--code-owner",
                     "@demo-owner",
@@ -370,7 +370,12 @@ def demo(installed_wheel: Path, docker_engine: None) -> Iterator[Demo]:
                 scratch,
                 environment,
             )
-            default_brand = stage_brand(default_brand_root)
+            command(
+                [str(mb), "templates", "look", "ecommerce", "--json"],
+                sample_look_root,
+                environment,
+            )
+            sample_look = stage_brand(sample_look_root)
             command(
                 [
                     *(str(mb), "init", str(root), "--name", "metrics_book_demo"),
@@ -381,6 +386,11 @@ def demo(installed_wheel: Path, docker_engine: None) -> Iterator[Demo]:
             )
             command(
                 [str(mb), "templates", "install", "ecommerce", "--json"],
+                root,
+                environment,
+            )
+            command(
+                [str(mb), "templates", "look", "ecommerce", "--json"],
                 root,
                 environment,
             )
@@ -410,7 +420,7 @@ def demo(installed_wheel: Path, docker_engine: None) -> Iterator[Demo]:
                 root,
                 environment,
             )
-            installed = Demo(root, mb, environment, [], "", {}, default_brand)
+            installed = Demo(root, mb, environment, [], "", {}, sample_look)
             assert installed.cli(
                 "check", "--only", "project_files", "--only", "anonymous_access"
             )["ok"]
@@ -555,7 +565,7 @@ try {
                 root,
                 environment,
             )
-            yield Demo(root, mb, environment, compose, origin, images, default_brand)
+            yield Demo(root, mb, environment, compose, origin, images, sample_look)
         finally:
             if compose:
                 command([*compose, "down"], root, environment)
@@ -581,20 +591,14 @@ try {
             shutil.rmtree(demo_core())
 
 
-def test_default_brand(demo: Demo) -> None:
+def test_sample_look(demo: Demo) -> None:
     response = httpx.get(demo.origin + "/", trust_env=False, timeout=None)
     assert response.status_code == 200
-    assert not (demo.root / "brand").exists()
-    served = httpx.get(
-        demo.origin + "/brand/palette.css", trust_env=False, timeout=None
-    )
-    assert served.status_code == 200
-    assert served.content == (demo.default_brand / "palette.css").read_bytes()
-    metadata = httpx.get(
-        demo.origin + "/brand/brand.json", trust_env=False, timeout=None
-    )
-    assert metadata.status_code == 200
-    assert metadata.content == (demo.default_brand / "brand.json").read_bytes()
+    names = ("palette.css", "look.css", "brand.json", "sign-in.jpg")
+    for name in (*names, "fonts/figtree-400.woff2", "fonts/fraunces-600.woff2"):
+        served = httpx.get(f"{demo.origin}/brand/{name}", trust_env=False, timeout=None)
+        assert served.status_code == 200, name
+        assert served.content == (demo.sample_look / name).read_bytes(), name
 
 
 def test_anonymous_identity(demo: Demo) -> None:

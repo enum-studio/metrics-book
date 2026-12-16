@@ -221,6 +221,7 @@ mb fmt               # every formatter; --check changes nothing
 mb check             # the light set: lint and types of changed files, changed tests,
                      # the test beside each changed file, and the fast suite
 mb check --no-docker # the light set with Docker tests left out
+mb check --no-tests  # format, lint and types only, as the commit hook runs it
 mb check --area      # every check and test of each area you changed
 mb check --all       # every area and security scanner
 ```
@@ -229,7 +230,12 @@ Run plain `mb check` on your branch. Before it, `mb check --dry-run --json`
 shows the selected tests, why each was picked, and `area_tests_not_run`: what
 only `--area` runs. The diff is taken from the merge base with `main` or
 `origin/main`, whichever is closer to `HEAD`; nothing is fetched.
-The pre-commit hook runs `mb check --staged`, the staged files. Merging
+The pre-commit hook runs `mb check --staged --no-tests`: format, lint and
+types of the staged files, and no test. A green commit says nothing about
+tests; it lists them under `area_tests_not_run`. Run the ones your change
+touches before you ask for the merge, on a test server when you have one
+(Test budget, below), and say in the pull request which ran and on which
+commit. Merging
 `main` into your branch checks only the files where the staged tree differs
 from `MERGE_HEAD`: your branch's own work and any conflict resolution. What
 `main` changed was checked on `main`.
@@ -295,7 +301,8 @@ uv run pytest apps/cli/tests/agent_first apps/cli/tests/dev/test_shipped_files.p
 | 2 | minutes | the changed dbt models and downstream on sample data, api tests on real Postgres, the security tests of the areas changed |
 | 3 | about 20 minutes, none over 30 | `mb check --all --e2e`, end to end on `duckdb`, and on `postgres` for warehouse code |
 
-On a branch you run the light set: `mb check`, which covers the test files
+On a branch you run the light set once, `mb check` or the same tests by file
+name on a test server, which covers the test files
 you changed, the test beside each changed file, the fast suite, and lint and
 types for the files you touched. Add tier 2 for the area you changed when it
 is a dbt model, an api route or a security test. Never start a full run on
