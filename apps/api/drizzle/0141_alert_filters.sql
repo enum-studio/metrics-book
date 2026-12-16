@@ -3,11 +3,30 @@ ALTER TABLE "personal_alert_rule" ADD COLUMN "filters" jsonb DEFAULT '[]'::jsonb
 ALTER TABLE "personal_alert_rule" ADD COLUMN "breakdown" text;--> statement-breakpoint
 ALTER TABLE "team_alert_rule" ADD COLUMN "filters" jsonb DEFAULT '[]'::jsonb NOT NULL;--> statement-breakpoint
 ALTER TABLE "team_alert_rule" ADD COLUMN "breakdown" text;--> statement-breakpoint
-ALTER TABLE "personal_alert_rule" ADD CONSTRAINT "personal_alert_rule_filters" CHECK (jsonb_typeof("personal_alert_rule"."filters")='array' and jsonb_array_length("personal_alert_rule"."filters")<=5 and octet_length("personal_alert_rule"."filters"::text)<=4096 and jsonb_array_length(jsonb_path_query_array("personal_alert_rule"."filters",'strict $[*] ? (@.type() == "object" && @.field.type() == "string" && @.field like_regex "^[a-z][a-z0-9_]*[.][a-z][a-z0-9_]*$" && @.values.type() == "array" && @.values.size() >= 1 && @.values.size() <= 20 && !exists(@.values[*] ? (!(@.type() == "string" || @.type() == "number" || @.type() == "boolean"))) && !exists(@.values[*] ? (@.type() == "string" && @ like_regex "[[:cntrl:]]")) && !exists(@.keyvalue() ? (@.key != "field" && @.key != "values")))'::jsonpath))=jsonb_array_length("personal_alert_rule"."filters"));--> statement-breakpoint
-ALTER TABLE "personal_alert_rule" ADD CONSTRAINT "personal_alert_rule_breakdown" CHECK ("personal_alert_rule"."breakdown" is null or ("personal_alert_rule"."breakdown" ~ '^[a-z][a-z0-9_]*[.][a-z][a-z0-9_]*$' and octet_length("personal_alert_rule"."breakdown")<=256));--> statement-breakpoint
+-- What the API reads back, the database refuses to store otherwise: one malformed,
+-- duplicated or overlong entry would fail every alert of its dataset at once. These are
+-- pure checks, not security definers: every role that writes a rule must run them.
+create function public.alert_filters_valid(filters jsonb) returns boolean
+language sql immutable parallel safe set search_path=pg_catalog as $$
+  select case
+    when jsonb_typeof(filters) is distinct from 'array' or jsonb_array_length(filters)>5 or octet_length(filters::text)>4096
+      or jsonb_array_length(jsonb_path_query_array(filters,'strict $[*] ? (@.type() == "object" && @.field.type() == "string" && @.field like_regex "^[a-z][a-z0-9_]*[.][a-z][a-z0-9_]*$" && !(@.field like_regex "^.{201}") && @.values.type() == "array" && @.values.size() >= 1 && @.values.size() <= 20 && !exists(@.values[*] ? (!(@.type() == "string" || @.type() == "boolean" || (@.type() == "number" && @ <= 1e308 && @ >= -1e308)))) && !exists(@.values[*] ? (@.type() == "string" && (@ == "" || @ like_regex "^.{201}" flag "s" || @ like_regex "[\\x01-\\x1f\\x7f-\\x9f]"))) && !exists(@.keyvalue() ? (@.key != "field" && @.key != "values")))'::jsonpath))<>jsonb_array_length(filters)
+      then false
+    else coalesce((select count(distinct entry->>'field')=count(*) and bool_and((select count(distinct value)=count(*) from jsonb_array_elements(entry->'values') value))
+      from jsonb_array_elements(filters) entry),true)
+  end
+$$;
+--> statement-breakpoint
+create function public.alert_field_valid(field text) returns boolean
+language sql immutable parallel safe set search_path=pg_catalog as $$
+  select field ~ '^[a-z][a-z0-9_]*[.][a-z][a-z0-9_]*$' and length(field)<=200
+$$;
+--> statement-breakpoint
+ALTER TABLE "personal_alert_rule" ADD CONSTRAINT "personal_alert_rule_filters" CHECK (public.alert_filters_valid("personal_alert_rule"."filters"));--> statement-breakpoint
+ALTER TABLE "personal_alert_rule" ADD CONSTRAINT "personal_alert_rule_breakdown" CHECK ("personal_alert_rule"."breakdown" is null or public.alert_field_valid("personal_alert_rule"."breakdown"));--> statement-breakpoint
 ALTER TABLE "team_alert_change" ADD CONSTRAINT "team_alert_change_snapshots" CHECK (("team_alert_change"."before" is null or octet_length("team_alert_change"."before"::text)<=8192) and ("team_alert_change"."after" is null or octet_length("team_alert_change"."after"::text)<=8192));--> statement-breakpoint
-ALTER TABLE "team_alert_rule" ADD CONSTRAINT "team_alert_rule_filters" CHECK (jsonb_typeof("team_alert_rule"."filters")='array' and jsonb_array_length("team_alert_rule"."filters")<=5 and octet_length("team_alert_rule"."filters"::text)<=4096 and jsonb_array_length(jsonb_path_query_array("team_alert_rule"."filters",'strict $[*] ? (@.type() == "object" && @.field.type() == "string" && @.field like_regex "^[a-z][a-z0-9_]*[.][a-z][a-z0-9_]*$" && @.values.type() == "array" && @.values.size() >= 1 && @.values.size() <= 20 && !exists(@.values[*] ? (!(@.type() == "string" || @.type() == "number" || @.type() == "boolean"))) && !exists(@.values[*] ? (@.type() == "string" && @ like_regex "[[:cntrl:]]")) && !exists(@.keyvalue() ? (@.key != "field" && @.key != "values")))'::jsonpath))=jsonb_array_length("team_alert_rule"."filters"));--> statement-breakpoint
-ALTER TABLE "team_alert_rule" ADD CONSTRAINT "team_alert_rule_breakdown" CHECK ("team_alert_rule"."breakdown" is null or ("team_alert_rule"."breakdown" ~ '^[a-z][a-z0-9_]*[.][a-z][a-z0-9_]*$' and octet_length("team_alert_rule"."breakdown")<=256));--> statement-breakpoint
+ALTER TABLE "team_alert_rule" ADD CONSTRAINT "team_alert_rule_filters" CHECK (public.alert_filters_valid("team_alert_rule"."filters"));--> statement-breakpoint
+ALTER TABLE "team_alert_rule" ADD CONSTRAINT "team_alert_rule_breakdown" CHECK ("team_alert_rule"."breakdown" is null or public.alert_field_valid("team_alert_rule"."breakdown"));--> statement-breakpoint
 -- A team alert's history and revision count its filters and breakdown, so an edit of
 -- either alone is an update, and the database still derives each edit's action.
 create or replace function public.team_alert_snapshot(rule public.team_alert_rule) returns jsonb
@@ -71,3 +90,7 @@ begin
 end $$;
 revoke all on function public.team_alert_apply(text,text,text,text,uuid,jsonb) from public;
 grant execute on function public.team_alert_apply(text,text,text,text,uuid,jsonb) to api_rw;
+--> statement-breakpoint
+-- 0075 grants api_rw insert on named columns only. A personal alert's filters and
+-- breakdown are set when it is made and never edited, so there is no update grant.
+grant insert (filters,breakdown) on public.personal_alert_rule to api_rw;

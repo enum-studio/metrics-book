@@ -7,10 +7,14 @@ export const alertField = z
   .max(200)
   .regex(/^[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*$/u);
 const filterValue = z.union([
+  // Characters, not UTF-16 units, as alert_filters_valid counts them.
   z
     .string()
     .min(1)
-    .max(200)
+    .refine(
+      (value) => [...value].length <= 200,
+      "Use a value of at most 200 characters.",
+    )
     .refine(
       (value) =>
         value.isWellFormed() &&
@@ -18,7 +22,7 @@ const filterValue = z.union([
         aqlLiteral(value) !== null,
       "Use a value with no control characters.",
     ),
-  z.number(),
+  z.number().min(-1e308).max(1e308),
   z.boolean(),
 ]);
 /**

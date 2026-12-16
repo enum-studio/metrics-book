@@ -14,6 +14,12 @@ begin
   end if;
 end $$;
 --> statement-breakpoint
+-- The older API reads every snapshot strictly and refuses unknown keys, in the team list's
+-- latest change and in history. Every row since 0141 holds both keys, if only as [] and
+-- null, so they go from every row, a deleted rule's included.
+update public.team_alert_change set "before"="before"-'filters'-'by',"after"="after"-'filters'-'by'
+  where "before" ?| array['filters','by'] or "after" ?| array['filters','by'];
+--> statement-breakpoint
 create or replace function public.team_alert_apply(person_id text,session_id text,channel text,client text,request uuid,change jsonb) returns jsonb
 language plpgsql security definer set search_path=pg_catalog,public as $$
 declare team text=change->>'role'; operation text=change->>'kind'; prior public.team_alert_rule; result public.team_alert_rule;
@@ -74,8 +80,8 @@ $$;
 revoke all on function public.team_alert_snapshot(public.team_alert_rule) from public;
 grant execute on function public.team_alert_snapshot(public.team_alert_rule) to api_rw;
 --> statement-breakpoint
--- The history of a deleted rule may keep the two keys and a longer snapshot. The older API
--- reads only the history of rules it lists, so those rows stay as they are, unchecked.
+-- A deleted rule's history may hold a snapshot over 2048 bytes from a long filter list.
+-- No row reads that snapshot's filters any more, so the older limit returns unvalidated.
 ALTER TABLE public.team_alert_change DROP CONSTRAINT team_alert_change_snapshots;
 --> statement-breakpoint
 ALTER TABLE public.team_alert_change ADD CONSTRAINT team_alert_change_snapshots CHECK (("team_alert_change"."before" is null or octet_length("team_alert_change"."before"::text)<=2048) and ("team_alert_change"."after" is null or octet_length("team_alert_change"."after"::text)<=2048)) NOT VALID;
@@ -87,6 +93,12 @@ ALTER TABLE public.team_alert_rule DROP CONSTRAINT team_alert_rule_breakdown;
 ALTER TABLE public.personal_alert_rule DROP CONSTRAINT personal_alert_rule_filters;
 --> statement-breakpoint
 ALTER TABLE public.personal_alert_rule DROP CONSTRAINT personal_alert_rule_breakdown;
+--> statement-breakpoint
+drop function public.alert_filters_valid(jsonb);
+--> statement-breakpoint
+drop function public.alert_field_valid(text);
+--> statement-breakpoint
+revoke insert (filters,breakdown) on public.personal_alert_rule from api_rw;
 --> statement-breakpoint
 ALTER TABLE public.team_alert_rule DROP COLUMN breakdown;
 --> statement-breakpoint

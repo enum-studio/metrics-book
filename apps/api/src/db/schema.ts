@@ -2427,14 +2427,15 @@ const alertConditionCheck = (condition: SQL | AnyPgColumn) => {
 
 /**
  * A personal or team alert's filters: at most 5 entries of exactly `field`, a
- * `model.field`, and `values`, 1 to 20 scalars, strings with no control
- * character. Every entry must pass, so one malformed entry refuses the row.
+ * `model.field` of at most 200 characters, named once, and `values`, 1 to 20
+ * distinct scalars, strings of 1 to 200 characters with no control character.
+ * `alert_filters_valid` (migration 0141) refuses every row the API cannot read.
  */
 const alertFiltersCheck = (filters: AnyPgColumn) =>
-  sql`jsonb_typeof(${filters})='array' and jsonb_array_length(${filters})<=5 and octet_length(${filters}::text)<=4096 and jsonb_array_length(jsonb_path_query_array(${filters},'strict $[*] ? (@.type() == "object" && @.field.type() == "string" && @.field like_regex "^[a-z][a-z0-9_]*[.][a-z][a-z0-9_]*$" && @.values.type() == "array" && @.values.size() >= 1 && @.values.size() <= 20 && !exists(@.values[*] ? (!(@.type() == "string" || @.type() == "number" || @.type() == "boolean"))) && !exists(@.values[*] ? (@.type() == "string" && @ like_regex "[[:cntrl:]]")) && !exists(@.keyvalue() ? (@.key != "field" && @.key != "values")))'::jsonpath))=jsonb_array_length(${filters})`;
+  sql`public.alert_filters_valid(${filters})`;
 /** A personal or team alert's one breakdown, a `model.field`, or none. */
 const alertBreakdownCheck = (breakdown: AnyPgColumn) =>
-  sql`${breakdown} is null or (${breakdown} ~ '^[a-z][a-z0-9_]*[.][a-z][a-z0-9_]*$' and octet_length(${breakdown})<=256)`;
+  sql`${breakdown} is null or public.alert_field_valid(${breakdown})`;
 
 export const personalAlertRule = pgTable(
   "personal_alert_rule",
