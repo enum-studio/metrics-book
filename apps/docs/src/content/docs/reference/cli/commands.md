@@ -1761,6 +1761,7 @@ mb check [OPTIONS]
 - `--all`: Check every file and scan local builds. Fixable HIGH/CRITICAL fail; unfixed HIGH warn, unfixed CRITICAL need a reviewed core exception. Missing builds warn. In the core, a full run keeps every *_security_test file and the e2e groups that hold one; the other pytest apps/cli, pytest stack/runner and web stack files and e2e groups wait for MB_TEST_ROTATION=all, and --json lists them under left_out_by_design and security_only. Default: `false`.
 - `--area`: Run every test of each changed area instead of the light set. A project always does. Default: `false`.
 - `--no-docker`: Leave Docker tests out of the core light set. Default: `false`.
+- `--no-tests`: Run the core light set's format, lint and type checks and none of its tests, as the commit hook does. Default: `false`.
 - `--dry-run`: Print the checks and tests it would run; run nothing. Default: `false`.
 - `--no-cache`: Run every check, and keep no result for a later run. Default: `false`.
 - `--e2e`: Also run the end-to-end test: mb dev up on examples/ecommerce, on duckdb and on postgres. Needs Docker and the core's checkout. Default: `false`.

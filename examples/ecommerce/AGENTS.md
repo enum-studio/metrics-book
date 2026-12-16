@@ -1270,6 +1270,13 @@ A `custom` block is 320 px high unless it sets `height` (160 to 2000). For a
 report that prints on one A4 page, draw it as one `custom` block with
 `height: 1008` and set `exports: [pdf]` on the page: one format shows as a
 `Download PDF` button instead of the Export menu.
+For an app with a list, a search and profiles of its own, set `layout: fill` on
+the page: its one `custom` block fills the window beside the menu, under one slim
+bar with the title, tabs, filters and buttons. The page does not scroll, so the
+script sets `html, body {height: 100%}` and scrolls inside, with no border around
+the whole. `height` then counts only in a PDF, a PowerPoint, a preview, Present
+and a person's space. `mb check` refuses anything beside that block
+(`pages.fill_layout`).
 Give a `custom` block `link: stores/[store]` to let it open that entity page:
 from a click, `mb.open(key)` opens the page for the key at its own
 address with the page's filters. The block names only the key. To open
