@@ -1,4 +1,5 @@
 import json
+import re
 import shutil
 import subprocess
 from pathlib import Path
@@ -10,6 +11,7 @@ from typer.testing import CliRunner
 from metrics_book.checks.access import check_admin_guard, check_root
 from metrics_book.checks.registry import checks_for
 from metrics_book.cli import app
+from metrics_book.dataset_catalog import catalog_json
 from metrics_book.dev.images import CoreImages, project_build_commands
 from metrics_book.dev.workspace import locate
 from metrics_book.output.refusal import RefusalError
@@ -374,6 +376,33 @@ def test_every_file_the_page_catalog_reads_is_compared(sample_project: Path) -> 
         for value, files in (("changed", changed), ("extra", extra))
         for relative in files
     }
+
+
+@pytest.mark.parametrize("folder", ["__pycache__", ".DS_Store"])
+def test_an_area_the_check_skips_never_reaches_the_catalog(
+    sample_project: Path, folder: str
+) -> None:
+    areas = sample_project / "semantic/areas"
+    before = page_catalog_json(sample_project)
+    area = next(areas.glob("*.yml")).read_text()
+    (areas / folder).mkdir()
+    (areas / folder / "private.yml").write_text(area)
+    assert check_root(sample_project) == []
+    assert page_catalog_json(sample_project) == before
+
+
+def test_a_dataset_in_anfra_output_never_reaches_the_catalog(
+    sample_project: Path,
+) -> None:
+    semantic = sample_project / "semantic"
+    before = catalog_json(sample_project)
+    dataset = next(semantic.glob("datasets/**/*.dataset.aml")).read_text()
+    (semantic / ".anfra").mkdir(exist_ok=True)
+    (semantic / ".anfra/private.dataset.aml").write_text(
+        re.sub(r"^Dataset \w+", "Dataset private_sales", dataset, flags=re.MULTILINE)
+    )
+    assert check_root(sample_project) == []
+    assert catalog_json(sample_project) == before
 
 
 def test_a_valid_page_edit_with_an_outside_link_is_refused(
