@@ -103,6 +103,11 @@ export const nodeAttrs = z.object({
   not_the_same_as: z.string().nullable().default(null),
   /** A dimension that is also a glossary term. */
   term: z.boolean().default(false),
+  /**
+   * On a dimension: whether a dataset's file declares it, not its model's. Read
+   * as it is, so only an explicit false says the model's readers all own it.
+   */
+  defined_in_dataset: z.unknown().default(null),
   /** AML's display flag: kept out of lists of dimensions and models, not an access rule. */
   hidden: z.boolean().default(false),
   materialization: z.string().nullable().default(null),

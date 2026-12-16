@@ -401,8 +401,9 @@ For the semantic layer:
   add the missing field instead. For one value, limit the tile, trend line or
   table column with `where` (Pages, below). `mb check` warns with
   `semantic.breakdown_metric` and names the metric and field to use.
-- What an agent should know about a field goes in its description, which people
-  read too. On a metric write which one to use instead under
+- What an agent should know about a metric, dimension or dataset goes in its
+  description, which people read too. Agents never see a measure, and see only
+  the first sentence of a semantic model's description. On a metric write which one to use instead under
   `**Not the same as:**`; `search` and `get_dataset` show that section beside
   the metric. Never write anfra's `ai_context`: nothing reads it, and `mb check`
   warns with `semantic.ai_context_unread`.

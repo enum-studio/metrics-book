@@ -634,11 +634,13 @@ describe("getDataset", () => {
     await describe(fixture.id.projectRevenue, "", { not_the_same_as: "" });
     await describe(fixture.id.channel, "Where it was sold. Null in a shop.", {
       summary: "Where it was sold.",
+      defined_in_dataset: false,
     });
     const read = async () =>
       serviceFor(fixture.sales).getDataset(caller(), { name: fixture.sales });
     await describe(fixture.id.customerKey, "The customer.", {
       summary: "The customer.",
+      defined_in_dataset: false,
     });
     const answer = await read();
     expect(

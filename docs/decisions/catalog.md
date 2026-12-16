@@ -501,7 +501,10 @@ What was missing is that an agent did not see them when it chose a field:
   attribute, as it already did for terms.
 - `get_dataset` answers `details` with each dimension whose description says
   more than its `summary`: the rest of the text, so nothing is sent twice. In
-  the template, 148 of 268 visible dimensions lost text that no MCP tool gave.
+  the template, 148 of 268 visible dimensions had text that neither
+  `get_dataset` nor `get_term` gave. A dimension that a dataset's file declares
+  keeps its summary alone: other datasets with the same model see it too, and
+  its text was written for one dataset's readers.
 - "Not for" and "Caveats" stay in `get_metric`. In `get_dataset` they would add
   about 4,000 characters for the sales dataset, after the choice is made.
 

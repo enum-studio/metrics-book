@@ -18,9 +18,21 @@ from metrics_book.semantic_rules.rules import Problem
 
 PROPERTY = "ai_context"
 RULE = (
-    "What an agent should know stands in the description, where people read it too. "
-    "Nothing reads ai_context"
+    "What an agent should know stands in a description that agents and people both "
+    "read. Nothing reads ai_context"
 )
+# Where the note belongs, by what carries it: agents never see a measure, and see
+# the first sentence alone of a model's description.
+SUGGESTIONS = {
+    "metric": "Remove it and write the note in the metric's description: "
+    "**Not the same as:** for which metric to use instead, **Not for:** for what it "
+    "cannot answer, **Caveats:** for how not to misread it",
+    "measure": "Remove it and write the note in the description of the metric that "
+    "uses the measure: agents never see a measure",
+    "model": "Remove it and write the note in the description of the dataset or the "
+    "dimension it is about: agents see only the first sentence of a model's",
+}
+IN_DESCRIPTION = "Remove it and write the note in the description"
 
 
 def ai_context_warnings(
@@ -40,7 +52,6 @@ def ai_context_warnings(
             if (word.kind, word.text, colon.kind) != ("word", PROPERTY, ":"):
                 continue
             holder = _holder(own, word.line)
-            metric = holder is not None and holder.kind == "metric"
             yield Problem(
                 path,
                 word.line,
@@ -51,12 +62,9 @@ def ai_context_warnings(
                 PROPERTY,
                 None,
                 RULE,
-                "Remove it and write the note in the metric's description: "
-                "**Not the same as:** for which metric to use instead, "
-                "**Not for:** for what it cannot answer, **Caveats:** for how not "
-                "to misread it"
-                if metric
-                else "Remove it and write the note in the description",
+                SUGGESTIONS.get(holder.kind, IN_DESCRIPTION)
+                if holder
+                else IN_DESCRIPTION,
                 name=_name(holder) if holder else None,
                 severity="warning",
             )
@@ -64,8 +72,9 @@ def ai_context_warnings(
 
 def _holder(blocks: Sequence[AmlBlock], line: int) -> AmlBlock | AmlField | None:
     """The innermost block or field written around a line."""
-    items: list[AmlBlock | AmlField] = [*blocks]
-    items += [field for block in blocks for field in block.fields]
+    # Fields first, so that one written on its block's own line wins.
+    items: list[AmlBlock | AmlField] = [f for block in blocks for f in block.fields]
+    items += blocks
     return max(
         (item for item in items if item.start_line <= line <= item.end_line),
         key=lambda item: item.start_line,

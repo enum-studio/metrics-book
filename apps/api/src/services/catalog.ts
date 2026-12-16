@@ -554,12 +554,18 @@ const anchorOf = (
   });
 };
 
-/** What a dimension's description says after the summary its anchor carries. */
+/**
+ * What a dimension's description says after the summary its anchor carries.
+ * Every dataset that lists the model sees a dimension one dataset's file
+ * declares, whose text was written for that dataset's readers alone, so only
+ * a dimension of the model itself gives its details.
+ */
 const detailsOf = (
   row: NodeRow,
   summary: string,
   text: Awaited<ReturnType<typeof metricText>>,
 ): { details?: string } => {
+  if (nodeAttrs.parse(row.attrs).defined_in_dataset !== false) return {};
   const whole = (text(row.description, row.id) ?? "").trim();
   const details = whole.startsWith(summary)
     ? whole.slice(summary.length).trim()

@@ -583,7 +583,7 @@ it.each(["sales_viewer", "finance_viewer"])(
       [own, spelled],
     );
     await fixture.db.query(
-      "update catalog_node set description = $2, attrs = attrs || jsonb_build_object('summary', 'A field.'::text) where id = $1",
+      "update catalog_node set description = $2, attrs = attrs || jsonb_build_object('summary', 'A field.'::text, 'defined_in_dataset', false) where id = $1",
       [field, `A field. ${spelled}`],
     );
     const principal = caller([role]);
@@ -617,6 +617,22 @@ it.each(["sales_viewer", "finance_viewer"])(
       expect(JSON.stringify(surface).toLowerCase()).not.toContain(
         key(hidden).toLowerCase(),
       );
+  },
+);
+
+it.each([true, null, "false"])(
+  "keeps a dimension's details from its model's other readers when defined_in_dataset is %j",
+  async (declared) => {
+    await fixture.db.query(
+      "update catalog_node set description = 'A band. Cut at 12 percent.', attrs = (attrs - 'defined_in_dataset') || jsonb_strip_nulls(jsonb_build_object('summary', 'A band.', 'defined_in_dataset', $2::jsonb)) where id = $1",
+      [fixture.id.channel, JSON.stringify(declared)],
+    );
+    const answer = await service().getDataset(caller(["sales_viewer"]), {
+      name: fixture.sales,
+    });
+    const field = answer.dimensions.find(({ id }) => id === fixture.id.channel);
+    expect(field?.summary).toBe("A band.");
+    expect(field).not.toHaveProperty("details");
   },
 );
 
