@@ -63,15 +63,19 @@ export const PILL_RISE = PILL.tail + PILL.height / 2;
 let ruler: CanvasRenderingContext2D | null = null;
 const pillFont = (font: string) => `600 ${String(PILL.text)}px ${font}`;
 
-/** A pill's width for its text, in px. */
-export function pillWidth(text: string, font: string): number {
+/** How wide a text in the pills' weight and size is, in px. */
+export function textWidth(text: string, font: string): number {
   ruler ??= document.createElement("canvas").getContext("2d");
-  if (ruler === null) return PILL.height;
+  if (ruler === null) return 0;
   ruler.font = pillFont(font);
-  return text === ""
-    ? PILL.height
-    : Math.ceil(PILL.height + 3 + ruler.measureText(text).width + 9);
+  return ruler.measureText(text).width;
 }
+
+/** A pill's width for its text, in px. */
+export const pillWidth = (text: string, font: string): number =>
+  text === ""
+    ? PILL.height
+    : Math.ceil(PILL.height + 3 + textWidth(text, font) + 9);
 
 /**
  * A point's pill: its pictogram on its colour and its value beside it, with a

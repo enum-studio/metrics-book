@@ -20,23 +20,28 @@ import { useShownTheme } from "../../shell/theme";
 import { pointId, type Bounds, type MapPoint } from "../map-layout";
 import { basemapLayers, DISTRICTS, LONGEST_DISTRICT, STREETS } from "./basemap";
 import { cityColours, readCityRoles, type CityRoles } from "./colours";
-import { drawImage, passing } from "./images";
+import { drawImage, passing, textWidth } from "./images";
 import {
   CLUSTER_LAYER,
   FOCUS,
   focusData,
   focusLayers,
+  HOT_LAYER,
   imagesInUse,
   MOST_PILLS,
+  nameBox,
+  PILL_LAYER,
   pilledPoints,
   POINT_LAYERS,
   pointFeatures,
   pointLayers,
   POINTS,
   pointSource,
+  SIDES,
   type CityView,
   type Looks,
   type PointData,
+  type Side,
 } from "./points";
 import { loadTile, TILE_SCHEME, tileUrl, type MapTiles } from "./tiles";
 
@@ -128,6 +133,55 @@ function stillSeen(map: StreetMap, { view, zoom }: Seen): boolean {
     bounds.getSouth() >= view.south &&
     bounds.getNorth() <= view.north
   );
+}
+
+/** What the map draws in a box of px, in those of the layers it has now, topmost first. */
+const drawnIn = (
+  map: StreetMap,
+  [left, top, right, bottom]: readonly [number, number, number, number],
+  layers: readonly string[],
+) =>
+  map.queryRenderedFeatures(
+    [
+      [left, top],
+      [right, bottom],
+    ],
+    { layers: layers.filter((id) => map.getLayer(id) !== undefined) },
+  );
+
+/**
+ * Where the name of the point under the pointer goes: where its own name
+ * stands already, else where it covers no other point, so it neither jumps
+ * nor hides a number.
+ */
+function sideOf(
+  map: StreetMap,
+  {
+    properties: { id, name, reach },
+    geometry: { coordinates },
+  }: PointData["features"][number],
+  font: string,
+): Side {
+  const { x, y } = map.project(coordinates);
+  const width = textWidth(String(name), font);
+  let free: Side | undefined;
+  for (const side of SIDES) {
+    const [left, top, right, bottom] = nameBox(side, Number(reach), width);
+    const found = drawnIn(
+      map,
+      [x + left, y + top, x + right, y + bottom],
+      POINT_LAYERS,
+    );
+    if (
+      found.some(
+        ({ layer, properties }) =>
+          layer.id === PILL_LAYER && properties.id === id,
+      )
+    )
+      return side;
+    if (found.every(({ properties }) => properties.id === id)) free ??= side;
+  }
+  return free ?? "right";
 }
 
 const NO_PILLS: ReadonlySet<string> = new Set();
@@ -337,14 +391,15 @@ export default function CityMap({
     made.once("idle", () => {
       setDrawn(true);
     });
-    const at = (point: { x: number; y: number }, layers: readonly string[]) =>
-      made.queryRenderedFeatures(
-        [
-          [point.x - 4, point.y - 4],
-          [point.x + 4, point.y + 4],
-        ],
-        { layers: layers.filter((id) => made.getLayer(id) !== undefined) },
-      )[0];
+    // The point under the pointer keeps it while its hot copy is there too,
+    // but never from a point that stands there itself.
+    const at = ({ x, y }: { x: number; y: number }) => {
+      const near = [x - 4, y - 4, x + 4, y + 4] as const;
+      return (
+        drawnIn(made, near, [CLUSTER_LAYER, ...POINT_LAYERS])[0] ??
+        drawnIn(made, near, [HOT_LAYER])[0]
+      );
+    };
     let over: string | null = null;
     const hover = (id: string | null) => {
       if (id === over) return;
@@ -353,17 +408,26 @@ export default function CityMap({
         id === null ? null : (now.current.byId.get(id) ?? null),
       );
     };
-    made.on("mousemove", ({ point }) => {
-      const found = at(point, [CLUSTER_LAYER, ...POINT_LAYERS]);
+    let pointer: { x: number; y: number } | null = null;
+    const look = () => {
+      if (pointer === null) return;
+      const found = at(pointer);
       made.getCanvas().style.cursor = found === undefined ? "" : "pointer";
       const id: unknown = found?.properties.id;
       hover(typeof id === "string" ? id : null);
+    };
+    made.on("mousemove", ({ point }) => {
+      pointer = point;
+      look();
     });
     made.on("mouseout", () => {
+      pointer = null;
       hover(null);
     });
+    // A zoom moves the points under a pointer that rests.
+    made.on("idle", look);
     made.on("click", ({ point }) => {
-      const found = at(point, [CLUSTER_LAYER, ...POINT_LAYERS]);
+      const found = at(point);
       if (found === undefined) return;
       const cluster: unknown = found.properties.cluster_id;
       if (typeof cluster === "number") {
@@ -398,10 +462,28 @@ export default function CityMap({
   useEffect(() => {
     map?.setStyle(style);
   }, [map, style]);
+  const lit = useRef<number | null>(null);
   useEffect(() => {
     const source = map?.getSource<GeoJSONSource>(FOCUS);
-    void source?.setData(focusData(features, openId, hotId));
-  }, [map, style, features, openId, hotId]);
+    if (map === null || source === undefined) return;
+    if (lit.current !== null)
+      map.removeFeatureState({ source: POINTS, id: lit.current });
+    const feature =
+      hotId === openId
+        ? undefined
+        : features.features.find(({ properties: { id } }) => id === hotId);
+    lit.current = feature?.id ?? null;
+    if (feature !== undefined)
+      map.setFeatureState({ source: POINTS, id: feature.id }, { hot: true });
+    void source.setData(
+      focusData(
+        features,
+        openId,
+        hotId,
+        feature && sideOf(map, feature, looks.numberFont),
+      ),
+    );
+  }, [map, style, features, looks, openId, hotId]);
   useEffect(() => {
     map?.getCanvas().setAttribute("aria-label", label);
   }, [map, label]);
