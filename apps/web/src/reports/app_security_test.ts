@@ -1,0 +1,218 @@
+import { chromium, type Browser } from "@playwright/test";
+import { DEFAULT_NUMBER_BRAND } from "@metrics-book/charts";
+import { expect, it } from "vitest";
+import { startTestVite } from "../test-vite-server";
+
+// An HTML app's script. Each answer goes to the console, so the test runs
+// nothing in the page before it: Playwright's own calls carry a gesture.
+const APP = `<!doctype html><body><script>
+  const call = async (name, run) => {
+    let answer = "done";
+    try { await run(); } catch (error) { answer = error.message; }
+    console.log("app " + name + ": " + answer);
+  };
+  const save = (name, body) => () => mb.action(name, body);
+  const note = save("add_note", {entity_key: "P-1", fields: {note: "Seen"}});
+  const button = (label, run) => {
+    const one = document.createElement("button");
+    one.textContent = label;
+    one.onclick = () => { void run(); };
+    document.body.append(one);
+  };
+  button("Undeclared", () => call("undeclared", save("remove_all", {entity_key: "P-1", fields: {}})));
+  button("Save", () => call("save", note));
+  button("Flag", async () => {
+    await call("flag", save("flag", {entity_key: "P-2", fields: {reason: "Broken"}}));
+    await call("after flag", note);
+  });
+  button("Hide", () => call("hide", save("add_note", {record_id: "r-1", hide: true})));
+  button("Open", () => call("open", () => mb.open("A", "people/[member]")));
+  button("Elsewhere", () => call("elsewhere", () => mb.open("A", "admin/people")));
+  button("Away", () => call("away", () => mb.open("https://example.com")));
+  console.log("app frozen: " + Object.isFrozen(mb));
+  void call("load save", note);
+  void call("load open", () => mb.open("A"));
+</script>`;
+
+const SILENT = `<!doctype html><body><script>
+  const button = document.createElement("button");
+  button.textContent = "Save from a preview";
+  button.onclick = async () => {
+    for (const run of [() => mb.action("add_note", {entity_key: "P-1", fields: {}}), () => mb.open("A")]) {
+      try { await run(); console.log("preview: done"); } catch (error) { console.log("preview: " + error.message); }
+    }
+  };
+  document.body.append(button);
+</script>`;
+
+const PAGE = `<!doctype html><body><div id="root"></div><script type="module">
+  import {createElement, Fragment, useEffect, useRef} from "react";
+  import {createRoot} from "react-dom/client";
+  import {mountReport} from "/src/reports/host.ts";
+  import {appPlugin, noAppCalls} from "/src/reports/calls.ts";
+  import {useActionConfirm} from "/src/reports/action-confirm.tsx";
+  const brand = ${JSON.stringify(DEFAULT_NUMBER_BRAND)};
+  const actions = [
+    {name: "add_note", label: "Add note", confirm: false},
+    {name: "flag", label: "Flag product", confirm: true},
+  ];
+  new MutationObserver((records) => {
+    for (const node of records.flatMap((record) => [...record.addedNodes]))
+      for (const one of node.querySelectorAll?.("button") ?? [])
+        if (one.textContent === "Confirm") console.log("app confirm disabled: " + one.disabled);
+  }).observe(document.body, {childList: true, subtree: true});
+  function App() {
+    const box = useRef(null);
+    const silent = useRef(null);
+    const {confirm, dialog} = useActionConfirm(actions);
+    useEffect(() => {
+      const app = mountReport(box.current, ${JSON.stringify(APP).replaceAll("<", "\\u003c")}, {}, "light", "App", false, brand, undefined,
+        appPlugin({actions: actions.map(({name}) => name), link: "stores/[store]", links: ["people/[member]"],
+          open: async (page) => { console.log("app opened: " + page); }, confirm}));
+      const preview = mountReport(silent.current, ${JSON.stringify(SILENT).replaceAll("<", "\\u003c")}, {}, "light", "Preview", false, brand, undefined, noAppCalls());
+      return () => { app.unmount(); preview.unmount(); };
+    }, [confirm]);
+    return createElement(Fragment, null,
+      createElement("div", {ref: box, style: {height: 200}}),
+      createElement("div", {ref: silent, style: {height: 100}}),
+      dialog);
+  }
+  createRoot(document.getElementById("root")).render(createElement(App));
+</script>`;
+
+it("lets an HTML app save only what it declares, from a click, after the person confirms, and open only its declared pages", async () => {
+  const posted: unknown[] = [];
+  const vite = await startTestVite({
+    name: "app-calls-test",
+    configureServer(server) {
+      server.middlewares.use((request, response, next) => {
+        if (request.url?.startsWith("/api/v1/actions/")) {
+          let body = "";
+          request.on("data", (chunk: Buffer) => (body += chunk.toString()));
+          request.on("end", () => {
+            posted.push([request.url, JSON.parse(body)]);
+            response.setHeader("content-type", "application/json");
+            response.end(JSON.stringify({ record_id: "note" }));
+          });
+        } else if (request.url === "/app-calls-test") {
+          response.setHeader("content-type", "text/html");
+          void server
+            .transformIndexHtml("/app-calls-test", PAGE)
+            .then((html) => {
+              response.end(html);
+            }, next);
+        } else next();
+      });
+    },
+  });
+  let browser: Browser | undefined;
+  try {
+    const launched = await chromium.launch();
+    browser = launched;
+    const page = await launched.newPage();
+    const said: string[] = [];
+    page.on("console", (message) => {
+      if (/^(app|preview)\b/.test(message.text())) said.push(message.text());
+    });
+    const heard = async (...expected: string[]) => {
+      await expect
+        .poll(() => [...said].sort(), { timeout: 15_000 })
+        .toEqual([...expected].sort());
+      said.length = 0;
+    };
+    // A click stays a gesture for five seconds, and the next save waits it out.
+    const rest = () => page.waitForTimeout(5_500);
+    await page.goto(`${vite.origin}/app-calls-test`);
+    await heard(
+      "app frozen: true",
+      "app load open: Opening a page requires transient user activation on the page",
+      "app load save: This action requires transient user activation on the page",
+    );
+    const app = page.locator("iframe").first().contentFrame();
+    const click = (name: string) =>
+      app.getByRole("button", { name, exact: true }).click();
+    const dialog = page.getByRole("dialog");
+    const answer = (name: string) =>
+      dialog.getByRole("button", { name, exact: true }).click();
+
+    await click("Undeclared");
+    await heard("app undeclared: This action is not declared for this app");
+    expect(posted).toEqual([]);
+
+    await click("Save");
+    await heard("app save: done");
+    const saved = [
+      "/api/v1/actions/add_note",
+      { entity_key: "P-1", fields: { note: "Seen" } },
+    ];
+    expect(posted).toEqual([saved]);
+    await rest();
+
+    // The action says `confirm: true`: nothing is posted until the person does.
+    await click("Flag");
+    await dialog.waitFor();
+    await heard("app confirm disabled: true");
+    const text = await dialog.textContent();
+    for (const part of ["Flag product", "flag", "P-2", "reason", "Broken"])
+      expect(text).toContain(part);
+    expect(await dialog.locator("button:focus").textContent()).toBe("Cancel");
+    expect(posted).toEqual([saved]);
+    await answer("Cancel");
+    await heard(
+      "app flag: The person did not confirm this save",
+      "app after flag: This action requires transient user activation on the page",
+    );
+    expect(posted).toEqual([saved]);
+    await rest();
+
+    await click("Flag");
+    await dialog.waitFor();
+    await answer("Confirm");
+    // The click on Confirm is not a gesture the script may spend on another save.
+    await heard(
+      "app confirm disabled: true",
+      "app flag: done",
+      "app after flag: This action requires transient user activation on the page",
+    );
+    const flagged = [
+      "/api/v1/actions/flag",
+      { entity_key: "P-2", fields: { reason: "Broken" } },
+    ];
+    expect(posted).toEqual([saved, flagged]);
+    await rest();
+
+    // A hide always asks, whatever the action says.
+    await click("Hide");
+    await dialog.waitFor();
+    await answer("Cancel");
+    await heard(
+      "app confirm disabled: true",
+      "app hide: The person did not confirm this save",
+    );
+    expect(posted).toEqual([saved, flagged]);
+
+    await click("Elsewhere");
+    await heard("app elsewhere: This page is not declared on the app");
+    // A key is one segment of the declared page's address, never an address.
+    await click("Away");
+    await heard("app opened: stores/https:%2F%2Fexample.com", "app away: done");
+    await click("Open");
+    await heard("app opened: people/A", "app open: done");
+
+    // A preview or an export declares nothing, so a click there does nothing.
+    await page
+      .locator("iframe")
+      .nth(1)
+      .contentFrame()
+      .getByRole("button", { name: "Save from a preview" })
+      .click();
+    await heard(
+      "preview: This action is not declared for this app",
+      "preview: This app declares no link to open",
+    );
+    expect(posted).toEqual([saved, flagged]);
+  } finally {
+    await browser?.close();
+    await vite.close();
+  }
+}, 90_000);

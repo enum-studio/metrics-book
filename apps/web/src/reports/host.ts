@@ -295,6 +295,8 @@ export function mountReport(
     /** The block's script threw, or never started. */
     onFailure?: () => void;
   },
+  /** An HTML app's `mb.action` and `mb.open`; a block brings its own. */
+  app?: Plugin,
 ) {
   const doc = container.ownerDocument;
   doc.documentElement.style.cssText = "height:100%;margin:0";
@@ -326,6 +328,7 @@ export function mountReport(
       settledPlugin(),
       numberPlugin(brand),
       ...(block?.plugins ?? []),
+      ...(app === undefined ? [] : [app]),
     ],
     theme: reportTheme(scheme),
   });

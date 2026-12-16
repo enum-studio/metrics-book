@@ -47,18 +47,46 @@ decides each one before it reaches anfra.
 - Opening a report never grants data. Every query passes the same dataset
   check as any other query, so a viewer sees only what their roles may query.
 
-## A page's custom block: save and open
+## Save and open
 
-A `custom` block or a `draw:` script on a page has two functions of Metrics
-Book's own. `Anfra` is the SDK's name; `mb` is ours.
+An HTML app, a `custom` block and a `draw:` script have two functions of
+Metrics Book's own. `Anfra` is the SDK's name; `mb` is ours.
 
-- `mb.action("add_note", {entity_key, fields})` runs an action the block lists
-  under `actions`, as the person looking, from their click.
-- `mb.open(key)` opens the entity page the block names in `link`, and
-  `mb.open(key, "people/[member]")` one it lists in `links`, from a click.
+- `mb.action("add_note", {entity_key, fields})` runs a declared action as the
+  person looking, from their click. `{record_id, fields}` edits a record and
+  `{record_id, hide: true}` hides one.
+- `mb.open(key)` opens the entity page declared in `link`, and
+  `mb.open(key, "people/[member]")` one listed in `links`, from a click.
 
-`Anfra.block.action` and `Anfra.block.open` are the same two functions and keep
-working.
+A block declares them in its page file. An HTML app declares them in its entry
+in `_meta.yaml`:
+
+```yaml
+apps:
+  product-desk.html:
+    name: Product desk
+    order: 1
+    audience: [viewer]
+    owner: sales@example.com
+    actions: [add_product_note]
+    link: "products/[product]"
+```
+
+`links:` lists up to eight more entity pages. `mb check` refuses an action the
+project does not declare (`report.unknown_action`) and a page that is not an
+entity page (`report.unknown_page`).
+
+- Before it saves, the app shows the person a confirm dialog for every hide and
+  every action with `confirm: true`. The script gets an error when they cancel.
+  Set `confirm: true` on an action whose mistake costs something.
+- One save runs per click. A save or a link at load is refused.
+- A person's roles still decide each save, and each one is audited. Someone who
+  is not signed in saves nothing, and neither does a report preview.
+- A save does not refresh the app's numbers. Show what was saved yourself, and
+  catch the error a refused save throws.
+
+In a block, `Anfra.block.action` and `Anfra.block.open` are the same two
+functions and keep working.
 
 ## Notes on a trend in a custom draw
 
@@ -150,8 +178,8 @@ Both run in a sandboxed frame:
 
 - Images load only from `data:` and `blob:` addresses. An image from another
   site, or from the app itself, stays blank.
-- A link cannot open another page of the app. A custom block with `link` opens
-  one with `Anfra.block.open(key)`; a report has no such call, so use a page.
+- A link cannot open another page of the app. Call `mb.open` for a declared
+  entity page, or use a `table` or `map` block with `link`.
 - An overlay stays inside the frame. Give the block the height it needs.
 - A custom block queries only the datasets its `custom:` entry lists.
 

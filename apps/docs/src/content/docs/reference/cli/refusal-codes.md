@@ -595,6 +595,8 @@ and add a line under Changes. Do not delete the row.
 | `perf_rules_stale` | current |
 | `remote.url` | current |
 | `report.preview.attributes` | current |
+| `report.unknown_action` | current |
+| `report.unknown_page` | current |
 | `repository.not_found` | current |
 | `secrets.already_set` | current |
 | `secrets.backup_keygen_required` | current |

@@ -54,6 +54,20 @@ def report_catalog(
         if semantic.is_dir()
         else {}
     )
+
+    def action(name: str) -> dict[str, object]:
+        """A declared action as the host asks a person about it."""
+        definition = project_root / "actions" / f"{name}.yml"
+        try:
+            document = read_document(definition, read_text(definition)).value
+        except (OSError, yaml.YAMLError) as error:
+            raise AmlReadError(f"{definition}: {error}") from error
+        return {
+            "name": name,
+            "label": document["label"],
+            "confirm": document.get("confirm", False),
+        }
+
     reports = []
     for path in html_files:
         meta_path = nearest_meta(path, apps, metas)
@@ -111,6 +125,13 @@ def report_catalog(
                 "template": entry.get("template"),
                 "datasets": datasets,
                 "metrics": metrics,
+                # What its script may do through the host; absent when nothing.
+                **(
+                    {"actions": [action(name) for name in entry["actions"]]}
+                    if "actions" in entry
+                    else {}
+                ),
+                **{key: entry[key] for key in ("link", "links") if key in entry},
                 "folder": {
                     "path": folder_path,
                     "label": folder.get("name", path.parent.name),

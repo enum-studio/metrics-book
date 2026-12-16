@@ -389,7 +389,7 @@ Anyone who can sign in, and any visitor where you allow anonymous access, can re
 
 In the ecommerce project, open **Orders** under **Operational**. Its table in `pages/operations/orders.yml` has `link: operations/[order]` and lists `add_order_note` under `actions`. The row opens `pages/operations/[order].yml` using the stable order key. The detail Page's `statement` shows the human-readable order number and its `records` block displays note history.
 
-To build a similar flow, put the record type and its stable key in `records/TYPE.yml`. Declare the form fields, role list and record target in `actions/NAME.yml`. Set `confirm: true` to ask for confirmation when the reader submits the form. It defaults to false. Reference that action by file stem in the Page. The caller needs the action's role and the required entity data and record access. The ecommerce action is available to `admin` and `sales_viewer` with the required access. Open a sample order and use the last segment of its Page URL, decoded as needed, in place of `ORDER_KEY` below.
+To build a similar flow, put the record type and its stable key in `records/TYPE.yml`. Declare the form fields, role list and record target in `actions/NAME.yml`. Set `confirm: true` to ask for confirmation when the reader submits the form, or when a script runs the action with `mb.action`. It defaults to false. Reference that action by file stem in the Page. The caller needs the action's role and the required entity data and record access. The ecommerce action is available to `admin` and `sales_viewer` with the required access. Open a sample order and use the last segment of its Page URL, decoded as needed, in place of `ORDER_KEY` below.
 
 ```sh
 mb actions list --json
@@ -407,4 +407,22 @@ Dry-run applies server authorization and input checks and writes a dry-run audit
 
 ## Build a custom HTML report
 
-An HTML app is a data app in one HTML file under `semantic/apps/`, built with anfra's Data App SDK. It reads metrics; it cannot save anything or open another page. [Data apps](/docs/features/data-apps/) compares it with a page. List it in the nearest `_meta.yaml` with its name, order, audience and owner. Add a nonempty description in the HTML head. Use `mb help reports` for the SDK, metadata and palette rules, then run `mb fmt` and `mb check`. The check compiles the report's declared queries and filters. After deployment, `mb reports list --json` lists reports your credential can see. `mb reports preview PATH --theme dark --out report.png --json` downloads a stored PNG for an eligible audience role. Use the report path including `.html`. See [report interactions](/docs/concepts/report-interactions/).
+An HTML app is a data app in one HTML file under `semantic/apps/`, built with anfra's Data App SDK. It reads metrics, and [saves or opens only what it declares](#save-and-open-from-an-html-app). [Data apps](/docs/features/data-apps/) compares it with a page. List it in the nearest `_meta.yaml` with its name, order, audience and owner. Add a nonempty description in the HTML head. Use `mb help reports` for the SDK, metadata and palette rules, then run `mb fmt` and `mb check`. The check compiles the report's declared queries and filters. After deployment, `mb reports list --json` lists reports your credential can see. `mb reports preview PATH --theme dark --out report.png --json` downloads a stored PNG for an eligible audience role. Use the report path including `.html`. See [report interactions](/docs/concepts/report-interactions/).
+
+### Save and open from an HTML app
+
+Declare what the app saves and opens in its `_meta.yaml` entry:
+
+```yaml
+apps:
+  product-desk.html:
+    name: Product desk
+    order: 1
+    audience: [viewer]
+    owner: sales@example.com
+    actions: [add_product_note]
+    link: "products/[product]"
+    links: ["stores/[store]"]
+```
+
+The script calls `mb.action("add_product_note", {entity_key, fields})` and `mb.open(key)`, or `mb.open(key, "stores/[store]")`. These are the calls a `custom` block has on a Page. Both take a person's click. In both, the app asks the person to confirm every hide and every action with `confirm: true`, then posts to the same action service as every other save: the person's roles decide it and it is audited. Someone who is not signed in saves nothing.

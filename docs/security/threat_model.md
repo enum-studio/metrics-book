@@ -1110,8 +1110,29 @@ file and grants no read or write operation.
   including a click inside the child frame. The host permits one action call
   until that activation clears. Pending calls and further calls within the same
   activation receive the same refusal, even after the first call finishes.
+  Before it posts, the host asks the person to confirm every hide and every
+  action with `confirm: true`, and any action it holds no declaration for. The
+  dialog is the host's, outside the frame, and shows the action, the record and
+  every value from the one parsed body it then posts, each isolated against
+  text direction. Cancel holds the focus and Confirm takes no press for half a
+  second, so the second click of a double click in the frame confirms nothing.
+  The click on Confirm does not free a second save. The api does not ask for
+  the step, so it guards against a script, not against a caller of the api.
   The host posts to the existing authenticated actions endpoint, which decides
-  and audits as usual.
+  and audits as usual. A declared action without `confirm` runs on any click
+  with values the script chose, so the review of the script and of the
+  declaration is the control, with the action's roles and Cerbos behind them
+  (`reports/app_security_test.ts`).
+  An HTML app has the same two calls, `mb.action` and `mb.open`, with the same
+  checks and no others: `mb.action` and `mb.open` in a block are these calls
+  under Metrics Book's own name. What an app may run and open comes from
+  `actions`, `link` and `links` in its `_meta.yaml` entry, which `mb check`
+  holds to the project's actions and entity pages, `mb build` writes to
+  `catalog/reports.json` and the api hands out with the app's source after the
+  report's `view` decision. Nothing in the frame or the HTML file adds to it.
+  The api leaves `actions` out for an anonymous reader, and the host passes
+  none unless it knows the reader is a person. A report preview declares
+  nothing and admits no action POST.
   `block.open` crosses the same way and changes only the address. The host
   builds the path from the block's `link`, or from one of its `links`, in the
   page file and one key of at most 512 characters, written as one path segment.

@@ -292,3 +292,26 @@ def test_invalid_report_image_cannot_be_baked(tmp_path: Path) -> None:
     )
     with pytest.raises(AmlReadError, match=r"og:image.*HTTPS"):
         report_catalog_json(tmp_path)
+
+
+def test_a_report_carries_what_it_declares_and_nothing_when_it_declares_nothing(
+    tmp_path: Path,
+) -> None:
+    apps = tmp_path / "semantic/apps"
+    apps.mkdir(parents=True)
+    entry = "{audience: [viewer], owner: data@example.com%s}"
+    (tmp_path / "actions").mkdir()
+    (tmp_path / "actions/log_note.yml").write_text("label: Log note\nconfirm: true\n")
+    declared = ", actions: [log_note], link: 'stores/[store]', links: ['p/[p]']"
+    (apps / "_meta.yaml").write_text(
+        f"apps:\n  a.html: {entry % declared}\n  b.html: {entry % ''}\n"
+    )
+    for name in ("a.html", "b.html"):
+        (apps / name).write_text("<!doctype html>")
+    first, second = json.loads(report_catalog_json(tmp_path))["reports"]
+    assert (first["actions"], first["link"], first["links"]) == (
+        [{"name": "log_note", "label": "Log note", "confirm": True}],
+        "stores/[store]",
+        ["p/[p]"],
+    )
+    assert not {"actions", "link", "links"} & second.keys()

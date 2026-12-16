@@ -555,6 +555,8 @@ remote.unauthenticated
 remote.unavailable
 remote.url
 report.preview.attributes
+report.unknown_action
+report.unknown_page
 repository.not_found
 rollback_before_upgrade
 run.failed

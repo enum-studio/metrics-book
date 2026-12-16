@@ -440,6 +440,10 @@ For reports:
   An optional `og:image` meta tag must name an absolute HTTPS URL.
 - A report is an anfra Data App. `mb help reports` covers its file, the
   palette, the checks and how to add an interaction.
+- A report saves or opens an entity page as a `custom` block does, with
+  `mb.action` and `mb.open`, and only what `actions`, `link` and `links` in its
+  `_meta.yaml` entry declare. A script's save asks the person to confirm every
+  hide and every action with `confirm: true`, in a report and in a block.
 - For what a reader can do (pick dates, filter, drill, compare, save a view),
   start from [anfra's interaction gallery](https://anfra.ai/interaction-patterns/interaction-gallery.html),
   by Holistics. It publishes no licence: link to it, and commit the report
