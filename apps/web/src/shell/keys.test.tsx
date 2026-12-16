@@ -76,7 +76,7 @@ it("lists every shortcut in groups on ?", async () => {
     "General",
     "Go to",
     "On a metric, page or report",
-    "On a dashboard",
+    "In a data app",
   ]);
   const rows = [...dialog.querySelectorAll(".key-row")].map(
     (row) => row.textContent,
@@ -85,7 +85,7 @@ it("lists every shortcut in groups on ?", async () => {
     expect.arrayContaining([
       "Show these shortcuts?",
       "CatalogGthenC",
-      "First dashboardGthenH",
+      "First data appGthenH",
       "Add a filterF",
       "Pin it to your home, or unpin itP",
       "Collapse or expand the sidebar[",

@@ -1,21 +1,40 @@
 ---
 title: Data apps
-description: A data app is an HTML file in your project that asks for governed metrics by name. Your agent writes it, mb check compiles every query, and each reader opens it with their own access.
+description: A data app is a small app built around one team's job, on your governed metrics. It answers a question, helps a decision and leads to an action. Build it as a page or as an HTML file.
 ---
 
-## Build a tool the blocks do not cover
+## Start from a job, not a chart
 
-A Page is a YAML file of built-in blocks. A data app is free-form HTML for a tool those blocks do not cover, such as a flash report or a planner. It asks for metrics, never for tables.
+A dashboard shows numbers and leaves the rest to the reader. A data app starts from the job. A buyer asks which products run out first, decides how many weeks of stock to hold, and saves what to order.
 
-## Ship it like any definition
+A page writes those three down in its `about`: the question, the decision and the action. `mb check` warns about a page that leaves one out.
 
-- An app lives in `semantic/apps/`, listed and owned in its folder's `_meta.yaml`.
-- `mb check` compiles every query it makes before it ships, and `mb reports preview` downloads its stored preview picture.
-- `mb skills sync` installs anfra's build-data-app skill, and `mb help reports` gives the rules that are ours.
-- Opening an app never grants data. Every query passes the same dataset check, so a reader sees only what their roles may query.
+## Pick the kind that fits
+
+| You need it to | Use |
+|---|---|
+| Read governed metrics, with each reader's own access | Either |
+| Answer what-if questions | Either |
+| Save notes and decisions | A page |
+| Open another page, such as one order | A page |
+| Export to PDF and PowerPoint | A page |
+| Lay out the whole screen its own way | An HTML app |
+
+A page is a YAML file in `pages/`, made of built-in blocks and custom blocks in JavaScript. A custom block can work like a small tool, such as a planner whose numbers move as you change an input. It saves through [actions you declare](/docs/guides/pages/#let-a-reader-act-on-a-row).
+
+An HTML app is one HTML file in `semantic/apps/`. It lays out the whole screen, and it only reads.
+
+Start with a page. Choose an HTML app when the layout is the point and reading is enough, such as a one-screen flash report.
+
+## Ship either one like any definition
+
+- Your agent writes it, `mb check` tests it and it goes live when you merge.
+- It asks for metrics by name, never for tables, so every number keeps its one definition.
+- Opening it never grants data. Every query passes the same access check, so a reader sees only what their roles may query.
 
 ## Learn more
 
 - [Data apps on metricsbook.io](https://metricsbook.io/read/data-apps/)
-- [Report interactions](/docs/concepts/report-interactions/)
-- [Build a custom HTML report](/docs/guides/pages/#build-a-custom-html-report)
+- [Pages](/docs/features/dashboards/), and how to [build one](/docs/guides/pages/)
+- [Build an HTML app](/docs/guides/pages/#build-a-custom-html-report)
+- [Interactions in an HTML app](/docs/concepts/report-interactions/)

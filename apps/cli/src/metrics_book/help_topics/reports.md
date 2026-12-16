@@ -137,8 +137,8 @@ Both run in a sandboxed frame:
 
 - Images load only from `data:` and `blob:` addresses. An image from another
   site, or from the app itself, stays blank.
-- A link cannot open another page of the app, and no call does it either. Use
-  a `table` or `map` block with `link` for that.
+- A link cannot open another page of the app. A custom block with `link` opens
+  one with `Anfra.block.open(key)`; a report has no such call, so use a page.
 - An overlay stays inside the frame. Give the block the height it needs.
 - A custom block queries only the datasets its `custom:` entry lists.
 

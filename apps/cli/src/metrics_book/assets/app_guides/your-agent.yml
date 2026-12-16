@@ -45,7 +45,7 @@ sections:
       text: |
         The agent asks as you. It reads the metrics, dimensions and data your roles let you read, and nothing else. A number hidden from you is hidden from it too.
 
-        It reads each metric's definition before it answers, so it uses the same numbers as your dashboards.
+        It reads each metric's definition before it answers, so it uses the same numbers as your data apps.
 - title: Ask in your own words
   blocks:
   - prose:

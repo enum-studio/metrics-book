@@ -12,7 +12,7 @@ sections:
       text: |
         Press Follow on a metric's page. Its alerts then reach you. Settings, under Following, lists everything you follow, each with Unfollow.
 
-        "Set up alert" on a metric or a dashboard asks when a number should tell you.
+        "Set up alert" on a metric or a data app asks when a number should tell you.
 - title: Read your alerts newest first
   blocks:
   - prose:

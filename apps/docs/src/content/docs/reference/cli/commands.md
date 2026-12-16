@@ -3734,7 +3734,7 @@ mb page add [OPTIONS] PATH
 - `--decision VALUE`: The decision each question helps with, in order.
 - `--action VALUE`: Who then does what, for each question.
 - `--answer VALUE`: name=text for a section the project added to the page template, such as how_often=Weekly.
-- `--kind VALUE`: dashboard is a report; a guide needs no answers. Default: `"dashboard"`.
+- `--kind VALUE`: dashboard is a data app; a guide needs no answers. Default: `"dashboard"`.
 - `--dry-run`: Check and show the change as a diff; write nothing. Default: `false`.
 - `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
 
