@@ -765,8 +765,8 @@ describe("a filtered or broken-down personal or team rule", () => {
     return created.id;
   }
   // Runs one rule's check: its notifications and the worker's failure count.
-  async function runTeam(id: string) {
-    const checking = checks([]);
+  async function runTeam(id: string, service?: ReturnType<typeof alerts>) {
+    const checking = service ? checks([], authorizer, service) : checks([]);
     try {
       await checking.drain();
     } finally {
@@ -907,6 +907,54 @@ describe("a filtered or broken-down personal or team rule", () => {
         ["masked_field_filter", "masked_field_denied"].includes(status ?? ""),
       ),
     ).toBe(true);
+  });
+
+  it("gives a member who may not read a filter field nothing, whatever the query answered", async () => {
+    const team = newTeam();
+    await tagChannel();
+    const open = await identity(["viewer", "pii_reader", team]);
+    const masked = await identity(["viewer", team]);
+    // Every member's query answers as an unmasked reader's would, so only the
+    // alert service's own check of the filter field is left to hold it back.
+    const queries = queryService();
+    const answered = createAlertService({
+      pool,
+      gitSha: "test",
+      rules: [],
+      datasets: fixture.datasets,
+      now: () => NOW,
+      audit: fixture.audit,
+      authorizer,
+      catalog: fixture.catalog,
+      queries: {
+        ...queries,
+        queryPageDataset: (principal, input, options) =>
+          unstoredQuery(queries)(
+            { ...principal, roles: [...principal.roles, "pii_reader"] },
+            input,
+            options,
+          ),
+      },
+    });
+    const rule = await teamRule(team, open.id, [
+      { field: channel, values: ["direct"] },
+    ]);
+    try {
+      const run = await runTeam(rule, answered);
+      expect(run.rows).toEqual([
+        expect.objectContaining({
+          recipient_user_id: open.id,
+          withheld: false,
+        }),
+      ]);
+      expect(run.rows[0]?.value).not.toBeNull();
+      expect(run.rows.map((row) => row.recipient_user_id)).not.toContain(
+        masked.id,
+      );
+      expect(run.failures).toEqual([{ failures: 0, status: "passed" }]);
+    } finally {
+      await removeTeam(rule);
+    }
   });
 
   it("gives a member whose metric is masked the same outcome with or without a filter", async () => {

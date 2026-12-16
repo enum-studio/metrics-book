@@ -278,7 +278,22 @@ stays in local storage. The required `anonymous_access` check cannot be named
 in `checks.off` and runs on every change when the file exists. It compares all
 files under pipelines, transform, semantic, access/policies, jobs, terms, brand and
 palettes byte for byte with the installed sample template or mb init, including the full
-report palette block from the shipped template. The brand is one of two exact states:
+report palette block from the shipped template. It compares everything the page catalog
+is built from the same way: pages, blocks, goals, actions, records, connections, alerts
+and `shell.yml`. Until 16 December 2026 it did not, so an edited sample page with a new
+title and an outside link passed. `shell.yml` must be the text mb init and mb templates
+install write. A project may set only the default period and comparison in it, each a
+word of a fixed list, so an own group, filter, comment or `ui` link is refused.
+`labels.yml`, `access/domains.yml` and `access/policy_tags.yml` must be the text mb init
+and mb templates install write, so no label, owner or tag of a project's own shows.
+`conventions.yml`, `syncs.yml` and `access/apps.yml` are refused, because the sample has
+none. The check refuses changed and extra files, not missing ones. It skips
+`__pycache__`, `.DS_Store` and `semantic/.anfra`, and neither catalog takes anything
+from them. An open demo's catalog leaves out the git history of the metric files, whose
+commit subjects a visitor would read. Of `stack.yml` the check compares the warehouse,
+brand, palette and search: `sign_in.oidc_label` still shows on the sign-in page.
+`access/service_accounts.yml` is not compared: it names accounts that need a key an
+operator enrolled, and a visitor holds none. The brand is one of two exact states:
 the default, with no file under brand or palettes, or the look the installed template
 ships, with stack.yml's `brand` and `palette` equal to it and every look file equal to its
 bytes. One changed setting loses the look's files too, so no part of it can be mixed
@@ -12484,13 +12499,18 @@ close it.
   denied for them, or with untagged lineage, is refused as `metric_not_found`,
   audited, and nothing is stored. Only then is a field the metric's `split_by`
   does not offer a 400 with the field and a suggestion.
-- Each recipient's own query carries the filters. The query service refuses a
+- Each recipient's own query carries the filters. The alert service then reads
+  the filter fields for that recipient by the same rule that accepted them, and
+  gives no value and no group for a field they may not read in the clear,
+  whatever the query answered. The query service refuses a
   filter on a field masked for that recipient (`masked_field_filter`, or
   `masked_field_denied`; proved for page figure filters of the same shape in
   `query-masking_security_test.ts`). The alert service turns that refusal into
   no value and no group, so the recipient gets no notice, withheld or not. A
   breakdown field masked with a groupable mask still shows its masked values.
-- Every value reaches the AQL only through `aqlLiteral`; the database refuses a
+- Every value reaches the AQL only through `literalOf`, which quotes text with
+  `aqlLiteral` and writes a number, date or true/false only when it matches that
+  type; the database refuses a
   control character, any key but `field` and `values`, and more than 4096
   bytes.
 - A team member who may not read a filter field in the clear sees the rule

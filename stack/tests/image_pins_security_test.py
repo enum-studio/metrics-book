@@ -658,7 +658,7 @@ def test_a_stage_choice_reports_each_failure(text: str, reported: list[str]) -> 
 
 @pytest.mark.parametrize(
     "stage",
-    ["tools_arm64", "chromium_archive_amd64", "report_browser_without"],
+    ["ducklake_archive_arm64", "chromium_archive_amd64", "report_browser_without"],
 )
 def test_every_stage_selector_of_the_runner_names_only_its_stages(
     stage: str,

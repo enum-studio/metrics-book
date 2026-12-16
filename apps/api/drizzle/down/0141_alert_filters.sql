@@ -17,6 +17,8 @@ end $$;
 -- The older API reads every snapshot strictly and refuses unknown keys, in the team list's
 -- latest change and in history. Every row since 0141 holds both keys, if only as [] and
 -- null, so they go from every row, a deleted rule's included.
+-- The older API cannot read these keys, so they go from every snapshot, a deleted
+-- rule's too: after this downgrade its history no longer shows what it filtered.
 update public.team_alert_change set "before"="before"-'filters'-'by',"after"="after"-'filters'-'by'
   where "before" ?| array['filters','by'] or "after" ?| array['filters','by'];
 --> statement-breakpoint

@@ -27,7 +27,7 @@ import { unstoredQuery } from "./query-unstored.js";
 import type { Mask } from "./masking.js";
 import type { EvaluatedAlertRule } from "./alert-rule.js";
 import { filterClauses } from "./alert-fields.js";
-import { alertFieldTypes } from "./alert-field-access.js";
+import { alertFieldTypes, maskedAlertFields } from "./alert-field-access.js";
 
 export type AlertWindow = { rule: string; metric: string; period: string };
 
@@ -106,7 +106,7 @@ export function createAlertService({
   now = () => new Date(),
 }: {
   rules: readonly CatalogAlertRule[];
-  pool: Pick<pg.Pool, "query">;
+  pool: Pick<pg.Pool, "query" | "connect">;
   gitSha: string;
   queries: QueryService;
   catalog: Pick<CatalogService, "getMetric">;
@@ -205,6 +205,20 @@ export function createAlertService({
       });
       return dimensions.length === 0 ? [{ by: {}, value: null }] : [];
     }
+    // The rule's filter fields are read for this recipient by the same rule
+    // that accepted them, whatever the query answered: a field they may not
+    // read in the clear gives no value and no group.
+    if (
+      ruleFilters.length > 0 &&
+      (
+        await maskedAlertFields(
+          { pool, authorizer },
+          principal,
+          ruleFilters.map((filter) => filter.field),
+        )
+      ).size > 0
+    )
+      return [];
     // A masked metric is null: an alert never compares a stand-in or a hash.
     // A masked breakdown keeps its masked values, which are all it shows.
     let valueMasked = false;

@@ -1,4 +1,3 @@
-import { DEFAULT_NUMBER_BRAND } from "@metrics-book/charts";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   createMemoryHistory,
@@ -16,8 +15,8 @@ import {
 } from "../questions/data";
 import { routeTree } from "../router";
 import { savedStateQuery } from "../saved/queries";
-import { brandQuery, parseBrand } from "../shell/brand";
-import { DEFAULT_LOOK } from "../shell/brand-look.fixture";
+import { brandQuery } from "../shell/brand";
+import { sampleBrand } from "../shell/sample-look.fixture";
 import { meQuery } from "../shell/theme";
 import { viewingQuery } from "../shell/viewing";
 import script from "./fill-page.sample.js?raw";
@@ -155,16 +154,7 @@ function kit() {
 
 client.setQueryData(shellQuery.queryKey, SHELL);
 client.setQueryData(pageQuery(PATH).queryKey, PAGE);
-client.setQueryData(
-  brandQuery.queryKey,
-  parseBrand({
-    name: "Acme",
-    paths: {},
-    ...DEFAULT_NUMBER_BRAND,
-    ...DEFAULT_LOOK,
-    kit: kit(),
-  }),
-);
+client.setQueryData(brandQuery.queryKey, sampleBrand({ kit: kit() }));
 client.setQueryData(meQuery.queryKey, {
   kind: "person",
   id: "viewer",

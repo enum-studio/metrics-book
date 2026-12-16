@@ -197,7 +197,7 @@ def parse_filters(filters: list[str]) -> list[JsonValue]:
 
 
 def describe_filters(row: JsonObject) -> str:
-    """The filters and breakdown in words, such as `orders.country in DK, SE`."""
+    """The filters and breakdown in words, such as `orders.country in DK | SE`."""
     parts: list[str] = []
     filters = row.get("filters")
     if isinstance(filters, list):
@@ -205,7 +205,7 @@ def describe_filters(row: JsonObject) -> str:
             if isinstance(entry, dict):
                 values = entry.get("values")
                 shown = (
-                    ", ".join(str(value) for value in values)
+                    " | ".join(str(value) for value in values)
                     if isinstance(values, list)
                     else ""
                 )
@@ -406,7 +406,7 @@ def create_alert(
     if filter_:
         body["filters"] = parse_filters(filter_)
     if by is not None:
-        body["by"] = by
+        body["by"] = by.strip()
     answer(
         "alerts create",
         personal_request("create_personal_alert", url=url, body=body, dry_run=dry_run),
@@ -577,7 +577,7 @@ def set_alert(
     elif no_filters:
         body["filters"] = []
     if by is not None:
-        body["by"] = by
+        body["by"] = by.strip()
     elif no_by:
         body["by"] = None
     if alert_id is None:

@@ -726,4 +726,4 @@ def test_filters_read_plainly_in_a_list() -> None:
             "by": "orders.channel",
         }
     )
-    assert "orders.country in DK, SE; by orders.channel" in line
+    assert "orders.country in DK | SE; by orders.channel" in line
