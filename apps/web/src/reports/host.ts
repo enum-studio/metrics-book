@@ -68,7 +68,7 @@ export async function retryQuery<T>(
  * The api's refusal as the SDK's own error. The SDK sends any other error into
  * the frame as "The call failed.", which would hide the api's message.
  */
-async function refusal<T>(call: Promise<T>): Promise<T> {
+export async function refusal<T>(call: Promise<T>): Promise<T> {
   try {
     return await call;
   } catch (error) {

@@ -8,7 +8,7 @@
 import { api, read } from "../api/client";
 import type { operations } from "../api/schema";
 import { entityPagePath } from "../pages/filters";
-import { forbidden, type Plugin } from "./host";
+import { forbidden, refusal, type Plugin } from "./host";
 
 export type ActionBody =
   operations["run_action"]["requestBody"]["content"]["application/json"];
@@ -26,14 +26,14 @@ const json = (value: unknown, depth = 0): value is Json =>
       : record(value) &&
         Object.values(value).every((item) => json(item, depth + 1))));
 function actionBody(value: unknown): ActionBody {
-  if (!record(value)) throw new Error("Invalid action input");
+  if (!record(value)) throw forbidden("Invalid action input");
   if (typeof value.record_id === "string" && value.hide === true)
     return { record_id: value.record_id, hide: true };
-  if (!record(value.fields)) throw new Error("Invalid action fields");
+  if (!record(value.fields)) throw forbidden("Invalid action fields");
   // fromEntries keeps every name a field of its own, `__proto__` included.
   const fields = Object.fromEntries(
     Object.entries(value.fields).map(([key, item]): [string, Json] => {
-      if (!json(item)) throw new Error("Invalid action field");
+      if (!json(item)) throw forbidden("Invalid action field");
       return [key, item];
     }),
   );
@@ -41,7 +41,7 @@ function actionBody(value: unknown): ActionBody {
     return { entity_key: value.entity_key, fields };
   if (typeof value.record_id === "string")
     return { record_id: value.record_id, fields };
-  throw new Error("Invalid action entity");
+  throw forbidden("Invalid action entity");
 }
 
 /** A save waiting for the person's answer: exactly what would be posted. */
@@ -107,12 +107,15 @@ export async function runAction(
     if (confirm && !(await confirm({ name: request.name, body }, signal)))
       throw forbidden("The person did not confirm this save");
     signal.throwIfAborted();
-    return await read(
-      api.POST("/api/v1/actions/{name}", {
-        params: { path: { name: request.name } },
-        body,
-        signal,
-      }),
+    // The api's own words reach the script, as a refused query's do.
+    return await refusal(
+      read(
+        api.POST("/api/v1/actions/{name}", {
+          params: { path: { name: request.name } },
+          body,
+          signal,
+        }),
+      ),
     );
   } finally {
     requestAnimationFrame(releaseActivation);

@@ -15,7 +15,10 @@ const APP = `<!doctype html><body><script>
   const button = document.createElement("button");
   button.textContent = "Save";
   button.onclick = () => { void call("save", save); };
-  document.body.append(button);
+  const refused = document.createElement("button");
+  refused.textContent = "Save what the api refuses";
+  refused.onclick = () => { void call("refused", () => mb.action("add_note", {entity_key: "P-2", fields: {}})); };
+  document.body.append(button, refused);
   void call("load save", save);
   void call("load open", () => mb.open("A"));
 </script>`;
@@ -51,9 +54,22 @@ it("saves and opens nothing on the click that brought the person to the app, and
           response.end(body);
         };
         if (request.url?.startsWith("/api/v1/actions/")) {
-          posted.push(request.url);
-          response.setHeader("content-type", "application/json");
-          response.end(JSON.stringify({ record_id: "note" }));
+          let body = "";
+          request.on("data", (chunk: Buffer) => (body += chunk.toString()));
+          const url = request.url;
+          request.on("end", () => {
+            posted.push(url);
+            response.setHeader("content-type", "application/json");
+            if (body.includes("P-2")) {
+              response.statusCode = 400;
+              response.end(
+                JSON.stringify({
+                  code: "fields",
+                  message: "A note needs text.",
+                }),
+              );
+            } else response.end(JSON.stringify({ record_id: "note" }));
+          });
         } else if (request.url === "/report-frame") {
           html("<!doctype html><body>");
         } else if (request.url?.startsWith("/report-calls-test")) {
@@ -82,13 +98,13 @@ it("saves and opens nothing on the click that brought the person to the app, and
           .toEqual([...expected].sort());
         said.length = 0;
       };
-      const save = () =>
+      const save = (name = "Save") =>
         page
           .locator("iframe")
           .contentFrame()
           .locator("iframe")
           .contentFrame()
-          .getByRole("button", { name: "Save" })
+          .getByRole("button", { name, exact: true })
           .click();
       return { page, heard, save };
     };
@@ -104,6 +120,10 @@ it("saves and opens nothing on the click that brought the person to the app, and
     await person.save();
     await person.heard("app save: done");
     expect(posted).toEqual(["/api/v1/actions/add_note"]);
+    // A save the api refuses tells the script why.
+    await person.page.waitForTimeout(5_500);
+    await person.save("Save what the api refuses");
+    await person.heard("app refused: A note needs text.");
 
     const anonymous = await open("anonymous");
     await anonymous.heard(
@@ -113,7 +133,7 @@ it("saves and opens nothing on the click that brought the person to the app, and
     await anonymous.page.waitForTimeout(5_500);
     await anonymous.save();
     await anonymous.heard("app save: This action is not declared for this app");
-    expect(posted).toEqual(["/api/v1/actions/add_note"]);
+    expect(posted).toHaveLength(2);
   } finally {
     await browser?.close();
     await vite.close();
