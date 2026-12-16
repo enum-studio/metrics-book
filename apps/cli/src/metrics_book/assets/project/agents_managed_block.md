@@ -403,10 +403,11 @@ For the semantic layer:
   `semantic.breakdown_metric` and names the metric and field to use.
 - What an agent should know about a metric, dimension or dataset goes in its
   description, which people read too. Agents never see a measure, and see only
-  the first sentence of a semantic model's description. On a metric write which
-  one to use instead under `**Not the same as:**`; `search` and `get_dataset`
-  show that section beside the metric. Never write anfra's `ai_context`: nothing reads it, and `mb check`
-  warns with `semantic.ai_context_unread`.
+  the first sentence of the description of a semantic model or of a dimension
+  that a dataset's file declares. On a metric write which one to use instead
+  under `**Not the same as:**`; `search` and `get_dataset` show that section
+  beside the metric. Never write anfra's `ai_context`: nothing reads it, and
+  `mb check` warns with `semantic.ai_context_unread`.
 - `mb check` refuses a `tier:north_star` or `tier:driver` metric that no golden
   query asks for; add one to `semantic/golden_queries/<dataset>.yml`.
 - `unique(<dimension>.<field>)` broken down by a second dimension that several

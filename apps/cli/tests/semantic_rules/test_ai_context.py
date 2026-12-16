@@ -65,5 +65,18 @@ def test_names_the_field_written_on_its_blocks_own_line(tmp_path: Path) -> None:
     assert found.name == "a.b"
 
 
+def test_sends_the_note_on_a_datasets_own_dimension_to_the_dataset(
+    tmp_path: Path,
+) -> None:
+    (tmp_path / "sales.dataset.aml").write_text(
+        "Dataset sales {\n  dimension band {\n    model: orders\n"
+        "    ai_context: 'Cut at 12 percent.'\n  }\n}\n"
+    )
+
+    (found,) = ai_context_warnings(tmp_path, read_repo(tmp_path))
+
+    assert "in the dataset's description" in found.suggestion
+
+
 def test_mb_check_runs_the_warning() -> None:
     assert ai_context_warnings in RULE_SETS

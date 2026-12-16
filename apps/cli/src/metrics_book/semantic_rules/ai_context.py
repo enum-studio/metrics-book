@@ -32,6 +32,11 @@ SUGGESTIONS = {
     "model": "Remove it and write the note in the description of the dataset or the "
     "dimension it is about: agents see only the first sentence of a model's",
 }
+# Other datasets with the same model see such a dimension, so it gives them no more.
+DATASET_DIMENSION = (
+    "Remove it and write the note in the dataset's description, or in the first "
+    "sentence of this one: agents see only that of a dimension a dataset declares"
+)
 IN_DESCRIPTION = "Remove it and write the note in the description"
 
 
@@ -62,12 +67,18 @@ def ai_context_warnings(
                 PROPERTY,
                 None,
                 RULE,
-                SUGGESTIONS.get(holder.kind, IN_DESCRIPTION)
-                if holder
-                else IN_DESCRIPTION,
+                _suggestion(holder),
                 name=_name(holder) if holder else None,
                 severity="warning",
             )
+
+
+def _suggestion(holder: AmlBlock | AmlField | None) -> str:
+    if holder is None:
+        return IN_DESCRIPTION
+    if isinstance(holder, AmlField) and holder.kind == "dimension" and holder.model:
+        return DATASET_DIMENSION
+    return SUGGESTIONS.get(holder.kind, IN_DESCRIPTION)
 
 
 def _holder(blocks: Sequence[AmlBlock], line: int) -> AmlBlock | AmlField | None:
