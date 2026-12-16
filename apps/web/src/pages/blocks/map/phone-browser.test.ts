@@ -35,14 +35,14 @@ afterAll(async () => {
   await vite?.close();
 });
 
-async function open() {
+async function open(query = "", width = 390, height = 844) {
   if (browser === undefined || vite === undefined) throw new Error("No start");
   const page = await browser.newPage({
-    viewport: { width: 390, height: 844 },
-    hasTouch: true,
-    isMobile: true,
+    viewport: { width, height },
+    hasTouch: width < 1024,
+    isMobile: width < 1024,
   });
-  await page.goto(`${vite.origin}${path}`);
+  await page.goto(`${vite.origin}${path}${query}`);
   await page
     .locator("[data-custom-settled=passed]")
     .waitFor({ state: "attached" });
@@ -157,5 +157,73 @@ it("brings the sheet to rest when a second finger lands or what it touches leave
   await page.getByRole("button", { name: "View large" }).first().tap();
   await swipe(page, "dialog[open]", 250);
   expect(await height()).toBe(half);
+  await page.close();
+});
+
+const box = (page: Page, on: string) =>
+  page
+    .locator(on)
+    .first()
+    .evaluate((each) => {
+      const { left, right, top, bottom } = each.getBoundingClientRect();
+      return { left, right, top, bottom };
+    });
+
+it.each([
+  [1920, 1080],
+  [1280, 800],
+  [768, 1024],
+  [375, 812],
+])(
+  "fills a window of %i by %i under the bar, and full screen covers that too",
+  async (width, height) => {
+    const page = await open("?fill", width, height);
+    await page.evaluate(() => document.fonts.ready.then(() => undefined));
+    const bar = await box(page, ".fill-bar");
+    const filled = {
+      left: bar.left,
+      right: width,
+      top: bar.bottom,
+      bottom: height,
+    };
+    expect(await box(page, ".city")).toEqual(filled);
+    expect(
+      await page.evaluate(() =>
+        [...document.querySelectorAll(".fill-page, html")].map((each) => [
+          each.scrollHeight - each.clientHeight,
+          each.scrollWidth - each.clientWidth,
+        ]),
+      ),
+    ).toEqual([
+      [0, 0],
+      [0, 0],
+    ]);
+    // A browser without full screen for a part of a page, as on an iPhone.
+    await page.evaluate(() => {
+      Reflect.deleteProperty(Element.prototype, "requestFullscreen");
+    });
+    await page.locator(".city-screen").click();
+    expect(await box(page, ".city")).toEqual({
+      left: 0,
+      right: width,
+      top: 0,
+      bottom: height,
+    });
+    await page.keyboard.press("Escape");
+    expect(await box(page, ".city")).toEqual(filled);
+    await page.close();
+  },
+  60_000,
+);
+
+it("raises an open place to the top of a map that is the page", async () => {
+  const page = await open("?fill");
+  await page.locator(".city-card").first().tap();
+  await page.waitForTimeout(400);
+  await swipe(page, ".city-page", 250);
+  const map = await box(page, ".city");
+  const panel = await box(page, ".city-panel");
+  expect(panel.top - map.top).toBe(12);
+  expect(panel.bottom).toBe(844);
   await page.close();
 });

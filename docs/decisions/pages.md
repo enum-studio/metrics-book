@@ -889,21 +889,24 @@ then a step needs more than a name.
 
 ## One block can fill the window
 
-`layout: fill` at the top of a page file lets one data app, a `custom` block,
-fill the window. The menu stays. One slim bar holds the title, the tabs, the
+`layout: fill` at the top of a page file lets one data app, a `custom` block, or
+one street map fill the window. The menu stays. One slim bar holds the title, the tabs, the
 filters and the page's buttons, and the block takes everything under it, from
 edge to edge. An app with a list, a search and profiles of its own is cramped as
 a box on a page, where the page scrolls around the app's own scroll. The option
 names the page's shape, not the block, so another kind of block that needs the
-window, such as a street map, can take the same one.
+window can take the same one.
 
 - **Such a page holds one section with one block, and nothing else.**
   `pages.fill_layout` refuses a second section or block, a kind of block that is
   not drawn from edge to edge, `kind: guide`, a section title, a hint on the
   section or the block, and a `width` other than full. Each of those needs a
-  place the window no longer has. A hint goes on the page. Only `custom` is
-  allowed so far: a kind joins the list with the work that draws it at this
-  size, and allowing one later breaks nothing.
+  place the window no longer has. A hint goes on the page. Only `custom` and
+  `map` are allowed so far: a kind joins the list with the work that draws it at
+  this size, and allowing one later breaks nothing.
+- **A map needs `places`.** They give it streets and a list over them with a
+  search, filters and a CSV, so the page needs no table. The plain world map
+  has its choices and its list beside it, and would leave the window empty.
 - **`height` is the block's height where there is no window to fill:** a PDF, a
   PowerPoint, a preview, Present and a block added to a person's space. On the
   screen it counts for nothing. The exports are those of any page.

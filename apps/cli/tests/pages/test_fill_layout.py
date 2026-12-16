@@ -18,8 +18,24 @@ PAGE = "pages/partners/overview.yml"
 APP: dict[str, Any] = {"script": "explorer", "datasets": ["sales"], "height": 820}
 
 
+MAP: dict[str, Any] = {
+    "points": "dim_partners.partner_id",
+    "latitude": "dim_partners.latitude",
+    "longitude": "dim_partners.longitude",
+    "metrics": ["number_of_partners"],
+}
+LISBON = {
+    "name": "Lisbon",
+    "bounds": {"west": -9.25, "south": 38.68, "east": -9.08, "north": 38.80},
+}
+
+
 def app(**inputs: Any) -> dict[str, Any]:
     return {"custom": {**APP, **inputs}}
+
+
+def street_map(**inputs: Any) -> dict[str, Any]:
+    return {"map": {**MAP, "places": [LISBON], **inputs}}
 
 
 def write(root: Path, **page: Any) -> None:
@@ -55,6 +71,13 @@ def test_a_page_with_one_app_compiles_with_its_layout(page_project: Path) -> Non
     assert page["layout"] == "fill"
     # An export draws the app at the height its block names.
     assert page["sections"][0]["blocks"][0]["custom"]["height"] == 820
+
+
+def test_a_page_with_one_street_map_compiles_with_its_layout(
+    page_project: Path,
+) -> None:
+    write(page_project, sections=[{"blocks": [street_map()]}])
+    assert [p for p in findings(page_project) if p.code == "pages.fill_layout"] == []
 
 
 def test_a_page_without_a_layout_compiles_as_it_did(page_project: Path) -> None:
@@ -99,6 +122,21 @@ TILES = {"kpi_tiles": {"metrics": ["number_of_partners"]}}
             "Remove width",
         ),
         ({"kind": "guide"}, "layout", "remove kind: guide"),
+        (
+            {"sections": [{"blocks": [{"map": MAP}]}]},
+            "sections.0.blocks.0.map",
+            "Name the map's places",
+        ),
+        (
+            {"sections": [{"blocks": [street_map(), TILES]}]},
+            "sections",
+            "move the rest to a sub page",
+        ),
+        (
+            {"sections": [{"blocks": [street_map(hint="Why.")]}]},
+            "sections.0.blocks.0.map.hint",
+            "the page's hint",
+        ),
     ],
 )
 def test_a_page_whose_app_shares_the_window_is_refused(
