@@ -878,7 +878,7 @@ try {
 # The api admits two anfra queries at a time (ANFRA_QUERIES_IN_FLIGHT); four
 # keeps both slots busy while two answers are checked, audited and stored.
 ORACLE_THREADS = 4
-# The api's anfra budget, ANFRA_TIMEOUT_MS in apps/api/src/main.ts, is 30 s;
+# The api's anfra budget, ANFRA_TIMEOUT_MS in services/ops-runtime.ts, is 30 s;
 # an answer that took this long used it.
 ANFRA_BUDGET_SECONDS = 28
 Row = list[str | bool | None]

@@ -195,6 +195,43 @@ the baked sidecars and anfra extracts them there at startup as before. Use
 image before starting with the smaller mount. The Railway image and standalone
 upstream-image helpers keep their existing startup behavior.
 
+## Postgres ends a query nobody can cancel, 16 December 2026
+
+On the Postgres warehouse, anfra's data source sets `statement_timeout_ms` to
+30 seconds (`READ_TIMEOUT_MS` in
+`stack/runner/src/metrics_book_runner/warehouses/postgres.py`). Before, anfra's
+queries had no limit in Postgres.
+
+It is a backstop. anfra already cancels a query in Postgres when its caller
+hangs up, which the api does after 30 seconds. It cannot when it has lost its
+connection to Postgres, and Postgres does not notice a lost reader until it has
+something to send. Such a query then ran to its end with nobody waiting. The
+limit covers a query that is still computing. One that is blocked sending its
+answer to a lost anfra does no work, and ends when TCP gives up.
+
+The limit equals the api's deadline (`ANFRA_TIMEOUT_MS` in
+`apps/api/src/services/ops-runtime.ts`). The api's clock starts first, so the
+limit never ends a query a reader still waits for. A test holds the two numbers
+together. A project cannot set it: a longer one would do nothing while the api
+waits 30 seconds.
+
+Checked on the Linux test host with anfra 0.25.1:
+- Without the setting, the reader's `statement_timeout` is 0, no limit.
+- With it, anfra answers 422 `query_failed`, "canceling statement due to
+  statement timeout", and answers the next query.
+- A caller that left after 2 seconds left no query running, with the setting
+  and without it.
+- With anfra cut off from Postgres in the middle of a query, Postgres ends it
+  at the limit.
+
+The other warehouses: Snowflake already sets it from
+`statement_timeout_seconds`. BigQuery has a cap on the bytes a query may bill
+and no time limit on reads. DuckDB runs inside anfra, so it has no connection to
+lose. anfra does not document the setting for either, so neither has it.
+
+This stops being right when the api's deadline becomes a setting: then both must
+come from it.
+
 ## The Rust engine stays off, 16 December 2026
 
 anfra 0.26.0 can compile AML with a Rust engine
