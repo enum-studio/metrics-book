@@ -937,7 +937,7 @@ share the window with the stack's own blocks.
 A reader opens a page for its numbers. The title, the subtitle, the saved views,
 the tabs and the filters once took a line each, and an entity page then spent a
 table on one row. The first number of one product stood 557 px down the page at
-1280 px wide; it now stands at 72.
+1280 px wide; it now stands at 73.
 
 - **A line shows only when it has something on it.** The saved views stand at the
   end of the filter bar, and only for a reader who has one. Save view shows once
@@ -962,12 +962,13 @@ table on one row. The first number of one product stood 557 px down the page at
   and filters, as its tile is.
 - **An export keeps its own bounds, also for the header.** Each of its queries carries
   the export's filters, and its periods on every dataset the page reads a metric of
-  (`docs/security/threat_model.md`, page exports). For an entity with no row inside them a file leaves the facts out, and never
-  writes "None". The file is titled with the key when the header's dataset does
-  not hold the name.
+  (`docs/security/threat_model.md`, page exports). For an entity with no row
+  inside them a file leaves the facts out, and never writes "None". The file is
+  titled with the key when none of its own datasets hold the name.
 - **Access is the block's.** A reader who may not query the header's dataset gets
   no header, a metric of another dataset is left out alone, a metric withheld
-  from them says so in its place, and a masked field shows masked. Markdown, `get_page` and exports read the same queries.
+  from them says so in its place, and a masked field shows masked. Markdown,
+  `get_page` and exports read the same queries.
 - **A `statement` is left out on the screen where the top already says it.** It
   stays where a project draws it with a script, and in a PDF, where it names the
   entity and its dates.
