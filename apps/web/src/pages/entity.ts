@@ -2,11 +2,16 @@ import { queryOptions, useQuery } from "@tanstack/react-query";
 import { entitiesAql } from "@metrics-book/charts/page-queries";
 import { runQuery, type Page } from "./data";
 import { entityPagePath, keySegment, type QueryInput } from "./filters";
+import { useNameOf } from "./value-names";
 
 /** What an entity page is read for, with where its entities are listed. */
 export type EntityParameter = NonNullable<Page["parameter"]>;
 /** One entity: the stable key its address carries, and the name people read. */
 export type Entity = { key: string; name: string };
+
+/** The field an entity's name is a value of. */
+export const entityNameField = ({ dimension, choices }: EntityParameter) =>
+  choices?.label ?? dimension;
 
 /** An entity page, or one of its tabs, at the entity with this key. */
 export const withEntity = (path: string, name: string, key: string) =>
@@ -121,6 +126,8 @@ export function useEntityName(
     ),
     enabled: false,
   });
+  const nameOf = useNameOf();
   if (parameter?.choices !== undefined && isPending) return undefined;
-  return data?.entities[0]?.name ?? parameter?.value ?? "";
+  const name = data?.entities[0]?.name ?? parameter?.value ?? "";
+  return parameter == null ? name : nameOf(name, entityNameField(parameter));
 }

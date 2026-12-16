@@ -18,6 +18,7 @@ import { Select } from "../shell/page";
 import { usePhone } from "../shell/phone";
 import { readable } from "../shell/text";
 import type { RowsAnswer, RowsFilter, RowsTarget } from "./open";
+import { useNameOf, type NameOf } from "../pages/value-names";
 
 /** The panel shows this many columns; the CSV holds them all. */
 const SHOWN_COLUMNS = 8;
@@ -67,7 +68,7 @@ const nextDay = (day: string) =>
     .toISOString()
     .slice(0, 10);
 
-function filterText(filter: RowsFilter): string {
+function filterText(filter: RowsFilter, nameOf: NameOf): string {
   const field = readable(filter.field.split(".").at(-1) ?? filter.field);
   switch (filter.operator) {
     case "is_null":
@@ -79,7 +80,11 @@ function filterText(filter: RowsFilter): string {
     case "is":
     case "is_not": {
       const values = filter.values.map((value) =>
-        value === "" ? "no value" : String(value),
+        value === ""
+          ? "no value"
+          : typeof value === "string"
+            ? nameOf(value, filter.field)
+            : String(value),
       );
       const words =
         values.length > 3
@@ -243,9 +248,10 @@ function NoRows({
 
 function cellText(
   value: Cell,
-  { type, role, mask }: Column,
+  { name, field, type, role, mask }: Column,
   format: string | null,
   brand: NumberBrand,
+  nameOf: NameOf,
 ): string {
   if (value === null) return "";
   if (typeof value === "boolean") return value ? "Yes" : "No";
@@ -254,6 +260,7 @@ function cellText(
   if (type === "date" && /^\d{4}-\d{2}-\d{2}/u.test(value))
     return calendarDate(value);
   if (type === "datetime") return value.replace(/\.0+(?=Z?$)/u, "");
+  if (type === "text" && role !== "key") return nameOf(value, field ?? name);
   return formatResultCell(value, { semantic_type: type ?? undefined });
 }
 
@@ -267,6 +274,7 @@ function List({
   brand: NumberBrand;
 }) {
   const { part } = answer;
+  const nameOf = useNameOf();
   const counted = part.how === "count" || part.how === "distinct";
   const columns = rows.columns
     .map((column, at): Shown => ({ at, column }))
@@ -328,6 +336,7 @@ function List({
                 column,
                 part.format,
                 brand,
+                nameOf,
               );
               // A short value, such as a key, never breaks in the middle.
               return text === "" || text.length > SHORT_TEXT ? (
@@ -384,6 +393,7 @@ export default function RowsPanel({
   close: () => void;
 }) {
   const [part, setPart] = useState<string>();
+  const nameOf = useNameOf();
   const brand = useQuery(brandQuery);
   const answer = useQuery({
     queryKey: ["rows", target, part],
@@ -417,7 +427,7 @@ export default function RowsPanel({
             end: nextDay(target.range.end),
           }),
         ]),
-    ...target.filters.map(filterText),
+    ...target.filters.map((filter) => filterText(filter, nameOf)),
     ...(data?.held_to == null
       ? []
       : [`On ${calendarDate(data.held_to.value)}`]),

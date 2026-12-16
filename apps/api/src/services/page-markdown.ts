@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import type { NumberBrand } from "@metrics-book/charts";
+import { valueName, type NumberBrand } from "@metrics-book/charts";
 import {
   guideRanges,
   pageFilters,
@@ -308,7 +308,10 @@ export function renderPageMarkdown(
   filters: string,
   sections: { title?: string; hint?: string; blocks: string[] }[],
   metrics: Map<string, Definition>,
+  stored: ReadonlyMap<string, ReadonlyMap<string, string>> = new Map(),
 ) {
+  const byText = ([left]: [string, unknown], [right]: [string, unknown]) =>
+    left.localeCompare(right);
   return (
     [
       `# ${page.title}`,
@@ -327,6 +330,24 @@ export function renderPageMarkdown(
               .map(
                 ([name, metric]) =>
                   `- ${metric.key} (\`${name}\`): ${metric.definition ?? ""}`,
+              )
+              .join("\n"),
+          ]
+        : []),
+      ...(stored.size
+        ? [
+            "## Stored values",
+            "This page shows names. A filter or a query takes the stored value.",
+            [...stored]
+              .sort(byText)
+              .map(
+                ([field, values]) =>
+                  `- \`${field}\`: ${[...values]
+                    .sort(byText)
+                    .map(
+                      ([value, name]) => `${cell(name)} is \`${cell(value)}\``,
+                    )
+                    .join(", ")}`,
               )
               .join("\n"),
           ]
@@ -423,8 +444,12 @@ const refs = (value: unknown): FigureRef[] => {
     : Object.values(entry).flatMap(refs);
 };
 /** A figure as Markdown names it: the metric, after the page's own label and with its filter in words. */
-const figureName = (ref: FigureRef, metric = ref.metric) => {
-  const filter = figureFilter(ref);
+const figureText = (
+  ref: FigureRef,
+  nameOf: (value: string, field: string) => string,
+  metric = ref.metric,
+) => {
+  const filter = figureFilter(ref, nameOf);
   return ref.label === undefined
     ? metric
     : `${ref.label} (${metric}${filter === null ? "" : `, ${filter.replace(/^O/u, "o")}`})`;
@@ -519,6 +544,20 @@ export function createPageMarkdown(deps: Deps) {
     context?: { requestId: string; responseSignal?: AbortSignal },
   ) {
     const anonymous = principal.kind === "anonymous";
+    // The stored value behind each name this page wrote, by field: what an
+    // agent filters by.
+    const stored = new Map<string, Map<string, string>>();
+    function shownAs<T>(value: T, field: string): T | string {
+      if (typeof value !== "string") return value;
+      const name = valueName(value, field, page.value_names);
+      if (name !== value) {
+        const values = stored.get(field) ?? new Map<string, string>();
+        stored.set(field, values.set(value, name));
+      }
+      return name;
+    }
+    const figureName = (ref: FigureRef, metric?: string) =>
+      figureText(ref, shownAs, metric);
     const deadline = anonymous
       ? AbortSignal.any([
           AbortSignal.timeout(ANONYMOUS_PAGE_DEADLINE_MS),
@@ -918,8 +957,12 @@ export function createPageMarkdown(deps: Deps) {
         fields.longitude,
         fields.value,
       ];
+      const field = inputs.label ?? inputs.points;
+      const label = typeof field === "string" ? field : "";
       const rows = answer.result.records.map((row) =>
-        columns.map((name) => row[at(name)]),
+        columns.map((name, index) =>
+          index === 0 ? shownAs(row[at(name)], label) : row[at(name)],
+        ),
       );
       // The query stops one point past its cap, so a total above the cap is
       // only a lower bound.
@@ -1211,7 +1254,7 @@ export function createPageMarkdown(deps: Deps) {
                 markdownTable(
                   [heading, ...tiles.map((tile) => nameOf(tile))],
                   rows.map((row) => [
-                    breakdownLabel(at(row, "category")),
+                    breakdownLabel(shownAs(at(row, "category"), group.by)),
                     ...tiles.map(({ index, metric: name }) =>
                       pivotText(
                         at(row, `value_${String(index)}`),
@@ -1729,7 +1772,9 @@ export function createPageMarkdown(deps: Deps) {
           const rows = shown.map(({ key, label, value }) =>
             columns.map((column, index) => {
               if (index === 0 && typeof label === "string" && label !== "")
-                return label;
+                return shownAs(label, qualify(tableLabel(inputs) ?? ""));
+              if (column.kind === "dimension")
+                return shownAs(value(column), column.expression);
               if (column.kind !== "record") return value(column);
               const joined = (records.get(column.type) ?? [])
                 .filter((record) => key !== null && record.key === key)
@@ -1884,7 +1929,7 @@ export function createPageMarkdown(deps: Deps) {
               }
             : null;
           const body = shownRows.map((row) => [
-            row,
+            shownAs(row, pivot.rows),
             ...shownColumns.map((column) =>
               write(values.get(`${row}\u0000${column}`)),
             ),
@@ -1893,7 +1938,7 @@ export function createPageMarkdown(deps: Deps) {
           const grid = `### ${ref.metric}\n\n${markdownTable(
             [
               pivotHeading(pivot.rows),
-              ...shownColumns,
+              ...shownColumns.map((column) => shownAs(column, pivot.columns)),
               ...(totals === null ? [] : ["Total"]),
             ],
             totals === null
@@ -1972,7 +2017,8 @@ export function createPageMarkdown(deps: Deps) {
             answer.result.records[0]?.[
               answer.result.fields.indexOf("entity_name")
             ];
-          if (typeof label === "string" && label !== "") title = label;
+          if (typeof label === "string" && label !== "")
+            title = shownAs(label, inputs.label);
         }
         text = `### ${cell(title)}\n\nPeriod: ${applied.range.start} to ${applied.range.end}.`;
       } else if (kind === "records") {
@@ -2338,7 +2384,12 @@ export function createPageMarkdown(deps: Deps) {
       ...(applied.currency ? [`Currency: ${applied.currency}.`] : []),
       ...Object.entries(applied.dimensions)
         .filter(([, values]) => values.length)
-        .map(([name, values]) => `${name}: ${values.join(", ")}.`),
+        .map(([name, values]) => {
+          const field = page.filter_definitions?.find(
+            (entry) => entry.name === name,
+          )?.dimension;
+          return `${name}: ${values.map((value) => (field === undefined ? value : shownAs(value, field))).join(", ")}.`;
+        }),
       ...(entity ? [`${entity.name}: ${parameter ?? entity.value}.`] : []),
     ].join(" ");
     const markdown = renderPageMarkdown(
@@ -2346,6 +2397,7 @@ export function createPageMarkdown(deps: Deps) {
       words,
       sections,
       metrics,
+      stored,
     );
     if (anonymous) {
       const length = Buffer.byteLength(markdown);

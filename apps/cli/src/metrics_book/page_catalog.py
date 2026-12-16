@@ -442,7 +442,9 @@ def page_catalog_json(project_root: Path) -> str:
                 ),
             }
         )
+    value_names = named_fields(values, blocks)
     catalog: dict[str, Any] = {
+        **({"value_names": value_names} if value_names else {}),
         "shell": {
             **resolve(shell),
             "ui": ui,
@@ -557,6 +559,35 @@ def page_catalog_json(project_root: Path) -> str:
     if goals:
         catalog["goals"] = goals
     return json.dumps(catalog, ensure_ascii=True, separators=(",", ":"))
+
+
+def named_fields(
+    values: dict[str, Any], blocks: Sequence[AmlBlock]
+) -> list[dict[str, Any]]:
+    """The text dimensions whose values are not simply a code in title case:
+    those metric_values.yml names, and primary keys, whose values may be ids,
+    shown as they are stored. A key called `_id`, `_key`, `_sk` or `_sku` is left
+    out: the reader's side knows it by its name. Each with the datasets that hold
+    it, so the api can keep the names from a reader who may not see every
+    value."""
+    own = values.get("value_names", {})
+    fields = {
+        f"{block.name}.{field.name}": field
+        for block in blocks
+        for field in block.fields
+        if field.kind == "dimension" and field.type == "text"
+    }
+    return [
+        {
+            "field": name,
+            "datasets": sorted(datasets_holding(blocks, name)),
+            **({"key": True} if field.primary_key else {}),
+            **({"names": own[name]} if name in own else {}),
+        }
+        for name, field in sorted(fields.items())
+        if name in own
+        or (field.primary_key and not name.endswith(("_id", "_key", "_sk", "_sku")))
+    ]
 
 
 def add_owner_roles(

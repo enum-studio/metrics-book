@@ -12,6 +12,7 @@ import {
   type QueryClient,
 } from "@tanstack/react-query";
 import { api, ApiError, read } from "../../api/client";
+import type { NameOf } from "../value-names";
 import {
   metricDefinition,
   metricScalars,
@@ -61,8 +62,12 @@ export function directionOfTag(tag: string | null | undefined): Direction {
  * What a figure under the page's own label measures: the governed metric's
  * name and, when it is limited, its filter in words.
  */
-export const figureAbout = (name: string, figure: Pick<Figure, "where">) =>
-  [name, figureFilter(figure)]
+export const figureAbout = (
+  name: string,
+  figure: Pick<Figure, "where">,
+  nameOf?: NameOf,
+) =>
+  [name, figureFilter(figure, nameOf)]
     .flatMap((line) => (line === null ? [] : [`${line}.`]))
     .join(" ");
 

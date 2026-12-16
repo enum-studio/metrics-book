@@ -12,18 +12,22 @@ import {
   useSavedActions,
 } from "../saved/queries";
 import { SPACE_TITLE } from "./title";
+import { useFilterNameOf } from "../pages/value-names";
 import "./space.css";
 
 /** Blocks about the person reading the page: never put in a space. */
 const MEMBER_BLOCKS = new Set(["alerts", "records"]);
 
 /** What a block keeps of the page's filters, in a few words. */
-export function filterWords(filters: Record<string, string | string[]>) {
+export function filterWords(
+  filters: Record<string, string | string[]>,
+  nameOf: (value: string, filter: string) => string,
+) {
   return Object.entries(filters)
     .map(([name, value]) =>
       isTrendGrainKey(name)
         ? `By ${String(value)}`
-        : `${sentence(name)}: ${(Array.isArray(value) ? value : [value]).map((one) => (one === "" ? "All" : sentence(one))).join(", ")}`,
+        : `${sentence(name)}: ${(Array.isArray(value) ? value : [value]).map((one) => (one === "" ? "All" : Array.isArray(value) ? nameOf(one, name) : sentence(one))).join(", ")}`,
     )
     .join(" · ");
 }
@@ -51,6 +55,7 @@ export function AddBlock({
   needs?: boolean;
 }) {
   const anchor = useRef<HTMLButtonElement>(null);
+  const nameOf = useFilterNameOf();
   const field = useId();
   const keepId = useId();
   const [open, setOpen] = useState(false);
@@ -191,7 +196,9 @@ export function AddBlock({
                   />
                   <span>
                     Keep these
-                    <span className="sv-sub">{filterWords(filters)}</span>
+                    <span className="sv-sub">
+                      {filterWords(filters, nameOf)}
+                    </span>
                   </span>
                 </label>
                 <label className="opt-row" htmlFor={`${keepId}-live`}>

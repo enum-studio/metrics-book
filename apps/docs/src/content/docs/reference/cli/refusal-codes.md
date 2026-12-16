@@ -246,6 +246,7 @@ and add a line under Changes. Do not delete the row.
 | `policy_tags.target_untagged` | current |
 | `policy_tags.undeclared` | current |
 | `policy_tags.upstream_untagged` | current |
+| `policy_tags.value_names_tagged` | current |
 | `policy_tags.value_order_tagged` | current |
 | `records.drop_required` | current |
 | `records.key_not_unique` | current |
@@ -936,6 +937,11 @@ for that metric's targets, with the tag. It puts today's SQL of the plan mart in
 an `int_` model, with the tests on its targets, and selects the mart from it, so
 `mb check` can trace the new column.
 
+`policy_tags.value_names_tagged`: field
+`semantic/metric_values.yml:value_names.<dimension>`, value the dimension. The
+names list values a policy tag masks, and they reach readers of a page as
+written. The suggestion is to remove them.
+
 `policy_tags.value_order_tagged`: field
 `semantic/metric_values.yml:value_order.<dimension>`, value the dimension. The
 order lists values a policy tag masks, and it reaches every reader of a page
@@ -1107,6 +1113,9 @@ owner and decides access; a label never does (`docs/decisions/access.md`).
 
 ## Changes
 
+- 2026-12-16: `policy_tags.value_names_tagged` added. `mb check` refuses
+  `value_names` in `semantic/metric_values.yml` over a dimension carrying a
+  policy tag, since the names are sent with the page unmasked.
 - 2026-12-16: `semantic.name_shared` added. `mb check` refuses an **Also called**
   name that two visible metrics share, or that is another visible metric's label
   or key, and the same for the **Aliases** of two visible fields. The finding

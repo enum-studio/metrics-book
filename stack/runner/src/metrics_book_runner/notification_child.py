@@ -7,11 +7,27 @@ from pathlib import Path
 
 import psycopg
 
-from metrics_book.project import load_project
+from metrics_book.project import ProjectError, load_project
+from metrics_book.project.metric_values import read_metric_values
 from metrics_book.project.notification_operations import NOTIFICATION_SECRET_NAMES
 from metrics_book.project.pages import load_shell
 from metrics_book.project.ui import default_ui
+from metrics_book.project.value_names import ValueNames
 from metrics_book_runner.notify_lane import deliver_next
+
+
+def _value_names(root: Path) -> ValueNames:
+    """The project's own names for stored values. A file nobody can read leaves
+    the message with plain names: it never stops a delivery."""
+    try:
+        names = read_metric_values(root / "semantic").get("value_names")
+    except (ProjectError, OSError, UnicodeError):
+        return {}
+    return (
+        {field: own for field, own in names.items() if isinstance(own, dict)}
+        if isinstance(names, dict)
+        else {}
+    )
 
 
 def main() -> None:
@@ -51,6 +67,7 @@ def main() -> None:
                 email_from=email_from,
                 public_base_url=request["public_base_url"],
                 ui=ui,
+                value_names=_value_names(project.root),
             )
     except Exception:
         sys.stderr.write("notification_delivery_failed\n")

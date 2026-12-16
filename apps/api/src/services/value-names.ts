@@ -1,0 +1,38 @@
+import type { ValueNames } from "@metrics-book/charts";
+import { z } from "zod";
+import type { PageCatalog } from "../access/page-catalog.js";
+import type { DatasetCatalog } from "./query.js";
+
+/** What a person reads for stored values, by `model.field`, as the shell and a page answer it. */
+export const valueNamesAnswer = z.record(
+  z.string(),
+  z.object({
+    /** A primary key: a value with a digit is an id, shown as it is stored. */
+    key: z.literal(true).optional(),
+    /** The project's own names, by stored value. */
+    names: z.record(z.string(), z.string()).optional(),
+  }),
+);
+
+/**
+ * The fields this reader gets names for. The names hold values from git, so a
+ * field's are sent only to a reader who may query a dataset that holds it
+ * without row rules: there, each of its values can be read already.
+ */
+export function readableValueNames(
+  pages: Pick<PageCatalog, "value_names">,
+  catalog: Pick<DatasetCatalog, "rowRules">,
+  queryable: ReadonlySet<string>,
+): ValueNames {
+  return Object.fromEntries(
+    (pages.value_names ?? []).flatMap(({ field, datasets, key, names }) => {
+      const held = datasets.filter((dataset) => queryable.has(dataset));
+      if (held.length === 0) return [];
+      const open = held.some(
+        (dataset) => (catalog.rowRules?.(dataset) ?? []).length === 0,
+      );
+      const about = { ...(key && { key }), ...(open && names && { names }) };
+      return Object.keys(about).length > 0 ? [[field, about] as const] : [];
+    }),
+  );
+}

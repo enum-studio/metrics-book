@@ -1,3 +1,4 @@
+import { valueMatches } from "@metrics-book/charts";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { Check, ChevronsUpDown } from "lucide-react";
@@ -23,7 +24,9 @@ import {
   type EntityParameter,
   useEntityName,
   withEntity,
+  entityNameField,
 } from "./entity";
+import { useNameOf } from "./value-names";
 import type { FilterSearch } from "./filters";
 import { whenIdle } from "./last-view";
 import { lastEntity } from "./shared-filters";
@@ -71,10 +74,13 @@ export function ChoiceList({
   accepts?: (key: string) => boolean;
   /** Values already chosen: listed too when the data no longer holds them. */
   chosen?: readonly string[];
-  row: (entity: Entity, shared: boolean) => ReactNode;
+  /** `shown` is the name as a person reads it; `name` is as stored. */
+  row: (entity: Entity & { shown: string }, shared: boolean) => ReactNode;
 }) {
   const rows = useRef<HTMLDivElement>(null);
   const [text, setText] = useState("");
+  const nameOf = useNameOf();
+  const field = entityNameField(parameter);
   const search = text.trim();
   const paused = usePaused(search);
   const all = useQuery(entitiesQuery(parameter));
@@ -110,12 +116,13 @@ export function ChoiceList({
     .filter(
       ({ key, name }) =>
         accepts(key) &&
-        (name.toLowerCase().includes(sought) ||
+        (valueMatches(search, name, nameOf(name, field)) ||
           key.toLowerCase().includes(sought)),
     )
-    .sort((a, b) => a.name.localeCompare(b.name));
+    .sort((a, b) => a.name.localeCompare(b.name))
+    .map((each) => ({ ...each, shown: nameOf(each.name, field) }));
   // Two entities may share a name; their keys tell them apart.
-  const names = Map.groupBy(found, ({ name }) => name);
+  const names = Map.groupBy(found, ({ shown }) => shown);
   // A masked name cannot be searched, and its key still can.
   const unnamed =
     rest.error instanceof ApiError &&
@@ -158,7 +165,7 @@ export function ChoiceList({
       )}
       <div ref={rows} className="contents">
         {found.map((each) =>
-          row(each, (names.get(each.name)?.length ?? 0) > 1),
+          row(each, (names.get(each.shown)?.length ?? 0) > 1),
         )}
       </div>
       {all.data?.cut === true && search === "" && (
@@ -202,14 +209,14 @@ function EntityList({
           activeProps={{}}
           onClick={() => {
             client.setQueryData(entityQuery(parameter, each.key).queryKey, {
-              entities: [each],
+              entities: [{ key: each.key, name: each.name }],
               cut: false,
               masked: false,
             });
             picked?.();
           }}
         >
-          <span className="min-w-0 truncate">{each.name}</span>
+          <span className="min-w-0 truncate">{each.shown}</span>
           {each.key === parameter.value ? (
             <Check size={16} aria-hidden="true" className="opt-check" />
           ) : (

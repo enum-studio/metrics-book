@@ -1,9 +1,5 @@
 import { brandQuery } from "../../shell/brand";
-import {
-  type NumberBrand,
-  formatValue,
-  memberLabel,
-} from "@metrics-book/charts";
+import { type NumberBrand, formatValue } from "@metrics-book/charts";
 import { pointDays } from "@metrics-book/charts/page-filters";
 import {
   useQuery,
@@ -33,6 +29,7 @@ import {
   type Values,
 } from "./queries";
 import { ValuesChart } from "./chart";
+import { useNameOf } from "../../pages/value-names";
 import "./values.css";
 
 /** What a values answer calls the rows without a member. */
@@ -139,6 +136,7 @@ function View({ metric }: { metric: Metric }) {
   const navigate = route.useNavigate();
   const params = route.useParams();
   const open = useRowsOpener();
+  const nameOf = useNameOf();
   const dataset = metric.dataset ?? params.dataset;
   const name = `${dataset}.${metric.name}`;
   const block = metric.values;
@@ -263,6 +261,8 @@ function View({ metric }: { metric: Metric }) {
     );
   const table = all.data ?? data;
   const command = queryCommand(dataset, data.aql);
+  const memberField = block?.breakdowns[data.breakdown?.field ?? ""] ?? "";
+  const memberName = (stored: string) => nameOf(stored, memberField);
   /**
    * The metric over some days of the answer shown, for one member or all of
    * them. While another breakdown is read, the members are still this one's.
@@ -314,12 +314,12 @@ function View({ metric }: { metric: Metric }) {
         <button
           type="button"
           className="mb-button"
-          aria-label={`Clear ${memberLabel(member)}`}
+          aria-label={`Clear ${memberName(member)}`}
           onClick={() => {
             change({ member: undefined });
           }}
         >
-          {memberLabel(member)}
+          {memberName(member)}
           <X size={14} strokeWidth={1.5} aria-hidden="true" />
         </button>
       )}
@@ -345,6 +345,7 @@ function View({ metric }: { metric: Metric }) {
           <ValuesChart
             brand={brand}
             answer={data}
+            memberName={memberName}
             lines={
               search.lines === true &&
               view?.breakdown !== "none" &&
@@ -387,6 +388,7 @@ function View({ metric }: { metric: Metric }) {
           select={(member) => {
             change({ member });
           }}
+          memberName={memberName}
           rowsOf={(picked) => rowsOf(picked)}
         />
       )}

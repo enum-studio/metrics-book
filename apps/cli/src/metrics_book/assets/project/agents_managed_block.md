@@ -1101,7 +1101,12 @@ may name its own: `{metric: number_of_orders, breakdown: category}`, or `none`
 to stay as it is. Set the
 order and colours of a field's values once, for every page, in the same file:
 `value_order: {dim_products.category: [shoes, bags]}`, never over a field with a
-policy tag (`policy_tags.value_order_tagged`). `title` puts a small
+policy tag (`policy_tags.value_order_tagged`). A stored code reads as a name
+everywhere a person sees it, `gift_card` as Gift Card; a query, a filter, an
+address and a CSV keep the stored value. Name a value yourself in the same file:
+`value_names: {dim_products.category: {gift_card: Gifts & Cards, tv: TV}}`, one
+name per value of a text field without a policy tag. `get_page` shows names and
+ends with "Stored values", the codes to filter by. `title` puts a small
 heading above the block's tiles. The tile picks the form: shares of one bar for
 counts and amounts that add up, a meter for rates, dots for the rest.
 `get_page` gives each breakdown as a table.
@@ -1252,7 +1257,9 @@ Add `draw: step_chart` to `kpi_tiles`, `trend`, `notice` or `alerts` to draw its
 for SDK queries on named datasets. Scripts run in the report frame without
 credentials. `Anfra.block` carries data, filters, the parameter and width;
 `Anfra.theme` carries the scheme and CSS tokens. `mb.action(name, body)`
-crosses the host bridge for actions declared on that page. For a `trend`,
+crosses the host bridge for actions declared on that page.
+`mb.valueName(value, "orders.channel")` gives the name pages show for a stored
+value; query and filter by the stored one. For a `trend`,
 `Anfra.block.data[i].annotations` holds that trend's notes: id, date (the first
 day), to (the last, or null for one day), text and narrow.
 Keep only used, regular JavaScript files under `blocks/`, each at most 256 KiB.

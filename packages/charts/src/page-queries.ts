@@ -253,18 +253,26 @@ export const figureMetric = (figure: string): string =>
 
 /**
  * A figure's filter in words, such as "Only where Referral is true", or null
- * for a whole metric.
+ * for a whole metric. `nameOf` writes a text value the way its reader sees it.
  */
-export function figureFilter({ where }: Pick<Figure, "where">): string | null {
+export function figureFilter(
+  { where }: Pick<Figure, "where">,
+  nameOf: (value: string, field: string) => string = (value) => value,
+): string | null {
   if (where === undefined) return null;
-  const listed = (values: readonly (string | number | boolean)[]) => {
-    const words = values.map(String);
+  const listed = (
+    field: string,
+    values: readonly (string | number | boolean)[],
+  ) => {
+    const words = values.map((value) =>
+      typeof value === "string" ? nameOf(value, field) : String(value),
+    );
     return words.length === 1
       ? (words[0] ?? "")
       : `${words.slice(0, -1).join(", ")} or ${words.at(-1) ?? ""}`;
   };
   return `Only where ${where
-    .map(({ label, values }) => `${label} is ${listed(values)}`)
+    .map(({ field, label, values }) => `${label} is ${listed(field, values)}`)
     .join(" and ")}`;
 }
 

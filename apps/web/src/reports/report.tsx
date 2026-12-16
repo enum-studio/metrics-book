@@ -21,6 +21,8 @@ import {
 } from "./data";
 import { ownFontsQuery, withOwnFonts } from "./fonts";
 import { mountReport, type Datasets } from "./host";
+import { shellQuery } from "../pages/data";
+import { useValueNames } from "../pages/value-names";
 import "./reports.css";
 
 export function ReportFrame({
@@ -38,9 +40,12 @@ export function ReportFrame({
   const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState<Error>();
   const theme = useShownTheme();
+  const names = useValueNames();
+  // The frame runs its queries when it mounts: once, with the names in.
+  const { isPending: waiting } = useQuery(shellQuery);
   const mounted = useRef<ReturnType<typeof mountReport>>(undefined);
   useEffect(() => {
-    if (!loaded) return;
+    if (!loaded || waiting) return;
     const body = frame.current?.contentDocument?.body;
     if (!body) {
       setError(new Error("Report frame unavailable"));
@@ -54,12 +59,14 @@ export function ReportFrame({
       title,
       false,
       brand,
+      undefined,
+      names,
     );
     return () => {
       mounted.current?.unmount();
       mounted.current = undefined;
     };
-  }, [loaded, html, datasets, title, brand]);
+  }, [loaded, html, datasets, title, brand, names, waiting]);
   useEffect(() => {
     mounted.current?.setTheme(theme);
   }, [theme, loaded]);

@@ -25,6 +25,7 @@ import { PreviewFrame, PreviewIdentity } from "../../preview-context";
 import { blockPlugin, scriptInputs } from "./bridge";
 import { PageDefinition } from "../../definition-context";
 import { useBlockRead } from "../../page-read";
+import { usePageValueNames } from "../../value-names";
 import { customDataQuery } from "./data";
 import { frameHead, NO_LOOK, parseLook, type FrameLook } from "./look";
 
@@ -84,6 +85,7 @@ export function CustomFrame({
     }),
     [props.filters, props.parameter, props.width, props.inputs],
   );
+  const names = usePageValueNames();
   const navigate = useNavigate();
   const open = useCallback(
     (page: string) =>
@@ -144,6 +146,7 @@ export function CustomFrame({
           frame.current?.toggleAttribute("data-loading", state === "pending");
         },
       },
+      names,
     );
     // Named for a screen reader without `title`, which a browser also shows as
     // a tooltip over whatever the frame is under.
@@ -167,6 +170,7 @@ export function CustomFrame({
     brand,
     dateConditions,
     open,
+    names,
   ]);
   useEffect(() => {
     mounted.current?.setTheme(props.theme);

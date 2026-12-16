@@ -3297,6 +3297,7 @@ export interface components {
       splits: {
         budgeted: boolean;
         dimension: string;
+        field: string;
         metric: string;
         rows: {
           full_target: string | null;
@@ -23269,6 +23270,15 @@ export interface operations {
             }[];
             subtitle: string;
             title: string;
+            value_names?: {
+              [key: string]: {
+                /** @constant */
+                key?: true;
+                names?: {
+                  [key: string]: string;
+                };
+              };
+            };
           };
         };
       };
@@ -27761,6 +27771,15 @@ export interface operations {
                   | "settings"
                   | "admin"
                 )[];
+              };
+            };
+            value_names?: {
+              [key: string]: {
+                /** @constant */
+                key?: true;
+                names?: {
+                  [key: string]: string;
+                };
               };
             };
           };

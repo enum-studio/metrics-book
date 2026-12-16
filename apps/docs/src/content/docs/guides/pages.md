@@ -79,6 +79,16 @@ Sections and blocks appear in file order. A section has a `blocks` list and can 
     fct_orders_base__orders.channel: [web, app, store]
   ```
 
+- A text value stored as a code shows as a name wherever a person reads it: `gift_card` reads Gift Card and `pay_per_use` reads Pay per Use, in tables, pivots, charts, filters, messages and exports. Sorting, colours, addresses, filters, queries and CSV files keep the stored value, and searching a list finds both. A value that is not a lower case code stays as it is, and so do an id, a masked value, a number, a date and true or false. To give a value any other name, up to 40 characters, add `value_names` to `semantic/metric_values.yml`. `mb check` refuses a field that does not exist or is not text, one name for two values of a field, and a field with a policy tag. Where a dataset has row rules its names are not sent, since they would list values a reader may not see, so the codes there read in title case.
+
+  ```yaml
+  # semantic/metric_values.yml
+  value_names:
+    dim_products_base__products.product_category:
+      gift_card: Gifts & Cards
+      tv: TV
+  ```
+
 - To show one value of a field, limit the figure with `where`. A tile, a trend line or a table column takes it, so nobody adds a metric per value. Name a breakdown the metric offers in `semantic/metric_values.yml`, the same names `breakdown` takes, with one value or a list of up to 20 that means any of them. One to three names in a `where` must all hold. Write `true` or `false`, text or a number, as the field is; a date field is refused. `label` is required with `where`, because the number must never read as the whole metric, and it can rename a tile or a trend line on its own.
 
   ```yaml
@@ -152,7 +162,7 @@ Sections and blocks appear in file order. A section has a `blocks` list and can 
 
 - For a guide, set `kind: guide` and combine `prose`, `areas`, `metrics`, `metric_card`, `metric_list`, `equation`, `naming` or `glossary`. The default kind is `dashboard`, the file's word for a data app.
 - For entity details, use `statement` to show a display label and `records` to show attached notes and their history.
-- For a custom chart, add `draw: step_chart` to a supported built-in block and create `blocks/step_chart.js`. The script draws the data supplied by that block. For SDK queries, use a `custom` block with `script` and an explicit `datasets` list. The frame receives `Anfra.block` and `Anfra.theme` from the query engine's SDK, and Metrics Book's own `mb`. `mb.action(name, body)` runs an action and `mb.open(key)` opens a Page; `Anfra.block.action` and `Anfra.block.open` still work and do the same. The host checks reads and only bridges actions declared on that Page.
+- For a custom chart, add `draw: step_chart` to a supported built-in block and create `blocks/step_chart.js`. The script draws the data supplied by that block. For SDK queries, use a `custom` block with `script` and an explicit `datasets` list. The frame receives `Anfra.block` and `Anfra.theme` from the query engine's SDK, and Metrics Book's own `mb`. `mb.action(name, body)` runs an action and `mb.open(key)` opens a Page; `Anfra.block.action` and `Anfra.block.open` still work and do the same. `mb.valueName(value, "orders.channel")` gives the name Pages show for a stored value, for a label in your own drawing; keep the stored value in queries, filters and `mb.open`. The host checks reads and only bridges actions declared on that Page.
 - To let a `custom` block open an entity Page, such as a row's full profile, give it `link: stores/[store]`. When a person clicks, the script calls `mb.open(key)`, and the app opens that Page for the key at its own address, with the current filters, so the address can be copied and Back returns. The script chooses the key and never the Page or an address. To open more than one kind of Page, list the others in `links:` and call `mb.open(key, "people/[member]")`, the Page written exactly as declared; any other Page is refused. A `table` or `map` with a `link` and `draw` has the same call.
 - To draw several `custom` blocks with one script, give each block its own `settings`: up to 16 plain values the script reads as data in `Anfra.block.inputs.settings`. A value is text, a number, true or false, or a list of up to 12 of them. Text written as a model or dataset, a dot and a name must name a field or metric it has, or `mb check` refuses it with `blocks.unknown_field`. Everyone who may see the block can read its settings, so write no secret there. A dataset the script queries still goes in `datasets`. A program that reads the Page from the API gets the settings as a list of `name` and `value`.
 

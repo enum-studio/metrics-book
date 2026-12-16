@@ -10,10 +10,11 @@ import { useEffect, useId, useRef, useState } from "react";
 import { api, ApiError, read } from "../api/client";
 import type { paths } from "../api/schema";
 import { Popover } from "../shell/popover";
-import { readable, sentence } from "../shell/text";
+import { sentence } from "../shell/text";
 import { meQuery } from "../shell/theme";
 import { useViewing } from "../shell/viewing";
 import { isTrendGrainKey, trendGrains } from "./filters";
+import { useFilterNameOf } from "./value-names";
 import "./views.css";
 
 const route = getRouteApi("/shell/wide/pages/$");
@@ -89,6 +90,7 @@ function suggestName(
   values: FilterValues,
   filters: readonly string[],
   drawn: Steps,
+  nameOf: (value: string, filter: string) => string,
 ): string {
   const parts = filters.flatMap((name) => {
     const value = values[name];
@@ -96,7 +98,7 @@ function suggestName(
     if (value === "") return [`All ${sentence(name).toLowerCase()} values`];
     if (!Array.isArray(value)) return [sentence(value)];
     return value.length <= 2
-      ? [value.map(readable).join(" and ")]
+      ? [value.map((each) => nameOf(each, name)).join(" and ")]
       : [`${String(value.length)} ${sentence(name).toLowerCase()} values`];
   });
   const steps = new Set(Object.values(drawn));
@@ -209,6 +211,7 @@ function TabRow({
   failed?: boolean;
   retry?: () => void;
 }) {
+  const nameOf = useFilterNameOf();
   const client = useQueryClient();
   const search = route.useSearch();
   const navigate = route.useNavigate();
@@ -444,7 +447,7 @@ function TabRow({
         <SaveForm
           path={path}
           values={current}
-          suggested={suggestName(current, filters, steps)}
+          suggested={suggestName(current, filters, steps, nameOf)}
           close={() => {
             setSaving(false);
           }}

@@ -18,6 +18,25 @@
         "items": { "type": "string", "minLength": 1 }
       }
     },
+    "value_names": {
+      "description": "What a person reads for a field's stored values, as model.field: {value: Name}. Names are plain text of up to 40 characters. A value left out that is a code, such as gift_card, reads Gift Card on its own. Filters, queries, links and CSV keep the stored value.",
+      "type": "object",
+      "propertyNames": {
+        "pattern": "^[a-z][a-z0-9_]*\\.[a-z][a-z0-9_]*$"
+      },
+      "additionalProperties": {
+        "type": "object",
+        "minProperties": 1,
+        "maxProperties": 200,
+        "propertyNames": { "minLength": 1 },
+        "additionalProperties": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40,
+          "pattern": "^[^\\s\\x00-\\x1f\\x7f]([^\\x00-\\x1f\\x7f]*[^\\s\\x00-\\x1f\\x7f])?$"
+        }
+      }
+    },
     "datasets": {
       "description": "Keys name existing AML datasets; mb check refuses unknown keys with metric_values.unknown_dataset.",
       "type": "object",

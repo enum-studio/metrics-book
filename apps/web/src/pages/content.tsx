@@ -1,3 +1,4 @@
+import { valueName } from "@metrics-book/charts";
 import { useQuery } from "@tanstack/react-query";
 import {
   createContext,
@@ -442,6 +443,10 @@ function PageBody({
 }) {
   const { parameter } = page;
   const print = usePrintMode();
+  const names = page.value_names ?? {};
+  const dimensionOf = (filter: string) =>
+    page.filter_definitions?.find(({ name }) => name === filter)?.dimension ??
+    filter;
   const dashboard =
     page.kind === "dashboard" &&
     controls !== undefined &&
@@ -570,7 +575,9 @@ function PageBody({
       {parameter !== null && entity === undefined && (
         <p data-parameter-title className="text-section">
           {sentence(parameter.name)}:{" "}
-          <strong title={parameter.value}>{parameter.value}</strong>
+          <strong title={parameter.value}>
+            {valueName(parameter.value, parameter.dimension, names)}
+          </strong>
         </p>
       )}
       {page.subtitle !== "" && <p className="page-note">{page.subtitle}</p>}
@@ -604,7 +611,7 @@ function PageBody({
                   .filter(([, values]) => values.length > 0)
                   .map(
                     ([name, values]) =>
-                      `${sentence(name)}: ${values.join(", ")}`,
+                      `${sentence(name)}: ${values.map((value) => valueName(value, dimensionOf(name), names)).join(", ")}`,
                   ),
                 ...(filters.currency === null
                   ? []

@@ -1,5 +1,6 @@
-import { type NumberBrand } from "@metrics-book/charts";
+import { type NumberBrand, type ValueNames } from "@metrics-book/charts";
 import { numberPlugin } from "./numbers";
+import { valueNamesPlugin } from "./value-names";
 import { settledPlugin } from "./settled";
 import { DataAppError, fromHttpStatus } from "@holistics/anfra-sdk/common";
 import { type Plugin, createHost } from "@holistics/anfra-sdk/host";
@@ -295,6 +296,8 @@ export function mountReport(
     /** The block's script threw, or never started. */
     onFailure?: () => void;
   },
+  /** The project's names for stored values, as this reader gets them. */
+  names: ValueNames = {},
 ) {
   const doc = container.ownerDocument;
   doc.documentElement.style.cssText = "height:100%;margin:0";
@@ -326,6 +329,7 @@ export function mountReport(
       settledPlugin(),
       numberPlugin(brand),
       ...(block?.plugins ?? []),
+      valueNamesPlugin(names),
     ],
     theme: reportTheme(scheme),
   });

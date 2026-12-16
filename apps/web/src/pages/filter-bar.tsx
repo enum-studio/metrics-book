@@ -27,6 +27,8 @@ import {
   type PageFilters,
   type ShellFilter,
 } from "./filters";
+import { useNameOf } from "./value-names";
+import { valueMatches } from "@metrics-book/charts";
 
 /**
  * Another part of the app drives the bar without importing it (the command
@@ -166,6 +168,8 @@ function ValueList({
 }) {
   const set = useSetFilter();
   const [search, setSearch] = useState("");
+  const nameOf = useNameOf();
+  const field = filter.dimension ?? "";
   const tree = useQuery(treeQuery);
   const datasets = tree.data?.datasets.map((each) => each.name) ?? [];
   const options = useQuery({
@@ -173,7 +177,7 @@ function ValueList({
     enabled: tree.data !== undefined,
   });
   const shown = (options.data ?? []).filter((each) =>
-    each.toLowerCase().includes(search.toLowerCase()),
+    valueMatches(search, each, nameOf(each, field)),
   );
   const error = tree.error ?? options.error;
   return (
@@ -214,7 +218,7 @@ function ValueList({
               );
             }}
           />
-          <span className="min-w-0 truncate">{readable(each)}</span>
+          <span className="min-w-0 truncate">{nameOf(each, field)}</span>
         </label>
       ))}
     </>
@@ -238,6 +242,7 @@ function NeededList({
   keepsOne?: boolean;
 }) {
   const { name, dimension = name, choices } = filter;
+  const nameOf = useNameOf();
   return (
     <ChoiceList
       parameter={{
@@ -272,7 +277,7 @@ function NeededList({
                 );
               }}
             />
-            <span className="min-w-0 truncate">{readable(key)}</span>
+            <span className="min-w-0 truncate">{nameOf(key, dimension)}</span>
           </label>
         ) : (
           <button
@@ -285,7 +290,7 @@ function NeededList({
               choose([key]);
             }}
           >
-            <span className="min-w-0 truncate">{readable(key)}</span>
+            <span className="min-w-0 truncate">{nameOf(key, dimension)}</span>
             {held && (
               <Check size={16} aria-hidden="true" className="opt-check" />
             )}
@@ -353,9 +358,12 @@ export function ChooseNeeded({ filter }: { filter: ShellFilter }) {
 }
 
 /** What a set dimension reads as on its chip. */
-function chosenText(chosen: readonly string[]): string {
+function chosenText(
+  chosen: readonly string[],
+  nameOf: (value: string) => string,
+): string {
   return chosen.length === 1
-    ? readable(chosen[0] ?? "")
+    ? nameOf(chosen[0] ?? "")
     : `${String(chosen.length)} chosen`;
 }
 
@@ -381,6 +389,9 @@ function DimensionChip({
 }) {
   const set = useSetFilter();
   const write = useFilterAddress();
+  const named = useNameOf();
+  const nameOf = (value: string) =>
+    named(value, filter.dimension ?? filter.name);
   const anchor = useRef<HTMLButtonElement>(null);
   const name = sentence(filter.name);
   const needed = filter.needed !== undefined;
@@ -407,7 +418,7 @@ function DimensionChip({
         aria-expanded={open}
         aria-label={
           on
-            ? `${name} is ${chosen.map(readable).join(" or ")}. Change`
+            ? `${name} is ${chosen.map(nameOf).join(" or ")}. Change`
             : `${name}: ${unmet ? "Choose" : "All"}`
         }
         title={on && chosen.length === 1 ? chosen[0] : undefined}
@@ -417,7 +428,7 @@ function DimensionChip({
       >
         <span className="chip-k">{name}</span>
         <span className="chip-v">
-          {on ? chosenText(chosen) : unmet ? "Choose" : "All"}
+          {on ? chosenText(chosen, nameOf) : unmet ? "Choose" : "All"}
         </span>
         {needed && <ChevronDown size={16} aria-hidden="true" />}
       </button>

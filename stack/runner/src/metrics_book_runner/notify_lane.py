@@ -18,6 +18,7 @@ from metrics_book.project.ui import (
     template_parts,
     template_problem,
 )
+from metrics_book.project.value_names import ValueNames, value_name
 from metrics_book_runner.sync_sender import SyncSender
 
 # The strict pattern of every key the lane links to, by kind and placeholder.
@@ -118,6 +119,19 @@ def resolve_link(ui: Mapping[str, Any], target: Target, base_url: str) -> str | 
     )
 
 
+def _group(group: object, names: ValueNames) -> str:
+    """An alert's group with each value as a person reads it on a page."""
+    shown = (
+        {
+            field: value_name(value, field, names) if isinstance(value, str) else value
+            for field, value in group.items()
+        }
+        if isinstance(group, dict)
+        else group
+    )
+    return json.dumps(shown, ensure_ascii=False)
+
+
 def message(
     items: Sequence[Mapping[str, object]],
     base_url: str,
@@ -125,6 +139,7 @@ def message(
     total: int | None = None,
     slack: bool = False,
     ui: Mapping[str, Any] | None = None,
+    value_names: ValueNames | None = None,
 ) -> tuple[str, str]:
     def cell(value: object) -> str:
         return slack_escape(str(value)) if slack else str(value)
@@ -173,7 +188,7 @@ def message(
                 f"{cell(item['metric'])} | {cell(item['period'])}",
                 f"Value: {cell(item['value'])}",
                 f"Change: {cell(item['change'])}",
-                f"Group: {cell(json.dumps(item['group'], ensure_ascii=False))}",
+                f"Group: {cell(_group(item['group'], value_names or {}))}",
             ]
         if link:
             # A declared template is one URL (mb check); escaped all the same.
@@ -203,9 +218,15 @@ async def send_notification(
     key: str,
     total: int | None = None,
     ui: Mapping[str, Any] | None = None,
+    value_names: ValueNames | None = None,
 ) -> str:
     text, markup = message(
-        items, public_base_url, total=total, slack=channel == "slack", ui=ui
+        items,
+        public_base_url,
+        total=total,
+        slack=channel == "slack",
+        ui=ui,
+        value_names=value_names,
     )
     email, lookup, post = NOTIFICATION_OPERATIONS
     descriptor = email if channel == "email" else lookup
@@ -289,6 +310,7 @@ def deliver_next(
     email_from: str,
     public_base_url: str,
     ui: Mapping[str, Any],
+    value_names: ValueNames | None = None,
 ) -> bool:
     if not connection.autocommit:
         raise ValueError("notification_requires_autocommit")
@@ -344,6 +366,7 @@ def deliver_next(
                             key=handle,
                             total=released_count,
                             ui=ui,
+                            value_names=value_names,
                         )
                     )
                 except (ValueError, KeyError, TypeError):

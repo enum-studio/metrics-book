@@ -990,6 +990,7 @@ export function createGoalsService(deps: {
           splits.push({
             metric: node.metric,
             dimension,
+            field,
             budgeted,
             unavailable: rows === null,
             ...(conflicted.has(node.metric)

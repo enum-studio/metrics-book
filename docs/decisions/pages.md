@@ -886,3 +886,24 @@ or month, the steps an author opens a page on.
 
 This stops being right if pages get trends of hours, or of a fiscal calendar:
 then a step needs more than a name.
+
+## A stored value is named where it is drawn, never before
+
+**A code such as `gift_card` reads "Gift Card" in the last step of every screen,
+export and message, through one helper, `valueName` in `packages/charts`;
+everything before it holds the stored value.** A pivot's columns, a breakdown's
+parts and a map's categories are also what their cells are looked up, sorted and
+coloured by, and an address or a filter must find the rows. `value_names` in
+`semantic/metric_values.yml` names a value the rule gets wrong. The names travel
+with the shell and the page, per reader: only for a field some dataset without
+row rules holds and the reader may query, as `value_order` does, and never for a
+field with a policy tag (`mb check`). A primary key's value that holds a digit,
+and any value of a field named as an id, stay as stored, because people copy
+them.
+
+Alert messages are written by the runner, so the rule is also in
+`metrics_book.project.value_names`; one file of cases,
+`packages/charts/src/value-name-cases.json`, tests both.
+
+Stops being right when a project needs names in more than one language, or more
+of them than a page should carry.

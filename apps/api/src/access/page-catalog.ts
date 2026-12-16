@@ -572,9 +572,17 @@ export const catalogArea = z.object({
   metrics: z.array(metric).optional(),
   reading_minutes: readingMinutes.optional(),
 });
+/** A text dimension whose values metric_values.yml names, or a primary key, with the datasets that hold it. */
+const namedField = z.strictObject({
+  field: name,
+  datasets: z.array(name),
+  key: z.literal(true).optional(),
+  names: z.record(z.string(), z.string()).optional(),
+});
 const catalog = z
   .strictObject({
     shell,
+    value_names: z.array(namedField).optional(),
     pages: z.array(page),
     actions: z.array(action),
     record_types: z.array(recordType),

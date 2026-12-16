@@ -144,6 +144,8 @@ export const goalsAnswer = z
       z.object({
         metric: z.string(),
         dimension: z.string(),
+        /** The field the split reads, as `model.field`: the shell's `value_names` are by it. */
+        field: z.string(),
         budgeted: z.boolean(),
         unavailable,
         unavailable_code: unavailableCode,

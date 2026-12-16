@@ -1422,9 +1422,9 @@ describe("a table of several datasets", () => {
       [
         "| orders.date | net_sales | cost |",
         "| --- | --- | --- |",
-        "| d1 | 10 | 1000 |",
-        "| d3 | 8 | 300 |",
-        "| d2 | 9 |  |",
+        "| D1 | 10 | 1000 |",
+        "| D3 | 8 | 300 |",
+        "| D2 | 9 |  |",
         "| Total | 27 | 1305 |",
         "",
         "First 3 of 3 rows. CSV of each dataset: sales /api/v1/query-results/sales.csv, profit /api/v1/query-results/profit.csv",
@@ -1449,7 +1449,7 @@ describe("a table of several datasets", () => {
       joinedPage({ sort: "net_sales", page_size: 1 }),
     );
     expect(text).toContain(
-      "| d1 | 10 | 1000 |\n| Total | 27 | 1305 |\n\nFirst 1 of 3 rows. The total covers every row.",
+      "| D1 | 10 | 1000 |\n| Total | 27 | 1305 |\n\nFirst 1 of 3 rows. The total covers every row.",
     );
   });
 
@@ -1460,7 +1460,7 @@ describe("a table of several datasets", () => {
       joinedPage({ sort: "net_sales", page_size: 1, totals: "rows" }),
     );
     expect(text).toContain(
-      "| d1 | 10 | 1000 |\n| Total of 3 rows | 27 | 1305 |\n\nFirst 1 of 3 rows. The total covers all 3 rows.",
+      "| D1 | 10 | 1000 |\n| Total of 3 rows | 27 | 1305 |\n\nFirst 1 of 3 rows. The total covers all 3 rows.",
     );
     const sent = reads.filter(({ input }) => input.aql !== "");
     expect(
@@ -1494,7 +1494,7 @@ describe("a table of several datasets", () => {
       });
     const { markdown, reads } = joinedReader(answers);
     expect(await markdown(principal, one({}))).toContain(
-      "| d3 | 8 |\n| Total of 3 rows | 27 |\n\nFirst 3 of 3 rows.",
+      "| D3 | 8 |\n| Total of 3 rows | 27 |\n\nFirst 3 of 3 rows.",
     );
     expect(reads.filter(({ input }) => input.aql !== "")).toHaveLength(2);
     const masked = joinedReader(answers);
@@ -1536,7 +1536,7 @@ describe("a table of several datasets", () => {
     expect(unproved).not.toContain("The plan was refused.");
     for (const status of [400, 403] as const) {
       const text = await refusing(status);
-      expect(text).toContain("| d1 | 10 | 1000 |");
+      expect(text).toContain("| D1 | 10 | 1000 |");
       expect(text).not.toContain("| Total");
       expect(text).toContain("No total of these rows: The plan was refused.");
     }
@@ -3013,7 +3013,7 @@ describe("a figure limited by where", () => {
     where: [{ field: "orders.channel", label: "Channel", values: ["web"] }],
   };
   const measure = "net_sales | where(orders.channel == 'web')";
-  const named = "Web sales (net_sales, only where Channel is web)";
+  const named = "Web sales (net_sales, only where Channel is Web)";
   const write = async (
     block: PageAnswer["sections"][number]["blocks"][number],
     records: QueryAnswer["result"],
@@ -3064,7 +3064,7 @@ describe("a figure limited by where", () => {
       { fields: ["bucket", "value"], records: [["2026-10", "1.5"]] },
     );
     expect(text).toContain(
-      "### Web sales (sales.net_sales, only where Channel is web) (Current)",
+      "### Web sales (sales.net_sales, only where Channel is Web) (Current)",
     );
     expect(text).toContain("| period | Web sales |");
     expect(asked).toHaveLength(1);
@@ -3092,6 +3092,45 @@ describe("a figure limited by where", () => {
     );
     expect(asked[0]).toContain("sorts { column_2 desc }");
     expect(text).toContain(`| orders.date | net_sales | ${named} |`);
-    expect(text).toContain("| d1 | 10 | 4 |");
+    expect(text).toContain("| D1 | 10 | 4 |");
   });
+});
+
+it("writes a value's name in a pivot, and the stored value once for an agent's filter", async () => {
+  const { markdown, dependencies } = reader();
+  dependencies.queries.queryDataset = () =>
+    cutAnswer(
+      ["country", "category", "net_sales"],
+      [
+        ["DK", "gift_card", "4"],
+        ["DK", "running_shoes", "2"],
+      ],
+      2,
+    );
+  const text = await markdown(principal, {
+    ...page,
+    value_names: {
+      "products.category": { names: { gift_card: "Gifts & Cards" } },
+    },
+    sections: [
+      {
+        blocks: [
+          {
+            pivot: {
+              rows: "countries.country",
+              columns: "products.category",
+              metrics: [ref],
+            },
+          },
+        ],
+      },
+    ],
+  });
+  expect(text).toContain(
+    "| Country | Gifts & Cards | Running Shoes |\n| --- | --- | --- |\n| DK | 4.00 | 2.00 |",
+  );
+  expect(text).toContain(
+    "- `products.category`: Gifts & Cards is `gift_card`, Running Shoes is `running_shoes`",
+  );
+  expect(text).not.toContain("`countries.country`");
 });
