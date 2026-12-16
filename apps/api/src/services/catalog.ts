@@ -23,10 +23,12 @@ import {
   type MetricValues,
   type PageMetricDescriptor,
   type ModelField,
+  isOneDatasetsDimension,
   nodeAttrs,
   type RelationshipAnswer,
   relationshipAnswer,
   type NodeAttrs,
+  summaryOf,
   type TermAnswer,
   termAnswer,
 } from "./catalog-shapes.js";
@@ -545,24 +547,12 @@ const anchorOf = (
     kind: row.kind,
     id: row.id,
     name: row.name,
-    summary: (text(attrs.summary ?? row.description, row.id) ?? "").slice(
-      0,
-      240,
-    ),
+    summary: (text(summaryOf(row, attrs), row.id) ?? "").slice(0, 240),
     aliases: attrs.aliases.map((alias) => text(alias, row.id)),
     labels: attrs.labels,
     from_template: row.template !== null || row.id.startsWith("template:"),
   });
 };
-
-/**
- * Whether one dataset's file declares this dimension. Every dataset that lists
- * the model sees it, and its description was written for that one dataset's
- * readers, so they get its summary alone. Only an explicit false says the
- * model declares it; anything else counts as declared by a dataset.
- */
-const isOneDatasetsDimension = (row: NodeRow, attrs: NodeAttrs): boolean =>
-  row.kind === "dimension" && attrs.defined_in_dataset !== false;
 
 /** What a dimension's description says after the summary its anchor carries. */
 const detailsOf = (
