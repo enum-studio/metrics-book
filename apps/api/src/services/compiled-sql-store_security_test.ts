@@ -1,6 +1,6 @@
 import { setTimeout as delay } from "node:timers/promises";
 import pg from "pg";
-import { afterAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { roleUrl } from "../../test/database.js";
 import { createLogger } from "../log.js";
 import {
@@ -205,6 +205,30 @@ describe("a stored compile", () => {
     expect(await apiProcess().store.compiler()).toBe(
       "anfra 0.25.1 rust; week monday",
     );
+  });
+
+  it("is stamped with the engine the api's environment names", async () => {
+    vi.resetModules();
+    vi.stubEnv("ANFRA_AML_ENGINE", "ts");
+    try {
+      const fresh = await import("./compiled-sql-store.js");
+      const store = fresh.sharedCompiledSql({
+        memory: compiledSqlCache(),
+        pool,
+        engine: {
+          weekStarts: "monday",
+          status: () => Promise.resolve({ ok: true, version: "0.25.1" }),
+          compile: () => Promise.reject(new Error("nothing compiles here")),
+        },
+        catalog: { semanticSourceDigest: DIGEST, fixedCalendarSource: true },
+        logger,
+        maskingKey: KEY,
+      });
+      expect(await store.compiler()).toBe("anfra 0.25.1 ts; week monday");
+    } finally {
+      vi.unstubAllEnvs();
+      vi.resetModules();
+    }
   });
 
   it("made under another AUTH_SECRET, or read without one, is never held", async () => {

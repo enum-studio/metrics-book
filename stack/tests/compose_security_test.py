@@ -215,20 +215,21 @@ def test_database_hosts_are_an_operator_passthrough(allowed: str | None) -> None
     )
 
 
-@pytest.mark.parametrize("engine", [None, "ts"])
+@pytest.mark.parametrize("engine", [None, "ts", ""])
 def test_anfras_engine_is_the_images_until_the_operator_sets_one(
     engine: str | None,
 ) -> None:
-    # Unset, the name must be absent: an empty value would hide the image's.
+    # Unset, the name must be absent: an empty value hides the image's, so the
+    # api is told that too and refuses to start.
     setting = "ANFRA_NODE_ENV_ANFRA_AML_ENGINE"
-    variables = {**MB_BUILT_IMAGES, **({setting: engine} if engine else {})}
+    variables = {**MB_BUILT_IMAGES, **({} if engine is None else {setting: engine})}
     result = compose_config(variables)
     assert result.returncode == 0, result.stderr
     services = json.loads(result.stdout)["services"]
     assert services["anfra"]["environment"].get(setting) == engine
     # The api is told, so it serves nothing the other engine compiled.
     told = services["api"]["environment"]["ANFRA_AML_ENGINE"]
-    assert told == (engine or "rust")
+    assert told == ("rust" if engine is None else engine)
 
 
 def test_only_api_publishes_a_port(services: dict[str, dict[str, Any]]) -> None:

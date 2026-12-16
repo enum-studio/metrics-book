@@ -227,16 +227,18 @@ How it is built:
   locked folder before it copies it, and stops if no library was unpacked.
 - **The engine comes with the image.** An older image has no library and starts
   with `ts`, as before.
-
-- **No answer outlives a switch.** Both engines report the same anfra version,
+- **The api is told of a switch.** Both engines report the same anfra version,
   so the api is told the engine too (`ANFRA_AML_ENGINE`). It is part of the
   stamp on stored SQL and kept answers, so after a switch either way every
   query compiles again.
 
 To go back, set `ANFRA_NODE_ENV_ANFRA_AML_ENGINE=ts` where the stack's other
-settings are, and run `dc up -d`, which recreates anfra and the api. On Railway,
-set it on the anfra service and `ANFRA_AML_ENGINE=ts` on the api service. It
-needs no new image.
+settings are, and run `dc up -d` for the whole stack, so anfra and the api change
+together. Railway sets each service by itself: set it on anfra, wait until anfra
+is healthy, then set `ANFRA_AML_ENGINE=ts` on the api. The api cannot see a
+mismatch. Told first, or not told, it keeps the old engine's SQL and answers
+under the wrong name, and an answer can then last until the next publish or 24
+hours. Going back needs no new image.
 
 
 Look again at each anfra pin, with the same comparison of both engines. Stops
