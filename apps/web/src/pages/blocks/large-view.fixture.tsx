@@ -11,7 +11,7 @@ import { treeQuery } from "../../api/catalog";
 import { ownHomeQuery } from "../../api/curation";
 import { routeTree } from "../../router";
 import { brandQuery, parseBrand } from "../../shell/brand";
-import { DEFAULT_LOOK } from "../../shell/brand-look.fixture";
+import { SAMPLE_LOOK } from "../../shell/sample-look.fixture";
 import { meQuery } from "../../shell/theme";
 import { viewingQuery } from "../../shell/viewing";
 import { pageQuery, shellQuery, type Page, type Shell } from "../data";
@@ -213,7 +213,7 @@ function seed(client: QueryClient) {
       name: "Acme",
       paths: {},
       ...DEFAULT_NUMBER_BRAND,
-      ...DEFAULT_LOOK,
+      ...SAMPLE_LOOK,
     }),
   );
   client.setQueryData(meQuery.queryKey, {

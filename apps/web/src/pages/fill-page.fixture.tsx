@@ -17,7 +17,7 @@ import {
 import { routeTree } from "../router";
 import { savedStateQuery } from "../saved/queries";
 import { brandQuery, parseBrand } from "../shell/brand";
-import { DEFAULT_LOOK } from "../shell/brand-look.fixture";
+import { SAMPLE_LOOK } from "../shell/sample-look.fixture";
 import { meQuery } from "../shell/theme";
 import { viewingQuery } from "../shell/viewing";
 import script from "./fill-page.sample.js?raw";
@@ -161,7 +161,7 @@ client.setQueryData(
     name: "Acme",
     paths: {},
     ...DEFAULT_NUMBER_BRAND,
-    ...DEFAULT_LOOK,
+    ...SAMPLE_LOOK,
     kit: kit(),
   }),
 );

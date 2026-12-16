@@ -21,7 +21,7 @@ import { personalCountQuery } from "../questions/data";
 import { routeTree } from "../router";
 import { pinsQuery } from "../saved/queries";
 import { brandQuery, parseBrand } from "../shell/brand";
-import { DEFAULT_LOOK } from "../shell/brand-look.fixture";
+import { SAMPLE_LOOK } from "../shell/sample-look.fixture";
 import { meQuery } from "../shell/theme";
 import { viewingQuery } from "../shell/viewing";
 import { metricOwnershipQuery, questionsForMeQuery } from "./data";
@@ -80,7 +80,7 @@ function seed(client: QueryClient) {
       name: "Acme",
       paths: {},
       ...DEFAULT_NUMBER_BRAND,
-      ...DEFAULT_LOOK,
+      ...SAMPLE_LOOK,
     }),
   );
   client.setQueryData(meQuery.queryKey, {
