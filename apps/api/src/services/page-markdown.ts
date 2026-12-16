@@ -39,10 +39,12 @@ import {
   compareTableKeys,
   joinTableRows,
   refuseSharedKeyMask,
+  pageUndated,
   tableColumnsQuery,
   tableDataset,
   passOverHidden,
   tableDatasetOrder,
+  tableDatesText,
   TableJoinError,
   tableLabel,
   tableParts,
@@ -1800,7 +1802,8 @@ export function createPageMarkdown(deps: Deps) {
               ),
             )}`;
           }
-          text += `\n\nFirst ${String(shown.length)} of ${String(total)} rows.${shown.length < total ? (totals === undefined ? "" : over === "all" ? " The total covers every row." : ` The total covers all ${String(total)} rows.`) : ""}${totalMissing === undefined ? "" : ` ${totalMissing}`}${csv}`;
+          const dates = tableDatesText(inputs);
+          text += `\n\n${dates === undefined ? "" : `${dates}. `}First ${String(shown.length)} of ${String(total)} rows.${shown.length < total ? (totals === undefined ? "" : over === "all" ? " The total covers every row." : ` The total covers all ${String(total)} rows.`) : ""}${totalMissing === undefined ? "" : ` ${totalMissing}`}${csv}`;
           break;
         }
       } else if (kind === "profit_and_loss") {
@@ -2333,8 +2336,12 @@ export function createPageMarkdown(deps: Deps) {
         });
     }
     const words = [
-      `Period: ${applied.range.start} to ${applied.range.end}.`,
-      `Compare: ${applied.compare.replaceAll("_", " ")}.`,
+      ...(pageUndated(page)
+        ? ["All dates."]
+        : [
+            `Period: ${applied.range.start} to ${applied.range.end}.`,
+            `Compare: ${applied.compare.replaceAll("_", " ")}.`,
+          ]),
       ...(applied.currency ? [`Currency: ${applied.currency}.`] : []),
       ...Object.entries(applied.dimensions)
         .filter(([, values]) => values.length)

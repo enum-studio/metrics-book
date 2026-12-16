@@ -1334,6 +1334,36 @@ it("sorts a labelled table by its key when the declared sort names the key", asy
   expect(byLabel.reads[0]?.input.aql).toContain("sorts { row_label asc }");
 });
 
+it("writes All dates on a table the period leaves alone, and names no period when the page offers none", async () => {
+  const withDates = (table: PageAnswer, dates: string): PageAnswer => ({
+    ...table,
+    sections: table.sections.map((section) => ({
+      ...section,
+      blocks: section.blocks.map((block) => ({
+        table: { ...block.table, dates },
+      })),
+    })),
+  });
+  const { markdown, table } = labelledTable();
+  const offered: PageAnswer = {
+    ...withDates(table, "all"),
+    filters: ["period"],
+    filter_definitions: [{ name: "period", kind: "period" }],
+  };
+  const beside = await markdown(principal, offered);
+  expect(beside).toContain("Period: ");
+  expect(beside).toContain("All dates. First ");
+  const dropped = { ...offered, filters: [], filter_definitions: [] };
+  const alone = await markdown(principal, dropped, { period: "last_7_days" });
+  expect(alone).toContain("All dates. First ");
+  expect(alone).not.toContain("Period: ");
+  expect(alone).not.toContain("Compare: ");
+  expect(alone).toContain("\n\nAll dates. partner");
+  expect(await markdown(principal, withDates(offered, "rows"))).toContain(
+    "Rows from all dates. First ",
+  );
+});
+
 describe("a table of several datasets", () => {
   const ID = "orders.date";
   const joinedPage = (inputs: object): PageAnswer => ({

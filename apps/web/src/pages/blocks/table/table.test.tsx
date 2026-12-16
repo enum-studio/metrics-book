@@ -863,3 +863,51 @@ it("draws two columns of one metric apart, and sorts by the limited one's label"
   expect(cells()[0]).toEqual(["Amber", "20", "1"]);
   expect(cells()[1]).toEqual(["Cedar", "30", "9"]);
 });
+
+it("says which dates a table covers, and opens on a period its page no longer offers", async () => {
+  // mb build marks the table and takes the period out of the page's filters.
+  for (const [dates, words] of [
+    ["all", "All dates"],
+    ["rows", "Rows from all dates"],
+  ] as const) {
+    const inputs: Inputs = { ...INPUTS, columns: [], segments: {}, dates };
+    const page = {
+      ...PAGE,
+      filters: [],
+      exports: ["pdf" as const],
+      sections: [{ blocks: [{ table: inputs }] }],
+    };
+    for (const address of [
+      "?period=last_7_days&compare=prior_year",
+      "?export=pdf",
+    ]) {
+      await openAt(`/pages/sales/overview${address}`, (client) => {
+        client.setQueryData(pageQuery(PAGE.path).queryKey, page);
+        // The answer sits under the default period's key: the address's own
+        // period is never read.
+        client.setQueryData(
+          tableQuery(inputs, FILTERS, null, undefined, "person:viewer")
+            .queryKey,
+          {
+            rows: ROWS,
+            key: "shop.id",
+            types: {},
+            data: { columns: [], rows: [] },
+            formats: {},
+            csv: "/api/v1/query-results/result.csv",
+            capped: false,
+          },
+        );
+      });
+      expect(document.querySelector("[data-table-dates]")?.textContent).toBe(
+        words,
+      );
+      expect(titles()).toHaveLength(2);
+      // The line the PowerPoint export prints under its title.
+      expect(
+        document.querySelector("[data-export-filters]")?.textContent,
+      ).toMatch(dates === "all" ? /^All dates;/u : /^Month to date: /u);
+      close();
+    }
+  }
+});

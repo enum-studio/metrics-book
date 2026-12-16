@@ -496,6 +496,14 @@ refuses a dataset that does not hold the rows, a shown filter's field or the
 entity parameter (`pages.table_dataset`), because its numbers would ignore that
 filter. It writes the main dataset into the catalog, and the API refuses a
 catalog of several datasets that names none.
+Each dataset's query is dated by its first metric there, so a table without a
+dated metric of its main dataset lists rows of every date whatever the Period
+filter says. `mb build` works this out once, marks the table (`dates: all`, or
+`rows` when another dataset's column still follows the period) and takes the
+period and comparison out of a page where no block follows them, so the screen
+and every export print one answer. `mb check` warns (`pages.table_period`) and
+never dates the rows itself: a list of customers would silently shrink to the
+ones of the period.
 A renderer refuses to join rather than show a number twice: when a key repeats,
 when a mask gives rows one key, or when a cut answer lacks a row's key.
 This stops being right when the semantic layer answers metrics of several

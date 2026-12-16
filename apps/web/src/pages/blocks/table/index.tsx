@@ -13,6 +13,7 @@ import {
   compareTableKeys,
   figureMetric,
   partNames,
+  tableDatesText,
   tableLabel,
   tableRecordKey,
   tableSortColumn,
@@ -560,6 +561,16 @@ export default function Table(props: BlockProps) {
   // with `totals: rows`, over the rows the table read, whatever the search.
   // Only a metric column has one; a text or date metric's is empty.
   const { totals, totalsOf, totalsMissing } = answer.data;
+  const datesText = tableDatesText(inputs);
+  const dates =
+    datesText === undefined ? undefined : (
+      <p
+        className="text-meta text-ink-secondary max-sm:order-last max-sm:w-full"
+        data-table-dates
+      >
+        {datesText}
+      </p>
+    );
   const total = (column: TableColumn, index: number) => {
     if (index === 0) return tableTotalLabel(totalsOf);
     const value = column.kind === "metric" ? totals?.[column.name] : null;
@@ -636,14 +647,17 @@ export default function Table(props: BlockProps) {
         </tbody>
       </table>
     );
-    return totalsMissing === undefined ? (
+    return totalsMissing === undefined && dates === undefined ? (
       table
     ) : (
       <>
+        {dates}
         {table}
-        <p className="text-meta text-ink-secondary" data-table-total-missing>
-          {totalsMissing}
-        </p>
+        {totalsMissing !== undefined && (
+          <p className="text-meta text-ink-secondary" data-table-total-missing>
+            {totalsMissing}
+          </p>
+        )}
       </>
     );
   }
@@ -669,6 +683,7 @@ export default function Table(props: BlockProps) {
             ))}
           </fieldset>
         </div>
+        {dates}
         {inputs.search === true && (
           <input
             className="field min-w-0"

@@ -403,6 +403,7 @@ pages.subpage_nested
 pages.subpage_orphan
 pages.subpage_unlisted
 pages.table_dataset
+pages.table_period
 pages.table_sort
 pages.table_totals
 pages.unknown_action

@@ -311,6 +311,9 @@ A table shows one row per entity, with metric columns from more than one dataset
 - Every other metric comes from the dataset that defines it, under the same filters, and joins on the row key. A row with no match there shows an empty cell. A row only the other dataset has does not show, so pick the main dataset with the rows you want.
 - Each other dataset must hold the rows, the field of each filter the Page shows and the field of an entity Page's parameter. Otherwise `mb check` refuses with `pages.table_dataset` and names the metric, the dataset and the missing field.
 - The period narrows each dataset on its own date from `semantic/metric_values.yml`. A dataset with no date there shows its numbers for all time, as it does in a table of its own.
+- The first metric of the main dataset ties the rows to the period. Without one, or with one that has no date in `semantic/metric_values.yml`, the table lists rows of every date. It then says "All dates", or "Rows from all dates" when a column of another dataset still follows the period. The Markdown, `get_page`, the PDF and the PowerPoint say the same.
+- `mb check` warns with `pages.table_period` about such a table on a Page that lists a period filter, and names a metric to add. If the table is meant to list every date, write `period: false` on it.
+- When nothing on a Page follows the period, the Page leaves out the period and comparison filters. A saved view or a link that still carries a period opens the Page as usual.
 - Each other dataset is one more query toward the Page's limit of 40. A table one dataset answers runs one query, as before.
 - A reader who may not open one of the datasets does not see the table or its metric names.
 - A dimension column must have one value per row. When it splits a row into several, the table says so instead of repeating the other dataset's number. It does the same when the row key is masked to a value that rows share, such as `last4`.

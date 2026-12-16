@@ -654,6 +654,10 @@
           "maximum": 200,
           "default": 50
         },
+        "period": {
+          "const": false,
+          "description": "The table is meant to list its rows of every date, so mb check does not warn that they ignore the page's period. Only where no metric of the main dataset dates the rows; a column of another dataset still follows the period."
+        },
         "totals": {
           "enum": [false, true, "rows"],
           "default": false,
