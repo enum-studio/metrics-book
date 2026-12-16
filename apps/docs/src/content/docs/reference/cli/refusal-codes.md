@@ -462,6 +462,7 @@ and add a line under Changes. Do not delete the row.
 | `ops.write_uncertain` | current |
 | `pages.entity_parameter` | current |
 | `pages.app_guide_too_long` | current |
+| `pages.fill_layout` | current |
 | `pages.area_too_long` | current |
 | `pages.book_group_repeated` | current |
 | `pages.book_too_long` | current |
@@ -1109,6 +1110,9 @@ owner and decides access; a label never does (`docs/decisions/access.md`).
 
 ## Changes
 
+- 2026-12-16: `pages.fill_layout` added. A page with `layout: fill` fills the window
+  with one `custom` block, so it holds no other block or section, no section
+  title, no hint but the page's own, and no `width`.
 - 2026-12-16: `semantic.name_shared` added. `mb check` refuses an **Also called**
   name that two visible metrics share, or that is another visible metric's label
   or key, and the same for the **Aliases** of two visible fields. The finding

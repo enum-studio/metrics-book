@@ -145,10 +145,12 @@ function Numbers({ sections }: Pick<Page, "sections">) {
 
 function AboutSheet({
   page,
+  subtitle = "",
   opener,
   close,
 }: {
   page: Told;
+  subtitle?: string;
   opener: HTMLElement | null;
   close: () => void;
 }) {
@@ -165,6 +167,9 @@ function AboutSheet({
     >
       <div data-about>
         <h2 className="mb-4 text-heading">{page.title}</h2>
+        {subtitle !== "" && (
+          <p className="mb-4 text-ink-secondary">{subtitle}</p>
+        )}
         {page.about.map((answers, index) => (
           <Row key={index} answers={answers} />
         ))}
@@ -193,8 +198,11 @@ function AboutSheet({
  */
 export function PageTitle({
   page,
+  subtitle,
   children,
 }: {
+  /** The page's subtitle, where the (?) is its only place (an app's bar). */
+  subtitle?: string;
   page: Pick<Page, "title" | "hint" | "sections" | "data_freshness" | "about">;
   children: ReactNode;
 }) {
@@ -206,7 +214,7 @@ export function PageTitle({
   const { about } = page;
   if (about === undefined || about.length === 0)
     return (
-      <Hinted about={page.title} hint={page.hint}>
+      <Hinted about={page.title} lead={subtitle} hint={page.hint}>
         {children}
       </Hinted>
     );
@@ -234,6 +242,7 @@ export function PageTitle({
       {open && (
         <AboutSheet
           page={{ ...page, about }}
+          subtitle={subtitle}
           opener={button.current}
           close={() => {
             setOpen(false);
