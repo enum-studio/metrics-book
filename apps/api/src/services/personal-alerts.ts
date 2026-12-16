@@ -4,12 +4,14 @@ import type { Authorizer } from "../access/authorize.js";
 import {
   alertCondition,
   personalAlertConditionError,
-  type CatalogAlertRule,
 } from "../access/page-catalog.js";
 import type { Principal } from "../access/principal.js";
 import type { AuditLog } from "../audit/audit-log.js";
 import { PERSONAL_ALERTS_WRITE_SCOPE } from "../auth/requested-scope.js";
 import { authorizedAlertSource } from "./alert-source.js";
+import { alertField, alertFilters } from "./alert-fields.js";
+import { checkAlertFields } from "./alert-field-access.js";
+import type { EvaluatedAlertRule } from "./alert-rule.js";
 import type { CatalogService } from "./catalog.js";
 import {
   personalAlertId as personalAlertName,
@@ -69,6 +71,10 @@ export const personalAlertInput = z.strictObject({
   grain,
   severity: severity.default("warning"),
   channels: channels.nullable().optional(),
+  /** Each entry keeps the rows whose field is one of its values. */
+  filters: alertFilters.optional(),
+  /** One dimension: the rule is checked for each of its values. */
+  by: alertField.nullable().optional(),
 });
 export const personalAlertId = z.strictObject({ id: z.uuid() });
 export const personalAlertShape = z.object({
@@ -81,6 +87,8 @@ export const personalAlertShape = z.object({
   severity,
   enabled: z.boolean(),
   channels: channels.nullable(),
+  filters: alertFilters,
+  by: alertField.nullable(),
 });
 export const personalAlertsShape = z.object({
   alerts: z.array(personalAlertShape),
@@ -225,6 +233,28 @@ export function createPersonalAlerts(deps: {
               "Use change with against, above with at_most, or below with at_least, with numbers of at most 100 digits.",
           },
         );
+      if (
+        typeof cause === "object" &&
+        cause !== null &&
+        "constraint" in cause &&
+        (cause.constraint === "personal_alert_rule_filters" ||
+          cause.constraint === "personal_alert_rule_breakdown")
+      )
+        throw new ServiceError(
+          400,
+          "invalid_body",
+          "The database refused this alert's filters or breakdown.",
+          undefined,
+          {
+            field:
+              cause.constraint === "personal_alert_rule_filters"
+                ? "filters"
+                : "by",
+            rule: "at most 5 filters of 1 to 20 values each, and one model.field breakdown",
+            suggestion:
+              "Send filters as [{field, values}] with fewer or shorter values, and by as one model.field.",
+          },
+        );
       throw unavailable(cause);
     }
   }
@@ -306,6 +336,8 @@ export function createPersonalAlerts(deps: {
                 when: rule.when,
                 grain: rule.grain,
                 severity: rule.severity,
+                filters: rule.filters ?? [],
+                by: rule.by?.[0] ?? null,
                 channels: Object.hasOwn(overrides, rule.name)
                   ? (overrides[rule.name] ?? []).filter((value) =>
                       available.includes(value),
@@ -338,7 +370,9 @@ export function createPersonalAlerts(deps: {
               undefined,
               { field: "channels" },
             );
-          const rule: CatalogAlertRule = {
+          const filters = input.filters ?? [];
+          const by = input.by ?? null;
+          const rule: EvaluatedAlertRule = {
             name: "personal_alert_draft",
             metric: { dataset, metric: measure },
             when: input.when,
@@ -366,9 +400,18 @@ export function createPersonalAlerts(deps: {
               "values_unavailable",
               "This metric needs a calendar date before it can be monitored.",
             );
+          // Every filter and breakdown field needs query rights, unmasked.
+          await checkAlertFields(
+            { pool, authorizer },
+            principal,
+            dataset,
+            definition,
+            filters,
+            by,
+          );
           return transaction(async (client) => {
             const inserted = await client.query<{ id: string }>(
-              "insert into personal_alert_rule(user_id,label,metric,condition,grain,severity) values($1,$2,$3,$4::jsonb,$5,$6) returning id",
+              "insert into personal_alert_rule(user_id,label,metric,condition,grain,severity,filters,breakdown) values($1,$2,$3,$4::jsonb,$5,$6,$7::jsonb,$8) returning id",
               [
                 principal.id,
                 input.label,
@@ -376,6 +419,8 @@ export function createPersonalAlerts(deps: {
                 JSON.stringify(input.when),
                 input.grain,
                 input.severity,
+                JSON.stringify(filters),
+                by,
               ],
             );
             const id = inserted.rows[0]?.id;
@@ -395,6 +440,8 @@ export function createPersonalAlerts(deps: {
               name,
               enabled: true,
               channels: input.channels ?? null,
+              filters,
+              by,
             });
             await allow(id);
             return created;

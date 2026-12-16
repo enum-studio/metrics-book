@@ -167,6 +167,48 @@ def describe_condition(when: JsonValue) -> str:
     return ""
 
 
+FILTER_HELP = (
+    "Keep rows whose dimension is this value, as model.field=value. "
+    "Repeat it; the same field repeated means is one of."
+)
+BY_HELP = "Check each value of one dimension (model.field) on its own."
+
+
+def parse_filters(filters: list[str]) -> list[JsonValue]:
+    """Group repeated --filter field=value into the API's [{field, values}]."""
+    grouped: dict[str, list[JsonValue]] = {}
+    for entry in filters:
+        field, separator, value = entry.partition("=")
+        if not separator or not field or not value:
+            usage(
+                "filters",
+                "Use --filter model.field=value, such as --filter orders.country=DK.",
+            )
+        values = grouped.setdefault(field.strip(), [])
+        if value not in values:
+            values.append(value)
+    return [{"field": field, "values": values} for field, values in grouped.items()]
+
+
+def describe_filters(row: JsonObject) -> str:
+    """The filters and breakdown in words, such as `orders.country in DK, SE`."""
+    parts: list[str] = []
+    filters = row.get("filters")
+    if isinstance(filters, list):
+        for entry in filters:
+            if isinstance(entry, dict):
+                values = entry.get("values")
+                shown = (
+                    ", ".join(str(value) for value in values)
+                    if isinstance(values, list)
+                    else ""
+                )
+                parts.append(f"{entry.get('field')} in {shown}")
+    if isinstance(row.get("by"), str):
+        parts.append(f"by {row['by']}")
+    return "; ".join(parts)
+
+
 def alert_line(row: JsonObject) -> str:
     """One readable line per alert; withheld rows name no metric or number."""
     if row.get("withheld") is True:
@@ -176,6 +218,7 @@ def alert_line(row: JsonObject) -> str:
         str(row.get("label") or row.get("name")),
         str(row.get("metric")),
         describe_condition(row.get("when")),
+        describe_filters(row),
         str(row.get("severity")),
     ]
     flags = [
@@ -325,6 +368,10 @@ def create_alert(
             help="Repeat inbox, email or slack, or use none. Omit to inherit defaults.",
         ),
     ] = None,
+    filter_: Annotated[
+        list[str] | None, typer.Option("--filter", help=FILTER_HELP)
+    ] = None,
+    by: Annotated[str | None, typer.Option("--by", help=BY_HELP)] = None,
     dry_run: DryRunOption = False,
     url: UrlOption = None,
     json_output: JsonOption = False,
@@ -332,6 +379,9 @@ def create_alert(
     """Activate an alert for yourself. --dry-run previews the request locally.
 
     Example: mb alerts create shop.sales --label "Sales drop" --change=-10% --json
+    Part of a metric: --filter orders.country=DK --filter orders.country=SE
+    (is one of), and --by orders.channel to check each channel on its own.
+    Each field must be in the metric's split_by and readable by you unmasked.
     A range: --above 50 --at-most 100 (the top is included), or
     --below 50 --at-least 10.
     """
@@ -347,6 +397,10 @@ def create_alert(
     }
     if channel is not None:
         body["channels"] = [] if channel == ["none"] else list(channel)
+    if filter_:
+        body["filters"] = parse_filters(filter_)
+    if by is not None:
+        body["by"] = by
     answer(
         "alerts create",
         personal_request("create_personal_alert", url=url, body=body, dry_run=dry_run),
@@ -472,6 +526,20 @@ def set_alert(
     resume: Annotated[
         bool, typer.Option(help="Resume an existing alert for everyone.")
     ] = False,
+    filter_: Annotated[
+        list[str] | None,
+        typer.Option(
+            "--filter",
+            help=FILTER_HELP + " On a change, the filters you give replace all.",
+        ),
+    ] = None,
+    no_filters: Annotated[
+        bool, typer.Option("--no-filters", help="Remove every filter on a change.")
+    ] = False,
+    by: Annotated[str | None, typer.Option("--by", help=BY_HELP)] = None,
+    no_by: Annotated[
+        bool, typer.Option("--no-by", help="Remove the breakdown on a change.")
+    ] = False,
     dry_run: DryRunOption = False,
     url: UrlOption = None,
     json_output: JsonOption = False,
@@ -484,6 +552,8 @@ def set_alert(
     --at-least 10. Two severities of one metric are two alerts, never a second metric.
     A condition replaces the whole old one: changing --above on a range drops its
     far bound unless you repeat --at-most (or --at-least with --below).
+    --filter model.field=value (repeat; a repeated field is one of) and --by
+    model.field watch part of a metric or each value of one dimension.
     """
     if team is None:
         usage(
@@ -491,7 +561,19 @@ def set_alert(
         )
     if pause and resume:
         usage("enabled", "Choose --pause or --resume.")
+    if filter_ and no_filters:
+        usage("filters", "Choose --filter or --no-filters.")
+    if by is not None and no_by:
+        usage("by", "Choose --by or --no-by.")
     body: JsonObject = {}
+    if filter_:
+        body["filters"] = parse_filters(filter_)
+    elif no_filters:
+        body["filters"] = []
+    if by is not None:
+        body["by"] = by
+    elif no_by:
+        body["by"] = None
     if alert_id is None:
         if pause or resume or expect_revision is not None:
             usage(
@@ -539,7 +621,8 @@ def set_alert(
         if len(body) == 1:
             usage(
                 "condition",
-                "Supply a condition, label, grain, severity, --pause or --resume.",
+                "Supply a condition, label, grain, severity, filters, by, "
+                "--pause or --resume.",
             )
     parameters = {"role": team}
     if alert_id is not None:

@@ -12421,6 +12421,40 @@ deliveries and hides their inbox rows before dropping team columns, so they
 cannot become unguarded project notifications. Historical system audit actors
 remain valid after downgrade.
 
+## Filters and one breakdown on personal and team alerts, 16 December 2026
+
+A personal or team rule may store `filters`, at most 5 `{field, values}` entries
+of 1 to 20 scalar values, "is one of", and `by`, one `model.field`. A filter is
+a probing channel: a person masked on a field could set a filter on a guessed
+value and read from whether a notice arrives that the value exists. Four rules
+close it.
+
+- Writing needs the field in the clear. Create and every team edit check each
+  filter and breakdown field, stored or sent, against the catalog's dimension
+  tags and one Cerbos `unmask` decision for the writer. A field masked or
+  denied for them, or with untagged lineage, is refused as `metric_not_found`,
+  audited, and nothing is stored. Only then is a field the metric's `split_by`
+  does not offer a 400 with the field and a suggestion.
+- Each recipient's own query carries the filters. The query service refuses a
+  filter on a field masked for that recipient (`masked_field_filter`, or
+  `masked_field_denied`; proved for page figure filters of the same shape in
+  `query-masking_security_test.ts`). The alert service turns that refusal into
+  no value and no group, so the recipient gets no notice, withheld or not. A
+  breakdown field masked with a groupable mask still shows its masked values.
+- Every value reaches the AQL only through `aqlLiteral`; the database refuses a
+  control character, any key but `field` and `values`, and more than 4096
+  bytes.
+- A team member who may not read a filter field in the clear sees the rule
+  `withheld`, with `label`, `metric`, `when`, `filters` and `by` null, in the
+  list, latest change and history, because a filter value can be personal
+  data. A field the catalog no longer holds counts as masked there.
+
+`team_alert_snapshot` counts `filters` and `by`, so an edit of either alone
+changes the revision and is derived as an update by the database. History
+snapshots may hold up to 8192 bytes. A breakdown leaves empty values out and
+fails closed on more than 1000 groups, as project rules do. Project alerts in
+`alerts/*.yml` are unchanged.
+
 ## dlt's working files and columns left out before the load, 8 December 2026
 
 **dlt's working files moved from memory to the build volume's disk.** The load

@@ -14103,8 +14103,13 @@ export interface operations {
         content: {
           "application/json": {
             alerts: {
+              by: string | null;
               channels: ("inbox" | "email" | "slack")[] | null;
               enabled: boolean;
+              filters: {
+                field: string;
+                values: (string | number | boolean)[];
+              }[];
               /** @enum {string} */
               grain: "day" | "week" | "month";
               /** Format: uuid */
@@ -14130,12 +14135,19 @@ export interface operations {
                   };
             }[];
             team_alerts: {
+              by: string | null;
               can_edit: boolean;
               created_by: {
                 id: string;
                 name: string | null;
               };
               enabled: boolean;
+              filters:
+                | {
+                    field: string;
+                    values: (string | number | boolean)[];
+                  }[]
+                | null;
               /** @enum {string} */
               grain: "day" | "week" | "month";
               /** Format: uuid */
@@ -14150,6 +14162,8 @@ export interface operations {
                   name: string | null;
                 };
                 after: {
+                  /** @default null */
+                  by: string | null;
                   condition:
                     | (
                         | {
@@ -14172,6 +14186,13 @@ export interface operations {
                       )
                     | null;
                   enabled: boolean;
+                  /** @default [] */
+                  filters:
+                    | {
+                        field: string;
+                        values: (string | number | boolean)[];
+                      }[]
+                    | null;
                   /** @enum {string} */
                   grain: "day" | "week" | "month";
                   label: string | null;
@@ -14182,6 +14203,8 @@ export interface operations {
                 /** Format: date-time */
                 at: string;
                 before: {
+                  /** @default null */
+                  by: string | null;
                   condition:
                     | (
                         | {
@@ -14204,6 +14227,13 @@ export interface operations {
                       )
                     | null;
                   enabled: boolean;
+                  /** @default [] */
+                  filters:
+                    | {
+                        field: string;
+                        values: (string | number | boolean)[];
+                      }[]
+                    | null;
                   /** @enum {string} */
                   grain: "day" | "week" | "month";
                   label: string | null;
@@ -14345,7 +14375,12 @@ export interface operations {
     requestBody: {
       content: {
         "application/json": {
+          by?: string | null;
           channels?: ("inbox" | "email" | "slack")[] | null;
+          filters?: {
+            field: string;
+            values: (string | number | boolean)[];
+          }[];
           /** @enum {string} */
           grain: "day" | "week" | "month";
           label: string;
@@ -14380,8 +14415,13 @@ export interface operations {
         };
         content: {
           "application/json": {
+            by: string | null;
             channels: ("inbox" | "email" | "slack")[] | null;
             enabled: boolean;
+            filters: {
+              field: string;
+              values: (string | number | boolean)[];
+            }[];
             /** @enum {string} */
             grain: "day" | "week" | "month";
             /** Format: uuid */
@@ -28328,6 +28368,11 @@ export interface operations {
     requestBody: {
       content: {
         "application/json": {
+          by?: string | null;
+          filters?: {
+            field: string;
+            values: (string | number | boolean)[];
+          }[];
           /** @enum {string} */
           grain: "day" | "week" | "month";
           label: string;
@@ -28364,12 +28409,19 @@ export interface operations {
         content: {
           "application/json": {
             alert: {
+              by: string | null;
               can_edit: boolean;
               created_by: {
                 id: string;
                 name: string | null;
               };
               enabled: boolean;
+              filters:
+                | {
+                    field: string;
+                    values: (string | number | boolean)[];
+                  }[]
+                | null;
               /** @enum {string} */
               grain: "day" | "week" | "month";
               /** Format: uuid */
@@ -28384,6 +28436,8 @@ export interface operations {
                   name: string | null;
                 };
                 after: {
+                  /** @default null */
+                  by: string | null;
                   condition:
                     | (
                         | {
@@ -28406,6 +28460,13 @@ export interface operations {
                       )
                     | null;
                   enabled: boolean;
+                  /** @default [] */
+                  filters:
+                    | {
+                        field: string;
+                        values: (string | number | boolean)[];
+                      }[]
+                    | null;
                   /** @enum {string} */
                   grain: "day" | "week" | "month";
                   label: string | null;
@@ -28416,6 +28477,8 @@ export interface operations {
                 /** Format: date-time */
                 at: string;
                 before: {
+                  /** @default null */
+                  by: string | null;
                   condition:
                     | (
                         | {
@@ -28438,6 +28501,13 @@ export interface operations {
                       )
                     | null;
                   enabled: boolean;
+                  /** @default [] */
+                  filters:
+                    | {
+                        field: string;
+                        values: (string | number | boolean)[];
+                      }[]
+                    | null;
                   /** @enum {string} */
                   grain: "day" | "week" | "month";
                   label: string | null;
@@ -28740,7 +28810,12 @@ export interface operations {
     requestBody: {
       content: {
         "application/json": {
+          by?: string | null;
           enabled?: boolean;
+          filters?: {
+            field: string;
+            values: (string | number | boolean)[];
+          }[];
           /** @enum {string} */
           grain?: "day" | "week" | "month";
           label?: string;
@@ -28778,12 +28853,19 @@ export interface operations {
         content: {
           "application/json": {
             alert: {
+              by: string | null;
               can_edit: boolean;
               created_by: {
                 id: string;
                 name: string | null;
               };
               enabled: boolean;
+              filters:
+                | {
+                    field: string;
+                    values: (string | number | boolean)[];
+                  }[]
+                | null;
               /** @enum {string} */
               grain: "day" | "week" | "month";
               /** Format: uuid */
@@ -28798,6 +28880,8 @@ export interface operations {
                   name: string | null;
                 };
                 after: {
+                  /** @default null */
+                  by: string | null;
                   condition:
                     | (
                         | {
@@ -28820,6 +28904,13 @@ export interface operations {
                       )
                     | null;
                   enabled: boolean;
+                  /** @default [] */
+                  filters:
+                    | {
+                        field: string;
+                        values: (string | number | boolean)[];
+                      }[]
+                    | null;
                   /** @enum {string} */
                   grain: "day" | "week" | "month";
                   label: string | null;
@@ -28830,6 +28921,8 @@ export interface operations {
                 /** Format: date-time */
                 at: string;
                 before: {
+                  /** @default null */
+                  by: string | null;
                   condition:
                     | (
                         | {
@@ -28852,6 +28945,13 @@ export interface operations {
                       )
                     | null;
                   enabled: boolean;
+                  /** @default [] */
+                  filters:
+                    | {
+                        field: string;
+                        values: (string | number | boolean)[];
+                      }[]
+                    | null;
                   /** @enum {string} */
                   grain: "day" | "week" | "month";
                   label: string | null;
@@ -29036,6 +29136,8 @@ export interface operations {
                 name: string | null;
               };
               after: {
+                /** @default null */
+                by: string | null;
                 condition:
                   | (
                       | {
@@ -29058,6 +29160,13 @@ export interface operations {
                     )
                   | null;
                 enabled: boolean;
+                /** @default [] */
+                filters:
+                  | {
+                      field: string;
+                      values: (string | number | boolean)[];
+                    }[]
+                  | null;
                 /** @enum {string} */
                 grain: "day" | "week" | "month";
                 label: string | null;
@@ -29068,6 +29177,8 @@ export interface operations {
               /** Format: date-time */
               at: string;
               before: {
+                /** @default null */
+                by: string | null;
                 condition:
                   | (
                       | {
@@ -29090,6 +29201,13 @@ export interface operations {
                     )
                   | null;
                 enabled: boolean;
+                /** @default [] */
+                filters:
+                  | {
+                      field: string;
+                      values: (string | number | boolean)[];
+                    }[]
+                  | null;
                 /** @enum {string} */
                 grain: "day" | "week" | "month";
                 label: string | null;

@@ -25,6 +25,8 @@ import {
 } from "./query.js";
 import { unstoredQuery } from "./query-unstored.js";
 import type { Mask } from "./masking.js";
+import type { EvaluatedAlertRule } from "./alert-rule.js";
+import { filterClauses } from "./alert-fields.js";
 
 export type AlertWindow = { rule: string; metric: string; period: string };
 
@@ -115,7 +117,7 @@ export function createAlertService({
   const byName = new Map(rules.map((rule) => [rule.name, rule]));
   async function values(
     principal: Principal,
-    rule: CatalogAlertRule,
+    rule: EvaluatedAlertRule,
     date: string,
     period: AlertPeriod,
     sourceDigest: string,
@@ -128,6 +130,13 @@ export function createAlertService({
     const sourceCheck = `mb_source_${sourceDigest}`;
     const source = `, source_check: ${sourceCheck}`;
     const metric = `${rule.metric.dataset}.${rule.metric.metric}`;
+    // A personal or team rule's filters, each value through aqlLiteral.
+    const filterFields = (rule.filters ?? []).map((filter) => filter.field);
+    const filters = [
+      `${date} >= @${period.start}`,
+      `${date} < @${period.end}`,
+      ...filterClauses(rule.filters ?? []),
+    ].join(", ");
     const note = (entry: AlertMaskedField) =>
       masked.set(`${entry.field}\u0000${entry.tag}`, entry);
     let answer: Awaited<
@@ -138,7 +147,7 @@ export function createAlertService({
         principal,
         {
           dataset: rule.metric.dataset,
-          aql: `explore { ${dimensions.length === 0 ? "" : `dimensions { ${dimensions.map((dimension, index) => `group_${String(index)}: ${dimension}`).join(", ")} } `}measures { value: ${rule.metric.metric}${source} } filters { ${date} >= @${period.start}, ${date} < @${period.end} } }`,
+          aql: `explore { ${dimensions.length === 0 ? "" : `dimensions { ${dimensions.map((dimension, index) => `group_${String(index)}: ${dimension}`).join(", ")} } `}measures { value: ${rule.metric.metric}${source} } filters { ${filters} } }`,
           page_size: 1000,
         },
         {
@@ -170,6 +179,13 @@ export function createAlertService({
         typeof error.value !== "string"
       )
         throw error;
+      // A filter this principal may not read in the clear gives no value
+      // and no group at all: whether a notice arrives must not tell a masked
+      // recipient anything about a value they may not see.
+      if (filterFields.includes(error.field ?? "")) {
+        note({ field: error.field ?? metric, tag: error.value });
+        return [];
+      }
       note({
         field: dimensions.includes(error.field ?? "")
           ? (error.field ?? metric)
@@ -243,7 +259,7 @@ export function createAlertService({
       asOf = now(),
       responseSignal?: AbortSignal,
       sourceDigest?: string,
-      personalRule?: CatalogAlertRule,
+      personalRule?: EvaluatedAlertRule,
       shown?: Set<string>,
       read?: AlertRead,
     ) {
@@ -494,7 +510,7 @@ export function createAlertService({
     evaluatePersonal(
       principal: Principal,
       owner: string,
-      rule: CatalogAlertRule,
+      rule: EvaluatedAlertRule,
       asOf: Date,
       sourceDigest: string,
       /** Collects every policy tag the answers show in the clear. */

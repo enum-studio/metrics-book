@@ -226,7 +226,11 @@ the whole text of a field marked `more`, call it again with `fields`, such as
 `["orders.channel"]`.
 Use `list_personal_alerts` to inspect your active rules. A person can grant the
 MCP client `alerts:write` to run `create_personal_alert` or
-`remove_personal_alert` for their own account.
+`remove_personal_alert` for their own account. A personal or team alert may
+watch part of a metric with `filters` (up to 5 `{field, values}`, each "is one
+of") and check each value of one dimension with `by`. Each field must be in the
+metric's `split_by` and readable by the person unmasked; on the CLI use
+`--filter model.field=value` and `--by model.field`.
 Use `draft_alert_rule` to prepare YAML for a shared metric alert. Pass `name`,
 `metric`, `when` and `grain`, plus optional `severity` and `notify`. Save the
 returned draft in the project, run `mb check` and deploy the reviewed Git change.

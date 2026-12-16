@@ -904,6 +904,8 @@ mb alerts create [OPTIONS] METRIC
 - `--grain VALUE`: Use day, week or month. Default: `"week"`.
 - `--severity VALUE`: Use info, warning or critical. Default: `"warning"`.
 - `--channel VALUE`: Repeat inbox, email or slack, or use none. Omit to inherit defaults.
+- `--filter VALUE`: Keep rows whose dimension is this value, as model.field=value. Repeat it; the same field repeated means is one of.
+- `--by VALUE`: Check each value of one dimension (model.field) on its own.
 - `--dry-run`: Check and show the change as a diff; write nothing. Default: `false`.
 - `--url VALUE`: Deployment origin; overrides MB_URL and the saved login.
 - `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
@@ -1076,6 +1078,10 @@ mb alerts set [OPTIONS] [METRIC]
 - `--outside-expected`: Trigger outside the metric's expected range. Default: `false`.
 - `--pause`: Pause an existing alert for everyone. Default: `false`.
 - `--resume`: Resume an existing alert for everyone. Default: `false`.
+- `--filter VALUE`: Keep rows whose dimension is this value, as model.field=value. Repeat it; the same field repeated means is one of. On a change, the filters you give replace all.
+- `--no-filters`: Remove every filter on a change. Default: `false`.
+- `--by VALUE`: Check each value of one dimension (model.field) on its own.
+- `--no-by`: Remove the breakdown on a change. Default: `false`.
 - `--dry-run`: Check and show the change as a diff; write nothing. Default: `false`.
 - `--url VALUE`: Deployment origin; overrides MB_URL and the saved login.
 - `--json`: Print one JSON document to stdout and nothing else. Default: `false`.

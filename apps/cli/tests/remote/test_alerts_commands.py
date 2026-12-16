@@ -176,6 +176,8 @@ TEAM_ALERT = {
     "last_fired_at": None,
     "recipient_count": 12,
     "withheld": False,
+    "filters": [],
+    "by": None,
 }
 
 
@@ -270,6 +272,8 @@ TEAM_RESULT = {"applied": True, "alert": TEAM_ALERT}
                             "grain": "month",
                             "severity": "warning",
                             "condition": {"below": 38},
+                            "filters": [],
+                            "by": None,
                             "enabled": True,
                         },
                     }
@@ -359,6 +363,8 @@ def test_alert_list_combines_scopes_and_groups_text(serve: Serve) -> None:
             "grain",
             "severity",
             "enabled",
+            "filters",
+            "by",
         )
     }
     personal["channels"] = None
@@ -372,6 +378,8 @@ def test_alert_list_combines_scopes_and_groups_text(serve: Serve) -> None:
         "label": None,
         "metric": None,
         "when": None,
+        "filters": None,
+        "by": None,
         "withheld": True,
         "can_edit": False,
     }
@@ -610,3 +618,106 @@ def test_range_reads_plainly_in_a_list() -> None:
         describe_condition({"below": 50, "at_least": 10}) == "below 50 and at least 10"
     )
     assert describe_condition({"above": 50}) == "above 50"
+
+
+def proposed_body(reply_stdout: str) -> dict[str, object]:
+    result = json.loads(reply_stdout)
+    return json.loads(
+        "\n".join(
+            line[1:]
+            for line in result["diff"].splitlines()
+            if line.startswith("+") and not line.startswith("+++")
+        )
+    )
+
+
+def test_filters_group_a_repeated_field_into_is_one_of() -> None:
+    reply = CliRunner().invoke(
+        app,
+        [
+            "alerts",
+            "create",
+            "shop.sales",
+            "--label",
+            "Nordic sales",
+            "--below",
+            "100",
+            "--filter",
+            "orders.country=DK",
+            "--filter",
+            "orders.country=SE",
+            "--filter",
+            "orders.channel=web",
+            "--by",
+            "orders.store",
+            "--dry-run",
+            "--json",
+        ],
+    )
+    assert reply.exit_code == 0, reply.stdout
+    body = proposed_body(reply.stdout)
+    assert body["filters"] == [
+        {"field": "orders.country", "values": ["DK", "SE"]},
+        {"field": "orders.channel", "values": ["web"]},
+    ]
+    assert body["by"] == "orders.store"
+
+
+def test_a_team_change_can_replace_or_remove_filters_and_by() -> None:
+    replace = CliRunner().invoke(
+        app,
+        [
+            "alerts",
+            "set",
+            *UPDATE_OPTIONS,
+            "--filter",
+            "orders.country=DK",
+            "--no-by",
+            "--dry-run",
+            "--json",
+        ],
+    )
+    assert replace.exit_code == 0, replace.stdout
+    body = proposed_body(replace.stdout)
+    assert body["filters"] == [{"field": "orders.country", "values": ["DK"]}]
+    assert body["by"] is None
+    cleared = CliRunner().invoke(
+        app, ["alerts", "set", *UPDATE_OPTIONS, "--no-filters", "--dry-run", "--json"]
+    )
+    assert cleared.exit_code == 0, cleared.stdout
+    assert proposed_body(cleared.stdout)["filters"] == []
+
+
+@pytest.mark.parametrize(
+    ("options", "field"),
+    [
+        (["--filter", "orders.country"], "filters"),
+        (["--filter", "=DK"], "filters"),
+        (["--filter", "orders.country=DK", "--no-filters"], "filters"),
+        (["--by", "orders.store", "--no-by"], "by"),
+    ],
+)
+def test_filter_usage_is_refused_with_its_fix(options: list[str], field: str) -> None:
+    reply = CliRunner().invoke(
+        app, ["alerts", "set", *UPDATE_OPTIONS, *options, "--dry-run", "--json"]
+    )
+    assert reply.exit_code == 2, reply.stdout
+    refusal = json.loads(reply.stdout)["refusals"][0]
+    assert refusal["field"] == field and refusal["suggestion"]
+
+
+def test_filters_read_plainly_in_a_list() -> None:
+    from metrics_book.commands.alerts import alert_line
+
+    line = alert_line(
+        {
+            "id": "a1",
+            "label": "Nordic sales",
+            "metric": "shop.sales",
+            "when": {"below": 100},
+            "severity": "warning",
+            "filters": [{"field": "orders.country", "values": ["DK", "SE"]}],
+            "by": "orders.channel",
+        }
+    )
+    assert "orders.country in DK, SE; by orders.channel" in line
