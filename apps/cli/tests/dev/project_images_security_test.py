@@ -535,7 +535,7 @@ done"""
 
 
 @pytest.mark.parametrize("engine", [None, "ts"])
-def test_anfra_compiles_with_rust_from_a_library_it_cannot_change(
+def test_anfra_compiles_with_rust_from_a_library_it_cannot_change_under_compose(
     sops_images: dict[str, str], tmp_path: Path, repo_root: Path, engine: str | None
 ) -> None:
     (tmp_path / "data_sources.yml").write_text(
@@ -579,6 +579,22 @@ def test_anfra_compiles_with_rust_from_a_library_it_cannot_change(
         assert library.startswith(f"f 1000 400 {folder}/")
         loaded = inside("sh", "-c", ADDONS).split()
         assert loaded == (["none"] if engine == "ts" else [library.split()[-1]])
+        path = library.split()[-1]
+        before = inside("sha256sum", path)
+        for change in (
+            f"chmod 0700 {folder}",
+            f"chmod 0600 {path}",
+            f"echo x >> {path}",
+            f"mv {path} {path}.old",
+            f"rm -f {path}",
+            f"touch {folder}/other.node",
+            f"mv {folder} {folder}.old",
+        ):
+            refused = inside(
+                "sh", "-c", f"{change} 2> /dev/null && echo done || echo no"
+            )
+            assert refused.strip() == "no", change
+        assert inside("sha256sum", path) == before
         mounts = inside("cat", "/proc/mounts").splitlines()
         (root,) = (line.split()[3] for line in mounts if line.split()[1] == "/")
         (scratch,) = (line.split()[3] for line in mounts if line.split()[1] == "/tmp")

@@ -54,7 +54,8 @@ RUN --network=none export ANFRA_HOME=/tmp/anfra-unpack ANFRA_NO_UPDATE_NOTIFIER=
   && anfra validate \
   && anfra ingest \
   && test -x /tmp/anfra-unpack/sidecars/anfra-node-* \
-  && test -x /tmp/anfra-unpack/sidecars/anfra-canal-*
+  && test -x /tmp/anfra-unpack/sidecars/anfra-canal-* \
+  && test -s /tmp/anfra-rust/.bun-*.node
 
 FROM ${BASE_IMAGE} AS project
 # The user compose runs this image as, stated here too so a layer cannot make it

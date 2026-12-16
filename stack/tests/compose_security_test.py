@@ -224,8 +224,11 @@ def test_anfras_engine_is_the_images_until_the_operator_sets_one(
     variables = {**MB_BUILT_IMAGES, **({setting: engine} if engine else {})}
     result = compose_config(variables)
     assert result.returncode == 0, result.stderr
-    given = json.loads(result.stdout)["services"]["anfra"]["environment"]
-    assert given.get(setting) == engine
+    services = json.loads(result.stdout)["services"]
+    assert services["anfra"]["environment"].get(setting) == engine
+    # The api is told, so it serves nothing the other engine compiled.
+    told = services["api"]["environment"]["ANFRA_AML_ENGINE"]
+    assert told == (engine or "rust")
 
 
 def test_only_api_publishes_a_port(services: dict[str, dict[str, Any]]) -> None:

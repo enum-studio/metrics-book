@@ -143,7 +143,7 @@ describe("compiled SQL shared across api processes", () => {
     expect(await stored(1)).toEqual([
       {
         key: sales.key,
-        compiler: "anfra 0.25.1; week monday",
+        compiler: "anfra 0.25.1 rust; week monday",
         sql: "select 1",
       },
     ]);

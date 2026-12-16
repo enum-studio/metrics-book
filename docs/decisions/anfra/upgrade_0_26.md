@@ -146,8 +146,8 @@ bake the library into the image in a read-only folder and point
 folder only when its own user owns it with mode 0500; a root-owned one fails.
 All 1,721 queries gave the same SQL with Rust.
 
-Turn it on in its own change, with a security review of the image and the
-numbers comparison under Checks.
+It was turned on in its own change on 16 December
+([anfra.md](../anfra.md#the-rust-engine-is-on-16-december-2026)).
 
 ## The SDK waits
 

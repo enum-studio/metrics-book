@@ -191,6 +191,7 @@ def _serve_installed(binary: str, repo: Path) -> Iterator[str]:
         process = subprocess.Popen(
             [binary, "serve", "--addr", address],
             cwd=repo,
+            # The eval image holds no Rust library, so evals check with ts.
             env={**os.environ, "ANFRA_QUERY_CACHE_ENABLED": "0"},
             stdin=subprocess.DEVNULL,
             stdout=logs,
