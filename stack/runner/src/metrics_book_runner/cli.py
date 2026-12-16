@@ -33,6 +33,7 @@ from metrics_book.project import Project, ProjectError, load_project
 from metrics_book.project.schedules import maintenance_refusal
 from metrics_book.secrets import SecretsError, redact
 from metrics_book_runner import records
+from metrics_book_runner.artifacts import ArtifactError
 from metrics_book_runner.context import (
     JobContext,
     LockLost,
@@ -874,6 +875,7 @@ def worker(
                     request_socket=os.path.relpath(Path(directory) / "request.sock"),
                 )
             )
+    store = None
     try:
         store = load_warehouse(project.stack.warehouse)
         store.create_unpublished_views(project.root / "transform/target/manifest.json")
@@ -898,6 +900,7 @@ def worker(
                 }
             }
             with scheduled_requests(path, database_url, jobs):
+                from metrics_book_runner.jobs import serving_tables
                 from metrics_book_runner.jobs.map_tiles import due_check
                 from metrics_book_runner.jobs.model_profiles import enqueue_due
 
@@ -909,6 +912,11 @@ def worker(
                 map_tiles_due = due_check(project.root)
                 while True:
                     if not take_and_run(connection, project, git_sha):
+                        # A manifest this cannot read is the observer's to report.
+                        with suppress(WarehouseError, ArtifactError, OSError):
+                            # Before the work below, which it would give way to.
+                            if serving_tables.request_due(connection, store):
+                                continue
                         if profile_enabled:
                             enqueue_due(connection, git_sha)
                         map_tiles_due(connection)

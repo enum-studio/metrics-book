@@ -33,7 +33,7 @@ What was tried and left out:
 
 ## How
 
-How publish makes them:
+How the worker makes them, at publish or after it (below):
 
 1. It seals the generation's Parquet as before, in private staging, then opens
    that folder to group 1000 for reading. That lets the child in step 3 read it,
@@ -79,6 +79,64 @@ answer instead, from the sealed Parquet: the right numbers, slower. The worker
 logs `served_tables_refused`, and the next publish serves tables again. A run
 published before this change has no tables and is served from its views.
 
+## A large run is published first
+
+Until 16 December 2026 publish always wrote the tables before it switched, also
+when the run had changed one small mart. That took two to three minutes on the marts
+below, and people waited for it.
+
+A run with 256 MB of Parquet or more (`LATER_FROM_BYTES` in `serve_tables.py`) is
+now served from its views as soon as its Parquet is sealed. The tables come after:
+
+1. The chain writes the file right after the publish, before the catalog, by the
+   steps above and from the generation's sealed Parquet. It moves the file's folder
+   into the generation by one rename. The size, SHA-256 and inode state go in
+   `.tables.json` there. `.publication.json` stays as it was sealed, because a sync
+   reads that file under a grant of its own.
+2. It points the manifest at the file. The run, its history and its numbers stay
+   the same. Later steps wait no longer than when publish wrote the tables itself.
+3. A failure is recorded as a failed step and the chain goes on, since its marts are
+   served. The worker then asks for the job `serving_tables` once it has nothing
+   else to do, as it does for a run without tables that is served again.
+
+Both look every two seconds for another run that waits, a queued one or one started
+by hand, and stop for it. The run is then served as it was and the worker asks
+again later. A run whose job failed three times stays on its views until the next
+publish, and each failure is a failed run that monitoring sees. A file without its
+digest, which a worker killed at the wrong moment leaves, is never served and is
+written again.
+
+A smaller run gets its tables at publish, in a few seconds, so it is never served
+twice.
+
+Measured on 15 December 2026 on a shared server, with 81 made-up marts of 5.8 GB of
+Parquet, 12 CPUs and 14 GB for the job, and anfra 0.25.1 with 4 CPUs:
+
+| | Tables at publish | Switch first |
+|---|---|---|
+| New numbers are served after, every mart rebuilt | 170 s | 30 s |
+| The same, one small mart rebuilt | 151 s | 5 s |
+| Writing the tables after the switch | none | 102 s |
+| Six light queries at once, until the tables are there | 39 ms | 196 ms |
+| Ten queries, some large, until then | 562 ms | 788 ms |
+
+These are queries to anfra, not whole pages.
+
+What was tried to have fast pages without the wait:
+
+- **Leaving only the unchanged large marts as views**, in the same file as the
+  tables. Pages that read those marts stayed slow until a run built them again.
+- **Reading the last full table file** through `read_duckdb`. Eight queries at
+  once took 137 ms each instead of 3 ms, since each one opens the file again, and
+  some failed with "already exists" when the older run was open in the same
+  process, as it is for an hour after each publish.
+- **A file for each mart**, read the same way: no faster than Parquet.
+- **Attaching a second file in anfra.** Its data source takes one path.
+- **Lighter Parquet.** The six light queries took 238 ms in DuckDB alone as zstd,
+  191 as lz4, 211 as snappy and 164 without compression, against 36 from tables.
+- **Copying the last file and replacing the changed marts in it.** The copy of
+  7.8 GB alone took over a minute on a busy disk.
+
 ## Why the writer uses every CPU
 
 Until 15 December 2026 publish wrote one mart after another, mostly on one CPU. On
@@ -86,10 +144,9 @@ marts of several GB that took over six minutes of every run.
 
 DuckDB reads a list of files with a schema map on all threads, and a single file
 with one on a single thread: 17 million rows took 44.0 seconds so, and 12.7 with
-a second file in the list, on 4 threads. Nearly every mart is one file. So the
-writer makes a Parquet file of no rows in its own folder, and `lake.view_sql`
-names it beside a mart's only file. It goes with that folder, and the views anfra
-may read do not name it.
+a second file in the list, on 4 threads. Nearly every mart is one file. So each
+generation holds `.empty.parquet`, of no rows, and `lake.view_sql` names it beside a
+mart's only file. The views that serve a run until its tables are there gain too.
 
 Publishing 81 marts, 5.8 GB of Parquet, on a shared server with 12 CPUs, the first
 two rows in a 14 GB container:
@@ -134,8 +191,9 @@ copies and hashes them. That split is a security boundary (threat model, B5).
 - **A file that stops matching falls back to views, and is not rebuilt.** A
   start must not take minutes on a large project, and the views need no build.
 
-There is no setting to turn tables off. A host without the disk gets a refused
-publish that says how much is missing, and keeps the last run.
+There is no setting to turn tables off. Without the disk for them, a small run's
+publish is refused and the last run stays. A large run is served from its views,
+and its `serving_tables` run fails. Both say how much is missing.
 
 ## Memory and scratch disk
 
@@ -153,6 +211,10 @@ path (`stack/runner/src/metrics_book_runner/warehouses/anfra_limits.py`):
   worker builds, which DuckDB's limit does not count.
 - **`temp_directory`** is a disk folder of the process's own. DuckDB writes
   there only what does not fit in the limit, and removes it when the query ends.
+  A run's views and its tables each have their own folder in it. anfra can have
+  both open, and DuckDB names its files alike in every database of a process. Two
+  databases that spilled into one folder crashed the process in every one of four
+  tries, and in none of two with a folder each (DuckDB 1.5.6).
 - **`max_temp_directory_size`** is `ANFRA_SCRATCH_MAX_BYTES`, 20 GiB by default,
   split over the processes. A query past it, or one that cannot spill, is
   refused with DuckDB's own out-of-memory error, and anfra keeps answering.

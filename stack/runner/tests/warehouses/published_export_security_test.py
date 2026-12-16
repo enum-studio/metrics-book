@@ -4199,7 +4199,7 @@ assert (2,5,1003) in struct.iter_unpack(
 # The sealed layout: every inode the worker's, the sync uid named on exactly
 # the generation folder, its two records and the exported marts' folders and
 # copies; never the catalog copy, the tables of every mart or a mart no sync reads.
-assert sorted(os.listdir(run)) == ['.lake.ducklake', '.marts.json',
+assert sorted(os.listdir(run)) == ['.empty.parquet', '.lake.ducklake', '.marts.json',
     '.publication.json', '.serve', 'fct_orders', 'ineligible', 'tablemart']
 assert sorted(json.loads((run/'.publication.json').read_bytes())['exports']) == [
     'fct_orders', 'tablemart']
@@ -4291,7 +4291,7 @@ with psycopg.connect(URL, autocommit=True) as app:
         assert published.handoff(rows) == rows
 # Exactly what a sync reads: the generation folder, its records, and the
 # exported marts' folders and copies.
-assert sorted(os.listdir(run)) == ['.lake.ducklake', '.marts.json',
+assert sorted(os.listdir(run)) == ['.empty.parquet', '.lake.ducklake', '.marts.json',
     '.publication.json', '.serve', 'fct_orders', 'ineligible', 'tablemart']
 assert json.loads((run/'.marts.json').read_bytes()) == [
     'fct_orders', 'ineligible', 'tablemart']

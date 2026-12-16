@@ -208,6 +208,10 @@ MARTS_URI/<run_id>/            2750, the supervisor's
   .publication.json            as today, plus a "files" list per mart:
                                lake path, generation file, size; the digest
                                only for marts a sync reads, as today
+  .empty.parquet               since 15 December 2026: no rows, 0640, so a
+                               mart of one file is read on every thread
+  .tables.json                 since 15 December 2026: the size and SHA-256 of
+                               tables written after the publish, 0644
   <mart>/                      2750, the supervisor's, sealed before any
                                file lands in it
   <mart>/<n>.parquet           sealed inodes, 0640, uid 1001; unchanged files

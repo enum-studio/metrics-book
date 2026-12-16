@@ -94,11 +94,15 @@ on the build volume, and publish seals a copy of each file under
 writes the marts volume, so none can change served bytes or the SQL anfra runs.
 A file no later build changed is a hardlink shared with the older generations.
 Anfra reads the run's marts as DuckDB tables, `MARTS_URI/<run>/.serve/serve.duckdb`.
-The record holds that file's size, SHA-256 and inode state. A start or a rollback
-serves an untouched file at once, and hashes one whose inode state differs, such as
-a restored file, before the manifest names it. `serve-<run>.duckdb` in the config
-volume holds views over the sealed Parquet and answers when the tables do not
-match. After a restore, or after the upgrade to this version, every start takes a few
+A run with 256 MB of Parquet or more is served first, from its views, and its tables
+are written right after: by the same chain, or by the job `serving_tables` once the
+worker has nothing else to do.
+The record, or `.tables.json` for tables written after the publish, holds that file's
+size, SHA-256 and inode state. A start or a rollback serves an untouched file at
+once, and hashes one whose inode state differs, such as a restored file, before the
+manifest names it. `serve-<run>.duckdb` in the config volume holds views over the
+sealed Parquet and answers when the tables do not match or are not written yet.
+After a restore, or after the upgrade to this version, every start takes a few
 seconds longer for each GB of tables, until the next publish.
 Project Python jobs still run in the worker with its privileges and reach
 production only through a reviewed pull request.
@@ -126,10 +130,16 @@ Nothing wrong is served: the run answers from its sealed Parquet, slower. If its
 views are missing too, it serves empty marts and `serving_catalog_missing` is logged. Run
 the chain to publish a new run, which writes its tables again.
 
-**`publish.served_tables`.** Publish could not write the marts as tables, or the
-file holds something else than the marts. The last run stays served. `value`
+**`publish.served_tables`.** The marts could not be written as tables, or the
+file holds something else than the marts. From publish, the last run stays
+served. From `serving_tables`, the new run stays served from its views. `value`
 names what it found. Run the chain again; if it refuses again, the build's marts
 are what to look at.
+
+**Pages stay slow after a publish.** `mb ops runs` shows the `serving_tables`
+runs. A run that stopped for another one has a skipped step with `gave_way`, and is
+asked for again once the worker is idle. After three failed runs the worker waits
+for the next publish; each one's error says why.
 
 **A query fails with DuckDB's out-of-memory error.** It needed more than its run's
 share of anfra's memory and could not spill the rest. anfra keeps answering
@@ -156,7 +166,7 @@ copy, because the manifest was lost. It says so once; later publishes copy a pat
 without limits. DuckDB may then take 80% of anfra's memory for each open run
 until `serve_init` next runs. Recreate `serve_init` and `anfra` to write them again.
 
-**`build.disk_floor` from publish.** Publish needs twice the run's Parquet free
+**`build.disk_floor` from publish or `serving_tables`.** Writing the tables needs twice the run's Parquet free
 above `BUILD_DISK_FLOOR_BYTES`, on the lake's disk and on the marts' disk, and
 both amounts when one disk holds them. Give the disk room and run the chain
 again. The last run stays served.

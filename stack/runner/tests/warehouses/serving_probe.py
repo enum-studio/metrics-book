@@ -238,27 +238,38 @@ def check_generations() -> dict[str, int]:
         ), directory
         expected = {lake_generation.CATALOG_COPY, *record["files"]}
         expected |= {lake_generation.MARTS_FILE, lake_generation.RECORD_FILE}
-        expected |= {serve_tables.FOLDER}
+        expected |= {lake_generation.EMPTY_FILE}
+        # Only the run served from its views may lack tables.
+        waiting = directory.name == WAREHOUSE.tables_wanted()
+        if not waiting:
+            expected.add(serve_tables.FOLDER)
+        later = directory / serve_tables.LATER_FILE
+        if later.exists():
+            expected.add(serve_tables.LATER_FILE)
+            info = os.lstat(later)
+            assert (info.st_uid, stat.S_IMODE(info.st_mode)) == (1001, 0o644), later
         assert set(os.listdir(directory)) == expected, directory
-        tables = serve_tables.path_of(root, directory.name)
-        info = os.lstat(tables.parent)
-        assert stat.S_ISDIR(info.st_mode), tables
-        assert (info.st_uid, stat.S_IMODE(info.st_mode)) == (
-            1001,
-            warehouse_module.GENERATION_MODE,
-        ), tables
-        assert os.listdir(tables.parent) == [tables.name], tables
-        info = os.lstat(tables)
-        assert stat.S_ISREG(info.st_mode), tables
-        assert (info.st_uid, stat.S_IMODE(info.st_mode), info.st_nlink) == (
-            1001,
-            warehouse_module.PARQUET_MODE,
-            1,
-        ), tables
-        assert record[serve_tables.RECORD_KEY] == {
-            "size": info.st_size,
-            "sha256": hashlib.sha256(tables.read_bytes()).hexdigest(),
-        }, tables
+        if not waiting:
+            tables = serve_tables.path_of(root, directory.name)
+            info = os.lstat(tables.parent)
+            assert stat.S_ISDIR(info.st_mode), tables
+            assert (info.st_uid, stat.S_IMODE(info.st_mode)) == (
+                1001,
+                warehouse_module.GENERATION_MODE,
+            ), tables
+            assert os.listdir(tables.parent) == [tables.name], tables
+            info = os.lstat(tables)
+            assert stat.S_ISREG(info.st_mode), tables
+            assert (info.st_uid, stat.S_IMODE(info.st_mode), info.st_nlink) == (
+                1001,
+                warehouse_module.PARQUET_MODE,
+                1,
+            ), tables
+            measured = json.loads(later.read_text()) if later.exists() else record
+            assert measured[serve_tables.RECORD_KEY] == {
+                "size": info.st_size,
+                "sha256": hashlib.sha256(tables.read_bytes()).hexdigest(),
+            }, tables
         for mart, files in record["files"].items():
             folder = directory / mart
             info = os.lstat(folder)
@@ -566,7 +577,11 @@ def main() -> None:
                 7,
             )
             served_run = str(WAREHOUSE.current_run())
+            # As a large run: served from its views, its tables written by "tables".
+            serve_tables.LATER_FROM_BYTES = 1
             publish(runs[0])
+            assert served_catalog() == str(WAREHOUSE._serve_path(runs[0]))
+            assert WAREHOUSE.tables_wanted() == runs[0]
             # D11: the mart no build changed is the earlier generation's sealed
             # inode, linked; the sync-read mart is a fresh copy in each.
             for name, shared in (("kept", True), ("synced", False)):
@@ -588,6 +603,10 @@ def main() -> None:
                     "select new_column from marts.changed"
                 ).fetchone() == (11,)
                 assert fresh.execute("select v from marts.added").fetchone() == (11,)
+    elif operation == "tables":
+        assert WAREHOUSE.write_tables(runs[0], lambda: None)
+        assert served_catalog() == str(WAREHOUSE._tables_path(runs[0]))
+        assert WAREHOUSE.tables_wanted() is None
     elif operation == "rollback":
         print(WAREHOUSE.rollback())
     elif operation == "restore":

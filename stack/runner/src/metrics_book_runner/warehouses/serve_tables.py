@@ -1,8 +1,10 @@
 """The marts of a generation as DuckDB tables, the file anfra reads.
 
-`MARTS_URI/<run>/.serve/serve.duckdb` holds one table per mart, made once at
-publish from the generation's own sealed Parquet, so a query neither binds a
-schema map nor decodes Parquet (docs/decisions/serve_storage.md).
+`MARTS_URI/<run>/.serve/serve.duckdb` holds one table per mart, made once from the
+generation's own sealed Parquet, so a query neither binds a schema map nor decodes
+Parquet (docs/decisions/serve_storage.md). Publish makes it when the marts are
+small. A larger run is served from its views first, and the file is made right
+after (jobs/serving_tables.py).
 The Parquet stays the source of truth: the file is a copy of it, and the
 generation's record carries its size and SHA-256. A generation that is served
 again is checked against that record first; one that does not match is never
@@ -21,6 +23,7 @@ import os
 import selectors
 import stat
 import sys
+import tempfile
 import threading
 import time
 from collections.abc import Callable, Iterator, Mapping
@@ -55,17 +58,21 @@ from metrics_book_runner.warehouses import (
     WarehouseRefusal,
     ddl,
     lake,
+    lake_generation,
     serve_tables_child,
 )
 from metrics_book_runner.warehouses.native import refuse_constant, unique_object
 
 FOLDER = ".serve"
 FILE = serve_tables_child.FILE
-# No rows, in the writer's own folder (`lake.view_sql`). A schema map names the
-# columns, so this file's own do not matter.
-EMPTY = "empty.parquet"
 RECORD_KEY = "served_tables"
 STATE_KEY = "served_tables_state"
+# Both keys again, for a file made after its run was published. The record publish
+# sealed stays as it is: syncs hold it open under a grant of their own.
+LATER_FILE = ".tables.json"
+# A run with this much Parquet or more is published before its tables are written.
+# Less takes seconds, which is no reason to serve it twice.
+LATER_FROM_BYTES = 256 * 1024 * 1024
 CHILD_SCRIPT = Path(serve_tables_child.__file__)
 # A table file measured 0.93 to 1.8 times its marts' Parquet; twice leaves room.
 ROOM_PER_PARQUET_BYTE = 2
@@ -173,6 +180,21 @@ def recorded(record: Mapping[str, Any]) -> tuple[int, str] | None:
     return size, digest
 
 
+def later(marts: Mapping[str, lake.LakeMart]) -> bool:
+    """Whether a run is too large for publish to write its tables."""
+    size = sum(item.size for mart in marts.values() for item in mart.files)
+    return size >= LATER_FROM_BYTES
+
+
+def empty_parquet() -> bytes:
+    """A Parquet file of no rows (`lake.view_sql`). A schema map names its columns,
+    so its own do not matter."""
+    with tempfile.TemporaryDirectory() as folder, duckdb.connect() as connection:
+        path = Path(folder) / lake_generation.EMPTY_FILE
+        connection.sql("select 1 as nothing where false").write_parquet(str(path))
+        return path.read_bytes()
+
+
 def refuse_without_room(
     marts: Mapping[str, lake.LakeMart], scratch: Path, store: Path
 ) -> None:
@@ -226,6 +248,12 @@ def table_statements(marts: Mapping[str, lake.LakeMart]) -> dict[str, str]:
                 "select schema_name || '.' || table_name, sql from duckdb_tables()"
             ).fetchall()
         )
+
+
+def parquet_files(generation: Path, mart: lake.LakeMart) -> list[Path]:
+    return [
+        generation / mart.name / f"{index}.parquet" for index in range(len(mart.files))
+    ]
 
 
 def relation(name: str) -> str:
@@ -361,13 +389,16 @@ def built(
     generation: Path,
     scratch: Path,
     resources: Resources,
+    watch: Callable[[], None] = lambda: None,
 ) -> Iterator[tuple[str, int]]:
-    """The table file of a staged generation, as a name and size under the lake's
-    folder for the supervisor to copy. The folder is gone when this ends."""
+    """The table file of a generation, as a name and size under the lake's folder for
+    the supervisor to copy. The folder is gone when this ends. `watch` is called
+    while the child works, and stops it by raising."""
     work = f"{serve_tables_child.PREFIX}{uuid4()}"
     folders = [f"{generation}/", f"{scratch / work}/"]
     allowed = ", ".join(ddl.string_literal(folder) for folder in folders)
-    empty = scratch / work / EMPTY
+    empty = generation / lake_generation.EMPTY_FILE
+    whole = lake_generation.has_empty_file(generation, current_uid())
     with duckdb.connect() as connection:
         # The largest first, so the last table is not the one all others wait for.
         tables = [
@@ -375,11 +406,8 @@ def built(
             + lake.view_sql(
                 connection,
                 mart,
-                [
-                    generation / mart.name / f"{index}.parquet"
-                    for index in range(len(mart.files))
-                ],
-                empty=empty,
+                parquet_files(generation, mart),
+                empty=empty if whole else None,
             )
             for mart in sorted(
                 marts.values(),
@@ -387,7 +415,12 @@ def built(
                 reverse=True,
             )
         ]
-    watch = FloorWatch((scratch, generation), build_floor_bytes())
+    floor = FloorWatch((scratch, generation), build_floor_bytes())
+
+    def watched() -> None:
+        floor()
+        watch()
+
     try:
         request = {
             "operation": "build",
@@ -395,8 +428,6 @@ def built(
             "work": work,
             **resources.request(),
             "setup": [
-                "copy (select 1 as nothing where false) to "
-                f"{ddl.string_literal(empty)} (format parquet)",
                 f"set allowed_directories = [{allowed}]",
                 "set enable_external_access = false",
                 "set lock_configuration = true",
@@ -406,7 +437,7 @@ def built(
         }
         started, seconds = time.monotonic(), work_seconds(marts)
         try:
-            message = converse({**request, "alone": False}, watch, seconds)
+            message = converse({**request, "alone": False}, watched, seconds)
         except WarehouseRefusal as error:
             if error.value not in WRITTEN_AGAIN:
                 raise
@@ -416,7 +447,7 @@ def built(
                 error.value,
             )
             left = seconds - (time.monotonic() - started)
-            message = converse({**request, "alone": True}, watch, left)
+            message = converse({**request, "alone": True}, watched, left)
         size = message.get("built")
         if type(size) is not int or size <= 0:
             raise refused("malformed", "The table writer names its file's size.")

@@ -89,7 +89,7 @@ SCRATCH_CEILING_RULE = (
 # (stack/runner/src/metrics_book_runner/warehouses/serve_tables.py).
 SERVED_TABLES_RULE = (
     "each kept run holds its marts as Parquet and as DuckDB tables, 0.9 to 1.8 "
-    "times the Parquet; publish needs twice the run's Parquet free above "
+    "times the Parquet; writing them needs twice the run's Parquet free above "
     "BUILD_DISK_FLOOR_BYTES, on the marts' disk and on the lake's, and both "
     "amounts when one disk holds them"
 )

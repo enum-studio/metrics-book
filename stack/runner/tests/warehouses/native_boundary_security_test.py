@@ -150,11 +150,11 @@ def test_serving_views_bind_the_record_schema_not_the_file(
     originals = [path.read_bytes() for path in files]
     view_sql = lake.view_sql
 
-    def replace_before_bind(*args: Any) -> str:
+    def replace_before_bind(*args: Any, **options: Any) -> str:
         # The record already holds the schema. Simulate a step replacing the files.
         for path in files:
             path.write_bytes(b"a native parser must not open this in the worker")
-        return view_sql(*args)
+        return view_sql(*args, **options)
 
     monkeypatch.setattr(lake, "view_sql", replace_before_bind)
     warehouse._serve_path(run).unlink()

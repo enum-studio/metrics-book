@@ -7,12 +7,16 @@ MARTS_URI/<run_id>/       2750, the supervisor's
   .lake.ducklake          the catalog at the served snapshot, 0600
   .marts.json             the marts, 0644
   .publication.json       the record: schema and files per mart, 0644
+  .empty.parquet          0640; no rows, named beside a mart's only file so
+                          DuckDB reads that file on every thread
   <mart>/                 2750, sealed before any file lands in it
   <mart>/<n>.parquet      0640; unchanged files are hardlinks shared with older
                           generations, a sync-read mart's files are copies
   .serve/                 2750
   .serve/serve.duckdb     0640; the marts as DuckDB tables, its size and digest
-                          in the record (serve_tables.py)
+                          in the record, or in .tables.json when the worker
+                          made it after the publish (serve_tables.py)
+  .tables.json            0644
 ```
 
 Nothing here opens a file a step can write. A link source is a file of a sealed
@@ -40,6 +44,7 @@ CATALOG_MODE = 0o600
 CATALOG_COPY = ".lake.ducklake"
 RECORD_FILE = ".publication.json"
 MARTS_FILE = ".marts.json"
+EMPTY_FILE = ".empty.parquet"
 RECORD_BYTES = 64 * 1024 * 1024
 FOLDER_FLAGS = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
 FILE_FLAGS = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
@@ -228,6 +233,22 @@ def name_counts(
             continue
         counts.update(record_files(record).keys())
     return counts
+
+
+def has_empty_file(generation: Path, owner: int) -> bool:
+    """Whether a generation's empty file is the one publish sealed. A run published
+    before this file was kept has none."""
+    try:
+        with directory(generation.absolute()) as parent:
+            info = os.stat(EMPTY_FILE, dir_fd=parent, follow_symlinks=False)
+    except (OSError, ArtifactError):
+        return False
+    return (
+        stat.S_ISREG(info.st_mode)
+        and info.st_uid == owner
+        and info.st_nlink == 1
+        and stat.S_IMODE(info.st_mode) == FILE_MODE
+    )
 
 
 def check_generation(
