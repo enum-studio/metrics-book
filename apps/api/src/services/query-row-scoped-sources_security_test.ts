@@ -311,8 +311,7 @@ describe("AQL under a row rule, from every source", () => {
     for (const value of [
       `\${${order}.channel}`,
       `x" or true or ${order}.channel is "`,
-      "a\\",
-      "US$ 5 \u2028 O'Brien",
+      "US$ 5 O'Brien",
     ])
       expect(
         await ask(
@@ -321,6 +320,13 @@ describe("AQL under a row rule, from every source", () => {
         ),
         value,
       ).toEqual([first]);
+    // The row plan proof reads no backslash in a value, in a group as alone.
+    await expect(
+      ask(
+        [is(`${order}.channel`, "a\\")],
+        [is(`${order}.channel`, channel(first))],
+      ),
+    ).rejects.toMatchObject({ status: 403, code: "forbidden" });
   }, 120_000);
 
   it("scans what a reader adds to a page's or report's AQL", async () => {

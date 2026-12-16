@@ -167,15 +167,22 @@ filter.
 anfra's own shape and passes them on whole, so any client can use them, not
 only a report. The condition was a way around what anfra could not say, and
 it goes. anfra gives each value its column's type and quotes it, which the
-condition left to the SDK: anfra 0.26.0 fails with an internal error on a
-condition whose text holds a U+2028 line separator.
+condition left to the SDK. A person with row rules gains by it: a picked value
+with a `$` was refused in a condition and is data in a filter. Every other pick
+gave them the same answer in both forms (9 kinds, 16 December).
+
+anfra 0.26.0 fails with an internal error on a value holding a U+2028 line
+separator, in any filter. That is anfra's to fix.
 
 - **Every check reads inside the groups.** `fieldFilters` in
   `apps/api/src/semantic/query-input.ts` lists each filter with its place. The
   native function scan, the row rule scan, the long constant scan and the
   masking proof read them there.
 - **The groups have a size.** At most 10,000 filters and values together,
-  counted before anything else reads them.
+  counted before anything else reads them. On the 12-CPU test server anfra
+  compiled 2,000 groups of two filters, the limit, in 5 seconds and 100 groups
+  in 0.4. Five conditions of 100,000 characters, half of what the api takes,
+  needed 14.
 - **A row rule stays outside.** The api adds a person's rules as filters of
   their own beside the `or`, so a group can only narrow what the rules leave.
 - **`matches` is refused under row rules**, in a group as in a condition. A
