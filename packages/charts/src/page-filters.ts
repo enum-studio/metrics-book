@@ -677,7 +677,7 @@ const tableSplits = (
         Array.isArray(value) && value.length === 1 ? value[0] : value;
       return isTableSplitKey(key) &&
         typeof one === "string" &&
-        /^[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*$/u.test(one)
+        /^[a-z][a-z0-9_]*(?:\.[a-z][a-z0-9_]*)?$/u.test(one)
         ? [[key, one] as const]
         : [];
     }),

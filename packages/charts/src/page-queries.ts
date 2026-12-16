@@ -1405,8 +1405,9 @@ export function joinTableRows(
  * The main dataset decides the rows, so when any column shows a change it is
  * asked too, by its first metric if none of its own does: a group with nothing
  * this period still shows. `changing` are the metrics a Total compares, none
- * for a dataset asked for its rows alone. `dated` says which datasets have a date to compare
- * by; without one both periods are the same number, and no change is shown.
+ * for a dataset asked for its rows alone. `dated` says which datasets have a
+ * date to compare by; without one both periods are the same number, and no
+ * change is shown.
  */
 export function tableComparison(
   inputs: Readonly<Record<string, unknown>>,
