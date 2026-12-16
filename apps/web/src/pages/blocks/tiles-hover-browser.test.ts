@@ -37,41 +37,46 @@ afterAll(async () => {
   await vite?.close();
 });
 
-it("keeps the chart in place while the tiles show the week pointed at on it", async () => {
-  if (!browser || !vite) throw new Error("No browser");
-  const page = await browser.newPage({
-    viewport: { width: 1280, height: 1000 },
-  });
-  await page.goto(`${vite.origin}${path}`);
-  const tiles = page.locator("[data-kpi-tile]");
-  await tiles.locator("svg").nth(2).waitFor();
-  const chart = page.locator("[data-block=trend] [data-line-chart]");
-  await chart.locator("svg").waitFor();
-  const layout = async () => ({
-    chart: await chart.boundingBox(),
-    tiles: await tiles.evaluateAll((all) =>
-      all.map((tile) => tile.getBoundingClientRect().height),
-    ),
-  });
-  const rest = await layout();
-  if (rest.chart === null) throw new Error("No chart");
+it.each([1280, 375])(
+  "keeps the chart in place in a window %i px wide while the tiles show the week pointed at",
+  async (width) => {
+    if (!browser || !vite) throw new Error("No browser");
+    const page = await browser.newPage({
+      viewport: { width, height: 2000 },
+    });
+    await page.goto(`${vite.origin}${path}`);
+    const tiles = page.locator("[data-kpi-tile]");
+    await tiles.locator("svg").nth(3).waitFor();
+    const chart = page.locator("[data-block=trend] [data-line-chart]");
+    await chart.locator("svg").waitFor();
+    const layout = async () => ({
+      chart: await chart.boundingBox(),
+      tiles: await tiles.evaluateAll((all) =>
+        all.map((tile) => tile.getBoundingClientRect().height),
+      ),
+    });
+    const rest = await layout();
+    if (rest.chart === null) throw new Error("No chart");
 
-  // Just inside the top of the plot, where a chart that moved down a line
-  // would leave the pointer.
-  const x = rest.chart.x + rest.chart.width / 2;
-  const y = rest.chart.y + 60;
-  for (let step = 0; step < 10; step += 1) {
-    await page.mouse.move(x + step, y);
+    // Just inside the top of the plot, where a chart that moved down a line
+    // would leave the pointer.
+    const x = rest.chart.x + rest.chart.width / 2;
+    const y = rest.chart.y + 60;
+    // Over most of the thirteen weeks.
+    for (let step = -4; step <= 4; step += 1) {
+      await page.mouse.move(x + (step * rest.chart.width) / 14, y);
+      await expect
+        .poll(() => page.locator("[data-kpi-tile][data-at]").count())
+        .toBe(4);
+      expect(await layout()).toEqual(rest);
+    }
+    // The last tile's comparison is still being read.
+    expect(await tiles.last().innerText()).toMatch(/Week of \d+ \w+ \d{4}/u);
+    await page.mouse.move(1, 1);
     await expect
       .poll(() => page.locator("[data-kpi-tile][data-at]").count())
-      .toBe(3);
+      .toBe(0);
     expect(await layout()).toEqual(rest);
-  }
-  // The last tile's comparison is still being read.
-  expect(await tiles.last().innerText()).toMatch(/Week of \d+ \w+ \d{4}/u);
-  await page.mouse.move(1, 1);
-  await expect
-    .poll(() => page.locator("[data-kpi-tile][data-at]").count())
-    .toBe(0);
-  expect(await layout()).toEqual(rest);
-}, 30_000);
+  },
+  30_000,
+);

@@ -23,6 +23,7 @@ import {
   useMemo,
   useRef,
   useState,
+  type ReactNode,
 } from "react";
 import {
   hoveredIndex,
@@ -46,7 +47,7 @@ import {
 } from "../../shell/status-chip";
 import type { MetricRef } from "../data";
 import type { PageFilters } from "../filters";
-import { Hinted } from "../hint";
+import { Hinted, HintsDrawn } from "../hint";
 import { partSource, useBlockRead, type PartSource } from "../page-read";
 import { PreviewIdentity } from "../preview-context";
 import {
@@ -260,7 +261,9 @@ function TileView({
   unfold: Unfold;
 }) {
   const key = morphKey(metric.dataset, metric.metric);
-  const dashboard = useContext(DashboardTiles);
+  // Nobody points at a week of an export or a preview.
+  const previewed = useContext(PreviewIdentity) !== undefined;
+  const drawn = useContext(HintsDrawn) && !previewed;
   const link = useRef<HTMLAnchorElement>(null);
   const hintId = useId();
   const hover = useHoveredPoint();
@@ -338,47 +341,15 @@ function TileView({
   const weekOf = ({ date }: Point) =>
     `Week of ${withToDate(calendarDate(date, "week"), date, toDate)}`;
   const value = atPoint === undefined ? data.value : atPoint.value;
+  // A tile without a change of its own has no room for a week's.
   const comparison =
     at === null
       ? data.comparison
-      : previousSpark.length === 0
+      : data.value === null || data.comparison === null
         ? null
         : (previousSpark[at]?.value ?? null);
-  const delta =
-    value !== null && comparison !== null ? value - comparison : null;
-  const percent =
-    delta !== null && comparison !== null && comparison !== 0
-      ? delta / Math.abs(comparison)
-      : null;
-  // A rate against a rate moves in points: "-7%" beside "42%" reads as 35%.
-  const points =
-    delta !== null &&
-    brand.components?.kpi_tiles.change === "inline" &&
-    percentFormat(format);
-  const result =
-    delta === null
-      ? null
-      : points
-        ? verdict(delta, direction, null, pointsRoundToZero(delta, format))
-        : verdict(
-            delta,
-            direction,
-            percent,
-            changeRoundsToZero(delta, percent, format, brand),
-          );
-  // The kit colours a change by its outcome; flat or no direction stays secondary.
-  const outcome =
-    result === "better" || result === "worse" ? result : undefined;
-  // A value with a status shows it at the headline, and its change muted
-  // beneath, in words (with the figure first when the section shows one): the
-  // status alone carries the colour.
-  const status = formatStatus(value, format);
-  const quietChange =
-    status === null
-      ? null
-      : statusChange(value, comparison, format, filters.compare, brand);
-  const full = value === null ? "No value" : formatValue(value, format, brand);
-  const compact = value === null ? null : compactValue(value, format, brand);
+  const changed = value !== null && comparison !== null;
+  const reading = { format, direction, compare: filters.compare, brand };
   // A limited figure says so on the tile: its label alone could read as the
   // whole metric. A renamed one names its metric with the change's sentence.
   const limited = metric.where !== undefined;
@@ -437,119 +408,37 @@ function TileView({
         <p data-kpi-label data-morph="name" className="mb-kpi-label">
           {label}
         </p>
-        <p
-          data-kpi-value
-          data-kpi-missing={value === null ? "" : undefined}
-          title={compact === null ? undefined : full}
-          data-headline={status === null ? undefined : HEADLINE_STATUS}
-          className="mb-kpi-value"
-        >
-          <StatusChip status={status} figure={showsFigure(value, format)}>
-            {compact === null ? (
-              full
-            ) : (
-              <>
-                <span data-value-full>{full}</span>
-                <span data-value-compact aria-hidden="true">
-                  {compact}
-                </span>
-              </>
+        <div className="kpi-figures">
+          <Figures {...reading} value={value} comparison={comparison}>
+            {((changed && hint !== null) || renamed !== undefined) && (
+              <span
+                id={hintId}
+                role="tooltip"
+                aria-hidden="true"
+                aria-busy={weekly?.isFetching || undefined}
+                data-kpi-hint
+              >
+                {renamed !== undefined && (
+                  <>
+                    <span className="block">{renamed}</span>{" "}
+                  </>
+                )}
+                {changed && hint}
+              </span>
             )}
-          </StatusChip>
-        </p>
-        {status !== null ? (
-          quietChange !== null && (
-            <p data-kpi-change data-kpi-status-change className="mb-change">
-              <StatusChangeLine change={quietChange} />
-            </p>
-          )
-        ) : delta !== null &&
-          brand.components?.kpi_tiles.change === "inline" ? (
-          // The brand's inline change: the arrow and the figure in the
-          // verdict's colour, then what it is measured against.
-          <p
-            data-kpi-change
-            data-kpi-inline
-            data-verdict={result ?? "none"}
-            data-outcome={outcome}
-            className="mb-change"
-          >
-            <span>
-              {changeArrow(delta, result)}
-              {points
-                ? pointsText(delta, format, brand)
-                : percent !== null
-                  ? changeText(percent, brand)
-                  : formatDifference(delta, format, {
-                      ...brand,
-                      // A flat change has no sign: never "-€0.00".
-                      signDisplay: result === "flat" ? "never" : "exceptZero",
-                    })}
-            </span>{" "}
-            <span data-kpi-against className="text-ink-muted">
-              {filters.compare === "prior_year"
-                ? "vs last year"
-                : "vs prior period"}
-            </span>
-            {result !== null && result !== "flat" && (
-              <span data-kpi-verdict>{` ${result}`}</span>
-            )}
-          </p>
-        ) : delta !== null ? (
-          <p
-            data-kpi-change
-            data-verdict={result ?? "none"}
-            data-outcome={outcome}
-            className={dashboard ? "mb-change pill" : "mb-change"}
-          >
-            {/* Two parts, each kept on one line: a narrow tile wraps
-                between them, never inside one. */}
-            <span>
-              {changeArrow(delta, result)}
-              {formatDifference(delta, format, {
-                ...brand,
-                signDisplay: "never",
-              })}
-            </span>
-            {percent !== null && (
-              <>
-                {" "}
-                <span>{`(${formatValue(Math.abs(percent), "0.0%", brand)})`}</span>
-              </>
-            )}
-            {result !== null && result !== "flat" && (
-              <span data-kpi-verdict>{` ${result}`}</span>
-            )}
-          </p>
-        ) : at !== null && data.value !== null && data.comparison !== null ? (
-          // The week's comparison is still being read, or it has none.
-          <p
-            aria-hidden="true"
-            className={
-              dashboard && brand.components?.kpi_tiles.change !== "inline"
-                ? "mb-change pill invisible"
-                : "mb-change invisible"
-            }
-          >
-            {"\u00a0"}
-          </p>
-        ) : null}
-        {((delta !== null && hint !== null) || renamed !== undefined) && (
-          <span
-            id={hintId}
-            role="tooltip"
-            aria-hidden="true"
-            aria-busy={weekly?.isFetching || undefined}
-            data-kpi-hint
-          >
-            {renamed !== undefined && (
-              <>
-                <span className="block">{renamed}</span>{" "}
-              </>
-            )}
-            {delta !== null && hint}
-          </span>
-        )}
+          </Figures>
+          {/* While a week is pointed at, the tile's own figures keep their
+              room unseen: a tile that changed its height would push the chart
+              that names the week from under the pointer. */}
+          {at !== null && (
+            <Figures
+              {...reading}
+              value={data.value}
+              comparison={data.comparison}
+              unseen
+            />
+          )}
+        </div>
         {limited && about !== undefined && (
           <span
             data-figure-about
@@ -559,14 +448,10 @@ function TileView({
           </span>
         )}
       </KindLink>
-      {lastPoint !== undefined && (
+      {lastPoint !== undefined && drawn && (
         // Its room is kept while no week is pointed at: a tile that grew
         // would push the chart that names the week from under the pointer.
-        <span
-          data-kpi-week
-          data-screen-only
-          className="text-meta text-ink-secondary"
-        >
+        <span data-kpi-week className="text-meta text-ink-secondary">
           <span aria-hidden="true">{weekOf(lastPoint)}</span>
           {atPoint !== undefined && <span data-kpi-at>{weekOf(atPoint)}</span>}
         </span>
@@ -593,6 +478,151 @@ function TileView({
           brand={brand}
         />
       )}
+    </div>
+  );
+}
+
+/** A tile's value and its change under it, for its period or for one week. */
+function Figures({
+  value,
+  comparison,
+  format,
+  direction,
+  compare,
+  brand,
+  unseen = false,
+  children,
+}: Pick<TileSummary, "value" | "comparison" | "format" | "direction"> & {
+  compare: PageFilters["compare"];
+  brand: TileBrand;
+  /** Only keeps its room. */
+  unseen?: boolean;
+  children?: ReactNode;
+}) {
+  const dashboard = useContext(DashboardTiles);
+  const delta =
+    value !== null && comparison !== null ? value - comparison : null;
+  const percent =
+    delta !== null && comparison !== null && comparison !== 0
+      ? delta / Math.abs(comparison)
+      : null;
+  // A rate against a rate moves in points: "-7%" beside "42%" reads as 35%.
+  const points =
+    delta !== null &&
+    brand.components?.kpi_tiles.change === "inline" &&
+    percentFormat(format);
+  const result =
+    delta === null
+      ? null
+      : points
+        ? verdict(delta, direction, null, pointsRoundToZero(delta, format))
+        : verdict(
+            delta,
+            direction,
+            percent,
+            changeRoundsToZero(delta, percent, format, brand),
+          );
+  // The kit colours a change by its outcome; flat or no direction stays secondary.
+  const outcome =
+    result === "better" || result === "worse" ? result : undefined;
+  // A value with a status shows it at the headline, and its change muted
+  // beneath, in words (with the figure first when the section shows one): the
+  // status alone carries the colour.
+  const status = formatStatus(value, format);
+  const quietChange =
+    status === null
+      ? null
+      : statusChange(value, comparison, format, compare, brand);
+  const full = value === null ? "No value" : formatValue(value, format, brand);
+  const compact = value === null ? null : compactValue(value, format, brand);
+  return (
+    <div
+      aria-hidden={unseen || undefined}
+      className={`flex min-w-0 flex-col gap-1 ${unseen ? "invisible" : ""}`}
+    >
+      <p
+        data-kpi-value
+        data-kpi-missing={value === null ? "" : undefined}
+        title={compact === null ? undefined : full}
+        data-headline={status === null ? undefined : HEADLINE_STATUS}
+        className="mb-kpi-value"
+      >
+        <StatusChip status={status} figure={showsFigure(value, format)}>
+          {compact === null ? (
+            full
+          ) : (
+            <>
+              <span data-value-full>{full}</span>
+              <span data-value-compact aria-hidden="true">
+                {compact}
+              </span>
+            </>
+          )}
+        </StatusChip>
+      </p>
+      {status !== null ? (
+        quietChange !== null && (
+          <p data-kpi-change data-kpi-status-change className="mb-change">
+            <StatusChangeLine change={quietChange} />
+          </p>
+        )
+      ) : delta !== null && brand.components?.kpi_tiles.change === "inline" ? (
+        // The brand's inline change: the arrow and the figure in the
+        // verdict's colour, then what it is measured against.
+        <p
+          data-kpi-change
+          data-kpi-inline
+          data-verdict={result ?? "none"}
+          data-outcome={outcome}
+          className="mb-change"
+        >
+          <span>
+            {changeArrow(delta, result)}
+            {points
+              ? pointsText(delta, format, brand)
+              : percent !== null
+                ? changeText(percent, brand)
+                : formatDifference(delta, format, {
+                    ...brand,
+                    // A flat change has no sign: never "-€0.00".
+                    signDisplay: result === "flat" ? "never" : "exceptZero",
+                  })}
+          </span>{" "}
+          <span data-kpi-against className="text-ink-muted">
+            {compare === "prior_year" ? "vs last year" : "vs prior period"}
+          </span>
+          {result !== null && result !== "flat" && (
+            <span data-kpi-verdict>{` ${result}`}</span>
+          )}
+        </p>
+      ) : delta !== null ? (
+        <p
+          data-kpi-change
+          data-verdict={result ?? "none"}
+          data-outcome={outcome}
+          className={dashboard ? "mb-change pill" : "mb-change"}
+        >
+          {/* Two parts, each kept on one line: a narrow tile wraps
+                between them, never inside one. */}
+          <span>
+            {changeArrow(delta, result)}
+            {formatDifference(delta, format, {
+              ...brand,
+              signDisplay: "never",
+            })}
+          </span>
+          {percent !== null && (
+            <>
+              {" "}
+              <span>{`(${formatValue(Math.abs(percent), "0.0%", brand)})`}</span>
+            </>
+          )}
+          {result !== null && result !== "flat" && (
+            <span data-kpi-verdict>{` ${result}`}</span>
+          )}
+        </p>
+      ) : null}
+      {children}
     </div>
   );
 }
