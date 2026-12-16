@@ -21,6 +21,7 @@ from metrics_book.output.refusal import RefusalError
 from metrics_book.project import ProjectError
 from metrics_book.project.inputs import ProjectInputError
 from metrics_book.semantic_roots import semantic_root_of
+from metrics_book.semantic_rules.ai_context import ai_context_warnings
 from metrics_book.semantic_rules.aml import (
     AmlFormUnsupportedError,
     AmlReadError,
@@ -48,6 +49,7 @@ RULE_SETS = (
     check_raw_sql,
     section_warnings,
     breakdown_metric_warnings,
+    ai_context_warnings,
     unique_source_warnings,
     calendar_replay_warnings,
     check_terms,

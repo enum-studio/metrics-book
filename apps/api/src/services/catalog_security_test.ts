@@ -567,6 +567,83 @@ it.each(["sales_viewer", "finance_viewer"])(
   },
 );
 
+const wordSearch = () =>
+  createSearchService({
+    pool: { ...fixture.pool, query: api.query.bind(api) },
+    authorizer: cerbos,
+    catalog: fixture.datasetCatalog,
+    reports: reportsFor(),
+    audit: createAuditLog(auditPool, api),
+    limiter: createRateLimiter(api, { limit: 1000, windowSeconds: 86400 }),
+    embedder: null,
+  });
+
+it.each(["sales_viewer", "finance_viewer"])(
+  "leaves a hidden metric's name out of what tells two fields apart for %s",
+  async (role) => {
+    const sales = role === "sales_viewer";
+    const own = sales ? fixture.id.netSales : fixture.id.margin;
+    const hidden = sales ? fixture.id.margin : fixture.id.netSales;
+    const field = sales ? fixture.id.channel : fixture.id.financeDimension;
+    const dataset = sales ? fixture.sales : fixture.finance;
+    const key = (id: string) => id.slice(id.lastIndexOf(".") + 1);
+    // Linked, bare, in capitals and by id: every way a person writes it.
+    const spelled = `[[${key(hidden)}]] adds VAT.\n  ${key(hidden).toUpperCase()} and ${hidden} too. [[${key(own)}]] stays.`;
+    await fixture.db.query(
+      "update catalog_node set search_text = 'lookalike', attrs = attrs || jsonb_build_object('not_the_same_as', $2::text) where id = $1",
+      [own, spelled],
+    );
+    await fixture.db.query(
+      "update catalog_node set description = $2, attrs = attrs || jsonb_build_object('summary', 'A field.'::text, 'defined_in_dataset', false) where id = $1",
+      [field, `A field. ${spelled}`],
+    );
+    const principal = caller([role]);
+    const answer = await service().getDataset(principal, { name: dataset });
+    const found = await wordSearch().search(principal, {
+      query: "lookalike",
+      kinds: ["metric"],
+    });
+    const shown = `another metric adds VAT. another metric and another metric too. [[${key(own)}]] stays.`;
+    expect(
+      answer.metrics.find((metric) => metric.id === own)?.not_the_same_as,
+    ).toBe(shown);
+    expect(
+      found.anchors.find((metric) => metric.id === own)?.not_the_same_as,
+    ).toBe(shown);
+    expect(
+      answer.dimensions
+        .find((dimension) => dimension.id === field)
+        ?.details?.replace(/\s+/gu, " "),
+    ).toBe(shown);
+    for (const surface of [answer, found])
+      expect(JSON.stringify(surface).toLowerCase()).not.toContain(
+        key(hidden).toLowerCase(),
+      );
+  },
+);
+
+it.each([true, null, "false"])(
+  "keeps a dimension's own text from its model's other readers when defined_in_dataset is %j",
+  async (declared) => {
+    await fixture.db.query(
+      "update catalog_node set search_text = 'lookalike', description = 'A band. Cut at 12 percent.', attrs = (attrs - 'defined_in_dataset') || jsonb_strip_nulls(jsonb_build_object('summary', 'A band.', 'not_the_same_as', 'The band cut at 12 percent.', 'defined_in_dataset', $2::jsonb)) where id = $1",
+      [fixture.id.channel, JSON.stringify(declared)],
+    );
+    const answer = await service().getDataset(caller(["sales_viewer"]), {
+      name: fixture.sales,
+    });
+    const field = answer.dimensions.find(({ id }) => id === fixture.id.channel);
+    expect(field?.summary).toBe("A band.");
+    expect(field).not.toHaveProperty("details");
+    const found = await wordSearch().search(caller(["sales_viewer"]), {
+      query: "lookalike",
+    });
+    const hit = found.anchors.find(({ id }) => id === fixture.id.channel);
+    expect(hit?.summary).toBe("A band.");
+    expect(hit).not.toHaveProperty("not_the_same_as");
+  },
+);
+
 type Dataset = "sales" | "eu" | "finance";
 
 it("redacts hidden metric keys in lower, title and upper case", async () => {
