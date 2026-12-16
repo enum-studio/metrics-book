@@ -18,7 +18,7 @@ const TABLES = "trend.0.0.view=table&trend.0.1.view=table&trend.4.0.view=table";
 let vite: Awaited<ReturnType<typeof startTestVite>> | undefined;
 let browser: Browser | undefined;
 beforeAll(async () => {
-  const html = `<!doctype html><html lang="en"><head><meta name="viewport" content="width=device-width, initial-scale=1"><style>${sampleLook()}</style></head>
+  const html = `<!doctype html><html lang="en"><head><meta name="viewport" content="width=device-width, initial-scale=1">${sampleLook()}</head>
 <body><div id="root"></div><script type="module" src="/src/pages/blocks/large-view.fixture.tsx"></script></body></html>`;
   vite = await startTestVite({
     name: "large-view-test",

@@ -51,7 +51,13 @@ from metrics_book.templates.fills import FILLS, add_fills, render_fills
 from metrics_book.templates.library import Template, installed_templates
 from metrics_book.templates.lock import read_lock, sha256
 from metrics_book.templates.look import load_look
+from metrics_book.templates.policy_tags import TAGS, installed_tags
 from metrics_book.templates.shell import SHELL, installed_shell
+from metrics_book.templates.template_labels import (
+    DOMAINS_BLOCK,
+    LABELS_BLOCK,
+    installed_block,
+)
 from metrics_book.verify.roles import writing_roles
 
 
@@ -263,6 +269,12 @@ def check_root(root: Path) -> list[dict[str, object]]:
             if package_lock.is_file():
                 expected["transform/package-lock.yml"] = package_lock.read_bytes()
         expected[SHELL] = _sample_shell(root, templates)
+        for block in (LABELS_BLOCK, DOMAINS_BLOCK):
+            expected[block.file] = installed_block(
+                (ASSETS / "project" / COPIED[block.file]).read_bytes(), templates, block
+            )
+        if tags := installed_tags(templates):
+            expected[TAGS] = tags
         digests = {key: sha256(value) for key, value in expected.items()}
         digests.update(
             {
@@ -303,6 +315,14 @@ def check_root(root: Path) -> list[dict[str, object]]:
             "records",
             "connections",
             "alerts",
+            # The names, owners and descriptions the catalogs show.
+            LABELS_BLOCK.file,
+            DOMAINS_BLOCK.file,
+            TAGS,
+            # Neither mb init nor a template writes these, so any is an extra file.
+            "conventions.yml",
+            "syncs.yml",
+            "access/apps.yml",
             "secrets",
         ):
             base = root / top

@@ -1,4 +1,3 @@
-import { DEFAULT_NUMBER_BRAND } from "@metrics-book/charts";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   createMemoryHistory,
@@ -9,8 +8,8 @@ import { createRoot } from "react-dom/client";
 import { treeQuery } from "../../../api/catalog";
 import { ownHomeQuery } from "../../../api/curation";
 import { routeTree } from "../../../router";
-import { brandQuery, parseBrand } from "../../../shell/brand";
-import { DEFAULT_LOOK } from "../../../shell/brand-look.fixture";
+import { brandQuery } from "../../../shell/brand";
+import { sampleBrand } from "../../../shell/sample-look.fixture";
 import { meQuery } from "../../../shell/theme";
 import { viewingQuery } from "../../../shell/viewing";
 import { pageQuery, shellQuery, type Page, type Shell } from "../../data";
@@ -134,15 +133,7 @@ const answer = (scale: number) => ({
 function seed(client: QueryClient) {
   client.setQueryData(shellQuery.queryKey, SHELL);
   client.setQueryData(pageQuery(PAGE.path).queryKey, PAGE);
-  client.setQueryData(
-    brandQuery.queryKey,
-    parseBrand({
-      name: "Acme",
-      paths: {},
-      ...DEFAULT_NUMBER_BRAND,
-      ...DEFAULT_LOOK,
-    }),
-  );
+  client.setQueryData(brandQuery.queryKey, sampleBrand());
   client.setQueryData(meQuery.queryKey, {
     kind: "person",
     id: "viewer",
