@@ -74,6 +74,7 @@ createRoot(root).render(
     tiles={TILES}
     places={PLACES}
     asked={undefined}
+    opensEverywhere={false}
     onPlace={nothing}
     points={POINTS}
     capped={false}

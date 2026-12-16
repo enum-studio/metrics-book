@@ -4,7 +4,7 @@ import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { ApiError } from "../../../api/client";
 import type { CityMapProps } from "../../../charts/city/map";
-import type { MapPoint } from "../../../charts/map-layout";
+import { fitBounds, type MapPoint } from "../../../charts/map-layout";
 import { pageQuery, type Page } from "../../data";
 import { pageFilters } from "../../filters";
 import { close, openAt, PAGE, SHELL, TODAY } from "../../test-open";
@@ -151,16 +151,19 @@ const settle = async () => {
 type Setting = {
   address?: string;
   version?: string | null;
+  opens?: string;
   seed?: (client: QueryClient) => void;
 };
 const show = async (
   points: MapPoint[] = VISITED,
-  { address = "", version = STREETS.version, seed }: Setting = {},
+  { address = "", version = STREETS.version, opens, seed }: Setting = {},
 ) => {
   const opened = await openAt(`/pages/sales/overview${address}`, (client) => {
     client.setQueryData(pageQuery(PAGE.path).queryKey, {
       ...PAGE,
-      sections: [{ blocks: [{ map: INPUTS }] }] as Page["sections"],
+      sections: [
+        { blocks: [{ map: { ...INPUTS, opens } }] },
+      ] as Page["sections"],
     });
     client.setQueryData(streetsQuery.queryKey, { ...STREETS, version });
     const put = (
@@ -310,6 +313,19 @@ it("flies to a chosen place and keeps it in the address", async () => {
 it("opens on the place the address names", async () => {
   await show(VISITED, { address: "?map_place=Porto" });
   expect(map.last?.start).toEqual(PORTO);
+});
+
+it("opens on every point where the page says so, until the reader picks a place", async () => {
+  await show(VISITED, { opens: "everywhere" });
+  expect((named("City") as HTMLSelectElement).value).toBe("everywhere");
+  expect(map.last?.start).toEqual(fitBounds(VISITED));
+  await set("City", "Porto");
+  expect(map.shown).toEqual([PORTO]);
+});
+
+it("opens on every point when the address names another map's place", async () => {
+  await show(VISITED, { opens: "everywhere", address: "?map_place=Madrid" });
+  expect((named("City") as HTMLSelectElement).value).toBe("everywhere");
 });
 
 it("goes to where the points are when the filters leave the place empty", async () => {
@@ -717,6 +733,7 @@ it("prints the place, the metric, every number and what is left out as plain tex
     tiles: STREETS,
     places: INPUTS.places,
     asked: "Lisbon",
+    opensEverywhere: false,
     onPlace: nothing,
     points: VISITED,
     capped: false,

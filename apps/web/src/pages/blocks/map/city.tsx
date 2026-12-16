@@ -50,7 +50,7 @@ import { Photo, type Photos } from "./photo";
 import { useFullScreen } from "./full-screen";
 import { Range, type Limit } from "./range";
 import { Grip, sheetHeight, useSheetSwipe, type Stand } from "./sheet";
-import { placeCounts, shownPlace, type Place } from "./place";
+import { EVERYWHERE, placeCounts, shownPlace, type Place } from "./place";
 import "./city.css";
 
 const CityMap = lazy(() => import("../../../charts/city/map"));
@@ -62,8 +62,6 @@ const VIEWS: Readonly<Record<View, { name: string; icon: LucideIcon }>> = {
   clusters: { name: "Clusters", icon: Boxes },
 };
 
-/** The choice that shows every point, wherever it is. */
-const EVERYWHERE = "everywhere";
 /** From this width the list floats beside the points; below it, it is a sheet over the map's foot. */
 const BESIDE = 760;
 /** The points by value, highest or lowest first; those without a number come last either way. */
@@ -150,6 +148,8 @@ export type CityProps = {
   places: readonly Place[];
   /** The place the address names. */
   asked: string | undefined;
+  /** Whether the map opens on all its points instead of the first place. */
+  opensEverywhere: boolean;
   onPlace: (name: string) => void;
   points: readonly MapPoint[];
   /** The answer was cut at the cap, so there are more points than these. */
@@ -187,6 +187,7 @@ export function City({
   tiles,
   places,
   asked,
+  opensEverywhere,
   onPlace,
   points,
   capped,
@@ -284,7 +285,9 @@ export function City({
       places.some(({ name }) => name === asked))
   )
     setMine(asked);
-  const everywhere = mine === EVERYWHERE;
+  // An address another map wrote names no place of this one.
+  const known = places.some(({ name }) => name === mine);
+  const everywhere = mine === EVERYWHERE || (opensEverywhere && !known);
   const place = shownPlace(places, counts, mine);
   const start = useMemo(
     () =>

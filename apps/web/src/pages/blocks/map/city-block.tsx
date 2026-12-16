@@ -43,7 +43,7 @@ import { metricRefs, type BlockProps } from "../types";
 import { City, type CityProps, type PointChange } from "./city";
 import { mapPhotos, mapQuery, type MapAnswer } from "./data";
 import { mapNotes, pointPage, valueText } from "./point";
-import { MAP_PLACE, type Place } from "./place";
+import { EVERYWHERE, MAP_PLACE, type Place } from "./place";
 import type { Photos } from "./photo";
 import { PointPages } from "./point-pages";
 
@@ -301,6 +301,7 @@ export default function CityBlock({
       tiles={tiles}
       places={places}
       asked={typeof asked === "string" ? asked : undefined}
+      opensEverywhere={inputs.opens === EVERYWHERE}
       onPlace={(name) => {
         void navigate({
           to: ".",

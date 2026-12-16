@@ -4,6 +4,9 @@ import type { Bounds, MapPoint } from "../../../charts/map-layout";
 /** The address key that keeps the place a page's map shows. */
 export const MAP_PLACE = "map_place";
 
+/** The picker's choice that shows every point, and the only value of `opens`. */
+export const EVERYWHERE = "everywhere";
+
 /** A city or region the reader can pick: the map flies there. */
 export type Place = { name: string; bounds: Bounds };
 
