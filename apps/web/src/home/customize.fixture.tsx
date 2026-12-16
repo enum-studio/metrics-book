@@ -1,4 +1,3 @@
-import { DEFAULT_NUMBER_BRAND } from "@metrics-book/charts";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   createMemoryHistory,
@@ -20,8 +19,8 @@ import { shellQuery, type Shell } from "../pages/data";
 import { personalCountQuery } from "../questions/data";
 import { routeTree } from "../router";
 import { pinsQuery } from "../saved/queries";
-import { brandQuery, parseBrand } from "../shell/brand";
-import { DEFAULT_LOOK } from "../shell/brand-look.fixture";
+import { brandQuery } from "../shell/brand";
+import { sampleBrand } from "../shell/sample-look.fixture";
 import { meQuery } from "../shell/theme";
 import { viewingQuery } from "../shell/viewing";
 import { metricOwnershipQuery, questionsForMeQuery } from "./data";
@@ -74,15 +73,7 @@ const SHELL: Shell = {
 
 function seed(client: QueryClient) {
   client.setQueryData(shellQuery.queryKey, SHELL);
-  client.setQueryData(
-    brandQuery.queryKey,
-    parseBrand({
-      name: "Acme",
-      paths: {},
-      ...DEFAULT_NUMBER_BRAND,
-      ...DEFAULT_LOOK,
-    }),
-  );
+  client.setQueryData(brandQuery.queryKey, sampleBrand());
   client.setQueryData(meQuery.queryKey, {
     kind: "person",
     id: "viewer",

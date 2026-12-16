@@ -77,6 +77,9 @@ In `stack.yml`, remove the entire `search` mapping and set `secrets.provider: en
 The anonymous check refuses a paid search provider and any secret file under `secrets/` except the empty marker from init.
 It also refuses every project key declaration in `secrets.yml`, regardless of its name.
 Leave that manifest empty and leave the template's files and its look unchanged.
+The check compares the pages, blocks, goals, actions, records, connections and alerts too.
+In `shell.yml` it allows your own default period and comparison and nothing else.
+Leave `labels.yml`, `access/domains.yml` and `access/policy_tags.yml` as the install wrote them, and add no `conventions.yml`, `syncs.yml` or `access/apps.yml`.
 The check takes the look the installed template ships, byte for byte, or the default brand, and nothing between the two.
 Create `access/anonymous.yml` with exactly:
 

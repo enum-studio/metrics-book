@@ -93,6 +93,18 @@ def merge_labels(
     return existing + source
 
 
+def installed_block(
+    text: bytes, templates: Sequence[Template], block: Block = LABELS_BLOCK
+) -> bytes:
+    """A file with no template block yet, as installing templates leaves it."""
+    for template in templates:
+        for part in template.parts:
+            if part.kind == block.key and part.source is not None:
+                source = project_path(template.root, part.source).read_bytes()
+                text = merge_labels(text, source, template, block)
+    return text
+
+
 ENTRY = re.compile(r"^  ([^\s#][^:]*):")
 TEMPLATE_KEY = re.compile(r"^    template:")
 

@@ -15,7 +15,7 @@ const SHOTS = process.env["MB_SHOTS_DIR"];
 let vite: Awaited<ReturnType<typeof startTestVite>> | undefined;
 let browser: Browser | undefined;
 beforeAll(async () => {
-  const html = `<!doctype html><html lang="en"><head><meta name="viewport" content="width=device-width, initial-scale=1"><style>${sampleLook()}</style></head>
+  const html = `<!doctype html><html lang="en"><head><meta name="viewport" content="width=device-width, initial-scale=1">${sampleLook()}</head>
 <body><div id="root"></div><script type="module" src="/src/home/customize.fixture.tsx"></script></body></html>`;
   vite = await startTestVite({
     name: "customize-test",

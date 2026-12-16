@@ -382,7 +382,7 @@ def _project_layer_commands(
     infisical = "with" if project.stack.secrets_provider == "infisical" else "without"
     manifest = load_manifest(project.root).applying_to(project.stack)
     try:
-        catalog = catalog_json(project.root, include_sync_examples=bool(anonymous))
+        catalog = catalog_json(project.root, anonymous=bool(anonymous))
     except AmlReadError as error:
         raise DevError(f"the dataset catalog cannot be built: {error}") from error
     try:

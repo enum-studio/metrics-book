@@ -259,15 +259,16 @@ def refuse_folder(error: OSError) -> NoReturn:
 def files_under(folder: Path, *, missing_ok: bool = False) -> list[Path]:
     """Every file under folder, sorted, skipping the folders
     metrics_book.templates.generated.GENERATED names (.claude and .agents among
-    them: synced skills hold AML examples). A folder it cannot list raises
-    AmlReadError, and so does one that is not there unless missing_ok."""
+    them: synced skills hold AML examples) and .anfra, anfra's own output.
+    A folder it cannot list raises AmlReadError, and so does one that is not there
+    unless missing_ok."""
     if missing_ok and not folder.is_dir():
         return []
     found: list[Path] = []
     if folder.is_symlink():
         raise AmlReadError(f"{folder}: replace the symlinked folder with a real folder")
     for directory, names, files in os.walk(folder, onerror=refuse_folder):
-        names[:] = [name for name in names if name not in GENERATED]
+        names[:] = [name for name in names if name not in GENERATED | {".anfra"}]
         for name in names:
             if (path := Path(directory, name)).is_symlink():
                 raise AmlReadError(
