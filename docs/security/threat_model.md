@@ -644,6 +644,14 @@ file and grants no read or write operation.
     tag masked for the caller, when
     a filter picks rows by a masked column, or when the key's mask cannot name
     a row. A masked column whose mask cannot name a row is left out.
+  - Under `aggregates: allowed` a query may show and filter on a total over a
+    masked column, so the proof alone does not keep one out of a list. Every
+    filter the caller sends, the period included, is checked before anything is
+    listed: a masked or locked field, a measure, and a field the catalog does
+    not show give no list. A masked dimension with a definition of its own may
+    hold such a total (`dimensionalize`), so it is no column and no key. If a
+    column comes back unmasked while its field is masked for the caller, the
+    answer has no rows and no CSV link.
   - A masked tag elsewhere on the model does not close a list. What the number
     reads is the masked tags on the columns whose values reach it in the proved
     plan (`QueryMasking.behind`), together with the tags of every field its

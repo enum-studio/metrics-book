@@ -298,6 +298,18 @@ function groupedBy(
   };
 }
 
+/** Whether no two rows of an answer share their key, worked out once for all its cells. */
+const keyedOnce = new WeakMap<TableAnswer, boolean>();
+function namesEachRow(answer: TableAnswer): boolean {
+  const { rows, key } = answer;
+  const known = keyedOnce.get(answer);
+  if (known !== undefined) return known;
+  const once =
+    new Set(rows.map((each) => tableText(each[key]))).size === rows.length;
+  keyedOnce.set(answer, once);
+  return once;
+}
+
 /** The most rows one of a table's queries answers: a table that long may be cut. */
 const TABLE_ROWS = 50_000;
 
@@ -309,15 +321,14 @@ const TABLE_ROWS = 50_000;
  */
 export function rowFilters(
   row: TableRow,
-  { rows, capped, key, types, behind }: TableAnswer,
+  answer: TableAnswer,
   dataset: string | undefined,
 ): RowsFilter[] | null {
+  const { rows, capped, key, types, behind } = answer;
   if (behind === undefined) return null;
   const alone =
     (dataset !== undefined && dataset !== behind.dataset) ||
-    (!capped &&
-      rows.length < TABLE_ROWS &&
-      new Set(rows.map((each) => tableText(each[key]))).size === rows.length);
+    (!capped && rows.length < TABLE_ROWS && namesEachRow(answer));
   const filters = (alone ? [key] : behind.groups).map((name) =>
     // A moment and a JSON value have no literal, and a blank segment holds the
     // rows without a value beside those whose value is blank.

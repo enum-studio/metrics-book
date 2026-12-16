@@ -65,9 +65,13 @@ two. This catches every case the table above does not foresee.
 - A join repeats rows: the check counts the rows and the different keys among
   them. When the two differ, the answer says so with both counts.
 - An average, a median, a smallest and a largest value are checked the same way.
-- Numbers may differ only by what adding floating points loses.
-- Past the cap nothing can be checked, so a number that leaves out some of the
-  filters says that instead of being shown as capped.
+- Numbers may differ only by what adding floating points loses, measured on the
+  rows' values without their signs.
+- Past the cap nothing can be checked, so a number that leaves out a filter that
+  was sent, or one of its own, says that instead of being shown as capped.
+- A number worked out from one other, such as `1 - avg(discount)`, has that as
+  its one part. The rows are compared with the part, which is shown by its own
+  name and value beside the number.
 
 The check is computed in Postgres over the stored result, so it covers every
 row up to the cap and not only the page shown.
@@ -135,13 +139,18 @@ Rows can tell more than a total, so four rules are stricter than a query:
    one row stands for no value and adds 0.
 2. **A masked column shows its stand-in or is left out.** A hash is shown as
    everywhere else. A rounded, shortened or emptied value cannot name a row,
-   so the column is left out and named as hidden.
+   so the column is left out and named as hidden. So is a masked column with a
+   definition of its own: it may hold a total, which a query shows in the clear
+   under `aggregates: allowed`. A column that comes back unmasked all the same
+   closes the list.
 3. **A masked key that cannot name a row means no list.**
 4. **Rows picked by a filter on a masked column have no list.** Being in the
-   list would give the filtered value away.
+   list would give the filtered value away. A filter on a measure has no list for
+   anyone, since a query may filter on a total over a masked column. Nor has one
+   on a field the catalog does not show the reader.
 
-In each case the answer says "Not for your role" and names the tag that would
-open it. A masked column elsewhere on the model does not close a list. Which
+Where a mask closes the list the answer says "Not for your role" and names the
+tag that would open it. A masked column elsewhere on the model does not close a list. Which
 tags a number reads is taken from the columns its compiled query works it out
 from, and from the fields its definition names in the value and the conditions.
 Where either does not say, any masked tag the query touches closes the list.

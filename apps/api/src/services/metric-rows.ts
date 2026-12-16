@@ -7,6 +7,7 @@ import {
   describeParts,
   exposes,
   type Field,
+  hiddenFilter,
   layOut,
   maskOf,
   namesRows,
@@ -20,6 +21,7 @@ import type {
 import {
   isNumber,
   judge,
+  leavesOut,
   NO_LIST,
   type Reason,
   reason,
@@ -39,9 +41,9 @@ import type { z } from "zod";
  * through the query service as `POST /query` sends one: Cerbos decides it, row
  * rules narrow it, tags mask it and `audit_event` records it, with the metric
  * and its filters. Nothing is read in a way the reader could not read it, so a
- * list they could not query themselves is refused here too. Two refusals are
- * stricter than a query's: a value worked out from a masked column, and a key
- * whose mask cannot name a row.
+ * list they could not query themselves is refused here too. Where a query may
+ * show a total over a masked column, a list may not: no row shows one, none is
+ * named by one, and no filter picks rows by one.
  */
 
 /** One answer holds as many rows as one query does. */
@@ -256,6 +258,16 @@ export function createMetricRows(deps: {
       }
       const figure = (column: string) =>
         cellOf(figures, column)?.toString() ?? null;
+      // The query let these filters pass, and a list is stricter: to be in it
+      // would tell the value picked by.
+      const picked = hiddenFilter(filters, fields);
+      if (picked !== null)
+        return answer({
+          parts,
+          part: own,
+          status: "none",
+          reason: maskedReason("masked_filter", picked.tag),
+        });
       const value = figure("value");
       const partValue = figure(shownAs);
       const none = (why: Reason) =>
@@ -267,6 +279,17 @@ export function createMetricRows(deps: {
           reason: why,
         });
 
+      // A total may be read from a masked column and be allowed, so no list is
+      // picked by one, nor by a field the catalog cannot say the tags of.
+      const total = filters.find(({ field }) => !fields.has(field));
+      if (total !== undefined)
+        return none(
+          reason(
+            "conditional",
+            `No rows can be picked by ${total.field}: it is a total, or a field the catalog does not show you.`,
+            "Leave that filter out.",
+          ),
+        );
       // Stricter than a query: one row of a total over a masked column is the
       // masked value itself, and a row listed for a condition on one tells it.
       const exposed = exposes(part, masked, behind, fields);
@@ -333,6 +356,9 @@ export function createMetricRows(deps: {
       const keyMasked = maskOf(layout.key.tags) !== undefined;
       const countsMasked = keyMasked && part.of === keyColumn.field;
       const present = part.counted ?? part.present;
+      const presentTag = maskOf(fields.get(present ?? "")?.tags ?? []);
+      if (presentTag !== undefined && !countsMasked)
+        return none(maskedReason("masked_filter", presentTag));
       const rowClauses = [
         ...clauses,
         ...new Set(pins.map((pin) => pin.clause)),
@@ -378,9 +404,21 @@ export function createMetricRows(deps: {
       // masked value is never shown as one, and is no number to add up.
       const hidden = maskedTag(listed, valueColumn.name);
       if (hidden !== null) return none(maskedReason("masked_value", hidden));
+      // Nor is a column whose field is masked for them, and which came in the
+      // clear: the query took it for a total its tag allows.
+      for (const { name: column, field } of columns) {
+        const tag = maskOf(fields.get(field ?? "")?.tags ?? []);
+        if (tag !== undefined && maskedTag(listed, column) === null)
+          return none(maskedReason("masked_value", tag));
+      }
       if (tally === undefined) throw new Error("The rows were not added up");
       const capped = listed.has_more;
-      const verdict = judge(part, partValue, tally, capped);
+      const verdict = judge(part.how, partValue, tally, {
+        capped,
+        ignores: leavesOut(part, filters),
+        countsMasked,
+        called: whole ? null : chosen.label,
+      });
       const csv = await links.mint(
         listed.result_id,
         principal,
@@ -619,15 +657,13 @@ function refusedFor(
     case "masked_field_denied":
     case "masked_field_passthrough":
     case LINEAGE_UNTAGGED: {
-      const hidden = filters
-        .flatMap((filter) => fields.get(filter.field)?.tags ?? [])
-        .find((tag) => tag.masked);
+      const hidden = hiddenFilter(filters, fields);
       const named = [...fields.values()]
         .flatMap((field) => field.tags)
         .find((tag) => tag.masked && tag.name === error.value);
-      return hidden === undefined
+      return hidden === null
         ? maskedReason("masked_value", named ?? null)
-        : maskedReason("masked_filter", hidden);
+        : maskedReason("masked_filter", hidden.tag);
     }
     case "row_scoped_expression":
     case "row_scoped_passthrough":

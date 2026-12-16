@@ -23,6 +23,12 @@ const METRICS: Record<string, string> = {
   share: "safe_divide(net_sales, net_sales | of_all(orders.channel))",
   web_sales_of_all:
     "net_sales | where(orders.channel == 'web') | of_all(orders.channel)",
+  latest_of_all:
+    "sum(stock.units) | where(stock.day == max(stock.day)) | of_all(stock.day)",
+  sales_of_two: "net_sales | of_all(orders.channel) | of_all(dates.day)",
+  sales_of_model: "net_sales | of_all(orders.channel, orders)",
+  sales_at_grain: "net_sales | of_all(orders.channel, keep_filters: true)",
+  fixed: "100",
   last_year: "net_sales | relative_period(dates.day, interval(-1 year))",
   running: "running_total(net_sales, dates.day)",
   daily_average: "dates | group(dates.day) | select(s: net_sales) | avg(s)",
@@ -180,6 +186,29 @@ describe("which rows make up a metric", () => {
     const part = whole("web_sales_of_all");
     expect(part).toMatchObject({ kind: "list", number: "web_sales_of_all" });
     expect(part.aql).not.toContain("of_all");
+  });
+
+  it("knows which filters a number ignores, its own conditions among them", () => {
+    expect(whole("web_sales_of_all")).toMatchObject({
+      ignores: ["orders.channel"],
+      conditions: ["orders.channel"],
+    });
+    expect(whole("latest_of_all")).toMatchObject({
+      ignores: ["stock.day"],
+      conditions: ["stock.day"],
+    });
+    expect(whole("sales_of_two")).toMatchObject({
+      ignores: ["orders.channel", "dates.day"],
+      conditions: [],
+    });
+    // A model takes filters on others with it, and keep_filters takes none.
+    expect(whole("sales_of_model")).toMatchObject({ ignores: null });
+    expect(whole("sales_at_grain")).toMatchObject({ ignores: [] });
+    expect(whole("net_sales")).toMatchObject({ ignores: [] });
+  });
+
+  it("keeps the name of a metric that is no more than a fixed number", () => {
+    expect(whole("fixed")).toMatchObject({ kind: "none", name: "fixed" });
   });
 
   it.each([

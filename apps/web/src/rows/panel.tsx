@@ -101,16 +101,22 @@ const SUMMARY = {
   highest: "highest",
 } as const;
 
+/** The part these rows come to, where that is not the metric itself. */
+const partOf = ({ metric, part }: RowsAnswer) =>
+  part.name === metric.name ? null : part.label;
+
 /** What the reader has to know before reading the rows; nothing when they add up. */
 function Said({ answer, brand }: { answer: RowsAnswer; brand: NumberBrand }) {
   const { status, part, reason, rows } = answer;
+  const called = partOf(answer);
+  const number = called ?? "the number";
   const money = (value: string | null) =>
     value === null ? "no value" : formatValue(value, part.format, brand);
   if (status === "summary" && part.how !== null && part.how in SUMMARY)
     return (
       <p>
-        The number is the {SUMMARY[part.how as keyof typeof SUMMARY]} of these
-        rows.
+        {called ?? "The number"} is the{" "}
+        {SUMMARY[part.how as keyof typeof SUMMARY]} of these rows.
       </p>
     );
   if (status === "capped" && rows !== null)
@@ -121,17 +127,16 @@ function Said({ answer, brand }: { answer: RowsAnswer; brand: NumberBrand }) {
         {rows.total === null ? "" : ` of ${count(rows.total)}`} rows
         {rows.share === null
           ? ""
-          : `, ${formatValue(rows.share, "0.0%", brand)} of the number`}
+          : `, ${formatValue(rows.share, "0.0%", brand)} of ${number}`}
         .
       </p>
     );
   if (status === "differs" && reason !== null)
     return (
       <p className="mb-notice" role="note">
-        <strong>These rows do not add up to the number.</strong>{" "}
-        {reason.message}
+        <strong>These rows do not add up to {number}.</strong> {reason.message}
         {rows?.sum != null &&
-          ` The rows come to ${money(rows.sum)}, the number is ${money(part.value)}.`}
+          ` The rows come to ${money(rows.sum)}, ${number} is ${money(part.value)}.`}
       </p>
     );
   return null;
@@ -389,6 +394,9 @@ export default function RowsPanel({
   const reading = answer.isPlaceholderData;
   const error = answer.error ?? brand.error;
   const several = data !== undefined && data.parts.length > 1;
+  // The rows come to a part's value, which is then shown beside the metric's.
+  const called = data === undefined ? null : partOf(data);
+  const apart = several || (called !== null && data?.part.value != null);
   // Past the cap the sentence above the rows says how many it shows.
   const listed =
     data?.rows == null || data.status === "capped" || reading
@@ -407,7 +415,7 @@ export default function RowsPanel({
     ...(data?.held_to == null
       ? []
       : [`On ${calendarDate(data.held_to.value)}`]),
-    ...(listed === null || several ? [] : [rowsText(listed)]),
+    ...(listed === null || apart ? [] : [rowsText(listed)]),
   ];
   return (
     <SideSheet
@@ -440,13 +448,17 @@ export default function RowsPanel({
             </a>
           )}
         </div>
-        {several && brand.data !== undefined && (
+        {data !== undefined && apart && brand.data !== undefined && (
           <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-            <PartSwitch
-              parts={data.parts}
-              chosen={part ?? data.part.name}
-              choose={setPart}
-            />
+            {several ? (
+              <PartSwitch
+                parts={data.parts}
+                chosen={part ?? data.part.name}
+                choose={setPart}
+              />
+            ) : (
+              <p className="text-ink-secondary">{called}</p>
+            )}
             {!reading && data.part.value !== null && (
               <p className="look-numbers tabular-nums" data-rows-part>
                 {formatValue(data.part.value, data.part.format, brand.data)}

@@ -102,6 +102,8 @@ export type ResultTally = {
   /** How many rows add something: their value is there and is not 0. */
   adding: number;
   sum: string | null;
+  /** The sum of the values without their signs. */
+  size: string | null;
   average: string | null;
   median: string | null;
   lowest: string | null;
@@ -789,7 +791,7 @@ export function createQueryResultStore(
         await read<ResultTally>(
           `select count(*)::int as rows, count(distinct coalesce(key, ''))::int as keys,
                   (count(*) filter (where value <> 0))::int as adding,
-                  sum(value)::text as sum, avg(value)::text as average,
+                  sum(value)::text as sum, sum(abs(value))::text as size, avg(value)::text as average,
                   percentile_cont(0.5) within group (order by value::float8)::text as median,
                   min(value)::text as lowest, max(value)::text as highest
              from (select (r.cells ->> $4::int)::numeric as value, r.cells ->> $5::int as key

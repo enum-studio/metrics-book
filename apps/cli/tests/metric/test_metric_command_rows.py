@@ -158,6 +158,30 @@ def test_rows_text_prints_every_digit_and_no_control_characters(run: Run) -> Non
     assert "\x1b" not in stdout
 
 
+def test_rows_text_names_the_part_its_rows_come_to(run: Run) -> None:
+    part = {
+        "name": "discount",
+        "label": "Average of Discount",
+        "format": None,
+        "value": "0.15",
+        "how": "average",
+    }
+    listed = {"name": "discount", "label": "Average of Discount", "listed": True}
+    body = {**ANSWER, "value": "0.85", "part": part, "parts": [listed]}
+    _, stdout, _ = run("shop.sales", body=body)
+    assert stdout.splitlines()[:3] == [
+        'sales: "0.85"',
+        'part: discount (Average of Discount): "0.15"',
+        "status: adds_up",
+    ]
+    other = {"name": "sales_2", "label": "Sales", "listed": True}
+    _, stdout, _ = run("shop.sales", body={**body, "parts": [listed, other]})
+    assert '(Average of Discount): "0.15" of discount, sales_2\n' in stdout
+    # A metric that is its own one part has no line of its own for it.
+    _, stdout, _ = run("shop.sales")
+    assert "part:" not in stdout
+
+
 def test_rows_refuses_a_filter_that_is_not_a_field_and_a_value(run: Run) -> None:
     code, stdout, asked = run("shop.sales", "--filter", "channel", "--json")
     assert code == 2
