@@ -279,7 +279,8 @@ is found. The page groups by area, project areas first.
 of the pipelines, syncs and connections beside the secrets they may list, and
 the `description` and `how_to_get` text, even for a sync they could not open
 elsewhere. The level is defined that way. Both texts are shown as plain text,
-only an `https:` address becomes a link, and the schema's help and the docs tell
+a part in backticks as code, a command among them with a button to copy it;
+only an `https:` address in `how_to_get` becomes a link, and the schema's help and the docs tell
 authors that people will read them.
 
 **One source for Settings and Ops.** The Ops health checks "Secret manifest" and
@@ -464,7 +465,8 @@ and the backups need no special rule.
   The decision cache in the api's memory holds positions and areas.
 - **The browser's storage.** The two answers live in memory while the page is
   open (`gcTime: 0`), never in `localStorage`, `sessionStorage`, IndexedDB or
-  the address. Search text in the page stays in the page.
+  the address. Search text and which secret is open stay in the page. The address
+  holds one thing, the chosen type, and takes only a known one.
 - **Audit rows** (above), **search, the catalog, lineage and every MCP answer.**
 - **Metrics, usage counts, page exports and previews.**
 

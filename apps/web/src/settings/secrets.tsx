@@ -1,53 +1,49 @@
 import { useQuery } from "@tanstack/react-query";
-import { Fragment, useState, type ReactNode } from "react";
-import { Page, AdminSearch } from "../admin/ui";
+import { getRouteApi } from "@tanstack/react-router";
+import { useState } from "react";
+import { AdminSearch } from "../admin/ui";
 import { ApiError } from "../api/client";
 import type { components } from "../api/schema";
+import { matches } from "../catalog/list-filter";
 import { ago } from "../pages/freshness";
 import { DataGroup, DataRow, DataTable } from "../shell/data-table";
+import { Hint } from "../shell/hint";
+import { Select, TechnicalName } from "../shell/page";
 import { EmptyState, ErrorState, Loading } from "../shell/states";
 import { sentence } from "../shell/text";
 import { meQuery } from "../shell/theme";
+import { isSecretArea, SECRET_AREAS } from "./secret-areas";
+import { alikeSecrets, secretTitle, type Alike } from "./secret-names";
+import {
+  plural,
+  ReplaceBy,
+  SecretPanel,
+  StateChip,
+  stateIn,
+  usersOf,
+  type HintsOf,
+  type Secret,
+} from "./secret-panel";
 import { secretHintsQuery, secretsQuery } from "./secrets-data";
 
 // The Secrets page (docs/specs/2026-12-15-secrets-screen.md, S4 to S8). It
 // shows names, states, dates and the last four characters the api allows, and
-// never a value. What it reads lives in memory while the page is open.
+// never a value. What it reads lives in memory while the page is open. The
+// address holds the chosen type alone: never a name, nor what was searched.
 
-type Secret = components["schemas"]["Secret"];
-type Held = Secret["containers"][number];
+const route = getRouteApi("/shell/notree/settings/secrets");
+
 type Reporter = components["schemas"]["SecretReporter"];
 type Hints = components["schemas"]["SecretHints"]["hints"];
 
-const DAY_MS = 86_400_000;
 const NOT_ALLOWED = "You cannot open Secrets. Ask an admin for access.";
 const NOTE =
   "What this workspace connects with: what is set, what uses it and when to replace it. Values are never shown here.";
 
-/** Project areas first, then the core's, each in the order a person meets them. */
-const AREAS: Readonly<Record<string, string>> = {
-  pipelines: "Pipelines",
-  warehouse: "Warehouse",
-  syncs: "Syncs",
-  connections: "Connections",
-  dbt: "dbt models",
-  notifications: "Notifications",
-  sign_in: "Sign-in",
-  search: "Search",
-  app_database: "App database and sessions",
-  monitoring: "Monitoring",
-  delivery: "Delivery",
-  backups: "Backups",
-  provider: "Secrets provider",
-};
-const AREA_ORDER = Object.keys(AREAS);
+const AREA_ORDER = Object.keys(SECRET_AREAS);
+const areaName = (area: string) =>
+  isSecretArea(area) ? SECRET_AREAS[area] : sentence(area);
 
-const DATE = new Intl.DateTimeFormat("en-GB", {
-  day: "numeric",
-  month: "long",
-  year: "numeric",
-  timeZone: "UTC",
-});
 const DAY = new Intl.DateTimeFormat("en-GB", {
   day: "numeric",
   month: "long",
@@ -62,256 +58,114 @@ const CLOCK = new Intl.DateTimeFormat("en-GB", {
 /** "14 December, 06:10 UTC". */
 const moment = (at: number) => `${DAY.format(at)}, ${CLOCK.format(at)} UTC`;
 
-const plural = (n: number, one: string, many: string) =>
-  `${String(n)} ${n === 1 ? one : many}`;
-
-/**
- * Only an https: address becomes a link, and only when the host the browser
- * opens is the one the text shows: no user name before an @, no look-alike
- * letters. The rest of the text stays text.
- */
-function PlainText({ text }: { text: string }) {
-  return text
-    .split(/(https:\/\/[^\s<>"')]*[^\s<>"').,;:!?])/u)
-    .map((part, index) => {
-      // Odd parts are what the pattern caught; the URL parser has the last word.
-      if (index % 2 === 0) return part;
-      try {
-        const url = new URL(part);
-        if (
-          url.username !== "" ||
-          url.password !== "" ||
-          !part.toLowerCase().startsWith(`https://${url.host}`)
-        )
-          return part;
-        return (
-          <a
-            key={String(index)}
-            className="link"
-            href={url.href}
-            target="_blank"
-            rel="noreferrer"
-          >
-            {part}
-          </a>
-        );
-      } catch {
-        return part;
-      }
-    });
-}
-
-/** One value for every container that agrees, else one line for each, named. */
-function PerContainer({
-  parts,
-}: {
-  parts: readonly { container: string; key: string; node: ReactNode }[];
-}) {
-  const [first] = parts;
-  if (first === undefined) return null;
-  if (parts.every((part) => part.key === first.key)) return first.node;
-  return (
-    <div className="grid gap-1">
-      {parts.map(({ container, node }) => (
-        <div key={container}>
-          <span className="text-ink-muted">{container}</span> {node}
-        </div>
-      ))}
-    </div>
-  );
-}
-
-const Muted = ({ children }: { children: ReactNode }) => (
-  <span className="text-meta text-ink-muted">{children}</span>
+/** A column's name with the (?) that explains its values. */
+const explained = (label: string, why: string) => ({
+  label,
+  className: "whitespace-nowrap",
+  heading: (
+    <span className="inline-flex items-center gap-1">
+      {label}
+      <Hint about={label}>{why}</Hint>
+    </span>
+  ),
+});
+const REPLACE_BY = explained(
+  "Replace by",
+  "Counted from the day the value was set. Where only the day it was first seen is known, it may be older and due sooner.",
+);
+const LAST_FOUR = explained(
+  "Last four",
+  "Only secrets marked as a vendor token show their last four characters.",
 );
 
-function Chip({
-  status,
-  children,
-}: {
-  status?: "better" | "worse";
-  children: ReactNode;
-}) {
-  return (
-    <span className="mb-status whitespace-nowrap" data-status={status}>
-      {children}
-    </span>
-  );
-}
+const rowId = (name: string) => `secret-${name}`;
 
-function stateOf(secret: Secret, held: Held) {
-  if (held.state === "set") return <Chip status="better">Set</Chip>;
-  if (held.state === "missing")
-    return secret.required ? (
-      <Chip status="worse">Missing</Chip>
-    ) : (
-      <Chip>Not set, optional</Chip>
-    );
-  return <Chip>Not reported</Chip>;
-}
-
-function rotationOf(held: Held, now: number) {
-  if (held.since === null || held.rotate_by === null)
-    return <Muted>No date</Muted>;
-  const by = Date.parse(held.rotate_by);
-  // The api says what is due; this browser's clock only counts the days.
-  const late = held.due && by < now;
-  const days = Math.max(1, Math.floor((now - by) / DAY_MS));
-  const headline = late
-    ? `Rotation overdue by ${plural(days, "day", "days")}`
-    : `Rotate by ${(held.due ? DAY : DATE).format(by)}${held.since_exact ? "" : " or sooner"}`;
-  const since = DATE.format(Date.parse(held.since));
+/** The state of the whole, and where it holds when the containers disagree. */
+function Status({ secret }: { secret: Secret }) {
+  const { containers, state } = secret;
+  const same = containers.filter((held) => stateIn(secret, held) === state);
   return (
     <>
-      <span className={held.due ? "text-warning" : undefined}>{headline}</span>
-      <Muted>
-        <span className="block">
-          {held.since_exact
-            ? `Set ${since}`
-            : `First seen ${since}, may be older`}
+      <StateChip state={state} />
+      {same.length > 0 && same.length < containers.length && (
+        <span className="text-meta text-ink-muted">
+          {` in ${same.map(({ container }) => container).join(", ")}`}
         </span>
-        {held.maybe_since !== null && (
-          <span className="block">
-            May have been replaced on{" "}
-            {DATE.format(Date.parse(held.maybe_since))}
-          </span>
-        )}
-      </Muted>
+      )}
     </>
   );
 }
 
-function hintOf(secret: Secret, hints: Hints, held: Held) {
-  const hint = hints[secret.name]?.find(
-    ({ container }) => container === held.container,
-  )?.hint;
-  return { hint, key: hint ?? "" };
-}
+/** The first day one of its containers needs a new value. */
+const soonest = (secret: Secret) =>
+  secret.containers
+    .filter(({ rotate_by }) => rotate_by !== null)
+    .sort((a, b) => (a.rotate_by ?? "").localeCompare(b.rotate_by ?? ""))
+    .at(0);
 
-/** Names the containers of a secret that never report, so nobody waits for them. */
-function Silent({ containers }: { containers: readonly string[] }) {
-  if (containers.length === 0) return null;
-  return (
-    <Muted>
-      <span className="block">
-        {containers.join(", ")}:{" "}
-        {containers.length === 1
-          ? "This container does not report."
-          : "These containers do not report."}{" "}
-        Ask whoever runs the server.
-      </span>
-    </Muted>
-  );
-}
+/** Once where the containers hold the same value. */
+const lastFours = (hints: NonNullable<HintsOf>) =>
+  [...new Set(hints.map(({ hint }) => `…${hint}`))].join(" ");
 
 function SecretRow({
   secret,
-  reporting,
+  alike,
   hints,
   withHints,
   now,
+  onOpen,
 }: {
   secret: Secret;
-  reporting: ReadonlySet<string>;
-  hints: Hints;
+  alike: Alike | undefined;
+  hints: HintsOf;
   withHints: boolean;
   now: number;
+  onOpen: () => void;
 }) {
-  const held = secret.state === "held_on_server";
-  const parts = secret.containers.map((each) => ({
-    container: each.container,
-    held: each,
-  }));
-  // Only a container that has a value can have its last four characters, and an
-  // absent name is one whose characters this person may not see.
-  const filled =
-    held || hints[secret.name] === undefined
-      ? []
-      : parts.filter((each) => each.held.state === "set");
+  const users = usersOf(secret);
+  const next = soonest(secret);
   return (
     <DataRow
+      className="cursor-pointer"
+      onSelect={onOpen}
       cells={[
-        <span key="secret">
-          <code className="font-mono text-meta [overflow-wrap:anywhere]">
-            {secret.name}
-          </code>
-          <span className="block text-meta font-normal text-ink-muted">
-            {secret.description}
-          </span>
-          {secret.how_to_get !== "" && (
-            <span className="block text-meta font-normal text-ink-muted">
-              <PlainText text={secret.how_to_get} />
-            </span>
-          )}
+        <span key="secret" className="block">
+          <button
+            type="button"
+            id={rowId(secret.name)}
+            className="row-link text-left [overflow-wrap:anywhere]"
+          >
+            {alike === undefined ? (
+              secretTitle(secret.name)
+            ) : (
+              <span>
+                {alike.part}{" "}
+                <span className="font-normal text-ink-secondary">
+                  {alike.rest}
+                </span>
+              </span>
+            )}
+          </button>
+          <TechnicalName
+            value={secret.name}
+            className="block font-normal text-ink-muted"
+          />
         </span>,
-        secret.used_by.length === 0 ? (
-          <Muted key="used">Nothing uses this</Muted>
+        users.length === 0 ? (
+          <span key="used" className="text-ink-muted">
+            Nothing uses this
+          </span>
         ) : (
-          secret.used_by.join(", ")
+          users.join(", ")
         ),
-        held ? (
-          <Chip key="status">Held on the server</Chip>
-        ) : (
-          <Fragment key="status">
-            <PerContainer
-              parts={parts.map(({ container, held: each }) => ({
-                container,
-                key: each.state,
-                node: stateOf(secret, each),
-              }))}
-            />
-            <Silent
-              containers={parts
-                .filter(
-                  ({ container, held: each }) =>
-                    each.state === "not_reported" && !reporting.has(container),
-                )
-                .map(({ container }) => container)}
-            />
-          </Fragment>
-        ),
-        held ? (
-          <Muted key="rotation">No date</Muted>
-        ) : (
-          <div key="rotation" className="lg:w-44">
-            <PerContainer
-              parts={parts.map(({ container, held: each }) => ({
-                container,
-                key: JSON.stringify([
-                  each.since,
-                  each.since_exact,
-                  each.maybe_since,
-                  each.rotate_by,
-                  each.due,
-                ]),
-                node: rotationOf(each, now),
-              }))}
-            />
-          </div>
-        ),
+        <Status key="status" secret={secret} />,
+        next && <ReplaceBy key="replace" held={next} now={now} />,
         ...(withHints
           ? [
-              filled.length === 0 ? (
-                ""
-              ) : (
-                <PerContainer
-                  key="hint"
-                  parts={filled.map(({ container, held: each }) => {
-                    const { hint, key } = hintOf(secret, hints, each);
-                    return {
-                      container,
-                      key,
-                      node:
-                        hint === undefined ? (
-                          <Muted>No hint</Muted>
-                        ) : (
-                          <code className="font-mono text-meta whitespace-nowrap">
-                            …{hint}
-                          </code>
-                        ),
-                    };
-                  })}
-                />
+              hints && hints.length > 0 && (
+                <code key="hint" className="font-mono text-meta">
+                  {lastFours(hints)}
+                </code>
               ),
             ]
           : []),
@@ -320,27 +174,30 @@ function SecretRow({
   );
 }
 
-/** Missing required ones first in their group, then as the project lists them. */
-function grouped(rows: readonly Secret[]) {
-  const areas = [...new Set(rows.map(({ area }) => area))].sort((a, b) => {
-    const [x, y] = [a, b].map((area) => {
-      const at = AREA_ORDER.indexOf(area);
-      return at === -1 ? AREA_ORDER.length : at;
-    });
-    return (x ?? 0) - (y ?? 0);
-  });
-  return areas.map((area) => ({
-    area,
-    rows: rows
-      .filter((row) => row.area === area)
-      .map((row, index) => ({ row, index }))
-      .sort(
-        (a, b) =>
-          Number(b.row.state === "missing") -
-            Number(a.row.state === "missing") || a.index - b.index,
-      )
-      .map(({ row }) => row),
-  }));
+/**
+ * Missing required ones first in their group, then as the project lists them.
+ * Those that are alike stay together, where the first of them stands.
+ */
+function grouped(rows: readonly Secret[], alike: ReadonlyMap<string, Alike>) {
+  const place = (area: string) => {
+    const at = AREA_ORDER.indexOf(area);
+    return at === -1 ? AREA_ORDER.length : at;
+  };
+  const missing = ({ state }: Secret) => state === "missing";
+  return [...Map.groupBy(rows, ({ area }) => area)]
+    .sort(([a], [b]) => place(a) - place(b))
+    .map(([area, inArea]) => ({
+      area,
+      rows: [
+        ...Map.groupBy(
+          inArea,
+          ({ name }) => alike.get(name)?.rest ?? `one ${name}`,
+        ).values(),
+      ]
+        .map((some) => some.toSorted((a, b) => +missing(b) - +missing(a)))
+        .sort((a, b) => +b.some(missing) - +a.some(missing))
+        .flat(),
+    }));
 }
 
 function reporterNotice(reporter: Reporter) {
@@ -380,7 +237,7 @@ function Counts({
   const tiles = [
     ["Set", summary.set, ""],
     ["Missing", summary.missing, summary.missing > 0 ? "text-worse" : ""],
-    ["Rotation due", summary.due, summary.due > 0 ? "text-warning" : ""],
+    ["Replace soon", summary.due, summary.due > 0 ? "text-warning" : ""],
     ["Not set or not reported", summary.not_set + summary.not_reported, ""],
   ] as const;
   return (
@@ -402,6 +259,34 @@ function Counts({
   );
 }
 
+/** How old the reports are; which container said so is one hover away. */
+function Reported({ list }: { list: components["schemas"]["SecretList"] }) {
+  const { held_on_server } = list.summary;
+  const oldest = list.containers
+    .flatMap(({ reported_at }) => reported_at ?? [])
+    .sort()
+    .at(0);
+  return (
+    <p className="inline-flex items-center gap-1 text-meta text-ink-muted">
+      {oldest === undefined ? "No report yet" : `Reported ${ago(oldest)}`}
+      <Hint about="the reports">
+        {[
+          ...list.containers.map(({ container, reported_at }) =>
+            reported_at === null
+              ? `${container} has not reported.`
+              : `${container} reported ${ago(reported_at)}.`,
+          ),
+          ...(held_on_server > 0
+            ? [
+                `${plural(held_on_server, "more is", "more are")} held on the server and not reported.`,
+              ]
+            : []),
+        ].join(" ")}
+      </Hint>
+    </p>
+  );
+}
+
 function SecretList({
   list,
   hints,
@@ -411,28 +296,34 @@ function SecretList({
   hints: Hints;
   hintsFailed: boolean;
 }) {
-  // The search text stays here: not in the address, not in storage.
+  const { type } = route.useSearch();
+  const navigate = route.useNavigate();
+  // The search text and the open secret stay here: not in the address, not in storage.
   const [search, setSearch] = useState("");
+  const [open, setOpen] = useState<string | null>(null);
   const now = Date.now();
   const { summary, secrets, not_shown } = list;
-  const reporting = new Set(list.containers.map(({ container }) => container));
-  const withHints = Object.keys(hints).length > 0;
+  const withHints = Object.values(hints).some((each) => each.length > 0);
   const openOnly = secrets.length === 0 && not_shown > 0;
-  const needle = search.trim().toLocaleLowerCase();
+  const alike = alikeSecrets(
+    secrets
+      .filter(({ origin }) => origin === "project")
+      .map(({ name }) => name),
+  );
+  const counts = Map.groupBy(secrets, ({ area }) => area);
   const found = secrets.filter(
     (secret) =>
-      needle === "" ||
-      [secret.name, secret.description, ...secret.used_by].some((text) =>
-        text.toLocaleLowerCase().includes(needle),
-      ),
+      (type === undefined || secret.area === type) &&
+      matches(search, [
+        secret.name,
+        secretTitle(secret.name),
+        secret.description,
+        ...secret.used_by,
+      ]),
   );
-  const head = [
-    "Secret",
-    "Used by",
-    "Status",
-    "Rotation",
-    ...(withHints ? ["Last four"] : []),
-  ].map((label) => ({ label, className: "align-top" }));
+  const opened = secrets.find(({ name }) => name === open);
+  // Gone from the list while its panel was open: it must not come back by itself.
+  if (open !== null && opened === undefined) setOpen(null);
   return (
     <>
       {list.containers.map((reporter) => {
@@ -446,42 +337,73 @@ function SecretList({
         );
       })}
       <Counts summary={summary} />
-      <p className="text-meta text-ink-muted">
-        {list.containers
-          .map(({ container, reported_at }) =>
-            reported_at === null
-              ? `${container} has not reported.`
-              : `${container} reported ${ago(reported_at)}.`,
-          )
-          .join(" ")}
-        {summary.held_on_server > 0 &&
-          ` ${plural(summary.held_on_server, "more is", "more are")} held on the server and not reported.`}
-      </p>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        {!openOnly && (
+          <div className="flex w-full min-w-0 flex-wrap items-center gap-2 sm:w-auto">
+            <div className="w-full sm:w-72">
+              <AdminSearch
+                label="Find a secret"
+                placeholder="Find a secret"
+                value={search}
+                onChange={setSearch}
+              />
+            </div>
+            <Select
+              aria-label="Type"
+              className="w-full sm:w-56 *:[select]:h-9"
+              value={type ?? ""}
+              onChange={(event) => {
+                const { value } = event.target;
+                void navigate({
+                  search: { type: isSecretArea(value) ? value : undefined },
+                  replace: true,
+                  resetScroll: false,
+                });
+              }}
+            >
+              <option value="">All types</option>
+              {Object.entries(SECRET_AREAS)
+                .filter(([area]) => counts.has(area) || area === type)
+                .map(([area, label]) => (
+                  <option key={area} value={area}>
+                    {label} ({counts.get(area)?.length ?? 0})
+                  </option>
+                ))}
+            </Select>
+          </div>
+        )}
+        <Reported list={list} />
+      </div>
       {openOnly ? (
         <p className="panel">
           You can see how many secrets there are, not which.
         </p>
       ) : (
         <>
-          <AdminSearch
-            label="Find a secret"
-            placeholder="Find a secret"
-            value={search}
-            onChange={setSearch}
-          />
           {found.length === 0 ? (
             <EmptyState title="No secret matches">
-              Try another name, description or what uses it.
+              Try another name, type or what uses it.
             </EmptyState>
           ) : (
-            <DataTable label="Secrets" head={head} grouped>
-              {grouped(found).map(({ area, rows }) => (
+            <DataTable
+              label="Secrets"
+              grouped
+              columnWidths={["w-2/5"]}
+              head={[
+                "Secret",
+                "Used by",
+                "Status",
+                REPLACE_BY,
+                ...(withHints ? [LAST_FOUR] : []),
+              ]}
+            >
+              {grouped(found, alike).map(({ area, rows }) => (
                 <DataGroup
                   key={area}
-                  label={AREAS[area] ?? sentence(area)}
+                  label={areaName(area)}
                   heading={
                     <>
-                      {AREAS[area] ?? sentence(area)}{" "}
+                      {areaName(area)}{" "}
                       <span className="font-normal text-ink-muted">
                         {rows.length}
                       </span>
@@ -492,10 +414,13 @@ function SecretList({
                     <SecretRow
                       key={secret.name}
                       secret={secret}
-                      reporting={reporting}
-                      hints={hints}
+                      alike={alike.get(secret.name)}
+                      hints={hints[secret.name]}
                       withHints={withHints}
                       now={now}
+                      onOpen={() => {
+                        setOpen(secret.name);
+                      }}
                     />
                   ))}
                 </DataGroup>
@@ -519,13 +444,19 @@ function SecretList({
               The last four characters cannot be read right now.
             </p>
           )}
-          {withHints && (
-            <p className="text-meta text-ink-muted">
-              Only secrets marked as a vendor token show their last four
-              characters.
-            </p>
-          )}
         </>
+      )}
+      {opened !== undefined && (
+        <SecretPanel
+          secret={opened}
+          hints={hints[opened.name]}
+          reporting={new Set(list.containers.map(({ container }) => container))}
+          opener={document.getElementById(rowId(opened.name))}
+          now={now}
+          onClose={() => {
+            setOpen(null);
+          }}
+        />
       )}
     </>
   );
@@ -560,7 +491,16 @@ export default function Secrets() {
   // the route, which would write a refusal to the audit log on every visit.
   const allowed = me.data?.may_open_secrets === true;
   return (
-    <Page title="Secrets" note={me.isPending || allowed ? NOTE : NOT_ALLOWED}>
+    <div className="flex min-w-0 flex-col gap-5">
+      <header className="grid min-w-0 gap-1">
+        <div className="flex items-center gap-2">
+          <h1 className="page-title">Secrets</h1>
+          {allowed && <Hint about="this page">{NOTE}</Hint>}
+        </div>
+        {!me.isPending && !me.isError && !allowed && (
+          <p className="max-w-(--measure) text-ink-secondary">{NOT_ALLOWED}</p>
+        )}
+      </header>
       {me.isPending ? (
         <Loading what="secrets" />
       ) : me.isError ? (
@@ -568,6 +508,6 @@ export default function Secrets() {
       ) : allowed ? (
         <SecretsBody />
       ) : null}
-    </Page>
+    </div>
   );
 }
