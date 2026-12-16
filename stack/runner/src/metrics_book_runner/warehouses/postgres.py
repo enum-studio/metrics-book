@@ -99,8 +99,9 @@ if TYPE_CHECKING:
 
 SETTINGS = frozenset({"threads", "benchmark_run_id", "benchmark_deadline"})
 # The longest one of anfra's queries may run, for when anfra cannot cancel it. It
-# equals the api's own deadline (ANFRA_TIMEOUT_MS in apps/api/src/main.ts), which
-# starts earlier, so it never ends a query somebody still waits for
+# equals the api's own deadline (ANFRA_TIMEOUT_MS in apps/api/src/services/
+# ops-runtime.ts), which starts earlier, so it never ends a query somebody still
+# waits for
 # (docs/decisions/anfra.md, "Postgres ends a query nobody can cancel").
 READ_TIMEOUT_MS = 30_000
 URL_VARIABLE = "WAREHOUSE_DATABASE_URL"

@@ -35,9 +35,10 @@ def wait_until(server: Database, *, sessions: int) -> None:
 
 def test_the_limit_is_the_apis_own_deadline() -> None:
     # A shorter one would end queries the api still waits for.
-    api = (REPOSITORY / "apps/api/src/main.ts").read_text()
-    (deadline,) = re.findall(r"^const ANFRA_TIMEOUT_MS = ([0-9_]+);$", api, re.M)
+    api = (REPOSITORY / "apps/api/src/services/ops-runtime.ts").read_text()
+    (deadline,) = re.findall(r"^export const ANFRA_TIMEOUT_MS = (.+);$", api, re.M)
     assert int(deadline) == postgres.READ_TIMEOUT_MS
+    assert api.count("timeoutMs: ANFRA_TIMEOUT_MS,") == 1
 
 
 def test_postgres_ends_a_query_past_the_limit_and_anfra_goes_on(
@@ -46,7 +47,7 @@ def test_postgres_ends_a_query_past_the_limit_and_anfra_goes_on(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr(postgres, "READ_TIMEOUT_MS", 5_000)
+    monkeypatch.setattr(postgres, "READ_TIMEOUT_MS", 15_000)
     project = tmp_path / "project"
     shutil.copytree(REPOSITORY / "stack/probe/project", project)
     config = project / ".anfra"
@@ -67,7 +68,7 @@ def test_postgres_ends_a_query_past_the_limit_and_anfra_goes_on(
     with (
         container_network(server) as network,
         anfra.server(image, project, [], name) as url,
-        httpx.Client(base_url=url, timeout=90) as client,
+        httpx.Client(base_url=url, timeout=60) as client,
     ):
         run_docker("network", "connect", network, name)
 

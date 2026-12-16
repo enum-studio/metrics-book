@@ -149,8 +149,8 @@ connection to Postgres, and Postgres does not notice a lost reader until it has
 something to send. Such a query then ran to its end with nobody waiting.
 
 The limit equals the api's deadline (`ANFRA_TIMEOUT_MS` in
-`apps/api/src/main.ts`). The api's clock starts first, so the limit never ends
-a query a reader still waits for. A test holds the two numbers together. A
+`apps/api/src/services/ops-runtime.ts`). The api's clock starts first, so the
+limit never ends a query a reader still waits for. A test holds the two numbers together. A
 project cannot set it: a longer one would do nothing while the api waits 30
 seconds.
 
