@@ -504,7 +504,7 @@ def test_sample_sync_examples_are_catalog_metadata_only() -> None:
     project = CHECKOUT / "examples/ecommerce"
     assert not load_syncs(project)
     assert "sync_examples" not in json.loads(catalog_json(project))
-    baked = json.loads(catalog_json(project, include_sync_examples=True))
+    baked = json.loads(catalog_json(project, anonymous=True))
     marketing, inventory = baked["sync_examples"]
     assert inventory["destination"] == "salesforce"
     assert marketing == {
@@ -543,7 +543,7 @@ def test_anonymous_catalog_refuses_modified_sync_examples(tmp_path: Path) -> Non
         expected.replace("customer_marketing_preferences", "unapproved_sync_name")
     )
     with pytest.raises(AmlReadError, match="restore the shipped sample examples"):
-        catalog_json(tmp_path, include_sync_examples=True)
+        catalog_json(tmp_path, anonymous=True)
     assert "sync_examples" not in json.loads(catalog_json(tmp_path))
 
 

@@ -1595,7 +1595,9 @@ and `ALLOW_ANONYMOUS_ACCESS=1`. `mb check` refuses other roles
 The required check runs on every change and cannot be disabled. Data, policy
 and page files, goals, actions, records, connections and alerts must match the installed
 sample template or mb init byte for byte, with no extras. `shell.yml` may set only its
-default period and comparison. The project has no search provider and only the
+default period and comparison. `labels.yml`, `access/domains.yml` and
+`access/policy_tags.yml` stay as installed, and `conventions.yml`, `syncs.yml` and
+`access/apps.yml` are refused. The project has no search provider and only the
 default DuckDB warehouse settings
 (`anonymous_not_sample_project`). `mb build` checks before baking the file into
 the image. Startup checks a nonempty, entirely template-labelled catalog.
