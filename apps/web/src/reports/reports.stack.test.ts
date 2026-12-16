@@ -708,6 +708,59 @@ async function openFlash() {
   };
 }
 
+it.each([
+  [1920, 1080],
+  [1280, 800],
+  [768, 1024],
+  [375, 812],
+])(
+  "gives a report the whole window under one bar at %i by %i",
+  async (width, height) => {
+    const context = await browser.newContext({
+      baseURL: stack.baseURL,
+      storageState: stack.storageState,
+      viewport: { width, height },
+    });
+    try {
+      const page = await context.newPage();
+      await page.goto("/reports/fixtures/ecommerce/executive/flash.html");
+      const host = page.locator('iframe[title="Report host"]');
+      await browserExpect(host).toBeVisible();
+      const laid = await host.evaluate((frame) => {
+        const root = frame.ownerDocument.documentElement;
+        const { top, bottom, right } = frame.getBoundingClientRect();
+        const bar = frame.ownerDocument
+          .querySelector(".fill-bar")
+          ?.getBoundingClientRect();
+        return {
+          under: top - (bar?.bottom ?? 0),
+          bottom,
+          right,
+          scrolls: [
+            root.scrollHeight - root.clientHeight,
+            root.scrollWidth - root.clientWidth,
+          ],
+        };
+      });
+      expect(laid).toEqual({
+        under: 0,
+        bottom: height,
+        right: width,
+        scrolls: [0, 0],
+      });
+      await page
+        .getByRole("button", { name: "About Executive flash", exact: true })
+        .click();
+      await browserExpect(page.getByRole("dialog")).toContainText(
+        "semantic/apps/fixtures/ecommerce/executive/flash.html",
+      );
+    } finally {
+      await context.close();
+    }
+  },
+  120_000,
+);
+
 it("cancels a query retry timer when the report closes", async () => {
   const report = await openFlash();
   try {
@@ -748,10 +801,7 @@ it("cancels a query retry timer when the report closes", async () => {
         ),
       )
       .toBe(FLASH_DATED);
-    await report.page
-      .getByRole("navigation", { name: "Breadcrumb" })
-      .getByRole("link", { name: "Home", exact: true })
-      .click();
+    await report.page.getByRole("link", { name: "Home", exact: true }).click();
     await browserExpect(
       report.page.locator('iframe[title="Report host"]'),
     ).toHaveCount(0);

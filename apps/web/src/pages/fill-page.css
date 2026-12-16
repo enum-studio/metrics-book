@@ -1,5 +1,6 @@
 /* A page with `layout: fill` (docs/decisions/pages.md, One block can fill the
-   window): one slim bar, and under it the page's one block from edge to edge,
+   window), and every HTML app (reports/report.tsx): one slim bar, and under it
+   the page's one block, or the app's frame, from edge to edge,
    to the bottom of the window. The page does not scroll; the block does. Only
    where the window is too short for the block's least height does `.fill-page`
    scroll. Paper has the page in its usual flow. Every rule goes from child to
@@ -51,11 +52,18 @@
     container-type: inline-size;
   }
 
-  /* Notices stand above the block and take their own height; the block, or the
+  /* A dialog stands over everything and keeps its own place.
+     Notices stand above the block and take their own height; the block, or the
      choices of a filter it needs first, takes the rest. */
-  .fill-page > :not(.fill-bar, .block-stack) {
+  .fill-page > :not(.fill-bar, .block-stack, .report-host, dialog) {
     flex: none;
     margin: var(--space-4) var(--sheet-pad-x);
+  }
+
+  /* An HTML app is its frame alone (reports/report.tsx). */
+  .fill-page > .report-host {
+    flex: 1 0 20rem;
+    min-height: 20rem;
   }
 
   .fill-page > [data-choose-filter] {
@@ -89,13 +97,14 @@
     block-size: 100% !important;
   }
 
-  /* What stands in the block's place: its loading line, a refusal. */
+  /* What stands in the block's place: its loading line, a refusal. Not a
+     dialog, which places itself. */
   .fill-page
     > .block-stack
     > section
     > .report-section-blocks
     > [data-block]
-    > :not(iframe) {
+    > :not(iframe, dialog) {
     margin: var(--space-4) var(--sheet-pad-x);
   }
 
