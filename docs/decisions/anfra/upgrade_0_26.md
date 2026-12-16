@@ -157,7 +157,10 @@ a day. The maintainer approved taking this one version four hours early, on
 16 December. Before that we checked that npm's signatures and the build
 attestation verify, that anfra's release workflow built it from its `v0.26.0` tag
 as it built 0.25.1, and that it brings no other new package and no install
-script. The exception was for that one install; none is left in the repository.
+script. The security reviewer rebuilt the SDK from that tag, and all the
+published JavaScript matched but the version number. `pnpm-workspace.yaml` names
+this exact version as an exception, because CI checks the lock too. The line goes
+once the version is a day old.
 
 Until then SDK 0.25.1 ran against server 0.26.0. That skew was harmless: the api
 uses only the SDK's types, and the report frame talks to our api, never to anfra.
