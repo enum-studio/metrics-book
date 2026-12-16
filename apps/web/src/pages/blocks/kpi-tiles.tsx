@@ -396,10 +396,12 @@ function TileView({
           previousSpark,
         })
       : null;
-  const describedBy =
-    hint === null && renamed === undefined && meaning === undefined
-      ? undefined
-      : hintId;
+  // Pointing at a week with nothing to compare leaves the line out.
+  const described =
+    (changed && hint !== null) ||
+    renamed !== undefined ||
+    meaning !== undefined;
+  const describedBy = described ? hintId : undefined;
   return (
     <div
       data-kpi-tile
@@ -445,9 +447,7 @@ function TileView({
         </p>
         <div className="kpi-figures">
           <Figures {...reading} value={value} comparison={comparison}>
-            {((changed && hint !== null) ||
-              renamed !== undefined ||
-              meaning !== undefined) && (
+            {described && (
               <span
                 id={hintId}
                 role="tooltip"

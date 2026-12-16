@@ -11133,8 +11133,10 @@ replacement, applied before the sentence is cut, and a dimension a dataset's
 file declares gives its summary alone. A name the caller may not see is left
 out, the same as one that does not exist. `descriptions` names its reader in
 `viewer`, and the web app drops it for anyone else. A service account, an
-impersonated view, a preview and an export render get none. AML's `hidden` is a
-display flag: a page that names such a field still explains it. Tests:
+impersonated view, a preview and an export render get no `descriptions`;
+`split_by_descriptions` follows the caller's own visibility and masks. AML's
+`hidden` is a display flag: a page that names such a field still explains it.
+Tests:
 `catalog_security_test.ts`, `catalog-facts_security_test.ts`,
 `pages_security_test.ts`.
 

@@ -225,7 +225,14 @@ it("says what a page's names mean to the person reading it, and to nobody in the
     undefined,
     undefined,
     [],
-    [{ blocks: [{ kpi_tiles: { metrics } }] }],
+    [
+      {
+        blocks: [
+          { kpi_tiles: { metrics } },
+          { table: { rows: "products.product", metrics } },
+        ],
+      },
+    ],
   );
   const said = async (principal: Principal) =>
     (await pageService.getPage(principal, "overview")).descriptions;
