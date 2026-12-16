@@ -24380,13 +24380,26 @@ export interface operations {
               field: string;
               grain: string;
             }[];
-            filters: {
-              aggregation?: string;
-              field: string;
-              modifier?: string;
-              operator: string;
-              values: (string | boolean)[];
-            }[];
+            filters: (
+              | {
+                  aggregation?: string;
+                  field: string;
+                  modifier?: string;
+                  operator: string;
+                  values: (string | boolean)[];
+                }
+              | {
+                  or: {
+                    filters: {
+                      aggregation?: string;
+                      field: string;
+                      modifier?: string;
+                      operator: string;
+                      values: (string | boolean)[];
+                    }[];
+                  }[];
+                }
+            )[];
             sorts: {
               /** @enum {string} */
               direction: "asc" | "desc";

@@ -36,7 +36,7 @@ import {
   demoRefusal,
   demoResultTooLarge,
 } from "../http/anonymous-limits.js";
-import type { QueryTransforms } from "../semantic/query-input.js";
+import { fieldFilters, type QueryTransforms } from "../semantic/query-input.js";
 import {
   hasLimitDirective,
   planOutputNames,
@@ -142,6 +142,9 @@ export {
 } from "./service-error.js";
 import { invalidName, sha256 } from "./audit-name.js";
 import {
+  isOneDatasetsDimension,
+  type NodeAttrs,
+  nodeAttrs,
   relationshipAnswer,
   type RelationshipAnswer,
 } from "./catalog-shapes.js";
@@ -1036,14 +1039,21 @@ const failureFields = (error: unknown) => ({
 });
 
 export function warningPlan(aql: string, input?: QueryTransforms) {
+  const fields = input ? fieldFilters(input).map(({ filter }) => filter) : [];
+  // One clause each: an `or` over several fields is one the scan cannot check.
+  const clauses = (input?.filters ?? []).map((filter) => [
+    ...new Set(
+      fieldFilters({ filters: [filter] }).map((each) => each.filter.field),
+    ),
+  ]);
   const filters = [
     ...(input?.conditions.map((c) => c.expr) ?? []),
-    ...(input?.filters.map((f) => f.field) ?? []),
+    ...clauses.map((names) => names.join(" or ")),
   ];
   const tooLong =
     aql.length +
       (input?.conditions.reduce((n, c) => n + c.expr.length, 0) ?? 0) +
-      (input?.filters.reduce((n, f) => n + f.field.length, 0) ?? 0) >
+      fields.reduce((n, f) => n + f.field.length, 0) >
     WARNING_PLAN_MAX_CHARS;
   // Newlines keep each input's line comments from masking the following input.
   const scanned = scanWarningText(
@@ -1053,7 +1063,7 @@ export function warningPlan(aql: string, input?: QueryTransforms) {
     ? "This query is too long to check for field warnings (over 64 KiB)."
     : scanned.unfinished
       ? "A quoted string could not be scanned safely."
-      : scanned.uncertain || input?.filters.some((f) => f.aggregation)
+      : scanned.uncertain || fields.some((f) => f.aggregation)
         ? "A filter clause could not be proved to use isolated fields; its effects are not checked."
         : scanned.breakdowns.size > 1
           ? "Breakdowns with more than one field are not checked."
@@ -3015,11 +3025,22 @@ export function createQueryService(deps: QueryDeps): QueryService {
               throw unavailable(cause);
             });
             let text: Awaited<ReturnType<typeof metricText>>;
+            let dimensions: Map<string, NodeAttrs>;
             try {
               await client.query(
                 "begin isolation level repeatable read read only",
               );
               text = await metricText(client, [allowed, []]);
+              const { rows } = await client.query<{
+                id: string;
+                attrs: unknown;
+              }>(
+                "select id, attrs from catalog_node where kind = 'dimension' and $1 = any(datasets)",
+                [name],
+              );
+              dimensions = new Map(
+                rows.map(({ id, attrs }) => [id, nodeAttrs.parse(attrs)]),
+              );
             } catch (cause) {
               throw unavailable(cause);
             } finally {
@@ -3035,6 +3056,15 @@ export function createQueryService(deps: QueryDeps): QueryService {
               );
             }
 
+            // As the catalog's lists give it: the summary alone of a dimension
+            // one dataset declares, and nothing of one the catalog lacks.
+            const fieldText = (id: string, description: string | undefined) => {
+              const attrs = dimensions.get(id);
+              if (attrs === undefined) return undefined;
+              return isOneDatasetsDimension({ kind: "dimension" }, attrs)
+                ? text(attrs.summary, id)?.slice(0, 240)
+                : (text(description ?? null, id) ?? undefined);
+            };
             return {
               ...object,
               description:
@@ -3047,11 +3077,10 @@ export function createQueryService(deps: QueryDeps): QueryService {
                   undefined,
                 fields: model.fields.map((field) => ({
                   ...field,
-                  description:
-                    text(
-                      field.description ?? null,
-                      `dimension:${model.name}.${field.name}`,
-                    ) ?? undefined,
+                  description: fieldText(
+                    `dimension:${model.name}.${field.name}`,
+                    field.description,
+                  ),
                   definition:
                     text(
                       field.definition ?? null,

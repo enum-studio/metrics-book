@@ -9,12 +9,24 @@ import type { ToDate } from "./to-date";
 const chart = vi.hoisted(() => ({
   setOption: vi.fn<(option: ChartOption) => void>(),
   resize: vi.fn(),
+  getWidth: () => 0,
+  getHeight: () => 0,
   dispose: vi.fn(),
   on: vi.fn<(name: string, handler: (event: unknown) => void) => void>(),
   dispatchAction: vi.fn<(action: Record<string, unknown>) => void>(),
   getOption: vi.fn<() => unknown>(() => ({ dataZoom: [] })),
 }));
-vi.mock("./echarts", () => ({ echarts: { init: () => chart } }));
+vi.mock("./echarts", () => ({
+  echarts: {
+    init: () => chart,
+    // Every letter 7 wide, so a legend's rows can be counted by hand.
+    format: {
+      getTextRect: (text: string, font: string) => ({
+        width: font === "12px theme-font" ? text.length * 7 : Number.NaN,
+      }),
+    },
+  },
+}));
 // One theme object, as useChartTheme memoises it: a new one redraws the chart.
 const theme = vi.hoisted(() => ({
   roles: {
@@ -24,6 +36,7 @@ const theme = vi.hoisted(() => ({
     ink: "ink-role",
   },
   lines: { current: 2, previous: 1 },
+  font: "theme-font",
   echarts: {},
 }));
 vi.mock("./theme", () => ({ useChartTheme: () => theme }));
@@ -435,6 +448,49 @@ it("names a chart's series in a legend, and a single line needs none", () => {
     data: [{ name: "Actual" }, { name: "Plan" }],
   });
   expect(render([{ name: "Actual", values: [1, 2] }])?.legend).toBeUndefined();
+});
+
+it("starts the plot under every row of a legend that wraps, also after a resize", () => {
+  let resized: () => void = () => undefined;
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      constructor(callback: () => void) {
+        resized = callback;
+      }
+      observe = vi.fn();
+      disconnect = vi.fn();
+    },
+  );
+  let width = 280;
+  const wide = vi
+    .spyOn(HTMLElement.prototype, "clientWidth", "get")
+    .mockImplementation(() => width);
+  act(() => {
+    root = createRoot(document.body.appendChild(document.createElement("div")));
+    root.render(
+      <LineView
+        categories={["Jan", "Feb"]}
+        // 239 and 92 wide with their swatches, 20 apart: 351 in one row.
+        lines={[
+          { name: "Total net sales excluding VAT!", values: [1, 2] },
+          { name: "Last year", values: [1, 2], previous: true },
+        ]}
+        format="#,##0"
+        brand={{ locale: "en-US", currency: "GBP" }}
+        label="Lines"
+      />,
+    );
+  });
+  const last = () => chart.setOption.mock.calls.at(-1)?.[0].grid;
+  expect(last()).toMatchObject({ top: 72 });
+  width = 369;
+  act(resized);
+  expect(last()).toEqual({ top: 40 });
+  width = 368;
+  act(resized);
+  expect(last()).toEqual({ top: 72 });
+  wide.mockRestore();
 });
 
 function renderSparkline(steppable = true, toDate?: ToDate) {

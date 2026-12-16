@@ -621,6 +621,12 @@ async function launch(options: {
       "/repo",
       "--env",
       "ANFRA_QUERY_CACHE_ENABLED=0",
+      // The engine the stack serves with, its library unpacked where /tmp's
+      // noexec does not reach; a project image holds the library instead.
+      "--env",
+      "ANFRA_NODE_ENV_ANFRA_AML_ENGINE=rust",
+      "--env",
+      "ANFRA_NODE_ENV_TMPDIR=/home/anfra/.anfra",
       anfraImage(),
       "serve",
       "--addr",

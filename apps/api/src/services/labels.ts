@@ -10,7 +10,12 @@ import {
 } from "../access/page-catalog.js";
 import type { Principal } from "../access/principal.js";
 import { authorizedAlertSource } from "./alert-source.js";
-import { catalogStamp, NODE_KINDS } from "./catalog-shapes.js";
+import {
+  catalogStamp,
+  isOneDatasetsDimension,
+  NODE_KINDS,
+  nodeAttrs,
+} from "./catalog-shapes.js";
 import { catalogSync, type Queryable } from "./freshness.js";
 import { firstSentence, metricText } from "./metric-text.js";
 import type { ReverseEtlCatalog } from "./pipeline-catalog.js";
@@ -349,20 +354,26 @@ export async function getLabel(
     name: string;
     label: string | null;
     description: string | null;
+    attrs: unknown;
   }>(LABEL_STATEMENTS.resources, [...allowed, name, LABEL_RESOURCE_LIMIT + 1]);
   const shown = await visibleLabelled(db, allowed, deps, principal, name);
   // A description's metric links are rewritten as the catalog's anchors are,
   // so a summary never names a metric the caller may not see.
   const text = await metricText(db, allowed);
   const resources = [
-    ...rows.map((row) => ({
-      kind: row.kind,
-      id: row.id,
-      name: row.name,
-      label: row.label,
-      summary:
-        firstSentence(text(row.description, row.id)).slice(0, 240) || null,
-    })),
+    ...rows.map((row) => {
+      const attrs = nodeAttrs.parse(row.attrs);
+      const prose = isOneDatasetsDimension(row, attrs)
+        ? attrs.summary
+        : row.description;
+      return {
+        kind: row.kind,
+        id: row.id,
+        name: row.name,
+        label: row.label,
+        summary: firstSentence(text(prose, row.id)) || null,
+      };
+    }),
     ...shown.map(({ kind, id, name, label, summary }) => ({
       kind,
       id,

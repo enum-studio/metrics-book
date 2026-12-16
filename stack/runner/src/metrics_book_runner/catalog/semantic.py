@@ -32,6 +32,8 @@ from metrics_book_runner.catalog.values import read_values
 
 SOURCE = re.compile(r"\{\{\s*#SOURCE\.([\w]+)\s*\}\}")
 MART = re.compile(r'(?:"marts"\."([^"]+)"|marts\.([a-z0-9_]+))')
+# What a description that is not a metric's keeps beside its summary and aliases.
+DESCRIPTION_SECTIONS = ("not_the_same_as",)
 
 
 def project_name(path: Path, name: str) -> None:
@@ -84,7 +86,11 @@ def description_attrs(
             "formula": sections.get("formula", ""),
             "summary": sections.get("definition", ""),
         }
-    result: dict[str, object] = dict(sections)
+    # Only sections the catalog reads by name. Any other label would become an
+    # attribute of its own, such as a term's `group`, or replace a real one.
+    result: dict[str, object] = {
+        key: sections[key] for key in DESCRIPTION_SECTIONS if key in sections
+    }
     result["summary"] = re.split(r"(?<=[.!?])\s+", parts[0].strip(), maxsplit=1)[0]
     # The aliases are the label's own line, as mb check reads them. What stands
     # below it is prose, and every reader of the model is given the aliases.
@@ -235,6 +241,9 @@ def read_semantic(
                     description=field.description,
                     attrs=field_attrs,
                     dataset=block.name if field.kind == "metric" else None,
+                    # Every dataset of the model, also for a dimension that one
+                    # dataset declares: records and actions on it are decided on
+                    # all of them (recordDatasets in the api's records.ts).
                     datasets=tuple(
                         sorted(memberships.get(field.model or block.name, ()))
                     )

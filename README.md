@@ -42,11 +42,11 @@ The command exits 1, and the agent reads the suggestion and tries again.
 
 ## Read the numbers your team runs on
 
-What your agent builds, your team opens: [dashboards](https://metricsbook.io/read/dashboards/), [goals](https://metricsbook.io/read/goals/), a [metric catalog](https://metricsbook.io/read/catalog/) and [guides](https://metricsbook.io/read/guides/), all reading the same governed metrics. Each is a file in your project. An alert tells a metric's owner when it moves, and every page exports to PDF, PowerPoint and Markdown, with its tables as CSV. [See what your team reads](https://metricsbook.io/read/).
+What your agent builds, your team opens: [data apps](https://metricsbook.io/read/data-apps/), [goals](https://metricsbook.io/read/goals/), a [metric catalog](https://metricsbook.io/read/catalog/) and [guides](https://metricsbook.io/read/guides/), all reading the same governed metrics. Each is a file in your project. An alert tells a metric's owner when it moves, and every page exports to PDF, PowerPoint and Markdown, with its tables as CSV. [See what your team reads](https://metricsbook.io/read/).
 
 ## Ask over MCP, the CLI or the API
 
-The [MCP connector](https://metricsbook.io/ask/mcp/), the [`mb` CLI](https://metricsbook.io/ask/cli/), the [REST API](https://metricsbook.io/ask/api/) and [data apps](https://metricsbook.io/ask/apps/) ask one query service, so every tool gets the same number. Each asks as you, so your agent sees only what you may see. The agent reads a metric's definition before it queries:
+The [MCP connector](https://metricsbook.io/ask/mcp/), the [`mb` CLI](https://metricsbook.io/ask/cli/), the [REST API](https://metricsbook.io/ask/api/) and [your own UI](https://metricsbook.io/ask/frontend/) ask one query service, so every tool gets the same number. Each asks as you, so your agent sees only what you may see. The agent reads a metric's definition before it queries:
 
 ```text
 search      { "query": "net sales" }

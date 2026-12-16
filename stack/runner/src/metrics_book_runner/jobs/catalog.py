@@ -177,6 +177,10 @@ def hash_inputs(
         # [] for none, so an unchanged project gets the marker the API's
         # filter reach needs rewritten.
         "uncatalogued_joins": b"1",
+        # Bumped on each change of what a description gives its node's attributes
+        # (semantic.py description_attrs) or its search text (search_text.py), so
+        # an unchanged project gets both, and its embeddings, rewritten.
+        "description_text_rule": b"1",
         # 3: each dbt test also stores its description and SQL.
         # 4: a singular test's comment description is kept only with SQL
         # publication.

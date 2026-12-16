@@ -320,8 +320,8 @@ process paid one anfra compile per query again: 13 compiles and about 340 ms
 for a fresh Profit page.
 
 - **Where.** Postgres table `compiled_sql`, keyed by the compiled SQL key and
-  the compiler: anfra's version and the week start the api sends. A row from
-  another anfra is never served.
+  the compiler: anfra's version, its engine and the week start the api sends. A
+  row from another anfra or engine is never served.
 - **What.** The SQL and what it was compiled from: dataset, AQL, input,
   semantic source digest, and the UTC day it was compiled on. Never a decision, a mask, a principal or
   a row. A compile a row rule shaped is kept in its process only, because its

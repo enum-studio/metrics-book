@@ -183,8 +183,9 @@ Neither option is implemented here; Martin decides before deployment.
 
 This separation describes Compose. Railway has one private network: every
 service can reach every other service, and Compose's read-only roots and
-capability drops do not carry over. Database roles, per-service secrets,
-Cerbos, api authentication and guarded fetches still apply. Railway images now
+capability drops do not carry over, so code already running as anfra's user
+could replace its sidecars and its native library there. Database roles,
+per-service secrets, Cerbos, api authentication and guarded fetches still apply. Railway images now
 bake in Cerbos configuration, Postgres initialization and anfra's data source.
 The data source contains no password; Postgres credentials remain runtime
 environment variables. On the planned BigQuery warehouse the baked data source
@@ -770,7 +771,22 @@ file and grants no read or write operation.
   model, since they are how the dimension is listed and found. The aliases are
   the `**Aliases:**` line alone, never the prose below it
   (`stack/runner/tests/catalog/test_semantic.py`).
-  Tests: `tools_security_test.ts`, `catalog_security_test.ts`.
+  Every list reads the rule from one place, `isOneDatasetsDimension` in
+  `catalog-shapes.ts`. `getDataset`, search, lineage and `getLabel` show such a
+  dimension by its catalog summary, and by nothing when it has none, never by
+  its description. `describeDataset`, which no route or tool calls, does the
+  same and gives no text for a field the catalog lacks. Search indexes and
+  embeds its names, labels, aliases, lineage and the 240 characters of summary
+  a list can show, so a search does not find it by any other word of its
+  description. `description_text_rule` in the catalog job's input hash makes the
+  first sync after a change of these rules rewrite the index, also for a project
+  whose files did not change. The catalog
+  keeps only `**Not the same as:**` and `**Aliases:**` of the sections in a
+  description that is not a metric's: no other label becomes a catalog
+  attribute. The catalog tree gives a folder (`group`) to terms alone.
+  Tests: `tools_security_test.ts`, `catalog_security_test.ts`,
+  `catalog-tree_security_test.ts`,
+  `stack/runner/tests/catalog/metric_links_security_test.py`.
 - A dbt model's `manifest.primary_key` names columns, so the lineage answer
   gives it only when the caller sees every column of it, and null otherwise.
   Test: `lineage-manifest_security_test.ts`.
@@ -1152,6 +1168,10 @@ file and grants no read or write operation.
   that arrive, so a chunked body and a `Content-Length` that understates the
   body get 413 `body_too_large` at the first byte over, before any route
   reads it; a `Content-Length` over the limit is refused unread.
+  Inside that limit a query holds at most 10,000 `or` groups, filters and
+  values inside them together, counted before the schema reads them
+  (`apps/api/src/semantic/query-input.ts`): its own limits multiply, and a
+  refused megabyte of nested filters held more memory than the api has.
 - Rate limits per address on sign-in, token and device routes, Better Auth's,
   counted in the `rate_limit` table (below, B2) and answered 429
   `rate_limited` with `Retry-After` in whole seconds. The address comes only
@@ -3338,6 +3358,11 @@ The entrypoint unsets that variable before starting anfra and its sidecars.
 Compose builds extract anfra's pinned sidecars from an empty project offline and
 copy root-owned executables into the read-only image. Repository state and logs
 use a private non-executable tmpfs under the anfra home.
+The same build unpacks the native library of anfra's Rust compiler, offline from
+the digest-pinned image, into `/opt/anfra-rust`. anfra-node loads only a library
+its own user owns, so uid 1000 owns the folder (0500) and the file (0400).
+Compose's read-only root is what keeps that user from changing them. `/tmp`
+stays noexec.
 Under the env provider, and with host-injected Infisical values, the credential
 remains in the container configuration.
 Docker gives that original environment to each health process every 15 seconds,
@@ -3593,7 +3618,7 @@ explicit list (`and`, `or`, `not`, `in`, `is`, `between`, and `like`and`ilike` o
 Postgres raised "LIKE pattern must not end with escape character" on the
 lines scan before the rule's join), structured filter operators on an
 explicit list (pattern operators only with values holding no backslash),
-the pipe and the functions that cannot raise on a stored value
+in an `or` filter's groups as anywhere, the pipe and the functions that cannot raise on a stored value
 (`ROW_SAFE_FUNCTIONS`in`apps/api/src/semantic/row-scoped-aql.ts`: the
 aggregates, which run after the rules limit their rows, the date grains,
 the metric modifiers, `interval`up to 1000 years summed over the whole
@@ -4539,8 +4564,8 @@ only the warehouse run is skipped.
   process gives a viewer the same keyed hashes as a run, and a clear reader
   no masked rows.
 - **Found only as memory finds them.** A header is found by the request's
-  key and the compiler (anfra's version and week start); rows by the SQL the
-  reader proved, the runs in force, the UTC day, the limits and the mask
+  key and the compiler (anfra's version, engine and week start); rows by the
+  SQL the reader proved, the runs in force, the UTC day, the limits and the mask
   set. A request a row rule shaped neither writes nor reads it, as
   `compiled_sql` keeps, so readers scoped differently never share rows, nor
   does a person reassigned mid-generation get their old scope's rows
@@ -5317,7 +5342,8 @@ passthrough_not_allowed` with the field and the function, after Cerbos and
   median included. No aggregate may be filtered or sorted on while the query
   names a field with such a masked tag, unless the tag's `aggregates` is
   `allowed`. A name counts in the AQL and in the parts of the structured input
-  anfra reads as AQL, never in a filter's values. It counts at the end of a
+  anfra reads as AQL, an `or` filter's groups included, never in a filter's
+  values. It counts at the end of a
   longer word too, unless that word is itself a listed field joined by an
   underscore (`plan_x` is no `x`); a field of another model with the same name
   counts, which masks more. One ad hoc measure takes neither: a listed metric
@@ -5334,8 +5360,8 @@ passthrough_not_allowed` with the field and the function, after Cerbos and
   `is` filters on a plain `model.field`, with a value and no modifier or
   aggregation, and an export's pinned periods of one date field as a
   condition. Each of their fields adds its tags as a field of the `where`
-  does. Any other operator or condition, a sort or a date drill keeps the
-  wider rule. A condition or filter on a field the catalog does not list,
+  does. Any other operator or condition, an `or` filter, a sort or a date
+  drill keeps the wider rule. A condition or filter on a field the catalog does not list,
   whose tag does not fit or sits on no column it reads adds every tag of its
   model and the ad hoc ones. The plan's proof runs on it unchanged, so a
   filter on a masked column is refused as before. Under a row rule the row
@@ -7063,7 +7089,7 @@ guard in Phase 7.
     misparses, for the writer and the lister alike. A step already had anfra's
     DuckDB parse its Parquet, in the same read-only container; the native file
     reader is other code in the same library. The worker's checks run on the
-    pinned DuckDB 1.5.6, the version anfra 0.25.1 runs too. The file is in
+    pinned DuckDB 1.5.6, the version anfra 0.26.0 runs too. The file is in
     DuckDB's 1.5 format, and a test refuses a format newer than the version
     anfra's probe recorded.
   - The record holds the copy's size and SHA-256, worked out over the bytes the
@@ -9711,7 +9737,7 @@ every way of naming a hidden object.
 
 | Risk                                                                                                                    | Why it remains                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 | What limits it                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 | ----------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| anfra's compiler and query runner are closed binaries                                                                   | they come from private repositories with no published licence; nobody here can audit, patch or rebuild them                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    | anfra sits on `query` with no route out, takes AQL only through the allowlist, and reads marts read-only. The `SemanticEngine` module keeps a swap to one directory                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| anfra's compilers and query runner are closed binaries                                                                  | they come from private repositories with no published licence; nobody here can audit, patch or rebuild them                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    | anfra sits on `query` with no route out, takes AQL only through the allowlist, and reads marts read-only. The `SemanticEngine` module keeps a swap to one directory                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 | A compromised api can forge audit rows                                                                                  | it holds `AUDIT_DATABASE_URL`, which must insert                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               | `audit_writer` can insert and nothing else: it cannot update, delete or read a row, and `api_rw` cannot write one. Forged rows add to the log and cannot hide what it already holds; each carries its request id and time                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
 | B3: aborting a query's HTTP connection                                                                                  | Queries store up to 256 MiB; REST pages cap at 2 MiB read from the store, serialized (a page always returns one row), and MCP pages at 2 MiB serialized. An api-process counter charges 2x each final buffered page against a 16 MiB main pool, half per principal, plus a 2 MiB small pool capped at 256 KiB per principal. Temporary contention answers `answer_budget_full` with `Retry-After` and body `retry_after_seconds` for MCP; an answer alone over the share answers `answer_over_share` with a measured `limit`. REST uses HTTP 503 and 400 respectively. MCP uses HTTP 200 with an `isError` tool result for a single call or a JSON-RPC error per dropped batch id. Completed answers can be refused after anfra and the warehouse ran. | Reservations end on HTTP finish or close, including during the result audit. A disconnect's AbortError produces no response or server error log. An audit failure still reaches the normal error path with its cause logged. After a 5 s grace, sends require 256 KiB/s socket progress. HTTP/2 progress is connection-wide; paced tests cover production HTTP/1. In-process calls release at return. Closing HTTP may not cancel warehouse work; on Postgres a statement still computing ends after at most 30 seconds, and one blocked sending to a lost anfra ends when TCP gives up.                                                                                                                                                                                                                                                                                 |
 | B3: a decision row with no result row                                                                                   | the decision is written before anfra is called and the result after, so an api that dies in between, or cannot write the result, leaves the first alone                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        | it means anfra may have run, and never that it did not; the answer was not returned, and the pair shares a `request_id`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |

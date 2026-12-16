@@ -488,6 +488,20 @@ it("carries reading metadata and redacts hidden metric references in aliases and
   expect(JSON.stringify(answer)).not.toContain(hidden);
 });
 
+it("gives a catalog folder to terms alone, never a dimension's own section", async () => {
+  await fixture.db.query(
+    "update catalog_node set attrs = attrs || $2::jsonb where id = any($1::text[])",
+    [
+      [fixture.id.term, fixture.id.channel],
+      JSON.stringify({ group: "Cut at 12 percent." }),
+    ],
+  );
+  const { terms } = await tree(["sales_viewer"]).answer;
+  const groupOf = (id: string) => terms.find((term) => term.id === id)?.group;
+  expect(groupOf(fixture.id.term)).toBe("Cut at 12 percent.");
+  expect(groupOf(fixture.id.channel)).toBeNull();
+});
+
 it("qualifies related metric names from different visible datasets", async () => {
   await fixture.db.query(
     "insert into catalog_edge (child_id, parent_id, level, edge_type) values ($1, $2, 'column', 'related')",
