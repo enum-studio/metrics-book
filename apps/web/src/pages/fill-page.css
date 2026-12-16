@@ -52,9 +52,10 @@
     container-type: inline-size;
   }
 
-  /* Notices stand above the block and take their own height; the block, or the
+  /* A dialog stands over everything and keeps its own place.
+     Notices stand above the block and take their own height; the block, or the
      choices of a filter it needs first, takes the rest. */
-  .fill-page > :not(.fill-bar, .block-stack, .report-host) {
+  .fill-page > :not(.fill-bar, .block-stack, .report-host, dialog) {
     flex: none;
     margin: var(--space-4) var(--sheet-pad-x);
   }
@@ -96,13 +97,14 @@
     block-size: 100% !important;
   }
 
-  /* What stands in the block's place: its loading line, a refusal. */
+  /* What stands in the block's place: its loading line, a refusal. Not a
+     dialog, which places itself. */
   .fill-page
     > .block-stack
     > section
     > .report-section-blocks
     > [data-block]
-    > :not(iframe) {
+    > :not(iframe, dialog) {
     margin: var(--space-4) var(--sheet-pad-x);
   }
 
