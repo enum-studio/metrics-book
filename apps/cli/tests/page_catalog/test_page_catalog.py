@@ -157,6 +157,48 @@ def test_catalog_resolves_metrics_and_defaults(catalog_project: Path) -> None:
     ]
 
 
+@pytest.mark.parametrize(
+    ("grains", "finest"),
+    [
+        ({}, None),
+        ({"number_of_orders": "day"}, None),
+        ({"number_of_orders": "week"}, "week"),
+        # One switch serves every metric of the trend: the coarsest decides.
+        ({"number_of_orders": "week", "net_sales": "month"}, "month"),
+    ],
+)
+def test_a_trend_carries_the_finest_step_its_metrics_are_kept_at(
+    catalog_project: Path, grains: dict[str, str], finest: str | None
+) -> None:
+    model = catalog_project / "semantic/models/orders.aml"
+    model.write_text(
+        model.read_text().replace(
+            "metric number_of_orders",
+            "metric net_sales { type: 'number' } metric number_of_orders",
+        )
+    )
+    page = catalog_project / "pages/overview.yml"
+    document = yaml.safe_load(page.read_text())
+    names = ["number_of_orders", "net_sales"]
+    document["sections"][0]["blocks"] = [
+        {"trend": {"metrics": names, "grain_switch": True}},
+        {"kpi_tiles": {"metrics": names}},
+    ]
+    page.write_text(yaml.safe_dump(document))
+    path = catalog_project / "semantic/metric_values.yml"
+    values = yaml.safe_load(path.read_text()) if path.is_file() else {}
+    for name, grain in grains.items():
+        entries = values.setdefault("metrics", {})
+        entries.setdefault(f"sales.{name}", {})["grain"] = grain
+    path.write_text(yaml.safe_dump(values))
+    pages = json.loads(page_catalog_json(catalog_project))["pages"]
+    overview = next(page for page in pages if page["path"] == "overview")
+    trend, tiles = overview["sections"][0]["blocks"]
+    assert trend["trend"].get("finest_grain") == finest
+    assert trend["trend"]["grain_switch"] is True
+    assert "finest_grain" not in tiles["kpi_tiles"]
+
+
 def test_api_loads_the_exact_python_output(
     catalog_project: Path, repo_root: Path
 ) -> None:

@@ -119,6 +119,8 @@ On DuckDB, a query too large for anfra's memory works on disk instead.
 `ANFRA_SCRATCH_MAX_BYTES` (default 20 GiB) is the most all of anfra may use for that; a query that needs more is refused and the others go on. After changing it run `dc up -d`, which replaces `serve_init` and `anfra` together.
 Each kept run also holds its marts as DuckDB tables, 0.9 to 1.8 times their Parquet.
 
+anfra compiles queries with its Rust engine, which anfra's team confirmed on 16 December 2026 is safe to use. If a query that worked before an upgrade now fails to compile, set `ANFRA_NODE_ENV_ANFRA_AML_ENGINE=ts` in the same file and run `dc up -d` for the whole stack, so `anfra` and `api` change together, to go back to the older engine. It needs no new image. SQL and answers the Rust engine made are not used again, so every query then compiles once more.
+
 `BUILD_DISK_FLOOR_BYTES` was `LOAD_DISK_FLOOR_BYTES` before DuckLake marts; rename it in the host file when you upgrade.
 
 On the `duckdb` warehouse, marts are DuckLake tables in a folder on the build volume, `LAKE_URI` (default `file:///data/build/lake`). Publish copies each new file of the lake into a sealed generation on the marts volume and links the files an older generation already holds.
