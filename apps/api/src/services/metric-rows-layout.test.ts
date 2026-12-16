@@ -2,7 +2,12 @@ import { describe, expect, it } from "vitest";
 import type { ShowDataset } from "../semantic/types.js";
 import type { RowSchema } from "./catalog.js";
 import type { PolicyTagNote } from "./catalog-shapes.js";
-import { exposes, type Field, layOut } from "./metric-rows-layout.js";
+import {
+  describeParts,
+  exposes,
+  type Field,
+  layOut,
+} from "./metric-rows-layout.js";
 import type { RowList } from "./metric-rows-plan.js";
 import type { RowsFilter } from "./metric-rows-shapes.js";
 
@@ -228,5 +233,35 @@ describe("what a list would give away", () => {
 
   it("is closed for a tag the catalog does not describe", () => {
     expect(told({ reads: ["staff.left"] }, ["unknown"])).toBe("unknown");
+  });
+});
+
+describe("the parts of a number", () => {
+  it("names a part that has no list by the metric it reads", () => {
+    const named = describeParts(
+      [
+        SUM,
+        {
+          kind: "none",
+          why: "conditional",
+          aql: "case(when: plan is not null, then: plan)",
+          name: null,
+        },
+        { kind: "none", why: "conditional", aql: "case(when: 1)", name: null },
+      ],
+      {
+        metrics: [
+          { name: "sales", label: "Sales" },
+          { name: "plan", label: "Plan" },
+        ],
+      } as unknown as ShowDataset,
+      new Map(),
+      { name: "variance", label: "Variance", format: null },
+    );
+    expect(named.map(({ name, label }) => [name, label])).toEqual([
+      ["sales", "Sales"],
+      ["plan", "Plan"],
+      ["part_3", "Part 3"],
+    ]);
   });
 });

@@ -57,10 +57,15 @@ export function describeParts(
       };
     const field = part.name === null ? undefined : known.get(part.name);
     // A part no metric names is known by the first field it adds up.
+    // One without a list is known by the first metric its expression names.
     const read =
-      part.kind === "list" && field === undefined
-        ? (part.reads[0] ?? part.counted ?? "")
-        : "";
+      field !== undefined
+        ? ""
+        : part.kind === "list"
+          ? (part.reads[0] ?? part.counted ?? "")
+          : (part.aql
+              .match(/[A-Za-z_][\w.]*/gu)
+              ?.find((word) => known.has(word)) ?? "");
     const measured = known.get(read) ?? fields.get(read);
     const base = field?.name ?? measured?.name ?? `part_${String(index + 1)}`;
     let name = base;
