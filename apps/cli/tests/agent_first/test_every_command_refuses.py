@@ -69,6 +69,7 @@ REFUSALS = [
     ("templates install ecommerce", 2, NOT_A_PROJECT),
     ("templates remove ecommerce", 2, NOT_A_PROJECT),
     ("templates copy ecommerce cohort", 2, NOT_A_PROJECT),
+    ("templates look ecommerce", 2, NOT_A_PROJECT),
     ("marts build --out marts", 2, NOT_A_PROJECT),
     ("marts layout missing", 2, "marts.not_found"),
     ("marts compare missing other", 2, "marts.not_found"),

@@ -5,18 +5,18 @@ import {
 } from "../../test/warning-decisions.js";
 
 // Half 2 of 2: the candidates whose SHA-256 starts with an odd byte. With
-// the other half's counts these sum to 10,954 decisions, 6,650 reaching,
-// 4,304 not, and 8,931 warnings, and their rows together hash to the single
+// the other half's counts these sum to 11,255 decisions, 6,872 reaching,
+// 4,383 not, and 9,085 warnings, and their rows together hash to the single
 // sweep's digest,
-// c5f3387189164deafc461922218e48e8f29d1a8fecdf0b350b8e49e29e8be0b6.
+// 1a962b0cfaf809f1b1fb78973091f9417b769da2a276306065641828a7ff8042.
 it("pins the template warning decisions and candidates of the odd hash half", async () => {
   const { decisions, warned } = await decideWarningHalf(1);
-  expect(decisions).toHaveLength(5_426);
-  expect(decisions.filter((row) => row[3])).toHaveLength(3_322);
-  expect(decisions.filter((row) => !row[3])).toHaveLength(2_104);
+  expect(decisions).toHaveLength(5_573);
+  expect(decisions.filter((row) => row[3])).toHaveLength(3_433);
+  expect(decisions.filter((row) => !row[3])).toHaveLength(2_140);
   // Numeric warnings need execution, nonempty rows and repeated non-null values.
-  expect(warned).toHaveLength(4_362);
+  expect(warned).toHaveLength(4_432);
   expect(decisionDigest(decisions)).toBe(
-    "72821e4088b69714ec98cc57ddea5a722ab4ac058cc1a904bcbd03c6182b1f32",
+    "7ea408406e158f74d5c5a3887179d07d8bc1576bc256a09fdacf652a869b7b23",
   );
 }, 1_800_000);
