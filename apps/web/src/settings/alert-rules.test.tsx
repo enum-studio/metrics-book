@@ -8,7 +8,6 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { alertRecipientDirectoryQuery } from "../admin/data";
 import { close, openAt } from "../pages/test-open";
 import { meQuery } from "../shell/theme";
-import { reachSentence } from "./alert-rules";
 import { metricQuery } from "../catalog/values/queries";
 import {
   notificationSettingsQuery,
@@ -182,18 +181,13 @@ it("lists configured alerts and uses the metric from the setup link in a signed-
   );
 
   const main = document.querySelector("main");
-  expect(main?.textContent).toContain("From the project");
+  expect(main?.textContent).toContain("From your company");
   expect(main?.textContent).toContain(
     "Weekly · Changes by 15% or more compared with last year",
   );
-  expect(main?.textContent).toContain(
-    "Ask your agent to draft a change to alerts/large_change.yml",
-  );
-  expect(
-    main?.querySelector(
-      '[aria-label="Copy the request to change alerts/large_change.yml"]',
-    ),
-  ).not.toBeNull();
+  // A screen carries no file names and nothing to hand an agent.
+  expect(main?.textContent).not.toContain("alerts/large_change.yml");
+  expect(main?.textContent).not.toContain("your agent");
   expect(
     main?.querySelector('a[href="/catalog/metrics/shop/sales"]')?.textContent,
   ).toBe("Sales");
@@ -287,7 +281,9 @@ it("creates an active personal alert and requires confirmation before removal", 
     if (!action) throw new Error("Missing remove action");
     return action;
   });
-  expect(remove.closest("li")?.textContent).toContain("Active");
+  expect(
+    remove.closest("li")?.querySelector('input[role="switch"]'),
+  ).not.toBeNull();
   act(() => {
     remove.click();
   });
@@ -355,15 +351,13 @@ it("groups team alerts with their editors and member-only controls", async () =>
     });
   });
   const main = document.querySelector("main");
-  expect(main?.textContent).toContain(
-    "2 alerts reach you: 0 of your own, 1 from your teams, 1 from the project.",
-  );
   expect(main?.textContent).toContain("Finance team");
   expect(main?.textContent).toContain(
     "Ana can change them. You can mute one for yourself.",
   );
   expect(main?.textContent).toContain("Reaches 12 in Finance");
   expect(main?.textContent).toContain("never fired · Muted for you");
+  expect(main?.textContent).toContain("Muted");
   expect(main?.textContent).not.toContain("last fired Never");
   // The first entry is the creation, which "Made by Ana" already says.
   expect(main?.textContent).toContain("Made by Ana");
@@ -446,8 +440,7 @@ it.each(["empty", "loading", "error", "refusal"])(
     const main = document.querySelector("main");
     if (state === "empty") {
       expect(main?.textContent).toContain("No alerts yet");
-      expect(main?.textContent).not.toContain("From the project");
-      expect(main?.textContent).not.toContain("alerts reach you");
+      expect(main?.textContent).not.toContain("From your company");
       expect(main?.querySelector("#draft-alert")).toBeNull();
     }
     if (state === "loading")
@@ -827,9 +820,6 @@ it("opens the form from a template and Cancel clears it from the address", async
 it("opens the edit form on the row and closes it with Cancel", async () => {
   await teamPage();
   expect(document.querySelector("#draft-alert")).toBeNull();
-  expect(document.querySelector("main")?.textContent).toContain(
-    "alerts reach you",
-  );
   act(() => {
     button("Edit").click();
   });
@@ -902,11 +892,42 @@ it("says how many of the team an alert reaches, and when it was last fired", asy
   ).toBe("Notify me: Watch margin");
 });
 
-it("counts one alert in the singular", () => {
-  expect(reachSentence(0, 0, 1)).toBe(
-    "1 alert reaches you: 0 of your own, 0 from your teams, 1 from the project.",
-  );
-  expect(reachSentence(0, 1, 1)).toBe(
-    "2 alerts reach you: 0 of your own, 1 from your teams, 1 from the project.",
-  );
+it("turns an alert off for the reader and back to what it had", async () => {
+  const bodies: unknown[] = [];
+  const middleware = {
+    onRequest: async ({ request }: { request: Request }) => {
+      if (request.method !== "PUT") return new Response("{}", { status: 500 });
+      bodies.push(await request.clone().json());
+      return new Response(JSON.stringify(SETTINGS), {
+        headers: { "content-type": "application/json" },
+      });
+    },
+  };
+  api.use(middleware);
+  await teamPage();
+  const project = () => {
+    const found = document.querySelector<HTMLInputElement>(
+      'section[aria-label="From your company"] input[role="switch"]',
+    );
+    if (!found) throw new Error("Missing switch");
+    return found;
+  };
+  expect(project().checked).toBe(true);
+  await act(async () => {
+    project().click();
+    await vi.waitFor(() => {
+      expect(bodies).toHaveLength(1);
+    });
+  });
+  api.eject(middleware);
+  const rule = SETTINGS.rules[0];
+  if (!rule) throw new Error("Missing rule");
+  expect(bodies[0]).toEqual({
+    timezone: SETTINGS.timezone,
+    quiet_start: SETTINGS.quiet_start,
+    quiet_end: SETTINGS.quiet_end,
+    digest: SETTINGS.digest,
+    digest_hour: SETTINGS.digest_hour,
+    rule_channels: { [rule.name]: [] },
+  });
 });

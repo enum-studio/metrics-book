@@ -25,6 +25,6 @@ In Settings, under Notifications, pick your default channels: the inbox, email o
 
 The delivery schedule sends each alert as it fires, or one daily digest at the hour you choose. Quiet hours hold them back at night.
 
-## Your team's alerts reach you too
+## Turn an alert off for yourself
 
-An alert your team set up has a "Notify me" switch, so you can turn it off for yourself without turning it off for the team.
+Settings, under Alert rules, lists the alerts you made, your teams' alerts and your company's. Each has a switch. Turning it off stops that alert from reaching you, and nobody else.
