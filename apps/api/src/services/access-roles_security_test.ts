@@ -103,11 +103,12 @@ it("says what each role opens by itself, as the policies decide it", async () =>
     "viewer",
     "ops_reader",
     "sales",
+    // Held by somebody, so before the roles nobody holds.
+    "held_role",
+    "pii_reader",
     "board_member",
     "finance_viewer",
-    "held_role",
     "order_editor",
-    "pii_reader",
   ]);
   expect(answer).toMatchObject({
     datasets: 3,
@@ -517,7 +518,7 @@ it("describes a bounded number of roles, the core's own and the held first, and 
     `insert into access_assignment (domain, provider, roles, state, created_by)
      select 'n' || n || '.example', 'dev', array['a' || n], 'active', 'test'
        from generate_series(1, $1::int) as n`,
-    [ROLE_LIMIT - 7],
+    [ROLE_LIMIT - 6],
   );
   const none: Authorizer = {
     ...createAuthorizer(cerbosUrl()),
@@ -534,6 +535,6 @@ it("describes a bounded number of roles, the core's own and the held first, and 
   ]);
   // A role in use is never left out for one nobody holds.
   const names = answer.roles.map(({ role }) => role);
-  expect(names).toContain("held_role");
-  expect(names).not.toContain("order_editor");
+  expect(names.slice(-2)).toEqual(["held_role", "pii_reader"]);
+  expect(names).not.toContain("board_member");
 });
