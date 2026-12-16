@@ -27,6 +27,7 @@ from metrics_book.project.domains import (
     load_domains,
     tag_domains,
 )
+from metrics_book.project.inputs import definition_inputs
 from metrics_book.project.labels import access_tags
 from metrics_book.project.syncs import FILE as SYNCS_FILE
 from metrics_book.project.syncs import parse_syncs, safe_input
@@ -257,7 +258,7 @@ def who_may_see(root: Path, dataset: str) -> str:
     if policy.get("resource") != "dataset" or policy.get("version") != "default":
         return fallback
     # Other dataset policies can override this one. Their audience stays in Cerbos.
-    for other in sorted((root / "access/policies").rglob("*")):
+    for other in sorted(definition_inputs(root, "access/policies")):
         if other != path and other.suffix in (".yaml", ".yml", ".json"):
             extra = parse_yaml(str(other), other.read_text())
             if (
@@ -418,7 +419,7 @@ def metric_documentation(root: Path) -> dict[str, dict[str, object]]:
     )
     edges: list[dict[str, Any]] = []
     roots: set[str] = set()
-    for path in sorted((semantic / "metric_tree").rglob("metric_tree.yml")):
+    for path in sorted(definition_inputs(root, f"{SEMANTIC_FOLDER}/metric_tree")):
         tree = parse_yaml(str(path), path.read_text())
         edges.extend(tree["edges"])
         roots.update(tree["roots"])
