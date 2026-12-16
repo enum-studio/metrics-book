@@ -158,12 +158,11 @@ const show = async (
   points: MapPoint[] = VISITED,
   { address = "", version = STREETS.version, opens, seed }: Setting = {},
 ) => {
+  const inputs = { ...INPUTS, ...(opens === undefined ? {} : { opens }) };
   const opened = await openAt(`/pages/sales/overview${address}`, (client) => {
     client.setQueryData(pageQuery(PAGE.path).queryKey, {
       ...PAGE,
-      sections: [
-        { blocks: [{ map: { ...INPUTS, opens } }] },
-      ] as Page["sections"],
+      sections: [{ blocks: [{ map: inputs }] }] as Page["sections"],
     });
     client.setQueryData(streetsQuery.queryKey, { ...STREETS, version });
     const put = (
@@ -172,7 +171,7 @@ const show = async (
       data: MapAnswer,
     ) =>
       client.setQueryData(
-        mapQuery(ref, INPUTS, FILTERS, null, period).queryKey,
+        mapQuery(ref, inputs, FILTERS, null, period).queryKey,
         data,
       );
     put(VISITS, "current", answer(points));
