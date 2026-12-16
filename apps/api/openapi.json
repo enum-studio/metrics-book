@@ -44877,46 +44877,120 @@
                       },
                       "filters": {
                         "items": {
-                          "additionalProperties": false,
-                          "properties": {
-                            "aggregation": {
-                              "maxLength": 64,
-                              "minLength": 1,
-                              "type": "string"
-                            },
-                            "field": {
-                              "maxLength": 1024,
-                              "minLength": 1,
-                              "type": "string"
-                            },
-                            "modifier": {
-                              "maxLength": 64,
-                              "minLength": 1,
-                              "type": "string"
-                            },
-                            "operator": {
-                              "maxLength": 64,
-                              "minLength": 1,
-                              "type": "string"
-                            },
-                            "values": {
-                              "items": {
-                                "anyOf": [
-                                  {
-                                    "maxLength": 100000,
-                                    "type": "string"
+                          "anyOf": [
+                            {
+                              "additionalProperties": false,
+                              "properties": {
+                                "aggregation": {
+                                  "maxLength": 64,
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "field": {
+                                  "maxLength": 1024,
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "modifier": {
+                                  "maxLength": 64,
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "operator": {
+                                  "maxLength": 64,
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "values": {
+                                  "items": {
+                                    "anyOf": [
+                                      {
+                                        "maxLength": 100000,
+                                        "type": "string"
+                                      },
+                                      {
+                                        "type": "boolean"
+                                      }
+                                    ]
                                   },
-                                  {
-                                    "type": "boolean"
-                                  }
-                                ]
+                                  "maxItems": 1000,
+                                  "type": "array"
+                                }
                               },
-                              "maxItems": 1000,
-                              "type": "array"
+                              "required": ["field", "operator", "values"],
+                              "type": "object"
+                            },
+                            {
+                              "additionalProperties": false,
+                              "properties": {
+                                "or": {
+                                  "items": {
+                                    "additionalProperties": false,
+                                    "properties": {
+                                      "filters": {
+                                        "items": {
+                                          "additionalProperties": false,
+                                          "properties": {
+                                            "aggregation": {
+                                              "maxLength": 64,
+                                              "minLength": 1,
+                                              "type": "string"
+                                            },
+                                            "field": {
+                                              "maxLength": 1024,
+                                              "minLength": 1,
+                                              "type": "string"
+                                            },
+                                            "modifier": {
+                                              "maxLength": 64,
+                                              "minLength": 1,
+                                              "type": "string"
+                                            },
+                                            "operator": {
+                                              "maxLength": 64,
+                                              "minLength": 1,
+                                              "type": "string"
+                                            },
+                                            "values": {
+                                              "items": {
+                                                "anyOf": [
+                                                  {
+                                                    "maxLength": 100000,
+                                                    "type": "string"
+                                                  },
+                                                  {
+                                                    "type": "boolean"
+                                                  }
+                                                ]
+                                              },
+                                              "maxItems": 1000,
+                                              "type": "array"
+                                            }
+                                          },
+                                          "required": [
+                                            "field",
+                                            "operator",
+                                            "values"
+                                          ],
+                                          "type": "object"
+                                        },
+                                        "maxItems": 100,
+                                        "minItems": 1,
+                                        "type": "array"
+                                      }
+                                    },
+                                    "required": ["filters"],
+                                    "type": "object"
+                                  },
+                                  "maxItems": 1000,
+                                  "minItems": 1,
+                                  "type": "array"
+                                }
+                              },
+                              "required": ["or"],
+                              "type": "object"
                             }
-                          },
-                          "required": ["field", "operator", "values"],
-                          "type": "object"
+                          ]
                         },
                         "maxItems": 100,
                         "type": "array"

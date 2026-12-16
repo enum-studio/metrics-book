@@ -69,6 +69,7 @@ const theme: ChartTheme = {
     border: "var(--mb-border)",
   },
   lines: { current: 2, previous: 1 },
+  font: "sans-serif",
   echarts: {},
 };
 it("keeps container order, entity colours, missing readings and chain-run bands", () => {

@@ -261,7 +261,8 @@ export function catalogTreeAnswer(
           name: row.name,
           label: row.label,
           kind: row.kind,
-          group: attrs.group,
+          // Only a term's file declares a folder.
+          group: row.kind === "term" ? attrs.group : null,
           domain: attrs.domain,
           related_metrics: row.related_metrics.filter((metric) =>
             visibleReferences.has(metric),

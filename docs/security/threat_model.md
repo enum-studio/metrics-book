@@ -725,10 +725,33 @@ file and grants no read or write operation.
   for a term as well, and for no other kind. `getDataset` also gives the
   rest of a dimension's description, but not of one a dataset's file declares:
   every dataset that lists its model sees that dimension, and its text was
-  written for one dataset's readers. The MCP tool `get_dataset` only leaves
-  things out of that answer, and names a field the caller may not see in
-  `not_found`, the same as one that does not exist.
-  Tests: `tools_security_test.ts`, `catalog_security_test.ts`.
+  written for one dataset's readers. `getTerm` follows the same rule for a
+  dimension tagged `term`: one a dataset's file declares answers its summary,
+  at most 240 characters, as its definition too. Both read the catalog's
+  `defined_in_dataset`, and only an explicit `false` gives the whole text. Its
+  name, label, summary, aliases, domain and labels do reach every reader of the
+  model, since they are how the dimension is listed and found. The aliases are
+  the `**Aliases:**` line alone, never the prose below it
+  (`stack/runner/tests/catalog/test_semantic.py`).
+  Every list reads the rule from one place, `isOneDatasetsDimension` in
+  `catalog-shapes.ts`. `getDataset`, search, lineage and `getLabel` show such a
+  dimension by its catalog summary, and by nothing when it has none, never by
+  its description. `describeDataset`, which no route or tool calls, does the
+  same and gives no text for a field the catalog lacks. Search indexes and
+  embeds its names, labels, aliases, lineage and the 240 characters of summary
+  a list can show, so a search does not find it by any other word of its
+  description. `description_text_rule` in the catalog job's input hash makes the
+  first sync after a change of these rules rewrite the index, also for a project
+  whose files did not change. The catalog
+  keeps only `**Not the same as:**` and `**Aliases:**` of the sections in a
+  description that is not a metric's: no other label becomes a catalog
+  attribute. The catalog tree gives a folder (`group`) to terms alone.
+  The MCP tool `get_dataset` only leaves things out of what `getDataset`
+  answers, and names a field the caller may not see in `not_found`, the same as
+  one that does not exist.
+  Tests: `tools_security_test.ts`, `catalog_security_test.ts`,
+  `catalog-tree_security_test.ts`,
+  `stack/runner/tests/catalog/metric_links_security_test.py`.
 - A dbt model's `manifest.primary_key` names columns, so the lineage answer
   gives it only when the caller sees every column of it, and null otherwise.
   Test: `lineage-manifest_security_test.ts`.
@@ -1110,6 +1133,10 @@ file and grants no read or write operation.
   that arrive, so a chunked body and a `Content-Length` that understates the
   body get 413 `body_too_large` at the first byte over, before any route
   reads it; a `Content-Length` over the limit is refused unread.
+  Inside that limit a query holds at most 10,000 `or` groups, filters and
+  values inside them together, counted before the schema reads them
+  (`apps/api/src/semantic/query-input.ts`): its own limits multiply, and a
+  refused megabyte of nested filters held more memory than the api has.
 - Rate limits per address on sign-in, token and device routes, Better Auth's,
   counted in the `rate_limit` table (below, B2) and answered 429
   `rate_limited` with `Retry-After` in whole seconds. The address comes only
@@ -3551,7 +3578,7 @@ explicit list (`and`, `or`, `not`, `in`, `is`, `between`, and `like`and`ilike` o
 Postgres raised "LIKE pattern must not end with escape character" on the
 lines scan before the rule's join), structured filter operators on an
 explicit list (pattern operators only with values holding no backslash),
-the pipe and the functions that cannot raise on a stored value
+in an `or` filter's groups as anywhere, the pipe and the functions that cannot raise on a stored value
 (`ROW_SAFE_FUNCTIONS`in`apps/api/src/semantic/row-scoped-aql.ts`: the
 aggregates, which run after the rules limit their rows, the date grains,
 the metric modifiers, `interval`up to 1000 years summed over the whole
@@ -5275,7 +5302,8 @@ passthrough_not_allowed` with the field and the function, after Cerbos and
   median included. No aggregate may be filtered or sorted on while the query
   names a field with such a masked tag, unless the tag's `aggregates` is
   `allowed`. A name counts in the AQL and in the parts of the structured input
-  anfra reads as AQL, never in a filter's values. It counts at the end of a
+  anfra reads as AQL, an `or` filter's groups included, never in a filter's
+  values. It counts at the end of a
   longer word too, unless that word is itself a listed field joined by an
   underscore (`plan_x` is no `x`); a field of another model with the same name
   counts, which masks more. One ad hoc measure takes neither: a listed metric
@@ -5292,8 +5320,8 @@ passthrough_not_allowed` with the field and the function, after Cerbos and
   `is` filters on a plain `model.field`, with a value and no modifier or
   aggregation, and an export's pinned periods of one date field as a
   condition. Each of their fields adds its tags as a field of the `where`
-  does. Any other operator or condition, a sort or a date drill keeps the
-  wider rule. A condition or filter on a field the catalog does not list,
+  does. Any other operator or condition, an `or` filter, a sort or a date
+  drill keeps the wider rule. A condition or filter on a field the catalog does not list,
   whose tag does not fit or sits on no column it reads adds every tag of its
   model and the ad hoc ones. The plan's proof runs on it unchanged, so a
   filter on a masked column is refused as before. Under a row rule the row
@@ -7021,7 +7049,7 @@ guard in Phase 7.
     misparses, for the writer and the lister alike. A step already had anfra's
     DuckDB parse its Parquet, in the same read-only container; the native file
     reader is other code in the same library. The worker's checks run on the
-    pinned DuckDB 1.5.6, the version anfra 0.25.1 runs too. The file is in
+    pinned DuckDB 1.5.6, the version anfra 0.26.0 runs too. The file is in
     DuckDB's 1.5 format, and a test refuses a format newer than the version
     anfra's probe recorded.
   - The record holds the copy's size and SHA-256, worked out over the bytes the

@@ -23,7 +23,7 @@ NAMES = set(re.findall(r'^\s+"?([\w ]+?)"?: "', WORKS_WITH, flags=re.M))
 PAGES = [
     "/build/",
     "/read/",
-    "/read/dashboards/",
+    "/read/data-apps/",
     "/read/goals/",
     "/read/catalog/",
     "/read/guides/",
@@ -43,7 +43,6 @@ PAGES = [
     "/ask/mcp/",
     "/ask/cli/",
     "/ask/api/",
-    "/ask/apps/",
     "/ask/frontend/",
     "/ask/syncs/",
 ]

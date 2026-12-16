@@ -1,0 +1,387 @@
+---
+// The Data apps page, for a team lead who needs a tool for one job and for
+// whoever picks their BI tool: what a data app is, three from the sample shop,
+// how it differs from a dashboard, what a reader can do in one, and the two
+// ways to build one. It took the place of /read/dashboards/ and /ask/apps/ on
+// 16 December 2026; nginx.conf sends both here. The word dashboard stays in the
+// section that compares the two, its question and the search description.
+//
+// A data app is a page in pages/ or an HTML file in semantic/apps/, and the
+// two can do different things: a page saves records and opens other pages; an
+// HTML app does neither (mb help reports, "What a report or custom block cannot
+// do"). Never promise for one what only the other does.
+//
+// The jobs are the about: rows of the sample project's pages. The files are
+// examples/ecommerce, shortened. The HTML sample is the Executive flash report
+// of the test reports, stack/testkit/fixtures/reports/ecommerce/executive/.
+// test_product_pages.py holds both against the files.
+import Closing from "../../components/Closing.astro";
+import Page from "../../components/Page.astro";
+import ReorderTool from "../../components/ReorderTool.astro";
+import Code from "../../components/ask/Code.astro";
+import KeyRows from "../../components/ask/KeyRows.astro";
+import Ways from "../../components/ask/Ways.astro";
+import CardGrid from "../../components/product/CardGrid.astro";
+import Faq from "../../components/product/Faq.astro";
+import FeatureCard from "../../components/product/FeatureCard.astro";
+import Follow from "../../components/product/Follow.astro";
+import Lead from "../../components/product/Lead.astro";
+import ProductHero from "../../components/product/ProductHero.astro";
+import SecurityGrid from "../../components/product/SecurityGrid.astro";
+import SmallFeature from "../../components/product/SmallFeature.astro";
+import WorksWith from "../../components/product/WorksWith.astro";
+import { SHOT_THEMES } from "../../lib/shots";
+import { LINKS } from "../../links";
+
+const title = "Data apps: small apps built for one team's job | Metrics Book";
+const description =
+  "A data app is a small app for one team's job, on the metrics your company agreed on. Your agent builds it, and checks test it first. See how it differs from a dashboard.";
+
+// Each job is the about: of a page in examples/ecommerce/pages.
+const jobs = [
+  {
+    app: "Orders",
+    team: "the warehouse",
+    question: "Which orders are still waiting to be sent?",
+    decision: "Which orders to handle first.",
+    action: "The warehouse sends the oldest open orders and notes what holds the others back.",
+  },
+  {
+    app: "Inventory",
+    team: "the buyer",
+    question: "Is money tied up in stock that does not sell, while other products run out?",
+    decision: "What to reorder and what to clear.",
+    action: "The buyer reorders what runs out and marks down dead stock.",
+  },
+  {
+    app: "Order details",
+    team: "customer service",
+    question: "What happened with this order?",
+    decision: "Whether the customer needs an answer or a refund.",
+    action: "Customer service leaves a note with what was agreed.",
+  },
+] as const;
+
+const ways = [
+  {
+    name: "A dashboard",
+    rows: ["For watching a set of numbers", "The same charts for everyone", "You act on them somewhere else"],
+  },
+  {
+    name: "An internal tool built by hand",
+    rows: ["For one team's job", "Any screen you want", "Its own SQL for every number"],
+  },
+  {
+    name: "A data app",
+    rows: ["For one team's job", "The screen that job needs", "The metrics and access rules you already have"],
+    ours: true,
+  },
+] as const;
+
+const shell = `filters:
+  - { name: <b>period</b>, kind: period, default: year_to_date }
+  - { name: <b>compare</b>, kind: compare, default: prior_year }
+  - name: <b>channel</b>
+    dimension: fct_orders_base__orders.channel`;
+
+const orders = `- <b>table</b>:
+    rows: fct_orders_base__orders.order
+    columns:
+      - dimension: order_number
+      - dimension: fulfillment_status
+      - number_of_orders
+      - total_net_sales_excl_vat
+      - record: order_note
+        show: latest
+    search: true
+    csv: true
+    <b>link: operations/[order]</b>
+    <b>actions</b>:
+      - add_order_note`;
+
+const commands = `<span class="p">$</span> mb page add stock/reorder \\
+    --title "Reorder planner" \\
+    --question "What runs out first?" \\
+    --decision "What to order this week." \\
+    --action "The buyer places the order." --json
+<span class="p">$</span> mb check
+<span class="p">$</span> mb page preview stock/reorder --png \\
+    --theme dark --out reorder.png --json`;
+
+const query = `const app = Anfra.createApp({ title: "Executive flash" });
+const netSalesByMonth = app.createQuery("netSalesByMonth", {
+  dataset: "ecommerce_sales",
+  aql: \`
+  explore {
+    dimensions { period: dim_ecommerce_high_level__dates.calendar_date | month() }
+    measures {
+      <b>value: total_net_sales_excl_vat,</b>
+      plan: plan_total_net_sales_excl_vat,
+    }
+    sorts { period asc }
+  }
+\`,
+});`;
+
+const pageRows = [
+  ["Made of", "ready blocks, and your own charts and tools in JavaScript"],
+  ["Saves", "what your team writes, such as a note on an order"],
+  ["Opens", "the page behind a row, such as one order"],
+  ["Exports", "PDF, PowerPoint, Markdown and table CSV"],
+] as const;
+
+const htmlRows = [
+  ["Made of", "one HTML file, laid out any way you like"],
+  ["Answers", "what-if questions, as you change the inputs"],
+  ["Saves", "nothing; it only reads your metrics"],
+  ["Opens", "no other page; details open inside the app"],
+  ["Good for", "a planner or a flash report with its own layout"],
+] as const;
+
+const formats = ["Present mode", "Markdown", "PDF", "PowerPoint", "Table CSV"];
+
+const faq = [
+  {
+    q: "Do I have to write code?",
+    a: "No. Tell your agent the job: the question, the decision and who acts on it. It writes the app in your project, <code>mb check</code> tests it, and it goes live when a person merges it.",
+  },
+  {
+    q: "Which of the two kinds should I start with?",
+    a: "A page. It has ready blocks, it can save what your team writes, and one row can open the next page. Pick an HTML app when the job needs a layout that blocks cannot give you and nothing has to be saved.",
+  },
+  {
+    q: "Can I still have a page that only shows how we are doing?",
+    a: "Yes. Management overview in the demo is one: headline numbers and net sales by month. It is a page like any other, on the same metrics.",
+  },
+  {
+    q: "Can an app show someone more than they may see?",
+    a: "No. Opening an app never grants data. Each query runs with the reader's own access, so two people can open one app and each sees only their part.",
+  },
+  {
+    q: "Will two apps ever show a different net sales?",
+    a: "Not for the same period and filters. No app holds SQL of its own. Each names its metrics, and every metric is defined once in your project.",
+  },
+  {
+    q: "Does the sample project include an HTML app?",
+    a: "Not yet. Its apps are all pages. The HTML sample on this page is the Executive flash report from Metrics Book's own test reports.",
+  },
+];
+---
+
+<Page title={title} description={description} path="/read/data-apps/">
+  <ProductHero eyebrow="Data apps" title="Give every team an app built for its job" link={{ label: "Build a data app", href: LINKS.pagesGuide }}>
+    A data app answers one team's question, helps it decide and shows what to do next. Your coding agent, such as Claude Code or Codex, builds it on the metrics your company agreed on, so net sales is the same number in every app.
+    <div class="card tool" slot="show">
+      <ReorderTool />
+      <p class="cap">An illustration with made-up products. Its three metrics are in the sample project.</p>
+    </div>
+  </ProductHero>
+
+  <Lead id="jobs" title="Every app starts with a job to do">
+    Write down the question, the decision it helps with and who acts on it. Your agent builds from there. These three are open in the live demo.
+    <Follow slot="thread"><code>total_net_sales_excl_vat</code> stands beside each order in the Orders app</Follow>
+    <div class="jobs" slot="show">
+      {
+        jobs.map((job) => (
+          <article class="card job">
+            <p class="file-name">
+              <b>{job.app}</b>, for {job.team}
+            </p>
+            <dl>
+              <dt>Question</dt>
+              <dd class="ask">{job.question}</dd>
+              <dt>Decision</dt>
+              <dd>{job.decision}</dd>
+              <dt>Action</dt>
+              <dd>{job.action}</dd>
+            </dl>
+          </article>
+        ))
+      }
+    </div>
+  </Lead>
+
+  <Lead id="dashboard" title="How is this different from a dashboard?">
+    A dashboard shows you the numbers. A data app takes you through the job those numbers are for. In the Orders app, the warehouse finds an open order, opens it and writes down what holds it back.
+    <Ways slot="show" ways={ways} />
+  </Lead>
+
+  <CardGrid id="features" title="Finish the job on the same screen" columns={2}>
+    <Fragment slot="intro">Each part is a few lines in a page's file. Your agent writes them, and you review the change.</Fragment>
+    <FeatureCard id="rows" title="Act on the row in front of you">
+      Open an order, read the last note and add your own. People see the actions their role allows, and the public demo is read only.
+      <Code slot="show" name="pages/operations/orders.yml, shortened" html={orders} />
+    </FeatureCard>
+    <FeatureCard id="draw" title="Draw the screen the job needs">
+      Start from ready tiles, tables, maps and trends. When none of them fits, a small script in your project draws its own.
+      <figure class="card chart" slot="show">
+        {
+          SHOT_THEMES.map((theme) => (
+            <picture class={theme.class}>
+              <source type="image/avif" srcset={`/shots/stepchart${theme.suffix}-460.avif 460w, /shots/stepchart${theme.suffix}-920.avif 920w`} sizes="(max-width: 959px) 80vw, 460px" />
+              <img
+                src={`/shots/stepchart${theme.suffix}-460.webp`}
+                srcset={`/shots/stepchart${theme.suffix}-460.webp 460w, /shots/stepchart${theme.suffix}-920.webp 920w`}
+                sizes="(max-width: 959px) 80vw, 460px"
+                width="920"
+                height="690"
+                loading="lazy"
+                decoding="async"
+                alt="The Monthly net sales chart in the live demo, drawn as steps, against the year before."
+              />
+            </picture>
+          ))
+        }
+        <figcaption>Net sales by month, drawn by <code>blocks/step_chart.js</code></figcaption>
+      </figure>
+    </FeatureCard>
+    <FeatureCard id="filters" title="Pick the period once, for every page">
+      Choose a period, a comparison or a channel, and it stays with you on the next page that uses it. The choices are set in one file.
+      <Code slot="show" name="shell.yml, shortened" html={shell} />
+    </FeatureCard>
+    <FeatureCard id="exports" title="Take it to the meeting">
+      Present a page on screen, or download it. Each file holds only what you may see.
+      <div class="card formats" slot="show">
+        <p class="file-name">Export, on every page</p>
+        <ul>{formats.map((format) => <li>{format}</li>)}</ul>
+      </div>
+    </FeatureCard>
+  </CardGrid>
+
+  <CardGrid id="kinds" title="Two ways to build one" columns={2}>
+    <Fragment slot="intro">Both ask for your metrics by name, never for tables. mb check tests every query before anyone opens the app.</Fragment>
+    <FeatureCard id="page" title="A page, for most jobs">
+      A short file that names its metrics and blocks. Start here.
+      <div slot="show" class="stack">
+        <KeyRows name="A page, in pages/" rows={pageRows} code="none" />
+        <Code terminal name="Adding, checking and previewing a page with mb" html={commands}>
+          The job comes first: the question, the decision and who acts.
+        </Code>
+      </div>
+    </FeatureCard>
+    <FeatureCard id="html" title="An HTML app, when the layout is the point">
+      One web page of your own, built with anfra's Data App kit.
+      <div slot="show" class="stack">
+        <KeyRows name="An HTML app, in semantic/apps/" rows={htmlRows} code="none" />
+        <Code name="semantic/apps/executive/flash.html, shortened" html={query}>
+          From the Executive flash report in Metrics Book's own test reports.
+        </Code>
+      </div>
+    </FeatureCard>
+  </CardGrid>
+
+  <CardGrid id="more" columns={4}>
+    <SmallFeature icon="team" title="Find your team's apps">Sidebar groups show each team the pages meant for it.</SmallFeature>
+    <SmallFeature icon="home" title="Start on what you need">Admins pin pages, metrics and reports to a team's home.</SmallFeature>
+    <SmallFeature icon="user" title="Know who to ask">An HTML app names its owner and the roles that may open it.</SmallFeature>
+    <SmallFeature icon="phone" title="Use a page on a phone">Below 1024px a page stacks into one column.</SmallFeature>
+  </CardGrid>
+
+  <WorksWith
+    items={[
+      { name: "anfra", role: "Answers every number, and makes the Data App kit" },
+      { name: "Claude Code", role: "Writes and checks apps" },
+      { name: "Codex", role: "Writes and checks apps" },
+      { name: "Cursor", role: "Writes and checks apps" },
+      { name: "Cerbos", role: "Decides every query an app sends" },
+      { name: "GitHub", role: "Reviews each change" },
+    ]}
+  />
+
+  <SecurityGrid />
+
+  <Faq items={faq} />
+
+  <Closing />
+</Page>
+
+<style>
+  .tool {
+    width: 100%;
+    padding: var(--space-4);
+  }
+  .tool :global(.reorder) {
+    padding: var(--space-1) var(--space-1) 0;
+    box-shadow: none;
+  }
+  .tool .cap {
+    margin: var(--space-3) var(--space-1) 0;
+    font-size: var(--type-meta);
+  }
+  .jobs {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: var(--space-4);
+  }
+  .job .file-name b {
+    font-weight: 600;
+    color: var(--ink);
+  }
+  .job dl {
+    margin: 0;
+    padding: var(--space-4) var(--space-4) var(--space-5);
+  }
+  .job dt {
+    font-size: var(--type-meta);
+    color: var(--ink-3);
+  }
+  .job dd {
+    margin: 2px 0 var(--space-4);
+    font-size: var(--type-ui);
+    line-height: 1.5;
+    color: var(--ink-2);
+  }
+  .job dd:last-child {
+    margin-bottom: 0;
+  }
+  .job .ask {
+    font-size: var(--type-body);
+    font-weight: 500;
+    color: var(--ink);
+    text-wrap: pretty;
+  }
+  .stack {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+  }
+  .chart {
+    margin: 0;
+    padding: 14px;
+  }
+  .chart img {
+    display: block;
+    width: 100%;
+    height: auto;
+  }
+  .chart figcaption {
+    margin-top: var(--space-2);
+    font-size: var(--type-meta);
+  }
+  .chart code {
+    font-size: 12px;
+  }
+  .formats ul {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+    margin: 0;
+    padding: var(--space-4);
+    list-style: none;
+  }
+  .formats li {
+    display: inline-flex;
+    align-items: center;
+    min-height: 36px;
+    padding: 0 var(--space-4);
+    border-radius: var(--radius-pill);
+    background: var(--raised);
+    color: var(--ink);
+    font-size: var(--type-ui);
+  }
+  @media (max-width: 959px) {
+    .jobs {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+</style>

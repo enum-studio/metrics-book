@@ -253,7 +253,7 @@ holds them. From a report's own code, against a local listener behind an
 | `font-src <origin>/brand/fonts/`: a cookie-less GET of a font the api serves | blocked | blocked | blocked |
 
 The last row is what the route's policy alone would leave open towards the api:
-a cookie-less GET of a font path. The policy SDK 0.25.1 writes inside the frame
+a cookie-less GET of a font path. The policy SDK 0.26.0 writes inside the frame
 does not name that folder, so the request is never sent
 (`apps/web/src/reports/fonts_security_test.ts`). Should an SDK version name it,
 the request carries no rows beyond what fits in the name it asks for, and the

@@ -644,6 +644,203 @@ it.each([true, null, "false"])(
   },
 );
 
+it.each(["true", "null", '"false"', "0", undefined, "false"])(
+  "gives a dimension that is a term to its model's other readers by its summary alone when defined_in_dataset is %s",
+  async (declared) => {
+    // finance lists the model too; the text is in the file of sales.
+    await fixture.db.query(
+      "update catalog_node set datasets = array[$2, $3], description = 'A band. Cut at 12 percent.', attrs = (attrs - 'defined_in_dataset') || jsonb_build_object('summary', 'A band.', 'aliases', jsonb_build_array('band'), 'not_the_same_as', 'The band cut at 12 percent.') || $4::jsonb where id = $1",
+      [
+        fixture.id.channel,
+        fixture.sales,
+        fixture.finance,
+        declared === undefined ? "{}" : `{"defined_in_dataset": ${declared}}`,
+      ],
+    );
+    const ask = () =>
+      service().getTerm(caller(["finance_viewer"]), {
+        name: fixture.id.channel,
+      });
+    const answer = await ask();
+    expect(answer).toMatchObject({
+      id: fixture.id.channel,
+      kind: "dimension",
+      summary: "A band.",
+      definition:
+        declared === "false" ? "A band. Cut at 12 percent." : "A band.",
+      aliases: ["band"],
+      related_metrics: [],
+    });
+    if (declared === "false") return;
+    // No other field carries the rest of the text.
+    expect(JSON.stringify(answer)).not.toContain("12 percent");
+    // A sentence that never ends is cut where every list of it is.
+    await fixture.db.query(
+      "update catalog_node set attrs = attrs || jsonb_build_object('summary', $2::text) where id = $1",
+      [fixture.id.channel, "x".repeat(300)],
+    );
+    const long = await ask();
+    expect(long.summary).toBe("x".repeat(240));
+    expect(long.definition).toBe("x".repeat(240));
+    // Without a summary the text is not read in its place.
+    await fixture.db.query(
+      "update catalog_node set attrs = attrs - 'summary' where id = $1",
+      [fixture.id.channel],
+    );
+    expect(await ask()).toMatchObject({ summary: null, definition: null });
+  },
+);
+
+/** Every list that shows a dimension by its summary, as a reader of its model. */
+async function listedSummaries(label: string) {
+  const reader = caller(["sales_viewer"]);
+  const dataset = await service().getDataset(reader, { name: fixture.sales });
+  const found = await wordSearch().search(reader, { query: "lookalike" });
+  const labelled = await service().getLabel(reader, { name: label });
+  const walks = await Promise.all(
+    [false, true].map((expanded) =>
+      service().traceLineage(reader, {
+        node: fixture.id.channel,
+        direction: "up",
+        level: "column",
+        depth: 1,
+        expanded,
+      }),
+    ),
+  );
+  const own = <T extends { id: string }>(items: readonly T[]) => {
+    const item = items.find(({ id }) => id === fixture.id.channel);
+    if (item === undefined) throw new Error("the dimension is not listed");
+    return item;
+  };
+  return {
+    answers: [dataset, found, labelled, ...walks],
+    summaries: [
+      own(dataset.dimensions).summary,
+      own(found.anchors).summary,
+      own(labelled.resources).summary ?? "",
+      ...walks.map((walk) => {
+        const node = own(walk.nodes.filter((each) => each.kind === "node"));
+        return node.description;
+      }),
+    ],
+  };
+}
+
+it.each(["true", "null", '"false"', "0", undefined, "false"])(
+  "lists a dimension by its description only when the model declares it, with defined_in_dataset %s",
+  async (declared) => {
+    const label = `${fixture.prefix}_topic`;
+    await fixture.db.query(
+      "insert into catalog_label (name, description, applies_when) values ($1, 'A topic.', 'Label it.')",
+      [label],
+    );
+    const write = (description: string, attrs: object) =>
+      fixture.db.query(
+        "update catalog_node set search_text = 'lookalike', description = $2, attrs = (attrs - 'defined_in_dataset' - 'summary') || $3::jsonb || $4::jsonb where id = $1",
+        [
+          fixture.id.channel,
+          description,
+          JSON.stringify({ labels: [label], ...attrs }),
+          declared === undefined ? "{}" : `{"defined_in_dataset": ${declared}}`,
+        ],
+      );
+    const whole = "Cut at 12 percent.";
+    // No summary, or a null one: only the model's own dimension gives its text.
+    for (const attrs of [{}, { summary: null }]) {
+      await write(`${whole} A band.`, attrs);
+      const { answers, summaries } = await listedSummaries(label);
+      if (declared === "false") {
+        for (const summary of summaries) expect(summary).toContain(whole);
+        continue;
+      }
+      expect(summaries).toEqual(["", "", "", "", ""]);
+      expect(JSON.stringify(answers)).not.toContain("12 percent");
+    }
+    if (declared === "false") return;
+    // A summary that is not the description's first sentence is still the one
+    // every list gives.
+    await write(`**Rule:** ${whole}`, { summary: "A band." });
+    const { answers, summaries } = await listedSummaries(label);
+    expect(summaries).toEqual(Array(5).fill("A band."));
+    expect(JSON.stringify(answers)).not.toContain("12 percent");
+  },
+);
+
+it.each(["true", "null", undefined, "false"])(
+  "describes a dimension of the dataset by the same rule when defined_in_dataset is %s",
+  async (declared) => {
+    const unused = () =>
+      Promise.reject(new Error("the test does not use this"));
+    const [model, name] = fixture.id.channel
+      .replace("dimension:", "")
+      .split(".") as [string, string];
+    const field = (of: string) => ({
+      fqn: `${model}.${of}`,
+      name: of,
+      role: "dimension" as const,
+      type: "text",
+      hidden: false,
+      description: "A band. Cut at 12 percent.",
+    });
+    const queries = createQueryService({
+      ui: DEFAULT_UI,
+      pool: fixture.pool as unknown as pg.Pool,
+      results: createQueryResultStore(api),
+      engine: {
+        timeoutMs: 30_000,
+        weekStarts: "monday",
+        show: () =>
+          Promise.resolve({
+            object: {
+              kind: "dataset" as const,
+              fqn: fixture.sales,
+              name: fixture.sales,
+              models: [
+                {
+                  fqn: model,
+                  name: model,
+                  // The catalog does not know the second one.
+                  fields: [field(name), field("uncatalogued")],
+                },
+              ],
+            },
+            diagnostics: [],
+          }),
+        query: unused,
+        queryRows: unused,
+        compile: unused,
+        lineage: unused,
+        search: unused,
+        validate: unused,
+        status: unused,
+      },
+      authorizer: cerbos,
+      catalog: fixture.datasetCatalog,
+      audit: createAuditLog(auditPool, api),
+      limiter: createRateLimiter(api, { limit: 1000, windowSeconds: 86400 }),
+      publicBaseUrl: new URL(BASE),
+    });
+    await fixture.db.query(
+      "update catalog_node set attrs = (attrs - 'defined_in_dataset') || '{\"summary\": \"A band.\"}' || $2::jsonb where id = $1",
+      [
+        fixture.id.channel,
+        declared === undefined ? "{}" : `{"defined_in_dataset": ${declared}}`,
+      ],
+    );
+    const answer = await queries.describeDataset(
+      caller(["sales_viewer"]),
+      fixture.sales,
+    );
+    expect(
+      answer.models?.[0]?.fields.map(({ description }) => description),
+    ).toEqual([
+      declared === "false" ? "A band. Cut at 12 percent." : "A band.",
+      undefined,
+    ]);
+  },
+);
+
 type Dataset = "sales" | "eu" | "finance";
 
 it("redacts hidden metric keys in lower, title and upper case", async () => {
