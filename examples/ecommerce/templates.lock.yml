@@ -30,7 +30,7 @@ templates:
       pages/operations/city/[city].yml: a28b2c8abae80611c8948eb8ba4b4a8475a306f6fcf458043f22218919b84fa5
       pages/operations/city/[city]/orders.yml: d7d330263ea14d2c56a7683b8543dfeb2f7191f956f2d899fc44c8139e718854
       pages/operations/deliveries.yml: 59477d0b0506a239d50f9ae65d74184e11b24ae395dc4d8ff1e838bb68b530f7
-      pages/operations/follow-ups.yml: 94b69d726e8508939dbe7138631a6efdce204a8d9931dc4fcfbf1e8121ee871a
+      pages/operations/follow-ups.yml: b797e85303e3def21871b82fae948ba80592c52e40b54e05e204230303b0394a
       pages/operations/orders.yml: 78371afa899d38c324a994f36231be3fef1b2d1c1dda3afd1b3960a2efb81737
       pages/operations/performance.yml: e1e6aa1b245d4d069c26743dba94e0be6a5348a8beb7e8c98018fe58464a76d5
       pages/products/[product].yml: 53f0bc6b79aad3f5883f112d50a69d0eacaf2676b403ca3b85daea26efe3ed2e

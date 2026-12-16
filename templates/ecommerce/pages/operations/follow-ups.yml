@@ -23,6 +23,8 @@ sections:
             - dimension: dim_orders_base__shipping_cities.shipping_city
               label: City
             - dimension: delivery_status
+            - metric: median_time_to_deliver_in_days
+              label: Days to deliver
             - metric: total_net_sales_excl_vat
               label: Order value
             - record: order_follow_up
