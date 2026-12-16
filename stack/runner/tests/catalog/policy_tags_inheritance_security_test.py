@@ -776,6 +776,147 @@ def test_a_metric_names_what_its_selects_group_and_relationships_read() -> None:
         assert fallback(name) is True, name
 
 
+def teams_and_people() -> tuple[Graph, Artifact, tuple[AmlBlock, AmlBlock]]:
+    """The semantic model `customers` over a mart with a tagged email, and
+    `teams` over a mart with no tagged column."""
+    graph, found = linked_mart()
+    dbt_model(graph, "teams_mart", "team_id")
+    nodes = found["nodes"]
+    assert isinstance(nodes, dict)
+    nodes["model.p.teams_mart"] = node("model", "teams_mart", [])
+    people = block(
+        "model",
+        "customers",
+        (
+            field("dimension", "email", "{{ #SOURCE.email }}"),
+            field("dimension", "id", "{{ #SOURCE.id }}"),
+        ),
+        table="marts.mart",
+    )
+    teams = block(
+        "model",
+        "teams",
+        (field("dimension", "team_id", "{{ #SOURCE.team_id }}", owner="teams"),),
+        table="marts.teams_mart",
+    )
+    return graph, found, (people, teams)
+
+
+def over_teams(name: str, definition: str, owner: str = "shop") -> AmlField:
+    return field("dimension", name, definition, owner=owner, model="teams")
+
+
+def apply_to_teams(graph: Graph, found: Artifact, blocks: tuple[AmlBlock, ...]) -> None:
+    semantic_nodes(graph, blocks)
+    linked(graph)
+    graph.add_edge(Edge("model:teams", "dbt_model:teams_mart", "table", "reads"))
+    apply_policy_tags(graph, found, POLICIES, blocks)
+
+
+def test_a_dataset_dimension_takes_the_tags_of_a_metric_it_names_bare() -> None:
+    """A total over another model's tagged column, held per row of `teams`."""
+    graph, found, models = teams_and_people()
+    per_team = "| dimensionalize(teams.team_id)"
+    dataset = block(
+        "dataset",
+        "shop",
+        (
+            field("metric", "top", "max(customers.email)", owner="shop"),
+            field("metric", "heads", "count(customers.id)", owner="shop"),
+            over_teams("team_top", f"top {per_team}"),
+            over_teams("team_top_quoted", f'"TOP" {per_team}'),
+            over_teams("team_heads", f"heads {per_team}"),
+            over_teams("team_lost", f"nowhere {per_team}"),
+            over_teams("team_unknown_call", f"mystery(heads) {per_team}"),
+            # A metric that reads the dimension carries its tags on.
+            field("metric", "best", "max(teams.team_top)", owner="shop"),
+        ),
+        models=("customers", "teams"),
+    )
+
+    apply_to_teams(graph, found, (*models, dataset))
+
+    def fallback(name: str) -> object:
+        return attr(graph, f"dimension:teams.{name}", "policy_tags_fallback")
+
+    for name in ("team_top", "team_top_quoted"):
+        assert tags_of(graph, f"dimension:teams.{name}") == [SECRET], name
+        assert fallback(name) is None, name
+    # A name nobody knows may be any model's of the dataset, not only its own.
+    for name in ("team_lost", "team_unknown_call"):
+        assert tags_of(graph, f"dimension:teams.{name}") == [SECRET], name
+        assert fallback(name) is True, name
+    assert tags_of(graph, "metric:shop.best") == [SECRET]
+    # One that names only untagged columns still carries no tag.
+    assert tags_of(graph, "dimension:teams.team_heads") is None
+    assert tags_of(graph, "dimension:teams.team_id") is None
+
+
+@pytest.mark.parametrize("tagged_first", [True, False])
+@pytest.mark.parametrize("known", [True, False])
+def test_a_dimension_two_datasets_declare_takes_the_tags_of_both(
+    tagged_first: bool, known: bool
+) -> None:
+    """The catalog holds one node for a dimension two datasets declare alike,
+    while a bare name in it is each dataset's own metric."""
+    graph, found, models = teams_and_people()
+    text = "total | dimensionalize(teams.team_id)"
+    secret = "max(customers.email)" if known else "max(customers.nowhere)"
+    tagged = block(
+        "dataset",
+        "people",
+        (
+            field("metric", "total", secret, owner="people"),
+            over_teams("team_total", text, "people"),
+        ),
+        models=("customers", "teams"),
+    )
+    plain = block(
+        "dataset",
+        "shop",
+        (
+            field("metric", "total", "count(teams.team_id)", owner="shop"),
+            over_teams("team_total", text),
+        ),
+        models=("teams",),
+    )
+    datasets = (tagged, plain) if tagged_first else (plain, tagged)
+
+    apply_to_teams(graph, found, (*models, *datasets))
+
+    assert tags_of(graph, "dimension:teams.team_total") == [SECRET]
+    assert tags_of(graph, "metric:shop.total") is None
+
+
+@pytest.mark.parametrize("tagged_first", [True, False])
+def test_a_name_one_of_two_datasets_does_not_hold_falls_back(
+    tagged_first: bool,
+) -> None:
+    graph, found, models = teams_and_people()
+    text = "total | dimensionalize(teams.team_id)"
+    without = block(
+        "dataset",
+        "people",
+        (over_teams("team_total", text, "people"),),
+        models=("customers", "teams"),
+    )
+    plain = block(
+        "dataset",
+        "shop",
+        (
+            field("metric", "total", "count(teams.team_id)", owner="shop"),
+            over_teams("team_total", text),
+        ),
+        models=("teams",),
+    )
+    datasets = (without, plain) if tagged_first else (plain, without)
+
+    apply_to_teams(graph, found, (*models, *datasets))
+
+    assert tags_of(graph, "dimension:teams.team_total") == [SECRET]
+    assert attr(graph, "dimension:teams.team_total", "policy_tags_fallback") is True
+
+
 def bare_fields() -> tuple[AmlField, ...]:
     """Dimensions that write no definition, over a mart of `email`, which
     carries a tag, and `id`, which does not; and what reads each of them."""
