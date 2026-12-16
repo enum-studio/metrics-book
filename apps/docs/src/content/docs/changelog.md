@@ -7,6 +7,12 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 ## Unreleased
 
+Nothing yet.
+
+## 0.5.16 (2026-12-16)
+
+Project format 4. To upgrade: `mb upgrade 0.5.16`.
+
 The catalog has a Policy tags section, under Resources. It lists every tag the
 project declares, with what it hides in plain words, whether totals still work,
 and how many columns, fields and metrics carry it. A tag's page shows when to
@@ -171,6 +177,224 @@ metric is refused, also for its target owner. People who may see the metric
 notice no change. The targets of all metrics share one column in the plan mart,
 and a query written against that column follows the column's own tag. If you tag
 a metric that has targets, give its targets a tagged column of their own there.
+
+A report says what it is for. A Page file may hold `about:`, with the question
+the page answers, the decision it helps with and the action that follows, for up
+to four questions. `mb check` warns with `pages.about_missing` about a page that
+leaves one out, and `documentation.page` in `conventions.yml` adds sections of
+your own or turns a core one off. `mb page add` asks for the answers and now
+refuses without them, so a script that adds pages passes `--question`,
+`--decision` and `--action`.
+
+The quality score counts pages as a fifth type, shown as Reports. **The project
+score drops at first when reports have no answers**, with every other type
+unchanged: a project at 80 with nothing written shows about 70. Write `about:`
+in each page to bring it back; `mb quality --local --type page` lists what is
+missing. A page's score is shown only to people who may open the page.
+
+**See what a report is for, and find it by its question.** The (?) beside a report's title opens a panel with the question it answers, the decision it helps with, the action that follows, and the numbers on it. Search finds reports by those words as well as by title, and `get_page` gives agents the same answers. Nothing changes on a page that has no `about:`. Anyone who may open a page can read and search its answers, so keep restricted figures out of them.
+
+An installed `mb` from before this release does not know the kind `page`, so its `mb search` fails with a protocol error once a report matches. Upgrade `mb` together with the deployment.
+
+A `map` block with `places` is now a street map: roads, water, parks, districts and place names in the brand's colours, in light and dark. A picker flies to each place. The list beside the map follows the area on screen, and a reader can search it, choose a category, and sort or filter it by any of the block's metrics. Opening a point shows its linked page in the same panel. A button opens the map in full screen. Every street map credits Protomaps and OpenStreetMap in its corner, and exports do too. `image` names a dimension that holds a small photo of each point for the list. A map without `places` looks as before.
+
+A `map` block takes `places`, the places it shows in street detail: `{name: Lisbon, bounds: {west: -9.25, south: 38.68, east: -9.08, north: 38.80}}`. A new job, `map_tiles`, cuts their tiles from a daily build of OpenStreetMap and stores them in Postgres, and the api serves them at `GET /api/v1/map-tiles`, so a page still loads nothing from another site. A city takes about 8 to 45 MB. `MAP_TILES_MAX_BYTES` on the jobs container (1 GiB by default) bounds the set. The job reads `https://build.protomaps.com`: allow that host if you limit what the jobs container can reach. A project whose maps name no places fetches nothing.
+
+You can choose your own key numbers on the home. Customize, beside the Key numbers heading, opens a panel where you search the metrics you may see, add and remove them, and drag them into order. Until you have pinned a metric, the list starts as the project's own numbers, so adding one keeps the rest. The choice stops at 8, the most the home draws.
+
+Your choice is your pinned metrics. Metrics you had already pinned now show under Key numbers instead of Pinned, and Pinned keeps pages and everything else. Nothing to do on upgrade.
+
+Pinning your first metric from its own page keeps your project's key numbers on the home and adds the metric after them. It used to replace all of them. The home shows 8 numbers, and the page tells you when the metric you pin comes after the eighth and shows its name only. Nothing to do on upgrade.
+
+The People page is one list instead of five sections. Each person has one line: address, title, access, team, status and the day of the last sign-in. An invited person is in the same list. Click a person to see every way they get a role, what each role opens, and what you can do: change roles, edit the title, view as, check access, suspend, or remove access. Each of those, and Add person, opens in a window of its own. You tick access roles and teams from the project's own lists instead of typing them. You can now change the roles of an invitation that is still waiting. People no rule lets in have their own tab, and so do the rules for a whole domain or group. Who may change access, what is asked first and what the audit log keeps are the same.
+
+`GET /api/v1/admin/access/roles` and `mb access roles` list the roles a project uses, which of them are teams, and what each opens by itself: datasets, restricted domains, pages, reports, actions, record types, admin and ops work, and policy tags. The access policies decide the answer, and only an admin can read it.
+
+The Teams page lists the teams your project declares under `teams:` in `shell.yml`, in that order and by the names the sidebar shows. It used to list every access role somebody holds, such as Admin or Viewer. The same list now decides who gets a home, alert editors and new team alerts, and which teams the usage figures name. A team with no home yet has no usage figures. A question goes to the team in a metric's owner tag only when that team is declared, otherwise to the admins. Saving a home or appointing an editor for another role is refused (`curation.unknown_team`, `alert_editors.unknown_team`).
+
+Nothing saved is deleted. A home saved for a role that is no team still shows to the people who hold the role, and the Teams page lists it under "Not a team" until an admin clears it. Alerts and editors of such a role stay too, and can only be changed or removed; while it has alerts, an admin can appoint an editor to remove them. To keep curating one, add its name to a group's `teams:`.
+
+Settings has a Secrets page. It shows which of the stack's secrets are set,
+missing or due for rotation, what uses each, and when the api and the jobs
+container last reported. It never shows a value. Admins see it by default, and
+a project can widen each level to other roles. Nobody sees a name or the last
+four characters without the permission for it, and none of them is kept in the
+browser after the page closes. The public demo leaves the page out.
+
+`GET /api/v1/admin/secrets` lists the stack's secrets with their state, age and
+rotation date, and `GET /api/v1/admin/secrets/hints` gives the last four
+characters of those that allow it, for each container that holds one. Only admins may read them, in their own browser session.
+`mb upgrade` adds the two policies that say so, `secret.yaml` and
+`secret_readers.yaml`, and their test to a project that has never had them, and
+lists them under `policies_added`. Without them nobody can read the routes. A
+project that deleted them stays closed, and so does a shallow clone, whose
+history cannot tell: the upgrade lists them under `policies_missing`, and
+`mb access policies sync` adds them. A project can widen who sees what: see
+[Access policies](/docs/guides/access-policies/#let-someone-other-than-an-admin-see-secrets).
+
+The Ops page and `mb ops doctor` now count the required secrets that are missing
+and the ones due for rotation. Both checks have the code `secret_report`, and
+neither changes the exit code of `mb ops doctor`. The report no longer has an item
+for each secret in `secrets.yml`. `mb secrets list --json` gives each secret's
+`position`, which the audit log uses in place of its name.
+
+`mb secrets status --url <origin>` prints the same names, states and dates in the
+terminal, and never the last four characters. It needs a new grant,
+`mb login --scopes secrets:read`, which a person approves in the browser for at
+most one hour. No connector, app or service account can get it. It exits 0
+whatever the states are, so use `mb secrets check` to fail on a missing secret.
+`mb upgrade` adds the rules that make Claude Code and Codex ask a person before an
+agent runs it. If your project changed those files, the upgrade keeps yours and
+lists them: add `Bash(*mb *secrets*status*)` under `ask` in
+`.claude/settings.json`, and `status` to the `mb secrets` rules in
+`.codex/rules/default.rules`.
+
+The api now refuses a sign-in request that its checks and Better Auth could read
+differently: a repeated field, JSON under a form content type, or a `grant_type`
+with space around it. `mb` and standard OAuth clients never send these. Nothing to
+do for a project.
+
+**The quality score judges model keys fairly.** A key of several columns counts when its combination is tested unique. A `relationships` test is asked for only in marts, and one in a model the mart takes the column from is enough. Most model scores go up after the next build. A project can drop `relationships` tests that only repeat an earlier one without losing points.
+
+A dbt model's page opens on what the model is: what one row is, what it is for, what it reads and who reads it, whether it is fresh and its tests pass, how many rows it has, and its columns. Storage, access and contract are folded in Details. The Documentation and Columns tabs are now one, Overview; the measured values of the columns moved to the Data tab, and older links still work. Nothing to do on upgrade.
+
+**A model's page names the pages that use it.** "Used by" starts with the dashboards and guides that show a metric the model feeds. Readers see only pages they may open. Agents and scripts read the same list from `GET /api/v1/catalog/models/{name}/pages`. Nothing to do when you upgrade.
+
+The catalog's model list and folders answer several times faster on a large project, and no longer slow down as runs pile up. A model counts as not built when the last run tried it and it failed or was skipped, or when no run ever built it. A model the last run left alone, because nothing it reads had changed, used to be counted too, so a healthy project could show most of its models in red. In the API, `not_built`, `not_built_count` and `only=not_built` follow the new meaning; `built_in_last_run` is unchanged.
+
+A page explains itself behind a small (?) instead of in paragraphs between its blocks. Write `hint:` on a page, on a section with a title, or on a `kpi_tiles`, `trend`, `table`, `pivot`, `map`, `profit_and_loss` or `custom` block: one to three sentences, at most 400 characters, with the Markdown and links of `prose`. The text opens on hover, keyboard focus and a tap, and closes on Escape. `get_page` and the Markdown export print each hint, so an agent reads it too. PDF, PowerPoint, previews and Present leave hints out. A hint that links a metric a reader may not see is left out for that reader, and the block stays.
+
+`pages: {prose_blocks: guides_only}` in `conventions.yml` makes `mb check` refuse a `prose` block on any page that is not `kind: guide`, with the page, the section and the hint to write instead. It is off by default, so an existing project passes as before. Pages you keep as they are go in with `mb conventions apply --baseline`. The template's dashboards now use hints.
+
+A custom block can list more entity pages in `links:` beside `link:`, and `Anfra.block.open(key, page)` opens one of them, the page written exactly as declared. `Anfra.block.open(key)` still opens `link`. `mb check` refuses a page in `links` that is not an entity page of the project (`pages.unknown_page`).
+
+**A capital letter in a name your query gives a column is now caught by `mb check`.** This concerns projects that declare a policy tag. There the api refuses such a query for everyone, and now answers 400 with the column and its lower case spelling, where it was a 503. The new `query_names` check finds these names in `blocks/`, `pages/` and reports (`policy_tags.query_name_capital`). What to do: run `mb check`, and write each name it lists in lower case with underscores, wherever the query and its script use it, such as `has_access` for `hasAccess`.
+
+`mb check` warns with `policy_tags.target_untagged` when a policy tag withholds a metric and its targets are published in a plan mart column without a tag that hides them. Any reader of the dataset could query that column and read the targets. The warning names the metric, the tag and the column, and says how to give those targets a tagged column of their own. It never fails the check. A project without policy tags sees no change.
+
+**A locked column's explanation no longer names models you may not see.** In `policy_tags_lineage_untagged` and `withheld_fields`, `origin` can now be null, and `suggestion` then says who can find the name. A `policy_tags.lineage_untagged` refusal names a column in its message, `field` and `suggestion` only if the caller may see it; otherwise `field` is `aql`. A client that reads `origin` must accept null.
+
+**A locked column's suggestion no longer names a snapshot, a seed or another relation the catalog does not hold.** The API now shows a suggestion only to a reader who may see every relation it names. After an upgrade, the suggestions of columns that were already locked are withheld until the next run; `mb check` gives them at any time.
+
+**The policy tag check before publish is faster, and slows down far less as runs add up.** It looks up which tags the rows of each model may hold from earlier runs, and asked the database once for each model. It now asks once for all. With 282 models and 49 recorded runs, our test went from about 18 seconds to under half a second; a project with a longer history can save more. It finds the same tags as before, and there is nothing to do on upgrade.
+
+**Starts no longer wait for the table file.** On duckdb, a start read the run's whole table file before charts loaded, about half a minute for 8 GB. It now reads the file only when something has changed it, such as a restore. This works from the first publish after the upgrade, and there is nothing to do.
+
+**Data runs finish sooner after publish on DuckDB, and show where the time went.** If you turned on `publish_model_previews` or list many models in `model_previews`, the catalog job now reads several models' samples at once, as many as the jobs container's CPUs and memory allow. In our test with 266 models, 8 CPUs and 12 GiB, this went from 61 to about 15 seconds. At the default 2,560 MiB it still reads one at a time; from about 4.5 GiB (`MB_JOBS_MEMORY`) and 2 CPUs it reads two. The run records the catalog job as four steps. There is nothing to do.
+
+The development sign-in page of a local stack keeps its address filled in after the first 7 days. Nothing to do on upgrade.
+
+**Model descriptions follow a new template.** A mart now needs its purpose, how it is worked out, what it leaves out and its known limits, beside what one row is. An intermediate model needs the purpose and how it is worked out. After the upgrade the documentation score of your models drops until these are written, and `mb check` warns with `model_description.only_grain` about marts and intermediate models that only say what one row is. Nothing stops a build. `mb quality --local --type model` lists what is missing. To leave a section out of the score, name it under `documentation: {model: {off: [...]}}` in `conventions.yml`.
+
+A `custom` block takes `settings`, up to 16 plain values its script reads in `Anfra.block.inputs.settings`, so one script can draw many blocks. `mb check` refuses a setting that names a field or metric a model or dataset does not have (`blocks.unknown_field`), and a number JSON cannot hold (`blocks.setting_value`).
+
+Every person in People has an Impersonate button. One click opens the app as they see it, and a bar on every screen names them, says how many minutes are left and has Exit. It replaces "View as" in the person's panel and works as that did: it only reads, works only in the browser, never targets an admin, ends after 15 minutes, and the audit log names both people. The button is greyed, with the reason, for yourself, an admin, a suspended person and someone who has not signed in yet. "Test an address" moved from the top of the page to the Domains and groups tab. `GET /api/v1/admin/people` says for each person whether you can impersonate them, in the new field `impersonate`.
+
+**A mart that was not rebuilt keeps its earlier policy tags.** When a chain leaves a model out, through `select`, `exclude` or a failed build, the model's columns keep the tags of its last build until a run builds it again. If you remove a tag or add a `declassify`, build that model and the models that read it in the same run, for example with `{"select": "fct_orders+"}`. A chain that leaves it out, and would lock a column readers use, stops before publish with `policy_tags.new_locks_held` and names the model to build. An incremental model keeps its old rows, so add `"full_refresh": true` for one. If you have run chains with `select` or `exclude` before, run one chain without them after the upgrade, with `full_refresh` if you have incremental models.
+
+**A deploy builds only the models that changed.** A run with `{"select": "state:modified+"}` builds the models that changed since their data was built, and everything downstream. A changed macro counts for every model that can reach it, also when it is looked up by name.
+
+The run stops before it loads or builds anything when it cannot compare, or when a change can affect every model: `dispatch`, `quoting`, an `on-run-start` hook, or an override of one of dbt's own macros such as `create_table_as`. It says what changed and prints the command that builds everything. Run that command once. It never starts a full build by itself.
+
+After upgrading, run one whole chain without `select` or `exclude`: `mbr run chain`. Add `--args '{"full_refresh": true}'` if the project has incremental models.
+
+**A deploy that changes no model builds its images sooner.** `mb build` reuses dbt's work when a commit changes only pages, terms, semantic files or docs. A changed model still compiles again. The first build with a new core version does everything. This uses Docker's build cache, so the first build after that cache is cleared is a slow one. Docker also clears old layers by itself when the cache passes its size limit, so this can happen between two deploys.
+
+Check one thing before you upgrade: every `*-paths` entry in `transform/dbt_project.yml` and every link in `transform/` must stay inside `transform/`. Write each path out, without Jinja and without `..`, and set `packages-install-path` to `dbt_packages` or leave it out. Remove `v2_parser` and `use_v2_parser` from `flags`. A top-level key with an invisible or special character is refused too. `mb check` and `mb build` refuse these with `build.dbt_path_outside`; a link is refused while the images build.
+
+**anfra 0.26.0.** The semantic engine moves to its latest release. No metric changes value, and compile times stay the same. Nothing to do when you upgrade: `mb upgrade` brings the new image, and the next build pulls it.
+
+**Restoring a backup by hand works for larger backups.** The `restore-app` block in the recovery guide stopped without a message for backups larger than about 64 KB. If you keep a copy of that block, replace it with the new one in `docs/operations/backup-restore.md`.
+
+**`mb check` reads the right project in a nested worktree.** `mb check` in a git worktree inside another checkout of the same project now checks that worktree's project. Before, it left out five dbt checks, failed the SQL lint and read the outer project's syncs.
+
+**orjson is no longer installed or used.** Its latest release has four open memory-safety advisories and no fix. Loads now read and write JSON with simplejson. If something imports dlt first and it picks orjson, the core stops with an error.
+
+Your raw tables keep the same values, with a few rare exceptions listed in `docs/decisions/dependencies.md`. NaN and infinity still load as null and UUIDs as text. JSON text that cannot be read still goes to the column's `__v_text`, as long as the source sets `max_table_nesting=0`, which the pipelines standard requires. A file read by dlt's own JSONL reader now stops the load where it holds a whole number over 64 bits, which was rounded before.
+
+Check one thing before you upgrade. The first load can append the rows at the last cursor value a second time when a float below 0.0001 is in those rows and the source yields Arrow or pandas tables without a `primary_key`, or yields pydantic models, or when the cursor or a table's `primary_key` is itself such a float, or sits in an object with one. Deduplicate those rows in staging.
+
+Loads take longer: in our test, a million rows of 30 columns took 97 seconds instead of 76. Columns that hold JSON as text add a little more.
+
+`mb ops queries` lists what readers ran before what the app ran to warm up its answers. Each statement also shows the warm-up's slowest run as `warm_up_ms`, and `warm_up_only` marks one that no reader ran.
+
+- Check the nested worktree's own project ([#670](https://github.com/enum-studio/metrics-book/pull/670))
+- Compare the numbers with the previous anfra pin, not with 0.14.2 ([#668](https://github.com/enum-studio/metrics-book/pull/668))
+- Read the whole archive when listing a backup's contents by hand ([#667](https://github.com/enum-studio/metrics-book/pull/667))
+- Build only the models that changed ([#666](https://github.com/enum-studio/metrics-book/pull/666))
+- Record why anfra's Rust engine stays off for now ([#664](https://github.com/enum-studio/metrics-book/pull/664))
+- Reuse dbt's work when a commit changes no model ([#656](https://github.com/enum-studio/metrics-book/pull/656))
+- Overlap the report preview fixture's setup steps ([#652](https://github.com/enum-studio/metrics-book/pull/652))
+- Move anfra to 0.26.0 and follow its maintainers' advice ([#650](https://github.com/enum-studio/metrics-book/pull/650))
+- Name the checkbox's corner and read the right print rule ([#663](https://github.com/enum-studio/metrics-book/pull/663))
+- Exempt two approved places from the secret and source scans ([#662](https://github.com/enum-studio/metrics-book/pull/662))
+- Name the secrets tests' folder in a test group ([#661](https://github.com/enum-studio/metrics-book/pull/661))
+- Bring the release's expected values up to date ([#660](https://github.com/enum-studio/metrics-book/pull/660))
+- List readers' queries before the warm-up's, and bring five release tests up to date ([#659](https://github.com/enum-studio/metrics-book/pull/659))
+- Clear the release scan's findings in the source ([#658](https://github.com/enum-studio/metrics-book/pull/658))
+- Leave orjson out and load the same values with simplejson ([#657](https://github.com/enum-studio/metrics-book/pull/657))
+- Update semver past GHSA-rfgr-cjwv-66j6 ([#655](https://github.com/enum-studio/metrics-book/pull/655))
+- Repair four rules the full suite checks and a pull request does not ([#654](https://github.com/enum-studio/metrics-book/pull/654))
+- Grade the wholesale exercise by the new description template ([#653](https://github.com/enum-studio/metrics-book/pull/653))
+- Keep the earlier tags of a mart that was not rebuilt ([#651](https://github.com/enum-studio/metrics-book/pull/651))
+- Let one script draw many custom blocks through settings ([#649](https://github.com/enum-studio/metrics-book/pull/649))
+- Impersonate a person from their row in People ([#648](https://github.com/enum-studio/metrics-book/pull/648))
+- Draw a map with places as a street map ([#647](https://github.com/enum-studio/metrics-book/pull/647))
+- Name the pages that use a model on its page ([#646](https://github.com/enum-studio/metrics-book/pull/646))
+- Read several models' samples at once after publish ([#645](https://github.com/enum-studio/metrics-book/pull/645))
+- Show a locked column's fix only to readers who may see every name in it ([#644](https://github.com/enum-studio/metrics-book/pull/644))
+- Make the People page one list, with every change in a modal ([#643](https://github.com/enum-studio/metrics-book/pull/643))
+- Judge a model's key as it is declared, and a foreign key once ([#642](https://github.com/enum-studio/metrics-book/pull/642))
+- Ask a model's documentation what it is for and how it is worked out ([#641](https://github.com/enum-studio/metrics-book/pull/641))
+- Make the declared teams the only teams ([#640](https://github.com/enum-studio/metrics-book/pull/640))
+- Give the query_names check its expected seconds ([#639](https://github.com/enum-studio/metrics-book/pull/639))
+- Print a deployment's secret states with mb, under a one-hour grant ([#638](https://github.com/enum-studio/metrics-book/pull/638))
+- Serve the street map of the places a page names ([#637](https://github.com/enum-studio/metrics-book/pull/637))
+- Name a locked column's upstream only to readers who may see it ([#636](https://github.com/enum-studio/metrics-book/pull/636))
+- Skip reading an untouched table file at a start ([#635](https://github.com/enum-studio/metrics-book/pull/635))
+- Let a custom block open more than one entity page ([#634](https://github.com/enum-studio/metrics-book/pull/634))
+- Show in Settings which secrets are set and when to replace them ([#633](https://github.com/enum-studio/metrics-book/pull/633))
+- Open what a report is for from its title, and search by it ([#631](https://github.com/enum-studio/metrics-book/pull/631))
+- Read every model's tag history in one query before publish ([#630](https://github.com/enum-studio/metrics-book/pull/630))
+- Open a model page on what the model is, not how it is stored ([#629](https://github.com/enum-studio/metrics-book/pull/629))
+- Keep the dev address filled in after its claim's date ([#628](https://github.com/enum-studio/metrics-book/pull/628))
+- Wait for a step that exited before its stop on macOS ([#627](https://github.com/enum-studio/metrics-book/pull/627))
+- Regenerate the app's copy of the saved guide ([#626](https://github.com/enum-studio/metrics-book/pull/626))
+- Warn on targets of a tagged metric in an untagged plan column ([#625](https://github.com/enum-studio/metrics-book/pull/625))
+- Serve secret names and hints to the people a project allows ([#624](https://github.com/enum-studio/metrics-book/pull/624))
+- Keep the project's key numbers when a person pins their first metric ([#623](https://github.com/enum-studio/metrics-book/pull/623))
+- Answer a capital in a query's name with 400 and catch it in mb check ([#622](https://github.com/enum-studio/metrics-book/pull/622))
+- Pick the tests that use a changed test helper, not its whole folder ([#621](https://github.com/enum-studio/metrics-book/pull/621))
+- Answer the model list from the kept catalog ([#620](https://github.com/enum-studio/metrics-book/pull/620))
+- Add hints to pages: text behind a (?) beside a title ([#619](https://github.com/enum-studio/metrics-book/pull/619))
+- Send a team's questions to the team after its invitations' dates ([#618](https://github.com/enum-studio/metrics-book/pull/618))
+- Let a report say which question, decision and action it is for ([#617](https://github.com/enum-studio/metrics-book/pull/617))
+- Choose the home's key numbers from the home ([#616](https://github.com/enum-studio/metrics-book/pull/616))
+- Copy the performance standard to the example project ([#615](https://github.com/enum-studio/metrics-book/pull/615))
+- Withhold a metric's targets where its value is withheld ([#614](https://github.com/enum-studio/metrics-book/pull/614))
+- Show the project's policy tags in the catalog ([#613](https://github.com/enum-studio/metrics-book/pull/613))
+- Lock only what a failed build left, not every column ([#612](https://github.com/enum-studio/metrics-book/pull/612))
+- Publish in less than half the time by writing tables on every CPU ([#611](https://github.com/enum-studio/metrics-book/pull/611))
+- Mark the last point of a line as to date while its period runs ([#610](https://github.com/enum-studio/metrics-book/pull/610))
+- Give the quality bars round ends and quiet the full ones ([#609](https://github.com/enum-studio/metrics-book/pull/609))
+- Open the team menu as a light panel and enlarge the sidebar's small icons ([#608](https://github.com/enum-studio/metrics-book/pull/608))
+- Report which of a container's own secrets are set ([#607](https://github.com/enum-studio/metrics-book/pull/607))
+- Give a PowerPoint export its page again ([#606](https://github.com/enum-studio/metrics-book/pull/606))
+- Run an incremental project through every kind of chain and read it ([#605](https://github.com/enum-studio/metrics-book/pull/605))
+- Keep report tables tables on a desktop, and show a block large ([#604](https://github.com/enum-studio/metrics-book/pull/604))
+- Let the restore check expect the audit rows the api writes itself ([#603](https://github.com/enum-studio/metrics-book/pull/603))
+- Stop a server proof after ten minutes, and skip the docs build for a changelog line ([#602](https://github.com/enum-studio/metrics-book/pull/602))
+- Show a new version's first jobs as progress on the Ops page ([#601](https://github.com/enum-studio/metrics-book/pull/601))
+- Measure a branch from the closer of main and origin/main in mb check ([#600](https://github.com/enum-studio/metrics-book/pull/600))
+- Keep one number that cannot be read in its own place ([#599](https://github.com/enum-studio/metrics-book/pull/599))
+- Stop a run before publish when it would lock a column readers use ([#598](https://github.com/enum-studio/metrics-book/pull/598))
+- Release 0.5.15 with a tidier sidebar ([#597](https://github.com/enum-studio/metrics-book/pull/597))
+- Show a page's important filters on its bar, and ask for the one it needs ([#596](https://github.com/enum-studio/metrics-book/pull/596))
+- Tag a dimension without a definition by its own column ([#595](https://github.com/enum-studio/metrics-book/pull/595))
+- Check in the fast suite that the CLI can read the API contract ([#594](https://github.com/enum-studio/metrics-book/pull/594))
+- Withhold only the number a reader may not aggregate ([#593](https://github.com/enum-studio/metrics-book/pull/593))
+- Refuse a query only for the locked column it reads ([#591](https://github.com/enum-studio/metrics-book/pull/591))
+- Leave out a copied term's domain the project does not declare ([#589](https://github.com/enum-studio/metrics-book/pull/589))
 
 ## 0.5.15 (2026-12-15)
 
