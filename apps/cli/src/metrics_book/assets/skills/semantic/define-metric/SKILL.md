@@ -42,6 +42,8 @@ amql.org is unversioned and does not name anfra; when it disagrees with the pin,
    [Format a metric's values](https://metricsbook.io/docs/guides/catalog/#format-a-metrics-values). Use exactly three non-empty description sections, once each,
    in order: `Definition`, `When to use`, `Formula`, with no text before them.
    Put other names in Definition as "Also called ..." with a full stop.
+   Each of those names points at one metric: no other visible metric in the
+   project may have it as another name, label or key.
    Put nearby questions, metric links and caveats in When to use.
    Put the calculation, row grain and exclusions in Formula, linking every
    metric the AQL references by bare name. Link a shared-word look-alike in
