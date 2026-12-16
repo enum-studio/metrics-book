@@ -434,6 +434,8 @@ For the semantic layer:
   metrics, terms and reports. Read it before writing similar ones.
 - `mb templates copy ecommerce <item>` copies one metric, term or report into
   the project.
+- `mb templates look ecommerce` puts the sample shop's colours, fonts and
+  sign-in picture on a project that has no brand of its own.
 
 For reports:
 

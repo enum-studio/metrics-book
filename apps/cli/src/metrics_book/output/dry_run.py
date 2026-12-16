@@ -400,4 +400,9 @@ def _lines(content: bytes | None, name: str) -> list[str]:
     name = Path(name).name.casefold()
     if name in PACKAGE_FILES | {"templates.lock.yml"}:
         return package_preview(content, template_lock=name == "templates.lock.yml")
-    return [] if content is None else content.decode(errors="replace").splitlines(True)
+    if content is None:
+        return []
+    # A font or a picture is named by its size: its bytes are no use in a diff.
+    if b"\0" in content:
+        return [f"binary, {len(content)} bytes\n"]
+    return content.decode(errors="replace").splitlines(True)

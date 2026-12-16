@@ -84,6 +84,26 @@ hub package entry, such as a `vars:` block or a seed path in `dbt_project.yml`.
 Then install gains an edit for it, recorded in the lock the way an entry is, and
 the table above gains a row.
 
+## A template's look is put on, never installed
+
+**`mb templates install` leaves the template's look out, and `mb templates look <id>`
+puts it on.** Real projects install the same template the public demo does, and a
+project's brand is its own. The look is `templates/<id>/look/`: `look.yml` with the
+`brand` and `palette` keys of stack.yml, and the files that go with them under
+`brand/` and `palettes/`.
+
+- The command refuses a project with a brand of its own and never overwrites a file.
+- Once put on, the look is the project's, as an item from `mb templates copy` is:
+  `templates.lock.yml` does not list it and removing the template keeps it.
+  `mb brand reset` takes it off.
+- The public demo may wear this exact look or the default brand. The anonymous
+  check compares both, so the look had to ship in the wheel.
+- `examples/ecommerce` wears it, and a test compares the two byte for byte.
+- Fonts ship with their licence beside them. The sign-in picture is our own drawing.
+
+Stops being right when a template ships more than one look. Then the command takes
+the look's name.
+
 ## Layer rules: the schema from the folder, the materialization in the layer's yml
 
 **A model's schema is the name of its layer folder, and its materialization is

@@ -1,0 +1,144 @@
+"""The look a template ships, and putting it on a project.
+
+A template's `look/` folder holds `look.yml`, whose `brand` and `palette` are those
+keys of stack.yml, and the files that go with them under `brand/` and `palettes/`.
+Installing a template leaves the look out, because a project's brand is its own.
+Once put on, the look belongs to the project: templates.lock.yml does not list it,
+and removing the template keeps it.
+"""
+
+import json
+from dataclasses import dataclass
+from itertools import dropwhile
+from pathlib import Path
+
+from metrics_book.brand import BRAND_FOLDER, edit
+from metrics_book.brand.assets import ensure_inside
+from metrics_book.dev.brand_image import checked_brand
+from metrics_book.output import codes
+from metrics_book.output.refusal import Refusal, RefusalError, refuse
+from metrics_book.palettes.resolve import PALETTES_FOLDER
+from metrics_book.project import DEFAULT_PALETTE, STACK_FILE, ProjectError, parse_yaml
+from metrics_book.templates import TemplateError
+from metrics_book.templates.library import Template
+
+FOLDER = "look"
+DOCUMENT = "look.yml"
+
+
+@dataclass(frozen=True)
+class Look:
+    brand: dict[str, object]
+    palette: str
+    files: dict[str, Path]
+    """Each file of the look, by where it goes in a project."""
+    settings: str
+    """The two keys as look.yml writes them, which is how stack.yml gets them."""
+
+    def worn_by(self, stack: dict[str, object]) -> bool:
+        """Whether a stack.yml names exactly this look. Compared as JSON, so that
+        `true` and `1` are not the same setting."""
+        return _exact(stack.get("brand")) == _exact(self.brand) and (
+            stack.get("palette") == self.palette
+        )
+
+
+def load_look(template: Template) -> Look | None:
+    """The look a template ships, or None for a template without one."""
+    folder = template.root / FOLDER
+    document = folder / DOCUMENT
+    if not document.is_file():
+        return None
+    try:
+        values = parse_yaml(f"{FOLDER}/{DOCUMENT}", document.read_text())
+    except ProjectError as error:
+        raise TemplateError(str(error)) from None
+    files: dict[str, Path] = {}
+    for top in (BRAND_FOLDER, PALETTES_FOLDER):
+        for path in sorted((folder / top).rglob("*")):
+            relative = path.relative_to(folder).as_posix()
+            if path.is_symlink():
+                raise TemplateError(
+                    f"template {template.id} holds a symlink, {FOLDER}/{relative}. "
+                    "A template holds files and folders only."
+                )
+            if path.is_file() and path.name != ".DS_Store":
+                files[relative] = path
+    # Everything below the comment at the top of the file is the two keys.
+    lines = document.read_text().splitlines(keepends=True)
+    settings = "".join(dropwhile(lambda line: line.startswith("#"), lines))
+    return Look(values["brand"], values["palette"], files, settings)
+
+
+def put_on(root: Path, template: Template) -> None:
+    """Writes the template's look into the project at root.
+
+    Refuses, and writes nothing, over a brand or a file the project already has
+    and that is not this look: a brand is never replaced unasked.
+    """
+    look = load_look(template)
+    if look is None:
+        raise refuse(
+            codes.TEMPLATE_REFUSED,
+            f"{template.id} ships no look",
+            field="template_id",
+            value=template.id,
+            suggestion="Run mb help brand to make a look of your own.",
+        )
+    stack = root / STACK_FILE
+    text = stack.read_text()
+    current = edit.load(root)
+    own_brand = (
+        current.settings
+        or current.palette != DEFAULT_PALETTE
+        or any(f"{BRAND_FOLDER}/{name}" not in look.files for name in current.files)
+    )
+    worn = look.worn_by(parse_yaml(STACK_FILE, text))
+    if own_brand and not worn:
+        raise refuse(
+            codes.TEMPLATE_REFUSED,
+            "the look is put on a project that still has the default brand",
+            field="brand",
+            value="the project's own",
+            suggestion=(
+                "Keep your brand, or run mb brand reset and then "
+                f"mb templates look {template.id}."
+            ),
+        )
+    for name in look.files:
+        ensure_inside(root, root / name)
+    in_the_way = [
+        name
+        for name, source in look.files.items()
+        if (root / name).exists()
+        and not (
+            (root / name).is_file()
+            and (root / name).read_bytes() == source.read_bytes()
+        )
+    ]
+    if in_the_way:
+        raise RefusalError(
+            [
+                Refusal(
+                    codes.TEMPLATE_REFUSED,
+                    name,
+                    "differs from the look",
+                    "mb never overwrites a file of the project's own",
+                    f"Move {name} outside the project, then run "
+                    f"mb templates look {template.id}.",
+                )
+                for name in in_the_way
+            ]
+        )
+    for name, source in look.files.items():
+        (root / name).parent.mkdir(parents=True, exist_ok=True)
+        (root / name).write_bytes(source.read_bytes())
+    if not worn:
+        default = edit.stack_text(text, {}, DEFAULT_PALETTE).rstrip("\n")
+        stack.write_text(f"{default}\n{look.settings}")
+    # The same checks mb build runs, on the project as the look leaves it.
+    checked_brand(root)
+
+
+def _exact(value: object) -> str:
+    return json.dumps(value, sort_keys=True, default=str)

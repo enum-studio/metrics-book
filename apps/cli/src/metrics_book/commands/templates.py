@@ -28,6 +28,7 @@ from metrics_book.templates.library import (
     installed_templates,
 )
 from metrics_book.templates.lock import LOCK_FILE
+from metrics_book.templates.look import put_on
 from metrics_book.templates.policy_tags import TAGS, tags_suggestion
 from metrics_book.templates.remove import remove_sample, remove_template
 
@@ -60,6 +61,7 @@ COPY_CODES = (
     codes.CONVENTIONS_CONFLICT,
     codes.CONVENTIONS_EXCEPTION_INVALID,
 )
+LOOK_CODES = (*TEMPLATE_CODES, *codes.BRAND)
 
 
 # Without a callback Typer makes the only command the whole of `mb templates`.
@@ -472,6 +474,48 @@ def copy(
 
 
 @app.command()
+@refusing("templates look", LOOK_CODES)
+def look(
+    template_id: TemplateArgument,
+    project_path: ProjectOption = None,
+    dry_run: DryRunOption = False,
+    json_output: JsonOption = False,
+) -> None:
+    """Put a template's look on the project: colours, fonts and sign-in picture.
+
+    Install leaves the look out, so a project keeps its own brand. This writes the
+    `brand:` and `palette:` keys of stack.yml, the fonts with their licences and
+    the sign-in picture in brand/, and the palette in palettes/. It refuses a
+    project that has a brand of its own, and never overwrites a file. The look is
+    then the project's: change it with `mb brand`, and take it off with
+    `mb brand reset`. templates.lock.yml does not list it, and removing the
+    template keeps it. The public demo may wear this exact look or none.
+
+    Example: mb templates look ecommerce --dry-run --json
+    """
+    with _reporting():
+        project_root = _project_root(project_path)
+        template = _find(template_id)
+        _, changed, shown = _written(
+            project_root,
+            dry_run,
+            lambda root: put_on(root, template),
+            atomic=True,
+        )
+    verb = "would change" if dry_run else "changed"
+    emit(
+        "templates look",
+        Result(
+            changed=changed,
+            details={**_summary(template), "project": str(project_root), **shown},
+        ),
+        json_output=json_output,
+        text="\n".join(f"{verb} {path}" for path in changed)
+        or f"{project_root} already has the look of {template.id}.",
+    )
+
+
+@app.command()
 @refusing("templates guide", TEMPLATE_CODES)
 def guide(template_id: TemplateArgument, json_output: JsonOption = False) -> None:
     """Print how a template defines things, for an agent writing similar ones.
@@ -544,6 +588,7 @@ def _written[Outcome](
     apply: Callable[[Path], Outcome],
     *,
     regenerate_monitoring: bool = False,
+    atomic: bool = False,
 ) -> tuple[Outcome, tuple[str, ...], dict[str, object]]:
     """Applies a change to the project, or with --dry-run to a copy of it, and
     returns the files it wrote with the diff of them."""
@@ -570,7 +615,7 @@ def _written[Outcome](
     if dry_run:
         outcome, changed, diff = preview(root, prepared)
         return outcome, changed, {"dry_run": True, "diff": diff}
-    if regenerate_monitoring:
+    if regenerate_monitoring or atomic:
         outcome, changed = atomic_applied(
             root, prepared, first=(DROPS_FILE,), last=(LOCK_FILE,)
         )

@@ -15,8 +15,9 @@ from metrics_book.dev.workspace import locate
 from metrics_book.output.refusal import RefusalError
 from metrics_book.project import ProjectError, load_project, parse_yaml
 from metrics_book.templates.dbt_files import template_packages_text
-from metrics_book.templates.library import HubPackage
+from metrics_book.templates.library import HubPackage, find_template
 from metrics_book.templates.lock import sha256
+from metrics_book.templates.look import put_on
 
 FORGED = (
     ("pipelines/shopify.py", "anonymous_needs_sample_data"),
@@ -242,6 +243,85 @@ def test_default_brand_is_required(sample_project: Path) -> None:
         f["field"] == "brand" and f["code"] == "anonymous_not_sample_project"
         for f in check_root(sample_project)
     )
+
+
+def test_default_palette_is_required(sample_project: Path) -> None:
+    path = sample_project / "stack.yml"
+    stack = parse_yaml(path.name, path.read_text())
+    stack["palette"] = "harbor"
+    path.write_text(yaml.safe_dump(stack))
+    assert [(f["field"], f["code"]) for f in check_root(sample_project)] == [
+        ("palette", "anonymous_not_sample_project")
+    ]
+
+
+def test_the_sample_look_passes_whole(sample_project: Path) -> None:
+    put_on(sample_project, find_template("ecommerce"))
+    assert check_root(sample_project) == []
+
+
+@pytest.mark.parametrize(
+    ("relative", "value"),
+    [
+        ("brand/sign-in.jpg", "changed"),
+        ("brand/fonts/figtree-400.woff2", "changed"),
+        ("palettes/ecommerce.yml", "changed"),
+        ("brand/logo.svg", "extra"),
+        ("palettes/own.yml", "extra"),
+    ],
+)
+def test_the_sample_look_is_compared_byte_for_byte(
+    sample_project: Path, relative: str, value: str
+) -> None:
+    put_on(sample_project, find_template("ecommerce"))
+    target = sample_project / relative
+    existing = target.read_bytes() if target.exists() else b""
+    target.write_bytes(existing + b" ")
+    found = [(f["field"], f["value"]) for f in check_root(sample_project)]
+    assert found == [(relative, value)]
+
+
+@pytest.mark.parametrize("change", ["name", "headline", "boolean", "palette"])
+def test_a_changed_setting_loses_the_whole_look(
+    sample_project: Path, change: str
+) -> None:
+    put_on(sample_project, find_template("ecommerce"))
+    path = sample_project / "stack.yml"
+    stack = parse_yaml(path.name, path.read_text())
+    components = stack["brand"]["components"]
+    if change == "name":
+        stack["brand"]["name"] = "Another product"
+    elif change == "headline":
+        components["sign_in"]["headline"] = "Sign in with your bank"
+    elif change == "boolean":
+        components["section_titles"]["numbered"] = 1
+    else:
+        stack["palette"] = "harbor"
+    path.write_text(yaml.safe_dump(stack))
+    refused = {f["field"] for f in check_root(sample_project)}
+    # The files were expected only with the look, so every one is refused too.
+    assert {"brand", "palette", "brand/sign-in.jpg", "palettes/ecommerce.yml"} <= (
+        refused
+    )
+
+
+def test_look_files_without_the_look_are_refused(sample_project: Path) -> None:
+    put_on(sample_project, find_template("ecommerce"))
+    path = sample_project / "stack.yml"
+    stack = parse_yaml(path.name, path.read_text())
+    del stack["brand"], stack["palette"]
+    path.write_text(yaml.safe_dump(stack))
+    refused = {f["field"] for f in check_root(sample_project)}
+    assert {"brand/sign-in.jpg", "palettes/ecommerce.yml"} <= refused
+
+
+def test_a_link_cannot_supply_a_look_file(sample_project: Path) -> None:
+    put_on(sample_project, find_template("ecommerce"))
+    picture = sample_project / "brand/sign-in.jpg"
+    outside = sample_project.parent / "same.jpg"
+    picture.rename(outside)
+    picture.symlink_to(outside)
+    assert "brand/sign-in.jpg" in {f["field"] for f in check_root(sample_project)}
 
 
 @pytest.mark.parametrize(

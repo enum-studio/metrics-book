@@ -1,0 +1,74 @@
+# template: ecommerce@1
+# The sample shop's colours. Made from core files with
+# `mb brand palette bottle`, then
+# `mb brand theme "#2a5a41" --neutral "#87867a"`; the gradient ends are the
+# fifth and second steps of each mode's own seq.
+extends: bottle
+light:
+  page: "#fafaf3"
+  surface: "#ffffff"
+  surface-raised: "#ffffff"
+  sunken: "#f2f1ea"
+  ink: "#1c1c17"
+  ink-secondary: "#4c4c41"
+  ink-muted: "#646458"
+  border: "#e6e6df"
+  input: "#858579"
+  chart-text: "#646458"
+  chart-grid: "#e6e6df"
+  chart-axis: "#d2d2cb"
+  previous: "#939185"
+  plan: "#4c4c41"
+  accent: "#2a5a41"
+  accent-ink: "#ffffff"
+  badge: "#2a5a41"
+  badge-ink: "#ffffff"
+  current: "#2a5a41"
+  accent-soft: "#daf1e3"
+  nav-highlight: "#daf1e3"
+  seq:
+    [
+      "#c0f4d5",
+      "#a4d8ba",
+      "#84b79a",
+      "#65967a",
+      "#47775c",
+      "#2c5c42",
+      "#11442c",
+    ]
+  gradient-start: "#47775c"
+  gradient-end: "#a4d8ba"
+dark:
+  page: "#14140f"
+  surface: "#1c1c17"
+  surface-raised: "#272621"
+  sunken: "#272621"
+  ink: "#f2f1ea"
+  ink-secondary: "#bdbcb0"
+  ink-muted: "#a2a195"
+  border: "#353530"
+  input: "#7d7d71"
+  chart-text: "#a2a195"
+  chart-grid: "#353530"
+  chart-axis: "#45453f"
+  previous: "#78786c"
+  plan: "#bdbcb0"
+  accent: "#9fd2b4"
+  accent-ink: "#14140f"
+  badge: "#9fd2b4"
+  badge-ink: "#14140f"
+  current: "#9fd2b4"
+  accent-soft: "#1e3b2b"
+  nav-highlight: "#1e3b2b"
+  seq:
+    [
+      "#083d25",
+      "#24553c",
+      "#417257",
+      "#609175",
+      "#7fb194",
+      "#9fd2b4",
+      "#bbefd0",
+    ]
+  gradient-start: "#7fb194"
+  gradient-end: "#24553c"

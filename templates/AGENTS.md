@@ -20,6 +20,7 @@ templates/ecommerce/
   alerts/        governed alert rules
   terms/         term files, for concepts with no dimension
   access/        an example policy and assignment
+  look/          the sample shop's brand, which install leaves out
 ```
 
 The library ships inside the CLI package, so a project installs the
@@ -42,6 +43,9 @@ For AML and AQL syntax, use the [AML reference](https://amql.org/docs/reference/
   run `mb templates install ecommerce` in `examples/ecommerce`: it copies each
   changed file the example has not edited and updates `templates.lock.yml`.
   `mb templates install ecommerce --check` exits 1 while they differ.
+- **The look is put on, not installed.** `mb templates look ecommerce` writes
+  `look/` into a project. After changing a file there, copy the same change to
+  `examples/ecommerce`; a test compares the two.
 - **Removing a template leaves a project that passes `mb check --all`.** A
   test proves it after `mb templates remove ecommerce` (the `mb templates`
   commands arrive in Phase 3).
