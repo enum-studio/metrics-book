@@ -235,9 +235,9 @@ it.each(routes)(
         }),
       });
     expect((await request("cross-site")).status).toBe(403);
-    // No project declares matrix_tag, so its people are not found.
+    // No project declares matrix_tag, and nobody has the id missing_person.
     expect((await request("same-origin")).status).toBe(
-      method === "DELETE" || path.includes("matrix_tag") ? 404 : 200,
+      method === "DELETE" || /matrix_tag|missing_person/.test(path) ? 404 : 200,
     );
   },
 );

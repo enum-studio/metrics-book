@@ -143,6 +143,70 @@ afterAll(async () => {
   await isolated.close();
 });
 
+it("shows an admin what one person holds now, and nobody else", async () => {
+  heldRights.mockClear();
+  const requestId = randomUUID();
+  const found = await people.personAccess(admin, requestId, "person");
+  expect(found).toMatchObject({
+    id: "person",
+    email: "person@example.com",
+    suspended: false,
+    attributes: {},
+    assignments: [
+      expect.objectContaining({ email: "person@example.com", revision: "1" }),
+    ],
+  });
+  // Cerbos is asked about what access_person gives the next request.
+  expect(heldRights).toHaveBeenCalledExactlyOnceWith({
+    id: "person",
+    roles: ["viewer"],
+    attributes: {},
+  });
+  const { rows } = await owner.query(
+    "select action, decision, status, reason from audit_event where request_id = $1 order by id",
+    [requestId],
+  );
+  expect(rows).toHaveLength(2);
+  for (const each of rows)
+    expect(each).toMatchObject({
+      action: "get_person_access",
+      decision: "allow",
+    });
+  expect(rows).toContainEqual(
+    expect.objectContaining({ reason: "person:person" }),
+  );
+  await people.personAccess(through("mb-cli"), randomUUID(), "person");
+  heldRights.mockClear();
+  for (const refused of [
+    { ...admin, roles: ["viewer", "ops_reader"] },
+    // Not even the person's own.
+    { ...admin, id: "person", roles: ["viewer"] },
+    { ...admin, kind: "service_account" as const, via: "api" as const },
+    { ...admin, kind: "anonymous" as const, id: "anonymous" },
+    through("another-client"),
+  ])
+    await expect(
+      people.personAccess(refused, randomUUID(), "person"),
+    ).rejects.toMatchObject({ status: 403 });
+  for (const id of ["no_such_person", "person@example.com", "x\u0000y"])
+    await expect(
+      people.personAccess(admin, randomUUID(), id),
+    ).rejects.toMatchObject({
+      status: 404,
+      code: "access.target_unavailable",
+    });
+  expect(heldRights).not.toHaveBeenCalled();
+  // A full line asks again later, and never shows a person without rights.
+  heldRights.mockReturnValueOnce(null);
+  await expect(
+    people.personAccess(admin, randomUUID(), "person"),
+  ).rejects.toMatchObject({ status: 429, code: "rate_limited" });
+  heldRights.mockRejectedValueOnce(new Error("Cerbos is down"));
+  await expect(
+    people.personAccess(admin, randomUUID(), "person"),
+  ).rejects.toMatchObject({ status: 503 });
+});
+
 it("returns current database admission after suspension, unsuspension and rule revocation without changing sign-in history", async () => {
   const read = async () => {
     const page = await people.people(admin, randomUUID(), {});
@@ -293,65 +357,6 @@ it("answers one person's roles at most 20 times a minute, whatever others ask", 
     code: "rate_limited",
   });
   await people.accessRoles({ ...admin, id: "other-admin" }, randomUUID());
-});
-
-it("shows an admin what one person holds now, and nobody else", async () => {
-  heldRights.mockClear();
-  const requestId = randomUUID();
-  const found = await people.personAccess(admin, requestId, "person");
-  expect(found).toMatchObject({
-    id: "person",
-    email: "person@example.com",
-    suspended: false,
-    attributes: {},
-    assignments: [
-      expect.objectContaining({ email: "person@example.com", revision: "1" }),
-    ],
-  });
-  // Cerbos is asked about what access_person gives the next request.
-  expect(heldRights).toHaveBeenCalledExactlyOnceWith({
-    id: "person",
-    roles: ["viewer"],
-    attributes: {},
-  });
-  const { rows } = await owner.query(
-    "select action, decision, status, reason from audit_event where request_id = $1 order by id",
-    [requestId],
-  );
-  expect(rows).toHaveLength(2);
-  for (const each of rows)
-    expect(each).toMatchObject({
-      action: "get_person_access",
-      decision: "allow",
-    });
-  expect(rows).toContainEqual(
-    expect.objectContaining({ reason: "person:person" }),
-  );
-  await people.personAccess(through("mb-cli"), randomUUID(), "person");
-  heldRights.mockClear();
-  for (const refused of [
-    { ...admin, roles: ["viewer", "ops_reader"] },
-    // Not even the person's own.
-    { ...admin, id: "person", roles: ["viewer"] },
-    { ...admin, kind: "service_account" as const, via: "api" as const },
-    { ...admin, kind: "anonymous" as const, id: "anonymous" },
-    through("another-client"),
-  ])
-    await expect(
-      people.personAccess(refused, randomUUID(), "person"),
-    ).rejects.toMatchObject({ status: 403 });
-  for (const id of ["no_such_person", "person@example.com", "x\u0000y"])
-    await expect(
-      people.personAccess(admin, randomUUID(), id),
-    ).rejects.toMatchObject({
-      status: 404,
-      code: "access.target_unavailable",
-    });
-  expect(heldRights).not.toHaveBeenCalled();
-  heldRights.mockRejectedValueOnce(new Error("Cerbos is down"));
-  await expect(
-    people.personAccess(admin, randomUUID(), "person"),
-  ).rejects.toMatchObject({ status: 503 });
 });
 
 it("lists who sees a policy tag's real values by Cerbos's decision on each grant, for an admin alone", async () => {

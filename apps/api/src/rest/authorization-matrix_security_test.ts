@@ -1333,7 +1333,10 @@ it.each([
             ? 404
             : 200
           : roles.includes("admin")
-            ? 200
+            ? // Nobody has this id: an admin gets past the decision.
+              path.includes("missing_person")
+              ? 404
+              : 200
             : 403,
       );
     }
