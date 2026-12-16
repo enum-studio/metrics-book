@@ -4149,6 +4149,18 @@ describe("a year-masked date in Explore (G3a-M2)", () => {
               semantic_field: field,
             },
           ]);
+          // The grain is the caller's own, but no masked column carries one.
+          expect(real.columns[0]?.transform).toEqual({
+            kind: "date_trunc",
+            grain: "year",
+          });
+          expect(masked.columns[0]).not.toHaveProperty("transform");
+          const stored = await queries.readQueryPage(
+            viewer(),
+            masked.result_id,
+            {},
+          );
+          expect(stored.columns[0]).not.toHaveProperty("transform");
           expect(sorted(masked.result.records)).toEqual(
             sorted(
               real.result.records.map(([value, count]) => [

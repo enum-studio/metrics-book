@@ -4018,11 +4018,17 @@ export function createQueryService(deps: QueryDeps): QueryService {
                 const typed = streamed.columns.find(
                   (column) => column.name === name,
                 );
-                const original = streamed.queryColumns.find(
+                const answered = streamed.queryColumns.find(
                   (column) => column.name === name,
                 );
-                if (!typed || !original)
+                if (!typed || !answered)
                   throw new Error("Query columns do not match its fields");
+                // A client that knows the grain filters a picked bucket with
+                // `matches`, which row rules refuse, so a pick that works
+                // without it would fail. This request's own rules decide it,
+                // on a copy: the kept answer below may serve another reader.
+                const original = { ...answered };
+                if (rules.length) delete original.transform;
                 const field = `${original.modelId ?? ""}.${original.fieldName}`;
                 const override = input?.dateDrills.find(
                   (drill) => drill.field === field || drill.field === name,

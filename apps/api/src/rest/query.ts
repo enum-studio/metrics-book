@@ -15,7 +15,7 @@ import { z } from "zod";
 import { answer } from "../admin/routes.js";
 import type { Authenticate, Resource } from "../auth/authenticate.js";
 import { sameOrigin } from "../http/same-origin.js";
-import type { QueryValue } from "../semantic/types.js";
+import { type QueryValue, TRANSFORM_GRAINS } from "../semantic/types.js";
 import { MASKS } from "../services/masking.js";
 import {
   bufferQueryAnswer,
@@ -88,6 +88,15 @@ export const queryAnswer = z.object({
           bit_width: z.number().optional(),
         })
         .optional(),
+      transform: z
+        .object({
+          kind: z.literal("date_trunc"),
+          grain: z.enum(TRANSFORM_GRAINS),
+        })
+        .optional()
+        .describe(
+          "The function of its field the column shows: date_trunc with its grain, as AQL's field | month() writes it, so a value stands for that whole period. Absent when the column shows the field itself, when it is masked, and when row rules limit the rows this caller may read.",
+        ),
       db_type: z.string().optional(),
     }),
   ),

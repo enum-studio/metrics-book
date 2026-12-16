@@ -24168,6 +24168,20 @@ export interface operations {
                 | "text"
                 | "truefalse"
                 | "unknown";
+              /** @description The function of its field the column shows: date_trunc with its grain, as AQL's field | month() writes it, so a value stands for that whole period. Absent when the column shows the field itself, when it is masked, and when row rules limit the rows this caller may read. */
+              transform?: {
+                /** @enum {string} */
+                grain:
+                  | "year"
+                  | "quarter"
+                  | "month"
+                  | "week"
+                  | "day"
+                  | "hour"
+                  | "minute";
+                /** @constant */
+                kind: "date_trunc";
+              };
             }[];
             /** Format: date-time */
             csv_expires_at: string;
@@ -24410,6 +24424,20 @@ export interface operations {
                 | "text"
                 | "truefalse"
                 | "unknown";
+              /** @description The function of its field the column shows: date_trunc with its grain, as AQL's field | month() writes it, so a value stands for that whole period. Absent when the column shows the field itself, when it is masked, and when row rules limit the rows this caller may read. */
+              transform?: {
+                /** @enum {string} */
+                grain:
+                  | "year"
+                  | "quarter"
+                  | "month"
+                  | "week"
+                  | "day"
+                  | "hour"
+                  | "minute";
+                /** @constant */
+                kind: "date_trunc";
+              };
             }[];
             /** Format: date-time */
             csv_expires_at: string;

@@ -202,16 +202,24 @@ const sqlHash = (sql: string) => createHash("sha256").update(sql).digest("hex");
 export type RecheckReport = { checked: number; changed: number; ms: number };
 
 /**
+ * What parse.ts keeps of a column, as a number. Add one when it keeps more:
+ * stored columns outlive an upgrade, and older ones would lack the new key for
+ * as long as their SQL holds. 2: `transform`.
+ */
+const COLUMNS_VERSION = 2;
+
+/**
  * The compiler a row was compiled by: anfra's version, its engine and the week
  * start the api sends. A row from another compiler is never served, only
  * compiled again, so switching engines leaves nothing of the old one behind.
+ * Kept answers share the stamp.
  */
 export async function compilerStamp(
   engine: Pick<SemanticEngine, "status" | "weekStarts">,
   amlEngine: string,
 ): Promise<string> {
   const { version } = await engine.status();
-  return `anfra ${version} ${amlEngine}; week ${engine.weekStarts}`;
+  return `anfra ${version} ${amlEngine}; week ${engine.weekStarts}; columns ${String(COLUMNS_VERSION)}`;
 }
 
 /**

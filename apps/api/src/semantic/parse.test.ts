@@ -138,25 +138,57 @@ test("reports an absolute row index when validating a later batch", () => {
   }).toThrow("stored CSV.result.records[500][0]");
 });
 
-test("a compile needs its SQL, and anfra 0.26's column transform is dropped", () => {
-  const column = {
-    name: "day",
-    fieldName: "dates.calendar_date",
-    label: "Day",
-    adhoc: false,
-    isMeasure: false,
-    semantic_type: "date",
-  };
-  const answer = {
-    sql: "select 1",
-    columns: [{ ...column, transform: { kind: "date_trunc", grain: "month" } }],
-  };
-  expect(parseCompiledSql(answer, "core.query.compile")).toEqual({
-    sql: "select 1",
-    columns: [column],
-  });
+const dayColumn = {
+  name: "day",
+  fieldName: "dates.calendar_date",
+  label: "Day",
+  adhoc: false,
+  isMeasure: false,
+  semantic_type: "date",
+};
+
+test("a compile needs its SQL", () => {
   // 0.26.0's OpenAPI lets a host strip the SQL; unproved columns never pass.
   expect(() =>
-    parseCompiledSql({ columns: answer.columns }, "core.query.compile"),
+    parseCompiledSql({ columns: [dayColumn] }, "core.query.compile"),
   ).toThrow(/sql/);
+});
+
+// A compile's columns and a run's are parsed apart; both say the same.
+const columnsOf = (transform: unknown) => {
+  const columns = [{ ...dayColumn, transform }];
+  return [
+    parseCompiledSql({ sql: "select 1", columns }, "compile").columns?.[0],
+    parseQueryResult(
+      {
+        ...answer(null),
+        columns,
+        result: { fields: ["day"], records: [] },
+      },
+      "query",
+    ).columns[0],
+  ];
+};
+
+test.each(["year", "quarter", "month", "week", "day", "hour", "minute"])(
+  "keeps a column's date grain: %s",
+  (grain) => {
+    const transform = { kind: "date_trunc", grain };
+    for (const column of columnsOf({ ...transform, more: "dropped" }))
+      expect(column).toStrictEqual({ ...dayColumn, transform });
+  },
+);
+
+test.each([
+  ["a kind it does not know", { kind: "date_part", grain: "month" }],
+  ["a grain it does not know", { kind: "date_trunc", grain: "fiscal_year" }],
+  ["a grain in another case", { kind: "date_trunc", grain: "Month" }],
+  ["no grain", { kind: "date_trunc" }],
+  ["a grain that is not text", { kind: "date_trunc", grain: ["month"] }],
+  ["no kind", { grain: "month" }],
+  ["text", "month"],
+  ["null", null],
+])("drops a transform with %s and keeps the column", (_, transform) => {
+  for (const column of columnsOf(transform))
+    expect(column).toStrictEqual(dayColumn);
 });

@@ -233,7 +233,22 @@ describe("masked column types", () => {
     isMeasure: false,
     semantic_type: "date" as const,
     date_grain: "day" as const,
+    transform: { kind: "date_trunc", grain: "month" } as const,
   };
+  it.each([
+    "year",
+    "round",
+    "sha256_number",
+    "sha256",
+    "last4",
+    "constant",
+    "null",
+  ] as const)("name no date grain under %s", (mask) => {
+    const masked = maskedQueryColumn(column, mask);
+    expect(masked).not.toHaveProperty("date_grain");
+    expect(masked).not.toHaveProperty("transform");
+    expect(column).toHaveProperty("transform");
+  });
   it("declare numeric for sha256_number and round, integer for year, text otherwise", () => {
     expect(maskedQueryColumn(column, "year")).toMatchObject({
       semantic_type: "number",

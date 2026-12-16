@@ -28,7 +28,7 @@ What `api/openapi.yaml` changes. No operation is added or removed:
 | Change | What the core does |
 | --- | --- |
 | `sql` is optional in compile and query answers | A host may strip it; anfra itself always sends it. The parsers still require it, so an answer without SQL is refused, not served unproved |
-| A column may carry `transform`, the grain of a date | The parsers drop it |
+| A column may carry `transform`, the grain of a date | The api answers it, except under row rules or a mask (see "A picked month without a date drill") |
 | A request may carry `call_origin` | The api never sends it: its allowlist names every key |
 | A dataset may carry `permissions` | anfra never sets it; a host does. The api decides access through Cerbos |
 | A filter may be `{ or: [...] }` | The api accepts it too, since the SDK's cross-filters send it (see "The SDK and its cross-filters") |
@@ -200,10 +200,39 @@ line separator, in any filter (holistics/anfra#230).
   kept past the day, and a figure beside it keeps every policy tag, as beside a
   condition. An `or` over several fields answers with `warnings_not_checked`.
 
-**Not taken over: a month without a date drill.** 0.26.0 can read a column's
-date grain from `transform` and filter on the whole month a reader picks. The
-api's parser drops `transform`, so a report whose query groups by month still
-needs a mapped date drill, as on 0.25.1.
+**A picked month without a date drill** (16 December 2026). When a report's
+query groups by month in its own AQL, `field | month()`, the SDK reads the grain
+from the column's `transform` and filters on the whole month a reader picks. The
+api used to drop `transform`, so a pick filtered the other charts on the month's
+first day: 944.6522 of 30,037.4791 in the sample data, with no error. The api now
+answers it, for a week, quarter and year too.
+
+- **Strictly typed.** `date_trunc` with one of seven grains, year to minute.
+  Any other kind or grain is left out of the column, never refused.
+- **Never on a masked column.** Another grain than the mask's does not fit the
+  value, and a mask should not be read through one.
+- **Never in an answer row rules limited.** Once the SDK knows the grain it
+  sends `matches` for every bucket, a day too, and row rules refuse `matches`.
+  Their readers would lose the day picks that work today. The request's own row
+  rules decide it, after the kept answer is read, so a kept answer gives neither
+  reader the other's columns.
+- **SQL and answers kept by an older api are not read.** They hold no
+  `transform`, and SQL with fixed dates would have kept the gap for as long as
+  it held. The compiler stamp now names the version of the columns.
+
+**The gap that stays.** On a dataset with row rules, a picked week, month,
+quarter or year still filters on its first day only, with no error. That holds
+for every reader of the dataset, whatever values their rule allows. Measured for
+a reader limited to Denmark: a day of 628.5200 answers 628.5200, and a month of
+14,795.1200 answers 294.9200. A mapped date drill is no way around it: its picks
+send `matches`, which is refused.
+
+What would close it: send a bucket as `between` its first and last day, which row
+rules already allow. `between` takes both ends: from 1 April to 1 May it answered
+all of April and the 581.2000 of 1 May, so the end must be the last day. That
+exact form is not tested, and it is wrong for a column with a time of day, which
+would lose the last day after midnight. It also needs a translation of the SDK's
+filter, the kind this upgrade removed, and a security review of its own.
 
 **Deprecated for report authors:** `options` and `loadOptions()` on a filter.
 They still work and log a warning. Use `suggestedOptions`, a list of

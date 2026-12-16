@@ -11,9 +11,8 @@
 // `relationships`, which no reader uses (docs/decisions/anfra/upgrade_0_24.md).
 // anfra 0.25.0 adds a dataset's and a model's `location` and `@tags` in
 // core.show, dropped the same way (docs/decisions/anfra/upgrade_0_25.md).
-// anfra 0.26.0 adds a query column's `transform` (the date grain of a
-// date_trunc), dropped the same way, and makes `sql` optional for a host that
-// strips it. anfra strips nothing itself, so the parsers still require `sql`
+// anfra 0.26.0 makes `sql` optional for a host that strips it. anfra strips
+// nothing itself, so the parsers still require `sql`
 // (docs/decisions/anfra/upgrade_0_26.md).
 
 /** A file that does not compile, from core.validate.broken.json. */
@@ -70,6 +69,23 @@ export type ShowResult = {
 export type QueryValue =
   string | boolean | null | QueryValue[] | { [key: string]: QueryValue };
 
+/** The grains a column's `transform` may name: those a date drill takes. */
+export const TRANSFORM_GRAINS = [
+  "year",
+  "quarter",
+  "month",
+  "week",
+  "day",
+  "hour",
+  "minute",
+] as const;
+
+/** The function of its field a dimension shows, as `field | month()` writes it. */
+export type ColumnTransform = {
+  kind: "date_trunc";
+  grain: (typeof TRANSFORM_GRAINS)[number];
+};
+
 export type QueryColumn = {
   /** API-owned display context, persisted with stored query results. */
   date_grain?: "day" | "month" | "year";
@@ -89,6 +105,11 @@ export type QueryColumn = {
     | "text"
     | "truefalse"
     | "unknown";
+  /**
+   * Absent when the column shows the field itself. The query service also
+   * leaves it out of a masked column and of an answer row rules limited.
+   */
+  transform?: ColumnTransform;
   /** Arrow's type. Every key after label is answered but not in the OpenAPI. */
   arrow_type?: {
     type: string;

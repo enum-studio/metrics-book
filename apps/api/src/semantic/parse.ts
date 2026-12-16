@@ -1,3 +1,4 @@
+import { type ColumnTransform, TRANSFORM_GRAINS } from "./types.js";
 import type {
   CompileError,
   DiagramNode,
@@ -66,13 +67,19 @@ function record<T>(item: Parser<T>): Parser<Record<string, T>> {
 
 type Shape = Record<string, Parser<unknown>>;
 type Parsed<S extends Shape> = { [K in keyof S]: ReturnType<S[K]> };
+type ParsedOptional<S extends Shape> = {
+  [K in keyof S]?: Exclude<ReturnType<S[K]>, undefined>;
+};
 
-/** An object with the keys of required, and those of optional when present. */
+/**
+ * An object with the keys of required, and those of optional when present. An
+ * optional key whose parser answers undefined is left out.
+ */
 function object<R extends Shape>(required: R): Parser<Parsed<R>>;
 function object<R extends Shape, O extends Shape>(
   required: R,
   optional: O,
-): Parser<Parsed<R> & Partial<Parsed<O>>>;
+): Parser<Parsed<R> & ParsedOptional<O>>;
 function object(
   required: Shape,
   optional: Shape = {},
@@ -84,9 +91,9 @@ function object(
       parsed[key] = parse(value[key], `${at}.${key}`);
     }
     for (const [key, parse] of Object.entries(optional)) {
-      if (value[key] !== undefined) {
-        parsed[key] = parse(value[key], `${at}.${key}`);
-      }
+      if (value[key] === undefined) continue;
+      const read = parse(value[key], `${at}.${key}`);
+      if (read !== undefined) parsed[key] = read;
     }
     return parsed;
   };
@@ -145,6 +152,17 @@ const queryValue: Parser<QueryValue> = (value, at) => {
   return record(queryValue)(value, at);
 };
 
+/**
+ * A column's date grain. A kind or a grain this api does not know is left out,
+ * never refused: the answer is right without it, and a client that cannot read
+ * a grain must not guess one.
+ */
+const columnTransform: Parser<ColumnTransform | undefined> = (value) => {
+  if (!isObject(value) || value.kind !== "date_trunc") return undefined;
+  const grain = TRANSFORM_GRAINS.find((known) => known === value.grain);
+  return grain && { kind: "date_trunc", grain };
+};
+
 const describedColumn = {
   name: string,
   fieldName: string,
@@ -165,6 +183,7 @@ const describedOptional = {
     "truefalse",
     "unknown",
   ),
+  transform: columnTransform,
 };
 /** A compile's columns, which say what each output is but not yet its types. */
 export const parseCompiledColumns: Parser<CompiledColumn[]> = array(
