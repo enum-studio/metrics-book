@@ -2335,11 +2335,14 @@ export function createPageMarkdown(deps: Deps) {
           blocks,
         });
     }
+    const dates = pageDates(page);
     const words = [
-      ...(pageDates(page)?.map((dates) => `${dates}.`) ?? [
-        `Period: ${applied.range.start} to ${applied.range.end}.`,
-        `Compare: ${applied.compare.replaceAll("_", " ")}.`,
-      ]),
+      ...(dates !== undefined
+        ? [`${dates}.`]
+        : [
+            `Period: ${applied.range.start} to ${applied.range.end}.`,
+            `Compare: ${applied.compare.replaceAll("_", " ")}.`,
+          ]),
       ...(applied.currency ? [`Currency: ${applied.currency}.`] : []),
       ...Object.entries(applied.dimensions)
         .filter(([, values]) => values.length)

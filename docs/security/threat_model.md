@@ -5131,7 +5131,7 @@ the route in `apps/api/src/rest/pages.ts`.
 - **An export renderer reads its own page only.** The page export bearer
   reaches this route for its own page alone, with its own filters and entity,
   and its queries keep the bounds of its block queries: its datasets, its
-  filters and its pinned periods ("Page PDF and PowerPoint export render
+  filters and the periods pinned for that dataset, if any ("Page PDF and PowerPoint export render
   credentials"). A query outside them is refused for its parts before it runs.
   The body is checked only under a JSON Content-Type, the one the route
   reads; any other is refused, since the route would read it as no filters.
@@ -11471,8 +11471,8 @@ principal and keeps a block query's bounds (`exportScoped` in
 export's format draws, at its pinned reference date; a planned query on a
 dataset outside the grant, or one without the export's dimension and entity
 filters, is refused for its parts and never runs; every other query gets the
-export's pinned periods as conditions, as the query service adds them to
-every query of a page export principal.
+export's pinned periods as conditions, where it pins any for that dataset, as
+the query service adds them to every query of a page export principal.
 Each query is then decided, audited, masked and stored with the export's id
 like any query. `POST /api/v1/query` stays on the allowlist: the plan leaves
 some blocks to their own queries (trend tabs past the first, a table keyed

@@ -85,6 +85,19 @@ it("pins no dates for the datasets of a drawing that sets its own days, and stil
     [],
   );
   expect(scope.map(({ dataset }) => dataset)).toEqual(["stock"]);
+  // The drawing itself refuses a cut catalog, so its export does first.
+  await expect(
+    pageExportPeriods(
+      principal,
+      {
+        getMetric: () => Promise.resolve({ values: null }),
+        getDataset: () => Promise.resolve({ truncated: true, metrics: [] }),
+      },
+      [{ blocks: [{ custom: { datasets: ["sales"], period: false } }] }],
+      ranges,
+      [],
+    ),
+  ).rejects.toMatchObject({ code: "metric_values.not_offered" });
 });
 
 it.each(["truncated", "conflicting"])(

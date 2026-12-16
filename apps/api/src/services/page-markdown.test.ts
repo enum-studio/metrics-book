@@ -1359,6 +1359,10 @@ it("writes All dates on a table the period leaves alone, and names no period whe
   expect(alone).not.toContain("Period: ");
   expect(alone).not.toContain("Compare: ");
   expect(alone).toContain("\n\nAll dates. partner");
+  const drawn = { custom: { script: "ahead", datasets: [], dates: "own" } };
+  expect(
+    await markdown(principal, { ...dropped, sections: [{ blocks: [drawn] }] }),
+  ).toContain("\n\nDates shown in the drawing. partner");
   expect(await markdown(principal, withDates(offered, "rows"))).toContain(
     "Rows from all dates. First ",
   );

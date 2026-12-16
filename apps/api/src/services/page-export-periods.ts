@@ -80,7 +80,7 @@ export async function pageExportPeriods(
   for (const { custom } of sections.flatMap(({ blocks }) => blocks))
     for (const dataset of custom?.datasets ?? [])
       (custom?.period === false ? ownDays : customDatasets).add(dataset);
-  for (const dataset of customDatasets) {
+  for (const dataset of new Set([...customDatasets, ...ownDays])) {
     const definition = await catalog.getDataset(principal, { name: dataset });
     const refuse = (reason: string) =>
       new ServiceError(400, "metric_values.not_offered", reason, undefined, {
@@ -92,6 +92,7 @@ export async function pageExportPeriods(
       });
     if (definition.truncated)
       throw refuse("The custom dataset's metadata is truncated.");
+    if (!customDatasets.has(dataset)) continue;
     for (const metric of definition.metrics)
       remember(dataset, await dateOf(dataset, metric.name));
     if ((dates.get(dataset)?.size ?? 0) > 1)
