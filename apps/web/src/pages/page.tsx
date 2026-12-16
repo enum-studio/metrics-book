@@ -35,11 +35,13 @@ import {
 import { FreshnessPill } from "./freshness";
 import { PageTabs } from "./page-tabs";
 import { QuestionsSection } from "../questions/questions-section";
+import { QuestionsSheet } from "../questions/questions-sheet";
 import { ResourceMeta } from "../shell/resource-meta";
 import { Present } from "./present";
 import { ExportMenu } from "./export-menu";
 import { exportFormat } from "./export-formats";
 import { pageAlertChoices } from "./metric-alert-choices";
+import { isMapPage } from "./map-page";
 import { rememberEntity } from "./shared-filters";
 import {
   ClearFilters,
@@ -323,6 +325,8 @@ export default function PageScreen() {
   const live = format === undefined && page.data.kind === "dashboard";
   // Save, usage and questions name an exact page; an entity page's value is not one.
   const resource = format === undefined && page.data.parameter === null;
+  // Nothing stands under a map that fills the window, so its questions open in a sheet.
+  const mapPage = live && !waiting && isMapPage(page.data);
   const freshness = page.data.data_freshness;
   const clear =
     format === undefined && shared.filtered ? shared.clear : undefined;
@@ -412,6 +416,14 @@ export default function PageScreen() {
                       kind="page"
                       target={path}
                       label={page.data.title}
+                      chips={!mapPage}
+                    />
+                  )}
+                  {resource && mapPage && (
+                    <QuestionsSheet
+                      kind="page"
+                      target={path}
+                      label={page.data.title}
                     />
                   )}
                   {format === undefined && (
@@ -479,7 +491,7 @@ export default function PageScreen() {
               }}
             />
           </TrendStepsContext.Provider>
-          {resource && !waiting && (
+          {resource && !waiting && !mapPage && (
             <div
               className={
                 page.data.kind === "guide" ? "guide-reading mt-12" : "mt-8"

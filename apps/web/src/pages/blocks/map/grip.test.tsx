@@ -12,7 +12,13 @@ const onStand = vi.fn<(stand: Stand) => void>();
 const draw = (stand: Stand) => {
   act(() => {
     root.render(
-      <Grip stand={stand} block={BLOCK} onDrag={onDrag} onStand={onStand} />,
+      <Grip
+        stand={stand}
+        block={BLOCK}
+        open={false}
+        onDrag={onDrag}
+        onStand={onStand}
+      />,
     );
   });
   const grip = host.querySelector("button");

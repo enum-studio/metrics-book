@@ -2,7 +2,11 @@ import { useQuery } from "@tanstack/react-query";
 import { CircleHelp } from "lucide-react";
 import type { ResourceRef } from "../shell/resource-kind";
 import { resourceCountQuery } from "./data";
-import { QUESTIONS_SECTION, questionKind } from "./questions-section";
+import {
+  QUESTIONS_SECTION,
+  questionKind,
+  questionsCount,
+} from "./questions-section";
 
 /**
  * The header's "2 questions" chip (spec S3). It says nothing while there are
@@ -16,10 +20,8 @@ export function QuestionsChip(props: ResourceRef) {
     // Only a kind that takes questions asks; the client's own default holds otherwise.
     ...(kind === null ? { enabled: false } : {}),
   });
-  if (kind === null || count.data === undefined) return null;
-  const total = count.data.open + count.data.answered + count.data.verified;
-  if (total === 0) return null;
-  const words = `${String(total)} ${total === 1 ? "question" : "questions"}`;
+  const words = questionsCount(count.data);
+  if (kind === null || words === null) return null;
   return (
     <a
       href={`#${QUESTIONS_SECTION}`}

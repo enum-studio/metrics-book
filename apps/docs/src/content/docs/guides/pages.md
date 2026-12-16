@@ -366,6 +366,8 @@ The map opens on the first place, and a picker flies to the others. When the pag
 
 Beside the map, or in a sheet over it on a phone, a list shows the points in the area on screen and changes as the reader pans and zooms. The reader can search it by name, choose a category, sort it by any of the block's metrics, and set a lowest and highest value for each. Opening a point shows its numbers and, with `link`, the linked page's own blocks in the same panel. The button in its top right corner opens the map in full screen; the same button or Escape brings the page back. A browser without WebGL 2 shows the plain map instead.
 
+To make the whole page a map, give a dashboard one section without a title and the map as its only block. The map then fills the window from edge to edge, and the title, the filters and the page's buttons stand in a slim header above it. Questions about the page open from a button there. A second block or a section title turns it back into a block on an ordinary page. The map's own list has the search, the filters by value and the CSV, so such a page rarely needs a table. On a phone, a finger on the list or an open point first raises the sheet, and then scrolls what it holds.
+
 Set `image` to show a small photo of each point in the list:
 
 ```yaml

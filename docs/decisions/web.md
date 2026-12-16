@@ -39,6 +39,12 @@ WebGL 2 keep the ECharts map.
   the warehouse. The app decodes PNG, JPEG or WebP onto a canvas and refuses
   anything else, so the content policy need not allow `data:` images.
 
+- **A page whose only block is such a map is the map.** It fills the window
+  under a slim header (`apps/web/src/pages/map-page.ts`). What the page holds
+  decides it, so there is no setting to forget or to contradict. A page with a
+  second block or a section title keeps the map a block, because what stands
+  under a map that fills the window is out of reach.
+
 This stops being right when ECharts draws vector tiles, or when the library
 needs a content policy the app does not give.
 

@@ -218,7 +218,8 @@ function ContextExportMenu({
           setOpen(!open);
         }}
       >
-        Export
+        <FileDown size={16} aria-hidden="true" className="button-icon hidden" />
+        <span className="button-words">Export</span>
         <ChevronDown size={16} aria-hidden="true" />
       </button>
       <Popover
