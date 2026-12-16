@@ -12,6 +12,7 @@ from metrics_book.conventions.load import load_conventions
 from metrics_book.output import codes
 from metrics_book.output.refusal import Refusal, RefusalError
 from metrics_book.project import ProjectError, parse_yaml
+from metrics_book.project.connection_operations import operation_digest
 from metrics_book.project.goals import GoalNode, load_goal_plans
 from metrics_book.project.inputs import require_project_files
 from metrics_book.project.metric_values import (
@@ -48,6 +49,23 @@ from metrics_book.semantic_rules.writes import target_metrics
 EXPORTS = ["present", "markdown", "pdf", "pptx"]
 # How long a browser tab shows an answer again without asking (shell.yml cache).
 FRESH_SECONDS = 300
+
+
+def bound_connection(document: dict[str, Any]) -> dict[str, Any]:
+    """A connection with each operation's digest, where the API cannot make it.
+
+    The API computes the one-credential form's itself. For `auth` or `headers`
+    the runner's function is the only one, so the two cannot disagree.
+    """
+    if "auth" not in document and "headers" not in document:
+        return document
+    return {
+        **document,
+        "allow": [
+            {**entry, "digest": operation_digest(document, entry)}
+            for entry in document["allow"]
+        ],
+    }
 
 
 def place_maps(sections: Any, blocks: Sequence[AmlBlock]) -> Any:
@@ -462,7 +480,12 @@ def page_catalog_json(project_root: Path) -> str:
         "alerts": "alert_rules",
     }
     for definition in load_writes(project_root):
-        compiled = {"name": definition.name, **resolve(definition.document)}
+        document = definition.document
+        if definition.folder == "connections":
+            # Kept as written: a header's name is not a page's `metric` key.
+            compiled = {"name": definition.name, **bound_connection(document)}
+        else:
+            compiled = {"name": definition.name, **resolve(document)}
         if (
             definition.folder == "records"
             and compiled["edit"] == "owner"

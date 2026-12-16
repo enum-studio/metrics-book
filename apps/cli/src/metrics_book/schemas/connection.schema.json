@@ -12,6 +12,62 @@
       "uniqueItems": true,
       "items": { "type": "string", "minLength": 1 }
     },
+    "auth": {
+      "description": "How each secret is sent. Without it, the one secret is a Bearer token (__TOKEN) or an X-API-Key (__API_KEY).",
+      "type": "object",
+      "additionalProperties": false,
+      "minProperties": 1,
+      "properties": {
+        "headers": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 4,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "name": { "type": "string", "minLength": 1 },
+              "secret": { "type": "string", "minLength": 1 },
+              "prefix": { "type": "string" }
+            },
+            "required": ["name", "secret"]
+          }
+        },
+        "basic": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "username": { "type": "string", "minLength": 1 },
+            "password": { "type": "string", "minLength": 1 }
+          },
+          "required": ["username"]
+        },
+        "url": {
+          "description": "The secret is the whole URL, as for an incoming webhook. It must be on the origin.",
+          "type": "string",
+          "minLength": 1
+        },
+        "sign": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "scheme": { "enum": ["standard_webhooks", "hmac_sha256"] },
+            "secret": { "type": "string", "minLength": 1 },
+            "header": { "type": "string", "minLength": 1 },
+            "prefix": { "type": "string" },
+            "encoding": { "enum": ["hex", "base64"] }
+          },
+          "required": ["scheme", "secret"]
+        }
+      }
+    },
+    "headers": {
+      "description": "Public headers sent with every request. {send_id} is filled in.",
+      "type": "object",
+      "minProperties": 1,
+      "maxProperties": 10,
+      "additionalProperties": { "type": "string" }
+    },
     "allow": {
       "type": "array",
       "minItems": 1,
@@ -21,10 +77,10 @@
         "additionalProperties": false,
         "properties": {
           "operation": { "type": "string", "pattern": "^[a-z][a-z0-9_]*$" },
-          "method": { "enum": ["POST", "PUT", "PATCH"] },
+          "method": { "enum": ["POST", "PUT", "PATCH", "DELETE"] },
           "path": { "type": "string", "minLength": 1 }
         },
-        "required": ["operation", "method", "path"]
+        "required": ["operation", "method"]
       }
     }
   },

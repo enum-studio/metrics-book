@@ -411,6 +411,37 @@ mb actions run add_order_note --entity-key ORDER_KEY --field "note=Check fulfill
 
 Dry-run applies server authorization and input checks and writes a dry-run audit entry. Submitting the real action writes the note to the operational database. To queue a request to an external system, use `target: {connection: NAME, operation: OPERATION}`. Define the HTTPS origin, secret names and allowed operation, method and path in `connections/NAME.yml`. Use `mb actions run --help` for the action inputs. For an external action, the operator provisions the declared secrets and activates delivery for the deployment. See [deployment preparation](/docs/deploy/#project-step-5).
 
+### What an action can send
+
+An action with a `connection` target sends one `POST`, `PUT`, `PATCH` or `DELETE` to the declared path. The body is `{"action": ..., "entity_key": ..., "fields": ...}`; a `DELETE` sends none. A path may hold `{entity_key}`, the row's key, or `{field}`, each sent as one encoded segment. No field is named `entity_key`. An action that sends a `DELETE` sets `confirm: true`. The person sees whether the request was accepted; the answer's content is not read.
+
+A connection with one secret needs nothing more: a name ending `__TOKEN` is sent as a Bearer token, `__API_KEY` as `X-API-Key`. Anything else is written under `auth`, with up to four secrets named `CONNECTION__<NAME>__<SOMETHING>`:
+
+```yaml
+# connections/crm.yml
+kind: http
+origin: https://api.crm.example
+secret_names: [CONNECTION__CRM__TOKEN, CONNECTION__CRM__SIGNING_KEY]
+auth:
+  headers:
+    - {name: Authorization, prefix: "Token ", secret: CONNECTION__CRM__TOKEN}
+  sign: {scheme: standard_webhooks, secret: CONNECTION__CRM__SIGNING_KEY}
+headers:
+  Idempotency-Key: "{send_id}"
+allow:
+  - {operation: create_task, method: POST, path: /tasks}
+```
+
+| `auth` key | Sends |
+|---|---|
+| `headers` | each secret in the named header, after its `prefix` |
+| `basic: {username, password}` | Basic auth; `password` may be left out |
+| `url` | the secret is the whole URL, as for an incoming webhook. It must be on `origin`; only its path and query are used, and `allow` entries have no `path` |
+| `sign: {scheme: standard_webhooks}` | the [Standard Webhooks](https://www.standardwebhooks.com) headers; the secret is `whsec_...` |
+| `sign: {scheme: hmac_sha256, header}` | an HMAC of the body in `header`, `hex` (default) or `base64` by `encoding`, after an optional `prefix` |
+
+`headers` outside `auth` are public and fixed, so `mb check` refuses a credential's name there; `{send_id}` in one is the send's id, for an idempotency key. Secrets are read only by the jobs service. Changing the origin, method, path, `secret_names`, `auth` or `headers` stops requests already queued.
+
 ## Preview a change and check what readers get
 
 1. Run `mb check`, then `mb dev up --core /absolute/path/to/metrics-book --json` to build and start the development stack with your edits. Open the returned web preview URL and test the Page with sample data. [Run the stack from source](/docs/guides/one-vm/#try-it-before-deployment)

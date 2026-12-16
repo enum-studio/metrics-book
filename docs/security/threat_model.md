@@ -11345,8 +11345,11 @@ The CLI and drawer poll this route; neither can create delivery authority.
 Proofs: `rest/actions-connection_security_test.ts` and
 `rest/actions_security_test.ts`, against real Postgres and Cerbos.
 
-The operation digest is SHA-256 over the UTF-8 compact JSON array containing
-origin, method, path and the declared credential name, in that order.
+For a connection with one credential and neither `auth` nor `headers`, the
+operation digest is SHA-256 over the UTF-8 compact JSON array containing origin,
+method, path and the credential name, in that order, and the API computes it.
+For any other, the array holds the sorted names and the `auth` and `headers`
+declarations; `mb build` computes it into the page catalog and the API reads it.
 A changed deployment cannot redirect a previously authorized send: the worker
 consumes the grant using its queued binding, then compares its current descriptor
 with the queued digest before any HTTP request. A changed or missing declaration
@@ -11479,8 +11482,9 @@ audit is used to count page views.
 
 B7's sender now accepts a deployed connection operation as well as a reviewed
 sync adapter. It re-reads the exact allow entry at binding; callers cannot
-substitute an origin, method, path or authorization header. Path substitutions
-are scalar and percent-encoded. POST is admitted only for a declared action;
+substitute an origin, method, path or header. Path substitutions are scalar and
+percent-encoded, and `{entity_key}` is always the authorised row's key: no field
+may take that name. POST and DELETE are admitted only for a declared action;
 the sync descriptor remains restricted to idempotent PUT/PATCH. Both use the
 same vetted DNS, checked-address TLS dial, no-redirect policy, five-second
 deadline and 32 KiB request/64 KiB response bounds.
@@ -11488,8 +11492,8 @@ deadline and 32 KiB request/64 KiB response bounds.
 The trusted sync supervisor scans the action queue and listens on `action_send`.
 It serializes action children with sync children under the existing lane lock.
 The child runs core-only imports as non-dumpable uid 1003, receives the grant
-consumer login and just the selected connection credential through the protected
-pipe, and removes them from its environment before work. Sync children, build
+consumer login and just the selected connection's credentials through the
+protected pipe, and removes them from its environment before work. Sync children, build
 steps and the report renderer receive no connection credential. The destination
 sees the exact canonical body whose digest the API granted. Consuming the grant
 commits before the request. A changed operation digest or missing declaration
@@ -11497,6 +11501,22 @@ consumes authority and records failure without network access, so an obsolete
 queue entry cannot starve later actions. Peer text never enters result records.
 A failed or timed-out child is reaped before its consumed send is marked failed;
 no automatic resend occurs after an uncertain destination response.
+
+A connection may hold up to four secrets and say how each is sent (`auth`):
+named headers, Basic, a secret URL or an HMAC of the body. One function,
+`ConnectionOperation.request`, builds them inside the action child from the
+declaration it re-read, and the child receives only that connection's names.
+A secret URL gives only its path and query: scheme, host and port must be the
+declared origin, so a changed secret cannot move the request. Declared header
+names that steer transport (`Host`, `Content-Length`, `Cookie`, `Proxy-*` and
+the rest) and control characters are refused by `mb check` and again at
+binding, as are headers that override the method or path. Public `headers` with
+the name of a credential are refused, though a secret under another name there
+is not detected. `DELETE` sends no body. A connection with `auth` or `headers` is
+bound by a digest of them, the origin, method and path, which `mb build` puts
+in the page catalog and the child recomputes; neither holds a secret value.
+A secret URL is a bearer credential in a request line, so the destination's
+logs hold it.
 
 Local TLS and real-Postgres tests are in `action_lane_security_test.py`.
 Docker and Linux uid-boundary proofs remain required before activation.
