@@ -1495,8 +1495,16 @@ it.each([
     const session = await signIn(fixture.built, ["viewer", "finance_viewer"]);
     await withBlocks(
       [
-        // Its dataset is in no block the PDF draws, so the renderer's page lacks it.
-        { kpi_tiles: { metrics: [PROFIT], exports: ["pptx"] } },
+        // One of its datasets is in no block the PDF draws, so the renderer's
+        // page lacks it and the trend behind it is the first of its name.
+        {
+          trend: {
+            metrics: [RULE.metric, PROFIT],
+            grain: "month",
+            window: 13,
+            exports: ["pptx"],
+          },
+        },
         { trend: { metrics: [RULE.metric], grain: "month", window: 13 } },
       ],
       "month_to_date",
@@ -1505,17 +1513,20 @@ it.each([
         const { export_id } = await queue(
           "pdf",
           app,
-          { channel: ["web"], "trend.0.1.grain": [step] },
+          {
+            channel: ["web"],
+            [`trend.${RULE.metric.metric}.2.grain`]: [step],
+          },
           session,
         );
-        // The renderer asks for the step where its own page has the trend.
+        // The renderer asks for the step by the name its own page gives the trend.
         const { rows } = await pool.query<{ filters: unknown }>(
           "select filters from page_export where id=$1",
           [export_id],
         );
         expect(rows[0]?.filters).toEqual({
           channel: ["web"],
-          "trend.0.0.grain": [step],
+          [`trend.${RULE.metric.metric}.grain`]: [step],
         });
         const render = createPageExportRender(fixture.built.auth);
         const { access_token } = await render.exchange(await claim(export_id));
@@ -1543,8 +1554,9 @@ it.each([
   },
 );
 
-// A page whose first block holds a figure of finance's dataset limited to two
-// customers, beside a sales figure, before a trend of the sales figure.
+// A figure of finance's dataset limited to two customers. The page holds it
+// beside a sales figure on tiles and a trend, before a trend of sales alone
+// that shares its first metric, so its step's name counts the trend before it.
 const KEY_ACCOUNTS = {
   ...PROFIT,
   label: "Key account cost",
@@ -1557,34 +1569,38 @@ it.each([
     format,
     who: "sees the figure masked",
     roles: ["viewer", "finance_viewer"],
-    tiles: [RULE.metric],
-    trend: "0.1",
+    shown: [RULE.metric],
+    trend: "0.2",
+    key: `trend.${RULE.metric.metric}.2.grain`,
     datasets: ["ecommerce_sales"],
   })),
   {
     format: "pdf",
     who: "may not see the figure's dataset, so no tile on screen either",
     roles: ["viewer"],
-    tiles: undefined,
+    shown: undefined,
     trend: "0.0",
+    key: `trend.${RULE.metric.metric}.grain`,
     datasets: ["ecommerce_sales"],
   },
   {
     format: "pdf",
     who: "sees every figure",
     roles: ["viewer", "finance_viewer", "pii_reader"],
-    tiles: [RULE.metric, KEY_ACCOUNTS],
-    trend: "0.1",
+    shown: [RULE.metric, KEY_ACCOUNTS],
+    trend: "0.2",
+    key: `trend.${RULE.metric.metric}.2.grain`,
     datasets: ["ecommerce_profit", "ecommerce_sales"],
   },
 ])(
   "prints in a $format the figures on the reader's own screen, each chart at its chosen step, for a reader who $who",
-  async ({ format, roles, tiles, trend, datasets }) => {
+  async ({ format, roles, shown, trend, key, datasets }) => {
     const { remove } = await tagCustomer();
     try {
       await withBlocks(
         [
           { kpi_tiles: { metrics: [RULE.metric, KEY_ACCOUNTS] } },
+          { trend: { metrics: [RULE.metric, KEY_ACCOUNTS], grain: "month" } },
           { trend: { metrics: [RULE.metric], grain: "month", window: 13 } },
         ],
         "month_to_date",
@@ -1593,7 +1609,7 @@ it.each([
           const session = await signIn(fixture.built, roles);
           const filters = {
             channel: ["web"],
-            [`trend.${trend}.grain`]: ["week"],
+            [key]: ["week"],
           };
           const { export_id } = await queue(format, app, filters, session);
           const { rows } = await pool.query<{
@@ -1604,7 +1620,7 @@ it.each([
             "select filters,datasets,required_filters from page_export where id=$1",
             [export_id],
           );
-          // The step stays at the place the reader chose it, and the export
+          // The step keeps the name the reader chose it by, and the export
           // pins the datasets of the figures this reader has, no other.
           expect(rows[0]?.filters).toEqual(filters);
           expect([...(rows[0]?.datasets ?? [])].sort()).toEqual(datasets);
@@ -1651,13 +1667,18 @@ it.each([
           expect(printed.blocks).toEqual([
             {
               blocks: [
-                ...(tiles ? [{ kpi_tiles: { metrics: tiles } }] : []),
+                ...(shown
+                  ? [
+                      { kpi_tiles: { metrics: shown } },
+                      { trend: { metrics: shown } },
+                    ]
+                  : []),
                 { trend: { metrics: [RULE.metric] } },
               ],
             },
           ]);
           // A figure the reader does not have leaves no trace of itself.
-          if (!tiles?.includes(KEY_ACCOUNTS))
+          if (!shown?.includes(KEY_ACCOUNTS))
             for (const trace of [
               PROFIT.dataset,
               KEY_ACCOUNTS.label,
@@ -1696,12 +1717,16 @@ it.each([
             parts.some(({ block }) => block === trend),
           );
           expect(drawn.length).toBeGreaterThan(0);
-          for (const { aql } of drawn) expect(aql).toContain("week");
+          for (const { aql } of drawn) expect(aql).toContain("week()");
+          // The trend beside it keeps its author's month.
+          for (const { aql, parts } of queries)
+            if (trend !== "0.1" && parts.some(({ block }) => block === "0.1"))
+              expect(aql).toContain("month()");
           expect(
             queries.some(({ parts }) =>
               parts.some(({ block }) => block !== trend),
             ),
-          ).toBe(tiles !== undefined);
+          ).toBe(shown !== undefined);
         },
       );
     } finally {

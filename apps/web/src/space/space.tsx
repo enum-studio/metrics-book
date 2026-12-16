@@ -15,7 +15,7 @@ import { BLOCKS } from "../pages/blocks";
 import { PinnedBlock } from "../pages/content";
 import { pageQuery } from "../pages/data";
 import { PageReadContext, pageReadQuery } from "../pages/page-read";
-import { openFilters, trendGrainKeyAt, trendGrains } from "../pages/filters";
+import { openFilters, trendGrainKeys, trendGrains } from "../pages/filters";
 import { usePageFilters } from "../pages/use-filters";
 import { usePageViewer } from "../pages/viewer";
 import { Popover } from "../shell/popover";
@@ -569,14 +569,14 @@ function SpaceBlock({
   const viewer = usePageViewer(true);
   const kept = useMemo(() => block.filters ?? {}, [block.filters]);
   const values = usePageFilters(kept, page.data?.filters);
-  // The step the block was added with, at the place it has now.
+  // The step the block was added with, under the name its chart has now.
   const steps = useMemo(() => {
     const [step] = Object.values(trendGrains(kept));
+    const key = trendGrainKeys(page.data?.sections ?? [])[block.place];
     return {
-      chosen:
-        step === undefined ? {} : { [trendGrainKeyAt(block.place)]: step },
+      chosen: step === undefined || key === undefined ? {} : { [key]: step },
     };
-  }, [kept, block.place]);
+  }, [kept, block.place, page.data?.sections]);
   const own = useMemo(
     () => ({
       ...Object.fromEntries(

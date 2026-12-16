@@ -38,7 +38,7 @@ vi.mock("../charts/line", () => ({
   ),
 }));
 
-const KEY = "trend.0.0.grain";
+const KEY = "trend.net_sales.grain";
 const MONTHS = ["2026-10-01", "2026-11-01"];
 const POINTS: Record<string, string[]> = {
   week: ["2026-11-16", "2026-11-23"],

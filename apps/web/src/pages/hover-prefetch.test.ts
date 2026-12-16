@@ -352,12 +352,12 @@ it("drops a read made for other filters than the page opens with", async () => {
 });
 
 it("reads ahead the steps a link names for its page's trends", async () => {
-  at("a").setAttribute("href", "/pages/sales/a?trend.0.1.grain=week");
+  at("a").setAttribute("href", "/pages/sales/a?trend.net_sales.grain=week");
   pointer("pointerover", "a");
   await rest();
   expect(reads()).toHaveLength(1);
   click("a");
-  await open("sales/a", { "trend.0.1.grain": "week" });
+  await open("sales/a", { "trend.net_sales.grain": "week" });
   // The page took the read ahead: it asked for nothing itself.
   expect(reads()).toHaveLength(1);
 });

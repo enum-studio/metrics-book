@@ -652,7 +652,7 @@ export default function Trend(given: BlockProps) {
   const ranges = trendRanges(inputs, props.filters);
   const own = trendGrain(inputs.grain, props.filters.range);
   const stepRead = useStepRead(
-    step.key,
+    step.at,
     // Another tab reads on its own, at any step.
     trendTabPlanned(inputs, index) ? ranges.grain : own,
     (asked) =>

@@ -134,10 +134,13 @@ it("keeps the step of a trend in a view, and the Default tab puts it back", asyn
   const weekly: SavedView = {
     ...NORDICS,
     name: "Weekly",
-    search_params: { "trend.0.0.grain": "week", "trend.0.0.view": "table" },
+    search_params: {
+      "trend.net_sales.grain": "week",
+      "trend.0.0.view": "table",
+    },
   };
   const { router } = await openAt(
-    "/pages/sales/overview?trend.0.0.grain=quarter",
+    "/pages/sales/overview?trend.net_sales.grain=quarter",
     seedViews([weekly]),
   );
   expect(pressed()).toEqual([]);
@@ -146,7 +149,9 @@ it("keeps the step of a trend in a view, and the Default tab puts it back", asyn
     tab("Weekly").click();
   });
   await settle();
-  expect(router.state.location.search).toEqual({ "trend.0.0.grain": "week" });
+  expect(router.state.location.search).toEqual({
+    "trend.net_sales.grain": "week",
+  });
   expect(pressed()).toEqual(["Weekly"]);
   act(() => {
     tab("Default").click();

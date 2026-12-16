@@ -29,58 +29,69 @@ const refusal = (search: Record<string, string | string[]>): unknown => {
 it.each<Record<string, string | string[]>>([
   {},
   { period: "last_month" },
-  { "trend.0.1.grain": "week" },
-  { "trend.0.1.grain": ["quarter"] },
+  { "trend.net_sales.grain": "week" },
+  { "trend.net_sales.grain": ["quarter"] },
   // The author's own step.
-  { "trend.0.1.grain": "month" },
+  { "trend.net_sales.grain": "month" },
   { "trend.0.1.view": "table" },
 ])("lets %j through", (search) => {
   expect(refusal(search)).toBeNull();
 });
 
 it("says which steps a trend offers", () => {
-  expect(refusal({ "trend.0.1.grain": "day" })).toMatchObject({
+  expect(refusal({ "trend.net_sales.grain": "day" })).toMatchObject({
     status: 400,
     code: "pages.grain_not_offered",
-    field: "filters.trend.0.1.grain",
+    field: "filters.trend.net_sales.grain",
     value: "day",
     suggestion:
       "Use week, month, quarter, or leave the key out for the page's own step.",
   });
-  expect(refusal({ "trend.0.1.grain": ["week", "day"] })).toMatchObject({
+  expect(refusal({ "trend.net_sales.grain": ["week", "day"] })).toMatchObject({
     value: "week,day",
   });
 });
 
-it("says where the page's trends are when a key names none", () => {
-  expect(refusal({ "trend.0.0.grain": "week" })).toMatchObject({
+it.each([
+  "trend.margin.grain",
+  "trend.net_sales.2.grain",
+  "trend.0.1.grain",
+  "trend.net-sales.grain",
+])("names the page's trends when %s is none of them", (key) => {
+  expect(refusal({ [key]: "week" })).toMatchObject({
     code: "pages.grain_not_offered",
-    suggestion: "Use trend.0.1.grain.",
+    suggestion: "Use trend.net_sales.grain.",
   });
 });
 
-it("puts each step at the place an export's renderer finds its trend", () => {
-  const trend = { trend: { metrics, grain: "month", window: 13 } };
-  const left = { table: { metrics: [{ dataset: "finance", metric: "cost" }] } };
+it("names each step as an export's renderer names its trend", () => {
+  const trend = (metric: string, dataset = "sales") => ({
+    trend: { metrics: [{ dataset, metric }], grain: "month", window: 13 },
+  });
   const page = [
-    { blocks: [left] },
-    { blocks: [left, trend, left, trend] },
+    { blocks: [trend("net_sales", "finance"), trend("orders")] },
     { blocks: [] },
-    { blocks: [trend] },
+    { blocks: [trend("net_sales"), trend("net_sales")] },
   ];
   const search = {
     period: "last_year",
-    "trend.1.1.grain": "week",
-    "trend.1.3.grain": ["quarter"],
-    "trend.3.0.grain": "week",
+    "trend.net_sales.grain": "day",
+    "trend.orders.grain": "quarter",
+    "trend.net_sales.2.grain": "week",
+    "trend.net_sales.3.grain": ["quarter"],
   };
+  // The renderer's page has no finance, so its net sales trends move up one.
   expect(
-    renderedTrendGrains(page, search, (block) => !("table" in block)),
+    renderedTrendGrains(
+      page,
+      search,
+      ({ trend }) => trend?.metrics?.[0]?.dataset !== "finance",
+    ),
   ).toEqual({
     period: "last_year",
-    "trend.0.0.grain": "week",
-    "trend.0.1.grain": ["quarter"],
-    "trend.2.0.grain": "week",
+    "trend.orders.grain": "quarter",
+    "trend.net_sales.grain": "week",
+    "trend.net_sales.2.grain": ["quarter"],
   });
   expect(renderedTrendGrains(page, search, () => true)).toEqual(search);
 });

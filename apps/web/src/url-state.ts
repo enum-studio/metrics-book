@@ -289,8 +289,8 @@ export const pagesSearch = (
 
 /**
  * The page filters a link to another page carries. A chart's own choices
- * (`trend.0.1.grain`) name a place on the page they were made on, so they
- * stay there.
+ * (`trend.net_sales.grain`) name a chart of the page they were made on, so
+ * they stay there.
  */
 export const otherPageSearch = (search: Record<string, unknown>) =>
   Object.fromEntries(

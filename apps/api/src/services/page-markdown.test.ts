@@ -1040,7 +1040,7 @@ it("exports a trend at the step a reader chose, over the same window against las
   const text = await markdown(principal, {
     ...page,
     sections: withTrendGrains([{ blocks: [{ trend }] }], {
-      "trend.0.0.grain": "week",
+      "trend.net_sales.grain": "week",
     }),
   });
   expect(reads.map(({ input }) => input.aql)).toEqual([

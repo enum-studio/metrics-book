@@ -1060,11 +1060,15 @@ without it. `mb page list --json` gives `needed_filters`: pass one on every
 read and export, such as `--filter customer=Acme`, or get `pages.filter_needed`.
 A reader may draw a trend by another step: day, week, month, quarter or year,
 where it gives 3 to 120 points. Pass the same choice as
-`--filter trend.0.1.grain=week` (section, then block, from 0), also on
-`mb pages plan` and in `get_page`'s `filters`; a step the trend does not offer
-gets `pages.grain_not_offered` with the ones it does. `grain` in
-`semantic/metric_values.yml` is the finest step a metric offers on a page's
-trend, and `grain_switch: false` on the trend offers none.
+`--filter trend.net_sales.grain=week`, which names the trend by its first
+metric, also on `mb pages plan` and in `get_page`'s `filters`. A page's second
+trend with that first metric is `trend.net_sales.2.grain`. A step the trend does
+not offer, or a name no trend has, gets `pages.grain_not_offered` with the ones
+that work. `grain` in `semantic/metric_values.yml` does two things: it is the
+step the metric opens by on its own page, and the finest step a page's trend
+offers for it. So `grain: month` takes day and week off every trend that holds
+the metric, though never the step the page file sets. `grain_switch: false` on a
+trend offers no other step.
 PDF and PowerPoint use `--pdf` and `--pptx`; the command queues the export,
 waits for it and saves the requested file. Both render as the signed-in person.
 A `statement` block sets `size: a4` or `size: letter`. Its optional `label`

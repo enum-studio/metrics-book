@@ -845,21 +845,28 @@ or month, the steps an author opens a page on.
   thing moves: a chart of days without a `window`, drawn by week, compares with
   whole weeks earlier. The page's own comparison may start on another weekday,
   and then a week of three days would stand against one of seven.
-- **`grain` in `metric_values.yml` is the finest step a metric offers.** It
-  already says by what step a metric is read on its own page. `mb build` writes
+- **`grain` in `metric_values.yml` is the finest step a metric offers.** Until
+  now it only said by what step a metric opens on its own page. One setting
+  serves both, since a metric that means nothing by day means nothing by day on
+  a page either. An existing project sees it at once: a metric it set to `month`
+  offers no day or week on its pages, whether the metric, its dataset or the
+  file's `defaults` says so. `mb build` writes
   the coarsest of a trend's metrics into the page catalog as `finest_grain`, so
   the browser, the api and the PDF renderer offer the same steps without
   reading the metric, also where a reader may not see its description.
-- **The choice is an address key, `trend.<section>.<block>.grain`,** beside the
-  Chart or Table choice. Filters already travel from the address into saved
+- **The choice is an address key that names the chart by its first metric,**
+  `trend.net_sales.grain=week`. A place on the page would not do: once an author
+  adds or moves a section, a saved view would switch another chart. A page's
+  second chart with that first metric is `trend.net_sales.2.grain`. Filters already travel from the address into saved
   views, reads and exports, so the step does too, with no field of its own in
-  any contract. A link to another page leaves it behind, since it names a place
-  on this one.
-- **A PDF's renderer gets the key at the place it finds the chart.** It sees only
-  the export's own datasets, so a block left out of the file moves the ones
-  behind it up (`renderedTrendGrains`).
-- **An export and a plan refuse a step the chart does not offer; a page falls
-  back to the author's.** An agent asked for that very step and would take the
+  any contract. A link to another page leaves it behind, since it names a chart
+  of this one.
+- **A PDF's renderer gets the key by the name it gives the chart.** It sees only
+  the export's own datasets. Where two charts share a first metric and the
+  first is left out of the file, the second loses its number
+  (`renderedTrendGrains`).
+- **An export and a plan refuse a step the chart does not offer, and a name no
+  chart has; a page falls back to the author's step.** An agent asked for that very step and would take the
   other for it. A reader's old link should still open after the period or the
   page changed.
 - **A choice reads its own chart alone.** The page's read holds the steps that
