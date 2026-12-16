@@ -175,6 +175,23 @@ it("says so above the rows when they do not come to the number", async () => {
   expect(text()).toContain("The rows come to 1,600, the number is 1,200.");
 });
 
+it("compares no two figures that are the same", async () => {
+  // Rows that add nothing are listed beside a sum that is right.
+  const { text } = await panel(() => ({
+    ...ANSWER,
+    status: "differs",
+    rows: { ...ROWS, sum: ANSWER.part.value },
+    reason: {
+      code: "does_not_add_up",
+      message: "Some of these rows add nothing to the number.",
+      suggestion: null,
+      tag: null,
+    },
+  }));
+  expect(text()).toContain("Some of these rows add nothing to the number.");
+  expect(text()).not.toContain("The rows come to");
+});
+
 it("says how much of a sum the largest rows cover, and nothing for a distinct count", async () => {
   const capped = {
     ...ANSWER,

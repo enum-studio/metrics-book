@@ -122,12 +122,23 @@ async function tag(
   const column = `dbt_column:${field}`;
   const [, short = ""] = field.split(".");
   for (const [id, kind, named, attrs] of [
-    [`policy_tag:${name}`, "policy_tag", name, policy],
+    [
+      `policy_tag:${name}`,
+      "policy_tag",
+      name,
+      {
+        name,
+        description: "A fixture tag.",
+        applies_when: "",
+        examples: [],
+        ...policy,
+      },
+    ],
     [column, "dbt_column", short, { policy_tags: [name] }],
   ] as const) {
     const { rows } = await migrator.query(
       `insert into catalog_node (id, kind, layer, name, description, attrs, datasets)
-       values ($1, $2, $3, $4, 'A fixture tag.', $5::jsonb, array[$6])
+       values ($1, $2, $3, $4, 'A fixture tag.', $5::jsonb, $6::text[])
        on conflict (id) do nothing returning id`,
       [
         id,
@@ -135,7 +146,8 @@ async function tag(
         kind === "policy_tag" ? "semantic" : "mart",
         named,
         JSON.stringify(attrs),
-        dataset,
+        // A tag is the project's, of no dataset.
+        kind === "policy_tag" ? [] : [dataset],
       ],
     );
     if (rows.length === 0) await patch(id, attrs);
@@ -537,7 +549,11 @@ describe("a masked value is never told", () => {
   it.each(["null", "constant", "deny"])(
     "leaves a column out where its mask, %s, names nothing",
     async (mask) => {
-      await tag(COUNTRY, { mask, aggregates: "count_only" });
+      await tag(COUNTRY, {
+        mask,
+        // A tag that denies its column denies its totals too.
+        aggregates: mask === "deny" ? "deny" : "count_only",
+      });
       const { rows } = await service().read(viewer(), ORDER_COUNT);
       expect(rows?.columns.map(({ field }) => field)).not.toContain(COUNTRY);
       expect(rows?.hidden_columns).toHaveLength(1);

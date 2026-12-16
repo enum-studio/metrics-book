@@ -975,7 +975,10 @@ describe("every REST endpoint", () => {
     // 147: /api/v1/catalog/models/:name/pages, the pages that use a model. The
     // walk above proves it refuses without a credential, and
     // services/catalog-facts_security_test.ts which pages it names to whom.
-    expect(paths.size).toBe(147);
+    // 148: /api/v1/metrics/:name/rows, the rows behind a number. The walk above
+    // proves it refuses without a credential, and
+    // services/metric-rows_security_test.ts who may list which rows.
+    expect(paths.size).toBe(148);
     for (const path of [
       "/api/v1/cache",
       "/api/v1/alerts",

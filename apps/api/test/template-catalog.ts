@@ -78,6 +78,7 @@ const TemplateGraph = z.object({
  * Writes the whole semantic graph of the template, its models, metrics and the
  * edges between them, as the catalog job does, and returns the ids it wrote.
  * Datasets carry `digest`, which says the served definitions are these files.
+ * A node another fixture wrote gets its definition here too.
  */
 export async function seedTemplateGraph(
   migrator: pg.Pool,
@@ -92,10 +93,11 @@ export async function seedTemplateGraph(
       `
 import json
 from pathlib import Path
+from metrics_book_runner.catalog.graph import downstream_datasets
 from metrics_book_runner.catalog.semantic import read_semantic
-graph = read_semantic(Path("templates/ecommerce"))
+graph = downstream_datasets(read_semantic(Path("templates/ecommerce")))
 nodes = [dict(id=n.id, kind=n.kind, name=n.name, label=n.label, dataset=n.dataset,
-              datasets=n.datasets or ([n.dataset] if n.dataset else []), attrs=n.attrs)
+              datasets=n.datasets, attrs=n.attrs)
          for n in graph.nodes.values()]
 edges = [[e.child_id, e.parent_id, e.level, e.edge_type] for e in graph.edges]
 print(json.dumps(dict(nodes=nodes, edges=edges)))
@@ -112,7 +114,10 @@ print(json.dumps(dict(nodes=nodes, edges=edges)))
                           else '{}'::jsonb end
        from jsonb_to_recordset($1::jsonb)
          as r(id text, kind text, name text, label text, dataset text, datasets text[], attrs jsonb)
-     on conflict (id) do nothing returning id`,
+     on conflict (id) do update
+       set label = excluded.label, datasets = excluded.datasets,
+           attrs = catalog_node.attrs || excluded.attrs
+     returning id`,
     [JSON.stringify(nodes), digest],
   );
   await migrator.query(

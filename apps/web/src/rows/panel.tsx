@@ -136,6 +136,7 @@ function Said({ answer, brand }: { answer: RowsAnswer; brand: NumberBrand }) {
       <p className="mb-notice" role="note">
         <strong>These rows do not add up to {number}.</strong> {reason.message}
         {rows?.sum != null &&
+          Number(rows.sum) !== Number(part.value) &&
           ` The rows come to ${money(rows.sum)}, ${number} is ${money(part.value)}.`}
       </p>
     );
