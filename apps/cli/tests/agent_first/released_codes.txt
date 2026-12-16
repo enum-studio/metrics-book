@@ -379,6 +379,7 @@ pages.export_not_yet
 pages.export_off
 pages.figure_label
 pages.figure_repeated
+pages.fill_layout
 pages.filter_conflict
 pages.filter_repeated
 pages.hint_needs_title

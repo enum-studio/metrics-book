@@ -42872,6 +42872,10 @@
                       },
                       "type": "array"
                     },
+                    "layout": {
+                      "const": "fill",
+                      "type": "string"
+                    },
                     "metric_descriptors": {
                       "additionalProperties": false,
                       "properties": {

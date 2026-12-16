@@ -81,6 +81,7 @@ const usage = {
 const customers = {
   ...overview,
   path: "customers",
+  layout: "fill",
   filters: ["market", "customer", "channel"],
   filter_options: {
     market: { show: "always" },
@@ -507,6 +508,15 @@ it("says what a page is for to its reader, and to no print or preview of it", as
   expect(
     await read({ observePreviewCatalog: () => Promise.resolve() }),
   ).toBeUndefined();
+});
+
+it("says that a page's app fills the screen, and nothing on other pages", async () => {
+  const { pageService } = service();
+  const page = await pageService.getPage(person, "customers");
+  expect(page.layout).toBe("fill");
+  expect(await pageService.getPage(person, "overview")).not.toHaveProperty(
+    "layout",
+  );
 });
 
 it("lists the questions a page answers, not a project's own rows", () => {
