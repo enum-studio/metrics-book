@@ -4461,6 +4461,12 @@ This is the first store of warehouse rows in the api's memory.
   Otherwise anfra runs the query, and its answer replaces the entry. Rows
   are still masked for each reader on the way out, so a fault in the mask
   set comparison would still mask the rows the reader's own decisions mask.
+- **A column's date grain is decided per request.** The kept header holds
+  anfra's `transform`, the grain of a `field | month()`. Each request copies the
+  columns and leaves it out of a masked column, and of every column while a row
+  rule applies, since a client that knows the grain filters with `matches`,
+  which row rules refuse (`query-row-scoped-sources_security_test.ts`, one kept
+  answer read with and without the rule, in both orders).
 - **A publish invalidates every entry.** The runs in force are in the key,
   so a publish or rollback changes it, and while a switch is pending nothing
   is kept. Each answer still reads the runs in force again after its header
@@ -4797,9 +4803,10 @@ compile instead of two.
   queries, no faster than their rate limit and admission lanes let them run
   queries, and the oldest entries go first.
 - **Shared across processes.** A compile no row rule shaped is also kept in
-  Postgres (`compiled_sql`, `compiled-sql-store.ts`), by key and anfra
-  version: 5,000 rows, 256 KiB of SQL each, deleted after 7 days unread. A
-  row-scoped request neither writes nor reads it. A stored row is read back
+  Postgres (`compiled_sql`, `compiled-sql-store.ts`), by key and compiler
+  stamp (anfra's version and engine, the week start and the version of the
+  columns the api keeps): 5,000 rows, 256 KiB of SQL each, deleted after 7 days
+  unread. A row-scoped request neither writes nor reads it. A stored row is read back
   only under its MAC, then proved like a kept one; a row that fails it is
   deleted and never proved, so a writer of the table can cost compiles, or put
   back a true row of the same key, which "Run the SQL anfra compiled" covers.

@@ -270,6 +270,9 @@ export function LineView({
             appendToBody: true,
             confine: false,
             enterable: false,
+            // ECharts glides it after the pointer otherwise, also for a
+            // reader who asked for less motion.
+            transitionDuration: 0,
             padding: [4, 8],
             textStyle: { fontSize: 12 },
             position: (point, _params, _dom, _rect, size) =>

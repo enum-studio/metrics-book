@@ -4108,6 +4108,33 @@ describe("the audit row of every caller (G3a-L6)", () => {
   });
 });
 
+describe("the date grain a column answers", () => {
+  // Without it a report's day pick stays an `is` filter, which the reading of
+  // a limited metric (filtered-metrics.ts) takes; `matches` it does not.
+  it("is left out of a date by day, and kept for a time by day", async () => {
+    const { queries } = services(sha256, []);
+    const grains = async (field: string, grain: string) =>
+      (
+        await queries.queryDataset(admin(), {
+          dataset,
+          aql: `explore { dimensions { d: ${orders}.${field} | ${grain}() } measures { n: count(${orders}.order_id) } }`,
+        })
+      ).columns.map((column) => column.transform?.grain);
+    expect(await grains("order_created_date", "day")).toEqual([
+      undefined,
+      undefined,
+    ]);
+    expect(await grains("order_created_date", "week")).toEqual([
+      "week",
+      undefined,
+    ]);
+    expect(await grains("order_created_timestamp", "day")).toEqual([
+      "day",
+      undefined,
+    ]);
+  });
+});
+
 describe("a year-masked date in Explore (G3a-M2)", () => {
   const born = tagPolicy("fix3a_born", "A person's birth date.", {
     mask: "year",
@@ -4137,7 +4164,8 @@ describe("a year-masked date in Explore (G3a-M2)", () => {
         for (const field of [date, stamp]) {
           const aql = `explore { dimensions { y: ${field} | year() } measures { n: count(${orders}.order_id) } }`;
           const real = await queries.queryDataset(admin(), { dataset, aql });
-          const masked = await queries.queryDataset(viewer(), {
+          const person = viewer();
+          const masked = await queries.queryDataset(person, {
             dataset,
             aql,
           });
@@ -4149,6 +4177,18 @@ describe("a year-masked date in Explore (G3a-M2)", () => {
               semantic_field: field,
             },
           ]);
+          // The grain is the caller's own, but no masked column carries one.
+          expect(real.columns[0]?.transform).toEqual({
+            kind: "date_trunc",
+            grain: "year",
+          });
+          expect(masked.columns[0]).not.toHaveProperty("transform");
+          const stored = await queries.readQueryPage(
+            person,
+            masked.result_id,
+            {},
+          );
+          expect(stored.columns[0]).not.toHaveProperty("transform");
           expect(sorted(masked.result.records)).toEqual(
             sorted(
               real.result.records.map(([value, count]) => [

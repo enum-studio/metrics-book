@@ -194,6 +194,14 @@ export function pointFeatures(
   };
 }
 
+/** The least a point adds to the heat, so one without a value still shows. */
+const LEAST_WEIGHT = 0.06;
+const WARMTH: ExpressionSpecification = [
+  "max",
+  LEAST_WEIGHT,
+  ["get", "weight"],
+];
+
 export const pointSource = (
   data: PointData,
   view: CityView,
@@ -202,6 +210,18 @@ export const pointSource = (
   data,
   ...(view === "clusters"
     ? { cluster: true, clusterRadius: 56, clusterMaxZoom: 15 }
+    : {}),
+  // MapLibre leaves out a point too faint to see, however many lie together, so
+  // the heat draws those a few px apart as one with the warmth of all.
+  ...(view === "heatmap"
+    ? {
+        cluster: true,
+        clusterRadius: 5,
+        // Past the map's nearest zoom, 18.5.
+        maxzoom: 19,
+        clusterMaxZoom: 18,
+        clusterProperties: { warmth: ["+", WARMTH] },
+      }
     : {}),
 });
 
@@ -268,66 +288,155 @@ const PILL_LAYOUT = {
   "symbol-sort-key": ["get", "rank"] as ExpressionSpecification,
 };
 
+/** How far a point's warmth reaches, in px, by zoom; the steps between grow by this base. */
+const HEAT_BASE = 1.5;
+const HEAT_RADII = [
+  [8, 18],
+  [11, 36],
+  [13, 64],
+  [16, 130],
+] as const;
+/** The zooms the strength is worked out at: the map's own, from far to near. */
+const HEAT_ZOOMS = Array.from({ length: 18 }, (_, step) => step + 2);
+/** The warmth a point of weight 1 has at its middle, as MapLibre draws it. */
+const PEAK = 1 / Math.sqrt(2 * Math.PI);
+/** Cells to a point's reach, and the most of them along one side of the world. */
+const CELLS = 3;
+const ROW = 2 ** 25;
+/** The latitude a web map ends at; nearer a pole a place is endlessly far away. */
+const MOST_LATITUDE = 85.0511;
+
+/** HEAT_RADII at one zoom, as MapLibre reads them. */
+function heatRadius(zoom: number): number {
+  let [from, radius]: readonly [number, number] = HEAT_RADII[0];
+  if (zoom <= from) return radius;
+  for (const [to, wide] of HEAT_RADII.slice(1)) {
+    if (zoom < to)
+      return (
+        radius +
+        ((wide - radius) * (HEAT_BASE ** (zoom - from) - 1)) /
+          (HEAT_BASE ** (to - from) - 1)
+      );
+    [from, radius] = [to, wide];
+  }
+  return radius;
+}
+
+type Warm = { x: number; y: number; weight: number };
+
+/** The most warmth the points have together at one spot, when each reaches this far. */
+function warmest(points: readonly Warm[], reach: number): number {
+  // Points in one cell count as one, so every cell can be looked at.
+  const size = reach / CELLS;
+  const cells = new Map<number, Warm>();
+  for (const { x, y, weight } of points) {
+    const key = Math.floor(x / size) * ROW + Math.floor(y / size);
+    const held = cells.get(key) ?? { x: 0, y: 0, weight: 0 };
+    const sum = held.weight + weight;
+    cells.set(key, {
+      x: held.x + ((x - held.x) * weight) / sum,
+      y: held.y + ((y - held.y) * weight) / sum,
+      weight: sum,
+    });
+  }
+  let most = 0;
+  for (const [key, { x, y }] of cells) {
+    let warmth = 0;
+    for (let across = -CELLS; across <= CELLS; across += 1)
+      for (let down = -CELLS; down <= CELLS; down += 1) {
+        const near = cells.get(key + across * ROW + down);
+        if (near === undefined) continue;
+        const away = ((near.x - x) ** 2 + (near.y - y) ** 2) / reach ** 2;
+        warmth += near.weight * Math.exp(-4.5 * away);
+      }
+    most = Math.max(most, warmth);
+  }
+  return most;
+}
+
+/**
+ * How strongly the heat is drawn at each zoom, so that the busiest land on the
+ * map takes the last colour and the rest is measured against it. Points draw
+ * apart as the map comes closer, so one strength for all zooms would leave a
+ * near map pale and a far one all red.
+ */
+export function heatStrength({
+  features,
+}: PointData): readonly (readonly [number, number])[] {
+  // Where the map draws each, as a share of the whole world's width.
+  const points = features.map(
+    ({
+      properties: { weight },
+      geometry: {
+        coordinates: [longitude, latitude],
+      },
+    }) => {
+      const shown = Math.max(-MOST_LATITUDE, Math.min(MOST_LATITUDE, latitude));
+      const angle = (shown * Math.PI) / 180;
+      return {
+        weight: Math.max(LEAST_WEIGHT, Number(weight)),
+        x: longitude / 360 + 0.5,
+        y: 0.5 - Math.log(Math.tan(Math.PI / 4 + angle / 2)) / (2 * Math.PI),
+      };
+    },
+  );
+  return HEAT_ZOOMS.map((zoom) => {
+    // The world is 512 px wide at zoom 0.
+    const reach = heatRadius(zoom) / (512 * 2 ** zoom);
+    // One point with a value is the least that counts as busy.
+    return [zoom, 1 / (Math.max(1, warmest(points, reach)) * PEAK)] as const;
+  });
+}
+
 /** The points and their numbers, over the streets; the open one has a pin of its own. */
 export function pointLayers(
   view: CityView,
   looks: Looks,
   selected: string | null,
+  /** From heatStrength, when the view is the heatmap. */
+  strength: readonly (readonly [number, number])[] = [],
 ): LayerSpecification[] {
   const { roles, colours } = looks;
   if (view === "heatmap") {
-    const ramp = roles.sequential;
-    const at = (index: number) => ramp[index] ?? roles.accent;
-    const steps = roles.dark ? [2, 3, 4, 5] : [3, 4, 5, 6];
-    const [low, mid, high, top] = steps.map(at) as [
-      string,
-      string,
-      string,
-      string,
-    ];
+    const [edge, low, mid, high, top] = colours.heat;
     return [
       {
         id: "heat",
         type: "heatmap",
         source: POINTS,
         paint: {
-          "heatmap-weight": ["max", 0.06, ["get", "weight"]],
+          "heatmap-weight": [
+            "case",
+            ["has", "warmth"],
+            ["get", "warmth"],
+            WARMTH,
+          ],
           "heatmap-radius": [
             "interpolate",
-            ["exponential", 1.5],
+            ["exponential", HEAT_BASE],
             ["zoom"],
-            8,
-            18,
-            11,
-            36,
-            13,
-            64,
-            16,
-            130,
+            ...HEAT_RADII.flat(),
           ],
           "heatmap-intensity": [
             "interpolate",
             ["linear"],
             ["zoom"],
-            8,
-            0.4,
-            11,
-            0.6,
-            14,
-            1,
-          ],
+            ...strength.flat(),
+          ] as unknown as ExpressionSpecification,
           "heatmap-opacity": 0.82,
           "heatmap-color": [
             "interpolate",
             ["linear"],
             ["heatmap-density"],
             0,
-            faded(low, 0),
-            0.12,
-            faded(low, 0.55),
-            0.4,
+            faded(edge, 0),
+            0.1,
+            faded(edge, 0.6),
+            0.3,
+            low,
+            0.55,
             mid,
-            0.7,
+            0.8,
             high,
             1,
             top,

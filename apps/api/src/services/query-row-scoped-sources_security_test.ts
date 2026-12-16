@@ -19,7 +19,13 @@ import type { SemanticEngine } from "../semantic/engine.js";
 import { createPageRead, type PageReadLine } from "./page-read.js";
 import { createPageService } from "./pages.js";
 import { createQueryResultStore } from "./query-results-store.js";
-import { createQueryService, type DatasetCatalog } from "./query.js";
+import { compiledSqlCache } from "./compiled-sql.js";
+import { queryAnswerCache } from "./query-answers.js";
+import {
+  createQueryService,
+  type DatasetCatalog,
+  type QueryDeps,
+} from "./query.js";
 import { createRateLimiter } from "./rate-limit.js";
 import type { RowJoin, RowRule } from "./row-scope.js";
 import { ServiceError } from "./service-error.js";
@@ -84,6 +90,7 @@ const pages: PageCatalog = {
   connections: [],
   alert_rules: [],
 };
+type FieldFilter = { field: string; operator: string; values: string[] };
 const denmark: Principal = {
   ...person(["viewer"]),
   attributes: { markets: ["DK"] },
@@ -121,11 +128,11 @@ afterAll(async () => {
   await fixture.close();
 });
 
-function services() {
+function services(overrides: Partial<QueryDeps> = {}, ruled = true) {
   const datasets: DatasetCatalog = {
     ...fixture.datasets,
     semanticSourceDigest: fixtureSemanticDigest(),
-    rowRules: (name) => (name === dataset ? [COUNTRY] : []),
+    rowRules: (name) => (ruled && name === dataset ? [COUNTRY] : []),
     rowJoins: () => JOINS,
   };
   const queries = createQueryService({
@@ -138,6 +145,7 @@ function services() {
     engine,
     limiter: createRateLimiter(pool, { limit: 1000, windowSeconds: 86400 }),
     publicBaseUrl: new URL(BASE),
+    ...overrides,
   });
   const pageService = createPageService({
     pool,
@@ -328,6 +336,133 @@ describe("AQL under a row rule, from every source", () => {
       ),
     ).rejects.toMatchObject({ status: 403, code: "forbidden" });
   }, 120_000);
+
+  // The report SDK filters a picked bucket with `matches` once it knows the
+  // column's grain, and row rules refuse `matches`.
+  it("names no date grain under the rule, so a day picked still answers", async () => {
+    const { queries } = services();
+    const day = `${order}.order_created_date`;
+    const ask = (filters: FieldFilter[], grain = "day") =>
+      queries.queryDataset(
+        denmark,
+        {
+          dataset,
+          aql: `explore { dimensions { day: ${day} | ${grain}() } measures { v: ${GROSS.metric} } }`,
+          input: { filters, conditions: [], sorts: [], dateDrills: [] },
+        },
+        { requestId: randomUUID() },
+      );
+    const all = await ask([]);
+    expect(all.columns[0]).toMatchObject({ name: "day" });
+    for (const { columns } of [all, await ask([], "month")])
+      expect(columns[0]).not.toHaveProperty("transform");
+    const row = all.result.records[0] ?? [];
+    const picked = row[0];
+    if (typeof picked !== "string") throw new Error("No day was answered");
+    const one = await ask([{ field: day, operator: "is", values: [picked] }]);
+    expect(one.result.records).toEqual([row]);
+    expect(
+      await outcome(
+        ask([
+          {
+            field: day,
+            operator: "matches",
+            values: [`${picked.slice(0, 10)} until 2100-01-01`],
+          },
+        ]),
+      ),
+    ).toMatchObject({ status: 403, code: "row_scoped_expression" });
+  }, 60_000);
+
+  // A caller with no rule who sends the rule's own filter gives anfra the
+  // same request, so both share one kept answer.
+  it.each(["ruled", "free"] as const)(
+    "gives neither reader of one kept answer the other's grain, the %s one first",
+    async (first) => {
+      const kept = queryAnswerCache();
+      const compiled = compiledSqlCache();
+      let runs = 0;
+      const counting: SemanticEngine = {
+        ...engine,
+        queryRows: (...request) => {
+          runs++;
+          return engine.queryRows(...request);
+        },
+        ...(engine.runCompiled && {
+          runCompiled: (...request) => {
+            runs++;
+            const run = engine.runCompiled;
+            if (run === undefined) throw new Error("No runCompiled");
+            return run(...request);
+          },
+        }),
+      };
+      const shared = {
+        queryAnswers: kept,
+        compiledSql: compiled,
+        engine: counting,
+      };
+      const scoped = (on: boolean) =>
+        migrator.query(
+          "update catalog_node set attrs=jsonb_set(attrs,'{row_scoped}',$2::jsonb) where id=$1",
+          [`dataset:${dataset}`, String(on)],
+        );
+      const aql = `explore { dimensions { month: ${order}.order_created_date | month() } measures { v: ${GROSS.metric} } }`;
+      const input = (filters: FieldFilter[]) => ({
+        filters,
+        conditions: [],
+        sorts: [],
+        dateDrills: [],
+      });
+      const ask = async (who: "ruled" | "free") => {
+        await scoped(who === "ruled");
+        const { queries } = services(shared, who === "ruled");
+        const answer = await queries.queryDataset(
+          denmark,
+          {
+            dataset,
+            aql,
+            input: input(
+              who === "ruled"
+                ? []
+                : [{ field: COUNTRY.field, operator: "is", values: ["DK"] }],
+            ),
+            page_size: 1,
+          },
+          { requestId: randomUUID() },
+        );
+        const stored = await queries.readQueryPage(denmark, answer.result_id, {
+          page_size: 1,
+        });
+        const expected =
+          who === "free" ? { kind: "date_trunc", grain: "month" } : undefined;
+        for (const { columns } of [answer, stored])
+          expect(columns.map((column) => column.transform)).toEqual([
+            expected,
+            undefined,
+          ]);
+        return { queries, id: answer.result_id };
+      };
+      const second = first === "ruled" ? "free" : "ruled";
+      try {
+        const before = await ask(first);
+        expect(runs).toBe(1);
+        const after = await ask(second);
+        // Served from what the first one kept, and once more the other way.
+        expect(runs).toBe(1);
+        await ask(first);
+        expect(runs).toBe(1);
+        // A stored result answers only under the rules it was made under.
+        await scoped(second === "ruled");
+        await expect(
+          after.queries.readQueryPage(denmark, before.id, {}),
+        ).rejects.toMatchObject({ status: 404 });
+      } finally {
+        await scoped(true);
+      }
+    },
+    60_000,
+  );
 
   it("scans what a reader adds to a page's or report's AQL", async () => {
     const { queries } = services();

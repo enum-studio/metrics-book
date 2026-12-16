@@ -31,6 +31,10 @@ WebGL 2 keep the ECharts map.
 - **The look is ours.** The style is a function of the brand's palette and the
   theme (`apps/web/src/charts/city/`). Names use the brand's font, so no glyph
   files are shipped. Pictograms are Lucide's (ISC), drawn on a canvas.
+- **Heat has colours of its own.** Yellow, orange and red are fixed in
+  `colours.ts`, not taken from the palette: a blue brand's scale was lost on
+  the water, and readers expect heat to be warm. Its strength follows the
+  points, so the busiest area takes the last colour at every zoom.
 - **The credit stays.** Every street map shows "Protomaps © OpenStreetMap" with
   both links, prints included ([map tiles](map_tiles.md)).
 - **Only a page with such a map loads it.** The library is its own chunk,
