@@ -74,13 +74,7 @@ ANFRA_INPUTS = (
 )
 
 PROOFS = {
-    **dict.fromkeys(
-        (
-            "test_anfra_upgrade_contract.py",
-            "test_anfra_grouped_upgrade_contract.py",
-        ),
-        ANFRA_INPUTS,
-    ),
+    "test_anfra_upgrade_contract.py": ANFRA_INPUTS,
     "test_upgrade_from_wheel.py": (
         "apps/cli/**",
         "apps/api/src/app.test.ts",

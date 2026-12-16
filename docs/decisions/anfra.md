@@ -5,6 +5,35 @@ digest is `sha256:772daf2519cc09c56f8538d75271dc823f66a2b0e62a4970ed609fac937d55
 Why 0.25.1, and what it changes: [upgrade_0_25_1.md](anfra/upgrade_0_25_1.md).
 The earlier measurements below describe 0.14.2 unless dated otherwise.
 
+## Comparing the numbers across a pin change, 16 December 2026
+
+The end-to-end groups `anfra_upgrade_duckdb` and `anfra_upgrade_grouped_duckdb`
+ask two anfra versions the same 351 plain and 519 grouped questions on one
+published warehouse. They run the current pin beside **the pin before it**, the
+upgrade people make. Both run from the same image recipe, settings and limits.
+
+Until today the other version was always 0.14.2. Its DuckDB 1.4.2 cannot open
+the marts since [native tables](serve_storage.md), which are in DuckDB's 1.5
+format, so every query on it answered `query_failed`.
+
+A pin change does two things, and a contract test fails until the first is done:
+- Add the new image last in `ENGINE_PINS` (`stack/e2e/anfra_upgrade_support.py`).
+- Empty `expected_changes` in `stack/e2e/anfra_answers.json`. An answer the new
+  version gives differently fails the test. It passes only once its key is listed
+  there, and the upgrade's record says why it moved (`AGENTS.md`, rule 15).
+
+The approvals from 0.14.2 to 0.18.0 further down are history. No test reads them.
+
+The pinned digest of the plain numbers moved once without an upgrade, from
+`2714fe00` to `caf4bd55`, and no number moved with it. #409 named the first column
+of the January 2025 retention question `months_since`. Before, anfra named it
+`months_since_first_order__fa27d77400`. Put that name back into today's 351
+answers and their digest is the old pin exactly.
+
+This stops being right when publish writes a format the previous pin cannot read.
+Then that upgrade has no comparison on one warehouse, and its record must say how
+the numbers were compared instead.
+
 ## One anfra process per core, 12 December 2026
 
 anfra 0.25.1 compiles in one Node sidecar per process, one compile at a
@@ -692,6 +721,8 @@ and the standard snapshots. It retains exact differences before any rate
 comparison and checks empty denominators separately.
 
 ### Phase 8 expected_changes
+
+History: no test compares with 0.14.2 since 16 December 2026 (above).
 
 Measured on DuckDB with the same published sample marts before and after the
 upgrade: 0.18.0 adds 265 daily metric answers that 0.14.2 omitted. Each added

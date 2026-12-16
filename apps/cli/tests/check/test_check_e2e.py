@@ -60,7 +60,6 @@ def test_e2e_runs_the_end_to_end_test_from_the_repository_root(
     assert "test_upgrade_from_wheel" in not_due
     assert {arg for arg in calls[0] if arg.startswith("--ignore=")} == {
         "--ignore=stack/e2e/test_anfra_upgrade_contract.py",
-        "--ignore=stack/e2e/test_anfra_grouped_upgrade_contract.py",
         "--ignore=stack/e2e/test_upgrade_from_wheel.py",
     }
     assert all(
