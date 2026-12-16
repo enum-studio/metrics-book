@@ -335,8 +335,7 @@ def ask_dbt(
             "nodes": dict,
             "hooks_changed": bool,
             "overrides_changed": list,
-            "quiet": list,
-            "quiet_environment": dict,
+            "quiet": str,
         },
     )
 
@@ -479,14 +478,9 @@ def plan(
         tuple(building),
         None if changed is None else tuple(changed),
         tuple(old_rows),
-        *(
-            (
-                tuple(str(flag) for flag in answered["quiet"]),
-                {str(k): str(v) for k, v in answered["quiet_environment"].items()},
-            )
-            if not building
-            else ()
-        ),
+        # The answer comes from a process that ran the project's code: it names one
+        # of three ways and gives no flag or variable of its own.
+        *(() if building else dbt_select.QUIET.get(answered["quiet"], ())),
     )
 
 

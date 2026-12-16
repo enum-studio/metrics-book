@@ -497,9 +497,14 @@ def test_a_model_built_without_its_downstream_leaves_it_for_the_next_state_run(
 
 @on_duckdb
 @pytest.mark.parametrize(
-    "flags", ["{warn_error: true}", "{warn_error_options: {error: all}}"]
+    "flags",
+    [
+        "{warn_error: true}",
+        "{warn_error_options: {error: all}}",
+        "{warn_error: false}",
+    ],
 )
-def test_a_run_that_changes_nothing_passes_where_warnings_are_errors(
+def test_a_run_that_changes_nothing_passes_however_warnings_count(
     runs: Runs, flags: str
 ) -> None:
     published(runs, {})

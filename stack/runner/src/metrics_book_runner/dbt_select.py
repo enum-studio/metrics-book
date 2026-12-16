@@ -80,8 +80,8 @@ NAMING = re.compile(r"generate_(?:alias|schema|database)_name")
 # tags: dbt's own macros read the rest of it in every node.
 COLUMNS_READ = re.compile(
     r"\bgraph\b"
-    r"|\bconfig\s*(?:\.\s*(?:get|require|meta_get)\s*\(|\[)"
-    r"\s*(?:name\s*=\s*)?['\"]tags['\"]"
+    r"|\bconfig\b['\"\]\s]*(?:\.\s*(?:get|require|meta_get)\s*\(|\[)"
+    r"[^()%}]*['\"]tags['\"]"
     r"|\bmodel\b(?!\s*\.\s*(?:unique_id|name|resource_type|package_name)\b"
     r"|\s+(?!(?:and|else|for|if|in|is|not|or|recursive)\b)\w)"
 )
@@ -117,6 +117,18 @@ def columns_of(manifest: Mapping[str, Any]) -> dict[str, list[Any]]:
         for section in ("nodes", "sources")
         for unique_id, node in manifest[section].items()
     }
+
+
+def strings(value: object) -> list[str]:
+    """Every string in a configuration, as dbt renders it: JSON would escape its
+    quotes and line ends, which the patterns below read."""
+    if isinstance(value, Mapping):
+        return [
+            text for pair in value.items() for item in pair for text in strings(item)
+        ]
+    if isinstance(value, list):
+        return [text for item in value for text in strings(item)]
+    return [value] if isinstance(value, str) else []
 
 
 def names_in(code: Iterable[str], pattern: re.Pattern[str]) -> bool:
@@ -238,7 +250,7 @@ class Comparison:
         before, calls = depends_on(node, "macros"), depends_on(now, "macros")
         own = [
             node.get("raw_code") or "",
-            json.dumps([node.get("unrendered_config"), node.get("test_metadata")]),
+            *strings([node.get("unrendered_config"), node.get("test_metadata")]),
         ]
         names = (before | calls).union(*(self.mentioned(text) for text in own))
         macros = self.reached(self.built, names)
@@ -277,13 +289,13 @@ class Comparison:
         """Whether a changed var can change what the node builds: its code, its
         configuration, a macro it calls or the source it reads names var()."""
         read = [self.built["sources"][name] for name in self.sources(node)]
-        places = json.dumps(
+        places = strings(
             [
                 [source.get("unrendered_database"), source.get("unrendered_schema")]
                 for source in read
             ]
         )
-        return names_in([*code, places], VAR_CALL)
+        return names_in([*code, *places], VAR_CALL)
 
     def same_hooks(self) -> bool:
         """An on-run-start hook can change what any model returns, and dbt
@@ -337,17 +349,25 @@ def ask(runner: "dbtRunner", argv: list[str]) -> list[str] | None:
     return sorted({json.loads(line)["unique_id"] for line in answer.result})
 
 
-def warnings_stay_warnings() -> tuple[list[str], dict[str, str]]:
-    """The flags that keep a project's warn_error from failing a selection that
-    names nothing. dbt has one way out of each of its two settings, and refuses
-    both at once. Also returned, for a build that selects nothing: the same flags
-    and environment."""
+# What keeps a project's warn_error from failing a selection that names nothing, as
+# flags and environment. dbt has one way out of each of its two settings, and
+# refuses both at once.
+QUIET: Mapping[str, tuple[tuple[str, ...], Mapping[str, str]]] = {
+    "warn_error": ((), {"DBT_ENGINE_WARN_ERROR": "false"}),
+    "warn_error_options": (("--warn-error-options", '{"error": []}'), {}),
+    "neither": ((), {}),
+}
+
+
+def warnings_are_errors() -> str:
+    """The setting that turns this project's warnings into errors."""
     from dbt.flags import get_flags
 
-    if get_flags().WARN_ERROR:  # type: ignore[no-untyped-call]
-        os.environ["DBT_ENGINE_WARN_ERROR"] = "false"
-        return [], {"DBT_ENGINE_WARN_ERROR": "false"}
-    return ["--warn-error-options", '{"error": []}'], {}
+    flags = get_flags()  # type: ignore[no-untyped-call]
+    if flags.WARN_ERROR:
+        return "warn_error"
+    options = flags.WARN_ERROR_OPTIONS
+    return "warn_error_options" if options and options.error else "neither"
 
 
 def main() -> None:
@@ -359,8 +379,7 @@ def main() -> None:
     nodes: dict[str, list[str] | None] = dict.fromkeys(request["queries"])
     hooks_changed = False
     overrides_changed: list[str] = []
-    quiet: list[str] = []
-    quiet_environment: dict[str, str] = {}
+    quiet = "neither"
     output = io.StringIO()
     with contextlib.redirect_stdout(output):
         parsed = dbtRunner().invoke(["parse", *shared])
@@ -374,12 +393,14 @@ def main() -> None:
             folder.mkdir()
             (folder / "manifest.json").write_text(json.dumps(manifest))
         runner = dbtRunner(manifest=parsed.result)
-        quiet, quiet_environment = warnings_stay_warnings()
+        quiet = warnings_are_errors()
+        quiet_flags, quiet_environment = QUIET[quiet]
+        os.environ.update(quiet_environment)
         for name, flags in request["queries"].items():
             nodes[name] = ask(
                 runner,
                 [
-                    *("ls", *shared, *quiet),
+                    *("ls", *shared, *quiet_flags),
                     *("--output", "json", "--output-keys", "unique_id"),
                     *flags,
                 ],
@@ -393,7 +414,6 @@ def main() -> None:
                 "hooks_changed": hooks_changed,
                 "overrides_changed": overrides_changed,
                 "quiet": quiet,
-                "quiet_environment": quiet_environment,
             }
         )
     )

@@ -515,11 +515,45 @@ def test_only_code_that_can_read_declared_columns_is_compared_on_them(
 
 
 @pytest.mark.parametrize(
+    ("hook", "reads"),
+    [
+        ('{{ log(config.get("tags")) }}', "tags"),
+        ("{{ log(\nvar('unit', 1)) }}", "var"),
+        ("{% if execute %}{{ log(\nrate()) }}{% endif %}", "macro"),
+        ("select 1", ""),
+    ],
+)
+def test_a_hook_in_yaml_is_read_as_dbt_renders_it(
+    shop: Shop, hook: str, reads: str
+) -> None:
+    shop.write(
+        "dbt_project.yml",
+        PROJECT.replace(
+            "shop: {", f"shop: {{marts: {{+post-hook: {json.dumps(hook)}}}, "
+        ),
+    )
+    shop.answer()
+    parsed = shop.manifest()
+    assert left_out(after(parsed), parsed) == set()
+
+    tagged = copy.deepcopy(parsed)
+    tagged["nodes"][FCT_ITEMS]["tags"] = ["finance"]
+    assert (FCT_ITEMS in left_out(after(tagged), parsed)) is (reads == "tags")
+
+    run = saved("first", parsed)
+    other_vars = baseline.compose(run, run, [], "v2")
+    assert (FCT_ITEMS in left_out(other_vars, parsed)) is (reads in ("var", "macro"))
+
+
+@pytest.mark.parametrize(
     ("code", "read"),
     [
         ("{{ model.tags }}", True),
         ("{{ config.get('tags') }}", True),
         ("{{ config.get(name='tags') }}", True),
+        ("{{ config.get(default=[], name='tags') }}", True),
+        ("{{ context['config'].get('tags') }}", True),
+        ("{{ config.get('materialized') }} {{ f('tags') }}", False),
         ("{{ config.get('materialized') }}", False),
         ("{{ config(materialized='table') }}", False),
         ("select 1", False),
@@ -665,10 +699,16 @@ def test_an_edit_to_a_seed_over_dbts_limit_is_seen(shop: Shop) -> None:
 
 
 @pytest.mark.parametrize(
-    "flags", ["{warn_error: true}", "{warn_error_options: {error: all}}"]
+    ("flags", "quiet"),
+    [
+        ("{warn_error: true}", "warn_error"),
+        ("{warn_error_options: {error: all}}", "warn_error_options"),
+        ("{warn_error: false}", "neither"),
+        ("{warn_error_options: {error: []}}", "neither"),
+    ],
 )
-def test_a_project_that_turns_warnings_into_errors_gets_an_empty_answer(
-    shop: Shop, flags: str
+def test_a_project_that_sets_how_warnings_count_gets_an_empty_answer(
+    shop: Shop, flags: str, quiet: str
 ) -> None:
     shop.write("dbt_project.yml", PROJECT + f"flags: {flags}\n")
     assert set(shop.answer()[0] or ()) == EVERY
@@ -676,7 +716,7 @@ def test_a_project_that_turns_warnings_into_errors_gets_an_empty_answer(
     # A build of no node gets the same way out, so dbt's warning that nothing
     # matches stays a warning.
     answer = json.loads((shop.root / "answer.json").read_text())
-    assert answer["quiet"] or answer["quiet_environment"]
+    assert answer["quiet"] == quiet
 
 
 def test_dbt_gives_no_answer_for_a_project_it_cannot_parse(shop: Shop) -> None:
