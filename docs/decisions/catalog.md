@@ -444,7 +444,8 @@ still identifies the active publication event.
 
 Search embeds the full description,
 including Definition and When to use, so "Also called Revenue" remains
-findable. The catalog parses aliases from Definition's "Also called ..."
+findable. A dimension that a dataset's file declares is the exception: search
+embeds its summary and names. The catalog parses aliases from Definition's "Also called ..."
 sentence, split on commas and "or", for exact-alias search too. Service reads
 redact inaccessible `[[key]]` links before shortening summaries. Shared search
 text substitutes labels only for same-dataset mention targets; other links
@@ -504,7 +505,21 @@ What was missing is that an agent did not see them when it chose a field:
   the template, 148 of 268 visible dimensions had text that neither
   `get_dataset` nor `get_term` gave. A dimension that a dataset's file declares
   keeps its summary alone: other datasets with the same model see it too, and
-  its text was written for one dataset's readers.
+  its text was written for one dataset's readers. `get_term` does the same for
+  such a dimension tagged `term`, with the summary as its `definition`. Every
+  other list does too, and search indexes the summary and the names, not the
+  description. Without a summary a list shows no text. The cost is that a
+  search no longer finds such a dimension by a word that stands only in its
+  description: put that word in the first sentence or in `**Aliases:**`.
+- The node of such a dimension still lists every dataset of its model. Do not
+  shorten that list to the datasets that declare it: `recordDatasets`
+  (`apps/api/src/services/records.ts`) reads it to decide who may read records
+  and run actions on the dimension, and whose row rules apply. This rule stops
+  being right when the node also names the datasets that declare it, in a field
+  of its own: then descriptions follow that field and the list stays.
+- Of a description that is not a metric's, the catalog keeps the summary,
+  `**Aliases:**` and `**Not the same as:**`. Nothing reads another section as
+  an attribute, and a label such as `**Hidden:**` must not set one.
 - "Not for" and "Caveats" stay in `get_metric`. In `get_dataset` they would add
   about 4,000 characters for the sales dataset, after the choice is made.
 

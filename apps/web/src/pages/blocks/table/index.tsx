@@ -392,7 +392,10 @@ export default function Table(props: BlockProps) {
     .concat(sortedAt > 0 ? [sortedAt] : []);
   // Bars start on one line and so do the amounts beside them, so every bar in
   // a column is the same width and the total's amount keeps that room free.
-  const barWidth = "h-2 w-20 min-w-6 shrink sm:@max-[56rem]/data-table:w-10";
+  // On a phone's card a bar asks for its least width and grows from there, so
+  // the heading beside it wraps only once the bar has given way.
+  const barWidth =
+    "h-2 w-20 min-w-6 shrink sm:@max-[56rem]/data-table:w-10 max-sm:[.data-table_&]:w-6 max-sm:[.data-table_&]:max-w-20 max-sm:[.data-table_&]:grow";
   const csv =
     typeof inputs.csv === "boolean" ? inputs.csv : (page?.csv ?? true);
   const cell = (
@@ -455,7 +458,10 @@ export default function Table(props: BlockProps) {
           : Math.min(100, ((Number(value) || 0) / maximum) * 100),
       );
       return (
-        <div className="flex min-w-0 items-center gap-2 tabular-nums">
+        <div
+          data-bar-amount
+          className="flex min-w-0 items-center gap-2 tabular-nums"
+        >
           {/* The bar gives way first, so a narrow card never pushes the
               amount over its heading. */}
           <svg
@@ -506,7 +512,10 @@ export default function Table(props: BlockProps) {
     const format = answer.data.formats[column.name] ?? null;
     const formatted = formatValue(value, format, brand.data);
     return column.bar ? (
-      <div className="flex min-w-0 items-center gap-2 tabular-nums">
+      <div
+        data-bar-amount
+        className="flex min-w-0 items-center gap-2 tabular-nums"
+      >
         <span aria-hidden="true" className={barWidth} />
         <span className="shrink-0 whitespace-nowrap">{formatted}</span>
       </div>

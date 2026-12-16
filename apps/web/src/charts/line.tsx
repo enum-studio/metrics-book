@@ -9,6 +9,7 @@ import { calendarDate } from "../shell/dates";
 import { useEffect, useRef, useState } from "react";
 import { pointTooltip, type Direction } from "./change";
 import { echarts, type ChartOption } from "./echarts";
+import { LEGEND, legendRows } from "./legend-rows";
 import { redrawOnResize } from "./resize";
 import { publishHover, type SeriesScope } from "./hover-sync";
 import {
@@ -87,6 +88,10 @@ function parted(
     values.map((value, index) => (Math.abs(index - at) <= 1 ? value : null)),
   ];
 }
+
+/** Where the plot starts under one row of legend, and what each more row adds. */
+const PLOT_TOP = 40;
+const LEGEND_ROW = 12 + LEGEND.itemGap;
 
 /** One empty list, so a chart without notes keeps its option between renders. */
 const NO_MARKERS: readonly Marker[] = [];
@@ -229,6 +234,15 @@ export function LineView({
       parts[0]?.[1] == null ? null : { series: whole.length, at: unfinished };
     const current = lines.find((line) => line.previous !== true);
     const previous = lines.find((line) => line.previous === true);
+    // One line has no legend; a narrow chart wraps a long one, and the plot
+    // starts under its last row.
+    const names = lines.map((line) => line.name);
+    const plotTop = () =>
+      names.length > 1
+        ? PLOT_TOP +
+          (legendRows(names, element.clientWidth, theme.font) - 1) * LEGEND_ROW
+        : 16;
+    let top = plotTop();
     const option: ChartOption = sparkline
       ? {
           animation: false,
@@ -284,11 +298,9 @@ export function LineView({
           ...(lines.length > 1
             ? {
                 legend: {
+                  ...LEGEND,
                   top: 0,
-                  left: 8,
-                  itemWidth: 24,
                   itemHeight: 2,
-                  itemGap: 20,
                   // A swatch in the line's own style, so dashed reads as dashed.
                   data: lines.map((line) => ({
                     name: line.name,
@@ -303,7 +315,7 @@ export function LineView({
           grid: {
             left: 8,
             right: 16,
-            top: lines.length > 1 ? 40 : 16,
+            top,
             bottom: 8,
             containLabel: true,
           },
@@ -447,7 +459,11 @@ export function LineView({
         publishHover(null);
       });
     }
-    const observer = redrawOnResize(chart, element);
+    const observer = redrawOnResize(chart, element, () => {
+      if (sparkline || top === plotTop()) return;
+      top = plotTop();
+      chart.setOption({ grid: { top } }, { lazyUpdate: true });
+    });
     return () => {
       observer.disconnect();
       element.removeEventListener("pointerenter", enter);

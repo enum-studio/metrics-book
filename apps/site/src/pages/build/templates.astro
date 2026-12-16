@@ -25,7 +25,7 @@ import { LINKS } from "../../links";
 
 const title = "Templates and skills: start from a working BI project | Metrics Book";
 const description =
-  "Start with sample data, tested models, metrics and dashboards that already work, and give your agent a guide for each job. Take the template out cleanly when you are ready.";
+  "Start with sample data, tested models, metrics and data apps that already work, and give your agent a guide for each job. Take the template out cleanly when you are ready.";
 
 const install = `<span class="p">$</span> mb templates install ecommerce --json
 {
@@ -49,7 +49,7 @@ const inside: [string, string][] = [
   ["transform/…/templates/ecommerce/", "staging, intermediate and mart models, with tests"],
   ["semantic/…/templates/ecommerce/", "9 datasets and their metrics"],
   ["terms/templates/ecommerce/", "5 business terms"],
-  ["pages/", "15 dashboards and guides"],
+  ["pages/", "15 data apps and guides"],
   ["actions/, records/, goals/", "notes, budgets and the year's goals"],
 ];
 
@@ -140,7 +140,7 @@ const faq = [
     cta={{ label: "Start with the quickstart", href: LINKS.quickstart }}
     link={{ label: "Templates guide", href: LINKS.templatesGuide }}
   >
-    The e-commerce template gives you sample data, tested models, metrics and dashboards on day one. Skills then guide
+    The e-commerce template gives you sample data, tested models, metrics and data apps on day one. Skills then guide
     your agent through each job, and the template comes out cleanly when you no longer need it.
     <Shot
       slot="show"
@@ -156,7 +156,7 @@ const faq = [
       example of every layer to follow.
     </Fragment>
     <FeatureRow id="slice" title="See numbers on every page on day one">
-      One command brings a sample source, models with tests, metrics, business terms and dashboards. The data is
+      One command brings a sample source, models with tests, metrics, business terms and data apps. The data is
       invented, so you can look around before you connect your own.
       <Fragment slot="show">
         <Follow><code>total_net_sales_excl_vat</code> comes with the template, from its source to the overview</Follow>

@@ -17,7 +17,7 @@ DIST = SITE / "dist"
 KEY = "starlight-theme"
 # A page for each place that draws a screenshot: the front page's tour, a
 # product page's Shot and the Read page's step chart.
-PAGES = ["/", "/read/catalog/", "/read/dashboards/"]
+PAGES = ["/", "/read/catalog/", "/read/data-apps/"]
 
 
 def dark_twin(name: str) -> str:

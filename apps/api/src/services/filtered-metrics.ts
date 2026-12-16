@@ -76,6 +76,7 @@ function inputFields(input: QueryTransforms): string[] | undefined {
   for (const filter of filters) {
     // Three keys: no modifier and no aggregation.
     if (
+      "or" in filter ||
       Object.keys(filter).length !== 3 ||
       filter.operator !== "is" ||
       filter.values.length === 0 ||

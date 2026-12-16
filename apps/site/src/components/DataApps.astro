@@ -1,0 +1,97 @@
+---
+// #apps: the first thing the front page shows after the hero: what a team gets.
+// A request, the file the agent writes for it and the data app it makes, an
+// illustration with made-up products (ReorderTool.astro). Its three metrics are
+// in the sample project's ecommerce_inventory dataset.
+import { LINKS } from "../links";
+import ReorderTool from "./ReorderTool.astro";
+import Code from "./ask/Code.astro";
+
+const app = `const app = Anfra.createApp({ title: "Reorder tool" });
+app.createQuery("stock", {
+  dataset: "ecommerce_inventory",
+  aql: \`
+explore {
+  dimensions {
+    product: dim_products_base__variants.product_title
+  }
+  measures {
+    <b>on_hand: latest_number_of_units_on_hand,</b>
+    <b>per_week: average_number_of_units_sold_per_week,</b>
+    <b>cover: latest_weeks_of_stock_cover,</b>
+  }
+}\`,
+});`;
+---
+
+<section class="sec" id="apps" aria-labelledby="apps-h">
+  <div class="wrap">
+    <div class="head">
+      <h2 id="apps-h" class="h2">Give every team an app built for its job</h2>
+      <p>
+        Tell your agent what a team has to decide. It builds a data app for that job: the numbers it needs and what to
+        do next, on the metrics your company agreed on.
+      </p>
+    </div>
+    <div class="panel own">
+      <div>
+        <p class="ask"><small>You ask your agent</small>Build a reorder tool. Show what runs out first and how many to order.</p>
+        <Code name="semantic/apps/reorder.html" html={app} />
+      </div>
+      <div>
+        <div class="made"><ReorderTool /></div>
+        <p class="cap">
+          An illustration of a data app, with made-up products. The three metrics it asks for are in the sample project.
+        </p>
+      </div>
+    </div>
+    <p class="more"><a class="btn btn-secondary btn-small" href={LINKS.dataApps}>See what a data app can do</a></p>
+  </div>
+</section>
+
+<style>
+  .more {
+    margin: var(--space-8) 0 0;
+    text-align: center;
+  }
+  .made {
+    border-radius: var(--radius-card);
+    background: var(--surface);
+  }
+  .own {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.12fr);
+    gap: 36px;
+    align-items: center;
+    padding: calc(var(--space-8) + var(--space-2));
+  }
+  .ask {
+    width: fit-content;
+    max-width: 92%;
+    margin: 0 0 var(--space-3) auto;
+    padding: 11px var(--space-4);
+    border-radius: 18px 18px 6px 18px;
+    background: var(--accent);
+    color: var(--on-accent);
+    font-size: var(--type-ui);
+    line-height: 1.5;
+  }
+  .ask small {
+    display: block;
+    margin-bottom: 2px;
+    font-size: var(--type-meta);
+    opacity: 0.8;
+  }
+  @media (max-width: 959px) {
+    .own {
+      grid-template-columns: minmax(0, 1fr);
+      gap: var(--space-6);
+      padding: var(--space-6);
+    }
+  }
+  @media (max-width: 639px) {
+    .own {
+      padding: var(--space-4);
+    }
+  }
+</style>

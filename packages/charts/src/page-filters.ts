@@ -494,8 +494,9 @@ type TrendSections = readonly {
  * an export.
  *
  * A key names a trend by its first metric, `trend.net_sales.grain`, so it
- * holds the same chart after its author adds or moves a section. A page's
- * second trend with that first metric is `trend.net_sales.2.grain`.
+ * holds the same chart after its author adds or moves a section. Trends that
+ * share a first metric are numbered in page order, the second
+ * `trend.net_sales.2.grain`: turning those round turns their names round.
  */
 export function trendGrainKeys(
   sections: TrendSections,

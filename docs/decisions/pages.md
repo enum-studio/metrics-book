@@ -856,8 +856,10 @@ or month, the steps an author opens a page on.
   reading the metric, also where a reader may not see its description.
 - **The choice is an address key that names the chart by its first metric,**
   `trend.net_sales.grain=week`. A place on the page would not do: once an author
-  adds or moves a section, a saved view would switch another chart. A page's
-  second chart with that first metric is `trend.net_sales.2.grain`. Filters already travel from the address into saved
+  adds or moves a section, a saved view would switch another chart. Charts that
+  share a first metric are numbered in page order, the second
+  `trend.net_sales.2.grain`, so only those can still trade names when one is
+  added or moved above the other. Filters already travel from the address into saved
   views, reads and exports, so the step does too, with no field of its own in
   any contract. A link to another page leaves it behind, since it names a chart
   of this one.

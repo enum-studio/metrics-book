@@ -100,6 +100,7 @@ Use `<service>.railway.internal` for private discovery.
 Set api's `ANFRA_URL=http://anfra.railway.internal:7878`, `CERBOS_URL=http://cerbos.railway.internal:3592`, `PUBLIC_BASE_URL` and a verified narrow `TRUSTED_PROXIES` range for Railway's proxy.
 Select api's public domain with target port 3000; configure production sign-in for that origin.
 Keep `/project` as `PROJECT_ROOT` in the project images.
+anfra compiles with its Rust engine, which anfra's team confirmed on 16 December 2026 is safe to use. To go back to the older one, set `ANFRA_NODE_ENV_ANFRA_AML_ENGINE=ts` on anfra, wait until it is healthy, then set `ANFRA_AML_ENGINE=ts` on api. Set both, in that order: otherwise api can keep serving answers the Rust engine made.
 Expect startup to refuse missing credentials or invalid proxy trust; never bypass this with development sign-in.
 
 ## 6. <span id="step-6"></span> Operator: Start dependencies explicitly, then check a query

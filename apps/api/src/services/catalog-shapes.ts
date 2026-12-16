@@ -139,6 +139,28 @@ export const nodeAttrs = z.object({
 export type NodeAttrs = z.infer<typeof nodeAttrs>;
 
 /**
+ * Whether one dataset's file declares this dimension. Every dataset that lists
+ * the model sees it, and its description was written for that one dataset's
+ * readers, so they get its summary alone. Only an explicit false says the
+ * model declares it; anything else counts as declared by a dataset.
+ */
+export const isOneDatasetsDimension = (
+  row: { kind: string },
+  attrs: NodeAttrs,
+): boolean => row.kind === "dimension" && attrs.defined_in_dataset !== false;
+
+/**
+ * The text a list shows a node by, before redaction: its summary, or its
+ * description when it has none. One dataset's dimension has no such fallback.
+ */
+export const summaryOf = (
+  row: { kind: string; description: string | null },
+  attrs: NodeAttrs,
+): string | null =>
+  attrs.summary ??
+  (isOneDatasetsDimension(row, attrs) ? null : row.description);
+
+/**
  * What a field or column says beside its policy tags: whether they came from
  * the fallback for references that could not be resolved, which tags' masks
  * cannot apply to its type, which masking denies, and which tags the catalog

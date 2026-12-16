@@ -508,6 +508,8 @@ describe("the filtered metrics of a query", () => {
     ["an operator in another case", filter({ operator: "IS" })],
     ["a comparison", filter({ operator: "greater_than" })],
     ["no value", filter({ values: [] })],
+    ["an or of groups", { filters: [{ or: [{ filters: [country] }] }] }],
+    ["an or beside a plain filter", filter({ or: [{ filters: [country] }] })],
     ["a modifier", filter({ modifier: "day" })],
     ["an aggregation", filter({ aggregation: "sum" })],
     ["a bare name", filter({ field: "country" })],
