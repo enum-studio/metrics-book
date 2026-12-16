@@ -1,6 +1,8 @@
 import { readFile } from "node:fs/promises";
 import pg from "pg";
 import { expect, it } from "vitest";
+import { z } from "zod";
+import { alertCondition } from "../access/page-catalog.js";
 import { roleUrl } from "../../test/database.js";
 import { withMigrationDatabase } from "../../test/migration-database.js";
 
@@ -61,6 +63,32 @@ const BAD_FILTERS: [string, unknown][] = [
     [{ field: `shop.${"c".repeat(196)}`, values: ["DK"] }],
   ],
 ];
+// The API before 0141 read every history snapshot with exactly these keys and
+// refused any other (team-alerts.ts at that version), in the team list's
+// latest change and in history.
+const olderSnapshot = z.strictObject({
+  label: z.string().nullable(),
+  metric: z.string().nullable(),
+  condition: alertCondition.nullable(),
+  grain: z.enum(["day", "week", "month"]),
+  severity: z.enum(["info", "warning", "critical"]),
+  enabled: z.boolean(),
+});
+const olderHistory = z.object({
+  actor: z.object({ id: z.string(), name: z.string().nullable() }),
+  action: z.enum(["create", "update", "pause", "resume", "delete"]),
+  at: z.string(),
+  before: olderSnapshot.nullable(),
+  after: olderSnapshot.nullable(),
+});
+const SNAPSHOT = {
+  label: "Bad",
+  metric: "shop.orders",
+  condition: { above: 5 },
+  grain: "day",
+  severity: "warning",
+  enabled: true,
+};
 const BAD_BREAKDOWNS = ["Shop.country", "country", `shop.${"c".repeat(196)}`];
 const GOOD_FILTERS = [
   { field: FIELD, values: ["DK", "ø".repeat(200)] },
@@ -213,11 +241,11 @@ it("adds filters and a breakdown, refuses what the API cannot read and rolls bac
         [
           live.rows[0]?.id,
           JSON.stringify({
-            label: "Bad",
+            ...SNAPSHOT,
             filters: GOOD_FILTERS,
             by: "shop.channel",
           }),
-          JSON.stringify({ label: "Bad", filters: [], by: null }),
+          JSON.stringify({ ...SNAPSHOT, filters: [], by: null }),
         ],
       );
       await owner.query(
@@ -261,6 +289,13 @@ it("adds filters and a breakdown, refuses what the API cannot read and rolls bac
         OLD_KEYS,
       );
       expect(await state()).toEqual(before);
+      // The older API's history read takes every row, a deleted rule's too.
+      const older = await owner.query<{ change: unknown }>(
+        `select jsonb_build_object('actor',jsonb_build_object('id',h.actor,'name',u.name),'action',h.action,'at',h.at,'before',h.before,'after',h.after) as change from team_alert_change h left join "user" u on u.id=h.actor order by h.id`,
+      );
+      expect(older.rows.length).toBe(3);
+      for (const row of older.rows)
+        expect(olderHistory.safeParse(row.change).error).toBeUndefined();
       await expect(
         owner.query("select filters from team_alert_rule"),
       ).rejects.toMatchObject({ code: "42703" });

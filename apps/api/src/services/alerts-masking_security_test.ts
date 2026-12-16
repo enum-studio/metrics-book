@@ -32,6 +32,7 @@ import type { SemanticEngine } from "../semantic/engine.js";
 import { maskingKey, tagPolicy } from "./masking.js";
 import { createMetricOwners } from "./metric-owners.js";
 import { createQueryService } from "./query.js";
+import { unstoredQuery } from "./query-unstored.js";
 import { createQueryResultStore } from "./query-results-store.js";
 import { createRateLimiter } from "./rate-limit.js";
 import { createRecordStore } from "./record-store.js";
@@ -451,6 +452,7 @@ const datasets = {
 function checks(
   rules: readonly CatalogAlertRule[],
   decider: Authorizer = authorizer,
+  service: ReturnType<typeof alerts> = alerts(rules),
 ) {
   return createAlertChecks({
     ui: DEFAULT_UI,
@@ -458,7 +460,7 @@ function checks(
     pool,
     listener: () => pool.connect(),
     rules,
-    alerts: alerts(rules),
+    alerts: service,
     owners: createMetricOwners({
       pool,
       logger,
@@ -722,6 +724,334 @@ describe("a notification", () => {
         change: null,
         group: {},
       });
+  });
+});
+
+describe("a filtered or broken-down personal or team rule", () => {
+  // The channel, tagged pii with a mask its text takes: a reader who may not
+  // unmask pii sees it hashed, and a filter on it is refused.
+  const tagChannel = () =>
+    migrator.query(
+      `insert into catalog_node (id, kind, layer, name, attrs, datasets)
+       values ($1, 'dimension', 'semantic', 'channel', '{"policy_tags":["pii"],"type":"text"}'::jsonb, array[$2])`,
+      [CHANNEL, dataset],
+    );
+  const channel = `${orders}.channel`;
+  async function teamRule(
+    by: string,
+    filters: { field: string; values: string[] }[],
+    breakdown: string | null = null,
+  ) {
+    const created = (
+      await migrator.query<{ id: string }>(
+        `insert into team_alert_rule(role,label,metric,condition,grain,severity,filters,breakdown,created_by,updated_by)
+         values('team_alert_readers','Team sales',$1,'{"below":1000000000}','week','warning',$3::jsonb,$4,$2,$2) returning id`,
+        [metricKey, by, JSON.stringify(filters), breakdown],
+      )
+    ).rows[0];
+    if (!created) throw new Error("Missing team rule");
+    return created.id;
+  }
+  // Runs one rule's check: its notifications and the worker's failure count.
+  async function runTeam(id: string) {
+    const checking = checks([]);
+    try {
+      await migrator.query(
+        "update alert_check set requested_at=$2 where team_rule_id=$1",
+        [id, NOW],
+      );
+      await checking.drain();
+    } finally {
+      await checking.stop();
+    }
+    const rows = (
+      await pool.query<{
+        recipient_user_id: string;
+        withheld: boolean;
+        value: string | null;
+        group: Record<string, unknown>;
+      }>(
+        'select recipient_user_id,withheld,value::text,"group" from notification where team_rule_id=$1',
+        [id],
+      )
+    ).rows;
+    const failures = (
+      await migrator.query<{ failures: number; status: string }>(
+        "select failures,status from alert_check where team_rule_id=$1",
+        [id],
+      )
+    ).rows;
+    return { rows, failures };
+  }
+  const refusals = async (who: string) =>
+    (
+      await migrator.query<{ reason: string | null }>(
+        "select reason from audit_event where principal_id=$1 and action='query' and via='alert_check'",
+        [who],
+      )
+    ).rows.map((row) => row.reason);
+  const removeTeam = (id: string) =>
+    migrator.query("delete from team_alert_rule where id=$1", [id]);
+
+  it("tells only the unmasked member of a rule filtered on a pii field, whatever the filter matches", async () => {
+    await tagChannel();
+    const open = await identity(["viewer", "pii_reader", "team_alert_readers"]);
+    const masked = await identity(["viewer", "team_alert_readers"]);
+    const matching = await teamRule(open.id, [
+      { field: channel, values: ["web"] },
+    ]);
+    const nothing = await teamRule(open.id, [
+      { field: channel, values: ["no_such_channel"] },
+    ]);
+    try {
+      const hit = await runTeam(matching);
+      expect(hit.rows).toEqual([
+        expect.objectContaining({
+          recipient_user_id: open.id,
+          withheld: false,
+        }),
+      ]);
+      expect(hit.rows[0]?.value).not.toBeNull();
+      const miss = await runTeam(nothing);
+      // The masked member's outcome cannot tell the two filters apart: no
+      // row at all, and no failure counted, either way.
+      for (const run of [hit, miss]) {
+        expect(
+          run.rows.filter((row) => row.recipient_user_id === masked.id),
+        ).toEqual([]);
+        expect(run.failures).toEqual([{ failures: 0, status: "passed" }]);
+      }
+      expect(miss.rows).toEqual([]);
+      const reasons = await refusals(masked.id);
+      expect(reasons.length).toBeGreaterThan(0);
+      for (const reason of reasons)
+        expect(["masked_field_filter", "masked_field_denied"]).toContain(
+          reason,
+        );
+      // Not one notification row of any kind reached the masked member.
+      expect(
+        (
+          await pool.query(
+            "select id from notification where recipient_user_id=$1",
+            [masked.id],
+          )
+        ).rows,
+      ).toEqual([]);
+    } finally {
+      await removeTeam(matching);
+      await removeTeam(nothing);
+    }
+  });
+
+  it("tells a personal rule's owner nothing once they may no longer unmask its filter field", async () => {
+    await tagChannel();
+    // The owner made the rule while they could unmask pii; they no longer
+    // can, so the check runs under their present roles.
+    const owner = await identity(["viewer"]);
+    const outcome = async (values: string[]) => {
+      const created = (
+        await pool.query<{ id: string }>(
+          `insert into personal_alert_rule(user_id,label,metric,condition,grain,severity,filters)
+            values($1,'Mine',$2,'{"below":1000000000}','week','warning',$3::jsonb) returning id`,
+          [owner.id, metricKey, JSON.stringify([{ field: channel, values }])],
+        )
+      ).rows[0];
+      if (!created) throw new Error("Missing personal rule");
+      const checking = checks([]);
+      try {
+        await migrator.query(
+          "update alert_check set requested_at=$2 where personal_rule_id=$1",
+          [created.id, NOW],
+        );
+        await checking.drain();
+        return {
+          rows: (
+            await pool.query(
+              "select id from notification where personal_rule_id=$1",
+              [created.id],
+            )
+          ).rows,
+          failures: (
+            await migrator.query(
+              "select failures,status from alert_check where personal_rule_id=$1",
+              [created.id],
+            )
+          ).rows,
+        };
+      } finally {
+        await checking.stop();
+        await pool.query("delete from personal_alert_rule where id=$1", [
+          created.id,
+        ]);
+      }
+    };
+    const hit = await outcome(["web"]);
+    const miss = await outcome(["no_such_channel"]);
+    expect(hit).toEqual({
+      rows: [],
+      failures: [{ failures: 0, status: "passed" }],
+    });
+    expect(miss).toEqual(hit);
+    const reasons = await refusals(owner.id);
+    expect(reasons.length).toBeGreaterThan(0);
+    for (const reason of reasons)
+      expect(["masked_field_filter", "masked_field_denied"]).toContain(reason);
+  });
+
+  it("gives a member whose metric is masked the same outcome with or without a filter", async () => {
+    // Holding back refusals on a filtered rule changes nothing for a metric
+    // masked as a value: null, no notice, filtered or not.
+    await tagMetric();
+    const open = await identity(["viewer", "fin_reader", "team_alert_readers"]);
+    const masked = await identity(["viewer", "team_alert_readers"]);
+    const plain = await teamRule(open.id, []);
+    const filtered = await teamRule(open.id, [
+      { field: channel, values: ["web"] },
+    ]);
+    try {
+      for (const id of [plain, filtered]) {
+        const run = await runTeam(id);
+        expect(run.rows.map((row) => row.recipient_user_id)).toEqual([open.id]);
+        expect(run.failures).toEqual([{ failures: 0, status: "passed" }]);
+      }
+      expect(
+        (
+          await pool.query(
+            "select id from notification where recipient_user_id=$1",
+            [masked.id],
+          )
+        ).rows,
+      ).toEqual([]);
+    } finally {
+      await removeTeam(plain);
+      await removeTeam(filtered);
+    }
+  });
+
+  it("compiles `in [...]` inside explore filters on anfra and notifies once per breakdown value", async () => {
+    const open = await identity(["viewer", "team_alert_readers"]);
+    const filtered = await teamRule(open.id, [
+      { field: channel, values: ["web", "app"] },
+    ]);
+    const broken = await teamRule(
+      open.id,
+      [{ field: channel, values: ["web", "app"] }],
+      channel,
+    );
+    try {
+      const one = await runTeam(filtered);
+      expect(one.failures).toEqual([{ failures: 0, status: "passed" }]);
+      expect(one.rows).toEqual([
+        expect.objectContaining({ recipient_user_id: open.id, group: {} }),
+      ]);
+      const each = await runTeam(broken);
+      expect(each.failures).toEqual([{ failures: 0, status: "passed" }]);
+      expect(each.rows.map((row) => row.group[channel]).sort()).toEqual([
+        "app",
+        "web",
+      ]);
+      for (const row of each.rows)
+        expect(row).toMatchObject({ recipient_user_id: open.id });
+      // The two values' sum is the filtered rule's one value.
+      const sum = each.rows.reduce(
+        (total, row) => total + Number(row.value),
+        0,
+      );
+      expect(sum).toBeCloseTo(Number(one.rows[0]?.value), 2);
+    } finally {
+      await removeTeam(filtered);
+      await removeTeam(broken);
+    }
+  });
+});
+
+describe("a breakdown with more groups than one page", () => {
+  // The real query, its answer for the breakdown replaced by `groups` values
+  // as the query service pages them: 1000 a page, has_more past that.
+  function paged(rules: readonly CatalogAlertRule[], groups: number) {
+    const queries = queryService();
+    const read = unstoredQuery(queries);
+    const wide: typeof read = async (principal, input, options) => {
+      const answer = await read(principal, input, options);
+      if (!input.aql.includes("group_0")) return answer;
+      const fields = answer.result.fields;
+      const row = (index: number) =>
+        fields.map((name) =>
+          name === "group_0"
+            ? `g_${String(index)}`
+            : name === "value"
+              ? "1"
+              : name === "source_check"
+                ? "1"
+                : null,
+        );
+      return {
+        ...answer,
+        result: {
+          ...answer.result,
+          records: Array.from({ length: Math.min(groups, 1000) }, (_, i) =>
+            row(i),
+          ),
+        },
+        has_more: groups > 1000,
+        next_cursor: null,
+      };
+    };
+    return createAlertService({
+      pool,
+      gitSha: "test",
+      rules,
+      datasets: fixture.datasets,
+      now: () => NOW,
+      audit: fixture.audit,
+      authorizer,
+      queries: { ...queries, queryPageDataset: wide },
+      catalog: fixture.catalog,
+    });
+  }
+  const wide: CatalogAlertRule = {
+    ...RULE,
+    name: "wide_breakdown",
+    when: { below: 1000000000 },
+    notify: ["owner"],
+  };
+  const plain: CatalogAlertRule = {
+    ...total,
+    name: "plain_total",
+    when: { below: 1000000000 },
+    notify: ["owner"],
+  };
+
+  it("evaluates exactly 1000 groups and refuses 1001", async () => {
+    const who = caller(["viewer"]);
+    const [full] = await paged([wide], 1000).evaluate(who, [wide.name]);
+    expect(full?.groups).toHaveLength(1000);
+    await expect(
+      paged([wide], 1001).evaluate(who, [wide.name]),
+    ).rejects.toMatchObject({ status: 400, code: "invalid_query" });
+  });
+
+  it("delivers nothing for 1001 groups, counts one failure and still delivers the run's other rule", async () => {
+    const owner = await identity(["viewer"]);
+    await notify(owner.email);
+    const rules = [wide, plain];
+    const checking = checks(rules, authorizer, paged(rules, 1001));
+    try {
+      const id = await enqueue();
+      await checking.drain();
+      expect(await stored(wide.name, owner.id)).toEqual([]);
+      expect((await stored(plain.name, owner.id)).length).toBe(1);
+      expect(
+        (
+          await migrator.query(
+            "select failures,status from alert_check where id=$1",
+            [id],
+          )
+        ).rows,
+      ).toEqual([{ failures: 1, status: "failed" }]);
+    } finally {
+      await checking.stop();
+    }
   });
 });
 

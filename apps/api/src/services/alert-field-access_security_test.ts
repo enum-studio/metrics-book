@@ -75,10 +75,10 @@ function authorizing(
 }
 const deps = (authorizer: Authorizer): AlertFieldDeps => ({
   // Reads go through the fixture's session, which holds the seed.
-  pool: Object.assign(Object.create(null) as object, {
+  pool: {
     connect: () => fixture.pool.connect(),
     query: (text: string, values?: unknown[]) => fixture.db.query(text, values),
-  }) as AlertFieldDeps["pool"],
+  },
   authorizer,
 });
 const field = (id: string) => id.slice("dimension:".length);
@@ -165,7 +165,8 @@ it("hides the metric when a filter or breakdown field is masked for the writer",
       deps(authorizing([fixture.sales])),
       reader(),
       metric,
-      [{ field: CUSTOMER, values: ["c_1"] }],
+      // The seeded customer key is a number.
+      [{ field: CUSTOMER, values: [1] }],
       CHANNEL,
     ),
   ).resolves.toBeUndefined();
