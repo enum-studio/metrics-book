@@ -934,7 +934,7 @@ it("places no model and shows no build or test result to an admin viewing as a r
     const listed = await read(search, cookie);
     expect(listed.models).toEqual([]);
     // The pages using a model are the viewed person's, never the admin's own.
-    const using = async (cookie: string) => {
+    const pagesUsing = async (cookie: string) => {
       const name = id.martSales.slice("dbt_model:".length);
       const response = await catalogApp.request(
         `${origin}/api/v1/catalog/models/${name}/pages`,
@@ -946,8 +946,8 @@ it("places no model and shows no build or test result to an admin viewing as a r
         .parse(await response.json())
         .pages.map(({ path }) => path);
     };
-    expect(await using(actorCookie)).toEqual(["for_all", "for_admins"]);
-    expect(await using(cookie)).toEqual(["for_all"]);
+    expect(await pagesUsing(actorCookie)).toEqual(["for_all", "for_admins"]);
+    expect(await pagesUsing(cookie)).toEqual(["for_all"]);
     for (const body of [viewing, listed])
       expect(JSON.stringify(body)).not.toMatch(
         /fct_sales|stg_orders|sales_bad/u,

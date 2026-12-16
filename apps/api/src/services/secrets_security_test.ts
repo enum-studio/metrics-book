@@ -1104,10 +1104,11 @@ it("leaves no name and no hint in any log or table but the reports", async () =>
   expect(cerbos).toContain('"secret-7"');
   expect(cerbos).toContain('"pipelines"');
   holdsOnly(cerbos, []);
-  // Other tests share this server, so look for what only this one wrote. A
-  // statement that fails is logged whole, which shows the log was read in time.
+  // Other tests share this server, so look for what only this one wrote. The
+  // error names the marker, which shows the log was read in time, and the
+  // statement follows it whole, which shows a leaked one would be here too.
   const marker = `logged_${RUN.toLowerCase()}`;
-  await expect(pool.query(`select 1/0 as ${marker}`)).rejects.toThrow();
+  await expect(pool.query("select $1::int", [marker])).rejects.toThrow();
   let postgres = "";
   await expect
     .poll(
@@ -1123,7 +1124,11 @@ it("leaves no name and no hint in any log or table but the reports", async () =>
       },
       { timeout: 10_000 },
     )
-    .toContain(marker);
+    .toMatch(
+      new RegExp(
+        `\\[(\\d+)\\] ERROR: .*${marker}[^]*\\[\\1\\] STATEMENT: +select \\$1::int`,
+      ),
+    );
   const { rows: tables } = await admin.query<{ name: string }>(
     `select quote_ident(schemaname) || '.' || quote_ident(tablename) as name from pg_tables
      where schemaname not in ('pg_catalog', 'information_schema') and tablename <> 'secret_report_item'`,
