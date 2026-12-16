@@ -77,8 +77,8 @@ export type Alike = {
  * The secrets that are one of several alike, such as one login per market:
  * three names or more that differ only in one to three words after the first.
  * None of those words says what kind of value it is, and one of the rest does:
- * else they are the fields of one login. A word they all share belongs to the
- * rest: "Order service", never "Service SE".
+ * else they are the fields of one login. A word that three or more share
+ * belongs to the rest: "Order service", never "Service SE".
  */
 export function alikeSecrets(
   names: readonly string[],
@@ -106,26 +106,34 @@ export function alikeSecrets(
     );
   });
   const members = Map.groupBy(ways, ({ same }) => same);
-  const alike = new Map<string, Alike>();
-  const best = new Map<string, { count: number; length: number }>();
-  for (const { name, part, rest, same } of ways) {
-    const count = members.get(same)?.length ?? 0;
-    const { length } = part;
-    const other = best.get(name);
+  // The shortest part wins, so each source keeps its whole name.
+  const best = new Map<string, (typeof ways)[number]>();
+  for (const way of ways) {
+    const count = members.get(way.same)?.length ?? 0;
+    const other = best.get(way.name);
     if (
-      count < ALIKE ||
-      (other &&
-        (count < other.count ||
-          (count === other.count && length >= other.length)))
+      count >= ALIKE &&
+      (!other ||
+        way.part.length < other.part.length ||
+        (way.part.length === other.part.length &&
+          count > (members.get(other.same)?.length ?? 0)))
     )
-      continue;
-    best.set(name, { count, length });
-    alike.set(name, {
-      part: part
-        .map((word) => (word.length <= 3 ? word.toUpperCase() : spell([word])))
-        .join(" "),
-      rest: spell(rest),
-    });
+      best.set(way.name, way);
   }
-  return alike;
+  const chosen = Map.groupBy(best.values(), ({ same }) => same);
+  return new Map(
+    [...best.values()]
+      .filter(({ same }) => (chosen.get(same)?.length ?? 0) >= ALIKE)
+      .map(({ name, part, rest }) => [
+        name,
+        {
+          part: part
+            .map((word) =>
+              word.length <= 3 ? word.toUpperCase() : spell([word]),
+            )
+            .join(" "),
+          rest: spell(rest),
+        },
+      ]),
+  );
 }

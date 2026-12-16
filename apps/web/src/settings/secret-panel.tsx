@@ -74,7 +74,7 @@ const Code = ({ children }: { children: ReactNode }) => (
 
 /** Every second part is what stood in backticks; one without its pair is text. */
 function codeIn(text: string) {
-  const parts = text.split("`");
+  const parts = text.split(/`+/u);
   return parts.length % 2 === 1 ? parts : [text];
 }
 
@@ -98,7 +98,8 @@ function Words({ text, links = false }: { text: string; links?: boolean }) {
 }
 
 /** A character nobody sees, or one that only looks like a space. */
-const UNSEEN = /[^\P{C}\n\t]|[^\P{Z} ]|\p{Default_Ignorable_Code_Point}/u;
+const UNSEEN =
+  /[^\P{C}\n\t]|[^\P{Z} ]|\u2800|\p{Default_Ignorable_Code_Point}/u;
 
 /**
  * Code of more than one word is a command to copy, unless it holds an unseen
@@ -128,9 +129,9 @@ export function stepsOf(text: string) {
     let words = turn.trim();
     if (index > 0) {
       const cut = words.replace(/^[,;:.](?:\s+|$)/u, "");
-      // What was the middle of a sentence now begins one. An address stays as it is.
+      // What was the middle of a sentence now begins one. An address or a file stays as it is.
       if (cut !== words)
-        words = /^https?:/u.test(cut)
+        words = /^\S+[./:]\S/u.test(cut)
           ? cut
           : cut.charAt(0).toUpperCase() + cut.slice(1);
     }

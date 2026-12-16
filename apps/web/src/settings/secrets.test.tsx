@@ -431,6 +431,7 @@ it.each([
   ["Ask the owner.", [["words", "Ask the owner."]]],
   ["Set `feed`.", [["words", "Set `feed`."]]],
   ["`mb x y`", [["command", "mb x y"]]],
+  ["``mb x y``", [["command", "mb x y"]]],
   [
     "Run `mb x y` and paste it.",
     [
@@ -455,6 +456,7 @@ it.each([
   ["`mb \u202ex`", [["words", "`mb \u202ex`"]]],
   ["`mb a\u00a0x`", [["words", "`mb a\u00a0x`"]]],
   ["`mb \u3164x`", [["words", "`mb \u3164x`"]]],
+  ["`mb a\u2800x`", [["words", "`mb a\u2800x`"]]],
   ["`mb x\rmb y`", [["words", "`mb x\rmb y`"]]],
   ["An odd ` mark stays", [["words", "An odd ` mark stays"]]],
   [
