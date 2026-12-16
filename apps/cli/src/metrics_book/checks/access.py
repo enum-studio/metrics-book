@@ -2,7 +2,9 @@
 
 import argparse
 import json
+import re
 import sys
+from collections.abc import Sequence
 from dataclasses import asdict
 from os.path import lexists
 from pathlib import Path
@@ -30,6 +32,7 @@ from metrics_book.project.domains import (
 )
 from metrics_book.project.inputs import PROJECT_FILES as PROJECT_FILES
 from metrics_book.project.inputs import project_file_findings
+from metrics_book.project.pages import COMPARISONS, PERIODS
 from metrics_book.secrets.errors import SecretsError
 from metrics_book.secrets.manifest import read_entries
 from metrics_book.templates import TemplateError
@@ -45,9 +48,10 @@ from metrics_book.templates.evaluator_exceptions import (
     source_rows,
 )
 from metrics_book.templates.fills import FILLS, add_fills, render_fills
-from metrics_book.templates.library import installed_templates
+from metrics_book.templates.library import Template, installed_templates
 from metrics_book.templates.lock import read_lock, sha256
 from metrics_book.templates.look import load_look
+from metrics_book.templates.shell import SHELL, installed_shell
 from metrics_book.verify.roles import writing_roles
 
 
@@ -106,6 +110,21 @@ def check_assignments_retired(root: Path) -> list[dict[str, object]]:
             }
         ]
     return []
+
+
+def _sample_shell(root: Path, templates: Sequence[Template]) -> bytes:
+    """The shell.yml that mb init and mb templates install write, with the project's
+    own default period and comparison. Each is a word of a fixed list, so the result
+    is one of a few known files and never holds the project's own text."""
+    text = (ASSETS / "project" / COPIED[SHELL]).read_text()
+    path = root / SHELL
+    if path.is_file() and not path.is_symlink():
+        actual = path.read_bytes().decode(errors="replace")
+        for kind, choices in (("period", PERIODS), ("compare", COMPARISONS)):
+            setting = rf"kind: {kind}, default: (?:{'|'.join(choices)})\b"
+            if own := re.search(setting, actual):
+                text = re.sub(setting, own[0], text)
+    return installed_shell(text, templates).encode()
 
 
 def check_root(root: Path) -> list[dict[str, object]]:
@@ -243,6 +262,7 @@ def check_root(root: Path) -> list[dict[str, object]]:
             package_lock = template.root / "transform/package-lock.yml"
             if package_lock.is_file():
                 expected["transform/package-lock.yml"] = package_lock.read_bytes()
+        expected[SHELL] = _sample_shell(root, templates)
         digests = {key: sha256(value) for key, value in expected.items()}
         digests.update(
             {
@@ -274,6 +294,15 @@ def check_root(root: Path) -> list[dict[str, object]]:
             "terms",
             "brand",
             "palettes",
+            # What mb build reads into the catalog of pages the api serves.
+            SHELL,
+            "pages",
+            "blocks",
+            "goals",
+            "actions",
+            "records",
+            "connections",
+            "alerts",
             "secrets",
         ):
             base = root / top
@@ -321,8 +350,13 @@ def check_root(root: Path) -> list[dict[str, object]]:
                         else "anonymous_not_sample_project",
                         relative,
                         "extra" if relative not in digests else "changed",
-                        "Anonymous data and policy files must match "
-                        "the installed sample template or mb init byte for byte",
+                        "Anonymous project files must match the installed sample "
+                        "template or mb init byte for byte"
+                        + (
+                            ", apart from the default period and comparison"
+                            if relative == SHELL
+                            else ""
+                        ),
                         "Restore files from the installed template, remove extras, "
                         "or remove access/anonymous.yml.",
                     )

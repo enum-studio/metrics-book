@@ -272,6 +272,15 @@ def _checked_text(
     return text
 
 
+def installed_shell(text: str, templates: Sequence[Template]) -> str:
+    """A shell.yml with no template block yet, as installing templates leaves it."""
+    for template in templates:
+        source = _source(template)
+        if source is not None:
+            text = _splice(text, template, source)
+    return text
+
+
 def reconcile_shell(
     root: Path, template: Template, edits: Sequence[str]
 ) -> tuple[dict[str, str | None], tuple[str, ...]]:
