@@ -74,7 +74,7 @@
 
   .fill-page > .block-stack > section > .report-section-blocks,
   .fill-page > .block-stack > section > .report-section-blocks > [data-block] {
-    display: block;
+    display: flow-root;
     block-size: 100%;
   }
 
@@ -116,7 +116,7 @@
   .fill-title {
     min-inline-size: 0;
     max-inline-size: 100%;
-    overflow-wrap: break-word;
+    overflow-wrap: anywhere;
   }
 
   .fill-title .page-title {

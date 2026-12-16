@@ -32,8 +32,9 @@ import "../styles.css";
  * answers already in the cache. `?case=` picks the page: `box` is the same
  * block on an ordinary page, `tabs` a family, `needed` one that waits for a
  * filter, `bare` one with nothing to filter, `long` one with a long title and
- * an alert to set, `entity` one for a product, and `gone` one whose block the
- * reader may not see. Only fill-page-browser.test.ts serves it.
+ * an alert to set, `entity` one for a product, `gone` one whose block the
+ * reader may not see, `word` one with a single long word for a title, and
+ * `refused` one whose block cannot be drawn. Only fill-page-browser.test.ts serves it.
  */
 const ASKED = new URLSearchParams(location.search);
 const CASE = ASKED.get("case") ?? "app";
@@ -75,7 +76,12 @@ const SHELL: Shell = {
 };
 const PAGE: Page = {
   path: PATH,
-  title: CASE === "long" ? "Product performance by season" : "Products",
+  title:
+    CASE === "long"
+      ? "Product performance by season"
+      : CASE === "word"
+        ? "Produktgruppenumsatzentwicklung"
+        : "Products",
   family:
     CASE === "tabs"
       ? {
@@ -113,7 +119,9 @@ const PAGE: Page = {
                   ...(CASE === "long" && {
                     metrics: [{ metric: "net_sales", dataset: "shop" }],
                   }),
-                  code: { text: script, sha256: "0".repeat(64) },
+                  ...(CASE !== "refused" && {
+                    code: { text: script, sha256: "0".repeat(64) },
+                  }),
                 },
               },
             ],
