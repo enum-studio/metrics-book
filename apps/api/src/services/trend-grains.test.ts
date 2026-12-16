@@ -1,7 +1,7 @@
 import { pageFilters } from "@metrics-book/charts/page-filters";
 import { expect, it } from "vitest";
 import type { PageAnswer } from "./pages.js";
-import { refuseTrendGrains } from "./trend-grains.js";
+import { refuseTrendGrains, renderedTrendGrains } from "./trend-grains.js";
 
 const metrics = [{ dataset: "sales", metric: "net_sales" }];
 const applied = pageFilters(
@@ -57,4 +57,30 @@ it("says where the page's trends are when a key names none", () => {
     code: "pages.grain_not_offered",
     suggestion: "Use trend.0.1.grain.",
   });
+});
+
+it("puts each step at the place an export's renderer finds its trend", () => {
+  const trend = { trend: { metrics, grain: "month", window: 13 } };
+  const left = { table: { metrics: [{ dataset: "finance", metric: "cost" }] } };
+  const page = [
+    { blocks: [left] },
+    { blocks: [left, trend, left, trend] },
+    { blocks: [] },
+    { blocks: [trend] },
+  ];
+  const search = {
+    period: "last_year",
+    "trend.1.1.grain": "week",
+    "trend.1.3.grain": ["quarter"],
+    "trend.3.0.grain": "week",
+  };
+  expect(
+    renderedTrendGrains(page, search, (block) => !("table" in block)),
+  ).toEqual({
+    period: "last_year",
+    "trend.0.0.grain": "week",
+    "trend.0.1.grain": ["quarter"],
+    "trend.2.0.grain": "week",
+  });
+  expect(renderedTrendGrains(page, search, () => true)).toEqual(search);
 });

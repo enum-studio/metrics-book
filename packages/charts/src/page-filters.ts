@@ -486,11 +486,12 @@ export function trendSteps(inputs: TrendInputs, page: TrendPage): TrendGrain[] {
 /**
  * The filter key that holds a reader's step for one trend, named by the
  * block's place on the page (section, then block, from 0). It stands in the
- * page's address, a saved view and the `filters` of a read or an export. A
- * shell.yml filter's name holds no dot, so the two never meet.
+ * page's address, a saved view and the `filters` of a read or an export.
  */
 export const trendGrainKey = (section: number, block: number) =>
-  `trend.${String(section)}.${String(block)}.grain`;
+  trendGrainKeyAt(`${String(section)}.${String(block)}`);
+/** The same key from a block's place in one word, as `data-block-id` holds it: `1.0`. */
+export const trendGrainKeyAt = (place: string) => `trend.${place}.grain`;
 export const isTrendGrainKey = (key: string) =>
   /^trend\.\d+\.\d+\.grain$/u.test(key);
 
@@ -581,6 +582,8 @@ export const offeredTrendGrains = (
  *   under `prior_year`, or moved back by its own length under
  *   `prior_period`. A day or week trend without a window compares the page's
  *   comparison range.
+ * - A day trend the reader draws by week compares as a windowed one does:
+ *   whole weeks back, so each week meets one with as many days.
  * - With the page comparing nothing, the comparison is null. The block's own
  *   `compare: false` is its caller's to honour.
  */
@@ -595,7 +598,7 @@ export function trendRanges(inputs: TrendInputs, page: TrendPage): TrendRanges {
   if (page.comparison === null) return { grain, range, comparison: null };
   if (MONTHS[grain] !== null || MONTHS[own] !== null)
     return { grain, range, comparison: yearEarlier(range, grain) };
-  if (windowSteps(inputs) === null)
+  if (windowSteps(inputs) === null && (grain === own || grain === "day"))
     return { grain, range, comparison: page.comparison };
   if (page.compare === "prior_year")
     return { grain, range, comparison: yearEarlier(range, grain) };

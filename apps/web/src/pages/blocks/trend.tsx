@@ -497,7 +497,6 @@ function StepSwitch({
   if (steps.length < 2) return null;
   return (
     <Select
-      className="trend-step"
       aria-label="Show by"
       title="How much time each point of this chart covers"
       value={step}
@@ -582,7 +581,7 @@ export default function Trend(given: BlockProps) {
     return <BlockEmpty>This block names no metric.</BlockEmpty>;
   const { choose } = step;
   const tools = (
-    <div className="flex min-w-0 items-center gap-2">
+    <div className="flex shrink-0 items-center gap-2">
       {choose !== undefined && (
         <StepSwitch
           steps={trendSteps(inputs, props.filters)}

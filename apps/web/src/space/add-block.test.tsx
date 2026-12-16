@@ -122,3 +122,43 @@ it("offers nothing to the demo's visitor or while viewing as someone", async () 
   });
   expect(adds()).toEqual([]);
 });
+
+it("keeps the step a trend is drawn by, and never one it does not offer", async () => {
+  mockReads({ pinned: false, saved: false, folder_id: null });
+  const post = vi.spyOn(api, "POST").mockResolvedValue(
+    answer(200, {
+      changed: true,
+      kind: "block",
+      target: "6a1d3c52-0000-4000-8000-000000000001",
+      folder_id: "f3",
+    }),
+  );
+  const trends: Page = {
+    ...PAGE,
+    sections: [
+      {
+        blocks: ["week", "day"].map(() => ({
+          trend: { metrics: ["shop.sales"], grain: "month", window: 13 },
+        })),
+      },
+    ],
+  };
+  await openAt(
+    "/pages/sales/overview?trend.0.0.grain=week&trend.0.1.grain=day",
+    (client) => {
+      client.setQueryData(pageQuery(PAGE.path).queryKey, trends);
+      seedSaved(client);
+    },
+  );
+  for (const [at, filters] of [{ "trend.0.0.grain": "week" }, null].entries()) {
+    await click(adds()[at]);
+    await click(popButton("To read"));
+    await click(popButton("Add"));
+    expect(post).toHaveBeenLastCalledWith("/api/v1/me/saved/blocks", {
+      body: expect.objectContaining({
+        place: `0.${String(at)}`,
+        filters,
+      }) as unknown,
+    });
+  }
+});

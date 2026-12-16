@@ -60,3 +60,29 @@ export function refuseTrendGrains(
     );
   }
 }
+
+/**
+ * The filters an export's renderer sends, with each trend's step at the place
+ * the renderer finds that trend. It sees only the export's own datasets, so a
+ * block left out of the export is gone from its page and the ones behind it
+ * move up.
+ */
+export function renderedTrendGrains(
+  sections: PageAnswer["sections"],
+  search: FilterSearch,
+  shown: (block: PageAnswer["sections"][number]["blocks"][number]) => boolean,
+) {
+  const filters = Object.fromEntries(
+    Object.entries(search).filter(([key]) => !isTrendGrainKey(key)),
+  );
+  let section = 0;
+  for (const [place, { blocks }] of sections.entries()) {
+    const kept = blocks.flatMap((block, at) => (shown(block) ? [at] : []));
+    for (const [block, at] of kept.entries()) {
+      const step = search[trendGrainKey(place, at)];
+      if (step !== undefined) filters[trendGrainKey(section, block)] = step;
+    }
+    if (kept.length > 0 || blocks.length === 0) section += 1;
+  }
+  return filters;
+}

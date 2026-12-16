@@ -57,6 +57,8 @@ export function declaredFilters(
   return kept;
 }
 
+type Steps = ReturnType<typeof trendGrains>;
+
 /** What a view keeps of an address: the page's filters, and the steps chosen on its trends. */
 const viewValues = (
   stored: unknown,
@@ -83,7 +85,11 @@ export function sameFilters(left: FilterValues, right: FilterValues): boolean {
 }
 
 /** A first name for the view from what it filters, which the person may change. */
-function suggestName(values: FilterValues, filters: readonly string[]): string {
+function suggestName(
+  values: FilterValues,
+  filters: readonly string[],
+  drawn: Steps,
+): string {
   const parts = filters.flatMap((name) => {
     const value = values[name];
     if (value === undefined) return [];
@@ -93,7 +99,7 @@ function suggestName(values: FilterValues, filters: readonly string[]): string {
       ? [value.map(readable).join(" and ")]
       : [`${String(value.length)} ${sentence(name).toLowerCase()} values`];
   });
-  const steps = new Set(Object.values(trendGrains(values)));
+  const steps = new Set(Object.values(drawn));
   parts.push(...[...steps].map((step) => `by ${step}`));
   const name = parts.join(", ").slice(0, 60);
   return name.charAt(0).toUpperCase() + name.slice(1);
@@ -125,15 +131,18 @@ export function ViewTabs({
   path,
   filters,
   needed = [],
+  steps = {},
 }: {
   path: string;
   filters: readonly string[];
   /** The filters the page reads nothing without: a tab that names none keeps them. */
   needed?: readonly string[];
+  /** The chosen steps the page's trends are drawn by, for a new view's name. */
+  steps?: Steps;
 }) {
   const me = useQuery(meQuery);
   const viewing = useViewing();
-  const row = { path, filters, needed };
+  const row = { path, filters, needed, steps };
   // Only a person has views of their own; anyone else would only collect a
   // 401. While viewing as someone else, each request would also be audited as
   // a refusal, so the list waits until the browser is on its own account.
@@ -161,6 +170,7 @@ type RowProps = {
   path: string;
   filters: readonly string[];
   needed: readonly string[];
+  steps: Steps;
 };
 
 function OwnViews(row: RowProps) {
@@ -188,6 +198,7 @@ function TabRow({
   path,
   filters,
   needed,
+  steps,
   views,
   editable,
   failed = false,
@@ -433,7 +444,7 @@ function TabRow({
         <SaveForm
           path={path}
           values={current}
-          suggested={suggestName(current, filters)}
+          suggested={suggestName(current, filters, steps)}
           close={() => {
             setSaving(false);
           }}

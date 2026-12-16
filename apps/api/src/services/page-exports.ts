@@ -24,7 +24,12 @@ import type { Principal } from "../access/principal.js";
 import type { AuditLog } from "../audit/audit-log.js";
 import { pageExportPeriods } from "./page-export-periods.js";
 import { recordDatasets } from "./records.js";
-import { pageAlertNames, pageDatasets, pageRecordScopes } from "./pages.js";
+import {
+  blockVisible,
+  pageAlertNames,
+  pageDatasets,
+  pageRecordScopes,
+} from "./pages.js";
 import { namesFor } from "./catalog-names.js";
 import { nameRefusal } from "./lineage-untagged.js";
 import { visibleDatasets } from "./visibility.js";
@@ -34,7 +39,7 @@ import type { createPageService } from "./pages.js";
 import type { createPageMarkdown } from "./page-markdown.js";
 import { linked } from "./links.js";
 import { refuseOpenFilters } from "./needed-filters.js";
-import { refuseTrendGrains } from "./trend-grains.js";
+import { refuseTrendGrains, renderedTrendGrains } from "./trend-grains.js";
 import type { Ui } from "./ui.js";
 import { ServiceError, unavailable, notFound } from "./query.js";
 import {
@@ -471,7 +476,8 @@ export function createPageExports(deps: {
           "query",
         ),
       );
-      answer.sections = answer.sections.flatMap((section) => {
+      const { sections } = answer;
+      answer.sections = sections.flatMap((section) => {
         const blocks = section.blocks.filter((block) => {
           const inputs = Object.values(block)[0];
           return (
@@ -675,6 +681,12 @@ export function createPageExports(deps: {
           )),
         );
         const metricCatalog = deps.metricCatalog;
+        const catalogDatasets = await exportCatalogDatasets(
+          answer.sections.flatMap((section) => section.blocks),
+          datasets,
+          described,
+          () => metricCatalog.catalogTree(principal),
+        );
         required.push({
           row_scopes: Object.fromEntries(
             datasets.map((dataset) => [
@@ -706,14 +718,22 @@ export function createPageExports(deps: {
                 },
               }
             : {}),
-          catalog_datasets: await exportCatalogDatasets(
-            answer.sections.flatMap((section) => section.blocks),
-            datasets,
-            described,
-            () => metricCatalog.catalogTree(principal),
-          ),
+          catalog_datasets: catalogDatasets,
           reference_date: referenceDate,
         });
+        // What visibleDatasets answers the renderer under this export.
+        const rendered = {
+          described: new Set(catalogDatasets),
+          queried: new Set([
+            ...queryDatasets,
+            ...[...recordSources.values()].flat(),
+          ]),
+        };
+        const filters = renderedTrendGrains(
+          sections,
+          input.filters ?? {},
+          (block) => blockVisible(block, rendered.described, rendered.queried),
+        );
         const id = randomUUID();
         await drizzle(deps.pool).transaction(async (transaction) => {
           // Named columns only: the API holds INSERT on the request columns
@@ -722,7 +742,7 @@ export function createPageExports(deps: {
             insert into public.page_export(id,page,format,filters,parameter,theme,
               requested_by,connection,datasets,required_filters)
             values(${id}::uuid,${concrete},${input.format},
-              ${JSON.stringify(input.filters ?? {})}::jsonb,
+              ${JSON.stringify(filters)}::jsonb,
               ${input.parameter ?? resolved.value},${input.theme ?? "light"},
               ${principal.id},${JSON.stringify(connection)}::jsonb,
               array(select jsonb_array_elements_text(${JSON.stringify(datasets)}::jsonb)),${JSON.stringify(required)}::jsonb)

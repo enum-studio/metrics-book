@@ -15,7 +15,7 @@ import { BLOCKS } from "../pages/blocks";
 import { PinnedBlock } from "../pages/content";
 import { pageQuery } from "../pages/data";
 import { PageReadContext, pageReadQuery } from "../pages/page-read";
-import { openFilters, trendGrains } from "../pages/filters";
+import { openFilters, trendGrainKeyAt, trendGrains } from "../pages/filters";
 import { usePageFilters } from "../pages/use-filters";
 import { usePageViewer } from "../pages/viewer";
 import { Popover } from "../shell/popover";
@@ -574,7 +574,7 @@ function SpaceBlock({
     const [step] = Object.values(trendGrains(kept));
     return {
       chosen:
-        step === undefined ? {} : { [`trend.${block.place}.grain`]: step },
+        step === undefined ? {} : { [trendGrainKeyAt(block.place)]: step },
     };
   }, [kept, block.place]);
   const own = useMemo(

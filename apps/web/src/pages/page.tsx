@@ -29,6 +29,7 @@ import {
   openFilters,
   readFilters,
   takenOff,
+  trendGrainKeyAt,
   trendGrains,
 } from "./filters";
 import { FreshnessPill } from "./freshness";
@@ -279,11 +280,12 @@ export default function PageScreen() {
   };
   // An export opens its map on the place this page's map shows.
   const { [MAP_PLACE]: mapPlace } = search;
+  // The steps drawn: for one its trend does not offer, the screen draws the
+  // author's, so no export, view name or added block may name it.
+  const drawnSteps = offeredTrendGrains(page.data.sections, steps, values);
   const exportFilters = {
     ...ownFilters,
-    // An export refuses a step its trend does not offer; the screen draws
-    // the author's in its place.
-    ...offeredTrendGrains(page.data.sections, steps, values),
+    ...drawnSteps,
     ...(typeof mapPlace === "string" && { [MAP_PLACE]: mapPlace }),
   };
   // A business guide's meta line names the period its figures read.
@@ -351,6 +353,7 @@ export default function PageScreen() {
           path={path}
           filters={page.data.filters}
           needed={needed}
+          steps={drawnSteps}
         />
       )}
       {bar}
@@ -366,8 +369,8 @@ export default function PageScreen() {
     viewingAs === null;
   const blockControls = addable
     ? (place: string, name: string) => {
-        const key = `trend.${place}.grain`;
-        const step = steps[key];
+        const key = trendGrainKeyAt(place);
+        const step = drawnSteps[key];
         return (
           <AddBlock
             page={path}

@@ -320,9 +320,30 @@ describe("a reader's step", () => {
   });
 
   it("keeps the page's period where the trend has no window", () => {
-    const { range, comparison } = page(MONTH);
-    expect(at("week", {}, MONTH)).toEqual({ grain: "week", range, comparison });
+    expect(at("week", {}, MONTH).range).toEqual(page(MONTH).range);
   });
+
+  it.each(["prior_period", "prior_year"])(
+    "meets each week with one of as many days under %s",
+    (compare) => {
+      for (const today of ["2026-12-14", "2026-12-16", "2026-12-20"]) {
+        const applied = pageFilters(
+          SHELL,
+          { period: "last_30_days", compare },
+          { today, weekStarts: "monday" },
+        );
+        const { range, comparison } = trendRanges(
+          withTrendGrain({}, "week"),
+          applied,
+        );
+        const weekday = (day?: string) =>
+          new Date(`${day ?? ""}T00:00:00Z`).getUTCDay();
+        expect(weekday(comparison?.start)).toBe(weekday(range.start));
+        expect(weekday(comparison?.end)).toBe(weekday(range.end));
+        expect((comparison?.end ?? "") < range.start).toBe(true);
+      }
+    },
+  );
 
   it("compares a month trend with a year earlier at every step", () => {
     expect(at("day", { grain: "month" }, MONTH).comparison).toEqual({

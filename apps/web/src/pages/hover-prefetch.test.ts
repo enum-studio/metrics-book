@@ -351,6 +351,17 @@ it("drops a read made for other filters than the page opens with", async () => {
   expect(openings()).toEqual([]);
 });
 
+it("reads ahead the steps a link names for its page's trends", async () => {
+  at("a").setAttribute("href", "/pages/sales/a?trend.0.1.grain=week");
+  pointer("pointerover", "a");
+  await rest();
+  expect(reads()).toHaveLength(1);
+  click("a");
+  await open("sales/a", { "trend.0.1.grain": "week" });
+  // The page took the read ahead: it asked for nothing itself.
+  expect(reads()).toHaveLength(1);
+});
+
 it("gives way to a page's own read", async () => {
   answerAhead = () => new Promise(() => undefined);
   pointer("pointerover", "a");

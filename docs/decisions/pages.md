@@ -841,7 +841,10 @@ or month, the steps an author opens a page on.
   week is the same thirteen months, from the start of the week that holds the
   first day. Reading thirteen weeks instead would answer another question.
 - **The comparison stays the one the chart had.** One drawn by month compares
-  with last year at every step, and month, quarter and year always do.
+  with last year at every step, and month, quarter and year always do. One
+  thing moves: a chart of days without a `window`, drawn by week, compares with
+  whole weeks earlier. The page's own comparison may start on another weekday,
+  and then a week of three days would stand against one of seven.
 - **`grain` in `metric_values.yml` is the finest step a metric offers.** It
   already says by what step a metric is read on its own page. `mb build` writes
   the coarsest of a trend's metrics into the page catalog as `finest_grain`, so
@@ -852,6 +855,9 @@ or month, the steps an author opens a page on.
   views, reads and exports, so the step does too, with no field of its own in
   any contract. A link to another page leaves it behind, since it names a place
   on this one.
+- **A PDF's renderer gets the key at the place it finds the chart.** It sees only
+  the export's own datasets, so a block left out of the file moves the ones
+  behind it up (`renderedTrendGrains`).
 - **An export and a plan refuse a step the chart does not offer; a page falls
   back to the author's.** An agent asked for that very step and would take the
   other for it. A reader's old link should still open after the period or the
