@@ -15,6 +15,7 @@ from metrics_book.assets import ASSETS
 from metrics_book.checks.registry import Check, register
 from metrics_book.checks.tools import words
 from metrics_book.dbt_packages import read_declarations, validate_lock
+from metrics_book.dbt_rules.projects import outermost_with
 from metrics_book.dbt_rules.rules import model_layer
 from metrics_book.definition_digest import definition_covered, definition_excluded
 from metrics_book.output import codes
@@ -867,15 +868,12 @@ def _findings(
 
 
 def project_of(path: Path) -> Path | None:
-    for root in reversed((path.absolute(), *path.absolute().parents)):
-        if os.path.lexists(root / "stack.yml"):
-            return (
-                root
-                if (root / "syncs.yml").exists()
-                or (root / "syncs.yml").is_symlink()
-                or (root / "transform/dbt_project.yml").is_file()
-                else None
-            )
+    root = outermost_with("stack.yml", path.absolute())
+    if root and (
+        os.path.lexists(root / "syncs.yml")
+        or (root / "transform/dbt_project.yml").is_file()
+    ):
+        return root
     return None
 
 
