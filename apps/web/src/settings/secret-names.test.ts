@@ -53,22 +53,21 @@ it("finds the market wherever a name holds it", () => {
     ]);
 });
 
-it("keeps two sources that share a first word apart", () => {
-  const names = ["ORDER_SERVICE", "ORDER_HISTORY"].flatMap((source) =>
-    ["SE", "DK", "SAUDI_ARABIA"].map(
-      (market) => `SOURCES__${source}__${market}__PASSWORD`,
-    ),
+it("keeps sources that share a first word apart", () => {
+  const markets = ["SE", "DK", "SAUDI_ARABIA"];
+  const sources = ["SERVICE", "HISTORY", "ARCHIVE"];
+  const names = sources.flatMap((source) =>
+    markets.map((market) => `SOURCES__ORDER_${source}__${market}__PASSWORD`),
   );
   expect(
-    Object.values(parts([...names, "SOURCES__ORDER_ARCHIVE__PASSWORD"])),
-  ).toEqual([
-    "SE / Order service password",
-    "DK / Order service password",
-    "Saudi Arabia / Order service password",
-    "SE / Order history password",
-    "DK / Order history password",
-    "Saudi Arabia / Order history password",
-  ]);
+    Object.values(parts([...names, "SOURCES__ORDER_STOCK__PASSWORD"])),
+  ).toEqual(
+    ["service", "history", "archive"].flatMap((source) =>
+      ["SE", "DK", "Saudi Arabia"].map(
+        (market) => `${market} / Order ${source} password`,
+      ),
+    ),
+  );
 });
 
 it("splits a login of several fields by market, not by field", () => {

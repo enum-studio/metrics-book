@@ -42,6 +42,17 @@ function wordsOf(name: string) {
   );
 }
 
+/** How many words name the source: ORDER_SERVICE in SOURCES__ORDER_SERVICE__SE__PASSWORD. */
+function sourceLength(name: string) {
+  const [source = "", ...levels] = name
+    .replace(/^(?:SOURCES|DESTINATION)__/u, "")
+    .split("__")
+    .filter((level) => level !== "");
+  // With only a field after it, the market may stand in the source's own name.
+  const inner = levels.slice(0, -1).some((level) => level !== "CREDENTIALS");
+  return inner ? source.split("_").length : 1;
+}
+
 /** Words as text. Two letters are a market or an acronym, never a small word. */
 const spell = (words: readonly string[]) =>
   sentence(
@@ -85,11 +96,12 @@ export function alikeSecrets(
 ): ReadonlyMap<string, Alike> {
   const ways = names.flatMap((name) => {
     const words = wordsOf(name);
+    const source = sourceLength(name);
     return words.flatMap((_word, start) =>
       [1, 2, 3].flatMap((length) => {
         const part = words.slice(start, start + length);
         if (
-          start === 0 ||
+          start < source ||
           part.length < length ||
           part.some((word) => FIELD.test(word))
         )
@@ -106,7 +118,7 @@ export function alikeSecrets(
     );
   });
   const members = Map.groupBy(ways, ({ same }) => same);
-  // The shortest part wins, so each source keeps its whole name.
+  // The shortest part wins: what three or more share is not what sets one apart.
   const best = new Map<string, (typeof ways)[number]>();
   for (const way of ways) {
     const count = members.get(way.same)?.length ?? 0;

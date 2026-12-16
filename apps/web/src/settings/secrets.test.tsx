@@ -478,6 +478,13 @@ it.each([
     ],
   ],
   [
+    "`mb x y`, config.yml holds it.",
+    [
+      ["command", "mb x y"],
+      ["words", "config.yml holds it."],
+    ],
+  ],
+  [
     "Run `mb x y` (or `mb z w`).",
     [
       ["words", "Run"],
