@@ -20,7 +20,8 @@ const money = new Intl.NumberFormat("en", {
 
 const style = document.createElement("style");
 style.textContent = `
-  .planner { height: 100vh; display: flex; flex-direction: column; gap: var(--mb-space-4); box-sizing: border-box; padding: var(--mb-space-3) }
+  html, body { height: 100%; margin: 0 }
+  .planner { height: 100%; display: flex; flex-direction: column; gap: var(--mb-space-4); box-sizing: border-box; padding: var(--mb-space-4) var(--mb-space-6) 0 }
   .controls { display: flex; flex-wrap: wrap; gap: var(--mb-space-3) var(--mb-space-6); align-items: end }
   .control { display: grid; gap: var(--mb-space-1); border: 0; margin: 0; padding: 0; min-width: 0 }
   .control > span, .control > legend { padding: 0; margin: 0 0 var(--mb-space-1); color: var(--mb-ink-secondary) }
@@ -37,6 +38,7 @@ style.textContent = `
   .order { font-weight: 600 }
   .refused { color: var(--mb-worse) }
   @media (max-width: 640px) {
+    .planner { padding: var(--mb-space-3) var(--mb-space-3) 0 }
     .control, .control select { width: 100% }
     .control select { min-height: 44px; box-sizing: border-box }
     .mb-segmented { display: flex } .mb-segmented button { flex: 1; min-height: 44px }

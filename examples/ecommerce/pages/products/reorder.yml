@@ -5,11 +5,11 @@ about:
   - question: Which products run out first?
     decision: What to order now, how many units, and for how much.
     action: The buyer saves the number per product and sends the order to the supplier.
+layout: fill
+hint: Units to order are the weeks you choose times the units sold per week over the last 28 days, less the units on hand, size by size. Deliveries already on their way are not in the data, so take them off.
 filters: []
 sections:
-  - title: What to order
-    hint: Units to order are the weeks you choose times the units sold per week over the last 28 days, less the units on hand, size by size. Deliveries already on their way are not in the data, so take them off.
-    blocks:
+  - blocks:
       - custom:
           script: reorder_planner
           datasets: [ecommerce_inventory]
