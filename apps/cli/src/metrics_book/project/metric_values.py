@@ -1,6 +1,7 @@
 """The project format's shared Values defaults, inheritance and offered controls."""
 
 import re
+from collections.abc import Iterable
 from dataclasses import dataclass
 from decimal import Decimal
 from pathlib import Path
@@ -81,6 +82,18 @@ def breakdown_field(
     if field is None:
         return None
     return field if "." in field else f"{dataset}.{field}"
+
+
+def finest_grain(
+    document: dict[str, Any], metrics: Iterable[tuple[str, str]]
+) -> str | None:
+    """The finest step a page's trend offers its reader: the coarsest `grain`
+    its metrics are kept at; None where each is read by any step."""
+    grains = {
+        resolve(document, dataset, f"{dataset}.{metric}").values["grain"]
+        for dataset, metric in metrics
+    }
+    return next((grain for grain in ("month", "week") if grain in grains), None)
 
 
 def resolve(document: dict[str, Any], dataset: str, key: str) -> Resolution:

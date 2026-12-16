@@ -90,7 +90,10 @@
         },
         "period": { "$ref": "#/$defs/period" },
         "compare": { "enum": ["last_year", "previous_period", "none"] },
-        "grain": { "enum": ["auto", "day", "week", "month"] },
+        "grain": {
+          "enum": ["auto", "day", "week", "month"],
+          "description": "The step the metric opens by on its own page, and the finest step a page's trend offers for it: month takes day and week off every trend that holds the metric, never the step the page file sets."
+        },
         "breakdown": { "$ref": "#/$defs/name" }
       }
     }

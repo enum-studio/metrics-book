@@ -183,8 +183,9 @@ Neither option is implemented here; Martin decides before deployment.
 
 This separation describes Compose. Railway has one private network: every
 service can reach every other service, and Compose's read-only roots and
-capability drops do not carry over. Database roles, per-service secrets,
-Cerbos, api authentication and guarded fetches still apply. Railway images now
+capability drops do not carry over, so code already running as anfra's user
+could replace its sidecars and its native library there. Database roles,
+per-service secrets, Cerbos, api authentication and guarded fetches still apply. Railway images now
 bake in Cerbos configuration, Postgres initialization and anfra's data source.
 The data source contains no password; Postgres credentials remain runtime
 environment variables. On the planned BigQuery warehouse the baked data source
@@ -3323,6 +3324,11 @@ The entrypoint unsets that variable before starting anfra and its sidecars.
 Compose builds extract anfra's pinned sidecars from an empty project offline and
 copy root-owned executables into the read-only image. Repository state and logs
 use a private non-executable tmpfs under the anfra home.
+The same build unpacks the native library of anfra's Rust compiler, offline from
+the digest-pinned image, into `/opt/anfra-rust`. anfra-node loads only a library
+its own user owns, so uid 1000 owns the folder (0500) and the file (0400).
+Compose's read-only root is what keeps that user from changing them. `/tmp`
+stays noexec.
 Under the env provider, and with host-injected Infisical values, the credential
 remains in the container configuration.
 Docker gives that original environment to each health process every 15 seconds,
@@ -4233,6 +4239,10 @@ from runtime resolution to the merge.
   back (`publishedRowPolicies`). This happens before the page is planned, so the
   planner still emits no filtered measure on a ruled dataset. `linkPages` drops
   the same figures, so a block saved by its place is the block the reader saw.
+  A PDF or PowerPoint render leaves out the same figures before it applies the
+  export's pins, so it keeps the rest of their block, as the screen does. It
+  starts from what the requester may describe and query at that moment, and the
+  pins then drop every block that still names a dataset the export did not pin.
   It never sends the whole metric instead, and a failed
   Cerbos call refuses the page and the save. When only links to pages are
   asked for and the decision cannot be read, every limited figure is left out
@@ -4241,8 +4251,8 @@ from runtime resolution to the merge.
   masked field whoever sends it. Residual: a figure on a field with no tag, over a
   dataset with no row rule, shows its values to every reader of the page, as a
   page's prose does. `rest/page-read_security_test.ts`,
-  `rest/pages_security_test.ts` and `services/query-masking_security_test.ts`
-  prove these.
+  `rest/pages_security_test.ts`, `rest/page-export-pdf_security_test.ts` and
+  `services/query-masking_security_test.ts` prove these.
 - **A plan's binding to the recorded columns is kept with its tag catalog,
   14 December 2026.** Every query also bound each column reference of its
   plan to the columns the served run's lineage step recorded
@@ -4524,8 +4534,8 @@ only the warehouse run is skipped.
   process gives a viewer the same keyed hashes as a run, and a clear reader
   no masked rows.
 - **Found only as memory finds them.** A header is found by the request's
-  key and the compiler (anfra's version and week start); rows by the SQL the
-  reader proved, the runs in force, the UTC day, the limits and the mask
+  key and the compiler (anfra's version, engine and week start); rows by the
+  SQL the reader proved, the runs in force, the UTC day, the limits and the mask
   set. A request a row rule shaped neither writes nor reads it, as
   `compiled_sql` keeps, so readers scoped differently never share rows, nor
   does a person reassigned mid-generation get their old scope's rows
@@ -9697,7 +9707,7 @@ every way of naming a hidden object.
 
 | Risk                                                                                                                    | Why it remains                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 | What limits it                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 | ----------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| anfra's compiler and query runner are closed binaries                                                                   | they come from private repositories with no published licence; nobody here can audit, patch or rebuild them                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    | anfra sits on `query` with no route out, takes AQL only through the allowlist, and reads marts read-only. The `SemanticEngine` module keeps a swap to one directory                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| anfra's compilers and query runner are closed binaries                                                                  | they come from private repositories with no published licence; nobody here can audit, patch or rebuild them                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    | anfra sits on `query` with no route out, takes AQL only through the allowlist, and reads marts read-only. The `SemanticEngine` module keeps a swap to one directory                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 | A compromised api can forge audit rows                                                                                  | it holds `AUDIT_DATABASE_URL`, which must insert                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               | `audit_writer` can insert and nothing else: it cannot update, delete or read a row, and `api_rw` cannot write one. Forged rows add to the log and cannot hide what it already holds; each carries its request id and time                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
 | B3: aborting a query's HTTP connection                                                                                  | Queries store up to 256 MiB; REST pages cap at 2 MiB read from the store, serialized (a page always returns one row), and MCP pages at 2 MiB serialized. An api-process counter charges 2x each final buffered page against a 16 MiB main pool, half per principal, plus a 2 MiB small pool capped at 256 KiB per principal. Temporary contention answers `answer_budget_full` with `Retry-After` and body `retry_after_seconds` for MCP; an answer alone over the share answers `answer_over_share` with a measured `limit`. REST uses HTTP 503 and 400 respectively. MCP uses HTTP 200 with an `isError` tool result for a single call or a JSON-RPC error per dropped batch id. Completed answers can be refused after anfra and the warehouse ran. | Reservations end on HTTP finish or close, including during the result audit. A disconnect's AbortError produces no response or server error log. An audit failure still reaches the normal error path with its cause logged. After a 5 s grace, sends require 256 KiB/s socket progress. HTTP/2 progress is connection-wide; paced tests cover production HTTP/1. In-process calls release at return. Closing HTTP may not cancel warehouse work; on Postgres a statement still computing ends after at most 30 seconds, and one blocked sending to a lost anfra ends when TCP gives up.                                                                                                                                                                                                                                                                                 |
 | B3: a decision row with no result row                                                                                   | the decision is written before anfra is called and the result after, so an api that dies in between, or cannot write the result, leaves the first alone                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        | it means anfra may have run, and never that it did not; the answer was not returned, and the pair shares a `request_id`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
@@ -11269,9 +11279,17 @@ configured date remain nontemporal. A trend block with its own `window`, or a
 month trend, reads its own range and a comparison (a year earlier for a
 month trend or `prior_year`), both computed by `trendRanges` from the page's
 reviewed definition and filters; a malformed window falls back to the page
-range. The export adds those ranges only to the pinned dates of the datasets
-of that trend's metrics; every other dataset keeps the page range and its
-comparison. Within one dataset the pin bounds days, not blocks: any query
+range. A reader may ask for a trend by another step (`trend.net_sales.grain` in
+the filters). An export refuses a step `trendSteps` does not offer, and a name
+no trend has. It stores the filters under the names its renderer gives the
+trends, and the render bearer's read must equal them. A step moves a window's
+first day back at most to the start of the week, month, quarter or
+year that holds it. Where the trend compares, its comparison becomes the one
+of its step: a month, quarter or year step, and any step of a month trend,
+compares a year earlier in place of the page's comparison. A step never adds
+a comparison to a trend that has none. The export adds those ranges only to
+the pinned dates of the datasets of that trend's metrics; every other dataset
+keeps the page range and its comparison. Within one dataset the pin bounds days, not blocks: any query
 the render bearer runs on that dataset may read any pinned day. Trend notes
 get one exact attachment scope per attached metric and distinct trend range,
 from that trend's first day to its last, and none for a trend with

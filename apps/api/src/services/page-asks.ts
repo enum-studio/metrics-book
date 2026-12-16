@@ -33,6 +33,7 @@ import {
   trendTabPlanned,
   type FigureFilter,
   type PartPeriod,
+  type Grain,
   type TableSchema,
 } from "@metrics-book/charts/page-queries";
 import {
@@ -368,7 +369,7 @@ export async function pageAsks(
       ref: MetricRef,
       date: string,
       over: Range,
-      grain: "day" | "week" | "month",
+      grain: Grain,
     ) =>
       own(part, {
         dataset: ref.dataset,

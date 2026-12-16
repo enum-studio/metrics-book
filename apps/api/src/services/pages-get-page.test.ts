@@ -107,6 +107,8 @@ function service(
   sections: unknown[] = [],
   customerSections: unknown[] = [],
   customerDefault?: string,
+  /** The datasets a row rule protects; given, the pool takes snapshots too. */
+  ruled?: ReadonlySet<string>,
 ) {
   const warned: string[] = [];
   let turn = 0;
@@ -166,13 +168,24 @@ function service(
     pages,
     pool: {
       query: () => Promise.resolve({ rows: [{ dataset: "sales" }] }),
+      ...(ruled && {
+        connect: () =>
+          Promise.resolve({
+            query: () => Promise.resolve({ rows: [] }),
+            release: () => undefined,
+          }),
+      }),
     },
     authorizer,
     catalog: {
       names: () => ["profit", "sales"],
       attributes: () => Promise.resolve({}),
+      rowRules: (name: string) => (ruled?.has(name) ? [{}] : []),
     },
-    catalogService: {},
+    catalogService: {
+      pageMetricDescriptors: () => Promise.resolve({}),
+      pageDataFreshness: () => Promise.resolve({}),
+    },
     audit,
     logger: { warn: (message: string) => warned.push(message) },
   } as unknown as Parameters<typeof createPageService>[0]);
@@ -274,6 +287,91 @@ it("decides a page export's page before it asks about any dataset", async () => 
     pageService.getPage(exporting, "overview"),
   ).rejects.toMatchObject({ status: 404 });
   expect(asked.map(({ kind }) => kind)).toEqual(["page"]);
+});
+
+it("prints a block without the figures its reader may not have, and never one the export did not pin", async () => {
+  const sales = { dataset: "sales", metric: "net_sales" };
+  const profit = { dataset: "profit", metric: "margin" };
+  const where = [
+    { field: "orders.channel", label: "Channel", values: ["web"] },
+  ];
+  const trend = { trend: { metrics: [sales] } };
+  // Its order names values a row rule may keep from the reader.
+  const split = { by: "orders.channel", label: "Channel", order: ["web"] };
+  const hint = {
+    hint: "Margin after costs.",
+    hint_metrics: [{ dataset: "profit", metric: "margin" }],
+  };
+  const read = async (refused: string[], session: object) => {
+    const { pageService } = service(
+      new Set(refused),
+      new Set(),
+      [],
+      [
+        {
+          ...hint,
+          // A row rule keeps the limited figure from every reader of it.
+          blocks: [
+            {
+              kpi_tiles: {
+                metrics: [
+                  { ...sales, breakdown: split },
+                  { ...profit, where },
+                ],
+              },
+            },
+            { kpi_tiles: { metrics: [sales, profit] } },
+            trend,
+          ],
+        },
+      ],
+      [],
+      undefined,
+      new Set(["profit"]),
+    );
+    return (await pageService.getPage({ ...person, ...session }, "overview"))
+      .sections;
+  };
+  const pinned = (...datasets: string[]) => ({
+    page_export: {
+      catalog_datasets: datasets,
+      query_datasets: datasets,
+      row_scopes: {},
+      alert_sources: {},
+      record_sources: {},
+      alert_rules: [],
+      conditions: [],
+      filters: [],
+      format: "pdf",
+    },
+  });
+  const tiles = {
+    kpi_tiles: {
+      metrics: [{ ...sales, breakdown: { ...split, order: [] } }],
+    },
+  };
+  const both = { kpi_tiles: { metrics: [sales, profit] } };
+  const printed = { trend: { ...trend.trend, annotation_metrics: [] } };
+  expect(await read([], {})).toEqual([
+    { hint: hint.hint, blocks: [tiles, both, trend] },
+  ]);
+  expect(await read([], pinned("sales", "profit"))).toEqual([
+    { hint: hint.hint, blocks: [tiles, both, printed] },
+  ]);
+  // The figure's dataset is not pinned: the rest of its block still prints,
+  // and a hint that links the dataset does not.
+  expect(await read([], pinned("sales"))).toEqual([
+    { blocks: [tiles, printed] },
+  ]);
+  expect(await read([], pinned())).toEqual([]);
+  // On screen this reader has neither block, so the print has neither.
+  expect(await read(["profit"], {})).toEqual([{ blocks: [trend] }]);
+  expect(await read(["profit"], pinned("sales", "profit"))).toEqual([
+    { blocks: [printed] },
+  ]);
+  expect(await read(["profit"], pinned("sales"))).toEqual([
+    { blocks: [printed] },
+  ]);
 });
 
 it("names where an entity page's entities are read: the label's dataset, else another the reader may query", async () => {

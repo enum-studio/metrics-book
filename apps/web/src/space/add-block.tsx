@@ -4,6 +4,7 @@ import { useId, useRef, useState, type SubmitEvent } from "react";
 import { Link } from "@tanstack/react-router";
 import { Popover } from "../shell/popover";
 import { sentence } from "../shell/text";
+import { isTrendGrainKey } from "../pages/filters";
 import {
   folderRows,
   refusalText,
@@ -19,9 +20,10 @@ const MEMBER_BLOCKS = new Set(["alerts", "records"]);
 /** What a block keeps of the page's filters, in a few words. */
 export function filterWords(filters: Record<string, string | string[]>) {
   return Object.entries(filters)
-    .map(
-      ([name, value]) =>
-        `${sentence(name)}: ${(Array.isArray(value) ? value : [value]).map((one) => (one === "" ? "All" : sentence(one))).join(", ")}`,
+    .map(([name, value]) =>
+      isTrendGrainKey(name)
+        ? `By ${String(value)}`
+        : `${sentence(name)}: ${(Array.isArray(value) ? value : [value]).map((one) => (one === "" ? "All" : sentence(one))).join(", ")}`,
     )
     .join(" · ");
 }

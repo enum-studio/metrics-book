@@ -257,21 +257,28 @@ const dayText = (day: number) =>
   new Date(day * DAY_MS).toISOString().slice(0, 10);
 
 /**
- * The earliest day a bucket holding `day` can start on: the day itself, its
- * month's first day, or six days before it for a week, whatever day weeks
+ * The earliest day a bucket holding `day` can start on: the day itself, the
+ * first day of its month, quarter or year, or six days before it for a week, whatever day weeks
  * start on.
  */
 function earliestBucketStart(day: string, grain: Grain): string {
   if (grain === "month") return `${day.slice(0, 7)}-01`;
+  if (grain === "quarter") {
+    const month = Number(day.slice(5, 7));
+    const first = month - ((month - 1) % 3);
+    return `${day.slice(0, 4)}-${String(first).padStart(2, "0")}-01`;
+  }
+  if (grain === "year") return `${day.slice(0, 4)}-01-01`;
   if (grain === "week") return dayText(dayNumber(day) - 6);
   return day;
 }
 
-/** True when `day` is the last day of its bucket: a day, or a month's last day. */
+/** True when `day` is the last day of its bucket: a day, or the last day of a month, quarter or year. */
 function bucketEnd(day: string, grain: Grain): boolean {
   if (grain === "day") return true;
   if (grain === "week") return false;
-  return dayText(dayNumber(day) + 1).endsWith("-01");
+  const next = dayText(dayNumber(day) + 1);
+  return earliestBucketStart(next, grain) === next;
 }
 
 /**
@@ -292,14 +299,18 @@ function windowsMerge(earlier: Range, later: Range, grain: Grain): boolean {
   );
 }
 
+const BUCKET_MONTHS = { month: 1, quarter: 3, year: 12 } as const;
+
 /** The most buckets a window can touch at its grain. */
 function bucketsAtMost(range: Range, grain: Grain): number {
   const days = dayNumber(range.end) - dayNumber(range.start) + 1;
   if (grain === "day") return days;
   if (grain === "week") return Math.floor(days / 7) + 2;
-  const months = (day: string) =>
-    Number(day.slice(0, 4)) * 12 + Number(day.slice(5, 7));
-  return months(range.end) - months(range.start) + 1;
+  const months = (day: string) => {
+    const first = earliestBucketStart(day, grain);
+    return Number(first.slice(0, 4)) * 12 + Number(first.slice(5, 7));
+  };
+  return (months(range.end) - months(range.start)) / BUCKET_MONTHS[grain] + 1;
 }
 
 /**

@@ -11,6 +11,7 @@ import {
   type PageFilters,
   type Range,
   type ShellFilter,
+  type TrendGrain,
 } from "@metrics-book/charts/page-filters";
 
 // The AQL each page block sends for its data, shared by the browser, which
@@ -143,7 +144,7 @@ export function keyNumbers<
  */
 export const HOME_TILE_VIEW = { compare: "last_year" } as const;
 
-export type Grain = "day" | "week" | "month";
+export type Grain = TrendGrain;
 
 // What a terminal acts on when a shown query is pasted: every C0 control but
 // tab, newline and carriage return, which are written as escapes, then DEL and

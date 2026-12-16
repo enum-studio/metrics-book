@@ -1,6 +1,6 @@
 import { setTimeout as delay } from "node:timers/promises";
 import pg from "pg";
-import { afterAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { roleUrl } from "../../test/database.js";
 import { createLogger } from "../log.js";
 import {
@@ -73,6 +73,7 @@ function apiProcess(
   options: {
     maskingKey?: Buffer | undefined;
     version?: () => string;
+    amlEngine?: "rust" | "ts";
     sql?: () => string | Promise<string>;
   } = {},
 ) {
@@ -98,6 +99,7 @@ function apiProcess(
     },
     catalog: { semanticSourceDigest: DIGEST, fixedCalendarSource: true },
     logger,
+    amlEngine: options.amlEngine,
     maskingKey: "maskingKey" in options ? options.maskingKey : KEY,
     rechecked: (report) => {
       reports.push(report);
@@ -186,11 +188,47 @@ describe("a stored compile", () => {
     await settled(0);
     const again = await storedRow(asked);
     await migrator.query(
-      "update compiled_sql set compiler = 'anfra 0.26.0; week monday'",
+      "update compiled_sql set compiler = 'anfra 0.26.0 rust; week monday'",
     );
     expect(
       await apiProcess({ version: () => "0.26.0" }).store.get(again),
     ).toBeUndefined();
+  });
+
+  it("of one engine is never held under the other, and answers share its stamp", async () => {
+    const key = await storedRow();
+    const back = apiProcess({ amlEngine: "ts" }).store;
+    expect(await back.get(key)).toBeUndefined();
+    expect(await apiProcess().store.get(key)).toMatchObject({ sql: SQL });
+    // Kept answers are found by this same stamp (ops-runtime.ts).
+    expect(await back.compiler()).toBe("anfra 0.25.1 ts; week monday");
+    expect(await apiProcess().store.compiler()).toBe(
+      "anfra 0.25.1 rust; week monday",
+    );
+  });
+
+  it("is stamped with the engine the api's environment names", async () => {
+    vi.resetModules();
+    vi.stubEnv("ANFRA_AML_ENGINE", "ts");
+    try {
+      const fresh = await import("./compiled-sql-store.js");
+      const store = fresh.sharedCompiledSql({
+        memory: compiledSqlCache(),
+        pool,
+        engine: {
+          weekStarts: "monday",
+          status: () => Promise.resolve({ ok: true, version: "0.25.1" }),
+          compile: () => Promise.reject(new Error("nothing compiles here")),
+        },
+        catalog: { semanticSourceDigest: DIGEST, fixedCalendarSource: true },
+        logger,
+        maskingKey: KEY,
+      });
+      expect(await store.compiler()).toBe("anfra 0.25.1 ts; week monday");
+    } finally {
+      vi.unstubAllEnvs();
+      vi.resetModules();
+    }
   });
 
   it("made under another AUTH_SECRET, or read without one, is never held", async () => {

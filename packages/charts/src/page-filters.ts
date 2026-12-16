@@ -329,9 +329,13 @@ export function guideRanges(today: string): {
 export const rangeFilter = (field: string, range: Range) =>
   `${field} >= @${range.start}, ${field} <= @${range.end}`;
 
+/** The steps a page file may draw a trend in (page.schema.json). */
 const GRAINS = ["day", "week", "month"] as const;
-export type TrendGrain = (typeof GRAINS)[number];
+/** The steps a reader may draw one in, finest first. */
+export const TREND_GRAINS = [...GRAINS, "quarter", "year"] as const;
+export type TrendGrain = (typeof TREND_GRAINS)[number];
 
+/** The step the page's author draws a trend in: the page file's `grain`, or one that fits the period. */
 export function trendGrain(input: unknown, range: Range): TrendGrain {
   const explicit = GRAINS.find((grain) => grain === input);
   const days =
@@ -349,6 +353,40 @@ export type TrendRanges = {
 const monthStart = (value: string) => `${value.slice(0, 8)}01`;
 const monthEnd = (value: string) =>
   addDays(addMonths(monthStart(value), 1), -1);
+/** The months in a step of whole months, or null for a day or a week. */
+const MONTHS = {
+  day: null,
+  week: null,
+  month: 1,
+  quarter: 3,
+  year: 12,
+} satisfies Record<TrendGrain, number | null>;
+
+/** The first day of the step that holds a day. A week starts on the brand's `week_starts`. */
+function stepStart(value: string, grain: TrendGrain, weekStarts: string) {
+  if (grain === "day") return value;
+  const months = MONTHS[grain];
+  if (months !== null) return blockStart(value, months);
+  const weekStart = WEEK_DAYS.findIndex((day) => day === weekStarts);
+  return addDays(value, -((date(value).getUTCDay() - weekStart + 7) % 7));
+}
+
+/** How many steps a range touches, its first and last ones counted whole. */
+function stepsIn(range: Range, grain: TrendGrain, weekStarts: string) {
+  const first = stepStart(range.start, grain, weekStarts);
+  const last = stepStart(range.end, grain, weekStarts);
+  const months = MONTHS[grain];
+  if (months === null)
+    return (
+      Math.round((Date.parse(last) - Date.parse(first)) / DAY) /
+        (grain === "week" ? 7 : 1) +
+      1
+    );
+  const month = (value: string) =>
+    Number(value.slice(0, 4)) * 12 + Number(value.slice(5, 7));
+  return (month(last) - month(first)) / months + 1;
+}
+
 /**
  * A range a year earlier. A week steps back 52 weeks, so each of its weeks
  * starts on the same weekday; a whole month's last day steps back to that
@@ -361,11 +399,194 @@ function yearEarlier(range: Range, grain: TrendGrain): Range {
   return {
     start: addMonths(range.start, -12),
     end:
-      grain === "month" && range.end === monthEnd(range.end)
+      MONTHS[grain] !== null && range.end === monthEnd(range.end)
         ? monthEnd(end)
         : end,
   };
 }
+
+type TrendPage = Pick<
+  PageFilters,
+  "range" | "comparison" | "compare" | "weekStarts"
+>;
+type TrendInputs = Readonly<Record<string, unknown>>;
+
+/** The steps of a trend's own `window`, or null where it draws the page's period. */
+function windowSteps({ grain, window }: TrendInputs): number | null {
+  return GRAINS.some((each) => each === grain) &&
+    typeof window === "number" &&
+    Number.isInteger(window) &&
+    window >= 2 &&
+    window <= 60
+    ? window
+    : null;
+}
+
+/** The days a trend draws as its author set it: the page's period, or its own window. */
+function authorRange(inputs: TrendInputs, page: TrendPage): Range {
+  const steps = windowSteps(inputs);
+  if (steps === null) return page.range;
+  const grain = trendGrain(inputs.grain, page.range);
+  const { end } = page.range;
+  const last = stepStart(end, grain, page.weekStarts);
+  const months = MONTHS[grain];
+  return {
+    start:
+      months === null
+        ? addDays(last, (1 - steps) * (grain === "week" ? 7 : 1))
+        : addMonths(last, (1 - steps) * months),
+    end,
+  };
+}
+
+/**
+ * The days a trend draws at one step. A step the reader chose keeps the
+ * author's days; a window then starts where that step starts, so its first
+ * point is whole.
+ */
+function rangeAt(
+  inputs: TrendInputs,
+  page: TrendPage,
+  grain: TrendGrain,
+): Range {
+  const range = authorRange(inputs, page);
+  return windowSteps(inputs) === null
+    ? range
+    : { ...range, start: stepStart(range.start, grain, page.weekStarts) };
+}
+
+/** A chart reads well between these many points. */
+const FEWEST_POINTS = 3;
+const MOST_POINTS = 120;
+
+/**
+ * The steps a reader may draw a trend in, finest first
+ * (docs/decisions/pages.md, "A reader chooses a chart's step"). The author's
+ * own is always one of them; another is offered where the chart would have a
+ * readable number of points and no metric of it is kept coarser
+ * (`finest_grain`, which mb build writes from metric_values.yml). A trend with
+ * `grain_switch: false`, or drawn by the project's script, offers its
+ * author's step alone.
+ */
+export function trendSteps(inputs: TrendInputs, page: TrendPage): TrendGrain[] {
+  const own = trendGrain(inputs.grain, page.range);
+  if (inputs.grain_switch === false || inputs.draw !== undefined) return [own];
+  const finest = TREND_GRAINS.findIndex((each) => each === inputs.finest_grain);
+  return TREND_GRAINS.filter((grain, index) => {
+    if (grain === own) return true;
+    const points = stepsIn(
+      rangeAt(inputs, page, grain),
+      grain,
+      page.weekStarts,
+    );
+    return index >= finest && points >= FEWEST_POINTS && points <= MOST_POINTS;
+  });
+}
+
+type TrendSections = readonly {
+  blocks: readonly Readonly<Record<string, unknown>>[];
+}[];
+
+/**
+ * The filter key that holds a reader's step for each trend of a page, by its
+ * block's place (`1.0`, section then block, as `data-block-id` holds it). It
+ * stands in the page's address, a saved view and the `filters` of a read or
+ * an export.
+ *
+ * A key names a trend by its first metric, `trend.net_sales.grain`, so it
+ * holds the same chart after its author adds or moves a section. Trends that
+ * share a first metric are numbered in page order, the second
+ * `trend.net_sales.2.grain`: turning those round turns their names round.
+ */
+export function trendGrainKeys(
+  sections: TrendSections,
+): Record<string, string> {
+  const seen = new Map<string, number>();
+  const keys: Record<string, string> = {};
+  for (const [section, { blocks }] of sections.entries())
+    for (const [block, { trend }] of blocks.entries()) {
+      const metric = (
+        trend as { metrics?: readonly { metric?: unknown }[] } | undefined
+      )?.metrics?.[0]?.metric;
+      if (typeof metric !== "string") continue;
+      const count = (seen.get(metric) ?? 0) + 1;
+      seen.set(metric, count);
+      keys[`${String(section)}.${String(block)}`] =
+        `trend.${metric}${count === 1 ? "" : `.${String(count)}`}.grain`;
+    }
+  return keys;
+}
+export const isTrendGrainKey = (key: string) => /^trend\..+\.grain$/u.test(key);
+
+/** The step a value names, alone or as a list of one, as `mb page export --filter` sends it. */
+const trendGrainOf = (value: unknown): TrendGrain | undefined => {
+  const one: unknown =
+    Array.isArray(value) && value.length === 1 ? value[0] : value;
+  return TREND_GRAINS.find((each) => each === one);
+};
+
+/** Every trend's step an address, a saved view or a kept block holds; any other key is left out. */
+export const trendGrains = (
+  search: Readonly<Record<string, unknown>>,
+): Record<string, TrendGrain> =>
+  Object.fromEntries(
+    Object.entries(search).flatMap(([key, value]) => {
+      const grain = isTrendGrainKey(key) ? trendGrainOf(value) : undefined;
+      return grain === undefined ? [] : [[key, grain] as const];
+    }),
+  );
+
+/** A trend's inputs with the step a reader asks for; `trendRanges` takes it where the trend offers it. */
+export const withTrendGrain = <T extends TrendInputs>(
+  inputs: T,
+  chosen: unknown,
+): T => {
+  const grain = trendGrainOf(chosen);
+  return grain === undefined ? inputs : { ...inputs, shown_grain: grain };
+};
+
+/** A page's sections with each trend at the step `search` asks for. */
+export const withTrendGrains = <
+  Block extends Readonly<Record<string, unknown>>,
+  Section extends { blocks: Block[] },
+>(
+  sections: readonly Section[],
+  search: FilterSearch,
+): Section[] => {
+  const keys = trendGrainKeys(sections);
+  return sections.map((section, at) => ({
+    ...section,
+    blocks: section.blocks.map((block, index) => {
+      const key = keys[`${String(at)}.${String(index)}`];
+      const chosen = key === undefined ? undefined : search[key];
+      return chosen === undefined
+        ? block
+        : {
+            ...block,
+            trend: withTrendGrain(block.trend as TrendInputs, chosen),
+          };
+    }),
+  }));
+};
+
+/** The steps in `search` that the page's trends offer: what an export takes. */
+export const offeredTrendGrains = (
+  sections: TrendSections,
+  search: Readonly<Record<string, unknown>>,
+  page: TrendPage,
+): Record<string, TrendGrain> => {
+  const chosen = trendGrains(search);
+  return Object.fromEntries(
+    Object.entries(trendGrainKeys(sections)).flatMap(([place, key]) => {
+      const [section = -1, block = -1] = place.split(".").map(Number);
+      const trend = sections[section]?.blocks[block]?.trend as TrendInputs;
+      const grain = chosen[key];
+      return grain !== undefined && trendSteps(trend, page).includes(grain)
+        ? [[key, grain] as const]
+        : [];
+    }),
+  );
+};
 
 /**
  * The one place a trend's ranges are decided (docs/specs/2026-12-07-trend-window.md),
@@ -377,51 +598,36 @@ function yearEarlier(range: Range, grain: TrendGrain): Range {
  * - With `window` and `grain`, it reads that many steps of its grain. The
  *   last step holds the page period's last day and ends on it; a week starts
  *   on the brand's `week_starts`.
- * - A month trend compares its own range a year earlier, whatever the page's
- *   comparison. A windowed day or week trend compares the window a year
- *   earlier under `prior_year`, or moved back by its own length under
+ * - A step the reader chose (`withTrendGrain`) is taken where the trend offers
+ *   it (`trendSteps`); it draws the same days.
+ * - A month, quarter or year trend compares its own range a year earlier,
+ *   whatever the page's comparison, and so does one whose author drew it by
+ *   month. A windowed day or week trend compares the window a year earlier
+ *   under `prior_year`, or moved back by its own length under
  *   `prior_period`. A day or week trend without a window compares the page's
  *   comparison range.
+ * - A day trend the reader draws by week compares as a windowed one does:
+ *   whole weeks back, so each week meets one with as many days.
  * - With the page comparing nothing, the comparison is null. The block's own
  *   `compare: false` is its caller's to honour.
  */
-export function trendRanges(
-  inputs: Readonly<Record<string, unknown>>,
-  page: Pick<PageFilters, "range" | "comparison" | "compare" | "weekStarts">,
-): TrendRanges {
-  const grain = trendGrain(inputs.grain, page.range);
-  const explicit = GRAINS.some((each) => each === inputs.grain);
-  const { window } = inputs;
-  const steps =
-    explicit &&
-    typeof window === "number" &&
-    Number.isInteger(window) &&
-    window >= 2 &&
-    window <= 60
-      ? window
-      : null;
-  const { end } = page.range;
-  let range = page.range;
-  if (steps !== null) {
-    const weekStart = WEEK_DAYS.findIndex((day) => day === page.weekStarts);
-    const start =
-      grain === "day"
-        ? addDays(end, 1 - steps)
-        : grain === "week"
-          ? addDays(
-              end,
-              -((date(end).getUTCDay() - weekStart + 7) % 7) - 7 * (steps - 1),
-            )
-          : addMonths(monthStart(end), 1 - steps);
-    range = { start, end };
-  }
+export function trendRanges(inputs: TrendInputs, page: TrendPage): TrendRanges {
+  const own = trendGrain(inputs.grain, page.range);
+  const grain =
+    (inputs.shown_grain === undefined
+      ? undefined
+      : trendSteps(inputs, page).find((each) => each === inputs.shown_grain)) ??
+    own;
+  const range = rangeAt(inputs, page, grain);
   if (page.comparison === null) return { grain, range, comparison: null };
-  if (grain === "month")
+  if (MONTHS[grain] !== null || MONTHS[own] !== null)
     return { grain, range, comparison: yearEarlier(range, grain) };
-  if (steps === null) return { grain, range, comparison: page.comparison };
+  if (windowSteps(inputs) === null && (grain === own || grain === "day"))
+    return { grain, range, comparison: page.comparison };
   if (page.compare === "prior_year")
     return { grain, range, comparison: yearEarlier(range, grain) };
-  const length = grain === "week" ? 7 * steps : steps;
+  const length =
+    stepsIn(range, grain, page.weekStarts) * (grain === "week" ? 7 : 1);
   return {
     grain,
     range,
@@ -435,10 +641,29 @@ export function trendRanges(
 /** The last day of a trend's step, given the day it starts on. */
 const stepEnd = (step: string, grain: TrendGrain) => {
   const start = step.slice(0, 10);
-  return grain === "day"
-    ? start
-    : addDays(grain === "week" ? addDays(start, 7) : addMonths(start, 1), -1);
+  if (grain === "day") return start;
+  const months = MONTHS[grain];
+  return addDays(
+    months === null ? addDays(start, 7) : addMonths(start, months),
+    -1,
+  );
 };
+
+/**
+ * The first and last day a trend's point holds, given the day its step starts
+ * on: the step's own days, cut to those the line covers.
+ */
+export function pointDays(
+  step: string,
+  { grain, range }: Pick<TrendRanges, "grain" | "range">,
+): Range {
+  const start = step.slice(0, 10);
+  const end = stepEnd(step, grain);
+  return {
+    start: start < range.start ? range.start : start,
+    end: end > range.end ? range.end : end,
+  };
+}
 
 /** The periods that ended before today; every other one holds today. */
 const ENDED: readonly Period[] = [
@@ -464,9 +689,16 @@ export function unfinishedStep(
   return running ? "running" : "cut";
 }
 
-/** The comparison line's name where a person reads it: "Last year" when the trend compares a year earlier. */
-export const trendComparisonName = (grain: TrendGrain, compare: Compare) =>
-  grain === "month" || compare === "prior_year"
+/**
+ * The comparison line's name where a person reads it: "Last year" when the
+ * trend compares a year earlier. `own` is its author's step (`trendGrain`).
+ */
+export const trendComparisonName = (
+  grain: TrendGrain,
+  compare: Compare,
+  own: TrendGrain = grain,
+) =>
+  MONTHS[grain] !== null || MONTHS[own] !== null || compare === "prior_year"
     ? "Last year"
     : "Previous period";
 
