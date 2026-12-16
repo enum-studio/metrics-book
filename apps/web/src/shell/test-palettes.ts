@@ -23,13 +23,15 @@ export function corePalettes(): Record<string, string> {
   return JSON.parse(output) as Record<string, string>;
 }
 
-/** The palette.css and look.css of the look the ecommerce template ships, which
- * the sample shop and the public demo wear. Its fonts are written into the CSS,
- * because a test page has no api to serve them. */
+/** The head of a test page in the look the ecommerce template ships, which the
+ * sample shop and the public demo wear: its palette.css and look.css, with the
+ * fonts written into the CSS because no api serves them, and the settings that
+ * sample-look.fixture.ts hands the app. */
 export function sampleLook(): string {
   const script = [
-    "import base64",
+    "import base64, json",
     "from metrics_book.brand import look_css",
+    "from metrics_book.brand.look import with_defaults",
     "from metrics_book.palettes.render import stylesheet",
     "from metrics_book.palettes.resolve import resolve",
     "from metrics_book.templates.library import find_template",
@@ -44,10 +46,18 @@ export function sampleLook(): string {
     "for name, content in files.items():",
     "  data = base64.b64encode(content).decode()",
     "  css = css.replace(f'/brand/{name}', f'data:font/woff2;base64,{data}')",
-    "print(stylesheet(palette), css, sep='\\n')",
+    "settings = with_defaults(look.brand)",
+    "components = {k: v for k, v in settings['components'].items() if k != 'sign_in'}",
+    "settings = {'density': settings['density'], 'components': components}",
+    "print(json.dumps({'css': stylesheet(palette) + css, 'settings': settings}))",
   ].join("\n");
-  return execFileSync("uv", ["run", "python", "-c", script], {
+  const output = execFileSync("uv", ["run", "python", "-c", script], {
     cwd: repository,
     encoding: "utf8",
   });
+  const { css, settings } = JSON.parse(output) as {
+    css: string;
+    settings: unknown;
+  };
+  return `<style>${css}</style><script type="application/json" id="sample-look">${JSON.stringify(settings)}</script>`;
 }

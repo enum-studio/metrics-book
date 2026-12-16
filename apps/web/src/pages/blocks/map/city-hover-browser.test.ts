@@ -18,7 +18,7 @@ let vite: Awaited<ReturnType<typeof startTestVite>> | undefined;
 let browser: Browser | undefined;
 let page: Page;
 beforeAll(async () => {
-  const html = `<!doctype html><html lang="en"><head><style>${sampleLook()}\nbody{margin:0}</style></head>
+  const html = `<!doctype html><html lang="en"><head>${sampleLook()}<style>body{margin:0}</style></head>
 <body><div id="root"></div><script type="module" src="/src/pages/blocks/map/city-hover.fixture.tsx"></script></body></html>`;
   vite = await startTestVite({
     name: "city-hover-test",
