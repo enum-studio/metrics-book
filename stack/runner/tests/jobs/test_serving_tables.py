@@ -95,8 +95,9 @@ def test_it_gives_way_to_a_run_that_waits_and_is_asked_for_again(
             assert take_and_run(runs.connection, runs.project, GIT_SHA)
         else:
             assert not serving_tables.request_due(runs.connection, warehouse)
-    # The run started by hand is over, or died with its session.
-    assert serving_tables.request_due(runs.connection, warehouse)
+    # The run started by hand is over, or died with its session, whose lock Postgres
+    # drops a moment after the client is gone.
+    wait_until(lambda: serving_tables.request_due(runs.connection, warehouse))
     assert take_and_run(runs.connection, runs.project, GIT_SHA)
     assert served_path(warehouse) == tables_path(warehouse, run)
 
@@ -163,7 +164,8 @@ def test_the_idle_worker_asks_by_itself(
     runs.connection.execute("select pg_advisory_unlock_all()")
     worker = mbr("worker")
     try:
-        wait_until(lambda: served_path(warehouse) == tables_path(warehouse, run), 60)
+        # Long, for a busy host: it ends as soon as the tables are served.
+        wait_until(lambda: served_path(warehouse) == tables_path(warehouse, run), 300)
     finally:
         worker.terminate()
         output, _ = worker.communicate(timeout=20)

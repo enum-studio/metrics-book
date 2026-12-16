@@ -1,6 +1,6 @@
 """What each run anfra has open may take of its memory and its disk.
 
-anfra keeps a run's file open for an hour after its last query, so a process has
+anfra keeps a run's file open for over an hour after its last query, so a process has
 the old runs beside the new one, and DuckDB gives every open file 80% of the
 container unless told otherwise. Two runs of tables then took a 1,536 MiB process
 past its limit, and anfra never starts its query worker again (docs/decisions/
@@ -43,7 +43,7 @@ READ_ONLY = "?access_mode=read_only"
 VIEWS = ".views"
 # anfra itself, and the answers its worker builds outside DuckDB's limit.
 HELD_MIB = 512
-# The run served now, the one before it, and one more published within the hour.
+# The run served now, the one before it, and one more published in that time.
 OPEN_RUNS = 3
 LEAST_MIB = 128
 # The most the pattern below reads back: 9.5 TiB of memory and 95 TiB of disk.

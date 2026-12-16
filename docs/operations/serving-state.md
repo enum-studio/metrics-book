@@ -139,7 +139,8 @@ are what to look at.
 **Pages stay slow after a publish.** See which file `path` names in
 `data_sources.yml` in the config volume. `<run>/.serve/serve.duckdb` is the tables.
 `serve-<run>.duckdb` is the views, so the tables are not written yet, or were
-refused (`served_tables_refused` above). The job gives way to another run that waits, and is asked for again once the worker is idle. A
+refused (`served_tables_refused` above). The job gives way to another run that waits,
+and is asked for again once the worker is idle. A
 failed one is tried again after five minutes. After three failed runs the worker
 waits for the next publish. The jobs container's log says why.
 
@@ -160,11 +161,11 @@ Compose then replaces `serve_init`, which writes the new limits, and anfra,
 which may still have the run open with the old ones.
 
 **Queries answer `engine_unavailable` for about a minute after several publishes.**
-anfra's own code for it is `sidecar_unavailable`. anfra keeps each published run open until an hour after its last query, and its
-query process ran out of memory. Its health check restarts it. On a project whose
-pages read about 290 MiB of tables, an anfra of 1,796 MiB held four publishes within
-an hour and not a fifth. Publish less often, or give anfra more memory
-(`MB_ANFRA_MEMORY`) and run the stack's `up -d`.
+anfra's own code for it is `sidecar_unavailable`. anfra keeps each published run open
+until 72 to 78 minutes after its last query, and its query process ran out of memory.
+Its health check restarts it. On a project whose pages read about 290 MiB of tables, an
+anfra of 1,796 MiB held four publishes in that time and not a fifth. Publish less
+often, or give anfra more memory (`MB_ANFRA_MEMORY`) and run the stack's `up -d`.
 
 **`serving_limits_invalid` from serve_init.** `MB_ANFRA_MEMORY` must be a whole
 number followed by `m` or `g`, and `ANFRA_SCRATCH_MAX_BYTES` a whole number of

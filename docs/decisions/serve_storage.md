@@ -135,7 +135,7 @@ What was tried to have fast pages without the wait:
 - **Reading the last full table file** through `read_duckdb`. Eight queries at
   once took 137 ms each instead of 3 ms, since each one opens the file again, and
   some failed with "already exists" when the older run was open in the same
-  process, as it is for an hour after each publish.
+  process, as it is for over an hour after each publish.
 - **A file for each mart**, read the same way: no faster than Parquet.
 - **Attaching a second file in anfra.** Its data source takes one path.
 - **Lighter Parquet.** Six light queries at once took 238 ms in DuckDB alone as zstd,
@@ -203,8 +203,8 @@ and its `serving_tables` run fails. Both say how much is missing.
 
 ## Memory and scratch disk
 
-anfra keeps a run's file open for an hour after its last query, and has no
-setting for it. DuckDB gives every open file 80% of the container. Tables fill
+anfra keeps a run's file open for over an hour after its last query, and has no
+setting for it. On 0.26.0 it closed two unused files 72 to 78 minutes after theirs. DuckDB gives every open file 80% of the container. Tables fill
 that where views did not: in a 1,536 MiB process, the second run of 845 MB
 tables got anfra's query worker killed, and anfra never starts it again
 (`anfra.md`, "A sidecar that died").
@@ -246,8 +246,8 @@ that memory answered in 11 to 39 seconds and spilled up to 1.9 GB. An answer of
 1,000,000 rows took 29 seconds and spilled 3.2 GB. Seven at once gave six
 answers and one out-of-memory error.
 
-The share bounds one open run, not how many are open. anfra closes a file only an
-hour after its last query, so each publish within the hour adds what the last one
+The share bounds one open run, not how many are open. anfra closes a file only over
+an hour after its last query, so each publish in that time adds what the last one
 holds. Measured on 16 December 2026 with anfra 0.26.0 at 1,796 MiB, on the marts of
 the table above, with nine queries at once on every run in turn:
 
@@ -287,7 +287,7 @@ publish, and 135 MB for the tables of each kept run. Across marts the tables
 took 0.93 to 1.8 times their Parquet. Generations share unchanged Parquet files
 by hardlink, and share no table files.
 
-A pruned run's tables keep their disk until anfra closes the file, up to an hour
+A pruned run's tables keep their disk until anfra closes the file, up to 80 minutes
 after its last query. A query that still asks for that run gets its own numbers.
 
 ## When this stops being right

@@ -6962,7 +6962,7 @@ guard in Phase 7.
   five minutes, including unpublished, expired and rolled-away runs. Readers
   must finish within that grace period; an old pool connection is not protected
   indefinitely. Pruning is not erasure at that minute: anfra keeps a run's tables
-  open for up to an hour after its last query, and can read the removed file
+  open for up to 80 minutes after its last query, and can read the removed file
   until then. Publish and rollback remove expired and orphaned catalogs only;
   they delete no run folder. The prune job's generation pass removes a run folder
   outside the kept runs, with its catalog, once its grace period has passed, and
