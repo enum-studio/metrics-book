@@ -12,6 +12,8 @@ const ABOVE = 74;
 const ABOVE_OPEN = 12;
 /** A finger this much off its start, in px, drags; less is a tap. */
 const SLACK = 5;
+/** What follows a finger that landed. */
+const TOUCHES = ["touchmove", "touchend", "touchcancel"] as const;
 /** A flick this fast, in px per ms, goes on to the next stand. */
 const FLICK = 0.4;
 
@@ -70,6 +72,7 @@ export function useSheetSwipe(
     let held: {
       x: number;
       y: number;
+      target: Node | null;
       from: number;
       drags: boolean | undefined;
       last: { y: number; at: number; speed: number };
@@ -94,8 +97,14 @@ export function useSheetSwipe(
     const end = (event: TouchEvent) => {
       const was = held;
       held = null;
+      for (const type of TOUCHES)
+        was?.target?.removeEventListener(type, orphaned);
       if (was?.drags !== true) return;
-      const { block, open, onStand } = latest.current;
+      const { stand, block, open, onStand } = latest.current;
+      if (Math.abs(was.y - was.last.y) < SLACK) {
+        onStand(stand);
+        return;
+      }
       const rested = event.timeStamp - was.last.at > 80;
       onStand(
         restingStand(
@@ -105,6 +114,16 @@ export function useSheetSwipe(
           open,
         ),
       );
+    };
+    // A touch stays with the element it began on. When a place's page arrives
+    // under the finger, that element leaves the sheet, and its events no longer
+    // reach it.
+    const orphaned = (event: Event) => {
+      if (!(event instanceof TouchEvent)) return;
+      if (event.target instanceof Node && element.contains(event.target))
+        return;
+      if (event.type === "touchmove") move(event);
+      else end(event);
     };
     const start = (event: TouchEvent) => {
       const [touch, second] = event.touches;
@@ -122,9 +141,13 @@ export function useSheetSwipe(
       )
         return;
       const { stand, block, open } = latest.current;
+      const under = target instanceof Node ? target : null;
+      for (const type of TOUCHES)
+        under?.addEventListener(type, orphaned, { passive: false });
       held = {
         x: touch.clientX,
         y: touch.clientY,
+        target: under,
         from: sheetHeight(stand, block, open),
         drags: undefined,
         last: { y: touch.clientY, at: event.timeStamp, speed: 0 },
@@ -161,6 +184,8 @@ export function useSheetSwipe(
     element.addEventListener("touchend", end);
     element.addEventListener("touchcancel", end);
     return () => {
+      for (const type of TOUCHES)
+        held?.target?.removeEventListener(type, orphaned);
       element.removeEventListener("touchstart", start);
       element.removeEventListener("touchmove", move);
       element.removeEventListener("touchend", end);

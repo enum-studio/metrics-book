@@ -104,7 +104,7 @@ it("raises an open place to the block's height before the place scrolls", async 
   await page.close();
 });
 
-it("leaves the sheet at rest when a second finger lands, and under a chart opened large", async () => {
+it("brings the sheet to rest when a second finger lands or what it touches leaves, and leaves it alone under a chart opened large", async () => {
   const page = await open();
   await page.locator(".city-card").first().tap();
   await page.waitForTimeout(400);
@@ -132,6 +132,29 @@ it("leaves the sheet at rest when a second finger lands, and under a chart opene
   await page.waitForTimeout(400);
   expect(await page.locator(".city[data-dragging]").count()).toBe(0);
   expect(await height()).toBe(half);
+
+  // What is under the finger leaves, as a loading line does for a place's page.
+  await page.evaluate(() => {
+    const loading = document.createElement("p");
+    loading.id = "loading";
+    loading.style.height = "80px";
+    document.querySelector(".city-page")?.prepend(loading);
+  });
+  const line = await page.locator("#loading").boundingBox();
+  if (line === null) throw new Error("No line");
+  const on = (y: number) => ({ x: line.x + 60, y: line.y + y });
+  const scrolled = await page.evaluate(() => scrollY);
+  await send("touchStart", [on(60)]);
+  await send("touchMove", [on(40)]);
+  await page.evaluate(() => document.querySelector("#loading")?.remove());
+  await send("touchMove", [on(20)]);
+  expect(await page.locator(".city[data-dragging]").count()).toBe(1);
+  await page.waitForTimeout(120);
+  await send("touchEnd", []);
+  await page.waitForTimeout(400);
+  expect(await page.locator(".city[data-dragging]").count()).toBe(0);
+  expect(await height()).toBe(half);
+  expect(await page.evaluate(() => scrollY)).toBe(scrolled);
 
   await page.getByRole("button", { name: "View large" }).first().tap();
   await swipe(page, "dialog[open]", 250);
