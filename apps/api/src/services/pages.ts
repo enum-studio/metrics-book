@@ -16,7 +16,10 @@ import type { Principal } from "../access/principal.js";
 import type { AuditLog } from "../audit/audit-log.js";
 import type { Logger } from "../log.js";
 import type { CatalogService } from "./catalog.js";
-import type { PageMetricDescriptor } from "./catalog-shapes.js";
+import type {
+  PageDescriptions,
+  PageMetricDescriptor,
+} from "./catalog-shapes.js";
 import type { PageDataFreshness } from "./page-freshness.js";
 import { invalidName } from "./audit-name.js";
 import { answerVersion, FRESH_SECONDS } from "./answer-version.js";
@@ -24,7 +27,11 @@ import { auditedRead } from "./audited-read.js";
 import { type DatasetCatalog, notFound, unavailable } from "./query.js";
 import { inOrder } from "./priority-gate.js";
 import { recordDatasets } from "./records.js";
-import { descriptorMetricNames } from "./page-metric-names.js";
+import {
+  describedDimensionNames,
+  descriptorMetricNames,
+  type PageNames,
+} from "./page-metric-names.js";
 import { readableFigures, wholeFigures } from "./page-figures.js";
 import { createPlacementReader } from "./query-masking.js";
 import { withParameter } from "./page-export-scope.js";
@@ -84,7 +91,10 @@ export type PageDeps = {
   catalog: DatasetCatalog;
   catalogService: Pick<
     CatalogService,
-    "catalogTree" | "pageMetricDescriptors" | "pageDataFreshness"
+    | "catalogTree"
+    | "pageMetricDescriptors"
+    | "pageDescriptions"
+    | "pageDataFreshness"
   >;
   /** Backed by the deadlined audit_writer pool. */
   audit: AuditLog;
@@ -128,6 +138,7 @@ export type PageAnswer = Omit<
     viewer: string;
     items: Record<string, PageMetricDescriptor>;
   };
+  descriptions?: PageDescriptions & { viewer: string };
   filter_definitions?: PageFilterDefinition[];
   /** What a person reads for the stored values of text dimensions. */
   value_names?: ValueNames;
@@ -981,9 +992,20 @@ export function createPageService({
           const freshnessMetrics = displayMetadata
             ? pageMetricNames(sections)
             : [];
-          // Three catalog reads of the sections this principal sees, none
+          const shownNames: PageNames = {
+            metrics: nativeMetrics,
+            dimensions:
+              displayMetadata && principal.kind !== "service_account"
+                ? describedDimensionNames(sections)
+                : [],
+          };
+          const viewer =
+            principal.kind === "anonymous"
+              ? "anonymous"
+              : `person:${principal.id}`;
+          // Four catalog reads of the sections this principal sees, none
           // needing another's answer, asked at once.
-          const [tree, descriptors, freshness] = inOrder(
+          const [tree, descriptors, descriptions, freshness] = inOrder(
             await Promise.allSettled([
               needsAreas ? catalogService.catalogTree(principal) : null,
               nativeMetrics.length === 0
@@ -992,6 +1014,9 @@ export function createPageService({
                     principal,
                     nativeMetrics,
                   ),
+              shownNames.metrics.length + shownNames.dimensions.length === 0
+                ? undefined
+                : catalogService.pageDescriptions(principal, shownNames),
               freshnessMetrics.length === 0
                 ? undefined
                 : catalogService.pageDataFreshness(principal, freshnessMetrics),
@@ -1011,12 +1036,12 @@ export function createPageService({
             ...(freshness !== undefined && { data_freshness: freshness }),
             ...(descriptors !== undefined && {
               metric_descriptors: {
-                viewer:
-                  principal.kind === "anonymous"
-                    ? "anonymous"
-                    : `person:${principal.id}`,
+                viewer,
                 items: descriptors,
               },
+            }),
+            ...(descriptions !== undefined && {
+              descriptions: { viewer, ...descriptions },
             }),
             ...(principal.page_export && {
               reference_date: principal.page_export.reference_date,

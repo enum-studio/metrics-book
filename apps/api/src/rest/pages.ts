@@ -24,7 +24,10 @@ import {
   streamedQueryResponse,
   withQueryResponse,
 } from "../http/query-response.js";
-import { pageMetricDescriptor } from "../services/catalog-shapes.js";
+import {
+  pageDescriptions,
+  pageMetricDescriptor,
+} from "../services/catalog-shapes.js";
 import { ServiceError } from "../services/service-error.js";
 import { pageDataFreshness } from "../services/page-freshness.js";
 import { uiSchema } from "../services/ui.js";
@@ -166,6 +169,13 @@ const pageAnswer = z.object({
       items: z.record(z.string(), pageMetricDescriptor),
     })
     .optional(),
+  /**
+   * What the metrics (`dataset.metric`) and dimensions (`model.field`) the
+   * page shows by name mean, a sentence each, as the catalog shows them to
+   * this viewer. One the viewer may not see, or that has no description, is
+   * left out.
+   */
+  descriptions: pageDescriptions.extend({ viewer: z.string() }).optional(),
   actions: z.array(action).optional(),
   record_types: z
     .array(

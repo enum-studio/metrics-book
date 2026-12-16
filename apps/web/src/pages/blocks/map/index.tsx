@@ -20,17 +20,19 @@ import {
 } from "../../../charts/map-layout";
 import { useNamedPoints } from "./names";
 import { brandQuery } from "../../../shell/brand";
-import { Select } from "../../../shell/page";
+import { Explained } from "../../../shell/explained";
 import { Loading } from "../../../shell/states";
 import { readable } from "../../../shell/text";
 import { otherPageSearch } from "../../../url-state";
 import { trendComparisonName } from "../../filters";
+import { useMeanings } from "../../meanings";
 import { partSource, useBlockRead } from "../../page-read";
 import {
   usePageMetricRead,
   usePageViewer,
   usePageViewerFailure,
 } from "../../viewer";
+import { MetricSelect } from "../metric-select";
 import { usePageDefinition } from "../records/data";
 import { BlockEmpty, BlockFailure } from "../state";
 import { metricRefs, type BlockProps } from "../types";
@@ -215,6 +217,7 @@ function PlainMap(props: BlockProps) {
   const metric = metrics[index];
   const scope = usePageViewer(true);
   const viewerFailure = usePageViewerFailure();
+  const meanings = useMeanings(scope);
   const descriptor = usePageMetricRead(
     scope,
     metric ?? { dataset: "", metric: "" },
@@ -314,12 +317,21 @@ function PlainMap(props: BlockProps) {
     ...metrics.map((each, at) => ({
       value: String(at),
       name: readable(each.metric),
+      meaning: meanings.metric(
+        each.dataset,
+        each.metric,
+        readable(each.metric),
+      ),
     })),
     ...(category
       ? [
           {
             value: "category",
             name: readable(String(inputs.category).split(".").at(-1) ?? ""),
+            meaning: meanings.dimension(
+              String(inputs.category),
+              readable(String(inputs.category).split(".").at(-1) ?? ""),
+            ),
           },
         ]
       : []),
@@ -347,24 +359,22 @@ function PlainMap(props: BlockProps) {
         {choices.length > 1 && (
           // A metric's name is long, so on a phone the choice is a select
           // rather than a row that scrolls out of sight.
-          <label
-            className={`flex min-w-0 max-w-full items-center gap-2 text-meta text-ink-secondary ${choices.length > 3 ? "" : "sm:hidden"}`}
+          <MetricSelect
+            label="Show"
+            meaning={choices.find(({ value }) => value === chosen)?.meaning}
+            labelClass={`flex min-w-0 max-w-full items-center gap-2 text-meta text-ink-secondary ${choices.length > 3 ? "" : "sm:hidden"}`}
+            className="min-w-0 max-w-full"
+            value={chosen}
+            onChange={(event) => {
+              pick(event.target.value);
+            }}
           >
-            Show
-            <Select
-              className="min-w-0 max-w-full"
-              value={chosen}
-              onChange={(event) => {
-                pick(event.target.value);
-              }}
-            >
-              {choices.map((entry) => (
-                <option key={entry.value} value={entry.value}>
-                  {entry.name}
-                </option>
-              ))}
-            </Select>
-          </label>
+            {choices.map((entry) => (
+              <option key={entry.value} value={entry.value}>
+                {entry.name}
+              </option>
+            ))}
+          </MetricSelect>
         )}
         {choices.length > 1 && choices.length <= 3 && (
           <div
@@ -381,7 +391,7 @@ function PlainMap(props: BlockProps) {
                   pick(entry.value);
                 }}
               >
-                {entry.name}
+                <Explained meaning={entry.meaning}>{entry.name}</Explained>
               </button>
             ))}
           </div>

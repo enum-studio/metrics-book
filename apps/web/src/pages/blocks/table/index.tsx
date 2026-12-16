@@ -28,6 +28,7 @@ import {
 import { brandQuery } from "../../../shell/brand";
 import { MASKED_VALUE, maskedValueTitle } from "../../../shell/policy-tags";
 import { DataRow, DataTable, type Column } from "../../../shell/data-table";
+import { Explained } from "../../../shell/explained";
 import { LINK_CARD_TARGET } from "../../../shell/link-card";
 import { Loading } from "../../../shell/states";
 import { StatusChip } from "../../../shell/status-chip";
@@ -62,6 +63,7 @@ import {
   rowFilters,
 } from "./data";
 import { usePageNameOf } from "../../value-names";
+import { useMeanings } from "../../meanings";
 import { partSource, useBlockRead } from "../../page-read";
 import {
   isEmptyValue,
@@ -92,6 +94,7 @@ export default function Table(props: BlockProps) {
   const page = usePageDefinition();
   const viewer = usePageViewer(true);
   const descriptors = usePageMetricDescriptors(viewer);
+  const meanings = useMeanings(viewer);
   const privateViewer =
     viewer == null || viewer === "anonymous" ? null : viewer;
   // A page drawn as a printed document: the table prints as a table, whole and in order.
@@ -153,6 +156,21 @@ export default function Table(props: BlockProps) {
       column,
       nameOf,
     );
+  };
+  // The box gives the governed name, never the page's own heading, and the
+  // first column explains the field it shows.
+  const meaningOf = (column: TableColumn, index: number) => {
+    const shown =
+      index === 0 && shownLabel !== undefined ? shownLabel : column.name;
+    return column.kind === "metric"
+      ? meanings.metric(
+          column.dataset,
+          figureMetric(column.name),
+          readable(figureMetric(column.name)),
+        )
+      : column.kind === "dimension"
+        ? meanings.dimension(fieldOf(shown), label(shown))
+        : undefined;
   };
   // A column withheld from this reader has no value to sort by.
   const withheld = (column: TableColumn | undefined) =>
@@ -570,6 +588,9 @@ export default function Table(props: BlockProps) {
           {number === null ? formatted : opens(row, column, index, formatted)}
         </StatusChip>
       </span>
+    ) : index === 0 && formatted === "" ? (
+      // A row is read by its first cell, and a phone's card has it as its title.
+      "No value"
     ) : (
       formatted
     );
@@ -768,8 +789,17 @@ export default function Table(props: BlockProps) {
         head={[
           ...declared.map((column, index): Column => {
             const name = sortName(column, index);
+            const meaning =
+              withheld(column) === undefined
+                ? meaningOf(column, index)
+                : undefined;
             return {
               label: heading(column, index),
+              card: meaning && (
+                <Explained alone meaning={meaning} note={about(column)}>
+                  {heading(column, index)}
+                </Explained>
+              ),
               className: column.bar
                 ? "whitespace-nowrap"
                 : column.kind === "metric" || column.show === "count"
@@ -790,7 +820,7 @@ export default function Table(props: BlockProps) {
                   </span>
                 ) : (
                   <button
-                    title={about(column)}
+                    title={meaning === undefined ? about(column) : undefined}
                     onClick={() => {
                       set({
                         sort: name,
@@ -800,7 +830,9 @@ export default function Table(props: BlockProps) {
                       });
                     }}
                   >
-                    {heading(column, index)}
+                    <Explained meaning={meaning} note={about(column)}>
+                      {heading(column, index)}
+                    </Explained>
                   </button>
                 ),
             };

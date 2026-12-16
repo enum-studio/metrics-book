@@ -14,8 +14,8 @@ import {
   type Pivot,
   type PivotPart,
 } from "@metrics-book/charts/page-queries";
+import { Explained } from "../../../shell/explained";
 import { brandQuery } from "../../../shell/brand";
-import { Select } from "../../../shell/page";
 import { Loading } from "../../../shell/states";
 import { readable } from "../../../shell/text";
 import { RowsNumber } from "../../../rows/number";
@@ -29,6 +29,8 @@ import { partSource, useBlockRead, useWithheldParts } from "../../page-read";
 import { usePageDefinition } from "../records/data";
 import { BlockToolsHint } from "../../hint";
 import { LargeBlock, LargeViewButton, useLargeView } from "../large-view";
+import { MetricSelect } from "../metric-select";
+import { useMeanings, type Meanings } from "../../meanings";
 import { BlockEmpty, BlockFailure } from "../state";
 import type { BlockProps } from "../types";
 import { usePageMetricDescriptors, usePageViewer } from "../../viewer";
@@ -56,6 +58,7 @@ export default function PivotBlock(props: BlockProps) {
   const brand = useQuery(brandQuery);
   const large = useLargeView();
   const [chosen, setChosen] = useState<number>();
+  const meanings = useMeanings(viewer);
   const metrics = pivot?.metrics ?? [];
   const parts = metrics.map((_, at) => partNames.pivot(at, "cells"));
   const held = useWithheldParts(read, parts);
@@ -113,7 +116,13 @@ export default function PivotBlock(props: BlockProps) {
   const csv =
     typeof inputs.csv === "boolean" ? inputs.csv : (page?.csv ?? true);
   const picker = (
-    <MetricPicker pivot={pivot} open={open} index={index} choose={setChosen} />
+    <MetricPicker
+      pivot={pivot}
+      open={open}
+      index={index}
+      choose={setChosen}
+      meanings={meanings}
+    />
   );
   // The picker stays while a picked metric reads, and when it fails.
   const view = (whole: boolean) => (
@@ -142,6 +151,7 @@ export default function PivotBlock(props: BlockProps) {
       ) : (
         <PivotGrid
           pivot={pivot}
+          meanings={meanings}
           metric={pivot.metrics[index]?.metric ?? ""}
           cells={cells.cells}
           partial={cells.partial}
@@ -202,35 +212,39 @@ function MetricPicker({
   open,
   index,
   choose,
+  meanings,
 }: {
   pivot: Pivot;
   /** The places of the metrics this reader may pick. */
   open: readonly number[];
   index: number;
   choose: (index: number) => void;
+  meanings: Meanings;
 }) {
   const metrics = pivot.metrics.flatMap((each, at) =>
     open.includes(at) ? [{ ...each, at }] : [],
   );
   if (metrics.length < 2) return null;
+  const meaningOf = (each: Pivot["metrics"][number] | undefined) =>
+    each && meanings.metric(each.dataset, each.metric, readable(each.metric));
   if (metrics.length > 3)
     return (
-      <label className="flex min-w-0 max-w-full items-center gap-2 text-meta text-ink-secondary">
-        Metric
-        <Select
-          className="min-w-0 max-w-full"
-          value={index}
-          onChange={(event) => {
-            choose(Number(event.target.value));
-          }}
-        >
-          {metrics.map(({ at, ...each }) => (
-            <option key={each.metric} value={at}>
-              {readable(each.metric)}
-            </option>
-          ))}
-        </Select>
-      </label>
+      <MetricSelect
+        label="Metric"
+        meaning={meaningOf(pivot.metrics[index])}
+        labelClass="flex min-w-0 max-w-full items-center gap-2 text-meta text-ink-secondary"
+        className="min-w-0 max-w-full"
+        value={index}
+        onChange={(event) => {
+          choose(Number(event.target.value));
+        }}
+      >
+        {metrics.map(({ at, ...each }) => (
+          <option key={each.metric} value={at}>
+            {readable(each.metric)}
+          </option>
+        ))}
+      </MetricSelect>
     );
   return (
     <div
@@ -243,13 +257,15 @@ function MetricPicker({
           key={each.metric}
           type="button"
           role="tab"
-          title={each.metric}
+          title={meaningOf(each) === undefined ? each.metric : undefined}
           aria-selected={at === index}
           onClick={() => {
             choose(at);
           }}
         >
-          {readable(each.metric)}
+          <Explained meaning={meaningOf(each)}>
+            {readable(each.metric)}
+          </Explained>
         </button>
       ))}
     </div>
@@ -272,6 +288,7 @@ export function PivotGrid({
   totals,
   format,
   rowsOf = () => null,
+  meanings,
 }: {
   pivot: Pick<Pivot, "rows" | "columns" | "heat">;
   metric: string;
@@ -292,6 +309,7 @@ export function PivotGrid({
   format: (value: unknown) => string;
   /** The number of some groups as one that opens its rows. */
   rowsOf?: (groups: readonly RowsFilter[]) => RowsTarget | null;
+  meanings?: Meanings;
 }) {
   const nameOf = usePageNameOf();
   /** A cell's number, opening its rows when its labels can find them. */
@@ -332,6 +350,19 @@ export function PivotGrid({
   const cutRows = first || grid.cut.rows > grid.rows.length;
   const cutColumns = grid.cut.columns > grid.columns.length;
   const caption = pivotCaption(pivot, metric);
+  const axis = (field: string) => {
+    const meaning = meanings?.dimension(field, pivotHeading(field));
+    return (
+      <span
+        className="mb-pivot-axis"
+        title={meaning === undefined ? field : undefined}
+      >
+        <Explained alone meaning={meaning}>
+          {pivotHeading(field)}
+        </Explained>
+      </span>
+    );
+  };
   return (
     <div className="space-y-2">
       {capped && (
@@ -378,12 +409,8 @@ export function PivotGrid({
             <thead>
               <tr>
                 <th scope="col" className="mb-pivot-corner">
-                  <span className="mb-pivot-axis" title={pivot.rows}>
-                    {pivotHeading(pivot.rows)}
-                  </span>
-                  <span className="mb-pivot-axis" title={pivot.columns}>
-                    {pivotHeading(pivot.columns)}
-                  </span>
+                  {axis(pivot.rows)}
+                  {axis(pivot.columns)}
                 </th>
                 {grid.columns.map((column) => (
                   <th key={column} scope="col">

@@ -82,6 +82,10 @@ export function targetOf(
   return href === null ? { kind: "none" } : { kind: "external", href };
 }
 
+/** Whether a link of this kind opens anything, in the app or outside it. */
+export const useOpens = (kind: LinkKind, values: Record<string, string>) =>
+  targetOf(useUi(), kind, values).kind !== "none";
+
 /**
  * A link to a definition. `render` draws the in-app link around `children`;
  * when the kind's section is off the same content is an external link to the
@@ -93,10 +97,13 @@ export function KindLink({
   className,
   render,
   children,
+  "aria-describedby": describedBy,
 }: {
   kind: LinkKind;
   values: Record<string, string>;
   className?: string;
+  /** What describes a link out of the app; the in-app link names its own. */
+  "aria-describedby"?: string;
   render: (content: ReactNode) => ReactElement;
   children: ReactNode;
 }) {
@@ -104,7 +111,12 @@ export function KindLink({
   if (target.kind === "internal") return render(children);
   if (target.kind === "external")
     return (
-      <a href={target.href} rel="noreferrer" className={className}>
+      <a
+        href={target.href}
+        rel="noreferrer"
+        className={className}
+        aria-describedby={describedBy}
+      >
         {children}
       </a>
     );

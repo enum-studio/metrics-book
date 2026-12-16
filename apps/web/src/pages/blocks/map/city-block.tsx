@@ -30,6 +30,7 @@ import { brandQuery } from "../../../shell/brand";
 import { Loading } from "../../../shell/states";
 import { readable } from "../../../shell/text";
 import { pagesSearch } from "../../../url-state";
+import { useMeanings } from "../../meanings";
 import { partSource, useBlockRead } from "../../page-read";
 import { PreviewIdentity } from "../../preview-context";
 import {
@@ -123,6 +124,7 @@ export default function CityBlock({
   const PointPage = useContext(PointPages);
   const scope = usePageViewer(true);
   const viewerFailure = usePageViewerFailure();
+  const meanings = useMeanings(scope);
   const descriptors = usePageMetricReads(scope, metrics);
   const read = useBlockRead();
   const page = usePageDefinition();
@@ -261,6 +263,11 @@ export default function CityBlock({
         return {
           value: String(at),
           name: ref.heading ?? data?.label ?? readable(ref.metric),
+          meaning: meanings.metric(
+            ref.dataset,
+            ref.metric,
+            readable(ref.metric),
+          ),
           text: (value: MapPoint["value"]) =>
             brand === undefined
               ? String(value ?? "")
@@ -273,7 +280,7 @@ export default function CityBlock({
         };
       }),
     // Each answer is its own object until it is read again.
-    [metrics, brand, ...values, ...failed],
+    [metrics, meanings, brand, ...values, ...failed],
   );
 
   const withheld = refused.join();

@@ -13,6 +13,8 @@ import { CopyValue, Select } from "../../shell/page";
 import { EmptyState, ErrorState, Loading } from "../../shell/states";
 import { readable, sentence } from "../../shell/text";
 import type { Range } from "../../pages/filters";
+import { MetricSelect } from "../../pages/blocks/metric-select";
+import { breakdownMeaning } from "../breakdown-meaning";
 import { RowsNumber } from "../../rows/number";
 import { groupFilter, useRowsOpener, type RowsTarget } from "../../rows/open";
 import { treeQuery } from "../../api/catalog";
@@ -188,22 +190,25 @@ function View({ metric }: { metric: Metric }) {
             ))}
           </Select>
         </label>
-        <label>
-          Break down by
-          <Select
-            aria-label="Break down by"
-            value={view.breakdown}
-            onChange={(event) => {
-              change({ breakdown: event.target.value, member: undefined });
-            }}
-          >
-            {["none", ...Object.keys(block.breakdowns)].map((key) => (
-              <option key={key} value={key}>
-                {sentence(key)}
-              </option>
-            ))}
-          </Select>
-        </label>
+        <MetricSelect
+          label="Break down by"
+          labelClass="labelled-select"
+          meaning={breakdownMeaning(
+            metric,
+            view.breakdown,
+            sentence(view.breakdown),
+          )}
+          value={view.breakdown}
+          onChange={(event) => {
+            change({ breakdown: event.target.value, member: undefined });
+          }}
+        >
+          {["none", ...Object.keys(block.breakdowns)].map((key) => (
+            <option key={key} value={key}>
+              {sentence(key)}
+            </option>
+          ))}
+        </MetricSelect>
         {view.breakdown !== "none" && (
           <label>
             <input
@@ -380,6 +385,11 @@ function View({ metric }: { metric: Metric }) {
         <Breakdown
           brand={brand}
           breakdown={table.breakdown}
+          meaning={breakdownMeaning(
+            metric,
+            table.breakdown.field,
+            sentence(table.breakdown.field),
+          )}
           headline={table.headline}
           compare={data.compare}
           format={metric.format}
