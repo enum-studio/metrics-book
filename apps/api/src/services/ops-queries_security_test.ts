@@ -614,12 +614,20 @@ it("lists a reader's SQL before the warm-up's, however much slower the warm-up r
   expect(sqlRows(report)[0]?.values).toMatchObject({
     compiled_sql: stored.sql,
     duration_ms: 1,
+    warm_up_ms: 9000,
+    warm_up_only: false,
+  });
+  expect(sqlRows(report)[1]?.values).toMatchObject({
+    duration_ms: 2011,
+    warm_up_ms: 2011,
+    warm_up_only: true,
   });
   // Only a service account is the warm-up; a person under its name reads.
   const person = await ranked(5, "e".repeat(64), ["person", warm.id]);
+  // The reader's 1 ms was a kept answer: its SQL takes 9 s, so it ranks first.
   expect(listed(await service.queries(permitted, new Map()))).toEqual([
-    person,
     queryId,
+    person,
     ...warmed.slice(0, 8),
   ]);
   // The warm-up's slow SQL still shows where no reader's was slow.

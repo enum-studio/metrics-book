@@ -71,7 +71,9 @@ row rules (`apps/api/src/services/clear-evidence.ts`). Hidden query evidence is 
 `mb ops queries` lists ten statements, each by its slowest run. The answer
 warm-up runs every page's SQL after a publish and waits behind readers, so its
 SQL takes only the places readers' SQL leaves free, and a reader's run stands
-for a statement both ran.
+for a statement both ran. That run may be a kept answer, so the row also gives
+the warm-up's slowest run (`warm_up_ms`) and ranks by the slower of the two.
+`warm_up_only` marks SQL no reader ran.
 Model inspection checks the latest passed catalog SHA first. With a stale
 catalog, an exact hidden model request id can return 409 with the sync id where
 a random request id returns 404; it still requires `ops/read`.

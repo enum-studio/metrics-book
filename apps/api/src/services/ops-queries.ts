@@ -34,6 +34,8 @@ type Candidate = {
   dataset: string;
   sql_hash: string;
   duration_ms: number | null;
+  warm: boolean;
+  warm_up_ms: number | null;
 };
 const GROUPS = `with samples as (
   select distinct on (request_id) request_id,dataset,metrics,principal_kind,via,status,duration_ms
@@ -63,7 +65,8 @@ select * from aggregates where kind='window' or not $3::boolean or p95_ms>800
 order by (kind='window') desc,p95_ms desc nulls last,kind,name collate "C" limit 101`;
 // The answer warm-up (answer-warm-up.ts) runs every page's SQL after a publish
 // and waits behind readers, so its SQL fills only the places readers leave and
-// never stands for a statement a reader ran too.
+// never stands for a statement a reader ran too. A reader's run may be a kept
+// answer, so a row also carries, and ranks by, the warm-up's slowest run.
 const CANDIDATES = `with samples as (
   select distinct on (request_id) request_id,dataset,sql_hash,duration_ms,at,id,
     (principal_kind='service_account' and principal_id like 'answer\\_warm\\_up\\_%') as warm
@@ -73,13 +76,15 @@ const CANDIDATES = `with samples as (
 ), hashes as (
   select dataset,sql_hash,warm,percentile_cont(0.95) within group (order by duration_ms) as p95_ms
   from samples where sql_hash is not null group by dataset,sql_hash,warm
+), warmed as (
+  select dataset,sql_hash,max(duration_ms) as warm_up_ms from samples where warm group by dataset,sql_hash
 ), representatives as (
   select distinct on (samples.dataset,samples.sql_hash) samples.* from samples join hashes using (dataset,sql_hash,warm)
   where not $3::boolean or hashes.p95_ms>800
   order by samples.dataset,samples.sql_hash,samples.warm,duration_ms desc nulls last,at desc,id desc
 )
-select request_id,dataset,sql_hash,duration_ms from representatives
-order by warm,duration_ms desc nulls last,request_id limit 10`;
+select request_id,dataset,sql_hash,duration_ms,warm,warm_up_ms from representatives left join warmed using (dataset,sql_hash)
+order by warm,greatest(duration_ms,warm_up_ms) desc nulls last,request_id limit 10`;
 const SQL = `select request_id,sql,git_sha from query_execution where request_id=any($1::uuid[])
   and at > clock_timestamp()-interval '30 days' and at <= clock_timestamp()`;
 
@@ -225,6 +230,8 @@ export function createOpsQueries({
             values: {
               dataset: candidate.dataset,
               duration_ms: candidate.duration_ms,
+              warm_up_ms: candidate.warm_up_ms,
+              warm_up_only: candidate.warm,
               query_request_id: candidate.request_id,
               sql_hash: trace === undefined ? null : candidate.sql_hash,
               compiled_sql: trace?.sql ?? null,
