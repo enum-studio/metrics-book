@@ -396,6 +396,10 @@ function TileView({
           previousSpark,
         })
       : null;
+  const describedBy =
+    hint === null && renamed === undefined && meaning === undefined
+      ? undefined
+      : hintId;
   return (
     <div
       data-kpi-tile
@@ -408,17 +412,14 @@ function TileView({
         kind="metric"
         values={{ dataset: metric.dataset, name: metric.metric }}
         className="kpi-link flex min-w-0 flex-col gap-1 self-stretch"
+        aria-describedby={describedBy}
         render={(content) => (
           <Link
             ref={link}
             to="/catalog/metrics/$dataset/$metric"
             params={{ dataset: metric.dataset, metric: metric.metric }}
             data-kpi-link
-            aria-describedby={
-              hint === null && renamed === undefined && meaning === undefined
-                ? undefined
-                : hintId
-            }
+            aria-describedby={describedBy}
             className="kpi-link flex min-w-0 flex-col gap-1 self-stretch"
             onClick={(event) => {
               if (

@@ -879,7 +879,7 @@ it("says what a heading means without reading anything, and the heading still so
   });
   const heading = (index: number) =>
     [...document.querySelectorAll("thead th")][index];
-  // Status has no description: no line under it and nothing to open.
+  // Status has no description: nothing to open.
   expect(
     [0, 1, 2].map(
       (index) =>

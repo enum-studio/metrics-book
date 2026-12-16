@@ -1269,7 +1269,9 @@
 
   /* A brand's dotted label (components.kpi_tiles.label): the tile opens the
      metric's definition, and its name says so. */
-  :root[data-kpi-label-style="dotted"] [data-kpi-tile] [data-kpi-label] {
+  :root[data-kpi-label-style="dotted"]
+    [data-kpi-tile]
+    :is([data-kpi-label], [data-kpi-label] button) {
     text-decoration-line: underline;
     text-decoration-style: dotted;
     text-decoration-color: var(--mb-ink-muted);

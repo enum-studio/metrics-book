@@ -92,6 +92,7 @@
 
 button.explained-name {
   text-align: inherit;
+  text-transform: inherit;
   cursor: inherit;
 }
 

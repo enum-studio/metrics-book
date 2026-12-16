@@ -762,6 +762,10 @@ it("leaves a dimension out of split_by when the reader's mask would refuse the b
     channel: `${prefix}_sales_m.channel`,
     customer: `${prefix}_sales_m.customer_key`,
   });
+  await fixture.db.query(
+    "update catalog_node set attrs = attrs || '{\"defined_in_dataset\": false}'::jsonb where id = $1",
+    [fixture.id.channel],
+  );
   await carries(fixture.id.channel, `${prefix}_nulled`);
   await carries(fixture.id.customerKey, `${prefix}_hashed`);
   const answer = await net(["sales_viewer"]);
@@ -769,6 +773,11 @@ it("leaves a dimension out of split_by when the reader's mask would refuse the b
   expect(answer.split_by_descriptions ?? {}).not.toHaveProperty([
     `${prefix}_sales_m.channel`,
   ]);
+  // It has a description, which the tag's own readers get with the field.
+  expect(
+    (await net(["sales_viewer", `${prefix}_nulled_reader`]))
+      .split_by_descriptions,
+  ).toHaveProperty([`${prefix}_sales_m.channel`]);
   // The tag's own readers see the real values, so they may split by it.
   expect(
     (await net(["sales_viewer", `${prefix}_nulled_reader`])).split_by,
