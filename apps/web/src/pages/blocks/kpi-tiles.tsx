@@ -36,6 +36,7 @@ import { ReportLine } from "./deferred";
 import { arriveMorph, morphKey, startMorph } from "../../charts/morph";
 import { calendarDate } from "../../shell/dates";
 import { brandQuery, type Brand } from "../../shell/brand";
+import { Explained } from "../../shell/explained";
 import { isLocked, Loading } from "../../shell/states";
 import { readable } from "../../shell/text";
 import {
@@ -48,6 +49,7 @@ import {
 import type { MetricRef } from "../data";
 import type { PageFilters } from "../filters";
 import { Hinted, HintsDrawn } from "../hint";
+import { useMeanings } from "../meanings";
 import { partSource, useBlockRead, type PartSource } from "../page-read";
 import { PreviewIdentity } from "../preview-context";
 import {
@@ -269,6 +271,11 @@ function TileView({
   // Nobody points at a week of an export or a preview.
   const previewed = useContext(PreviewIdentity) !== undefined;
   const drawn = useContext(HintsDrawn) && !previewed;
+  const meaning = useMeanings(usePageViewer(true)).metric(
+    metric.dataset,
+    metric.metric,
+    readable(metric.metric),
+  );
   const link = useRef<HTMLAnchorElement>(null);
   const hintId = useId();
   const hover = useHoveredPoint();
@@ -370,7 +377,8 @@ function TileView({
   // A limited figure says so on the tile: its label alone could read as the
   // whole metric. A renamed one names its metric with the change's sentence.
   const limited = metric.where !== undefined;
-  const renamed = limited ? undefined : about;
+  // Pointing at a name with a meaning opens the metric's name itself.
+  const renamed = limited || meaning !== undefined ? undefined : about;
   const hint =
     data.value !== null && data.comparison !== null
       ? changeHint({
@@ -402,7 +410,9 @@ function TileView({
             params={{ dataset: metric.dataset, metric: metric.metric }}
             data-kpi-link
             aria-describedby={
-              hint === null && renamed === undefined ? undefined : hintId
+              hint === null && renamed === undefined && meaning === undefined
+                ? undefined
+                : hintId
             }
             className="kpi-link flex min-w-0 flex-col gap-1 self-stretch"
             onClick={(event) => {
@@ -423,11 +433,15 @@ function TileView({
         )}
       >
         <p data-kpi-label data-morph="name" className="mb-kpi-label">
-          {label}
+          <Explained meaning={meaning} focus={false} over>
+            {label}
+          </Explained>
         </p>
         <div className="kpi-figures">
           <Figures {...reading} value={value} comparison={comparison}>
-            {((changed && hint !== null) || renamed !== undefined) && (
+            {((changed && hint !== null) ||
+              renamed !== undefined ||
+              meaning !== undefined) && (
               <span
                 id={hintId}
                 role="tooltip"
@@ -435,6 +449,13 @@ function TileView({
                 aria-busy={weekly?.isFetching || undefined}
                 data-kpi-hint
               >
+                {/* The keyboard reads the name's text and the change's in one. */}
+                {meaning !== undefined && (
+                  <span data-kpi-meaning>
+                    <span className="explained-title">{meaning.name}</span>{" "}
+                    {meaning.text}{" "}
+                  </span>
+                )}
                 {renamed !== undefined && (
                   <>
                     <span className="block">{renamed}</span>{" "}

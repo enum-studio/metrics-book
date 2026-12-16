@@ -53,6 +53,19 @@ export const pageMetricDescriptor = z.object({
 });
 export type PageMetricDescriptor = z.infer<typeof pageMetricDescriptor>;
 
+/** A name a page shows, explained: its governed label and one sentence. */
+const nameDescription = z.object({
+  label: z.string().nullable(),
+  text: z.string(),
+});
+export type NameDescription = z.infer<typeof nameDescription>;
+/** By `dataset.metric` and by `model.field`; a name without a text is left out. */
+export const pageDescriptions = z.object({
+  metrics: z.record(z.string(), nameDescription),
+  dimensions: z.record(z.string(), nameDescription),
+});
+export type PageDescriptions = z.infer<typeof pageDescriptions>;
+
 /**
  * What the catalog job writes into catalog_node.attrs (docs/decisions/catalog.md).
  * A key it leaves out reads as empty; a key of the wrong type is a broken
@@ -397,6 +410,8 @@ export const metricAnswer = z.object({
    * the breakdown. Left out without a Values block.
    */
   split_by: z.array(z.string()).optional(),
+  /** What those fields are, by `model.field`; one without a description is left out. */
+  split_by_descriptions: z.record(z.string(), nameDescription).optional(),
   /** The definition file's git history, subject and date only. */
   changes: metricChanges.optional(),
   /**

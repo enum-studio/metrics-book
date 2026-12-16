@@ -184,6 +184,7 @@ function service(
     },
     catalogService: {
       pageMetricDescriptors: () => Promise.resolve({}),
+      pageDescriptions: () => Promise.resolve({ metrics: {}, dimensions: {} }),
       pageDataFreshness: () => Promise.resolve({}),
     },
     audit,

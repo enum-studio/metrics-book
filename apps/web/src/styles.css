@@ -567,7 +567,7 @@
     @apply flex flex-wrap items-center gap-x-4 gap-y-2 text-ink-secondary;
   }
 
-  .inline-fields label {
+  .inline-fields :is(label, .labelled-select) {
     @apply flex items-center gap-2 whitespace-nowrap;
   }
 
@@ -577,17 +577,17 @@
       @apply grid grid-cols-2 gap-x-3 gap-y-3;
     }
 
-    .inline-fields label:has(select, .field) {
+    .inline-fields :is(label, .labelled-select):has(select, .field) {
       @apply flex-col items-stretch gap-1 text-meta whitespace-normal text-ink-muted;
     }
 
     .inline-fields
-      label:has(select, .field)
+      :is(label, .labelled-select):has(select, .field)
       :is(select, .field, .select-control) {
       @apply w-full text-ui text-ink;
     }
 
-    .inline-fields label:not(:has(select, .field)) {
+    .inline-fields :is(label, .labelled-select):not(:has(select, .field)) {
       @apply col-span-full;
     }
   }
@@ -1267,12 +1267,13 @@
     font-family: var(--font-numbers);
   }
 
-  /* A brand's dotted label (components.kpi_tiles.label): the tile opens the
-     metric's definition, and its name says so. */
-  :root[data-kpi-label-style="dotted"] [data-kpi-tile] [data-kpi-label] {
+  /* A brand's dotted label (components.kpi_tiles.label): a line under a tile's
+     name that has a text to point at. The text is there either way. */
+  :root[data-kpi-label-style="dotted"] [data-kpi-label] .explained-name {
     text-decoration-line: underline;
     text-decoration-style: dotted;
     text-decoration-color: var(--mb-ink-muted);
+    text-decoration-thickness: 1px;
     text-underline-offset: 3px;
   }
 

@@ -1,7 +1,7 @@
 import { notifyManager } from "@tanstack/react-query";
 import { act } from "react";
-import { afterEach, expect, it } from "vitest";
-import { pageQuery } from "../../data";
+import { afterEach, expect, it, vi } from "vitest";
+import { pageQuery, type Page } from "../../data";
 import { pageFilters } from "../../filters";
 import { close, openAt, PAGE, SHELL, TODAY } from "../../test-open";
 import { tableQuery } from "./data";
@@ -43,11 +43,16 @@ const ROWS = [
   sales,
 }));
 afterEach(close);
-const show = (csv = true, records = true) =>
+const show = (
+  csv = true,
+  records = true,
+  descriptions?: Page["descriptions"],
+) =>
   openAt("/pages/sales/overview", (client) => {
     client.setQueryData(pageQuery(PAGE.path).queryKey, {
       ...PAGE,
       csv,
+      ...(descriptions && { descriptions }),
       sections: [{ blocks: [{ table: INPUTS }] }],
     });
     client.setQueryData(
@@ -862,4 +867,43 @@ it("draws two columns of one metric apart, and sorts by the limited one's label"
   await click("Sales");
   expect(cells()[0]).toEqual(["Amber", "20", "1"]);
   expect(cells()[1]).toEqual(["Cedar", "30", "9"]);
+});
+
+it("says what a heading means without reading anything, and the heading still sorts", async () => {
+  await show(true, true, {
+    viewer: "person:viewer",
+    metrics: { "shop.sales": { label: "Net sales", text: "After returns." } },
+    dimensions: { "shop.name": { label: "Shop", text: "One per shop." } },
+  });
+  const heading = (index: number) =>
+    [...document.querySelectorAll("thead th")][index];
+  // Status has no description: no line under it and nothing to open.
+  expect(
+    [0, 1, 2].map(
+      (index) =>
+        heading(index)?.querySelector(".data-heading .explained-name")
+          ?.textContent,
+    ),
+  ).toEqual(["Name", undefined, "Sales"]);
+  const asked = vi.spyOn(globalThis, "fetch");
+  const sort = heading(2)?.querySelector("button");
+  expect(sort?.getAttribute("aria-description")).toBe(
+    "Net sales: After returns.",
+  );
+  await act(async () => {
+    sort?.click();
+    await Promise.resolve();
+  });
+  expect(heading(2)?.getAttribute("aria-sort")).not.toBeNull();
+  expect(asked).not.toHaveBeenCalled();
+  asked.mockRestore();
+});
+
+it("keeps another viewer's descriptions off the page", async () => {
+  await show(true, true, {
+    viewer: "person:other",
+    metrics: { "shop.sales": { label: "Net sales", text: "After returns." } },
+    dimensions: {},
+  });
+  expect(document.querySelector(".explained-name")).toBeNull();
 });

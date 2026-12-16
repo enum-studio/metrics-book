@@ -1,6 +1,9 @@
 import { expect, it } from "vitest";
 import type { CatalogPage } from "../access/page-catalog.js";
-import { descriptorMetricNames } from "./page-metric-names.js";
+import {
+  describedDimensionNames,
+  descriptorMetricNames,
+} from "./page-metric-names.js";
 
 const ref = (metric: string) => ({ dataset: "shop", metric });
 
@@ -76,5 +79,41 @@ it("names tiles and trends over the whole page before notices and tables", () =>
     "shop.c",
     "shop.n",
     "shop.t0",
+  ]);
+});
+
+it("names each dimension a table, a pivot or a breakdown shows, in full and once", () => {
+  const sections = [
+    {
+      blocks: [
+        {
+          table: {
+            rows: "products.product",
+            columns: [
+              "brand",
+              { dimension: "stores.country" },
+              ref("a"),
+              { record: "note", show: "latest" },
+            ],
+          },
+        },
+        { pivot: { rows: "stores.country", columns: "dates.month" } },
+        {
+          kpi_tiles: {
+            metrics: [
+              ref("a"),
+              { ...ref("b"), breakdown: { by: "orders.channel", order: [] } },
+            ],
+          },
+        },
+      ],
+    },
+  ] as unknown as CatalogPage["sections"];
+  expect(describedDimensionNames(sections)).toEqual([
+    "products.product",
+    "products.brand",
+    "stores.country",
+    "dates.month",
+    "orders.channel",
   ]);
 });

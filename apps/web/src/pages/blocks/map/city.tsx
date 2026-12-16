@@ -42,10 +42,12 @@ import {
   type MapPoint,
 } from "../../../charts/map-layout";
 import { Hint } from "../../../shell/hint";
+import type { Meaning } from "../../../shell/explained";
 import { Select } from "../../../shell/page";
 import { Loading } from "../../../shell/states";
 import { readable } from "../../../shell/text";
 import { Presenting } from "../../preview-context";
+import { MetricSelect } from "../metric-select";
 import { Photo, type Photos } from "./photo";
 import { useFullScreen } from "./full-screen";
 import { Range, type Limit } from "./range";
@@ -134,6 +136,8 @@ function Change({ text, change, direction }: PointChange) {
 export type CityMetric = {
   value: string;
   name: string;
+  /** What the metric is, where this reader may see it. */
+  meaning?: Meaning;
   text: (value: MapPoint["value"]) => string;
   /** Each point's value by its id; undefined until it is read. */
   values: ReadonlyMap<string, MapPoint["value"]> | undefined;
@@ -681,21 +685,23 @@ export function City({
                 )}
               </label>
               <div className="city-sort">
-                <label className="city-metric">
-                  <span>Sort by</span>
-                  <Select
-                    value={chosen}
-                    onChange={(event) => {
-                      onMetric(event.target.value);
-                    }}
-                  >
-                    {metrics.map(({ value, name }) => (
-                      <option key={value} value={value}>
-                        {name}
-                      </option>
-                    ))}
-                  </Select>
-                </label>
+                <MetricSelect
+                  label="Sort by"
+                  meaning={
+                    metrics.find(({ value }) => value === chosen)?.meaning
+                  }
+                  labelClass="city-metric"
+                  value={chosen}
+                  onChange={(event) => {
+                    onMetric(event.target.value);
+                  }}
+                >
+                  {metrics.map(({ value, name }) => (
+                    <option key={value} value={value}>
+                      {name}
+                    </option>
+                  ))}
+                </MetricSelect>
                 <button
                   type="button"
                   className="icon-button"
@@ -735,26 +741,29 @@ export function City({
               </div>
               {filtering && (
                 <div className="city-limits">
-                  {metrics.map(({ value, name, values, failed, text: say }) => (
-                    <Range
-                      key={value}
-                      name={name}
-                      values={values}
-                      failed={failed}
-                      text={say}
-                      chosen={limits[value]}
-                      onChoose={(range) => {
-                        const rest = Object.fromEntries(
-                          Object.entries(limits).filter(
-                            ([each]) => each !== value,
-                          ),
-                        );
-                        setLimits(
-                          range === null ? rest : { ...rest, [value]: range },
-                        );
-                      }}
-                    />
-                  ))}
+                  {metrics.map(
+                    ({ value, name, meaning, values, failed, text: say }) => (
+                      <Range
+                        key={value}
+                        name={name}
+                        meaning={meaning}
+                        values={values}
+                        failed={failed}
+                        text={say}
+                        chosen={limits[value]}
+                        onChoose={(range) => {
+                          const rest = Object.fromEntries(
+                            Object.entries(limits).filter(
+                              ([each]) => each !== value,
+                            ),
+                          );
+                          setLimits(
+                            range === null ? rest : { ...rest, [value]: range },
+                          );
+                        }}
+                      />
+                    ),
+                  )}
                   {limited > 0 && (
                     <button
                       type="button"

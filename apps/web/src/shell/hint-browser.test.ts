@@ -20,6 +20,7 @@ const html = `<!doctype html><html lang="en"><meta name="viewport" content="widt
   import { createElement as h, useState } from "react";
   import { createRoot } from "react-dom/client";
   import { Hint } from "/src/shell/hint.tsx";
+  import { Explained } from "/src/shell/explained.tsx";
   function Section({ title, hinted, children }) {
     const [open, setOpen] = useState(true);
     const heading = h("h2", { className: "mb-section-title dashboard-section-title" },
@@ -45,6 +46,9 @@ const html = `<!doctype html><html lang="en"><meta name="viewport" content="widt
       h("div", { className: "hinted kpi-hinted" },
         h("h3", { "data-kpi-title": true }, "Net sales, orders and new customers in every country. ".repeat(6)),
         h(Hint, { about: "these tiles" }, "Short."))),
+    h("div", { style: { marginTop: "48px", overflow: "hidden" } },
+      h("button", { type: "button", id: "sort", onClick: (event) => event.currentTarget.toggleAttribute("data-sorted") },
+        h(Explained, { meaning: { name: "Net sales", text: "What customers paid after returns. ".repeat(3) } }, "Sales"))),
     h("div", { className: "guide-reading" }, h("div", { className: "prose" },
       h("section", null, h("h2", null, "First")),
       h("section", { "data-guide": true }, h("div", { className: "hinted section-hinted" },
@@ -262,3 +266,77 @@ it.each([
   },
   60_000,
 );
+
+it("says what a heading means above everything, moves nothing, and holds still under the pointer", async () => {
+  const page = await open(1280);
+  const sort = page.locator("#sort");
+  const text = page.locator("[data-explained]");
+  const places = () =>
+    page.evaluate(() =>
+      [
+        ...document.querySelectorAll(
+          "main *:not([data-explained], [data-explained] *)",
+        ),
+      ].map((each) => JSON.stringify(each.getBoundingClientRect())),
+    );
+  const before = await places();
+  await sort.hover();
+  await text.waitFor();
+  expect(await places()).toEqual(before);
+  // The pointer crosses onto the text and back: it opens once and stays.
+  await page.evaluate(() => {
+    const seen = window as unknown as { opened: number };
+    seen.opened = 0;
+    new MutationObserver((changes) => {
+      for (const { addedNodes, removedNodes } of changes)
+        seen.opened += addedNodes.length + removedNodes.length;
+    }).observe(document.body, { childList: true, subtree: true });
+  });
+  const box = await text.boundingBox();
+  if (box === null) throw new Error("the text is not drawn");
+  await page.mouse.move(box.x + 10, box.y + 10, { steps: 8 });
+  await sort.hover();
+  await page.waitForTimeout(400);
+  expect(await page.evaluate<unknown>("window.opened")).toBe(0);
+  await page.mouse.move(1200, 20);
+  await text.waitFor({ state: "detached" });
+  await page.context().close();
+}, 60_000);
+
+it("says it to the keyboard on focus, and Enter still sorts", async () => {
+  const page = await open(1280);
+  const sort = page.locator("#sort");
+  await page.getByRole("button", { name: "Add tiles" }).focus();
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("Tab");
+  await page.locator("[data-explained]").waitFor();
+  await page.keyboard.press("Enter");
+  expect(await sort.getAttribute("data-sorted")).toBe("");
+  await page.context().close();
+}, 60_000);
+
+it("says it to a finger that holds the heading, inside a phone's screen, and a tap sorts", async () => {
+  const page = await open(375, true);
+  const sort = page.locator("#sort");
+  await sort.scrollIntoViewIfNeeded();
+  const at = await sort.boundingBox();
+  if (at === null) throw new Error("no heading");
+  const touch = await page.context().newCDPSession(page);
+  const points = [{ x: at.x + 8, y: at.y + at.height / 2 }];
+  await touch.send("Input.dispatchTouchEvent", {
+    type: "touchStart",
+    touchPoints: points,
+  });
+  const text = page.locator("[data-explained]");
+  await text.waitFor();
+  await touch.send("Input.dispatchTouchEvent", {
+    type: "touchEnd",
+    touchPoints: [],
+  });
+  const box = await text.boundingBox();
+  expect(box !== null && box.x >= 0 && box.x + box.width <= 375).toBe(true);
+  expect(await sort.getAttribute("data-sorted")).toBeNull();
+  await sort.tap();
+  expect(await sort.getAttribute("data-sorted")).toBe("");
+  await page.context().close();
+}, 60_000);
