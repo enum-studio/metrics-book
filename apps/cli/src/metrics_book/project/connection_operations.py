@@ -63,12 +63,24 @@ class ConnectionProblem:
     suggestion: str
 
 
-def _credential_header(name: str) -> bool:
-    lower = name.lower()
+def _credential_header(name: str, value: str) -> bool:
+    """Whether a public header looks like a secret written into git by mistake."""
+    if value.lower().startswith(("bearer ", "basic ")):
+        return True
+    lower = name.lower().replace("_", "-")
     if lower in ("authorization", "api-key", "apikey", "x-api-key", "x-apikey"):
         return True
     return lower != "idempotency-token" and lower.endswith(
-        ("-token", "-secret", "-api-key", "-apikey")
+        (
+            "-token",
+            "-secret",
+            "-api-key",
+            "-apikey",
+            "-auth-key",
+            "-access-key",
+            "-subscription-key",
+            "private-key",
+        )
     )
 
 
@@ -136,8 +148,8 @@ def _header_problems(document: Mapping[str, Any]) -> list[ConnectionProblem]:
                 )
             )
         seen.add(lower)
-    for header in static:
-        if _credential_header(header):
+    for header, value in static.items():
+        if _credential_header(header, value):
             found.append(
                 ConnectionProblem(
                     "header_invalid",
