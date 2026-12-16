@@ -76,11 +76,12 @@ const CANDIDATES = `with samples as (
 ), hashes as (
   select dataset,sql_hash,warm,percentile_cont(0.95) within group (order by duration_ms) as p95_ms
   from samples where sql_hash is not null group by dataset,sql_hash,warm
+), kept as (
+  select dataset,sql_hash from hashes group by dataset,sql_hash having not $3::boolean or max(p95_ms)>800
 ), warmed as (
   select dataset,sql_hash,max(duration_ms) as warm_up_ms from samples where warm group by dataset,sql_hash
 ), representatives as (
-  select distinct on (samples.dataset,samples.sql_hash) samples.* from samples join hashes using (dataset,sql_hash,warm)
-  where not $3::boolean or hashes.p95_ms>800
+  select distinct on (samples.dataset,samples.sql_hash) samples.* from samples join kept using (dataset,sql_hash)
   order by samples.dataset,samples.sql_hash,samples.warm,duration_ms desc nulls last,at desc,id desc
 )
 select request_id,dataset,sql_hash,duration_ms,warm,warm_up_ms from representatives left join warmed using (dataset,sql_hash)

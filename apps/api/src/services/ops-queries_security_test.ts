@@ -630,10 +630,15 @@ it("lists a reader's SQL before the warm-up's, however much slower the warm-up r
     person,
     ...warmed.slice(0, 8),
   ]);
-  // The warm-up's slow SQL still shows where no reader's was slow.
+  // SQL is slow when either ran it slowly, and the reader's run still stands
+  // for it.
   const slow = await service.queries(permitted, new Map([["slow", ["true"]]]));
-  expect(listed(slow).slice(1)).toEqual(warmed.slice(0, 9));
-  expect(sqlRows(slow)[0]?.values.duration_ms).toBe(9000);
+  expect(listed(slow)).toEqual([queryId, ...warmed.slice(0, 9)]);
+  expect(sqlRows(slow)[0]?.values).toMatchObject({
+    duration_ms: 1,
+    warm_up_ms: 9000,
+    warm_up_only: false,
+  });
 });
 
 it("audits every SQL disclosure by dataset and query request and refuses failed writes", async () => {
