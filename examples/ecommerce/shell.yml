@@ -19,6 +19,8 @@ filters:
   # template:ecommerce@1 shell filters begin
   - name: channel
     dimension: fct_orders_base__orders.channel
+  - name: delivery
+    dimension: fct_orders_base__orders.delivery_status
   # template:ecommerce@1 shell filters end
 home:
   metrics: [

@@ -7,10 +7,11 @@ about:
     action: Customer service contacts the customer and saves the status on the order.
 filters:
   - period
+  - { name: delivery, needed: several }
   - channel
 sections:
   - title: Orders to follow up
-    hint: Failed orders never reached the customer. Late orders arrived after the promised day. Save a status on a row, and everyone sees it here and on the order.
+    hint: Failed orders never reached the customer. Late orders came after the promised day. A status you save shows here and on the order.
     blocks:
       - table:
           rows: fct_orders_base__orders.order
@@ -22,12 +23,10 @@ sections:
             - dimension: dim_orders_base__shipping_cities.shipping_city
               label: City
             - dimension: delivery_status
-            - dimension: time_to_deliver_in_days
-              label: Days to deliver
+            - metric: total_net_sales_excl_vat
+              label: Order value
             - record: order_follow_up
               show: latest
-          segments:
-            delivery_status: [failed, late]
           sort: order_created_date
           direction: desc
           search: true

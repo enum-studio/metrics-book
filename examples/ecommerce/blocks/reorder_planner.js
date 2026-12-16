@@ -201,7 +201,7 @@ function saveCell(product) {
       saved.set(key, { busy: true });
       const answer = Anfra.block.action(SAVE, {
         entity_key: product.id,
-        fields: { units: String(product.units), weeks_of_stock: String(weeks) },
+        fields: { units: product.units, weeks_of_stock: weeks },
       });
       render();
       try {

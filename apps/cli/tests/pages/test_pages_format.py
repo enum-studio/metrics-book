@@ -124,6 +124,7 @@ def test_example_pages_keep_their_paths_and_documents(tmp_path: Path) -> None:
         "management/retention",
         "operations/[order]",
         "operations/city/[city]",
+        "operations/city/[city]/orders",
         "operations/deliveries",
         "operations/follow-ups",
         "operations/orders",
