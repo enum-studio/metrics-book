@@ -87,6 +87,8 @@ STEP_ENVIRONMENT_NAMES = {
             "MB_RUN_ID",
             "MB_RUN_PROFILES_DIR",
             "DBT_SEND_ANONYMOUS_USAGE_STATS",
+            # "false" for a build of no node (dbt_select.QUIET).
+            "DBT_ENGINE_WARN_ERROR",
         }
     ),
     # dbt docs generate for the catalog: it passes its profile as an argument

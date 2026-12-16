@@ -103,6 +103,13 @@ class History:
         `kept` is what its lineage step listed, or None for an older core's. `judges`
         is whether it judged the rows it only read, or None for an older core."""
         run = self.start(commit)
+        if "selection" in build:
+            # What the select step adds just before dbt starts.
+            self.step(
+                "dbt select",
+                "dbt_build",
+                **({"building": build.pop("building")} if "building" in build else {}),
+            )
         self.step("dbt build", "dbt_build", **build)
         for id in models:
             self.step(id, "dbt_model", unique_id=id)
@@ -835,6 +842,75 @@ def test_a_rollback_brings_back_the_rows_of_the_build_it_returns_to(
     history.start()
     history.step("rollback", "rollback", run_id=raw)
     assert history.unbuilt() == {MART: {"id": {"pii"}}, STAGING: {}}
+
+
+CHANGED = {"select": "state:modified+"}
+
+
+@pytest.mark.parametrize("published", [True, False])
+def test_a_run_that_built_nothing_left_every_row_alone(
+    history: History, published: bool
+) -> None:
+    """Such as a transform of its own, which has no lineage step to say so."""
+    history.build({"id": ["pii"]}, kept=())
+    held = {MART: {"id": {"pii"}}, STAGING: {"id": {"pii"}}}
+    assert history.unbuilt("b" * 40) == held
+
+    history.build(
+        models=(),
+        recorded=False,
+        published=published,
+        commit="b" * 40,
+        selection=CHANGED,
+        building=[],
+    )
+    assert history.unbuilt("c" * 40) == held
+    for earlier in history.found("c" * 40).values():
+        assert earlier.tags.keys() == {"pii"}
+        assert earlier.columns == {"id": {"pii"}}
+
+
+@pytest.mark.parametrize(
+    "said", ["not said", "unknown", "something", "failed", "stopped", "not recorded"]
+)
+def test_a_run_that_failed_or_cannot_say_what_it_built_may_have_left_any_tag(
+    history: History, said: str
+) -> None:
+    history.build({"id": ["pii"]}, kept=())
+    building: dict[str, object] = {
+        "not said": {},
+        "unknown": {"building": None},
+        "something": {"building": [STAGING]},
+    }.get(said, {"building": []})
+    run = history.build(
+        models=(),
+        recorded=False,
+        commit="b" * 40,
+        selection=CHANGED,
+        **building,
+    )
+    if said == "failed":
+        history.owner.execute(
+            "update run_step set status = 'failed' where run_id = %s "
+            "and name = 'dbt build'",
+            (run,),
+        )
+    if said == "not recorded":
+        history.owner.execute(
+            "delete from run_step where run_id = %s and name in ('dbt build', "
+            "'publish')",
+            (run,),
+        )
+    if said in ("stopped", "not recorded"):
+        records.finish_run(
+            history.context.connection,
+            run,
+            "failed",
+            records.STOPPED_MID_RUN if said == "stopped" else "StepFailed",
+            release_locks=False,
+        )
+    assert history.unbuilt("c" * 40)[STAGING] == EVERY | {"id": {"pii"}}
+    assert history.found("c" * 40)[STAGING].tags.keys() == KNOWN
 
 
 def test_an_unbuilt_model_given_another_models_table_may_hold_any_tag(

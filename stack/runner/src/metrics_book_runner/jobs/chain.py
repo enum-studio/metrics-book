@@ -69,12 +69,16 @@ def run(context: JobContext) -> None:
     transform.full_refresh(arguments)
     if transform.selection(arguments):
         context.warehouse.refuse_partial_build()
+    start = transform.refuse_without_baseline(context, arguments)
     # So is the served generation the build will start from: a refusal at
     # prepare_lake would otherwise come after every source has loaded.
     context.warehouse.refuse_unreadable_served_generation()
     if without_load:
         refuse_scheduled(context)
         load.refuse_unless_complete(context)
+    elif start is not None:
+        # Without a load the build's own select step is early enough.
+        transform.refuse_changed_project(context, start)
     catalog_ran = False
     try:
         for name in JOBS:

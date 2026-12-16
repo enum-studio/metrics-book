@@ -654,6 +654,9 @@ staging_contract.reads_adapter_directly
 staging_contract.sample_mixed
 staging_contract.type_differs
 staging_contract.unfilled
+state_baseline_missing
+state_baseline_project_changed
+state_baseline_unreadable
 statement_footer_control_character
 statement_footer_length
 support_invalid

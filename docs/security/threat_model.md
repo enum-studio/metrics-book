@@ -3970,7 +3970,9 @@ from runtime resolution to the merge.
   rows, every column may hold every tag, a declassified one included: the model
   has a relation and no build on record, another model has had its table, or a
   build that was stopped or that nothing judged may have written it since, at
-  this commit or another. A table this run did not build has read none of the
+  this commit or another. A run that recorded, before dbt started, that it would
+  build nothing, and whose build then passed, wrote none (`idle` in `KEPT_BUILDS`).
+  One that failed, stopped or recorded no such answer still counts. A table this run did not build has read none of the
   rows other such models hold, so it takes nothing from them; a view does. So
   does a table whose last build was a selection by a core before this rule, which
   took the tags of what it read from the files. That holds until what it read is
@@ -7152,16 +7154,57 @@ guard in Phase 7.
   refused (`PARTIAL_BUILD_MART_UNSERVED`), and a link, FIFO or foreign file a
   step plants where a lake file belongs fails the run
   (`partial_build_security_test.py`). Publish copies and seals what the lake
-  holds as it does any run's. A `state:
-selector's baseline manifest comes from the worker-private, digest-bound
-bundle of the served run, and only when that run published a full or
-`state:modified+`build, that build is the latest the build file has seen
-(no build recorded after it and no chain stopped mid-run since), and it read
-the same`dbt_project.yml`, `packages.yml`and`dependencies.yml`. It is written into
-the run's shared temporary directory, where the step reads it; that step's
-project wrote it. A partial build that skipped a mart a sync sends is refused
-(`partial_build_synced_mart_skipped`), so a sync's evidence is always its
-mart's own build and tests.
+  holds as it does any run's. A `state:`
+  selector compares with a manifest put together from two worker-private,
+  digest-bound bundles: marts from the served run's, every other node from the
+  latest build's (`baseline.py`). A node is left out, and so built, when its last
+  build failed or was cut off, or when its upstream code is another version than
+  the one it was built on. It is left out too when a macro it reaches, a parent, a
+  source or its own name in the warehouse is not the one the manifest of its own
+  run has, and where its code can read declared columns, when its own or a
+  parent's differ, policy tags included. So a mart is built again when the macro
+  its code calls to mask a column is overridden, or when that override is gone,
+  also after a run that was never published or was rolled back. dbt lists only the
+  macros a macro calls by name, so each word of a project's or a package's code that
+  names a macro counts too, and code that can put a name together (`context`, `render`, `builtins`, a
+  package's name used as a value, a dispatch of anything but one name in quotes, as
+  in `adapter['dispatch']`) counts as calling
+  all of their macros. No code names the
+  macros dbt builds every node with, such as `create_table_as`, a materialization
+  or an incremental strategy. When a project or package overrides one of those
+  differently than in the run that built a node, or what it calls differs, a
+  `state:` run refuses with `state_baseline_project_changed`, names the macro and
+  builds nothing, and the served marts stay until a person runs the whole build it
+  prints. A chain asks this before it loads, in its `dbt compare` step
+  (`build_baseline_security_test.py`, `test_baseline.py`). An `on-run-end`
+  hook, an environment variable and a tag a macro reads through a key it puts
+  together stay unseen; a node's tags are compared where its code reads `model`, `graph`
+  or `config.get('tags')`:
+  the operating guide asks for a full chain after a change to one. The worker records the nodes a build is
+  about to run before dbt starts, on every run, so a killed run leaves exactly
+  those in doubt. Without both bundles the run refuses before it loads; it never
+  falls back to another selection. A manifest comes from a step, so its shape is
+  checked before a bundle is saved and again when it is read: one that cannot be
+  read refuses a `state:` run and never a whole build, which repairs it. Its
+  content is not checked: a step with a hostile package's code writes the manifest
+  that later runs compare with, and can name code it did not build. So after such
+  a package is removed, run one whole chain with `full_refresh` and no selection
+  before any `state:` run. The worker also reads the project's and its packages'
+  `dbt_project.yml` and `vars.yml`. It refuses a file that holds more than 100,000
+  values with every YAML alias written out, before it writes any out. What the
+  worker knows is written into the run's shared temporary directory before any
+  step of the build runs. The select step (`dbt_select.py`, uid 1000) parses the
+  project, makes that comparison and answers which nodes a selector names. Starting
+  the worker and its chain loads no dbt. The worker reads the answer without following a link or waiting
+  on a FIFO, up to 32 MiB, and takes from it only nodes that the run's validated
+  manifest has and a build runs, and changed macros that this manifest or one the
+  data was built from has. An unknown name, more names than nodes or a name
+  that holds a secret value fails the run before dbt builds and before anything
+  reaches Postgres. A project that lies there can leave its own model unbuilt, as
+  it can by lying in `run_results.json`.
+  A selected run builds the marts a sync sends, and one whose `exclude` names
+  such a mart is refused (`partial_build_synced_mart_skipped`), so a sync's
+  evidence is always its mart's own build and tests.
 Selectors reach dbt only from `mbr run --args`inside the jobs container, as
 one argv element each in dbt's selector syntax.
 The worker still opens catalogs it authored in protected config. It never

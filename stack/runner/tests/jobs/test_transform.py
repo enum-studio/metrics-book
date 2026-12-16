@@ -11,13 +11,31 @@ import duckdb
 import pytest
 import yaml
 from jobs_support import Runs, Step, served_net_sales, served_run, set_net_sales, steps
+from partial_build_security_test import (
+    bundle_of,
+    ended,
+    killed_run,
+    models_built,
+    published,
+    rewrite_bundle,
+    transformed,
+    write_model,
+)
 from testkit.postgres import PASSWORDS
 
 from metrics_book.output.refusal import RefusalError
 from metrics_book.project import Project
 from metrics_book.project.syncs import SyncDefinition
+from metrics_book_runner import baseline, disk_floor
 from metrics_book_runner.context import JobContext, StepFailed, StepResult
-from metrics_book_runner.jobs import publish, quality_score, transform
+from metrics_book_runner.jobs import (
+    chain,
+    publish,
+    quality_score,
+    rollback,
+    transform,
+)
+from metrics_book_runner.refusals import StepRefusal
 from metrics_book_runner.warehouses import Warehouse, WarehouseError, WarehouseRefusal
 from metrics_book_runner.warehouses.duckdb import DuckdbWarehouse
 
@@ -33,22 +51,23 @@ CHANGED_ROWS = (
 def around_dbt(
     warehouse: Warehouse, build: list[tuple[str, ...]], *, built: bool = True
 ) -> list[tuple[str, ...]]:
-    """The steps a transform records. On the duckdb warehouse the lake is prepared
-    before dbt and, when dbt passed, compacted after it; both steps are kind
-    dbt_build and passed."""
+    """The steps a transform records. On the duckdb warehouse dbt is asked what
+    the build runs, the lake is prepared before dbt and, when dbt passed, compacted
+    after it; these steps are kind dbt_build and passed."""
     if warehouse.type != "duckdb":
         return build
     shape = len(build[0])
 
-    def lake_step(name: str) -> tuple[str, ...]:
+    def own_step(name: str) -> tuple[str, ...]:
         full = (name, "dbt_build", "passed")
         return {1: full[:1], 2: (name, "passed"), 3: full}[shape]
 
     # The compaction follows dbt's own step; the models' steps are recorded after.
     return [
-        lake_step("lake_prepare"),
+        own_step("dbt select"),
+        own_step("lake_prepare"),
         build[0],
-        *([lake_step("lake_maintain")] if built else []),
+        *([own_step("lake_maintain")] if built else []),
         *build[1:],
     ]
 
@@ -268,6 +287,27 @@ def test_anything_but_a_dbt_selector_is_refused(value: object) -> None:
     assert refused.value.exit_code == 2
 
 
+def test_a_benchmark_refuses_a_state_selector() -> None:
+    """Its warehouse starts empty and its builds leave nothing to compare with."""
+    benchmark = SimpleNamespace(
+        build_artifacts_uri="file:///bench", live_build_artifacts_uri="file:///live"
+    )
+    context = cast(JobContext, benchmark)
+    with pytest.raises(RefusalError) as refused:
+        transform.find_baseline(context, {"exclude": "state:modified+"})
+    assert refused.value.refusals[0].code == "transform_selector_invalid"
+    assert refused.value.refusals[0].field == "args.exclude"
+    assert transform.find_baseline(context, {"select": "fct_orders+"}) is None
+
+
+@pytest.mark.parametrize("job_project", ["postgres"], indirect=True)
+def test_a_warehouse_that_takes_no_partial_build_saves_nothing_to_compare_with(
+    runs: Runs,
+) -> None:
+    context = transformed(runs, {})
+    assert "baseline" not in json.loads(bundle_of(context.run_id).read_text())
+
+
 @pytest.mark.parametrize("job_project", ["postgres"], indirect=True)
 def test_a_warehouse_that_cannot_keep_skipped_marts_refuses_a_selection_first(
     runs: Runs,
@@ -300,7 +340,7 @@ def test_a_partial_build_serves_the_marts_it_skipped_as_they_were_served(
         "fct_orders",
     ]
     recorded = steps(context.run_id)
-    assert [(step.name, step.status) for step in recorded[:4]] == around_dbt(
+    assert [(step.name, step.status) for step in recorded[:5]] == around_dbt(
         warehouse, [("dbt build", "passed"), (STG_ORDERS, "passed")]
     )
     assert FCT_ORDERS not in [step.name for step in recorded]
@@ -341,6 +381,9 @@ def test_a_partial_build_that_skips_a_synced_mart_is_refused(
         transform.run(context)
     assert refused.value.refusals[0].code == "partial_build_synced_mart_skipped"
     assert refused.value.refusals[0].value == FCT_ORDERS
+    # The refusal marks the select step, so a later run knows no build has a record.
+    (selected,) = steps(context.run_id)
+    assert (selected.name, selected.status) == ("dbt select", "failed")
     assert served_run(warehouse) == before
 
 
@@ -357,26 +400,17 @@ def test_a_partial_build_with_no_served_copy_of_a_skipped_mart_is_refused(
 
 
 @pytest.mark.parametrize("job_project", ["duckdb"], indirect=True)
-def test_state_selection_with_no_published_baseline_builds_all_and_says_why(
+def test_state_selection_before_the_first_publish_is_refused_and_builds_nothing(
     runs: Runs,
 ) -> None:
     context = runs.start("chain")
     context.args = {"select": "state:modified+"}
-    transform.run(context)
-
-    recorded = steps(context.run_id)
-    assert [step.name for step in recorded] == [
-        step[0]
-        for step in around_dbt(
-            runs.warehouse, [("dbt build",), (STG_ORDERS,), (FCT_ORDERS,)]
-        )
-    ]
-    assert next(step for step in recorded if step.name == "dbt build").detail[
-        "selection"
-    ] == {
-        "fallback": "no_state_baseline",
-        "requested": {"select": "state:modified+"},
-    }
+    with pytest.raises(RefusalError) as refused:
+        transform.run(context)
+    assert refused.value.refusals[0].code == "state_baseline_missing"
+    assert refused.value.refusals[0].value == "No run has been published yet."
+    assert (refused.value.refusals[0].suggestion or "").endswith(": mbr run chain")
+    assert steps(context.run_id) == []
 
 
 @pytest.mark.usefixtures("built_runs")
@@ -412,6 +446,344 @@ def test_state_selection_builds_what_changed_since_the_last_full_publish(
     selection = dbt_build(recorded).detail["selection"]
     assert isinstance(selection, dict)
     assert selection["state_run_id"] == unchanged.run_id
+
+
+STG_ITEMS = "model.runner_fixture.stg_items"
+FCT_ITEMS = "model.runner_fixture.fct_items"
+INT_ORDERS = "model.runner_fixture.int_orders"
+on_duckdb = pytest.mark.parametrize("job_project", ["duckdb"], indirect=True)
+
+
+def change(project: Project, path: str) -> None:
+    """Another text for the same rows, so only the comparison sees it."""
+    file = project.root / "transform" / "models" / f"{path}.sql"
+    file.write_text(file.read_text() + "\n-- changed\n")
+
+
+def add_items(project: Project) -> None:
+    """A second staging table and mart, apart from the orders."""
+    write_model(project, "staging/stg_items", "select 1 as item_id")
+    write_model(project, "marts/fct_items", "select * from {{ ref('stg_items') }}")
+
+
+CHANGED: Mapping[str, object] = {"select": "state:modified+"}
+
+
+@on_duckdb
+def test_a_named_selection_leaves_the_rest_for_the_next_state_run(
+    runs: Runs,
+) -> None:
+    add_items(runs.project)
+    published(runs, {})
+    change(runs.project, "staging/stg_orders")
+    change(runs.project, "staging/stg_items")
+    named = published(runs, {"select": "stg_orders+"})
+    assert models_built(named) == {STG_ORDERS, FCT_ORDERS}
+
+    assert models_built(published(runs, CHANGED)) == {STG_ITEMS, FCT_ITEMS}
+    assert models_built(published(runs, CHANGED)) == set()
+
+
+@on_duckdb
+def test_a_model_built_without_its_downstream_leaves_it_for_the_next_state_run(
+    runs: Runs,
+) -> None:
+    published(runs, {})
+    change(runs.project, "staging/stg_orders")
+    assert models_built(published(runs, {"select": "stg_orders"})) == {STG_ORDERS}
+
+    assert models_built(published(runs, CHANGED)) == {FCT_ORDERS}
+
+
+@on_duckdb
+@pytest.mark.parametrize(
+    "flags",
+    [
+        "{warn_error: true}",
+        "{warn_error_options: {error: all}}",
+        "{warn_error: false}",
+    ],
+)
+def test_a_run_that_changes_nothing_passes_however_warnings_count(
+    runs: Runs, flags: str
+) -> None:
+    published(runs, {})
+    with (runs.project.root / "transform/dbt_project.yml").open("a") as file:
+        file.write(f"\nflags: {flags}\n")
+
+    assert models_built(published(runs, CHANGED)) == set()
+
+
+@on_duckdb
+def test_an_intermediate_that_failed_with_new_code_is_built_again_after_a_revert(
+    runs: Runs,
+) -> None:
+    add_items(runs.project)
+    good = "select * from {{ ref('stg_orders') }}"
+    write_model(runs.project, "intermediate/int_orders", good)
+    published(runs, {})
+    write_model(
+        runs.project,
+        "intermediate/int_orders",
+        "select no_such_column from {{ ref('stg_orders') }}",
+    )
+    with pytest.raises(StepFailed):
+        transformed(runs, CHANGED)
+
+    write_model(runs.project, "intermediate/int_orders", good)
+    assert models_built(published(runs, CHANGED)) == {INT_ORDERS}
+
+
+@on_duckdb
+def test_a_mart_over_staging_an_unpublished_build_rewrote_is_built(
+    runs: Runs,
+) -> None:
+    add_items(runs.project)
+    published(runs, {})
+    change(runs.project, "staging/stg_orders")
+    # Passed and never published: the next build restores the served mart, whose
+    # own code is unchanged, beside staging built from new code.
+    assert models_built(transformed(runs, CHANGED)) == {STG_ORDERS, FCT_ORDERS}
+
+    assert models_built(published(runs, CHANGED)) == {FCT_ORDERS}
+
+
+@on_duckdb
+def test_a_killed_run_leaves_only_what_it_was_building_in_doubt(runs: Runs) -> None:
+    add_items(runs.project)
+    served = published(runs, {})
+    started = killed_run(runs, {"select": "stg_orders+"})
+
+    start = baseline.load(started, transform.project_digest(started))
+    assert (start.served, start.built) == (served.run_id, served.run_id)
+    # The mart is restored before the next build, so it is not in doubt.
+    assert set(start.stale) == {
+        STG_ORDERS,
+        "test.runner_fixture.assert_fct_orders_net_sales_not_negative",
+    }
+    assert models_built(published(runs, CHANGED)) == {STG_ORDERS, FCT_ORDERS}
+
+
+@on_duckdb
+def test_a_rollback_brings_back_what_its_marts_were_built_from(
+    runs: Runs, warehouse: Warehouse
+) -> None:
+    add_items(runs.project)
+    first = published(runs, {})
+    mart = runs.project.root / "transform/models/marts/fct_items.sql"
+    before = mart.read_text()
+    change(runs.project, "marts/fct_items")
+    assert models_built(published(runs, CHANGED)) == {FCT_ITEMS}
+    rollback.run(runs.start("rollback"))
+    assert served_run(warehouse) == first.run_id
+
+    # The code the served mart came from is not what the project has now.
+    assert models_built(transformed(runs, CHANGED)) == {FCT_ITEMS}
+    mart.write_text(before)
+    assert models_built(published(runs, CHANGED)) == set()
+
+
+@on_duckdb
+def test_a_changed_var_builds_the_models_that_read_it_and_no_other(
+    runs: Runs,
+) -> None:
+    add_items(runs.project)
+    macros = runs.project.root / "transform" / "macros"
+    (macros / "amounts.sql").write_text(
+        "{% macro amount() %}{{ rate() }}{% endmacro %}\n"
+        "{% macro rate() %}{{ var('fixture_net_sales') }}{% endmacro %}\n"
+    )
+    through_macro = "model.runner_fixture.stg_rates"
+    write_model(runs.project, "staging/stg_rates", "select {{ amount() }} as rate")
+    published(runs, {})
+    set_net_sales(runs.project, "2")
+
+    expected = {STG_ORDERS, FCT_ORDERS, through_macro}
+    assert models_built(published(runs, CHANGED)) == expected
+    assert models_built(published(runs, CHANGED)) == set()
+
+
+@on_duckdb
+def test_a_parse_error_changes_nothing_the_next_state_run_compares_with(
+    runs: Runs,
+) -> None:
+    add_items(runs.project)
+    published(runs, {})
+    items = runs.project.root / "transform/models/staging/stg_items.sql"
+    before = items.read_text()
+    items.write_text("select {{ ref( }}")
+    with pytest.raises(StepFailed):
+        transformed(runs, CHANGED)
+
+    items.write_text(before + "\n-- changed\n")
+    assert models_built(published(runs, CHANGED)) == {STG_ITEMS, FCT_ITEMS}
+
+
+@pytest.mark.usefixtures("built_runs")
+@on_duckdb
+@pytest.mark.parametrize("broken", ["bundle", "quoting", "on-run-start"])
+def test_a_chain_refuses_a_state_run_it_cannot_compare_before_loading(
+    runs: Runs, warehouse: Warehouse, broken: str
+) -> None:
+    served = served_run(warehouse)
+    if broken == "bundle":
+        bundle_of(served).write_text("{}")
+        code, said = "state_baseline_unreadable", "digest disagrees"
+    else:
+        file = runs.project.root / "transform" / "dbt_project.yml"
+        setting = {"quoting": "{identifier: true}", "on-run-start": "select 1"}
+        file.write_text(file.read_text() + f"\n{broken}: {setting[broken]}\n")
+        code, said = "state_baseline_project_changed", f"{broken} in dbt_project.yml"
+    context = runs.start("chain")
+    context.args = {"select": "state:modified+ tag:nightly"}
+    with pytest.raises(RefusalError) as refused:
+        chain.run(context)
+
+    refusal = refused.value.refusals[0]
+    assert refusal.code == code
+    assert said in str(refusal.value)
+    assert (refusal.suggestion or "").endswith("Build everything once: mbr run chain")
+    assert steps(context.run_id) == []
+    assert served_run(warehouse) == served
+
+
+@on_duckdb
+def test_a_changed_macro_of_a_hook_refuses_a_state_run_and_no_other(
+    runs: Runs,
+) -> None:
+    transform_dir = runs.project.root / "transform"
+    hook = transform_dir / "macros" / "started.sql"
+    hook.write_text("{% macro started() %}select 1{% endmacro %}\n")
+    project_file = transform_dir / "dbt_project.yml"
+    project_file.write_text(
+        project_file.read_text() + '\non-run-start: "{{ started() }}"\n'
+    )
+    published(runs, {})
+    assert models_built(published(runs, CHANGED)) == set()
+
+    hook.write_text("{% macro started() %}select 2{% endmacro %}\n")
+    context = runs.start("chain")
+    context.args = CHANGED
+    with pytest.raises(RefusalError) as refused:
+        transform.run(context)
+    refusal = refused.value.refusals[0]
+    assert refusal.code == "state_baseline_project_changed"
+    assert (refusal.suggestion or "").startswith("Nothing was built. Build everything")
+    (selected,) = steps(context.run_id)
+    assert (selected.name, selected.status) == ("dbt select", "failed")
+    # Any other run goes on, and a whole one starts over.
+    assert models_built(transformed(runs, {"select": "fct_orders"})) == {FCT_ORDERS}
+    published(runs, {})
+    assert models_built(published(runs, CHANGED)) == set()
+
+
+@on_duckdb
+@pytest.mark.parametrize("stopped", ["in dbt", "after dbt"])
+def test_a_build_the_disk_floor_stopped_leaves_what_any_failed_build_does(
+    runs: Runs, monkeypatch: pytest.MonkeyPatch, stopped: str
+) -> None:
+    add_items(runs.project)
+    published(runs, {})
+    change(runs.project, "staging/stg_orders")
+
+    def refuse(*_: object) -> None:
+        raise disk_floor.floor_refusal(1, 2)
+
+    context = runs.start("chain")
+    context.args = CHANGED
+    with monkeypatch.context() as patch:
+        if stopped == "in dbt":
+            patch.setattr(transform, "FloorWatch", lambda disks, floor: refuse)
+        else:
+            patch.setattr(type(context.warehouse), "maintain_lake", refuse)
+        with pytest.raises(StepRefusal):
+            transform.run(context)
+    ended(context, "disk floor")
+
+    built = dbt_build(steps(context.run_id))
+    assert built.detail["selection"] == {
+        "select": "state:modified+",
+        "state_run_id": served_run(runs.warehouse),
+    }
+    assert built.detail["artifact_sha256"]
+    finished = {STG_ORDERS, FCT_ORDERS} if stopped == "after dbt" else set()
+    assert models_built(context) == finished
+    # The mart is restored, so it is behind staging built from new code.
+    left = {FCT_ORDERS} if finished else {STG_ORDERS, FCT_ORDERS}
+    assert models_built(published(runs, CHANGED)) == left
+
+
+@pytest.mark.usefixtures("built_runs")
+@on_duckdb
+def test_a_selection_also_builds_the_marts_a_sync_sends(
+    runs: Runs, warehouse: Warehouse
+) -> None:
+    context = runs.start("chain")
+    context.args = CHANGED
+    synced = cast(
+        SyncDefinition,
+        SimpleNamespace(model=FCT_ORDERS, destination=SimpleNamespace(secret_names=())),
+    )
+    context.project = replace(context.project, syncs=(synced,))
+    transform.run(context)
+
+    assert models_built(context) == {FCT_ORDERS}
+    recorded = dbt_build(steps(context.run_id)).detail["selection"]
+    assert isinstance(recorded, dict)
+    assert recorded["synced_marts_added"] == [FCT_ORDERS]
+    assert recorded["select"] == "state:modified+"
+
+
+@on_duckdb
+def test_a_changed_incremental_model_is_named_with_its_rebuild_command(
+    runs: Runs, capsys: pytest.CaptureFixture[str]
+) -> None:
+    shutil.copy2(CHANGED_ROWS, runs.project.root / "transform" / "macros")
+    incremental_fct_orders(runs.project, "order_id, net_sales_excl_vat_eur")
+    first = published(runs, {})
+    assert "incremental_code_changed" not in dbt_build(steps(first.run_id)).detail
+    incremental_fct_orders(
+        runs.project, "order_id, net_sales_excl_vat_eur * 1 as net_sales_excl_vat_eur"
+    )
+    changed = transformed(runs, CHANGED)
+
+    command = (
+        'mbr run chain --args \'{"select": "fct_orders+", "full_refresh": true, '
+        '"skip_load": true}\''
+    )
+    assert dbt_build(steps(changed.run_id)).detail["incremental_code_changed"] == [
+        {"model": FCT_ORDERS, "rebuild": command}
+    ]
+    assert f"Rebuild it: {command}" in capsys.readouterr().out
+    # A rebuild from nothing leaves no old rows to name.
+    rebuilt = transformed(runs, {"select": "fct_orders+", "full_refresh": True})
+    assert "incremental_code_changed" not in dbt_build(steps(rebuilt.run_id)).detail
+
+
+@on_duckdb
+def test_a_full_run_by_an_earlier_core_still_counts(runs: Runs) -> None:
+    add_items(runs.project)
+    served = published(runs, {})
+    rewrite_bundle(served, lambda bundle: bundle.pop("baseline"))
+    change(runs.project, "staging/stg_orders")
+    change(runs.project, "staging/stg_items")
+    # Not published, so the marts still come from the earlier core's run.
+    assert models_built(transformed(runs, {"select": "stg_orders"})) == {STG_ORDERS}
+
+    assert models_built(published(runs, CHANGED)) == {STG_ITEMS, FCT_ITEMS, FCT_ORDERS}
+
+
+@on_duckdb
+def test_a_partial_run_by_an_earlier_core_is_no_baseline(runs: Runs) -> None:
+    published(runs, {})
+    partial = published(runs, {"select": "fct_orders"})
+    rewrite_bundle(partial, lambda bundle: bundle.pop("baseline"))
+    context = runs.start("chain")
+    context.args = CHANGED
+    with pytest.raises(RefusalError) as refused:
+        transform.run(context)
+    assert refused.value.refusals[0].code == "state_baseline_missing"
+    assert steps(context.run_id) == []
 
 
 def incremental_fct_orders(project: Project, columns: str) -> None:
