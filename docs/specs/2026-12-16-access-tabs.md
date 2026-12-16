@@ -5,8 +5,8 @@ Sign-in rules. The list of roles shrinks to the handful people talk about, an
 admin can create one in the app, and a person, a role and a tag each lead to
 the other two.
 
-Status: a proposal, 16 December 2026. Nothing is built. Martin chose option A,
-roles made in the app, the same day. Two questions at the end are open.
+Status: approved by Martin on 16 December 2026, with option A for creating a
+role and yes to the two other questions. The build is at the end.
 
 ## What is wrong today
 
@@ -58,7 +58,7 @@ scope**, picked in one field each:
 - A parent folder already covers the folders below it. Picking Sales is one
   choice, not seven, and the tree shows what it includes.
 - "All folders" does not exist today without being an admin. It needs one new
-  line in the shipped policy (question 3).
+  line in the shipped policy.
 - A role comes first. Rights a role does not give go "on top of the role" on
   one person.
 - The person's panel shows what they can really do and which role or rule gives
@@ -160,15 +160,16 @@ grows too wide and cannot be read on a phone.
 No app we found shows who sees a kind of sensitive value next to its people and
 roles. The Policy tags tab is our own.
 
-## Questions
+## Decided
 
-1. **May an admin create roles in the app (option A)?** Answered: yes, 16
-   December 2026.
-2. **May an admin give one right straight to a person, on top of the role?**
-   Recommended: yes, and the People list shows it. If no, every exception needs
-   a role of its own, and the list of roles grows again.
-3. **Should "Sets targets for" offer "All folders" to people who are not
-   admins?** Recommended: yes. It is one line in the policy every project gets.
+Martin answered on 16 December 2026:
+
+1. An admin creates roles in the app (option A).
+2. An admin may give one right straight to a person, on top of the role. The
+   People list shows it. Otherwise every exception needs a role of its own, and
+   the list of roles grows again.
+3. "Sets targets for" offers "All folders" to people who are not admins. It is
+   one line in the policy every project gets.
 
 ## The build, in small pull requests
 
@@ -184,6 +185,3 @@ review before merge.
 6. Roles made in the app: table, database function, API, audit and `mb`. S
 7. The form to create and edit a role.
 8. "All folders" in the shipped policy. S
-
-Pull requests 6 and 7 follow from the answer to question 1. Question 2 decides parts of 3 and 5. Question 3
-decides 8. The first pull request and the second need only a go.
