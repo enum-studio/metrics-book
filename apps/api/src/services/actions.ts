@@ -464,19 +464,12 @@ export function createActionService({
       body = parsed.data;
       if ("fields" in body) {
         checkFields(action, body.fields);
-        if ("records" in action.target) {
-          // An explanation's fields are written to the type it explains with.
-          const written = byType.get(
-            action.target.explanation ?? action.target.records,
-          );
-          if (written !== undefined)
-            checkLimits(
-              action,
-              written,
-              body.fields,
-              written.name === "budget",
-            );
-        }
+        // An explanation's fields are written to the type it explains with.
+        const written =
+          "records" in action.target
+            ? byType.get(action.target.explanation ?? action.target.records)
+            : undefined;
+        checkLimits(action, written, body.fields, written?.name === "budget");
       }
     } catch (error) {
       if (error instanceof ServiceError)

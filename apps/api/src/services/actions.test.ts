@@ -50,7 +50,7 @@ actions.push({
   roles: ["admin"],
   target: { records: "partner_note" },
   fields: [
-    { name: "text", type: "text", required: true, max: 5 },
+    { name: "text", type: "text", required: true, min: 2, max: 5 },
     { name: "kind", type: "choice", options: ["call"] },
     { name: "score", type: "number", min: 2, max: 8 },
     { name: "due", type: "date", required: true },
@@ -128,6 +128,7 @@ it.each([
 const short = { text: "short", due: "2026-01-01" };
 it.each([
   [{ text: "sixsix" }, "records.field_too_long", "text", 6],
+  [{ text: "x" }, "records.field_out_of_range", "text", 1],
   [{ score: 9 }, "records.field_out_of_range", "score", 9],
   [{ score: 1 }, "records.field_out_of_range", "score", 1],
   [{ kind: "visit" }, "records.choice_unknown", "kind", "visit"],

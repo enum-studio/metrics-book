@@ -55,6 +55,14 @@ function limitProblem(field: Field, value: unknown, exactText: boolean) {
         value: length,
         rule: `at most ${String(field.max)} characters`,
       };
+    if (field.min !== undefined && length < field.min)
+      return {
+        ...at,
+        code: "records.field_out_of_range" as const,
+        value: length,
+        rule: `at least ${String(field.min)} characters`,
+        suggestion: "Send a longer text.",
+      };
   }
   if (field.type === "number") {
     const given = decimalOf(value, exactText);
@@ -104,21 +112,23 @@ function narrows(field: Field, type: Field): boolean {
 }
 
 /**
- * Refuses a value outside a max, min or options the action narrows: `mb check`
- * allows that, and Postgres checks the record type's limits only. A field the
- * action does not narrow stays with Postgres. A connection action needs no
- * call: action_send_enqueue checks its fields.
+ * Refuses a value outside a limit of the action that Postgres does not check:
+ * a max, min or options narrower than the record type's, which `mb check`
+ * allows, and a minimum length of text, which Postgres never checks. Every
+ * other field stays with Postgres, a connection action's included
+ * (action_send_enqueue checks them).
  */
 export function checkLimits(
   action: CatalogAction,
-  declared: CatalogRecordType,
+  declared: CatalogRecordType | undefined,
   given: Record<string, unknown>,
   exactText: boolean,
 ): void {
-  const types = new Map(declared.fields.map((field) => [field.name, field]));
+  const types = new Map(declared?.fields.map((field) => [field.name, field]));
   for (const field of action.fields) {
     const type = types.get(field.name);
-    if (type === undefined || !narrows(field, type)) continue;
+    const textMinimum = field.type === "text" && field.min !== undefined;
+    if (!textMinimum && (type === undefined || !narrows(field, type))) continue;
     const value = given[field.name];
     const problem = limitProblem(field, value, exactText);
     if (problem === null) continue;
