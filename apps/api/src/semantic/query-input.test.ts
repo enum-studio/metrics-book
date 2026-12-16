@@ -1,6 +1,10 @@
 import { expect, test } from "vitest";
 import { wideAqlTexts } from "./aql-literals.js";
-import { inputAqlTexts, queryTransforms } from "./query-input.js";
+import {
+  inputAqlTexts,
+  MAX_GROUPED_PARTS,
+  queryTransforms,
+} from "./query-input.js";
 
 const long = "x".repeat(5000);
 const base = { filters: [], conditions: [], sorts: [], dateDrills: [] };
@@ -136,6 +140,58 @@ test("an or filter takes groups of field filters, and nothing beside them", () =
     expect(accepts([refused]), JSON.stringify(refused).slice(0, 80)).toBe(
       false,
     );
+});
+
+test("a huge or is refused on its size, before the schema reads it", () => {
+  const bad = { field: "a", operator: "is", values: Array(1000).fill(0) };
+  const plain = { field: "a.b", operator: "is", values: ["x"] };
+  // Each filter counts with its values, and each group counts too.
+  const sized = (parts: number) => [
+    {
+      or: Array.from({ length: parts / 10 }, () => ({
+        filters: [{ ...plain, values: Array(8).fill("x") }],
+      })),
+    },
+  ];
+  for (const filters of [
+    [{ or: Array(510).fill({ filters: [bad] }) }],
+    Array(3).fill({ or: Array(1000).fill({ filters: Array(100).fill({}) }) }),
+    Array(300_000).fill({}),
+    [...sized(MAX_GROUPED_PARTS), { or: [{ filters: [plain] }] }],
+  ]) {
+    const { error } = queryTransforms.safeParse({ ...base, filters });
+    expect(error?.issues).toEqual([
+      expect.objectContaining({
+        path: ["filters"],
+        message: expect.stringContaining("At most 100 filters") as string,
+      }),
+    ]);
+  }
+  expect(
+    queryTransforms.safeParse({ ...base, filters: sized(MAX_GROUPED_PARTS) })
+      .success,
+  ).toBe(true);
+});
+
+test("a bad filter is named once, as the kind it was meant to be", () => {
+  const issues = (filter: object) =>
+    queryTransforms
+      .safeParse({ ...base, filters: [filter, filter] })
+      .error?.issues.map(({ path, message }) => [path.join("."), message]);
+  expect(issues({ field: "a.b", values: [1, 2] })).toEqual([
+    [
+      "filters.0.operator",
+      "Invalid input: expected string, received undefined",
+    ],
+  ]);
+  expect(issues({ or: [{ filters: [{ field: "a.b", values: [] }] }] })).toEqual(
+    [
+      [
+        "filters.0.or.0.filters.0.operator",
+        "Invalid input: expected string, received undefined",
+      ],
+    ],
+  );
 });
 
 test("every AQL field inside an or group is scanned at its own place", () => {

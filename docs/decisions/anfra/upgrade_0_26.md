@@ -174,6 +174,8 @@ condition whose text holds a U+2028 line separator.
   `apps/api/src/semantic/query-input.ts` lists each filter with its place. The
   native function scan, the row rule scan, the long constant scan and the
   masking proof read them there.
+- **The groups have a size.** At most 10,000 filters and values together,
+  counted before anything else reads them.
 - **A row rule stays outside.** The api adds a person's rules as filters of
   their own beside the `or`, so a group can only narrow what the rules leave.
 - **`matches` is refused under row rules**, in a group as in a condition. A

@@ -1102,6 +1102,10 @@ file and grants no read or write operation.
   that arrive, so a chunked body and a `Content-Length` that understates the
   body get 413 `body_too_large` at the first byte over, before any route
   reads it; a `Content-Length` over the limit is refused unread.
+  Inside that limit a query's `or` groups hold at most 10,000 filters and
+  values together, counted before the schema reads them
+  (`apps/api/src/semantic/query-input.ts`): its own limits multiply, and a
+  refused megabyte of nested filters held more memory than the api has.
 - Rate limits per address on sign-in, token and device routes, Better Auth's,
   counted in the `rate_limit` table (below, B2) and answered 429
   `rate_limited` with `Retry-After` in whole seconds. The address comes only

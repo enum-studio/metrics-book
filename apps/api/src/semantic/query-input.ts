@@ -24,8 +24,69 @@ const orFilter = z.strictObject({
     .min(1)
     .max(1000),
 });
+const filterList = z.array(z.union([fieldFilter, orFilter])).max(100);
+
+/**
+ * The most filters and values the groups of one query may hold together.
+ * anfra compiles every one of them into the SQL, and the schema's own limits
+ * multiply to a hundred million.
+ */
+export const MAX_GROUPED_PARTS = 10_000;
+
+const list = (value: unknown): unknown[] => (Array.isArray(value) ? value : []);
+const part = (value: unknown, key: string): unknown =>
+  typeof value === "object" && value !== null && key in value
+    ? (value as Record<string, unknown>)[key]
+    : undefined;
+
+/** Filters and values inside the groups, counted no further than the limit. */
+function groupedParts(filters: unknown[]): number {
+  let parts = 0;
+  for (const filter of filters)
+    for (const group of list(part(filter, "or"))) {
+      parts++;
+      for (const each of list(part(group, "filters"))) {
+        parts += 1 + list(part(each, "values")).length;
+        if (parts > MAX_GROUPED_PARTS) return parts;
+      }
+      if (parts > MAX_GROUPED_PARTS) return parts;
+    }
+  return parts;
+}
+
+/**
+ * Looks at the filters before the schema reads them all. The schema keeps an
+ * issue for every bad element and for both kinds of filter, so one request of
+ * a megabyte held hundreds of megabytes (security review, 16 December 2026).
+ * This refuses on size first, then on the first bad filter alone, as the kind
+ * it was meant to be.
+ */
+const filters = z.preprocess((value, context) => {
+  const given = list(value);
+  if (given.length > 100 || groupedParts(given) > MAX_GROUPED_PARTS) {
+    context.addIssue({
+      code: "custom",
+      message: `At most 100 filters, and ${String(MAX_GROUPED_PARTS)} filters and values inside their or groups`,
+    });
+    return z.NEVER;
+  }
+  for (const [index, filter] of given.entries()) {
+    const read = (
+      part(filter, "or") === undefined ? fieldFilter : orFilter
+    ).safeParse(filter);
+    const issue = read.error?.issues[0];
+    if (issue === undefined) continue;
+    context.addIssue({
+      code: "custom",
+      message: issue.message,
+      path: [index, ...issue.path],
+    });
+    return z.NEVER;
+  }
+  return value;
+}, filterList);
 export const queryTransforms = z.strictObject({
-  filters: z.array(z.union([fieldFilter, orFilter])).max(100),
+  filters,
   conditions: z.array(z.strictObject({ expr: text(100_000) })).max(100),
   sorts: z
     .array(
