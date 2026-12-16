@@ -130,3 +130,7 @@
   file: stack/runner/src/metrics_book_runner/warehouses/serve_tables.py
   line: "        process, existing = launch_child("
   reason: "The uid 1000 child that writes a run's marts as DuckDB tables, the one that lists the copy, and the one that removes the .serve- and .parse- work folders a killed child left in the lake, all one script started by path under python -I with only PATH. It runs as the step and not the worker because it parses Parquet a step wrote; the worker copies and checks what it wrote (docs/security/threat_model.md, Served tables). Martin approved on 14 December 2026."
+- rule: "no-fetch-outside-guarded-fetcher"
+  file: apps/web/src/reports/fonts_security_test.ts
+  line: '          const reached = await fetch("/api/v1/reports").then('
+  reason: "The sandboxed Chromium frame of a report attempts a fetch to the api. The test requires that the call fails. Test code only; it never ships. Martin approved on 16 December 2026."
