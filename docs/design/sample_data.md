@@ -150,6 +150,9 @@ column on the order (the source sets `max_table_nesting=0`); staging unnests it.
 | landing_utm_campaign | text | the campaign id from `ad_spend` when paid, else null |
 | currency | text | always `EUR` |
 | shipping_country_code | text | `DK`, `SE`, `DE`, `NL`; a store order's is its store's, `SE` for `loc_sto` and `DK` for the others |
+| shipping_city | text | one of eight cities in DK, SE and DE or seven in NL; a store order's is its store's: Copenhagen, Aarhus or Stockholm |
+| shipping_latitude | double | the latitude of the city's centre, never an address |
+| shipping_longitude | double | the longitude of the city's centre, never an address |
 | financial_status | text | `paid`, `partially_refunded`, `refunded`, `voided` |
 | fulfillment_status | text | `fulfilled`, `partial`, `unfulfilled` |
 | cancelled_at | timestamp | null unless cancelled |
@@ -388,6 +391,10 @@ history whatever the run date. Each has a test that finds it.
   variants other than the best seller are out of stock at most month ends,
   one in a thousand variant-warehouses or fewer. Few on purpose: the lost
   sales they add stay small against the best seller's stock-out.
+- **Slow cities**: four cities far from the sorting centres (Rønne, Umeå,
+  Luleå and Maastricht) get about three times the late parcels of the rest,
+  so a map of on-time delivery shows where to look. The cities are drawn
+  after the parcels, so they move no other number.
 - **Stock**: over the last 365 days, at scale 0.1 and at scale 1 alike, the
   month-end weeks of cover (units on hand over the last 28 days' sales) are
   12 to 26 on average, the yearly sell-through (units sold and kept over

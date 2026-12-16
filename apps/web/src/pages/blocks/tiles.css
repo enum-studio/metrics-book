@@ -18,8 +18,36 @@
 
 /* Tabular, open digits: a column of tiles lines its numbers up. Scoped to the
    tile: the root element carries brand attributes of its own. */
-[data-kpi-tile] [data-kpi-at] {
+[data-kpi-tile] [data-kpi-week] {
+  display: grid;
   font-feature-settings: "tnum", "ss01";
+}
+
+/* The week pointed at lies over the last week, which is never seen and only
+   keeps the room. */
+[data-kpi-week] > * {
+  grid-area: 1 / 1;
+}
+
+[data-kpi-week] > [aria-hidden] {
+  visibility: hidden;
+}
+
+/* Paper points at no week. */
+@media print {
+  [data-kpi-tile] [data-kpi-week] {
+    display: none;
+  }
+}
+
+/* A week's figures lie over the tile's own. */
+.kpi-figures {
+  display: grid;
+  min-width: 0;
+}
+
+.kpi-figures > * {
+  grid-area: 1 / 1;
 }
 
 /* A north-star metric: a larger value on the row's title line, so its

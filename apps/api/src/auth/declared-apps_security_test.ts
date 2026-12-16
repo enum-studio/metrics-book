@@ -502,6 +502,7 @@ describe("a declared app's scopes", () => {
       ["PATCH", "/api/v1/questions/1"],
       ["POST", "/api/v1/pages/sales/export"],
       ["POST", "/api/v1/query/extra"],
+      ["POST", "/api/v1/metrics/sales/rows"],
       ["POST", "/api/v1/pages/read"],
     ] as const)
       expect((await call(method, path)).status, `${method} ${path}`).toBe(403);

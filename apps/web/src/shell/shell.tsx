@@ -23,6 +23,7 @@ import { Keys } from "./keys";
 import { NavigationSpace, PhoneBar, SideNav, useSearchShortcut } from "./nav";
 import { chooseTheme, demoTheme, meQuery } from "./theme";
 import { sectionOf } from "./section";
+import { RowsHost } from "../rows/host";
 import { GuidesLayout } from "../guides/layout";
 import { pathOn, useUi } from "./ui";
 import { useGuidesPlace } from "../guides/place";
@@ -66,7 +67,7 @@ export function Shell({ children }: { children?: ReactNode }) {
         <div className="shell-screen flex min-w-0 flex-1 flex-col">
           <OfflineBanner />
           {presenting && <DemoNotice placement="present" />}
-          {children ?? <Outlet />}
+          <RowsHost>{children ?? <Outlet />}</RowsHost>
         </div>
       </div>
       <Announcement />

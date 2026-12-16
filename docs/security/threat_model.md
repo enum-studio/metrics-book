@@ -628,6 +628,51 @@ file and grants no read or write operation.
   the values query. Both call the query service, each with its own Cerbos
   decision and audit pair. The lookup has no date range and returns at most
   1,000 rows. Selected members reach AQL only as quoted scalar literals.
+- `POST /api/v1/metrics/{name}/rows` and MCP's `get_metric_rows` (rows behind a
+  number, 16 December 2026) check their own credential before validation, and
+  the route refuses a cross-site request as the values route does. They change
+  nothing. `apps/api/src/services/metric-rows.ts` plans the list from the
+  published definition and sends each query through `queryDataset` as the
+  caller, so Cerbos, row rules, masks and the audit are those of
+  `POST /api/v1/query`. It takes a metric, a part and field filters, never AQL.
+  - Nothing is widened. A list the caller could not query is refused, and the
+    answer says why. A metric they may not see answers like a missing one, and
+    one whose definition is withheld, or that is built on such a metric, has
+    no list and no parts.
+  - Four rules are stricter than a query, since one row of a total can be one
+    person's value: no list when the value or a condition of the number reads a
+    tag masked for the caller, when
+    a filter picks rows by a masked column, or when the key's mask cannot name
+    a row. A masked column whose mask cannot name a row is left out.
+  - Under `aggregates: allowed` a query may show and filter on a total over a
+    masked column, so the proof alone does not keep one out of a list. Every
+    filter the caller sends, the period included, is checked before anything is
+    listed: a masked or locked field, a measure, and a field the catalog does
+    not show give no list. A masked dimension with a definition of its own may
+    hold such a total (`dimensionalize`), so it is no column and no key. If a
+    column comes back unmasked while its field is masked for the caller, the
+    answer has no rows and no CSV link.
+  - A masked tag elsewhere on the model does not close a list. What the number
+    reads is the masked tags on the columns whose values reach it in the proved
+    plan (`QueryMasking.behind`), together with the tags of every field its
+    definition names. Where the plan shows no such column, or the catalog does
+    not show such a field, any masked tag the plan touches closes it.
+  - `hidden` in AML is a display flag (`docs/decisions/semantic.md`). The
+    catalog's `rowSchema` reads hidden fields to find keys and foreign keys, in
+    the same visibility and audit scope as `getDataset`. A value that must not
+    be read per row needs a policy tag.
+  - Each query's audit row keeps the metric and its filters under
+    `after.rows_behind`. The values of a filter on a tagged field are left out.
+  - The public demo's visitor reaches the route through `isMetricRowsRequest`
+    on the door list (`apps/api/src/access/anonymous.ts`), under the query
+    allowance. The impersonation guard refuses it, unlike `POST /api/v1/query`:
+    `impersonation_record` has no place for the metric's filters. A declared
+    app's token does not reach it.
+  - Accepted: a list of one or two rows can point to a person through columns
+    nobody tagged, such as a city and a date. A query shows the same today.
+  Tests: `metric-rows_security_test.ts`, `metric-rows-layout.test.ts`,
+  `anonymous_security_test.ts`, `impersonation_security_test.ts` and the REST
+  authorization matrix.
 - `GET /api/v1/metrics/{dataset}/{metric}/bridge` and `.../drivers`
   (Metrics Book guides, 30 November 2026) check their own credential before
   validation and refuse a cross-site `Sec-Fetch-Site` as the values route
@@ -3824,7 +3869,16 @@ from runtime resolution to the merge.
   inherits a tag through column lineage at runtime, so the runner, the image
   build and `mb check` read the same tags. A semantic field still takes the
   tags of the columns it references, and every tag of its mart when a
-  reference cannot be resolved. A model's dimension that writes no definition
+  reference cannot be resolved. A dimension a dataset declares may name the
+  dataset's metrics bare (`pay | dimensionalize(teams.team_id)`). Since 16
+  December 2026 it takes the tags of each metric it names, in every dataset that
+  declares it, and where a name cannot be resolved every tag of the marts of all
+  those datasets' models. Until then the name was looked up on the dimension's
+  own model alone, so a total over another model's tagged column was published
+  without the tag. In an `@sql` definition a bare word is a column, so a metric
+  of the same name adds its tags and does not resolve the word. Tests:
+  `policy_tags_inheritance_security_test.py`.
+  A model's dimension that writes no definition
   takes the tags of the column of its own name, since 15 December 2026, where
   the linked mart holds exactly that one: the pinned anfra compiles it to that
   column, which `bare-dimension_security_test.ts` checks for DuckDB and Postgres
@@ -4416,6 +4470,12 @@ This is the first store of warehouse rows in the api's memory.
   Otherwise anfra runs the query, and its answer replaces the entry. Rows
   are still masked for each reader on the way out, so a fault in the mask
   set comparison would still mask the rows the reader's own decisions mask.
+- **A column's date grain is decided per request.** The kept header holds
+  anfra's `transform`, the grain of a `field | month()`. Each request copies the
+  columns and leaves it out of a masked column, and of every column while a row
+  rule applies, since a client that knows the grain filters with `matches`,
+  which row rules refuse (`query-row-scoped-sources_security_test.ts`, one kept
+  answer read with and without the rule, in both orders).
 - **A publish invalidates every entry.** The runs in force are in the key,
   so a publish or rollback changes it, and while a switch is pending nothing
   is kept. Each answer still reads the runs in force again after its header
@@ -4752,9 +4812,10 @@ compile instead of two.
   queries, no faster than their rate limit and admission lanes let them run
   queries, and the oldest entries go first.
 - **Shared across processes.** A compile no row rule shaped is also kept in
-  Postgres (`compiled_sql`, `compiled-sql-store.ts`), by key and anfra
-  version: 5,000 rows, 256 KiB of SQL each, deleted after 7 days unread. A
-  row-scoped request neither writes nor reads it. A stored row is read back
+  Postgres (`compiled_sql`, `compiled-sql-store.ts`), by key and compiler
+  stamp (anfra's version and engine, the week start and the version of the
+  columns the api keeps): 5,000 rows, 256 KiB of SQL each, deleted after 7 days
+  unread. A row-scoped request neither writes nor reads it. A stored row is read back
   only under its MAC, then proved like a kept one; a row that fails it is
   deleted and never proved, so a writer of the table can cost compiles, or put
   back a true row of the same key, which "Run the SQL anfra compiled" covers.

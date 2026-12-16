@@ -11,6 +11,9 @@ const SCOPE_LABELS: Readonly<Record<string, string>> = {
   "questions:write": "Ask questions",
   "access:write": "Manage access",
   "secrets:read": "Read secret names",
+  "ops:write": "Run operational jobs",
+  profile: "See your name",
+  offline_access: "Stay connected",
 };
 
 export function Grants({
@@ -68,7 +71,7 @@ export function Grants({
                         cells={[
                           ...(own ? [] : [grant.person.email]),
                           <span key="app">
-                            <bdi className="break-all font-medium text-ink">
+                            <bdi className="font-medium text-ink [overflow-wrap:anywhere]">
                               {name.slice(0, 64)}
                             </bdi>
                             <span className="block text-meta text-ink-muted">

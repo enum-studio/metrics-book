@@ -1,11 +1,11 @@
 ---
 title: Build Pages and team navigation
-description: Create a dashboard or guide, arrange its blocks, link it in team navigation and preview it with governed data.
+description: Create a data app or guide, arrange its blocks, link it in team navigation and preview it with governed data.
 ---
 
-A Page is a YAML file under `pages/`. Use it for a dashboard, a reading guide, or the detail view a reader opens from a table row. Put shared filters and sidebar groups in `shell.yml`. Both files travel with your project in Git.
+A Page is a YAML file under `pages/`. Use it for a [data app](/docs/features/data-apps/), a reading guide, or the detail view a reader opens from a table row. Put shared filters and sidebar groups in `shell.yml`. Both files travel with your project in Git.
 
-## Create a dashboard
+## Create a data app
 
 These examples use the metrics and actions installed by the [ecommerce template](/docs/guides/templates/). Run the commands at your project root.
 
@@ -21,7 +21,7 @@ mb page add sales/overview --title "Sales overview" \
 mb blocks list --json
 ```
 
-The first command shows the proposed file. The second writes `pages/sales/overview.yml` with an empty section. Replace its contents with this dashboard.
+The first command shows the proposed file. The second writes `pages/sales/overview.yml` with an empty section. Replace its contents with this data app.
 
 ```yaml
 page: Sales overview
@@ -57,7 +57,7 @@ A guide has no `about:`. A sub page without one takes its parent's. To ask for s
 
 Sections and blocks appear in file order. A section has a `blocks` list and can have a `title`. Blocks can specify `width: full`, `half` or `third`. Full is the default. Below 1024 px the layout stacks into one column.
 
-- For a dashboard, use `kpi_tiles`, `trend`, `table`, `map`, `alerts` or `notice`. Trend blocks can show day, week or month grain. A trend with `grain` and `window: 13` draws the 13 steps that end where the page's period ends, so a monthly trend has a line under month to date. A month trend compares with the same months last year. Table rows can link to an entity Page, expose actions and include the latest record or a record count. A table can show a display `label` such as a customer's name in its first column while the stable key still links the row, open sorted with `sort` and `direction`, and read from a named `dataset` when several hold its rows. Text and date metrics show as text, and each table keeps its own search, sort and page. A narrow block hides columns that do not fit, the last ones first, so put the ones that matter most first; on a phone each row is a card with every value. A table can also [join columns from several datasets and end with a Total row](#join-datasets-in-a-table).
+- For a data app, use `kpi_tiles`, `trend`, `table`, `map`, `alerts` or `notice`. Trend blocks can show day, week or month grain. A trend with `grain` and `window: 13` draws the 13 steps that end where the page's period ends, so a monthly trend has a line under month to date. A month trend compares with the same months last year. Table rows can link to an entity Page, expose actions and include the latest record or a record count. A table can show a display `label` such as a customer's name in its first column while the stable key still links the row, open sorted with `sort` and `direction`, and read from a named `dataset` when several hold its rows. Text and date metrics show as text, and each table keeps its own search, sort and page. A narrow block hides columns that do not fit, the last ones first, so put the ones that matter most first; on a phone each row is a card with every value. A table can also [join columns from several datasets and end with a Total row](#join-datasets-in-a-table).
 - A reader can draw a trend by day, week, month, quarter or year with the menu beside Chart and Table. It offers the steps that give the chart 3 to 120 points, and the page opens on yours. A chart with a `window` keeps its stretch of time, and one you draw by month compares with last year at every step. A chart of days drawn by week compares with whole weeks earlier, so every week meets one with as many days. Nothing is read until a reader picks a step; then that chart alone is read again. The step stands in the address as `trend.net_sales.grain=week`, named by the chart's first metric, so it stays with its chart when you move a section. Charts that share a first metric are numbered from the top, the second `trend.net_sales.2.grain`: put one above the other and they trade names, so give each chart its own first metric where you can. A copied link, a saved view and an export therefore show the same chart. Agents pass the same key, as `--filter trend.net_sales.grain=week` on `mb page export` and `mb pages plan` or in the `filters` of `get_page`; a step the chart does not offer, or a name no chart has, is refused with `pages.grain_not_offered`, which lists the ones that work. On the page, such a step is ignored. Where a metric means nothing by day, such as a monthly target, set its `grain: month` in `semantic/metric_values.yml`. That setting does two things: the metric's own page opens by month, and the menu of every chart that holds the metric starts at month. It counts the same when the dataset or the file's `defaults` sets it, and it never takes away the step you set on the chart. `grain_switch: false` on a trend takes the menu away, and a trend with `draw` has none.
 - A reader can open a `trend`, `table`, `pivot` or `profit_and_loss` block over the page with View large. It shows all the block's columns, opens with the numbers already on the page and needs no setting.
 - The last step of a trend or a tile's line is often not over, so its number is lower than a whole day, week or month would be. The line draws the piece that leads to it dashed, and its tooltip and table row say `to date`, or the last day counted, such as `to 30 Nov 2026`, where the period is over. This needs no setting either.
@@ -137,6 +137,7 @@ Sections and blocks appear in file order. A section has a `blocks` list and can 
       totals: true
   ```
 
+- A reader can open the rows behind a number on a Page: with the small rows button on a tile, or with a click on a point of a trend or a number in a table or pivot. A table row that links to an entity Page keeps its link. The panel shows the same filters and period, a count and a CSV download, and says so when the rows do not add up to the number. It needs no setup. Its columns are the row's key, its date, the value, what the row belongs to, then the fields the model shows, in the order its file lists them. Put the fields that matter most first: the panel shows the first eight and the CSV all of them. A model needs one `primary_key: true` dimension for its rows to be listed.
 - To explain a number, write a `hint:` on the Page (on a report with `about:` it opens in the panel at the title), on a section with a title, or on a `kpi_tiles`, `trend`, `table`, `pivot`, `map`, `profit_and_loss` or `custom` block. The reader sees a small (?) beside the title, and the text opens on hover, focus or a tap. It takes the same Markdown as `prose`, with `[[metric]]` and term links, and at most 400 characters. An agent reads every hint: `get_page` and the Markdown export print it as a quote under what it explains. A PDF, a PowerPoint, a preview and Present leave it out, since nobody can open it there. A reader who may not see a metric the hint links gets the Page without that hint.
 
   ```yaml
@@ -149,7 +150,7 @@ Sections and blocks appear in file order. A section has a `blocks` list and can 
 
   To keep paragraphs off every Page that is not a guide, set `pages: {prose_blocks: guides_only}` in `conventions.yml`. `mb check` then refuses a `prose` block there and suggests a `hint:`.
 
-- For a guide, set `kind: guide` and combine `prose`, `areas`, `metrics`, `metric_card`, `metric_list`, `equation`, `naming` or `glossary`. The default kind is `dashboard`.
+- For a guide, set `kind: guide` and combine `prose`, `areas`, `metrics`, `metric_card`, `metric_list`, `equation`, `naming` or `glossary`. The default kind is `dashboard`, the file's word for a data app.
 - For entity details, use `statement` to show a display label and `records` to show attached notes and their history.
 - For a custom chart, add `draw: step_chart` to a supported built-in block and create `blocks/step_chart.js`. The script draws the data supplied by that block. For SDK queries, use a `custom` block with `script` and an explicit `datasets` list. The frame receives `Anfra.block` and `Anfra.theme`. The host checks reads and only bridges actions declared on that Page.
 - To let a `custom` block open an entity Page, such as a row's full profile, give it `link: stores/[store]`. When a person clicks, the script calls `Anfra.block.open(key)`, and the app opens that Page for the key at its own address, with the current filters, so the address can be copied and Back returns. The script chooses the key and never the Page or an address. To open more than one kind of Page, list the others in `links:` and call `Anfra.block.open(key, "people/[member]")`, the Page written exactly as declared; any other Page is refused. A `table` or `map` with a `link` and `draw` has the same call.
@@ -379,7 +380,7 @@ The map opens on the first place, and a picker flies to the others. When the pag
 
 The heatmap goes from yellow through orange to red. Red is the busiest area of the whole map at the zoom you are at, also when that area is off the screen, and every other area is coloured against it. An area grows warmer with the values in it and with how many points stand close together. A point weighs the square root of its value, so one very large point does not hide the rest. Under a metric without numbers the heat stays faint.
 
-Beside the map, or in a sheet over it on a phone, a list shows the points in the area on screen and changes as the reader pans and zooms. The reader can search it by name, choose a category, sort it by any of the block's metrics, and set a lowest and highest value for each. Opening a point shows its numbers and, with `link`, the linked page's own blocks in the same panel. The button in its top right corner opens the map in full screen; the same button or Escape brings the page back. A browser without WebGL 2 shows the plain map instead.
+Beside the map, or in a sheet over it on a phone, a list shows the points in the area on screen and changes as the reader pans and zooms. On a phone, a finger on the list or an open point first raises the sheet, and then scrolls what it holds. The reader can search it by name, choose a category, sort it by any of the block's metrics, and set a lowest and highest value for each. Opening a point shows its numbers and, with `link`, the linked page's own blocks in the same panel. The button in its top right corner opens the map in full screen; the same button or Escape brings the page back. A browser without WebGL 2 shows the plain map instead.
 
 Set `image` to show a small photo of each point in the list:
 
@@ -419,4 +420,4 @@ Dry-run applies server authorization and input checks and writes a dry-run audit
 
 ## Build a custom HTML report
 
-An anfra Data App is an HTML report under `semantic/apps/`. List it in the nearest `_meta.yaml` with its name, order, audience and owner. Add a nonempty description in the HTML head. Use `mb help reports` for the SDK, metadata and palette rules, then run `mb fmt` and `mb check`. The check compiles the report's declared queries and filters. After deployment, `mb reports list --json` lists reports your credential can see. `mb reports preview PATH --theme dark --out report.png --json` downloads a stored PNG for an eligible audience role. Use the report path including `.html`. See [report interactions](/docs/concepts/report-interactions/).
+An HTML app is a data app in one HTML file under `semantic/apps/`, built with anfra's Data App SDK. It reads metrics; it cannot save anything or open another page. [Data apps](/docs/features/data-apps/) compares it with a page. List it in the nearest `_meta.yaml` with its name, order, audience and owner. Add a nonempty description in the HTML head. Use `mb help reports` for the SDK, metadata and palette rules, then run `mb fmt` and `mb check`. The check compiles the report's declared queries and filters. After deployment, `mb reports list --json` lists reports your credential can see. `mb reports preview PATH --theme dark --out report.png --json` downloads a stored PNG for an eligible audience role. Use the report path including `.html`. See [report interactions](/docs/concepts/report-interactions/).

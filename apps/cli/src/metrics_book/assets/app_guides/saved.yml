@@ -1,7 +1,7 @@
 # Compiled from apps/docs/src/content/docs/use/saved.md by apps/cli/scripts/sync_assets.py: edit the
 # source and run that script, never this file.
 page: Your space
-subtitle: Arrange what you come back to in your own sections, from whole pages to single blocks, pin it to your home, and keep views of a dashboard.
+subtitle: Arrange what you come back to in your own sections, from whole pages to single blocks, pin it to your home, and keep views of a data app.
 kind: guide
 audience: everyone
 filters: []
@@ -24,7 +24,7 @@ sections:
       text: |
         Press Save in a page's, a report's or a metric's header to pin it to your home, in your order, or to put it in a section. `P` pins or unpins it at once.
 
-        On a dashboard, each block has an "Add to Your space" button in its corner. Pick a section, or name a new one, and whether the block keeps the filters you see now or follows the page's own. The block shows its numbers live in your space, read exactly as on its page.
+        In a data app, each block has an "Add to Your space" button in its corner. Pick a section, or name a new one, and whether the block keeps the filters you see now or follows the page's own. The block shows its numbers live in your space, read exactly as on its page.
 - title: When you can no longer open something
   blocks:
   - prose:
@@ -35,10 +35,10 @@ sections:
   - prose:
       text: |
         Each section and each item has a menu: Move up, Move down, move to another section, Rename and Remove. Removing a section moves what it held up a level, and Undo brings it back. The menus work the same on a phone.
-- title: Keep a view of a dashboard
+- title: Keep a view of a data app
   blocks:
   - prose:
       text: |
-        On a dashboard, "Save view" keeps the period, the comparison and every filter under a name. It shows as a tab beside Default, so one click brings it back. "Delete view" offers Undo.
+        In a data app, "Save view" keeps the period, the comparison and every filter under a name. It shows as a tab beside Default, so one click brings it back. "Delete view" offers Undo.
 
         You can keep up to 100 views. Delete one to save another.

@@ -77,6 +77,7 @@ import {
   resultCursor,
   type QueryResultStore,
   type ResultColumn,
+  type ResultTally,
   type ResultWriter,
 } from "./query-results-store.js";
 import {
@@ -400,6 +401,15 @@ export interface QueryService {
   forgetDefinitions?(): void;
   /** Ends every read of definitions ahead, the one in flight too, for good. */
   stopWarmingDefinitions?(): void;
+  /**
+   * The definitions of a dataset as anfra shows them, hidden fields too, or
+   * undefined when it cannot be asked. It decides nothing about any reader:
+   * the caller has already let this one read the dataset's catalog.
+   */
+  definitionOf?(
+    dataset: string,
+    signal: AbortSignal,
+  ): Promise<ShowDataset | undefined>;
   readQueryPage(
     principal: Principal,
     id: string,
@@ -464,8 +474,30 @@ export interface QueryService {
        * name may appear in the AQL; any other `mb_source_` name is refused.
        */
       sourceCheck?: string;
-      /** Called with the answer's masking decision once it is decided. */
-      onMasking?: (decision: StoredMasking | null) => void;
+      /**
+       * Called with the answer's masking decision once it is decided, and with
+       * a reader of the masked tags behind one of its outputs
+       * (QueryMasking.behind).
+       */
+      onMasking?: (
+        decision: StoredMasking | null,
+        behind: (output: string) => readonly string[] | undefined,
+      ) => void;
+      /**
+       * The number whose rows this query lists, for its audit rows. From the
+       * rows service only (metric-rows.ts).
+       */
+      rowsBehind?: NonNullable<AuditEvent["rowsBehind"]>;
+      /**
+       * What the stored rows come to, read once they are stored, for the
+       * caller of this query alone. Not read where the value came masked: its
+       * stand-in is no number. From the rows service only.
+       */
+      tally?: {
+        value: string;
+        key: string;
+        read: (tally: ResultTally) => void;
+      };
       /** From prepayRead: the caller already paid this query's token. */
       prepaid?: PrepaidRead;
       /**
@@ -2611,6 +2643,9 @@ export function createQueryService(deps: QueryDeps): QueryService {
     stopWarmingDefinitions() {
       definitionsStopped.abort();
     },
+    async definitionOf(dataset, signal) {
+      return (await governedMetricNames(dataset, signal)).definition;
+    },
     forgetDefinitions() {
       governedKept.clear();
       // A read in flight answers those who wait for it and is not kept.
@@ -3085,6 +3120,8 @@ export function createQueryService(deps: QueryDeps): QueryService {
         prepareAnswer,
         sourceCheck,
         onMasking,
+        rowsBehind,
+        tally,
         prepaid,
         okWritten,
         anfraGate,
@@ -3216,6 +3253,7 @@ export function createQueryService(deps: QueryDeps): QueryService {
             resource: { kind: "dataset", id: dataset },
             dataset,
             aqlHash: queryHash(aql, input),
+            ...(rowsBehind !== undefined && { rowsBehind }),
           };
           let masking: QueryMasking | null = null;
           // The runs in force, read once: the masking reads their lineage,
@@ -4018,11 +4056,23 @@ export function createQueryService(deps: QueryDeps): QueryService {
                 const typed = streamed.columns.find(
                   (column) => column.name === name,
                 );
-                const original = streamed.queryColumns.find(
+                const answered = streamed.queryColumns.find(
                   (column) => column.name === name,
                 );
-                if (!typed || !original)
+                if (!typed || !answered)
                   throw new Error("Query columns do not match its fields");
+                // A client that knows the grain filters a picked bucket with
+                // `matches`, which row rules refuse, so a pick that works
+                // without it would fail. This request's own rules decide it,
+                // on a copy: the kept answer below may serve another reader.
+                const original = { ...answered };
+                // A date by day is the date itself. Without a grain its pick
+                // stays an `is` filter, which is exact there and which
+                // masking (filtered-metrics.ts) and kept SQL read.
+                const dateItself =
+                  original.semantic_type === "date" &&
+                  original.transform?.grain === "day";
+                if (rules.length || dateItself) delete original.transform;
                 const field = `${original.modelId ?? ""}.${original.fieldName}`;
                 const override = input?.dateDrills.find(
                   (drill) => drill.field === field || drill.field === name,
@@ -4340,6 +4390,20 @@ export function createQueryService(deps: QueryDeps): QueryService {
                 }
               }
               whole?.release();
+              if (
+                tally !== undefined &&
+                answer.masked_fields?.some(
+                  ({ field }) => field === tally.value,
+                ) !== true
+              ) {
+                const read =
+                  answer.result_id === null
+                    ? undefined
+                    : await results.tally?.(answer.result_id, principal, tally);
+                if (read === undefined)
+                  throw new Error("The rows of a number were not stored");
+                tally.read(read);
+              }
               return answer;
             },
             (result) => ({
@@ -4385,7 +4449,9 @@ export function createQueryService(deps: QueryDeps): QueryService {
             },
           );
           if (!responseSignal || responseSignal.aborted) close();
-          onMasking?.(masking?.stored() ?? null);
+          onMasking?.(masking?.stored() ?? null, (output) =>
+            masking?.behind(output),
+          );
           return answer;
         } catch (caught) {
           close();

@@ -30,6 +30,15 @@ const LARGE = {
   mark: '[data-rail-items="large"]',
 };
 
+/** The cookie of a signed-in viewer. */
+const person = async () =>
+  await (
+    await fetch(`${api.origin}/__test/person`, {
+      method: "POST",
+      body: JSON.stringify({ roles: ["viewer"] }),
+    })
+  ).text();
+
 async function open(
   path: string,
   look: typeof FILLED | typeof LARGE = FILLED,
@@ -41,12 +50,7 @@ async function open(
     groups?: Shell["groups"];
   } = {},
 ): Promise<Page> {
-  const cookie = await (
-    await fetch(`${api.origin}/__test/person`, {
-      method: "POST",
-      body: JSON.stringify({ roles: ["viewer"] }),
-    })
-  ).text();
+  const cookie = await person();
   const context = await browser.newContext({
     viewport: { width: 1280, height: 800 },
     extraHTTPHeaders: { cookie },
@@ -293,3 +297,86 @@ it.each([false, true])(
     await page.context().close();
   },
 );
+
+it.each([200, 232, 480])(
+  "keeps a wide logo, the bell and the collapse button inside a column dragged to %i px",
+  async (width) => {
+    const context = await browser.newContext({
+      viewport: { width: 1280, height: 800 },
+      extraHTTPHeaders: { cookie: await person() },
+    });
+    const paths = brandJson().paths;
+    await context.route("**/brand/brand.json", (route) =>
+      route.fulfill({
+        contentType: "application/json",
+        body: JSON.stringify(
+          brandJson({
+            paths: {
+              ...paths,
+              logo: "/brand/wide.svg",
+              logo_dark: "/brand/wide.svg",
+            },
+          }),
+        ),
+      }),
+    );
+    await context.route("**/brand/wide.svg", (route) =>
+      route.fulfill({
+        contentType: "image/svg+xml",
+        body: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 24" width="160" height="24"><rect width="160" height="24"/></svg>',
+      }),
+    );
+    const page = await context.newPage();
+    await page.addInitScript((stored) => {
+      localStorage.setItem("mb-nav-width", String(stored));
+    }, width);
+    await page.goto(`${api.origin}/`);
+    const column = page.locator("aside.navigation-sidebar");
+    const logo = column.locator('img[alt="Acme Metrics"]');
+    await expect
+      .poll(() =>
+        logo.evaluate((img) => (img as HTMLImageElement).naturalWidth),
+      )
+      .toBe(160);
+    const row = await column.evaluate((side) => {
+      const box = (selector: string) => {
+        const found = side.querySelector(selector)?.getBoundingClientRect();
+        if (found === undefined) throw new Error(`No ${selector}`);
+        return { left: found.left, right: found.right };
+      };
+      return {
+        side: side.getBoundingClientRect().width,
+        logo: box("img"),
+        bell: box('[aria-label^="Alerts"]'),
+        collapse: box('[aria-label="Collapse the navigation"]'),
+      };
+    });
+    expect(row.side).toBe(width);
+    // All of the logo while there is room, and a smaller one when there is not.
+    expect(row.logo.right - row.logo.left).toBe(
+      Math.min(160, row.bell.left - 8 - row.logo.left),
+    );
+    expect(row.bell.right).toBeLessThanOrEqual(row.collapse.left);
+    expect(row.collapse.right).toBeLessThanOrEqual(width - 8);
+    expect(row.collapse.right).toBeGreaterThanOrEqual(width - 10);
+    await context.close();
+  },
+);
+
+it("names a compact rail's icon in front of the page, right beside it", async () => {
+  const page = await open("/catalog", FILLED, { collapsed: true });
+  const icon = page.locator("aside.navigation-sidebar a[href='/catalog']");
+  await icon.hover();
+  const tip = page.locator(".rail-tip");
+  // In the top layer, so nothing on the page can cover it.
+  await expect
+    .poll(() => tip.evaluate((shown) => shown.matches(":popover-open")))
+    .toBe(true);
+  const [beside, at] = [await tip.boundingBox(), await icon.boundingBox()];
+  if (beside === null || at === null) throw new Error("No label");
+  expect(beside.x).toBe(at.x + at.width + 10);
+  expect(beside.y + beside.height / 2).toBeCloseTo(at.y + at.height / 2, 0);
+  await page.mouse.move(900, 700);
+  await expect.poll(() => tip.isVisible()).toBe(false);
+  await page.context().close();
+});

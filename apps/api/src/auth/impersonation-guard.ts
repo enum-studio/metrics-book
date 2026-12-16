@@ -38,7 +38,9 @@ async function landed(response: Response, ui: Ui): Promise<Response> {
   );
 }
 
-// Query POST is a read. New operations stay closed until reviewed here.
+// Query POST is a read. The rows behind a number stay closed: the record of an
+// impersonated read has no place for the metric's filters, so it could not say
+// whose rows were listed. New operations stay closed until reviewed here.
 function readOperation(method: string, path: string, ui: Ui) {
   if (method === "POST") return path === "/api/v1/query";
   if (method !== "GET" && method !== "HEAD") return false;

@@ -188,7 +188,7 @@ describe("a stored compile", () => {
     await settled(0);
     const again = await storedRow(asked);
     await migrator.query(
-      "update compiled_sql set compiler = 'anfra 0.26.0 rust; week monday'",
+      "update compiled_sql set compiler = 'anfra 0.26.0 rust; week monday; columns 2'",
     );
     expect(
       await apiProcess({ version: () => "0.26.0" }).store.get(again),
@@ -201,9 +201,11 @@ describe("a stored compile", () => {
     expect(await back.get(key)).toBeUndefined();
     expect(await apiProcess().store.get(key)).toMatchObject({ sql: SQL });
     // Kept answers are found by this same stamp (ops-runtime.ts).
-    expect(await back.compiler()).toBe("anfra 0.25.1 ts; week monday");
+    expect(await back.compiler()).toBe(
+      "anfra 0.25.1 ts; week monday; columns 2",
+    );
     expect(await apiProcess().store.compiler()).toBe(
-      "anfra 0.25.1 rust; week monday",
+      "anfra 0.25.1 rust; week monday; columns 2",
     );
   });
 
@@ -224,7 +226,9 @@ describe("a stored compile", () => {
         logger,
         maskingKey: KEY,
       });
-      expect(await store.compiler()).toBe("anfra 0.25.1 ts; week monday");
+      expect(await store.compiler()).toBe(
+        "anfra 0.25.1 ts; week monday; columns 2",
+      );
     } finally {
       vi.unstubAllEnvs();
       vi.resetModules();

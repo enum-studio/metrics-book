@@ -10,7 +10,7 @@ sections:
   blocks:
   - prose:
       text: |
-        Ask in your own words, such as "why did net sales drop last week?" or "which channel grew most this quarter?". Your agent reads the Metrics Book and each metric's definition before it answers, so its numbers match your dashboards.
+        Ask in your own words, such as "why did net sales drop last week?" or "which channel grew most this quarter?". Your agent reads the Metrics Book and each metric's definition before it answers, so its numbers match your data apps.
 
         A key copied with "Copy key" on a metric's page names that metric exactly.
 - title: Long answers come with a download
@@ -18,7 +18,7 @@ sections:
   - prose:
       text: |
         An answer shows the first rows of a table in the chat. Ask for the whole table and your agent downloads every row as a CSV file, instead of reading them all into the conversation.
-- title: Ask about a dashboard or a report
+- title: Ask about a data app or a report
   blocks:
   - prose:
       text: |
@@ -44,4 +44,4 @@ sections:
   blocks:
   - prose:
       text: |
-        Your agent cannot change a metric, a dashboard or who may see what. Those change only through the team that runs your Metrics Book.
+        Your agent cannot change a metric, a data app or who may see what. Those change only through the team that runs your Metrics Book.
