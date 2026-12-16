@@ -3828,7 +3828,8 @@ from runtime resolution to the merge.
   dataset's metrics bare (`pay | dimensionalize(teams.team_id)`). Since 16
   December 2026 it takes the tags of each metric it names, in every dataset that
   declares it, and where a name cannot be resolved every tag of the marts of all
-  those datasets' models. Before that such a name was looked up on the
+  those datasets' models. In `@sql` a bare word is a column, so a metric of the
+  same name adds its tags and does not resolve the word. Before that such a name was looked up on the
   dimension's own model alone, so a total over another model's tagged column was
   published without the tag. Tests: `policy_tags_inheritance_security_test.py`.
   A model's dimension that writes no definition

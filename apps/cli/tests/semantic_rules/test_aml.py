@@ -119,6 +119,7 @@ def test_a_heredoc_runs_to_the_double_semicolon_past_semicolons_and_braces(
     assert total.definition == (
         "sum(case when a = ';' then 1 else 0 end) -- } and ; inside"
     )
+    assert not (order_id.aql or total.aql)
 
 
 def test_strings_come_in_three_forms_with_escapes(read: Read) -> None:
@@ -188,6 +189,7 @@ Dataset sales {
         ("domain:sales",),
     )
     assert metric.definition == "count(orders.id)"
+    assert metric.aql
     assert metric.format == "#,##0"
     assert dataset.relationships == (
         ("orders", "customer_id", "customers", "id", True, "one_way", ">"),

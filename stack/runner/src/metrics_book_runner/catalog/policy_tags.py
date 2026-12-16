@@ -601,10 +601,12 @@ def _semantic_tags(
     A reference counts only when it lands on an existing node, compared without
     case: `{{ #SOURCE.<column> }}` and a bare word on a column of the model's
     mart, `{{ <name> }}` and a bare word on a field of the model, `<owner>.<name>`
-    on a field, and a bare word in a metric or a dataset's dimension on a metric
-    of its dataset. A dimension several datasets declare alike is one node, so
-    its bare words are looked up in each of them. Anything else that remains
-    makes the field fall back.
+    on a field, and a bare word in a metric or a dataset's `@aql` dimension on a
+    metric of its dataset. A dimension several datasets declare alike is one
+    node, so its bare words are looked up in each of them. Anything else that
+    remains makes the field fall back. A metric's name that does not count as a
+    reference, in `@sql`, as `{{ <name> }}` or before a `(`, still adds the
+    metric's tags.
 
     Measures have no node of their own: their tags are on their model's node
     under `measure_policy_tags`, which lists every measure of the model, `[]`
@@ -620,6 +622,8 @@ def _semantic_tags(
     # The datasets that declare each field: a metric's one, and for a dimension
     # every one that writes it, since the graph holds one node for them all.
     datasets: dict[str, list[AmlBlock]] = {}
+    # The dimensions a dataset writes in @sql, where a bare word is a column.
+    in_sql: set[str] = set()
     models = {block.name: block for block in blocks if block.kind == "model"}
     model_names = {name.lower(): name for name in models}
     for block in blocks:
@@ -632,6 +636,8 @@ def _semantic_tags(
             fields.setdefault(f"{one.kind}:{key}", (one, block))
             if block.kind == "dataset":
                 datasets.setdefault(f"{one.kind}:{key}", []).append(block)
+                if one.kind != "metric" and not one.aql:
+                    in_sql.add(f"{one.kind}:{key}")
     folded: dict[str, list[str]] = {}
     for key in fields:
         folded.setdefault(key.lower(), []).append(key)
@@ -727,11 +733,14 @@ def _semantic_tags(
                 return True
             return column_reference(model_names.get(owner.lower()), name)
 
-        def bare(word: str) -> bool:
+        def metric_reference(word: str) -> bool:
             # A list, not a generator: the metric of every dataset adds its tags,
             # and one dataset without it leaves the word unnamed there.
             found_in = [field_reference(each.name, word) for each in declaring]
-            named = bool(found_in) and all(found_in)
+            return bool(found_in) and all(found_in) and key not in in_sql
+
+        def bare(word: str) -> bool:
+            named = metric_reference(word)
             if model is not None:
                 named = field_reference(model, word) | named
                 named = column_reference(model, word) | named
@@ -745,6 +754,7 @@ def _semantic_tags(
             if source := SOURCE_COLUMN.fullmatch(inner):
                 resolved = column_reference(model, source[1])
             elif NAME.fullmatch(inner):
+                metric_reference(inner)
                 resolved = model is not None and field_reference(model, inner)
             elif DOTTED.fullmatch(inner):
                 resolved = dotted(inner)
@@ -783,6 +793,7 @@ def _semantic_tags(
                     named = True
                 unresolved = not named or unresolved
             elif word.lower() not in FUNCTIONS and word.lower() not in KEYWORDS:
+                metric_reference(word)
                 unresolved = True
         if cycle:
             result |= every

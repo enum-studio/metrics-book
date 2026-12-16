@@ -306,11 +306,12 @@ def field(
     model: str | None = None,
     type: str | None = None,
     bare: bool = False,
+    aql: bool = False,
 ) -> AmlField:
     path = Path("semantic/x.aml")
     return AmlField(
         kind, name, owner, None, type, None, False, False, (), definition, None,
-        path, 1, 1, model, bare,
+        path, 1, 1, model, bare, aql,
     )  # fmt: skip
 
 
@@ -802,8 +803,10 @@ def teams_and_people() -> tuple[Graph, Artifact, tuple[AmlBlock, AmlBlock]]:
     return graph, found, (people, teams)
 
 
-def over_teams(name: str, definition: str, owner: str = "shop") -> AmlField:
-    return field("dimension", name, definition, owner=owner, model="teams")
+def over_teams(
+    name: str, definition: str, owner: str = "shop", aql: bool = True
+) -> AmlField:
+    return field("dimension", name, definition, owner=owner, model="teams", aql=aql)
 
 
 def apply_to_teams(graph: Graph, found: Artifact, blocks: tuple[AmlBlock, ...]) -> None:
@@ -915,6 +918,58 @@ def test_a_name_one_of_two_datasets_does_not_hold_falls_back(
 
     assert tags_of(graph, "dimension:teams.team_total") == [SECRET]
     assert attr(graph, "dimension:teams.team_total", "policy_tags_fallback") is True
+
+
+@pytest.mark.parametrize(
+    ("definition", "aql"),
+    [("pay * 2", False), ("{{ pay }}", True), ("pay (1)", True)],
+)
+def test_a_metric_name_that_is_no_reference_adds_tags_and_still_falls_back(
+    definition: str, aql: bool
+) -> None:
+    """In @sql a bare word is a column, which the catalog may not know, so a
+    metric of the same name never takes the fallback away."""
+    graph, found, models = teams_and_people()
+    tagged = replace(
+        field("metric", "pay", "count(customers.id)", owner="shop"),
+        tags=("policy:other",),
+    )
+    dataset = block(
+        "dataset",
+        "shop",
+        (tagged, over_teams("team_pay", definition, aql=aql)),
+        models=("customers", "teams"),
+    )
+
+    apply_to_teams(graph, found, (*models, dataset))
+
+    assert tags_of(graph, "dimension:teams.team_pay") == [OTHER, SECRET]
+    assert attr(graph, "dimension:teams.team_pay", "policy_tags_fallback") is True
+
+
+@pytest.mark.parametrize("sql_first", [True, False])
+def test_a_dimension_one_dataset_writes_in_sql_keeps_its_fallback(
+    sql_first: bool,
+) -> None:
+    graph, found, models = teams_and_people()
+    blocks = [
+        block(
+            "dataset",
+            name,
+            (
+                field("metric", "pay", "count(customers.id)", owner=name),
+                over_teams("team_pay", "pay", name, aql=name == "shop"),
+            ),
+            models=("customers", "teams"),
+        )
+        for name in ("people", "shop")
+    ]
+
+    ordered = blocks if sql_first else blocks[::-1]
+    apply_to_teams(graph, found, (*models, *ordered))
+
+    assert tags_of(graph, "dimension:teams.team_pay") == [SECRET]
+    assert attr(graph, "dimension:teams.team_pay", "policy_tags_fallback") is True
 
 
 def bare_fields() -> tuple[AmlField, ...]:
