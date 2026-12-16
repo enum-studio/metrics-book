@@ -1107,7 +1107,7 @@ it("leaves no name and no hint in any log or table but the reports", async () =>
   // Other tests share this server, so look for what only this one wrote. A
   // statement that fails is logged whole, which shows the log was read in time.
   const marker = `logged_${RUN.toLowerCase()}`;
-  await expect(pool.query(`select 1/0 as ${marker}`)).rejects.toThrow();
+  await expect(pool.query("select $1::int", [marker])).rejects.toThrow();
   let postgres = "";
   await expect
     .poll(

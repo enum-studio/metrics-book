@@ -34,7 +34,7 @@ def proves_first_build(node: Mapping[str, Any]) -> bool:
     `and flags.WHICH != "compile"` may stand beside the call, since a build is
     no compile. Nothing in the model may give one of those names a new meaning."""
     try:
-        template = Environment(extensions=["jinja2.ext.do"]).parse(
+        template = Environment(extensions=["jinja2.ext.do"], autoescape=True).parse(
             str(node.get("raw_code") or "")
         )
     except TemplateSyntaxError:

@@ -65,8 +65,8 @@ async function onPostgres(semanticRoot: string) {
     for (const statement of [
       "do $$ begin execute format('grant connect on database %I to warehouse_reader', current_database()); end $$",
       "create schema marts",
-      `create table marts.${ORDERS} (order_id int primary key, is_cancelled_order boolean default false, order_created_date date default '2027-01-01')`,
-      `insert into marts.${ORDERS} (order_id) values (1)`,
+      "create table marts.fct_orders_base__orders (order_id int primary key, is_cancelled_order boolean default false, order_created_date date default '2027-01-01')",
+      "insert into marts.fct_orders_base__orders (order_id) values (1)",
       "grant usage on schema marts to warehouse_reader",
       "grant select on all tables in schema marts to warehouse_reader",
     ])

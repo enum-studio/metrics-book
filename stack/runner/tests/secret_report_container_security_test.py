@@ -27,7 +27,13 @@ from metrics_book.secrets import load_manifest
 
 pytestmark = pytest.mark.xdist_group("secret_report_container")
 WORKER = ("worker", "--with-scheduler")
-WRITE = "function public.secret_report_write(text, text, jsonb)"
+REVOKE_WRITE = (
+    "revoke execute on function public.secret_report_write(text, text, jsonb)"
+    " from jobs_rw"
+)
+GRANT_WRITE = (
+    "grant execute on function public.secret_report_write(text, text, jsonb) to jobs_rw"
+)
 
 
 @pytest.fixture(scope="module")
@@ -159,7 +165,7 @@ def test_the_lanes_run_and_stop_when_postgres_refuses_the_report(
 ) -> None:
     refused = "mbr: secrets.report_unavailable (InsufficientPrivilege)"
     with psycopg.connect(planted_server.url("migrator"), autocommit=True) as owner:
-        owner.execute(f"revoke execute on {WRITE} from jobs_rw".encode())
+        owner.execute(REVOKE_WRITE.encode())
         try:
             with running_job(
                 planted_server,
@@ -188,5 +194,5 @@ def test_the_lanes_run_and_stop_when_postgres_refuses_the_report(
                 ]
                 assert set(said) == {refused}
         finally:
-            owner.execute(f"grant execute on {WRITE} to jobs_rw".encode())
+            owner.execute(GRANT_WRITE.encode())
         assert owner.execute("select 1 from secret_report").fetchall() == []

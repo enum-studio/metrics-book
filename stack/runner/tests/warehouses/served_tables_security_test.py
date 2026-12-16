@@ -616,8 +616,8 @@ def test_wide_marts_are_written_alone_in_very_little_memory(tmp_path: Path) -> N
     columns = ", ".join(f"md5((i * {n})::varchar) as c{n}" for n in range(1, 31))
     source = tmp_path / "wide.parquet"
     with duckdb.connect() as connection:
-        connection.execute(
-            f"copy (select {columns} from range(130000) t(i)) to '{source}'"
+        connection.sql(f"select {columns} from range(130000) t(i)").write_parquet(
+            str(source)
         )
     tables = [
         f"create table marts.m{n} as select * from read_parquet('{source}')"
