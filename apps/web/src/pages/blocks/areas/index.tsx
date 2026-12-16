@@ -10,6 +10,7 @@ import {
   tag,
   metricLabel,
 } from "../metric-list/data";
+import { MetricName } from "../../../catalog/metric/metric-name";
 import { MetricLink } from "../../../catalog/metric/sheet-link";
 import { FiguresCaption, GuideFigure } from "../guide/value";
 
@@ -81,9 +82,14 @@ export default function Areas(props: BlockProps) {
                               dataset={metric.dataset}
                               metric={metric.name}
                               className="link min-w-0 truncate"
-                              title={metric.name}
                             >
-                              {metricLabel(metric)}
+                              <MetricName
+                                tree={tree}
+                                dataset={metric.dataset}
+                                metric={metric.name}
+                              >
+                                {metricLabel(metric)}
+                              </MetricName>
                             </MetricLink>
                             <GuideFigure
                               metric={{

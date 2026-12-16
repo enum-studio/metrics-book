@@ -1264,6 +1264,7 @@ it.each(
             label,
             JSON.stringify({
               format: "#,##0",
+              summary: `What the ${label} figure counts. And more.`,
               tags: [
                 "direction:higher_is_better",
                 "tier:north_star",
@@ -1362,6 +1363,15 @@ it.each(
       );
       // Only the open, ordinary, fully visible metric has a descriptor.
       expect(Object.keys(projected?.items ?? {})).toEqual([name(refs.net)]);
+      // What a name means goes to the same reader, one sentence each, and the
+      // hidden metric is neither named nor described.
+      const said = answer.descriptions;
+      expect(said?.viewer).toBe(projected?.viewer);
+      expect(said?.metrics[name(refs.net)]).toEqual({
+        label: "Net sales",
+        text: "What the Net sales figure counts.",
+      });
+      expect(JSON.stringify(said)).not.toMatch(/margin|stores\.region/iu);
       const text = JSON.stringify(projected);
       for (const hidden of [refs.revenue, refs.eu, refs.margin])
         expect(text).not.toContain(hidden.metric);

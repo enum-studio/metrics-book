@@ -116,7 +116,7 @@ it("opens validated controls, filters without losing members, shares line mode a
     await check(rows).not.toHaveCount(0);
     const members = await rows.count();
     const allValue = await rows.last().locator("td").first().textContent();
-    const member = rows.first().getByRole("button");
+    const member = rows.first().locator(".values-member");
     const memberName = await member.textContent();
     const memberValue = await rows.first().locator("td").first().textContent();
     if (memberName === null || memberValue === null || allValue === null)

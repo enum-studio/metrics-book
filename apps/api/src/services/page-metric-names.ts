@@ -1,3 +1,4 @@
+import { columnsOf, qualifiedField } from "@metrics-book/charts/page-queries";
 import { statementLines } from "@metrics-book/charts/profit-and-loss";
 import type { CatalogPage } from "../access/page-catalog.js";
 
@@ -46,4 +47,38 @@ export function descriptorMetricNames(sections: CatalogPage["sections"]) {
   ])
     for (const block of blocks) if (full(pick(block))) return [...names];
   return [...names];
+}
+
+/** The names a page shows whose meaning it can explain. */
+export type PageNames = {
+  /** `dataset.metric` */
+  metrics: readonly string[];
+  /** `model.field` */
+  dimensions: readonly string[];
+};
+
+/**
+ * The dimensions the page's blocks show by name, `model.field`, at most 64:
+ * table columns and the label a table shows for its rows, a pivot's two axes
+ * and a map's category.
+ */
+export function describedDimensionNames(
+  sections: CatalogPage["sections"],
+): string[] {
+  const blocks = sections.flatMap((section) => section.blocks);
+  const names = [
+    ...blocks.flatMap(({ table }) =>
+      table === undefined
+        ? []
+        : [
+            ...(typeof table.label === "string" ? [table.label] : []),
+            ...columnsOf(table)
+              .filter(({ kind }) => kind === "dimension")
+              .map(({ name }) => name),
+          ].map((name) => qualifiedField(table.rows, name)),
+    ),
+    ...blocks.flatMap(({ pivot }) => [pivot?.rows, pivot?.columns]),
+    ...blocks.map(({ map }) => map?.category),
+  ].filter((name) => typeof name === "string" && name.includes("."));
+  return [...new Set(names as string[])].slice(0, CAP);
 }
