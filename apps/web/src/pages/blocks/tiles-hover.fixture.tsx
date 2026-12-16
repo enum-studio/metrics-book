@@ -1,0 +1,179 @@
+import { DEFAULT_NUMBER_BRAND } from "@metrics-book/charts";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import {
+  createMemoryHistory,
+  createRouter,
+  RouterProvider,
+} from "@tanstack/react-router";
+import { createRoot } from "react-dom/client";
+import { treeQuery } from "../../api/catalog";
+import { ownHomeQuery } from "../../api/curation";
+import { routeTree } from "../../router";
+import { brandQuery, parseBrand } from "../../shell/brand";
+import { DEFAULT_LOOK } from "../../shell/brand-look.fixture";
+import { meQuery } from "../../shell/theme";
+import { viewingQuery } from "../../shell/viewing";
+import { pageQuery, shellQuery, type Page, type Shell } from "../data";
+import { pageFilters } from "../filters";
+import { tileQuery, trendQuery } from "./data";
+import "../../styles.css";
+
+/*
+ * Tiles that draw their weeks, with a weekly chart under them that the tiles
+ * follow. Drawn by the app's own router from answers already in the cache.
+ * Only tiles-hover-browser.test.ts serves it.
+ */
+const TODAY = new Date().toISOString().slice(0, 10);
+const SHELL: Shell = {
+  guides: [],
+  guide_jobs: [],
+  groups: [
+    {
+      name: "Management",
+      pages: [
+        {
+          path: "sales/overview",
+          title: "Sales overview",
+          kind: "dashboard",
+          subpages: [],
+          badge: null,
+          icon: null,
+        },
+      ],
+    },
+  ],
+  filters: [
+    { name: "period", kind: "period", default: "month_to_date" },
+    { name: "compare", kind: "compare", default: "prior_period" },
+  ],
+  exports: [],
+  csv: true,
+  ui: { enabled: true, sections: { off: [] }, links: {} },
+};
+const FILTERS = pageFilters(
+  SHELL.filters,
+  {},
+  { today: TODAY, weekStarts: "monday" },
+);
+const SALES = { metric: "net_sales", dataset: "shop" };
+const TILES = [
+  SALES,
+  { metric: "orders", dataset: "shop" },
+  { metric: "return_rate", dataset: "shop" },
+] as const;
+const PAGE: Page = {
+  path: "sales/overview",
+  title: "Sales overview",
+  family: null,
+  subtitle: "How the shops sell.",
+  kind: "dashboard",
+  filters: ["period", "compare"],
+  parameter: null,
+  sections: [
+    {
+      title: "At a glance",
+      blocks: [{ kpi_tiles: { metrics: [...TILES], sparkline: true } }],
+    },
+    {
+      title: "By week",
+      blocks: [
+        { trend: { metrics: [SALES], grain: "week", annotations: false } },
+      ],
+    },
+  ],
+  exports: [],
+  csv: true,
+};
+const weeks = (from: string, scale: number) =>
+  Array.from({ length: 13 }, (_, index) => ({
+    date: new Date(Date.parse(from) + index * 7 * 86_400_000)
+      .toISOString()
+      .slice(0, 10),
+    value: (41 + 9 * Math.sin(index / 2) + index) * scale,
+  }));
+
+function seed(client: QueryClient) {
+  client.setQueryData(shellQuery.queryKey, SHELL);
+  client.setQueryData(pageQuery(PAGE.path).queryKey, PAGE);
+  client.setQueryData(
+    brandQuery.queryKey,
+    parseBrand({
+      name: "Acme",
+      paths: {},
+      ...DEFAULT_NUMBER_BRAND,
+      ...DEFAULT_LOOK,
+    }),
+  );
+  client.setQueryData(meQuery.queryKey, {
+    kind: "person",
+    id: "viewer",
+    name: "Viewer",
+    email: "viewer@example.com",
+    may_admin: false,
+    access_version: "v1",
+    theme: "light",
+  });
+  client.setQueryData(viewingQuery.queryKey, null);
+  client.setQueryData(ownHomeQuery.queryKey, {
+    fallback: true,
+    sections: [],
+    next_cursor: null,
+  });
+  client.setQueryData(treeQuery.queryKey, {
+    bridge: null,
+    domains: [],
+    datasets: [{ id: "dataset:shop", name: "shop", label: null }],
+    terms: [],
+    truncated: false,
+    catalog: { git_sha: "abc1234", synced_at: "2026-10-30T10:00:00Z" },
+  });
+  const data = { current: { points: [], columns: [], rows: [] } };
+  for (const [metric, label, format, scale] of [
+    [TILES[0], "Net sales", "€#,##0", 4300],
+    [TILES[1], "Orders", "#,##0", 57],
+    [TILES[2], "Return rate", "0.0%", 0.001],
+  ] as const)
+    client.setQueryData(tileQuery(metric, FILTERS, null, true).queryKey, {
+      label,
+      format,
+      direction: "higher",
+      tags: [],
+      value: 640 * scale,
+      comparison: 602 * scale,
+      spark: weeks("2026-09-07", scale),
+      // The weeks before are read once someone points at one: the last
+      // tile's are still on their way.
+      previousSpark:
+        metric === TILES[2] ? [] : weeks("2026-06-08", scale * 0.94),
+      data: { ...data, comparison: null, spark: null },
+    } as never);
+  client.setQueryData(trendQuery(SALES, FILTERS, null, "week", true).queryKey, {
+    data: { ...data, previous: null },
+    label: "Net sales",
+    format: "€#,##0",
+    direction: "higher",
+    current: weeks("2026-09-07", 4300),
+    previous: weeks("2026-06-08", 4042),
+  } as never);
+}
+
+const client = new QueryClient({
+  defaultOptions: {
+    queries: { enabled: false, staleTime: Number.POSITIVE_INFINITY },
+  },
+});
+seed(client);
+const router = createRouter({
+  routeTree,
+  context: { queryClient: client },
+  history: createMemoryHistory({
+    initialEntries: [`/pages/sales/overview${location.search}`],
+  }),
+});
+const root = document.querySelector("#root");
+if (root === null) throw new Error("No root");
+createRoot(root).render(
+  <QueryClientProvider client={client}>
+    <RouterProvider router={router} />
+  </QueryClientProvider>,
+);

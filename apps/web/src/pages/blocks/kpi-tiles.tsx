@@ -334,6 +334,9 @@ function TileView({
   const { label, about, format, direction } = data;
   const previousSpark = weekly?.data ?? data.previousSpark ?? [];
   const atPoint = at === null ? undefined : spark[at];
+  const lastPoint = spark.length > 1 ? spark.at(-1) : undefined;
+  const weekOf = ({ date }: Point) =>
+    `Week of ${withToDate(calendarDate(date, "week"), date, toDate)}`;
   const value = atPoint === undefined ? data.value : atPoint.value;
   const comparison =
     at === null
@@ -518,6 +521,18 @@ function TileView({
               <span data-kpi-verdict>{` ${result}`}</span>
             )}
           </p>
+        ) : at !== null && data.value !== null && data.comparison !== null ? (
+          // The week's comparison is still being read, or it has none.
+          <p
+            aria-hidden="true"
+            className={
+              dashboard && brand.components?.kpi_tiles.change !== "inline"
+                ? "mb-change pill invisible"
+                : "mb-change invisible"
+            }
+          >
+            {"\u00a0"}
+          </p>
         ) : null}
         {((delta !== null && hint !== null) || renamed !== undefined) && (
           <span
@@ -543,14 +558,23 @@ function TileView({
             {about}
           </span>
         )}
-        {atPoint !== undefined && (
-          <span data-kpi-at className="text-meta text-ink-secondary">
-            {`Week of ${withToDate(calendarDate(atPoint.date, "week"), atPoint.date, toDate)}`}
+        {lastPoint !== undefined && (
+          // Its room is kept while no week is pointed at: a tile that grew
+          // would push the chart that names the week from under the pointer.
+          <span
+            data-kpi-week
+            data-screen-only
+            className="text-meta text-ink-secondary"
+          >
+            <span aria-hidden="true">{weekOf(lastPoint)}</span>
+            {atPoint !== undefined && (
+              <span data-kpi-at>{weekOf(atPoint)}</span>
+            )}
           </span>
         )}
       </KindLink>
       {weekly?.error != null && <BlockFailure error={weekly.error} />}
-      {value === null && <FilteredNoData />}
+      {data.value === null && <FilteredNoData />}
       {spark.length > 1 && (
         <Sparkline
           spark={spark}
