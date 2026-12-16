@@ -23,12 +23,11 @@ const exact = (selector: string) =>
     .join("\n");
 
 it("prints no control of any block: tabs, pickers, buttons, downloads", () => {
-  const controls = rule("[data-print]\n    :is(");
-  expect(controls).toContain("display: none");
-  const selectors = css.slice(
-    css.indexOf(":is("),
-    css.indexOf(") {", css.indexOf(":is(")),
-  );
+  const start = "[data-print]\n    :is(";
+  expect(rule(start)).toContain("display: none");
+  expect(css.split(start)).toHaveLength(2);
+  const from = css.indexOf(start);
+  const selectors = css.slice(from, css.indexOf(") {", from));
   // The elements the map, trend, pivot, chart and table blocks draw for a reader to press.
   for (const each of [
     "button",
