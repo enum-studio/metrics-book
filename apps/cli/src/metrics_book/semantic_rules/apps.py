@@ -8,14 +8,20 @@ import base64
 import binascii
 import re
 from collections.abc import Sequence
+from dataclasses import replace
+from difflib import get_close_matches
 from html.parser import HTMLParser
 from pathlib import Path
+from typing import NamedTuple
 
 import yaml
 from ada_url import URL
 
 from metrics_book.conventions.exceptions import Exceptions
 from metrics_book.conventions.model import DEFAULTS, Conventions
+from metrics_book.output import codes
+from metrics_book.project.inputs import definition_inputs
+from metrics_book.project.pages import page_parameter
 from metrics_book.semantic_roots import APPS_FOLDER, META_FILE, REPORT_SUFFIX
 from metrics_book.semantic_rules.aml import AmlBlock, files_under
 from metrics_book.semantic_rules.rules import (
@@ -87,6 +93,24 @@ def valid_integrity(value: str) -> bool:
     return False
 
 
+class Declarable(NamedTuple):
+    """What a report may declare: the project's actions and entity pages."""
+
+    actions: list[str]
+    pages: list[str]
+
+
+def declarable(home: Path) -> Declarable:
+    pages = {
+        path.relative_to(home / "pages").with_suffix("").as_posix()
+        for path in definition_inputs(home, "pages")
+    }
+    return Declarable(
+        sorted(path.stem for path in definition_inputs(home, "actions")),
+        sorted(name for name in pages if page_parameter(name, pages)),
+    )
+
+
 def valid_report_image(value: str) -> bool:
     try:
         return URL(value).protocol == "https:"
@@ -116,8 +140,9 @@ def check_apps(
     template_tag = template_tag_of(root, apps)
     found: list[Problem] = []
     listed: dict[Path, set[Path]] = {}
+    choices = declarable(root.parent)
     for path in metas:
-        problems, keys = meta_problems(path, nearest, template_tag(path))
+        problems, keys = meta_problems(path, nearest, template_tag(path), choices)
         found += problems
         listed[path] = {path.parent / key for key in keys}
     for html, meta_path in nearest.items():
@@ -219,7 +244,10 @@ def nearest_meta(path: Path, apps: Path, metas: Sequence[Path]) -> Path | None:
 
 
 def meta_problems(
-    path: Path, nearest: dict[Path, Path | None], tag: str | None
+    path: Path,
+    nearest: dict[Path, Path | None],
+    tag: str | None,
+    choices: Declarable,
 ) -> tuple[list[Problem], list[str]]:
     """The problems in one _meta.yaml and the keys of its apps, as written."""
     try:
@@ -235,6 +263,7 @@ def meta_problems(
     )
     for key, entry in entries.items():
         found += app_problems(meta, key, entry, nearest, tag)
+        found += declaration_problems(meta, key, entry, choices)
     return found, list(entries)
 
 
@@ -264,4 +293,58 @@ def app_problems(
     declared = entry.get("template") if isinstance(entry, dict) else None
     if sentence := template_key_problem(tag, declared):
         found.append(meta.problem((*where, "template"), f"app {key}: {sentence}"))
+    return found
+
+
+def declaration_problems(
+    meta: Document, key: str, entry: object, choices: Declarable
+) -> list[Problem]:
+    """An action or page a report declares that the project does not have, as a
+    custom block's are refused (semantic_rules/pages.py)."""
+    if not isinstance(entry, dict):
+        return []
+    named: list[tuple[tuple[str | int, ...], object, list[str], str, str]] = []
+    for field, values, allowed, code, rule in (
+        (
+            "actions",
+            entry.get("actions"),
+            choices.actions,
+            codes.REPORT_UNKNOWN_ACTION,
+            "A report's actions are actions of the project",
+        ),
+        (
+            "link",
+            [entry["link"]] if "link" in entry else [],
+            choices.pages,
+            codes.REPORT_UNKNOWN_PAGE,
+            "A report's link is an entity page of the project",
+        ),
+        (
+            "links",
+            entry.get("links"),
+            choices.pages,
+            codes.REPORT_UNKNOWN_PAGE,
+            "A report's links are entity pages of the project",
+        ),
+    ):
+        # Any other shape is the schema's refusal.
+        for index, value in enumerate(values if isinstance(values, list) else []):
+            where = ("apps", key, field, *(() if field == "link" else (index,)))
+            named.append((where, value, allowed, code, rule))
+    found = []
+    for where, value, allowed, code, rule in named:
+        if not isinstance(value, str) or value in allowed:
+            continue
+        nearest = get_close_matches(value, allowed, n=1, cutoff=0)
+        found.append(
+            replace(
+                meta.problem(where, f"app {key}: {rule}"),
+                code=code,
+                value=value,
+                rule=rule,
+                suggestion=nearest[0]
+                if nearest
+                else "Declare a matching name in the project",
+            )
+        )
     return found

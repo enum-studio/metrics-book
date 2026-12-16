@@ -4,6 +4,7 @@ import {
   alertRuleStarter,
   type AlertRuleStarter,
 } from "./settings/alert-rule-starters";
+import { isSecretArea, type SecretArea } from "./settings/secret-areas";
 
 /**
  * Each screen's state in its URL, so a link opens what the sender saw. A link
@@ -152,6 +153,11 @@ export const alertRulesSearch = (
     ...(starter && { starter }),
   };
 };
+
+/** The Secrets page's type filter. No name and no search text ever joins it. */
+export type SecretsState = { type?: SecretArea };
+export const secretsSearch = (search: Input<SecretsState>): SecretsState =>
+  isSecretArea(search.type) ? { type: search.type } : {};
 
 export const searchSearch = (search: Input<SearchState>): SearchState => {
   const type = (

@@ -1,6 +1,7 @@
 import type { NumberBrand } from "@metrics-book/charts";
 import { Hono, type MiddlewareHandler } from "hono";
 import { z } from "zod";
+import { reportAction } from "../access/report-catalog.js";
 import { answer } from "../admin/routes.js";
 import type { Authenticate, Resource } from "../auth/authenticate.js";
 import { linkTarget } from "../services/links.js";
@@ -64,6 +65,9 @@ export function reportRoutes(
         path: z.string(),
         html: z.string(),
         brand: z.object({ locale: z.string(), currency: z.string() }),
+        actions: z.array(reportAction).optional(),
+        link: z.string().optional(),
+        links: z.array(z.string()).optional(),
       }),
     ),
     validate("param", reportInput),

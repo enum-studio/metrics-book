@@ -66,6 +66,18 @@ models:
       - name: shipping_country_code
         data_type: string
         description: The country the order ships to, in upper case.
+      - name: shipping_city_id
+        data_type: string
+        description: Unique ID for the city the order ships to, the same for every order to it, such as DK-Aarhus. Null when the source gives no city.
+      - name: shipping_city
+        data_type: string
+        description: The city the order ships to, as the source writes it. Null when the source gives none.
+      - name: shipping_latitude
+        data_type: double precision
+        description: The latitude of the city in degrees, -90 to 90. Null when the source gives none.
+      - name: shipping_longitude
+        data_type: double precision
+        description: The longitude of the city in degrees, -180 to 180. Null when the source gives none.
       - name: financial_status
         data_type: string
         description: "Where the money stands. Values: 'paid', 'partially_refunded', 'refunded', 'voided' (cancelled before it was paid out)."

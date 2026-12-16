@@ -22,8 +22,12 @@ sections:
             - total_net_sales_excl_vat
           actions:
             - add_order_note
+            - follow_up_order
   - title: Notes and history
     blocks:
       - records:
           type: order_note
+          history: true
+      - records:
+          type: order_follow_up
           history: true

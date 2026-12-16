@@ -16,6 +16,7 @@ from metrics_book.init import COPIED, FOLDERS, MODEL_READMES, access_files
 from metrics_book.output import codes
 from metrics_book.output.refusal import Refusal, RefusalError
 from metrics_book.project import (
+    DEFAULT_PALETTE,
     ProjectError,
     parse_yaml,
     refuse_retired_assignments,
@@ -46,6 +47,7 @@ from metrics_book.templates.evaluator_exceptions import (
 from metrics_book.templates.fills import FILLS, add_fills, render_fills
 from metrics_book.templates.library import installed_templates
 from metrics_book.templates.lock import read_lock, sha256
+from metrics_book.templates.look import load_look
 from metrics_book.verify.roles import writing_roles
 
 
@@ -249,6 +251,14 @@ def check_root(root: Path) -> list[dict[str, object]]:
                 for key, source in template.files().items()
             }
         )
+        # The brand is the default or a template's own look, whole: stack.yml names
+        # exactly that look, and only then are its files expected.
+        looks = [look for template in templates if (look := load_look(template))]
+        worn = next((look for look in looks if look.worn_by(stack)), None)
+        if worn is not None:
+            digests.update(
+                {key: sha256(path.read_bytes()) for key, path in worn.files.items()}
+            )
         # mb domains sync writes the dbt groups of the declared domains; the file
         # is the project's own only as that exact text.
         if declared := load_domains(root):
@@ -263,6 +273,7 @@ def check_root(root: Path) -> list[dict[str, object]]:
             "jobs",
             "terms",
             "brand",
+            "palettes",
             "secrets",
         ):
             base = root / top
@@ -325,13 +336,33 @@ def check_root(root: Path) -> list[dict[str, object]]:
                 "Use warehouse: {type: duckdb, settings: {}} "
                 "or remove access/anonymous.yml.",
             )
-        if stack.get("brand", {}) != {}:
+        for relative in worn.files if worn is not None else ():
+            if not (root / relative).is_file():
+                refuse(
+                    "anonymous_not_sample_project",
+                    relative,
+                    "missing",
+                    "The installed sample template's look must be whole",
+                    "Run mb templates look ecommerce, or remove access/anonymous.yml.",
+                )
+        if worn is None and stack.get("brand", {}) != {}:
             refuse(
                 "anonymous_not_sample_project",
                 "brand",
                 "nondefault",
-                "Anonymous projects require the default brand",
-                "Remove brand from stack.yml or remove access/anonymous.yml.",
+                "Anonymous projects require the default brand "
+                "or the installed sample template's exact look",
+                "Run mb brand reset, then mb templates look ecommerce for the "
+                "sample's look, or remove access/anonymous.yml.",
+            )
+        if worn is None and stack.get("palette", DEFAULT_PALETTE) != DEFAULT_PALETTE:
+            refuse(
+                "anonymous_not_sample_project",
+                "palette",
+                "nondefault",
+                "Anonymous projects require the default palette "
+                "or the installed sample template's exact look",
+                "Remove palette from stack.yml or remove access/anonymous.yml.",
             )
         if "search" in stack:
             refuse(

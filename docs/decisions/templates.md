@@ -84,6 +84,31 @@ hub package entry, such as a `vars:` block or a seed path in `dbt_project.yml`.
 Then install gains an edit for it, recorded in the lock the way an entry is, and
 the table above gains a row.
 
+## A template's look is put on, never installed
+
+**`mb templates install` leaves the template's look out, and `mb templates look <id>`
+puts it on.** Real projects install the same template the public demo does, and a
+project's brand is its own. The look is `templates/<id>/look/`: `look.yml` with the
+`brand` and `palette` keys of stack.yml, and the files that go with them under
+`brand/` and `palettes/`.
+
+- The command refuses a project with a brand of its own and never overwrites a file.
+- Once put on, the look is the project's, as an item from `mb templates copy` is:
+  `templates.lock.yml` does not list it and removing the template keeps it.
+  `mb brand reset` takes it off and leaves the palette file and the font
+  licences, which a person deletes.
+- The public demo may wear this exact look or the default brand. The anonymous
+  check compares both, so the look had to ship in the wheel.
+- The check compares `palette:` and `palettes/` since the look shipped, which it
+  did not before. An anonymous project with a palette of its own now fails
+  `mb check`: it takes the look, or removes the palette. No migration does this,
+  because only the owner can say whether that project should stay open.
+- `examples/ecommerce` wears it, and a test compares the two byte for byte.
+- Fonts ship with their licence beside them. The sign-in picture is our own drawing.
+
+Stops being right when a template ships more than one look. Then the command takes
+the look's name.
+
 ## Layer rules: the schema from the folder, the materialization in the layer's yml
 
 **A model's schema is the name of its layer folder, and its materialization is
@@ -430,6 +455,23 @@ naming and glossary. The management overview uses a level 2 `step_chart`
 drawing because the built-in trend does not draw horizontal steps between
 observations. Queries remain in the built-in trend. The labelled script is a
 `blocks` template part, hashed in the lock and removed with its page.
+
+Three pages are there to act on, not only to read:
+
+| Page | What the reader decides and does |
+|---|---|
+| `products/reorder` | Chooses the weeks of stock to hold, sees what to order per product and saves the number |
+| `operations/deliveries` | Sees on a map which cities get late parcels, and opens a city at `operations/city/[city]` |
+| `operations/follow-ups` | Works through the failed and late orders and saves a status on each |
+
+They are pages and not HTML apps because an HTML app can neither save nor open
+another page. The planner is a `custom` block, `blocks/reorder_planner.js`: it
+works out the units per size, so a size that sold out is not hidden by the
+sizes that did not. An anonymous visitor reads all three. The host gives a
+custom block the names of the actions its reader may run, so the planner leaves
+out its Save button where the API would refuse the save. The map shows cities,
+not stores: the sample shop has three stores, too few to need a map. An order
+carries its city's centre and never an address.
 
 ## Removing the page application
 

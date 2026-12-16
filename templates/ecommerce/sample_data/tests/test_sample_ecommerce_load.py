@@ -27,6 +27,9 @@ MONEY = {
 # The columns and resources the redesigned template added, with their types.
 ADDED = {
     ("orders", "location_id"): "VARCHAR",
+    ("orders", "shipping_city"): "VARCHAR",
+    ("orders", "shipping_latitude"): "DOUBLE",
+    ("orders", "shipping_longitude"): "DOUBLE",
     ("returns", "resolution"): "VARCHAR",
     ("ad_spend", "platform_conversions"): "BIGINT",
     ("web_sessions", "sessions_with_purchase"): "BIGINT",

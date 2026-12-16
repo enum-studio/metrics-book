@@ -1280,6 +1280,103 @@ def test_a_metric_without_a_plan_metric_warns_on_the_column_the_others_share(
     assert str(warning["field"]).endswith(".aml:people.salary_cost")
 
 
+TEAMS = """\
+Model fct_teams {
+  type: 'table'
+  data_source_name: 'serve'
+  table_name: 'marts.fct_teams'
+  dimension team_id {
+    type: 'text'
+    definition: @sql {{ #SOURCE.team_id }};;
+  }
+}
+"""
+
+
+def team_project(
+    tmp_path: Path, team_pay: str, pay: str = "fct_payroll.total_salary"
+) -> Path:
+    """`salary_cost` sums a total per team that the dataset builds from its own
+    metric `pay`. The teams' mart holds no tagged column."""
+    root = plan_project(tmp_path, salary_cost="sum(fct_teams.team_pay)")
+    aml = root / "semantic/models/dim_customers.model.aml"
+    models = "  models: [fct_payroll, fct_plan]\n"
+    assert models in aml.read_text()
+    aml.write_text(
+        TEAMS
+        + aml.read_text().replace(
+            models,
+            "  models: [fct_payroll, fct_plan, fct_teams]\n"
+            "  dimension team_pay {\n    model: fct_teams\n    type: 'number'\n"
+            f"    definition: {team_pay} ;;\n  }}\n"
+            f"  metric pay {{\n    type: 'number'\n"
+            f"    definition: @aql {pay} ;;\n  }}\n",
+        )
+    )
+    (root / "records/annotation.yml").write_text(
+        "attach:\n  metrics: any\n  date: range\n"
+        "  narrow_by: [fct_teams.team_pay]\n"
+        "fields:\n  - { name: text, type: text, required: true }\n"
+        "edit: own\n"
+    )
+    return root
+
+
+def test_a_metric_hides_no_column_of_the_same_name(tmp_path: Path) -> None:
+    root = team_project(tmp_path, "@aql pay", pay="count(fct_payroll.employee)")
+    models = root / "transform/models/shop.yml"
+    with models.open("a") as written:
+        written.write(
+            "  - name: fct_teams\n    columns:\n      - name: pay\n"
+            "        data_type: numeric\n        meta: { policy_tags: [salary] }\n"
+        )
+
+    assert any(
+        "salary_cost carries" in str(each["what"]) for each in targets_untagged(root)
+    )
+
+
+@pytest.mark.parametrize(
+    ("team_pay", "pay", "warned"),
+    [
+        (
+            "@aql pay | dimensionalize(fct_teams.team_id)",
+            "fct_payroll.total_salary",
+            True,
+        ),
+        # A metric of nothing tagged brings nothing.
+        (
+            "@aql pay | dimensionalize(fct_teams.team_id)",
+            "count(fct_payroll.employee)",
+            False,
+        ),
+        # In SQL on the model's table a bare word is a column.
+        ("@sql pay", "fct_payroll.total_salary", False),
+        # Two fields that name each other end, with what they read.
+        (
+            "@aql pay | dimensionalize(fct_teams.team_id)",
+            "fct_payroll.total_salary + sum(fct_teams.team_pay)",
+            True,
+        ),
+    ],
+)
+def test_a_dataset_s_dimension_reads_the_metric_it_names(
+    tmp_path: Path, team_pay: str, pay: str, warned: bool
+) -> None:
+    found = by_code(team_project(tmp_path, team_pay, pay))
+
+    targets = [
+        each["value"]
+        for each in found.get(codes.POLICY_TAGS_TARGET_UNTAGGED, [])
+        if "salary_cost carries" in str(each["what"])
+    ]
+    narrowed = [
+        each["value"] for each in found.get(codes.POLICY_TAGS_NARROW_BY_TAGGED, [])
+    ]
+    assert targets == (["fct_plan.target_value"] if warned else [])
+    assert narrowed == (["fct_teams.team_pay"] if warned else [])
+
+
 def test_the_suggested_column_passes_the_whole_check(
     repo_root: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

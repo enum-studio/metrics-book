@@ -69,7 +69,7 @@ metric total_net_sales_excl_vat {
 }
 ```
 
-`mb check` checks section order, links, tags and naming. When another metric shares a word of the label, **When to use** must link at least one of those metrics with `[[metric_key]]`. **Formula** must link every metric referenced by bare key in the AQL. Keep aliases in **Also called**. `mb fmt` moves a legacy "Also called ..." sentence from **Definition** into that section.
+`mb check` checks section order, links, tags and naming. When another metric shares a word of the label, **When to use** must link at least one of those metrics with `[[metric_key]]`. **Formula** must link every metric referenced by bare key in the AQL. Keep aliases in **Also called**. A name points at one metric, so `mb check` refuses an alias that another visible metric has as its alias, label or key. The same holds between fields. `mb fmt` moves a legacy "Also called ..." sentence from **Definition** into that section.
 
 Metric descriptions support paragraphs, lists, bold text, inline code and metric links. Self links, headings, raw HTML and images are refused. Metric links use unique project-wide keys, so renaming a label keeps links working. The Catalog shows calculation dependencies and mentions, and filters links by the viewer's access. Use the complete section and tag rules pinned in your project for the version you run. [Standards](/docs/reference/standards/)
 

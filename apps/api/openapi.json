@@ -43201,6 +43201,10 @@
                       },
                       "type": "array"
                     },
+                    "layout": {
+                      "const": "fill",
+                      "type": "string"
+                    },
                     "metric_descriptors": {
                       "additionalProperties": false,
                       "properties": {
@@ -50448,6 +50452,26 @@
                 "schema": {
                   "additionalProperties": false,
                   "properties": {
+                    "actions": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "confirm": {
+                            "type": "boolean"
+                          },
+                          "label": {
+                            "type": "string"
+                          },
+                          "name": {
+                            "pattern": "^(?!\\.+$)[\\w.-]{1,128}$",
+                            "type": "string"
+                          }
+                        },
+                        "required": ["name", "label", "confirm"],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
                     "brand": {
                       "additionalProperties": false,
                       "properties": {
@@ -50463,6 +50487,15 @@
                     },
                     "html": {
                       "type": "string"
+                    },
+                    "link": {
+                      "type": "string"
+                    },
+                    "links": {
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": "array"
                     },
                     "path": {
                       "type": "string"

@@ -97,6 +97,8 @@ class Order:
     financial_status: str = "paid"
     fulfillment_status: str = "unfulfilled"
     location_id: str | None = None
+    city: str = ""
+    city_centre: tuple[float, float] = (0.0, 0.0)
     identified: bool = True
 
     @property
@@ -391,6 +393,7 @@ def store_visits(
 def order_rows(orders: list[Order]) -> list[dict[str, Any]]:
     rows = []
     for o in orders:
+        latitude, longitude = o.city_centre
         total = o.total_price
         if o.cancelled_at is not None or o.paid_in_cash:
             fee = 0
@@ -413,6 +416,9 @@ def order_rows(orders: list[Order]) -> list[dict[str, Any]]:
                 "landing_utm_campaign": campaign,
                 "currency": "EUR",
                 "shipping_country_code": o.country,
+                "shipping_city": o.city,
+                "shipping_latitude": latitude,
+                "shipping_longitude": longitude,
                 "financial_status": o.financial_status,
                 "fulfillment_status": o.fulfillment_status,
                 "cancelled_at": o.cancelled_at,

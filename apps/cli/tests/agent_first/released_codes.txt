@@ -379,6 +379,7 @@ pages.export_not_yet
 pages.export_off
 pages.figure_label
 pages.figure_repeated
+pages.fill_layout
 pages.filter_conflict
 pages.filter_repeated
 pages.hint_needs_title
@@ -555,6 +556,8 @@ remote.unauthenticated
 remote.unavailable
 remote.url
 report.preview.attributes
+report.unknown_action
+report.unknown_page
 repository.not_found
 rollback_before_upgrade
 run.failed
@@ -600,6 +603,7 @@ semantic.importance_required
 semantic.moves_with_form
 semantic.moves_with_repeated
 semantic.moves_with_twice
+semantic.name_shared
 semantic.raw_sql_reads_beyond_arguments
 semantic.read_it_by_unknown
 semantic.section_aliases

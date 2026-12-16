@@ -166,6 +166,7 @@ and add a line under Changes. Do not delete the row.
 | `semantic.moves_with_form` | current |
 | `semantic.moves_with_repeated` | current |
 | `semantic.moves_with_twice` | current |
+| `semantic.name_shared` | current |
 | `semantic.raw_sql_reads_beyond_arguments` | current |
 | `semantic.read_it_by_unknown` | current |
 | `semantic.section_aliases` | current |
@@ -461,6 +462,7 @@ and add a line under Changes. Do not delete the row.
 | `ops.write_uncertain` | current |
 | `pages.entity_parameter` | current |
 | `pages.app_guide_too_long` | current |
+| `pages.fill_layout` | current |
 | `pages.area_too_long` | current |
 | `pages.book_group_repeated` | current |
 | `pages.book_too_long` | current |
@@ -595,6 +597,8 @@ and add a line under Changes. Do not delete the row.
 | `perf_rules_stale` | current |
 | `remote.url` | current |
 | `report.preview.attributes` | current |
+| `report.unknown_action` | current |
+| `report.unknown_page` | current |
 | `repository.not_found` | current |
 | `secrets.already_set` | current |
 | `secrets.backup_keygen_required` | current |
@@ -1106,6 +1110,13 @@ owner and decides access; a label never does (`docs/decisions/access.md`).
 
 ## Changes
 
+- 2026-12-16: `pages.fill_layout` added. A page with `layout: fill` fills the window
+  with one `custom` block, so it holds no other block or section, no section
+  title, no hint but the page's own, and no `width`.
+- 2026-12-16: `semantic.name_shared` added. `mb check` refuses an **Also called**
+  name that two visible metrics share, or that is another visible metric's label
+  or key, and the same for the **Aliases** of two visible fields. The finding
+  lists every metric or field that has the name.
 - 2026-12-16: `semantic.ai_context_unread` added, a warning. anfra accepts
   `ai_context` and nothing reads it; the warning names the description section
   for the note.
@@ -1353,6 +1364,7 @@ Metric reading metadata refuses these forms:
 | semantic.section_form | Write nonempty sections once, in their documented order. |
 | semantic.section_generated | Remove the section because it is generated. |
 | semantic.section_aliases | Separate plain alias names with commas. |
+| semantic.name_shared | Give each **Also called** name to one visible metric in the project, and each of the **Aliases** to one visible field. It may not be another one's label or key either. That holds for fields of the same name on two models too: keep the aliases on one of them, usually the dimension table's. Case, character width and outer spaces do not tell names apart. |
 | semantic.section_comparison | Link a metric in every comparison sentence. |
 | semantic.section_link_unknown | Use an existing dimension or term. The finding suggests the nearest name. |
 | semantic.section_missing | A warning, not a refusal: write the listed sections of a critical or high importance metric. |
