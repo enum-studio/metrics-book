@@ -263,10 +263,11 @@ header:
   facts:                                   # one to six, in this order
     - orders.sales_channel
     - {dimension: orders.order_created_date, label: Ordered}
-    - {metric: total_net_sales_excl_vat, label: Net sales}
+    - {dimension: orders.order_total_incl_vat, label: Total incl VAT}
 ```
 
-- A dimension shows the entity's own value, whatever the period and filters. A metric shows its value for the Page's period and filters.
+- A dimension shows the entity's own value, whatever the period and filters. A metric, written `{metric: total_net_sales_excl_vat, label: Net sales}`, shows its value for the Page's period and filters.
+- Something that happens once, such as an order, takes its amount from a dimension. A metric there says "No value" when the order falls outside the period.
 - `label` is at most 24 characters. Without one, the field's own label stands there.
 - The tabs of an entity page show its header, so write it once, on the Page the tabs belong to.
 - Metrics Book finds the dataset that holds the dimensions. Name it with `dataset:` when several do.

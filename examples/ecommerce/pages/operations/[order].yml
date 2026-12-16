@@ -10,11 +10,8 @@ header:
     - fct_orders_base__orders.sales_channel
     - dimension: fct_orders_base__orders.order_created_date
       label: Ordered
-    - metric: total_net_sales_excl_vat
-      label: Net sales
-filters:
-  - period
-  - compare
+    - dimension: fct_orders_base__orders.order_total_incl_vat_eur
+      label: "Total incl VAT, EUR"
 sections:
   - title: Order
     blocks:

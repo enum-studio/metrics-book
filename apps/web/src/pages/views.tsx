@@ -370,7 +370,7 @@ function TabRow({
                     apply(tab.values);
                   }}
                 >
-                  {tab.name}
+                  <span className="view-name">{tab.name}</span>
                 </button>
                 {editable && (
                   <button
