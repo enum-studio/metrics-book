@@ -2296,6 +2296,14 @@ Crossing: authorization questions, the api's reads and writes.
   starting a download. The server's fixed `query-result.csv` header stays;
   no report input selects that header. The host's existing CSP permits the
   same-origin fetch and download. The report frame's CSP is unchanged.
+- The report host turns the SDK's `or` filter, its cross-filter, into one AQL
+  condition before the API sees it. Report code wrote that filter, so the host
+  accepts only a plain field name, three operators, dates and numbers in their
+  own grammar, and text escaped as a JSON string. It refuses the rest. This
+  keeps a picked value from changing the condition. It is not an access
+  boundary: report code can already send any AQL condition. The API still
+  refuses `or` filters, and it decides, scans, proves and audits the condition
+  like any other.
 - A CSV read asks Cerbos for `query`; there is no separate export permission.
 - A separate four-connection result pool serves writers and readers. CSV
   admits one stream per principal and two per deployment, refusing excess
@@ -7011,7 +7019,7 @@ guard in Phase 7.
     misparses, for the writer and the lister alike. A step already had anfra's
     DuckDB parse its Parquet, in the same read-only container; the native file
     reader is other code in the same library. The worker's checks run on the
-    pinned DuckDB 1.5.6, the version anfra 0.25.1 runs too. The file is in
+    pinned DuckDB 1.5.6, the version anfra 0.26.0 runs too. The file is in
     DuckDB's 1.5 format, and a test refuses a format newer than the version
     anfra's probe recorded.
   - The record holds the copy's size and SHA-256, worked out over the bytes the
