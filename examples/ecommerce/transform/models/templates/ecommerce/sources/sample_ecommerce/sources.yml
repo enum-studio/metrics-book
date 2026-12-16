@@ -250,20 +250,6 @@ sources:
             description: >
               The country the order ships to, in upper case. Values: 'DK', 'SE',
               'DE', 'NL'.
-          - name: shipping_city
-            data_type: string
-            description: >
-              The city the order ships to. A store order has the city of its store.
-          - name: shipping_latitude
-            data_type: double
-            description: >
-              The latitude of the city's centre in degrees, never the customer's
-              address.
-          - name: shipping_longitude
-            data_type: double
-            description: >
-              The longitude of the city's centre in degrees, never the customer's
-              address.
           - name: financial_status
             data_type: string
             description: >

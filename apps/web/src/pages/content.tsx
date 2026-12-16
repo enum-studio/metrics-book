@@ -46,7 +46,7 @@ import { PageFailureNotices } from "./failures";
 import "./dashboard.css";
 import "./guide.css";
 import "./print.css";
-import "./app-page.css";
+import "./fill-page.css";
 
 const SPAN = {
   full: "lg:col-span-6",
@@ -535,9 +535,9 @@ function PageBody({
           : [],
       )
     : [];
-  // The app fills the screen on the live page alone: an export, Present and a
+  // The block fills the window on the live page alone: an export, Present and a
   // preview have no window to fill, and draw it at its own height.
-  const app = dashboard && page.layout === "app";
+  const fill = dashboard && page.layout === "fill";
   const title = guide ? (
     <>
       {eyebrow !== undefined && (
@@ -562,7 +562,7 @@ function PageBody({
     <>
       {print !== null && <PrintLogo theme={theme} />}
       <div className="page-title-line flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
-        <PageTitle page={page} subtitle={app ? page.subtitle : undefined}>
+        <PageTitle page={page} subtitle={fill ? page.subtitle : undefined}>
           <h1 className="page-title">
             {tabs !== undefined && page.family !== null
               ? page.family.title
@@ -577,7 +577,7 @@ function PageBody({
           <strong title={parameter.value}>{parameter.value}</strong>
         </p>
       )}
-      {page.subtitle !== "" && !app && (
+      {page.subtitle !== "" && !fill && (
         <p className="page-note">{page.subtitle}</p>
       )}
       {readingTime(page.reading_minutes) !== null && (
@@ -599,7 +599,9 @@ function PageBody({
           data-print={print === null ? undefined : ""}
         >
           {guide && <OnThisPage entries={contents} folded={false} />}
-          <div className={guide ? "guide-main" : app ? "app-page" : "contents"}>
+          <div
+            className={guide ? "guide-main" : fill ? "fill-page" : "contents"}
+          >
             <span hidden data-export-filters>
               {[
                 `${sentence(filters.period)}: ${filters.range.start} to ${filters.range.end}`,
@@ -618,10 +620,10 @@ function PageBody({
               ].join("; ")}
             </span>
             <header
-              data-dashboard-heading={dashboard && !app ? "" : undefined}
+              data-dashboard-heading={dashboard && !fill ? "" : undefined}
               className={
-                app
-                  ? "app-bar"
+                fill
+                  ? "fill-bar"
                   : controls === undefined
                     ? "mb-(--density-gap)"
                     : "mb-(--density-gap) flex min-w-0 flex-wrap items-start justify-between gap-2"
@@ -629,19 +631,19 @@ function PageBody({
             >
               <div
                 className={
-                  app
-                    ? "app-title"
+                  fill
+                    ? "fill-title"
                     : "min-w-0 grow basis-[min(100%,18rem)] [overflow-wrap:anywhere]"
                 }
               >
                 {title}
               </div>
               {headerActions}
-              {app && tabs}
-              {app && controls}
+              {fill && tabs}
+              {fill && controls}
             </header>
-            {!app && tabs}
-            {!app && controls}
+            {!fill && tabs}
+            {!fill && controls}
             {waiting}
             {waiting === undefined && selectedSections.length === 0 && (
               <EmptyState title="This page has no sections">

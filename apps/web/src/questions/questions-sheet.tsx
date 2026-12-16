@@ -1,24 +1,32 @@
 import { useQuery } from "@tanstack/react-query";
+import { Link, useLocation, useNavigate } from "@tanstack/react-router";
 import { MessageCircleQuestionMark } from "lucide-react";
-import { useRef, useState } from "react";
 import type { ResourceRef } from "../shell/resource-kind";
 import { SideSheet } from "../shell/side-sheet";
 import { resourceCountQuery } from "./data";
-import { QuestionsSection, questionKind } from "./questions-section";
+import {
+  QUESTIONS_SECTION,
+  questionKind,
+  QuestionsSection,
+} from "./questions-section";
 
 /**
- * The Questions section behind a button, for a screen with nothing under it
- * to hold the section: an app that fills its page. It shows with no question
- * too, since it is the only way to ask one there.
+ * The Questions section behind a button, for a screen with nothing under it to
+ * hold the section: a block that fills its page. The address's `#questions`
+ * opens it, as it goes to the section elsewhere, so a link to the questions
+ * works on both and Back closes it. The button shows with no question too,
+ * since it is the only way to ask one there.
  */
-export function QuestionsButton(props: ResourceRef) {
+export function QuestionsSheet(props: ResourceRef) {
   const kind = questionKind(props.kind);
-  const button = useRef<HTMLButtonElement>(null);
-  const [open, setOpen] = useState(false);
   const count = useQuery({
     ...resourceCountQuery(kind ?? "metric", props.target),
     ...(kind === null ? { enabled: false } : {}),
   });
+  const open = useLocation({
+    select: ({ hash }) => hash === QUESTIONS_SECTION,
+  });
+  const navigate = useNavigate();
   if (kind === null) return null;
   const total =
     count.data === undefined
@@ -26,29 +34,33 @@ export function QuestionsButton(props: ResourceRef) {
       : count.data.open + count.data.answered + count.data.verified;
   return (
     <>
-      <button
-        ref={button}
-        type="button"
+      <Link
+        to="."
+        search
+        hash={QUESTIONS_SECTION}
+        resetScroll={false}
         className="mb-button"
         data-questions-button
         aria-haspopup="dialog"
-        aria-expanded={open}
         aria-label={total === 0 ? "Questions" : `Questions, ${String(total)}`}
         title={`Questions about ${props.label}`}
-        onClick={() => {
-          setOpen(true);
-        }}
       >
         <MessageCircleQuestionMark size={16} aria-hidden="true" />
         {total > 0 && total}
-      </button>
+      </Link>
       {open && (
         <SideSheet
           label={`Questions about ${props.label}`}
           heading={props.label}
-          opener={button.current}
+          opener={null}
           onClose={() => {
-            setOpen(false);
+            void navigate({
+              to: ".",
+              search: true,
+              hash: "",
+              replace: true,
+              resetScroll: false,
+            });
           }}
         >
           <QuestionsSection {...props} />

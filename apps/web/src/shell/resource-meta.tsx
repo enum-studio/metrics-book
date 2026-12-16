@@ -1,4 +1,4 @@
-import { QuestionsButton } from "../questions/questions-button";
+import { QuestionsSheet } from "../questions/questions-sheet";
 import { QuestionsChip } from "../questions/questions-chip";
 import { SaveButton } from "../saved/save-button";
 import { UsageChip } from "../usage/usage-chip";
@@ -21,7 +21,7 @@ export function ResourceChips({
       {USAGE_KINDS.has(props.kind) && <UsageChip {...props} />}
       {QUESTION_KINDS.has(props.kind) &&
         (questions === "sheet" ? (
-          <QuestionsButton {...props} />
+          <QuestionsSheet {...props} />
         ) : (
           <QuestionsChip {...props} />
         ))}

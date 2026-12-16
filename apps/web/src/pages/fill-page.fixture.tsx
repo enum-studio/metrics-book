@@ -20,22 +20,30 @@ import { brandQuery, parseBrand } from "../shell/brand";
 import { DEFAULT_LOOK } from "../shell/brand-look.fixture";
 import { meQuery } from "../shell/theme";
 import { viewingQuery } from "../shell/viewing";
-import script from "./app-page.sample.js?raw";
+import script from "./fill-page.sample.js?raw";
 import emitted from "./blocks/custom/look.fixture.json";
 import { pageQuery, shellQuery, type Page, type Shell } from "./data";
+import { entitiesQuery, entityQuery } from "./entity";
 import { viewsQuery } from "./views";
 import "../styles.css";
 
 /*
- * A page whose app fills the screen, drawn by the app's own router from
+ * A page whose block fills the window, drawn by the app's own router from
  * answers already in the cache. `?case=` picks the page: `box` is the same
  * block on an ordinary page, `tabs` a family, `needed` one that waits for a
- * filter, and `bare` one with nothing to filter. Only
- * app-page-browser.test.ts serves it.
+ * filter, `bare` one with nothing to filter, `long` one with a long title and
+ * an alert to set, `entity` one for a product, and `gone` one whose block the
+ * reader may not see. Only fill-page-browser.test.ts serves it.
  */
 const ASKED = new URLSearchParams(location.search);
 const CASE = ASKED.get("case") ?? "app";
-const PATH = "products/explorer";
+const PATH = CASE === "entity" ? "products/fjord-coat" : "products/explorer";
+const PRODUCT = {
+  name: "product",
+  dimension: "shop.product",
+  value: "fjord-coat",
+  choices: { dataset: "shop", label: null },
+};
 
 const SHELL: Shell = {
   guides: [],
@@ -67,7 +75,7 @@ const SHELL: Shell = {
 };
 const PAGE: Page = {
   path: PATH,
-  title: "Products",
+  title: CASE === "long" ? "Product performance by season" : "Products",
   family:
     CASE === "tabs"
       ? {
@@ -81,7 +89,7 @@ const PAGE: Page = {
   subtitle:
     "Every product, what it sells and how often it comes back. Open one to see its year.",
   kind: "dashboard",
-  ...(CASE === "box" ? {} : { layout: "app" }),
+  ...(CASE === "box" ? {} : { layout: "fill" }),
   filters: CASE === "bare" ? [] : ["period", "compare", "country"],
   ...(CASE === "needed" && {
     filter_definitions: SHELL.filters.map((filter) =>
@@ -90,22 +98,28 @@ const PAGE: Page = {
         : filter,
     ),
   }),
-  parameter: null,
-  sections: [
-    {
-      blocks: [
-        {
-          custom: {
-            script: "products",
-            datasets: [],
-            height: 820,
-            code: { text: script, sha256: "0".repeat(64) },
+  parameter: CASE === "entity" ? PRODUCT : null,
+  sections:
+    CASE === "gone"
+      ? []
+      : [
+          {
+            blocks: [
+              {
+                custom: {
+                  script: "products",
+                  datasets: [],
+                  height: 820,
+                  ...(CASE === "long" && {
+                    metrics: [{ metric: "net_sales", dataset: "shop" }],
+                  }),
+                  code: { text: script, sha256: "0".repeat(64) },
+                },
+              },
+            ],
           },
-        },
-      ],
-    },
-  ],
-  exports: ["present", "pdf"],
+        ],
+  exports: CASE === "long" ? ["pdf"] : ["present", "pdf"],
   csv: true,
 };
 
@@ -165,6 +179,23 @@ client.setQueryData(resourceQuestionsQuery("page", PATH).queryKey, {
 client.setQueryData(verifiedAnswersQuery("page", PATH).queryKey, {
   answers: [],
 });
+client.setQueryData(entityQuery(PRODUCT, PRODUCT.value).queryKey, {
+  entities: [{ key: PRODUCT.value, name: "Fjord coat, sand" }],
+  cut: false,
+  masked: false,
+});
+client.setQueryData(
+  entitiesQuery({ ...PRODUCT, name: "country", dimension: "shop.country" })
+    .queryKey,
+  {
+    entities: Array.from({ length: 50 }, (_, at) => ({
+      key: `Country ${String(at + 1)}`,
+      name: `Country ${String(at + 1)}`,
+    })),
+    cut: false,
+    masked: false,
+  },
+);
 client.setQueryData(viewsQuery(PATH).queryKey, { views: [] });
 client.setQueryData(savedStateQuery("page", PATH).queryKey, {
   pinned: false,

@@ -13,7 +13,7 @@ from metrics_book.semantic_rules.rules import metric_sections, tags_of
     ("areas", "expected_count"),
     [
         (("sales", "profit", "returns"), 53),
-        (("marketing", "customers", "inventory", "operations", "site"), 64),
+        (("marketing", "customers", "inventory", "operations", "site"), 63),
     ],
 )
 def test_template_explains_how_to_read_every_metric(

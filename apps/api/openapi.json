@@ -42873,7 +42873,7 @@
                       "type": "array"
                     },
                     "layout": {
-                      "const": "app",
+                      "const": "fill",
                       "type": "string"
                     },
                     "metric_descriptors": {

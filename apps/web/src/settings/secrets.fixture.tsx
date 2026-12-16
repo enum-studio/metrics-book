@@ -1,10 +1,4 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import {
-  createRootRoute,
-  createRoute,
-  createRouter,
-  RouterProvider,
-} from "@tanstack/react-router";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { vi } from "vitest";
@@ -12,7 +6,6 @@ import { api } from "../api/client";
 import type { Account } from "../api/account-reference";
 import type { components } from "../api/schema";
 import { meQuery } from "../shell/theme";
-import { secretsSearch } from "../url-state";
 import Secrets from "./secrets";
 
 // Made-up names, hints and dates for the Secrets page's tests. No value of any
@@ -203,40 +196,14 @@ export type Answers = {
   me?: Account;
   list?: List | Refusal;
   hints?: { hints: Hints } | Refusal;
-  /** What the address opens with, such as "?type=syncs". */
-  search?: string;
 };
-
-/** The page at its own address, with the router's ids but none of the shell. */
-function secretsRouter() {
-  const root = createRootRoute();
-  const shell = createRoute({ getParentRoute: () => root, id: "shell" });
-  const notree = createRoute({ getParentRoute: () => shell, id: "notree" });
-  const page = createRoute({
-    getParentRoute: () => notree,
-    path: "settings/secrets",
-    validateSearch: secretsSearch,
-    component: Secrets,
-  });
-  return createRouter({
-    routeTree: root.addChildren([
-      shell.addChildren([notree.addChildren([page])]),
-    ]),
-  });
-}
 
 const container = document.createElement("div");
 let root: Root | undefined;
 let eject: (() => void) | undefined;
 
 /** The Secrets page as `me` sees it, with the api answering as given; returns the paths it asked. */
-export async function showSecrets({
-  me = ME,
-  search = "",
-  ...answers
-}: Answers = {}) {
-  vi.stubGlobal("scrollTo", () => undefined);
-  history.replaceState(null, "", `/settings/secrets${search}`);
+export async function showSecrets({ me = ME, ...answers }: Answers = {}) {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   vi.stubGlobal("matchMedia", () => ({ matches: false }));
   vi.useFakeTimers({ toFake: ["Date"] });
@@ -264,14 +231,12 @@ export async function showSecrets({
   document.body.append(container);
   root = createRoot(container);
   const mounted = root;
-  const router = secretsRouter();
-  await act(async () => {
+  act(() => {
     mounted.render(
       <QueryClientProvider client={client}>
-        <RouterProvider router={router as never} />
+        <Secrets />
       </QueryClientProvider>,
     );
-    await router.load();
   });
   // The answers arrive over a few turns; stop when nothing is loading.
   for (let turn = 0; turn < 50; turn++) {
@@ -281,29 +246,6 @@ export async function showSecrets({
     if (container.querySelector("[data-loading]") === null) break;
   }
   return { asked, answers, client, container, unmount };
-}
-
-/** Opens the panel of the secret `name`, as a click on its row does. */
-export function openSecret(name: string) {
-  const row = document.getElementById(`secret-${name}`);
-  if (!row) throw new Error(`Missing row ${name}`);
-  act(() => {
-    row.click();
-  });
-  const panel = document.querySelector<HTMLElement>("dialog");
-  if (!panel) throw new Error(`No panel for ${name}`);
-  return panel;
-}
-
-/** Picks a type in the filter; "" is every type. */
-export async function chooseType(value: string) {
-  const select = container.querySelector("select");
-  if (!select) throw new Error("Missing the type filter");
-  await act(async () => {
-    select.value = value;
-    select.dispatchEvent(new Event("change", { bubbles: true }));
-    await new Promise((resolve) => setTimeout(resolve, 5));
-  });
 }
 
 export async function unmount() {
@@ -321,7 +263,6 @@ export function closeSecrets() {
   eject?.();
   eject = undefined;
   container.remove();
-  history.replaceState(null, "", "/");
   vi.useRealTimers();
   vi.unstubAllGlobals();
 }

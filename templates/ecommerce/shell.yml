@@ -17,13 +17,10 @@ groups:
   - name: Operational
     pages:
       - operations/orders
-      - { page: operations/follow-ups, icon: clipboard-list }
       - operations/performance
-      - { page: operations/deliveries, icon: map-pin }
       - products/overview
       - { page: "products/[product]", icon: package }
       - products/inventory
-      - { page: products/reorder, icon: shopping-cart }
       - products/merchandising
   - name: Metrics Book
     book: true
@@ -33,8 +30,6 @@ groups:
 filters:
   - name: channel
     dimension: fct_orders_base__orders.channel
-  - name: delivery
-    dimension: fct_orders_base__orders.delivery_status
 home:
   metrics:
     - ecommerce_sales.total_net_sales_excl_vat

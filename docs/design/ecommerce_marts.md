@@ -170,7 +170,7 @@ live in `transform/sample_models/`. They do not require that raw source shape.
 
 | Package | Raw tables it stages | Marts |
 |---|---|---|
-| `orders_base` | `orders` and its `discount_codes` JSON list, `order_lines`, `refunds` and its `refund_lines` JSON list, `returns`, `fulfillments` | `fct_orders_base__orders`, `fct_orders_base__order_lines`, `fct_orders_base__order_costs`, `fct_orders_base__refund_lines`, `fct_orders_base__returns`, `fct_orders_base__customer_months`, `dim_orders_base__shipping_cities` |
+| `orders_base` | `orders` and its `discount_codes` JSON list, `order_lines`, `refunds` and its `refund_lines` JSON list, `returns`, `fulfillments` | `fct_orders_base__orders`, `fct_orders_base__order_lines`, `fct_orders_base__order_costs`, `fct_orders_base__refund_lines`, `fct_orders_base__returns`, `fct_orders_base__customer_months` |
 | `products_base` | `products`, `variants` | `dim_products_base__products`, `dim_products_base__variants` |
 | `customers_base` | `customers` | `dim_customers_base__customers` |
 | `marketing_base` | `ad_spend` | `fct_marketing_base__ad_spend` |
@@ -404,7 +404,6 @@ time; hours run to the first parcel.
 | `landing_utm_source`, `landing_utm_medium`, `landing_utm_campaign` | varchar | As in staging. |
 | `is_ad_order` | bool | Term. |
 | `shipping_country_code`, `financial_status`, `fulfillment_status` | varchar | As in staging. |
-| `shipping_city_id` | varchar | Joins `dim_orders_base__shipping_cities`. Null when the source gives no city. |
 | `is_cancelled_order` | bool | Term. |
 | `order_cancelled_timestamp`, `cancellation_reason` | ts, varchar | Null unless cancelled. |
 | `has_discount_code` | bool | At least one code, of any type. |
@@ -414,7 +413,6 @@ time; hours run to the first parcel.
 | `is_repeat_customer` | bool | Term. The customer's second order came within 90 days of the first. Same on every order of the customer. |
 | `time_to_ship_in_hours` | double | Null when nothing has shipped. |
 | `is_delivered_order`, `is_delivered_on_time` | bool | False when nothing has shipped. `is_delivered_on_time` is the term On time. |
-| `delivery_status` | varchar | `failed`, `on_time`, `late`, `on_the_way` or `no_parcel`. A failed parcel wins over the rest. |
 | `shipping_price_excl_vat_eur`, `shipping_refunds_excl_vat_eur` | money | What the customer paid for shipping and what was paid back, with VAT removed at the order's rate, the rate on its lines (every line of an order has the same one). 0 for a refund when there is none. |
 | `transaction_fee_excl_vat_eur` | money | |
 
@@ -511,18 +509,6 @@ the data.
 Unit tests: orders in January and March give a February row with no order; the
 customer stays recent for 365 days after an order and not after; a cancelled
 order counts for neither flag.
-
-**`dim_orders_base__shipping_cities`**: one row per city that orders ship to,
-test orders left out.
-
-| Column | Type | Meaning |
-|---|---|---|
-| `shipping_city_id` | varchar | Primary key: the country code, a hyphen and the city, such as `DK-Aarhus`. |
-| `shipping_city`, `shipping_country_code` | varchar | As in staging. |
-| `latitude`, `longitude` | double | The average place of the city's orders, rounded to two decimals, about a kilometre, so no address shows. Null when the orders have no coordinates. |
-
-Unit tests: two orders to one city give one row at their average; a test order
-and an order with no city give none.
 
 ## products_base
 
@@ -958,7 +944,6 @@ built from two marts relates both through `dim_ecommerce_high_level__dates` or
 | `inventory_turnover_ratio` | total cost of goods sold / the same average stock value |
 | `median_time_to_ship_in_hours` | orders: median `time_to_ship_in_hours`, went ahead |
 | `on_time_delivery_rate` | orders: count where `is_delivered_on_time` / count where `is_delivered_order` |
-| `late_delivery_rate` | orders: count where `is_delivered_order` less count where `is_delivered_on_time` / count where `is_delivered_order` |
 | `complaint_rate` | complaints: count `complaint_id` / number of orders |
 
 ## Reconciliation

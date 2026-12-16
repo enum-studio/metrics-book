@@ -1,5 +1,5 @@
 /* global document */
-// A sample app for app-page-browser.test.ts: a list of made-up products with a
+// A sample app for fill-page-browser.test.ts: a list of made-up products with a
 // search, and a product that opens over it. It scrolls inside its own frame.
 const NAMES = [
   "Fjord coat",

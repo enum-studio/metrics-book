@@ -23205,7 +23205,7 @@ export interface operations {
             kind: "dashboard" | "guide";
             labels?: string[];
             /** @constant */
-            layout?: "app";
+            layout?: "fill";
             metric_descriptors?: {
               items: {
                 [key: string]: {

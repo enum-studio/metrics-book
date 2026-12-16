@@ -342,24 +342,6 @@ def test_stores_convert_about_a_fifth_of_their_visits_and_most_on_saturday(
     assert max(conversion, key=conversion.__getitem__) == 5
 
 
-def test_parcels_to_the_slow_cities_are_late_about_three_times_as_often(
-    rows: Rows,
-) -> None:
-    from sample_ecommerce.cities import SLOW_CITIES
-
-    city = {o["order_id"]: o["shipping_city"] for o in rows["orders"]}
-    arrived: Counter[bool] = Counter()
-    late: Counter[bool] = Counter()
-    for parcel in rows["fulfillments"]:
-        if parcel["status"] != "delivered":
-            continue
-        slow = city[parcel["order_id"]] in SLOW_CITIES
-        arrived[slow] += 1
-        late[slow] += parcel["delivered_at"].date() > parcel["promised_delivery_date"]
-    shares = {slow: late[slow] / arrived[slow] for slow in arrived}
-    assert 2.2 <= shares[True] / shares[False] <= 4.5
-
-
 def first_orders(rows: Rows) -> list[dict[str, Any]]:
     """Each identified customer's first order that went ahead."""
     seen: set[str] = set()

@@ -123,17 +123,12 @@ def test_example_pages_keep_their_paths_and_documents(tmp_path: Path) -> None:
         "management/profit/by-market",
         "management/retention",
         "operations/[order]",
-        "operations/city/[city]",
-        "operations/city/[city]/orders",
-        "operations/deliveries",
-        "operations/follow-ups",
         "operations/orders",
         "operations/performance",
         "products/[product]",
         "products/inventory",
         "products/merchandising",
         "products/overview",
-        "products/reorder",
     }
     for page in loaded:
         assert page.document == yaml.safe_load(

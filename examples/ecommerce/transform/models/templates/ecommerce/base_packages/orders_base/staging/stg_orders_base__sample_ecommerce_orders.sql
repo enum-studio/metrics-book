@@ -17,11 +17,6 @@ with
             landing_utm_campaign,
             upper(currency) as currency_code,
             upper(shipping_country_code) as shipping_country_code,
-            {{ dbt.concat(["upper(shipping_country_code)", "'-'", "shipping_city"]) }}
-            as shipping_city_id,
-            shipping_city,
-            shipping_latitude,
-            shipping_longitude,
             lower(financial_status) as financial_status,
             lower(fulfillment_status) as fulfillment_status,
             {{ utc_timestamp("cancelled_at") }} as order_cancelled_timestamp,

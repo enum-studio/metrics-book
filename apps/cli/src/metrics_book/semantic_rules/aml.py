@@ -30,7 +30,7 @@ TOKEN = re.compile(
     r"""(?P<skip>\s+|//[^\n\r\u2028\u2029]*|/\*.*?\*/)
     |(?P<triple>'''(?:\\.|[^\\])*?''')
     |(?P<string>'(?:\\.|[^\\'])*'|"(?:\\.|[^\\"])*")
-    |(?P<heredoc>@(?P<language>aql|sql|md)\b(?P<body>.*?);;)
+    |(?P<heredoc>@(?:aql|sql|md)\b(?P<body>.*?);;)
     |(?P<tag>@tag\b)
     |(?P<word>[\w.]+)
     |(?P<punct>.)""",
@@ -70,9 +70,6 @@ class AmlField:
     # A dimension of a `type: 'table'` model that writes no `definition`, nor
     # anything this parser does not know; an empty one is None above, not bare.
     bare: bool = False
-    # Whether the definition is written in @aql, where a bare word may name a
-    # metric. In @sql, which is SQL on the model's table, it names a column.
-    aql: bool = False
 
 
 # The type: values of a standalone Relationship block, and the `relationship` entry
@@ -199,7 +196,6 @@ class Token(NamedTuple):
     text: str  # a string's value, a heredoc's body, else the source text
     line: int
     offset: int
-    language: str = ""  # a heredoc's: aql, sql or md
 
 
 def read_blocks(
@@ -296,7 +292,7 @@ def tokenize(text: str, path: Path = Path("<text>")) -> list[Token]:
         return bisect_left(newlines, offset) + 1
 
     for match in TOKEN.finditer(text):
-        kind, value, language = str(match.lastgroup), match[0], ""
+        kind, value = str(match.lastgroup), match[0]
         if kind == "triple":
             kind, value = (
                 "string",
@@ -305,7 +301,7 @@ def tokenize(text: str, path: Path = Path("<text>")) -> list[Token]:
         elif kind == "string":
             value = unescape(value[1:-1], path, line_of(match.start()))
         elif kind == "heredoc":
-            value, language = match["body"].strip(), match["language"]
+            value = match["body"].strip()
         elif kind == "punct":
             kind = value
         elif kind == "skip" and value.startswith("//"):
@@ -317,9 +313,7 @@ def tokenize(text: str, path: Path = Path("<text>")) -> list[Token]:
                     "line as part of it; write a plain line end"
                 )
         if match.lastgroup != "skip":
-            tokens.append(
-                Token(kind, value, line_of(match.start()), match.start(), language)
-            )
+            tokens.append(Token(kind, value, line_of(match.start()), match.start()))
     tokens.append(
         Token("eof", "end of file", tokens[-1].line if tokens else 1, len(text))
     )
@@ -523,9 +517,6 @@ class Parser:
             end_line=close.line,
             model=self.scalar(properties, "model", "word"),
             bare=kind == "dimension" and not nested and set(properties) <= PLAIN_FIELD,
-            aql=any(
-                token.language == "aql" for token in properties.get("definition", [])
-            ),
         )
 
     def end(self, properties: dict[str, list[Token]], key: str) -> tuple[str, str]:

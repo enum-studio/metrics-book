@@ -367,9 +367,10 @@ export default function PageScreen() {
     spaceOn &&
     me.data?.kind === "person" &&
     viewingAs === null;
-  // An app that fills the screen has no page around it: what stands over a
+  // A block that fills the window has no page around it: what stands over a
   // block or under the sections moves into its bar.
-  const app = format === undefined && page.data.layout === "app";
+  const fill = format === undefined && page.data.layout === "fill";
+  const [filled] = Object.keys(page.data.sections[0]?.blocks[0] ?? {});
   const trendKeys = trendGrainKeys(page.data.sections);
   const blockControls = addable
     ? (place: string, name: string) => {
@@ -389,7 +390,7 @@ export default function PageScreen() {
       }
     : undefined;
   const body = (
-    <BlockControls.Provider value={app ? undefined : blockControls}>
+    <BlockControls.Provider value={fill ? undefined : blockControls}>
       <PageReadContext.Provider value={reading ? readOptions : undefined}>
         <ClearFilters.Provider value={clear}>
           {format !== undefined && controls}
@@ -415,10 +416,14 @@ export default function PageScreen() {
                       kind="page"
                       target={path}
                       label={page.data.title}
-                      questions={app ? "sheet" : "below"}
+                      questions={fill ? "sheet" : "below"}
                     />
                   )}
-                  {app && blockControls?.("0.0", "custom")}
+                  {/* Only for a block the page draws, as over a block. */}
+                  {fill &&
+                    !waiting &&
+                    filled !== undefined &&
+                    blockControls?.("0.0", filled)}
                   {format === undefined && (
                     <MetricAlertAction
                       key={path}
@@ -484,7 +489,7 @@ export default function PageScreen() {
               }}
             />
           </TrendStepsContext.Provider>
-          {resource && !waiting && !app && (
+          {resource && !waiting && !fill && (
             <div
               className={
                 page.data.kind === "guide" ? "guide-reading mt-12" : "mt-8"

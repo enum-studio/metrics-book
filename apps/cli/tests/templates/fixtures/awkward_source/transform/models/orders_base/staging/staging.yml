@@ -79,26 +79,6 @@ models:
           description: "Shipping country code in the invented source.",
         }
       - {
-          name: shipping_city_id,
-          data_type: "varchar",
-          description: "Shipping city ID in the invented source.",
-        }
-      - {
-          name: shipping_city,
-          data_type: "varchar",
-          description: "Shipping city in the invented source.",
-        }
-      - {
-          name: shipping_latitude,
-          data_type: "double precision",
-          description: "Shipping latitude in the invented source.",
-        }
-      - {
-          name: shipping_longitude,
-          data_type: "double precision",
-          description: "Shipping longitude in the invented source.",
-        }
-      - {
           name: financial_status,
           data_type: "varchar",
           description: "Financial status in the invented source.",

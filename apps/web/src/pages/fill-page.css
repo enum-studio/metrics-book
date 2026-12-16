@@ -1,0 +1,280 @@
+/* A page with `layout: fill` (docs/decisions/pages.md, One block can fill the
+   window): one slim bar, and under it the page's one block from edge to edge,
+   to the bottom of the window. The page does not scroll; the block does. Only
+   where the window is too short for the block's least height does `.fill-page`
+   scroll. Paper has the page in its usual flow. Every rule goes from child to
+   child, so none reaches into what the block itself draws. */
+@media screen {
+  /* The shell gives up its scroll only while such a page is drawn. */
+  .shell:has(.fill-page) {
+    block-size: 100dvh;
+    min-block-size: 0;
+    overflow: hidden;
+  }
+
+  .shell:has(.fill-page) > :not(.shell-row),
+  .shell-row:has(.fill-page) > :not(.shell-screen),
+  .shell-screen:has(.fill-page) > :not(.page-inset) {
+    flex: none;
+  }
+
+  .shell-row:has(.fill-page),
+  .shell-screen:has(.fill-page),
+  .page-inset:has(.fill-page) {
+    min-block-size: 0;
+  }
+
+  .page-inset:has(.fill-page) {
+    padding: 0;
+  }
+
+  .page-sheet:has(.fill-page) {
+    /* The bar's sides, which the phone's strips bleed into. */
+    --sheet-pad-x: var(--space-4);
+
+    padding: 0;
+    border-radius: var(--radius-none);
+    background: var(--mb-page);
+    box-shadow: var(--shadow-none);
+  }
+
+  .page-sheet > div:has(.fill-page) {
+    block-size: 100%;
+  }
+
+  .fill-page {
+    display: flex;
+    flex-direction: column;
+    block-size: 100%;
+    min-block-size: 0;
+    overflow: hidden auto;
+    container-type: inline-size;
+  }
+
+  /* Notices stand above the block and take their own height; the block, or the
+     choices of a filter it needs first, takes the rest. */
+  .fill-page > :not(.fill-bar, .block-stack) {
+    flex: none;
+    margin: var(--space-4) var(--sheet-pad-x);
+  }
+
+  .fill-page > [data-choose-filter] {
+    flex: 0 1 auto;
+    min-block-size: 12rem;
+  }
+
+  .fill-page > .block-stack {
+    flex: 1 0 20rem;
+  }
+
+  .fill-page > .block-stack > section {
+    flex: 1;
+    min-block-size: 0;
+  }
+
+  .fill-page > .block-stack > section > .report-section-blocks,
+  .fill-page > .block-stack > section > .report-section-blocks > [data-block] {
+    display: block;
+    block-size: 100%;
+  }
+
+  /* The frame sets the block's `height` on itself, which counts only where
+     there is no window to fill. */
+  .fill-page
+    > .block-stack
+    > section
+    > .report-section-blocks
+    > [data-block]
+    > iframe {
+    block-size: 100% !important;
+  }
+
+  /* What stands in the block's place: its loading line, a refusal. */
+  .fill-page
+    > .block-stack
+    > section
+    > .report-section-blocks
+    > [data-block]
+    > :not(iframe) {
+    margin: var(--space-4) var(--sheet-pad-x);
+  }
+
+  /* On a phone the buttons share the title's line while both fit, else they
+     take the next one. The tabs and the controls each take one under them. */
+  .fill-bar {
+    position: relative;
+    display: flex;
+    flex: none;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-1) var(--space-3);
+    padding: var(--space-2) var(--sheet-pad-x);
+    border-block-end: 1px solid var(--mb-border);
+    background: var(--mb-surface);
+  }
+
+  .fill-title {
+    min-inline-size: 0;
+    max-inline-size: 100%;
+    overflow-wrap: break-word;
+  }
+
+  .fill-title .page-title {
+    font-size: var(--type-heading);
+  }
+
+  .fill-bar > .page-actions {
+    margin-inline-start: auto;
+  }
+
+  .fill-bar > :is(.tabs, .page-controls) {
+    flex: 1 0 100%;
+    min-inline-size: 0;
+  }
+
+  .fill-bar > .tabs,
+  .fill-bar > .page-controls > :is(.views-bar, .page-filters) {
+    position: static;
+    margin: 0;
+    padding-block: 0;
+    border: 0;
+    background: none;
+  }
+
+  /* No filter, no saved view: no empty line for them. */
+  .fill-bar > .page-controls:not(:has(button, input)) {
+    display: none;
+  }
+
+  .fill-bar > .page-actions > .resource-meta {
+    margin: 0;
+  }
+
+  /* An export's wait or refusal takes a line under the buttons and is no wider
+     than they are, so it moves none of them. */
+  .fill-bar > .page-actions > [data-export-menu] {
+    display: contents;
+  }
+
+  .fill-bar
+    > .page-actions
+    > [data-export-menu]
+    > :is([role="status"], [role="alert"]) {
+    inline-size: 0;
+    min-inline-size: 100%;
+  }
+
+  /* Over a block it waits for the pointer (space.css); among the bar's buttons
+     it is one of them. */
+  .fill-bar > .page-actions > .space-add {
+    position: static;
+    inline-size: var(--space-8);
+    block-size: var(--space-8);
+    opacity: 1;
+    box-shadow: var(--shadow-none);
+    pointer-events: auto;
+  }
+
+  @media (pointer: coarse), (width < 640px) {
+    .fill-bar > .page-actions > .space-add {
+      inline-size: var(--tap);
+      block-size: var(--tap);
+    }
+  }
+
+  /* Wider, everything stands on one line and what does not fit moves under it.
+     Floats say that without a width to guess: the title and the tabs stand
+     left, the buttons right, and the controls take the room between them when
+     all of them fit there, else a line of their own. */
+  @container (min-width: 40rem) {
+    .fill-bar {
+      display: flow-root;
+      padding-block: var(--space-1);
+    }
+
+    .fill-bar > * {
+      margin-block: var(--space-1);
+    }
+
+    .fill-title,
+    .fill-bar > .tabs {
+      float: inline-start;
+      max-inline-size: 100%;
+      margin-inline-end: var(--space-4);
+    }
+
+    .fill-title,
+    .fill-bar > .page-actions {
+      min-block-size: calc(var(--space-8) + 2px);
+    }
+
+    .fill-title {
+      display: flex;
+      align-items: center;
+    }
+
+    .fill-bar > .page-actions {
+      float: inline-end;
+    }
+
+    .fill-bar > .page-controls {
+      display: flex;
+      inline-size: max-content;
+      max-inline-size: 100%;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: var(--space-2) var(--space-4);
+    }
+  }
+
+  /* The bar of a phone has room for what a reader presses, not for a count,
+     and its buttons say what they do with their icons. */
+  @container (max-width: 40rem) {
+    .fill-bar > .page-actions > .resource-meta > .u-chip {
+      display: none;
+    }
+
+    .fill-bar > .page-controls {
+      margin-block: 0;
+    }
+
+    /* An entity's name is cut before its switch or the buttons take a line of
+       their own. */
+    .fill-title:has([data-entity-switcher]) {
+      flex: 1 1 14rem;
+    }
+
+    .fill-title [data-entity-switcher] {
+      flex: 1 1 7rem;
+      max-inline-size: max-content;
+    }
+
+    .fill-title [data-entity-switcher] > .chip-k {
+      display: none;
+    }
+
+    .fill-bar .button-words {
+      position: absolute;
+      overflow: hidden;
+      inline-size: 1px;
+      block-size: 1px;
+      clip-path: inset(50%);
+    }
+
+    .fill-bar .button-icon {
+      display: block;
+    }
+
+    /* A menu in the page's flow would push the bar apart. */
+    .fill-bar [data-metric-alert-action] {
+      position: static;
+    }
+
+    .fill-bar [data-metric-alert-action] > [role="group"] {
+      position: absolute;
+      inset-block-start: 100%;
+      inset-inline-end: var(--sheet-pad-x);
+      z-index: 30;
+    }
+  }
+}

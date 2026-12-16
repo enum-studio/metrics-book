@@ -310,7 +310,7 @@ const page = z
     ...hint,
     kind: z.enum(["dashboard", "guide"]),
     /** The page's one custom block fills the screen; mb check holds it to that. */
-    layout: z.literal("app").optional(),
+    layout: z.literal("fill").optional(),
     parameter: name.nullable(),
     dimension: name.nullable(),
     entity_datasets: z.array(name).optional(),

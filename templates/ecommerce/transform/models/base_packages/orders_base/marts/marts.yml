@@ -30,7 +30,6 @@ models:
       3. Marketing channel comes from the medium of the visit. Paid search and paid social orders are ad orders.
       4. An order is delivered when every parcel is, and on time when every parcel arrived by its promised day.
       5. Shipping revenue is the shipping price less shipping refunds, without VAT.
-      6. The delivery status says the same in one word: failed when any parcel failed, else on time, late or on the way.
 
       **Leaves out:** Test orders. Cancelled orders stay, marked `is_cancelled_order`.
 
@@ -136,9 +135,6 @@ models:
       - name: shipping_country_code
         data_type: *type_string
         description: "The country the order ships to, in upper case. Values: 'DK', 'SE', 'DE', 'NL'."
-      - name: shipping_city_id
-        data_type: *type_string
-        description: Unique ID for the city the order ships to. Join to dim_orders_base__shipping_cities. Null when the source gives no city.
       - name: financial_status
         data_type: *type_string
         description: "Where the money stands. Values: 'paid', 'partially_refunded', 'refunded', 'voided'."
@@ -196,14 +192,6 @@ models:
       - name: is_failed_delivery
         data_type: *type_boolean
         description: True when the carrier could not deliver at least one parcel. False when every parcel was delivered or is on its way, and for orders with no parcel.
-      - name: delivery_status
-        data_type: *type_string
-        description: "How the delivery went, over all the order's parcels. Values: 'on_time' (every parcel by its promised day), 'late' (every parcel arrived, at least one after its promised day), 'failed' (the carrier could not deliver a parcel), 'on_the_way' (shipped and not all arrived), 'no_parcel' (nothing shipped: store orders, cancelled orders and orders not sent yet)."
-        tags: ["template:ecommerce"]
-        data_tests:
-          - accepted_values:
-              arguments:
-                values: [on_time, late, failed, on_the_way, no_parcel]
       - name: shipping_price_excl_vat_eur
         data_type: *type_decimal_18_4
         description: What the customer paid for shipping, excl VAT, in EUR.
@@ -669,48 +657,6 @@ models:
       - name: is_active_customer
         data_type: *type_boolean
         description: True when the customer had an order that went ahead in the 365 days up to the month's last day. False once a year has passed since their latest.
-
-  - name: dim_orders_base__shipping_cities
-    description: |
-      One row per city that orders ship to.
-
-      **Purpose:** Puts orders on a map, so a place where deliveries go wrong stands out.
-
-      **How it is worked out:**
-
-      1. A city is listed once, however many orders ship to it.
-      2. Its place on the map is the average position of its orders, rounded to two decimals, about a kilometre, so no address shows.
-
-      **Leaves out:** Orders with no city, and cities that only test orders ship to.
-
-      **Known limits:**
-
-      - Two spellings of one city are two cities.
-      - A city whose orders have no coordinates has none here, and no point on a map.
-    config:
-      <<: *layer
-      contract: { enforced: true }
-      meta:
-        <<: *layer_meta
-        labels: [operations, shopify]
-    columns:
-      - name: shipping_city_id
-        data_type: *type_string
-        description: Unique ID for the city, such as DK-Aarhus.
-        tags: ["template:ecommerce"]
-        data_tests: [unique, not_null]
-      - name: shipping_city
-        data_type: *type_string
-        description: The city's name, as the source writes it.
-      - name: shipping_country_code
-        data_type: *type_string
-        description: The country the city is in, in upper case.
-      - name: latitude
-        data_type: *type_double_precision
-        description: The city's latitude in degrees, to two decimals. Null when its orders have no coordinates.
-      - name: longitude
-        data_type: *type_double_precision
-        description: The city's longitude in degrees, to two decimals. Null when its orders have no coordinates.
 
 unit_tests:
   - name: first_early_and_repeat_flags_follow_the_customers_orders
@@ -1215,70 +1161,3 @@ unit_tests:
         cus_2,2025-11-01,true
         cus_2,2025-12-01,true
         cus_2,2026-01-01,true
-
-  - name: delivery_status_takes_the_worst_parcel_first
-    description: A failed parcel wins over the rest, all arrived and one late is late, and an order with no parcel says so.
-    model: fct_orders_base__orders
-    config: { tags: ["template:ecommerce"] }
-    given:
-      - input: ref('stg_orders_base__orders')
-        format: csv
-        rows: |
-          order_id,is_test_order
-          ord_1,false
-          ord_2,false
-          ord_3,false
-          ord_4,false
-          ord_5,false
-      - input: ref('int_orders_base__calculate_order_deliveries')
-        format: csv
-        rows: |
-          order_id,is_delivered_order,is_delivered_on_time,is_failed_delivery
-          ord_1,true,true,false
-          ord_2,true,false,false
-          ord_3,false,false,true
-          ord_4,false,false,false
-      - input: ref('int_orders_base__find_first_orders')
-        format: csv
-        rows: |
-          customer_id
-      - input: ref('stg_orders_base__order_discount_codes')
-        format: csv
-        rows: |
-          order_id
-      - input: ref('stg_orders_base__order_lines')
-        format: csv
-        rows: |
-          order_id
-      - input: ref('stg_orders_base__refunds')
-        format: csv
-        rows: |
-          order_id
-    expect:
-      format: csv
-      rows: |
-        order_id,delivery_status
-        ord_1,on_time
-        ord_2,late
-        ord_3,failed
-        ord_4,on_the_way
-        ord_5,no_parcel
-
-  - name: a_city_is_one_row_at_the_average_of_its_orders
-    description: Two orders to one city give one row at their average, rounded to two decimals; a test order and an order without a city give none.
-    model: dim_orders_base__shipping_cities
-    config: { tags: ["template:ecommerce"] }
-    given:
-      - input: ref('stg_orders_base__orders')
-        format: csv
-        rows: |
-          order_id,shipping_city_id,shipping_city,shipping_country_code,shipping_latitude,shipping_longitude,is_test_order
-          ord_1,DK-Aarhus,Aarhus,DK,56.10,10.20,false
-          ord_2,DK-Aarhus,Aarhus,DK,56.20,10.21,false
-          ord_3,SE-Lund,Lund,SE,55.70,13.19,true
-          ord_4,,,DK,,,false
-    expect:
-      format: csv
-      rows: |
-        shipping_city_id,shipping_city,shipping_country_code,latitude,longitude
-        DK-Aarhus,Aarhus,DK,56.15,10.21

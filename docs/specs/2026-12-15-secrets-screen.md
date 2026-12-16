@@ -118,8 +118,8 @@ correct: until then the container runs with the old one.
 login to the app database, or a route to it, to fill in a status page would
 widen a boundary for little.
 
-- A secret only they use shows **Not reported**, and its panel explains:
-  "alertmanager does not report. Ask whoever runs the server."
+- A secret only they use shows **Not reported**, with the container's name and
+  "This container does not report. Ask whoever runs the server."
 - A secret api or jobs also use shows what those two report, and names the
   containers that did not.
 - A secret marked `held_by: host` shows **Held on the server**.
@@ -242,17 +242,15 @@ proof: it can be wrong in either direction after a key change or a forged report
 
 | Case | Text |
 |---|---|
-| A change was seen | Set on "3 December 2026", Replace by "1 June 2027" |
-| The first report already had this value | Set on "First seen 3 December 2026", and behind its (?) "The first report already had this value, so it may be older." |
-| The key changed since | the same (?) adds "It may have been replaced on 10 December 2026." |
-| Due in 14 days or less | Replace by "24 December 2026" in the warning colour |
-| Past due | Replace by "12 days overdue" in the warning colour |
+| A change was seen | "Set 3 December 2026", "Rotate by 1 June 2027" |
+| The first report already had this value | "First seen 3 December 2026, may be older", "Rotate by 1 June 2027 or sooner" |
+| The key changed since | the line above, and "May have been replaced on 10 December 2026" |
+| Due in 14 days or less | "Rotate by 24 December" in the warning colour |
+| Past due | "Rotation overdue by 12 days" in the warning colour |
 | `missing` or not reported | No age and no date. |
 
 The date is `since` plus the manifest's `rotate_days`. Where api and jobs both
-hold a name, the list shows the first day to come and the secret's panel gives
-each its own line if they differ. The column's (?) says that a date counted from
-a first sight may come sooner. `AUTH_SECRET` and the other
+hold a name, each has its own line if they differ. `AUTH_SECRET` and the other
 core names get ages too: an age is not a hint.
 
 ### S5. What uses it
@@ -281,8 +279,7 @@ is found. The page groups by area, project areas first.
 of the pipelines, syncs and connections beside the secrets they may list, and
 the `description` and `how_to_get` text, even for a sync they could not open
 elsewhere. The level is defined that way. Both texts are shown as plain text,
-a part in backticks as code, a command among them with a button to copy it;
-only an `https:` address in `how_to_get` becomes a link, and the schema's help and the docs tell
+only an `https:` address becomes a link, and the schema's help and the docs tell
 authors that people will read them.
 
 **One source for Settings and Ops.** The Ops health checks "Secret manifest" and
@@ -467,8 +464,7 @@ and the backups need no special rule.
   The decision cache in the api's memory holds positions and areas.
 - **The browser's storage.** The two answers live in memory while the page is
   open (`gcTime: 0`), never in `localStorage`, `sessionStorage`, IndexedDB or
-  the address. Search text and which secret is open stay in the page. The address
-  holds one thing, the chosen type, and takes only a known one.
+  the address. Search text in the page stays in the page.
 - **Audit rows** (above), **search, the catalog, lineage and every MCP answer.**
 - **Metrics, usage counts, page exports and previews.**
 
@@ -546,15 +542,6 @@ from the other containers, and testing whether a credential still works.
   image sends no report, and the page says jobs has not reported.
 - **Nothing else to configure.** No new secret, variable or network.
 
-## The list and one secret
-
-The list groups by area and has one row for each secret: a name in words with
-the exact one under it, what uses it, its state, the day to replace it by and
-its last four characters. A filter by area stands beside the search. Three or
-more of a project's secrets that differ only by a market stand together and
-lead with the market. A row opens a panel with the rest: what it is for, each
-container's state and dates, and how to get it.
-
 ## The states of the page
 
 | State | What shows |
@@ -563,7 +550,7 @@ container's state and dates, and how to get it.
 | Open only | The counts, the two containers' report times, and "You can see how many secrets there are, not which." |
 | Names without Hints | Rows without a Hint column. |
 | Names for some | Those rows, then "31 more secrets you may not see". |
-| No hint for a value | An empty cell in the list and "No hint" in the panel. Its explanation: "Only secrets marked as a vendor token show their last four characters." |
+| No hint for a value | "No hint". Its explanation: "Only secrets marked as a vendor token show their last four characters." |
 | No report yet | Rows from git with "Not reported yet", and "jobs has not reported. It reports when it starts." |
 | A report over 3 hours old | A notice above the list: "jobs last reported 14 December, 06:10. It may be stopped, or unable to reach its secrets provider." Rows keep their last state and show no hint. |
 | A report from another commit | "jobs is running another version." Its rows show no hint. Names it does not know show "Not reported yet". |

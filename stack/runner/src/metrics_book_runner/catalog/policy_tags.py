@@ -12,8 +12,7 @@ Every declared tag is published as a `policy_tag` node.
 Masking reads these tags, so the sync fails closed wherever it cannot name
 what a field reads:
 - A semantic field with any reference that does not land on an existing node,
-  or with no definition, takes every tag of its model's mart, and one a dataset
-  declares every tag of the marts of all the dataset's models. So does one
+  or with no definition, takes every tag of its model's mart. So does one
   calling a function `FUNCTIONS` does not name, which may be a column written
   `email (1)`, and one holding `//`, which divides in DuckDB though AML reads
   it as a comment. A double-quoted identifier is read as the name inside it. A
@@ -601,12 +600,8 @@ def _semantic_tags(
     A reference counts only when it lands on an existing node, compared without
     case: `{{ #SOURCE.<column> }}` and a bare word on a column of the model's
     mart, `{{ <name> }}` and a bare word on a field of the model, `<owner>.<name>`
-    on a field, and a bare word in a metric or a dataset's `@aql` dimension on a
-    metric of its dataset. A dimension several datasets declare alike is one
-    node, so its bare words are looked up in each of them. Anything else that
-    remains makes the field fall back. A metric's name that does not count as a
-    reference, in `@sql`, as `{{ <name> }}` or before a `(` where no function
-    has that name, still adds the metric's tags.
+    on a field, and a bare word in a metric on another metric of its block.
+    Anything else that remains makes the field fall back.
 
     Measures have no node of their own: their tags are on their model's node
     under `measure_policy_tags`, which lists every measure of the model, `[]`
@@ -619,11 +614,6 @@ def _semantic_tags(
     """
     tags = found.tags
     fields: dict[str, tuple[AmlField, AmlBlock]] = {}
-    # The datasets that declare each field: a metric's one, and for a dimension
-    # every one that writes it, since the graph holds one node for them all.
-    datasets: dict[str, list[AmlBlock]] = {}
-    # The dimensions a dataset writes in @sql, where a bare word is a column.
-    in_sql: set[str] = set()
     models = {block.name: block for block in blocks if block.kind == "model"}
     model_names = {name.lower(): name for name in models}
     for block in blocks:
@@ -634,10 +624,6 @@ def _semantic_tags(
                 else f"{one.model or block.name}.{one.name}"
             )
             fields.setdefault(f"{one.kind}:{key}", (one, block))
-            if block.kind == "dataset":
-                datasets.setdefault(f"{one.kind}:{key}", []).append(block)
-                if one.kind != "metric" and not one.aql:
-                    in_sql.add(f"{one.kind}:{key}")
     folded: dict[str, list[str]] = {}
     for key in fields:
         folded.setdefault(key.lower(), []).append(key)
@@ -688,14 +674,6 @@ def _semantic_tags(
         result: set[str] = set(aml_tags(one.tags))
         own: set[str] = set(result)
         model = one.model or (block.name if block.kind == "model" else None)
-        declaring = datasets.get(key, [])
-        # Every model the field may read: its own, and those of its datasets.
-        models_read = dict.fromkeys(
-            [
-                *([model] if model is not None else []),
-                *(name for each in declaring for name in each.models),
-            ]
-        )
         text = one.definition or ""
         own_column = _own_column(one, block, written.get(_mart_id(marts, model), []))
         unresolved = not text.strip() and own_column is None
@@ -733,14 +711,8 @@ def _semantic_tags(
                 return True
             return column_reference(model_names.get(owner.lower()), name)
 
-        def metric_reference(word: str) -> bool:
-            # A list, not a generator: the metric of every dataset adds its tags,
-            # and one dataset without it leaves the word unnamed there.
-            found_in = [field_reference(each.name, word) for each in declaring]
-            return bool(found_in) and all(found_in) and key not in in_sql
-
         def bare(word: str) -> bool:
-            named = metric_reference(word)
+            named = one.kind == "metric" and field_reference(block.name, word)
             if model is not None:
                 named = field_reference(model, word) | named
                 named = column_reference(model, word) | named
@@ -754,7 +726,6 @@ def _semantic_tags(
             if source := SOURCE_COLUMN.fullmatch(inner):
                 resolved = column_reference(model, source[1])
             elif NAME.fullmatch(inner):
-                metric_reference(inner)
                 resolved = model is not None and field_reference(model, inner)
             elif DOTTED.fullmatch(inner):
                 resolved = dotted(inner)
@@ -787,13 +758,12 @@ def _semantic_tags(
                     # It reads what its expression reads, and that expression
                     # is read here too. A field or column of the same name
                     # still adds its tags: that masks more, never less.
-                    for owner in models_read:
+                    for owner in block.models:
                         field_reference(owner, word)
                         column_reference(owner, word)
                     named = True
                 unresolved = not named or unresolved
             elif word.lower() not in FUNCTIONS and word.lower() not in KEYWORDS:
-                metric_reference(word)
                 unresolved = True
         if cycle:
             result |= every
@@ -801,11 +771,14 @@ def _semantic_tags(
             found.fallback.add(key)
             cycled.add(key)
         elif unresolved:
-            fallback = (
-                frozenset().union(*(model_fallback(name) for name in models_read))
-                if models_read
-                else every
-            )
+            if model is not None:
+                fallback = model_fallback(model)
+            elif block.models:
+                fallback = frozenset().union(
+                    *(model_fallback(name) for name in block.models)
+                )
+            else:
+                fallback = every
             result |= fallback
             own |= fallback
             if fallback:

@@ -1030,40 +1030,43 @@ def check_pages(
                 "over two blocks",
             )
 
-    def check_app_layout(document: Document) -> None:
-        """A page whose app fills the screen holds that app and nothing else
-        (docs/decisions/pages.md, One app can fill the screen)."""
+    def check_fill_layout(document: Document) -> None:
+        """A page whose block fills the window holds that block and nothing else
+        (docs/decisions/pages.md, One block can fill the window)."""
         page = document.value
-        if page.get("layout") != "app":
+        if page.get("layout") != "fill":
             return
 
         def refuse_here(
             where: tuple[str | int, ...], value: object, rule: str, suggestion: str
         ) -> None:
-            refuse_at(document, where, codes.PAGES_APP_LAYOUT, value, rule, suggestion)
+            refuse_at(document, where, codes.PAGES_FILL_LAYOUT, value, rule, suggestion)
 
         if page.get("kind") == "guide":
             refuse_here(
                 ("layout",),
-                "app",
+                "fill",
                 "A guide is read from top to bottom, so it takes no layout",
                 "Remove layout, or remove kind: guide",
             )
             return
+        # The blocks the screen draws from edge to edge.
+        fills = ("custom",)
         sections = page["sections"]
         held = [
             (i, j, next(iter(block.items())))
             for i, section in enumerate(sections)
             for j, block in enumerate(section["blocks"])
         ]
-        if len(sections) != 1 or len(held) != 1 or held[0][2][0] != "custom":
+        if len(sections) != 1 or len(held) != 1 or held[0][2][0] not in fills:
             names = ", ".join(name for _, _, (name, _) in held) or "no blocks"
             refuse_here(
                 ("sections",),
                 f"{len(sections)} sections: {names}",
-                "A page with layout: app holds one section with one custom block",
-                "Keep the one custom block and move the rest to a sub page, or "
-                "remove layout: app",
+                "A page with layout: fill holds one section with one block: "
+                + " or ".join(fills),
+                "Keep that one block and move the rest to a sub page, or "
+                "remove layout: fill",
             )
             return
         for key in ("title", "hint"):
@@ -1071,25 +1074,25 @@ def check_pages(
                 refuse_here(
                     ("sections", 0, key),
                     sections[0][key],
-                    f"A page with layout: app has no place for a section's {key}",
+                    f"A page with layout: fill has no place for a section's {key}",
                     "Remove it: the page's own title stands in the bar"
                     if key == "title"
                     else "Move it to the page's hint, which opens beside the title",
                 )
-        inputs = held[0][2][1]
-        where = ("sections", 0, "blocks", 0, "custom")
+        name, inputs = held[0][2]
+        where = ("sections", 0, "blocks", 0, name)
         if "hint" in inputs:
             refuse_here(
                 (*where, "hint"),
                 inputs["hint"],
-                "A page with layout: app has no place for a block's hint",
+                "A page with layout: fill has no place for a block's hint",
                 "Move it to the page's hint, which opens beside the title",
             )
         if inputs.get("width", "full") != "full":
             refuse_here(
                 (*where, "width"),
                 inputs["width"],
-                "An app that fills the screen is as wide as the screen",
+                "A block that fills the window is as wide as the window",
                 "Remove width",
             )
 
@@ -1442,7 +1445,7 @@ def check_pages(
                 suggestion,
             )
         check_subpages(document)
-        check_app_layout(document)
+        check_fill_layout(document)
         listed = document.value.get("filters", [])
         shown, _ = page_filters(document.value, filter_dimensions)
         for i, entry in enumerate(listed):

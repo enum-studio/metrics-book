@@ -18,7 +18,6 @@ from dlt.extract.resource import DltResource
 from . import (
     after_sale,
     catalog,
-    cities,
     exchange_rates,
     inventory,
     marketing,
@@ -154,7 +153,6 @@ def generate(seed: int, scale: float, end: date) -> dict[str, Rows]:
     placed, customers = orders.generate_orders(history, shop, stream("orders"))
     orders.in_stores(stream("stores"), placed)
     shipped = service.ship(history, stream("shipping"), placed)
-    cities.destinations(stream("cities"), placed, shipped)
     complaints = service.complain(history, stream("complaints"), placed, shipped)
     service.respond(history, stream("responses"), complaints)
     refunds, returns = after_sale.refund_and_return(

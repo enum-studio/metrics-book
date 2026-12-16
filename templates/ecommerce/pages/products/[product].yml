@@ -34,6 +34,3 @@ sections:
       - records:
           type: product_note
           history: true
-      - records:
-          type: reorder_decision
-          history: true

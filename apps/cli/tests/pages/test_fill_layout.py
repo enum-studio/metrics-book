@@ -27,7 +27,7 @@ def write(root: Path, **page: Any) -> None:
     (root / "blocks/explorer.js").write_text("document.body.textContent = 'App';")
     document = {
         "page": "Partners",
-        "layout": "app",
+        "layout": "fill",
         "sections": [{"blocks": [app()]}],
         **page,
     }
@@ -52,7 +52,7 @@ def test_a_page_with_one_app_compiles_with_its_layout(page_project: Path) -> Non
     )
     assert findings(page_project) == []
     page = compiled(page_project)
-    assert page["layout"] == "app"
+    assert page["layout"] == "fill"
     # An export draws the app at the height its block names.
     assert page["sections"][0]["blocks"][0]["custom"]["height"] == 820
 
@@ -82,7 +82,7 @@ TILES = {"kpi_tiles": {"metrics": ["number_of_partners"]}}
             "sections",
             "move the rest to a sub page",
         ),
-        ({"sections": [{"blocks": [TILES]}]}, "sections", "remove layout: app"),
+        ({"sections": [{"blocks": [TILES]}]}, "sections", "remove layout: fill"),
         (
             {"sections": [{"title": "All", "blocks": [app()]}]},
             "sections.0.title",
@@ -101,16 +101,16 @@ TILES = {"kpi_tiles": {"metrics": ["number_of_partners"]}}
         ({"kind": "guide"}, "layout", "remove kind: guide"),
     ],
 )
-def test_a_page_whose_app_shares_the_screen_is_refused(
+def test_a_page_whose_app_shares_the_window_is_refused(
     page_project: Path, page: dict[str, Any], field: str, suggestion: str
 ) -> None:
     write(page_project, **page)
-    [problem] = [p for p in findings(page_project) if p.code == "pages.app_layout"]
+    [problem] = [p for p in findings(page_project) if p.code == "pages.fill_layout"]
     assert problem.field == field
     assert suggestion in problem.suggestion
 
 
-def test_the_only_layout_is_app(page_project: Path) -> None:
+def test_the_only_layout_is_fill(page_project: Path) -> None:
     write(page_project, layout="wide")
     with pytest.raises(ProjectError, match=r"overview\.yml: layout"):
         load_pages(page_project)

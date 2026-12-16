@@ -75,7 +75,6 @@ with
             orders.landing_utm_campaign,
             orders.is_ad_order,
             orders.shipping_country_code,
-            orders.shipping_city_id,
             orders.financial_status,
             orders.fulfillment_status,
             orders.is_cancelled_order,
@@ -119,17 +118,6 @@ with
             coalesce(deliveries.is_delivered_on_time, false) as is_delivered_on_time,
             deliveries.time_to_deliver_in_days,
             coalesce(deliveries.is_failed_delivery, false) as is_failed_delivery,
-            case
-                when deliveries.order_id is null
-                then 'no_parcel'
-                when deliveries.is_failed_delivery
-                then 'failed'
-                when deliveries.is_delivered_on_time
-                then 'on_time'
-                when deliveries.is_delivered_order
-                then 'late'
-                else 'on_the_way'
-            end as delivery_status,
             shipping_amounts.shipping_price_excl_vat_eur,
             shipping_amounts.shipping_refunds_excl_vat_eur,
             -- Taken from the two cast amounts, so the three always add up.
