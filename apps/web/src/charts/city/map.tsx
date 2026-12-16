@@ -416,7 +416,16 @@ export default function CityMap({
       const id: unknown = found?.properties.id;
       hover(typeof id === "string" ? id : null);
     };
+    // A tap is followed by a mouse move of its own, and no mouse ever leaves.
+    let touched = false;
+    made.getCanvas().addEventListener("pointerdown", ({ pointerType }) => {
+      touched = pointerType === "touch";
+    });
+    made.getCanvas().addEventListener("pointermove", ({ pointerType }) => {
+      touched = pointerType === "touch";
+    });
     made.on("mousemove", ({ point }) => {
+      if (touched) return;
       pointer = point;
       look();
     });
@@ -464,25 +473,39 @@ export default function CityMap({
   }, [map, style]);
   const lit = useRef<number | null>(null);
   useEffect(() => {
-    const source = map?.getSource<GeoJSONSource>(FOCUS);
-    if (map === null || source === undefined) return;
-    if (lit.current !== null)
-      map.removeFeatureState({ source: POINTS, id: lit.current });
+    if (map?.getSource(POINTS) === undefined) return;
     const feature =
       hotId === openId
         ? undefined
         : features.features.find(({ properties: { id } }) => id === hotId);
+    // Set to false, never removed: MapLibre fails on a state that is removed
+    // and set again on a source just made anew, as a change of view makes it.
+    if (lit.current !== null)
+      map.setFeatureState({ source: POINTS, id: lit.current }, { hot: false });
     lit.current = feature?.id ?? null;
     if (feature !== undefined)
       map.setFeatureState({ source: POINTS, id: feature.id }, { hot: true });
-    void source.setData(
-      focusData(
-        features,
-        openId,
-        hotId,
-        feature && sideOf(map, feature, looks.numberFont),
-      ),
-    );
+    const draw = (side?: Side) =>
+      void map
+        .getSource<GeoJSONSource>(FOCUS)
+        ?.setData(focusData(features, openId, hotId, side));
+    if (feature === undefined) {
+      draw();
+      return;
+    }
+    let side = sideOf(map, feature, looks.numberFont);
+    draw(side);
+    // A zoom brings other points beside it.
+    const turn = () => {
+      const next = sideOf(map, feature, looks.numberFont);
+      if (next === side) return;
+      side = next;
+      draw(side);
+    };
+    map.on("idle", turn);
+    return () => {
+      map.off("idle", turn);
+    };
   }, [map, style, features, looks, openId, hotId]);
   useEffect(() => {
     map?.getCanvas().setAttribute("aria-label", label);

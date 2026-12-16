@@ -64,20 +64,26 @@ afterAll(async () => {
   await vite?.close();
 });
 
-/** Each point that lit up, and "none" as it went out, while the mouse moved. */
-async function hovered(...[start, ...rest]: readonly Point[]) {
-  if (start === undefined) throw new Error("No path");
-  const at = ([right, down]: Point) =>
-    [HARBOUR.x + right, HARBOUR.y + down] as const;
-  // Open water first, so every path starts with nothing lit.
+const at = ([right, down]: Point) =>
+  [HARBOUR.x + right, HARBOUR.y + down] as const;
+const rest = async () => {
+  // Open water, where nothing is lit.
   await page.mouse.move(...at([-200, 200]));
+  await page.waitForTimeout(400);
+};
+const lit = () => page.locator("[data-hot]").count();
+
+/** Each point that lit up, and "none" as it went out, while the mouse moved. */
+async function hovered(...[start, ...onward]: readonly Point[]) {
+  if (start === undefined) throw new Error("No path");
+  await rest();
   await page.mouse.move(...at(start));
   await page.waitForTimeout(400);
   await page.evaluate(() => {
     (window as unknown as { seen: string[] }).seen.length = 0;
   });
   let [x, y] = start;
-  for (const [right, down] of rest) {
+  for (const [right, down] of onward) {
     const steps = Math.ceil(Math.hypot(right - x, down - y) / 2);
     for (let step = 1; step <= steps; step += 1) {
       const part = step / steps;
@@ -140,12 +146,33 @@ it.each<[string, readonly Point[], string[]]>([
   30_000,
 );
 
+it("puts a lit marker's name where it covers no neighbour", async () => {
+  const [x, y] = at([310 - 45, -150]);
+  const fort = () =>
+    page.screenshot({ clip: { x, y, width: 110, height: 34 } });
+  await rest();
+  const before = await fort();
+  await page.mouse.move(...at([230, -138]), { steps: 10 });
+  await page.waitForTimeout(400);
+  expect(await lit()).toBe(1);
+  expect(before.equals(await fort())).toBe(true);
+}, 30_000);
+
 it("puts a marker out when a zoom moves it from under a resting mouse", async () => {
   expect(await hovered([-60, -17], [0, -22])).toEqual(["Harbour"]);
   for (let turn = 0; turn < 8; turn += 1) {
     await page.mouse.wheel(0, -200);
     await page.waitForTimeout(40);
   }
-  const lit = page.locator("[data-hot]");
-  await expect.poll(() => lit.count(), { timeout: 5_000 }).toBe(0);
+  await expect.poll(lit, { timeout: 5_000 }).toBe(0);
+}, 30_000);
+
+it("keeps the map when the view changes while a marker is lit", async () => {
+  await page.locator("[data-point]").first().hover();
+  expect(await lit()).toBe(1);
+  for (const view of ["Clusters", "Heatmap", "Points"]) {
+    await page.getByRole("button", { name: view }).press("Enter");
+    await page.waitForTimeout(400);
+    expect(await page.locator("[data-map]").count(), view).toBe(1);
+  }
 }, 30_000);
