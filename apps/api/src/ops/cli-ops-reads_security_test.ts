@@ -45,8 +45,12 @@ it("every ops read leaf uses real ops authorization", async () => {
               : opsReport
         ).parse(reply.document?.data);
         const checks = name === "doctor" || name === "check";
+        // A container can forge its secrets report, so a failing one is shown
+        // and never refused (apps/api/src/services/ops-secrets.ts).
         const failures = checks
-          ? report.checks.filter((check) => !check.passed)
+          ? report.checks.filter(
+              (check) => !check.passed && check.code !== "secret_report",
+            )
           : [];
         expect(reply.exitCode).toBe(failures.length ? 1 : 0);
         expect(reply.document).toEqual({
@@ -105,7 +109,7 @@ it("every ops read leaf uses real ops authorization", async () => {
             }),
           );
         }
-        if (name === "doctor")
+        if (name === "doctor") {
           expect(report.checks).toContainEqual(
             expect.objectContaining({
               field: "postgres",
@@ -113,6 +117,15 @@ it("every ops read leaf uses real ops authorization", async () => {
               passed: true,
             }),
           );
+          expect(
+            report.checks
+              .filter((check) => check.code === "secret_report")
+              .map((check) => [check.field, check.passed]),
+          ).toEqual([
+            ["secret_manifest", false],
+            ["secret_rotation", false],
+          ]);
+        }
         expect((await stack.auditRows()).slice(before)).toEqual([
           expect.objectContaining({
             resource_kind: "ops",
