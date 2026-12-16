@@ -142,8 +142,8 @@ Only `MB_WARNING_SWEEP=full` or `MB_TEST_ROTATION=all` selects the full DuckDB n
 Postgres keeps the numeric sample even when the full sweep is requested.
 Changed inputs deliberately do not select the full numeric sweep.
 
-`checks/e2e_proofs.py` gates `test_anfra_upgrade_contract.py`, `test_anfra_grouped_upgrade_contract.py` and `test_upgrade_from_wheel.py` by their input paths.
-The two anfra contracts follow the core, example and bundled Compose files.
+`checks/e2e_proofs.py` gates `test_anfra_upgrade_contract.py` and `test_upgrade_from_wheel.py` by their input paths.
+The anfra contract follows the core, example and bundled Compose files.
 The wheel proof follows its declared CLI, API contract, stack, template, standards and dependency inputs.
 The result's `triggered` entries name each proof, whether it ran and the matching paths.
 An untriggered module is omitted from the invocation.

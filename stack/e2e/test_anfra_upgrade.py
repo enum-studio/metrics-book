@@ -1,22 +1,24 @@
-"""Compare every template metric and golden query across the anfra upgrade."""
+"""Compare every template metric and golden query across the last anfra upgrade."""
 
 import json
 import os
 from concurrent.futures import ThreadPoolExecutor
 from copy import deepcopy
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
 import pytest
 from anfra_upgrade_support import (
+    ANSWERS,
     PINNED_ANSWERS,
     answer_digest,
     capture_snapshot,
-    compare_grouped,
+    compared_pins,
+    engine_version,
     engine_versions,
-    expected_changes,
     grouped_snapshot,
+    moved_answers,
     write_snapshot,
 )
 from e2e_support import CORE_ROOT, E2eStack, shared_chain
@@ -27,42 +29,6 @@ from metrics_book.semantic_rules.aml import read_repo
 from metrics_book.semantic_rules.golden import read_golden
 
 SEMANTIC = CORE_ROOT / "templates/ecommerce/semantic"
-
-
-def approved_days() -> dict[str, list[str]]:
-    return {
-        entry["metric"] + ".day": entry["dates"]
-        for entry in expected_changes()["expected_changes"]
-        if entry["grain"] == "day"
-    }
-
-
-def matches_expected_changes(
-    changed: dict[str, Any], approved: dict[str, list[str]]
-) -> bool:
-    if changed.keys() != approved.keys():
-        return False
-    for key, days in approved.items():
-        before, after = changed[key]["before"], changed[key]["after"]
-        if before is None or after is None or before["fields"] != after["fields"]:
-            return False
-        if any(row[0] in days for row in before["records"]):
-            return False
-        added = [row for row in after["records"] if row[0] in days]
-        if len(added) != len(days) or {row[0] for row in added} != set(days):
-            return False
-        for row in added:
-            if len(row) != 2 or not isinstance(row[1], str):
-                return False
-            try:
-                if Decimal(row[1]) != -1:
-                    return False
-            except InvalidOperation:
-                return False
-        expected = before["records"] + added
-        if sorted(expected, key=json.dumps) != sorted(after["records"], key=json.dumps):
-            return False
-    return True
 
 
 QUERIES = """
@@ -191,84 +157,56 @@ def upgrade(request: pytest.FixtureRequest, stack: E2eStack) -> dict[str, Any]:
         results["after"] = capture("after", "anfra")
     assert stack.served_run() == chain.id
     write_snapshot(PINNED_ANSWERS / f"{bucket}.json", results["after"][bucket])
+    if full:
+        before, after = results["before"][bucket], results["after"][bucket]
+        moved = moved_answers(before, after)
+        # Kept for the review of an upgrade: each moved answer, before and after.
+        write_snapshot(
+            state / f"changes_{bucket}.json",
+            {key: {"before": before[key], "after": after[key]} for key in moved},
+        )
+        print(
+            f"anfra {' and '.join(map(engine_version, compared_pins()))}: "
+            f"{len(before)} {bucket} answers compared, {len(moved)} differ"
+        )
     results["version"] = stack.anfra("version", {})
     return results
 
 
-def test_template_numbers_and_dates_survive_upgrade(
-    stack: E2eStack, upgrade: dict[str, Any]
-) -> None:
-    state = CORE_ROOT / ".metrics_book/state/anfra-upgrade" / stack.warehouse
-    state.mkdir(parents=True, exist_ok=True)
-    after = upgrade["after"]["numbers"]
+def require_pinned_answers(upgrade: dict[str, Any], bucket: str) -> None:
     version = upgrade["version"]
-    assert version["answer"]["version"] == "0.26.0", version
-    assert (
-        answer_digest(after)
-        == json.loads((CORE_ROOT / "stack/e2e/anfra_answers.json").read_text())[
-            "numbers"
-        ]
-    )
-    if "before" not in upgrade:
-        return
-    before = upgrade["before"]["numbers"]
-    (state / "before.json").write_text(json.dumps(before, sort_keys=True) + "\n")
-    (state / "after.json").write_text(json.dumps(after, sort_keys=True) + "\n")
-    changed = {
-        key: {"before": before.get(key), "after": after.get(key)}
-        for key in before.keys() | after.keys()
-        if answer_digest({key: before.get(key)}) != answer_digest({key: after.get(key)})
-    }
-    (state / "changes.json").write_text(json.dumps(changed, sort_keys=True) + "\n")
-    # The daily scope must not absorb the separate grouped-query approvals.
-    accepted = matches_expected_changes(changed, approved_days())
-    (state / "comparison.json").write_text(
-        json.dumps({"queries": len(before), "accepted": accepted}) + "\n"
-    )
-    if not accepted:
-        pytest.fail(
-            f"Unexpected closed sample period changes: {state / 'changes.json'}",
-            pytrace=False,
+    current = engine_version(compared_pins()[1])
+    assert version["answer"]["version"] == current, version
+    pins = json.loads(ANSWERS.read_text())
+    after = upgrade["after"][bucket]
+    if "before" in upgrade:
+        moved = moved_answers(upgrade["before"][bucket], after)
+        assert moved == pins["expected_changes"][bucket], (
+            f"The previous anfra answers these differently; changes_{bucket}.json "
+            "under .metrics_book/state/anfra-upgrade has both answers"
         )
+    assert answer_digest(after) == pins[bucket]
 
 
-def test_grouped_answers_match_approved_upgrade(
-    stack: E2eStack, upgrade: dict[str, Any]
-) -> None:
-    engine = upgrade["version"]
-    assert engine["answer"]["version"] == "0.26.0", engine
-    assert (
-        answer_digest(upgrade["after"]["grouped"])
-        == json.loads((CORE_ROOT / "stack/e2e/anfra_answers.json").read_text())[
-            "grouped"
-        ]
-    )
-    if "before" not in upgrade:
-        return
-    compare_grouped(
-        stack, {version: upgrade[version]["grouped"] for version in ("before", "after")}
-    )
+def test_template_numbers_and_dates_survive_upgrade(upgrade: dict[str, Any]) -> None:
+    require_pinned_answers(upgrade, "numbers")
 
 
-def test_changed_pinned_number_is_refused(
-    stack: E2eStack, upgrade: dict[str, Any]
-) -> None:
-    refuses_a_changed_answer(stack, upgrade, "numbers")
+def test_grouped_answers_match_approved_upgrade(upgrade: dict[str, Any]) -> None:
+    require_pinned_answers(upgrade, "grouped")
 
 
-def test_changed_pinned_grouped_answer_is_refused(
-    stack: E2eStack, upgrade: dict[str, Any]
-) -> None:
-    refuses_a_changed_answer(stack, upgrade, "grouped")
+def test_changed_pinned_number_is_refused(upgrade: dict[str, Any]) -> None:
+    refuses_a_changed_answer(upgrade, "numbers")
 
 
-def refuses_a_changed_answer(
-    stack: E2eStack, upgrade: dict[str, Any], bucket: str
-) -> None:
+def test_changed_pinned_grouped_answer_is_refused(upgrade: dict[str, Any]) -> None:
+    refuses_a_changed_answer(upgrade, "grouped")
+
+
+def refuses_a_changed_answer(upgrade: dict[str, Any], bucket: str) -> None:
+    require_pinned_answers(upgrade, bucket)
     answers = deepcopy(upgrade["after"][bucket])
-    changed = {**upgrade, "after": {**upgrade["after"], bucket: answers}}
-    pins = json.loads((CORE_ROOT / "stack/e2e/anfra_answers.json").read_text())
-    assert answer_digest(answers) == pins[bucket]
     if bucket == "numbers":
         answer = answers["ecommerce_sales.total_net_sales_excl_vat.total"]
         column = 0
@@ -283,8 +221,10 @@ def refuses_a_changed_answer(
     answer["records"][0][column] = str(
         Decimal(answer["records"][0][column]) + Decimal("0.000000001")
     )
+    changed = {**upgrade, "after": {bucket: answers}}
     with pytest.raises(AssertionError):
-        if bucket == "numbers":
-            test_template_numbers_and_dates_survive_upgrade(stack, changed)
-        else:
-            test_grouped_answers_match_approved_upgrade(stack, changed)
+        require_pinned_answers(changed, bucket)
+    # The pin alone refuses it too, where the previous engine does not run.
+    changed.pop("before", None)
+    with pytest.raises(AssertionError):
+        require_pinned_answers(changed, bucket)

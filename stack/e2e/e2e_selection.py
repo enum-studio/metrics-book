@@ -29,7 +29,6 @@ MODULE_WAREHOUSES = {
     "test_reverse_etl": ("duckdb", "postgres"),
     "test_railway_images": ("duckdb",),
     "test_anfra_upgrade_contract": ("duckdb",),
-    "test_anfra_grouped_upgrade_contract": ("duckdb",),
     "test_phase_7_prepare": ("duckdb",),
     "test_warning_sweep_mode": ("duckdb",),
     "test_group_isolation": ("duckdb",),

@@ -1,5 +1,14 @@
 # Test cuts
 
+## The anfra upgrade compares with the previous pin (16 December 2026)
+
+The baseline was anfra 0.14.2, which cannot open today's marts. It is now the pin
+before the current one ([why](../decisions/anfra.md#comparing-the-numbers-across-a-pin-change-16-december-2026)).
+
+| Removed | No longer measured | Still measured |
+|---|---|---|
+| `stack/e2e/test_anfra_grouped_upgrade_contract.py` and the approvals it read | That 0.14.2 to 0.18.0 moved exactly the 265 daily and 11 grouped metrics approved in November | Any answer that differs between the two pins fails unless its key is listed; `test_anfra_upgrade_contract.py` plants a changed value, row, member, scope and refusal |
+
 ## Tests that guarded nothing a kept test does not (8 December 2026)
 
 Read one by one against the lean-tests criteria. Each cut is a copy of a
@@ -768,7 +777,7 @@ every one of them. The setup guard does not flag it, so it is listed here.
 | `apps/cli/tests/secrets/test_provision.py::test_each_login_reaches_a_server_made_from_the_host_file` | setup.service | Proves the generated host bootstrap settings initialize logins that can authenticate to that server. |
 | `apps/cli/tests/templates/drops_image_security_test.py` | setup.image_build | Its subject is which optional files the built jobs image copies |
 | `stack/e2e/anfra_upgrade_support.py::engine_versions` | setup.image_build | Shared image setup (phase 5, partial): Project anfra build uses Dockerfile-specific semantic exclusions; testkit's stdin recipe would select different ignore rules and change the compared image |
-| `stack/e2e/anfra_upgrade_support.py::engine_versions` | setup.service | Starts a pinned historical Anfra service on the e2e stack's internal query network. Both versions read the same published generation and the current service stays running. |
+| `stack/e2e/anfra_upgrade_support.py::engine_versions` | setup.service | Starts the previous anfra pin on the e2e stack's internal query network. Both versions read the same published generation and the current service stays running. |
 | `stack/e2e/demo_flood.py` | setup.project | Calls `e2e_support.make_project`, the e2e stack's project (row above): testkit.example plus the warehouse, run identity and service account the stack needs; no project of its own |
 | `stack/e2e/duckdb_scale.py` | setup.project | Calls the same `e2e_support.make_project`. Sample measures the current chain; multiply measures only transform, publish, catalog and prune, excluding load, record_orphans and report_previews. Restart timing is not complete startup. Stop at the first break, with at most two smaller bracket runs after a 10 GB failure; no generator or limit changes. |
 | `stack/e2e/demo_flood_test.py` | setup.project | Calls `e2e_support.make_project`, the e2e stack's project (row above): testkit.example plus the warehouse, run identity and service account the stack needs; no project of its own, through demo_flood |

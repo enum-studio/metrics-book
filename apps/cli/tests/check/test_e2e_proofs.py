@@ -30,7 +30,7 @@ def test_unchanged_diff_excludes_upgrades() -> None:
     decisions = proof_decisions([])
     invocation = proof_invocation(END_TO_END_CHECK, decisions)
     assert all(not entry["ran"] for entry in decisions.values())
-    assert sum(arg.startswith("--ignore=") for arg in invocation.argv) == 3
+    assert sum(arg.startswith("--ignore=") for arg in invocation.argv) == 2
     assert "MB_WARNING_SWEEP" not in invocation.environment
 
 
