@@ -725,7 +725,9 @@ file and grants no read or write operation.
   for a term as well, and for no other kind. `getDataset` also gives the
   rest of a dimension's description, but not of one a dataset's file declares:
   every dataset that lists its model sees that dimension, and its text was
-  written for one dataset's readers.
+  written for one dataset's readers. The MCP tool `get_dataset` only leaves
+  things out of that answer, and names a field the caller may not see in
+  `not_found`, the same as one that does not exist.
   Tests: `tools_security_test.ts`, `catalog_security_test.ts`.
 - A dbt model's `manifest.primary_key` names columns, so the lineage answer
   gives it only when the caller sees every column of it, and null otherwise.

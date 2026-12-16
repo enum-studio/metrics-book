@@ -508,6 +508,14 @@ What was missing is that an agent did not see them when it chose a field:
 - "Not for" and "Caveats" stay in `get_metric`. In `get_dataset` they would add
   about 4,000 characters for the sales dataset, after the choice is made.
 
+The MCP tool `get_dataset` answers an outline: each metric and each field once,
+with one line, and `more: true` on a field whose text goes on. The agent reads
+that text for the fields it picks, with `fields`. The whole answer lists every
+field twice and had grown to 51 KB for the template's sales dataset; its outline
+is 23 KB. `GET /datasets/{name}` and `mb dataset` keep the whole answer, because
+a screen shows it and a shell can filter it. The outline is made from that same
+answer, so it has no rule of its own about who sees what.
+
 Both fields are prose and take the per-name redaction of every other section.
 `mb check` warns on `ai_context` with `semantic.ai_context_unread`, since a note
 there is lost without a word.
