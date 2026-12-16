@@ -57,6 +57,43 @@ it("leads with the page title and actions, then the filters and named sections",
   ]);
 });
 
+const APP: Page = {
+  ...PAGE,
+  layout: "fill",
+  subtitle: "Every product.",
+  exports: ["pdf"],
+  sections: [{ blocks: [{ prose: { text: "The app" } }] }],
+};
+
+it("puts everything of an app's page in one bar over it", async () => {
+  await openAt("/pages/sales/overview", (client) => {
+    client.setQueryData(pageQuery(PAGE.path).queryKey, APP);
+  });
+  const bar = document.querySelector(".fill-page > .fill-bar");
+  for (const each of ["h1", "fieldset", "[data-export-menu]"])
+    expect(bar?.querySelector(each)).not.toBeNull();
+  expect(
+    bar?.nextElementSibling?.querySelectorAll("[data-block]"),
+  ).toHaveLength(1);
+  expect(bar?.nextElementSibling?.nextElementSibling).toBeNull();
+  // What an ordinary page writes out opens from the bar instead.
+  const main = document.querySelector("main");
+  expect(main?.querySelector(".page-note")).toBeNull();
+  expect(bar?.querySelector(".hint-button")).not.toBeNull();
+  expect(bar?.querySelector("[data-questions-button]")).not.toBeNull();
+  expect(main?.querySelector("[data-questions-section]")).toBeNull();
+});
+
+it("draws an app's page as an ordinary page where no window is to fill", async () => {
+  await openAt("/pages/sales/overview?export=pdf", (client) => {
+    client.setQueryData(pageQuery(PAGE.path).queryKey, APP);
+  });
+  expect(document.querySelector(".fill-page")).toBeNull();
+  expect(document.querySelector(".page-note")?.textContent).toBe(
+    "Every product.",
+  );
+});
+
 it("offers only catalog-visible Page metrics for an alert", async () => {
   const catalog: Tree = {
     bridge: null,

@@ -39,7 +39,7 @@ RUN mkdir -p /out/usr/local/bin \
 
 # Release binaries embed vulnerable Go libraries; keep the source graph locked.
 # Pure Go cross-compiles on the build platform, so no target is built under emulation.
-FROM --platform=$BUILDPLATFORM golang:1.27.3-bookworm@sha256:dc0963f32053e4bc451d24d87e3892d42d01021b61f093e98eb95c0352bb84b0 AS secret_tools
+FROM --platform=$BUILDPLATFORM golang:1.27.5-bookworm@sha256:d4287285014a0f2664e06158c254c19ac707abbdc2120e66cf6a5b6b6d29ed8f AS secret_tools
 ARG TARGETOS TARGETARCH
 ENV CGO_ENABLED=0 GOTOOLCHAIN=local GOOS=$TARGETOS GOARCH=$TARGETARCH
 WORKDIR /src
@@ -51,17 +51,9 @@ RUN go build -mod=readonly -trimpath -ldflags="-s -w -buildid= -X github.com/get
     -o /out/sops github.com/getsops/sops/v3/cmd/sops \
   && go build -mod=readonly -trimpath -ldflags="-s -w -buildid= -X main.Version=v1.3.2" \
     -o /out/ filippo.io/age/cmd/age filippo.io/age/cmd/age-keygen \
+  && go build -mod=readonly -trimpath -ldflags="-s -w -buildid= -X main.Version=v0.2.51" \
+    -o /out/supercronic github.com/aptible/supercronic \
   && sha256sum --check /tmp/modules.sha256
-
-FROM scratch AS tools_amd64
-ADD --checksum=sha256:cc232108374e8e2b537045f2d5eaa1229f619db314c3ba6a14d38b35dc0aa123 \
-  --chmod=755 https://github.com/aptible/supercronic/releases/download/v0.2.51/supercronic-linux-amd64 /supercronic
-FROM scratch AS tools_arm64
-ADD --checksum=sha256:4ae22576a78223d8ccdf5f3b3660a5cbb5288416bf0ca96afc4a36d195932b94 \
-  --chmod=755 https://github.com/aptible/supercronic/releases/download/v0.2.51/supercronic-linux-arm64 /supercronic
-# The stage is named by the target architecture, so no tag can be read here.
-# hadolint ignore=DL3006
-FROM tools_${TARGETARCH} AS tools
 
 # The DuckLake extension for DuckDB 1.5.6, fetched here at build and never at
 # runtime: the archive is pinned by sha256, the decompressed file is checked
@@ -222,7 +214,7 @@ RUN rm -rf /usr/local/bin/pip /usr/local/bin/pip3 /usr/local/bin/pip3.13 \
   && python3 -I -m compileall -q -j0 /usr/local/lib/python3.13
 # Signed immutable sources provide patched C, compression and TLS libraries.
 RUN rm -f /etc/apt/sources.list /etc/apt/sources.list.d/* \
-  && printf 'Types: deb\nURIs: https://snapshot.debian.org/archive/debian/20261119T000000Z/\nSuites: trixie\nComponents: main\nSigned-By: /usr/share/keyrings/debian-archive-keyring.gpg\n\nTypes: deb\nURIs: https://snapshot.debian.org/archive/debian-security/20261208T173612Z/\nSuites: trixie-security\nComponents: main\nSigned-By: /usr/share/keyrings/debian-archive-keyring.gpg\nCheck-Valid-Until: no\n' > /etc/apt/sources.list.d/debian.sources \
+  && printf 'Types: deb\nURIs: https://snapshot.debian.org/archive/debian/20261119T000000Z/\nSuites: trixie\nComponents: main\nSigned-By: /usr/share/keyrings/debian-archive-keyring.gpg\n\nTypes: deb\nURIs: https://snapshot.debian.org/archive/debian-security/20261215T210359Z/\nSuites: trixie-security\nComponents: main\nSigned-By: /usr/share/keyrings/debian-archive-keyring.gpg\nCheck-Valid-Until: no\n' > /etc/apt/sources.list.d/debian.sources \
   && apt-get update \
   && apt-get install -y --no-install-recommends \
     libssl3t64=3.5.10-1~deb13u1 \
@@ -232,6 +224,8 @@ RUN rm -f /etc/apt/sources.list /etc/apt/sources.list.d/* \
     libc6=2.41-12+deb13u6 \
     libc-bin=2.41-12+deb13u6 \
     zlib1g=1:1.3.dfsg+really1.3.1-1+deb13u1 \
+    passwd=1:4.17.5-0+deb13u1 \
+    login.defs=1:4.17.5-0+deb13u1 \
   && rm -rf /var/lib/apt/lists/*
 
 ARG GIT_SHA
@@ -272,7 +266,6 @@ COPY --from=postgres_tools /out/ /opt/postgres-tools/
 RUN cp -a --update=none /opt/postgres-tools/usr/. /usr/ \
   && rm -rf /opt/postgres-tools
 COPY --from=secret_tools /out/ /usr/local/bin/
-COPY --from=tools /supercronic /usr/local/bin/
 # DuckDB's extension_directory holds v<version>/<platform>/<name>.duckdb_extension.
 # Root owns the folders (0755) and the file (0444), so no job user can replace it.
 ARG TARGETARCH
