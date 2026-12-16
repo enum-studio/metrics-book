@@ -39,8 +39,8 @@ export const datasetInput = nameInput.extend({
           "Name a field as model.field.",
         ),
     )
-    .min(1)
-    .max(50)
+    .min(1, "Name at least one field.")
+    .max(50, "Name at most 50 fields in one call.")
     .optional(),
 });
 /** A dbt model, by the name dbt gives it. */

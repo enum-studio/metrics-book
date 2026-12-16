@@ -1473,9 +1473,13 @@ it("answers a hidden field, another dataset's field and no field alike in get_da
   const outline = await call("sales_viewer", "get_dataset", {
     name: fixture.sales,
   });
-  const text = JSON.stringify(outline.structuredContent);
-  expect(text).not.toContain("Secret text.");
-  expect(text).not.toContain(field(fixture.id.customerKey).split(".")[1]);
+  expect(JSON.stringify(outline.structuredContent)).not.toContain(
+    "Secret text.",
+  );
+  // A join may still name its hidden key, as in the whole answer.
+  const models = JSON.stringify(outline.structuredContent.models);
+  expect(models).toContain(field(fixture.id.channel).split(".")[1]);
+  expect(models).not.toContain(field(fixture.id.customerKey).split(".")[1]);
   // Picking fields decides and answers like the dataset itself.
   const fields = [field(fixture.id.financeDimension)];
   const refused = await call("sales_viewer", "get_dataset", {
@@ -1488,6 +1492,18 @@ it("answers a hidden field, another dataset's field and no field alike in get_da
   });
   expect(refused.isError).toBe(true);
   expect(refused.structuredContent).toEqual(missing.structuredContent);
+  for (const [picked, rule] of [
+    [Array(51).fill("orders.channel"), "Name at most 50 fields in one call."],
+    [["channel"], "Name a field as model.field."],
+  ]) {
+    const over = await call("sales_viewer", "get_dataset", {
+      name: fixture.sales,
+      fields: picked,
+    });
+    expect(over.isError).toBe(true);
+    expect(over.structuredContent.code).toBe("invalid_input");
+    expect(over.structuredContent.rule).toBe(rule);
+  }
 });
 
 it.each(ROLES)(

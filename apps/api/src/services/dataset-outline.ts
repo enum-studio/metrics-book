@@ -44,12 +44,13 @@ export function datasetOutline(answer: DatasetAnswer) {
         const text = texts.get(`${model.name}.${field.name}`);
         return filled({
           ...field,
-          label: null,
+          label: spelledAs(field.label, field.name) ? null : field.label,
           hidden: null,
           primary_key: field.primary_key || null,
           summary: text?.summary,
           aliases: text?.aliases,
           more: text?.details === undefined ? null : true,
+          ...(text && origin(text, model)),
         });
       }),
     })),
@@ -106,12 +107,16 @@ function dimensionsByField(answer: DatasetAnswer) {
   );
 }
 
-/** Says where an item came from only when the dataset's own answer does not. */
+/** Whether a label only repeats the name, as "Product category" does. */
+const spelledAs = (label: string | null, name: string) =>
+  label?.toLowerCase().replace(/[\s-]+/gu, "_") === name.toLowerCase();
+
+/** Says where an item came from only when what holds it does not. */
 const origin = (
   item: { from_template: boolean },
-  dataset: { from_template: boolean },
+  holder: { from_template: boolean },
 ) =>
-  item.from_template === dataset.from_template
+  item.from_template === holder.from_template
     ? {}
     : { from_template: item.from_template };
 

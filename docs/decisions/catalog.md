@@ -514,7 +514,9 @@ that text for the fields it picks, with `fields`. The whole answer lists every
 field twice and had grown to 51 KB for the template's sales dataset; its outline
 is 23 KB. `GET /datasets/{name}` and `mb dataset` keep the whole answer, because
 a screen shows it and a shell can filter it. The outline is made from that same
-answer, so it has no rule of its own about who sees what.
+answer, so it has no rule of its own about who sees what. It leaves out mart
+names, the fields of a model AML hides, and the project labels of its metrics,
+models and fields, which `get_label` finds by.
 
 Both fields are prose and take the per-name redaction of every other section.
 `mb check` warns on `ai_context` with `semantic.ai_context_unread`, since a note

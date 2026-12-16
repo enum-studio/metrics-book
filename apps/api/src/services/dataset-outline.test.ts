@@ -50,6 +50,7 @@ const answer = datasetAnswer.parse({
     {
       ...item,
       kind: "dimension",
+      from_template: true,
       id: "dimension:orders.order_id",
       name: "order_id",
       summary: "The order.",
@@ -100,8 +101,10 @@ it("lists each metric and field once, with what tells them apart", () => {
         {
           name: "order_id",
           type: "text",
+          label: "Order",
           summary: "The order.",
           primary_key: true,
+          from_template: true,
         },
         {
           name: "channel",
