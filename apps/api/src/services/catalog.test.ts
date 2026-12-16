@@ -621,6 +621,46 @@ describe("getDataset", () => {
     ).toBeUndefined();
   });
 
+  it("tells look-alikes apart and gives a dimension's text after its summary", async () => {
+    const describe = (id: string, description: string, attrs: object) =>
+      fixture.db.query(
+        "update catalog_node set description = $2, attrs = attrs || $3::jsonb where id = $1",
+        [id, description, JSON.stringify(attrs)],
+      );
+    const long = `${"a".repeat(239)} bc. Then more.`;
+    await describe(fixture.id.netSales, "", {
+      not_the_same_as: "Gross sales,\n  which leave refunds in.",
+    });
+    await describe(fixture.id.projectRevenue, "", { not_the_same_as: "" });
+    await describe(fixture.id.channel, "Where it was sold. Null in a shop.", {
+      summary: "Where it was sold.",
+    });
+    const read = async () =>
+      serviceFor(fixture.sales).getDataset(caller(), { name: fixture.sales });
+    await describe(fixture.id.customerKey, "The customer.", {
+      summary: "The customer.",
+    });
+    const answer = await read();
+    expect(
+      answer.metrics.map((metric) => [metric.id, metric.not_the_same_as]),
+    ).toEqual([
+      [fixture.id.netSales, "Gross sales, which leave refunds in."],
+      [fixture.id.projectRevenue, undefined],
+    ]);
+    expect(
+      answer.dimensions.map((field) => [field.summary, field.details]),
+    ).toEqual([
+      ["Where it was sold.", "Null in a shop."],
+      ["The customer.", undefined],
+    ]);
+    // A first sentence past the summary's 240 characters is still given whole.
+    await describe(fixture.id.channel, long, {
+      summary: `${"a".repeat(239)} bc.`,
+    });
+    const [field] = (await read()).dimensions;
+    expect(`${field?.summary ?? ""}${field?.details ?? ""}`).toBe(long);
+  });
+
   it("answers each model with its fields and each relationship in the documented shape", async () => {
     const { prefix } = fixture;
     const answer = await serviceFor(fixture.sales).getDataset(caller(), {

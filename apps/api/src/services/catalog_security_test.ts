@@ -567,6 +567,59 @@ it.each(["sales_viewer", "finance_viewer"])(
   },
 );
 
+it.each(["sales_viewer", "finance_viewer"])(
+  "leaves a hidden metric's name out of what tells two fields apart for %s",
+  async (role) => {
+    const sales = role === "sales_viewer";
+    const own = sales ? fixture.id.netSales : fixture.id.margin;
+    const hidden = sales ? fixture.id.margin : fixture.id.netSales;
+    const field = sales ? fixture.id.channel : fixture.id.financeDimension;
+    const dataset = sales ? fixture.sales : fixture.finance;
+    const key = (id: string) => id.slice(id.lastIndexOf(".") + 1);
+    // Linked, bare, in capitals and by id: every way a person writes it.
+    const spelled = `[[${key(hidden)}]] adds VAT.\n  ${key(hidden).toUpperCase()} and ${hidden} too. [[${key(own)}]] stays.`;
+    await fixture.db.query(
+      "update catalog_node set search_text = 'lookalike', attrs = attrs || jsonb_build_object('not_the_same_as', $2::text) where id = $1",
+      [own, spelled],
+    );
+    await fixture.db.query(
+      "update catalog_node set description = $2, attrs = attrs || jsonb_build_object('summary', 'A field.'::text) where id = $1",
+      [field, `A field. ${spelled}`],
+    );
+    const principal = caller([role]);
+    const search = createSearchService({
+      pool: { ...fixture.pool, query: api.query.bind(api) },
+      authorizer: cerbos,
+      catalog: fixture.datasetCatalog,
+      reports: reportsFor(),
+      audit: createAuditLog(auditPool, api),
+      limiter: createRateLimiter(api, { limit: 1000, windowSeconds: 86400 }),
+      embedder: null,
+    });
+    const answer = await service().getDataset(principal, { name: dataset });
+    const found = await search.search(principal, {
+      query: "lookalike",
+      kinds: ["metric"],
+    });
+    const shown = `another metric adds VAT. another metric and another metric too. [[${key(own)}]] stays.`;
+    expect(
+      answer.metrics.find((metric) => metric.id === own)?.not_the_same_as,
+    ).toBe(shown);
+    expect(
+      found.anchors.find((metric) => metric.id === own)?.not_the_same_as,
+    ).toBe(shown);
+    expect(
+      answer.dimensions
+        .find((dimension) => dimension.id === field)
+        ?.details?.replace(/\s+/gu, " "),
+    ).toBe(shown);
+    for (const surface of [answer, found])
+      expect(JSON.stringify(surface).toLowerCase()).not.toContain(
+        key(hidden).toLowerCase(),
+      );
+  },
+);
+
 type Dataset = "sales" | "eu" | "finance";
 
 it("redacts hidden metric keys in lower, title and upper case", async () => {
