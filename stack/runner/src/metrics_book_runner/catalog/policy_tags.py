@@ -605,8 +605,8 @@ def _semantic_tags(
     metric of its dataset. A dimension several datasets declare alike is one
     node, so its bare words are looked up in each of them. Anything else that
     remains makes the field fall back. A metric's name that does not count as a
-    reference, in `@sql`, as `{{ <name> }}` or before a `(`, still adds the
-    metric's tags.
+    reference, in `@sql`, as `{{ <name> }}` or before a `(` where no function
+    has that name, still adds the metric's tags.
 
     Measures have no node of their own: their tags are on their model's node
     under `measure_policy_tags`, which lists every measure of the model, `[]`
