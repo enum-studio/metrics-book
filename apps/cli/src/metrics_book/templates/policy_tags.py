@@ -163,6 +163,17 @@ def _source(template: Template) -> tuple[bytes, bytes] | None:
     return found
 
 
+def installed_tags(templates: Sequence[Template]) -> bytes:
+    """access/policy_tags.yml as installing templates writes it; empty for none."""
+    text = b""
+    for template in templates:
+        found = _source(template)
+        if found is not None:
+            header, source = found
+            text = merge_tags(text, source, template, header)
+    return text
+
+
 def reconcile_tags(
     root: Path, template: Template, edits: Sequence[str]
 ) -> tuple[dict[str, str | None], tuple[str, ...]]:

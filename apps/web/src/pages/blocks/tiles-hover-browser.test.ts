@@ -11,7 +11,7 @@ const path = "/tiles-hover-test";
 let vite: Awaited<ReturnType<typeof startTestVite>> | undefined;
 let browser: Browser | undefined;
 beforeAll(async () => {
-  const html = `<!doctype html><html lang="en"><head><style>${sampleLook()}</style></head>
+  const html = `<!doctype html><html lang="en"><head>${sampleLook()}</head>
 <body><div id="root"></div><script type="module" src="/src/pages/blocks/tiles-hover.fixture.tsx"></script></body></html>`;
   vite = await startTestVite({
     name: "tiles-hover-test",
