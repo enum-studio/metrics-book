@@ -2,7 +2,7 @@
 # approval in the pull request that adds it (docs/security/agents.md).
 
 # Two migration file names, not a secret.
-apps/api/scripts/check_ops_migrations.ts:generic-api-key:125
+apps/api/scripts/check_ops_migrations.ts:generic-api-key:134
 
 # The vendored gitleaks rule file contains the rule's own example pattern, not a credential. Martin approved on 12 November 2026.
 apps/cli/src/metrics_book/assets/gitleaks_history_rules.toml:aws-amazon-bedrock-api-key-short-lived:231
