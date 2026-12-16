@@ -7,7 +7,11 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 ## Unreleased
 
-Nothing yet.
+A metric's Targets chart no longer draws the actual line down to the month or
+day still in progress, which looked like the target falling to zero. The table
+still shows the figure to date. A target or actual set for a single period now
+shows as a dot, and the chart of a metric whose days add up starts its axis at
+zero. Nothing to do on upgrade.
 
 ## 0.5.16 (2026-12-16)
 
