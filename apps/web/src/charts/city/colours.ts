@@ -118,6 +118,30 @@ function brandHue(
 
 export type CityColours = ReturnType<typeof cityColours>;
 
+/**
+ * The heat's steps, from the first warmth to the busiest land. Their hues are
+ * fixed, not the brand's: heat reads as yellow, orange and red, and a brand's
+ * own blue would be lost on the water. The yellow leans to amber, because the
+ * water shines through it and turns a pure one green, and the red leans to
+ * wine, which sits beside the blue of the water and the highways.
+ */
+const heat = (dark: boolean) =>
+  dark
+    ? ([
+        fromHsl(38, 0.62, 0.5),
+        fromHsl(38, 0.86, 0.6),
+        fromHsl(23, 0.86, 0.57),
+        fromHsl(6, 0.78, 0.55),
+        fromHsl(350, 0.78, 0.52),
+      ] as const)
+    : ([
+        fromHsl(40, 0.95, 0.74),
+        fromHsl(43, 0.95, 0.62),
+        fromHsl(26, 0.9, 0.58),
+        fromHsl(8, 0.72, 0.5),
+        fromHsl(350, 0.66, 0.38),
+      ] as const);
+
 export function cityColours(roles: CityRoles) {
   const water = brandHue(roles, 192, 30);
   const green = brandHue(roles, 145, 35);
@@ -149,6 +173,7 @@ export function cityColours(roles: CityRoles) {
       shieldInk: roles.ink,
       transit: fromHsl(slate, 0.35, 0.56),
       place: mix(roles.inkMuted, land, 0.2),
+      heat: heat(true),
     };
   }
   const land = mix(roles.surface, roles.sunken, 0.72);
@@ -174,6 +199,7 @@ export function cityColours(roles: CityRoles) {
     shieldInk: WHITE,
     transit: fromHsl(slate, 0.3, 0.42),
     place: roles.inkMuted,
+    heat: heat(false),
   };
 }
 
