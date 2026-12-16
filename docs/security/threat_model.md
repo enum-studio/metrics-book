@@ -276,9 +276,28 @@ query results share one principal; their CSV URL
 uses the normal result route and needs no minted credential. Browser theme
 stays in local storage. The required `anonymous_access` check cannot be named
 in `checks.off` and runs on every change when the file exists. It compares all
-files under pipelines, transform, semantic, access/policies, jobs, terms and brand byte for
-byte with the installed sample template or mb init, including the full report palette
-block from the shipped template. It requires the default DuckDB warehouse,
+files under pipelines, transform, semantic, access/policies, jobs, terms, brand and
+palettes byte for byte with the installed sample template or mb init, including the full
+report palette block from the shipped template. It compares everything the page catalog
+is built from the same way: pages, blocks, goals, actions, records, connections, alerts
+and `shell.yml`. Until 16 December 2026 it did not, so an edited sample page with a new
+title and an outside link passed. `shell.yml` must be the text mb init and mb templates
+install write. A project may set only the default period and comparison in it, each a
+word of a fixed list, so an own group, filter, comment or `ui` link is refused.
+`labels.yml`, `access/domains.yml` and `access/policy_tags.yml` must be the text mb init
+and mb templates install write, so no label, owner or tag of a project's own shows.
+`conventions.yml`, `syncs.yml` and `access/apps.yml` are refused, because the sample has
+none. The check refuses changed and extra files, not missing ones. It skips
+`__pycache__`, `.DS_Store` and `semantic/.anfra`, and neither catalog takes anything
+from them. An open demo's catalog leaves out the git history of the metric files, whose
+commit subjects a visitor would read. Of `stack.yml` the check compares the warehouse,
+brand, palette and search: `sign_in.oidc_label` still shows on the sign-in page.
+`access/service_accounts.yml` is not compared: it names accounts that need a key an
+operator enrolled, and a visitor holds none. The brand is one of two exact states:
+the default, with no file under brand or palettes, or the look the installed template
+ships, with stack.yml's `brand` and `palette` equal to it and every look file equal to its
+bytes. One changed setting loses the look's files too, so no part of it can be mixed
+with a project's own words, pictures or colours. It requires the default DuckDB warehouse,
 no search provider and no project secret declarations, including paid keys.
 A project-added filler line or a project that removed the sample refuses
 anonymous access.
@@ -1107,11 +1126,47 @@ file and grants no read or write operation.
   page's declared actions and requires the host page's transient user activation
   (`navigator.userActivation.isActive`). A call at load receives a refusal
   without posting. A click anywhere on the host page counts as activation,
-  including a click inside the child frame. The host permits one action call
+  including a click inside the child frame. A gesture the host page still
+  holds when a frame is mounted is the click that brought the person there, so
+  the frame's saves are refused until it has lapsed, and for five seconds at
+  the most, the time a browser holds one. A longer wait would refuse the
+  person's own clicks for as long as they kept clicking
+  (`reports/report_calls_security_test.ts`). An app's page opens wait the same
+  way. A block's page opens do not, as before this change: an open writes
+  nothing and reaches only the block's declared pages. The host permits one action call
   until that activation clears. Pending calls and further calls within the same
   activation receive the same refusal, even after the first call finishes.
+  Before it posts, the host asks the person to confirm every hide and every
+  action with `confirm: true`, every action that calls a connection, and any
+  action it holds no declaration for. A connection action posts the script's
+  values to an origin outside the project, the one way out of a frame whose
+  `connect-src` is closed, so it is always asked about. A page names each
+  action's target, and `mb build` marks such an action `confirm` in an app's
+  list. The
+  dialog is the host's, outside the frame, and shows the action, the record and
+  every value from the one parsed body it then posts, each isolated against
+  text direction. Cancel holds the focus and Confirm takes no press for half a
+  second, so the second click of a double click in the frame confirms nothing.
+  A script that has the person click on one spot for longer than that can still
+  place the dialog's Confirm under a click; the dialog dims the page and names
+  the save, and that is the accepted residual.
+  The click on Confirm does not free a second save. The api does not ask for
+  the step, so it guards against a script, not against a caller of the api.
   The host posts to the existing authenticated actions endpoint, which decides
-  and audits as usual.
+  and audits as usual. A declared action without `confirm` runs on any click
+  with values the script chose, so the review of the script and of the
+  declaration is the control, with the action's roles and Cerbos behind them
+  (`reports/app_security_test.ts`).
+  An HTML app has the same two calls, `mb.action` and `mb.open`, with the same
+  checks and no others: `mb.action` and `mb.open` in a block are these calls
+  under Metrics Book's own name. What an app may run and open comes from
+  `actions`, `link` and `links` in its `_meta.yaml` entry, which `mb check`
+  holds to the project's actions and entity pages, `mb build` writes to
+  `catalog/reports.json` and the api hands out with the app's source after the
+  report's `view` decision. Nothing in the frame or the HTML file adds to it.
+  The api leaves `actions` out for an anonymous reader, and the host passes
+  none unless it knows the reader is a person. A report preview declares
+  nothing and admits no action POST.
   `block.open` crosses the same way and changes only the address. The host
   builds the path from the block's `link`, or from one of its `links`, in the
   page file and one key of at most 512 characters, written as one path segment.

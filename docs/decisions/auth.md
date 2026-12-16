@@ -605,7 +605,7 @@ credential-bearing link. All visitors share the sample result principal.
 
 The required `anonymous_access` check runs on every change whenever the file
 exists and cannot be disabled through `checks.off`. It permits viewer only,
-data and policy files byte for byte from the installed sample template or mb init,
+data, policy and page files byte for byte from the installed sample template or mb init,
 the default DuckDB warehouse, no search provider and no project secret
 declarations. `mb build` runs it before baking the checked file into the image.
 Startup requires a nonempty dataset catalog with a template label on every

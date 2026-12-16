@@ -2,9 +2,11 @@
 
 ## Build secret tools with patched Go
 
-The jobs image builds sops v3.13.3 and age v1.3.2 with the digest-pinned
-Go 1.27.3 image for each target architecture. Upstream release binaries embed
-fixable HIGH vulnerabilities. The committed tools/go.mod and go.sum pin the
+The jobs image builds sops v3.13.3, age v1.3.2 and supercronic v0.2.51 with the
+digest-pinned Go 1.27.5 image for each target architecture. Upstream release
+binaries embed fixable HIGH vulnerabilities. supercronic was a checksummed
+download until 16 December 2026, when five advisories against Go 1.27.3
+(CVE-2026-97044, 97047, 97048, 97049 and 97053) reached its newest binary too. The committed tools/go.mod and go.sum pin the
 module graph, including patched go-jose, crypto, net, text and grpc.
 Go's dependency selection requires crypto v0.60.0 and text v0.44.0 with net v0.64.0,
 which fixes GO-2026-7051 and GO-2026-7052 (12 December 2026).
@@ -15,7 +17,7 @@ The Python lock already supplies msgpack 1.2.3, urllib3 2.8.0 and setuptools
 84.2.1; dlt brings setuptools into the runtime. Both core runtimes install the
 patched zlib from the signed 20261119 Debian snapshot.
 
-This stops being right when sops and age releases use patched Go and libraries.
+This stops being right when the three tools' releases use patched Go and libraries.
 Then return to checksummed release downloads.
 
 ## Project Python packages

@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { chromium, type Browser } from "@playwright/test";
 import { afterAll, beforeAll, expect, it } from "vitest";
-import { coreLook, corePalettes } from "../../shell/test-palettes";
+import { sampleLook } from "../../shell/test-palettes";
 import { startTestVite } from "../../test-vite-server";
 
 // Tiles follow the week pointed at on a chart below them. Only a real browser
@@ -11,9 +11,7 @@ const path = "/tiles-hover-test";
 let vite: Awaited<ReturnType<typeof startTestVite>> | undefined;
 let browser: Browser | undefined;
 beforeAll(async () => {
-  const palette = corePalettes()["harbor"];
-  if (palette === undefined) throw new Error("No harbor palette");
-  const html = `<!doctype html><html lang="en"><head><style>${palette}\n${coreLook()}</style></head>
+  const html = `<!doctype html><html lang="en"><head>${sampleLook()}</head>
 <body><div id="root"></div><script type="module" src="/src/pages/blocks/tiles-hover.fixture.tsx"></script></body></html>`;
   vite = await startTestVite({
     name: "tiles-hover-test",

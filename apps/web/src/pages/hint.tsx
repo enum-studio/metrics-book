@@ -57,13 +57,28 @@ function useDrawnHint(text: unknown) {
     : null;
 }
 
-function PageHint({ about, text }: { about: string; text: string }) {
+function PageHint({
+  about,
+  lead = null,
+  text,
+}: {
+  about: string;
+  /** Plain words above the hint, as written: they are no Markdown. */
+  lead?: string | null;
+  text: string | null;
+}) {
   // Only what the app has already read: a closed hint asks for nothing.
   const { data: tree } = useQuery({ ...treeQuery, enabled: false });
-  const plain = plainHint(text, tree && labelOf(tree));
+  const plain = text === null ? "" : plainHint(text, tree && labelOf(tree));
   return (
-    <Hint about={about} description={plain}>
-      <HintText text={text} plain={plain} />
+    <Hint
+      about={about}
+      description={[lead ?? "", plain].filter(Boolean).join(" ")}
+    >
+      {lead !== null && (
+        <span className={text === null ? "block" : "mb-2 block"}>{lead}</span>
+      )}
+      {text !== null && <HintText text={text} plain={plain} />}
     </Hint>
   );
 }
@@ -71,21 +86,25 @@ function PageHint({ about, text }: { about: string; text: string }) {
 /** A title with its (?) beside it; the title alone when its `hint` is not drawn. */
 export function Hinted({
   about,
+  lead,
   hint,
   className = "",
   children,
 }: {
   about: string;
+  /** Plain words that open above the hint, such as the subtitle of a page whose bar has no line for it. */
+  lead?: string;
   hint: unknown;
   className?: string;
   children: ReactNode;
 }) {
   const text = useDrawnHint(hint);
-  if (text === null) return children;
+  const above = useDrawnHint(lead);
+  if (text === null && above === null) return children;
   return (
     <div className={`hinted ${className}`}>
       {children}
-      <PageHint about={about} text={text} />
+      <PageHint about={about} lead={above} text={text} />
     </div>
   );
 }

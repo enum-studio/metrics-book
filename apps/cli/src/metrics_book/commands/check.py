@@ -185,6 +185,14 @@ def command(
             "--no-docker", help="Leave Docker tests out of the core light set."
         ),
     ] = False,
+    no_tests: Annotated[
+        bool,
+        typer.Option(
+            "--no-tests",
+            help="Run the core light set's format, lint and type checks and none "
+            "of its tests, as the commit hook does.",
+        ),
+    ] = False,
     dry_run: Annotated[
         bool,
         typer.Option(
@@ -255,7 +263,8 @@ def command(
     coverage test when a check module changes. It lists under area_tests_not_run
     what --area would run and the light set did not, and the plain output ends
     with them. --no-docker leaves Docker tests out of the core light set and
-    lists their files there too.
+    lists their files there too. --no-tests runs none of the light set's tests
+    and lists them there, to run on another machine.
     It collects tests to find their fixture dependencies. --dry-run prints the
     plan and runs
     nothing. --e2e is the area run plus the end-to-end test of stack/e2e, in
@@ -484,6 +493,7 @@ def command(
                 ("--area", area),
                 ("--staged", staged),
                 ("--no-docker", no_docker),
+                ("--no-tests", no_tests),
             )
             if enabled
         ]
@@ -637,7 +647,19 @@ def command(
             exit_code=2,
             suggestion="Run mb check --no-docker in the core checkout",
         )
+    if no_tests and mode != "light":
+        raise refuse(
+            codes.USAGE,
+            "--no-tests requires the core light set",
+            field="--no-tests",
+            value="true",
+            exit_code=2,
+            suggestion="Run mb check --no-tests in the core checkout",
+        )
     selected = select_tests(paths) if mode == "light" else []
+    untested = list(dict.fromkeys(each.path for each in selected)) if no_tests else []
+    if no_tests:
+        selected = []
     try:
         loaded = load_conventions(root)
     except RefusalError:
@@ -709,7 +731,11 @@ def command(
         except ProjectError as error:
             raise project_unusable(error) from error
         left_out += docker_files
-    left_out += [test.as_posix() for test in unrun if test.as_posix() not in left_out]
+    left_out += [
+        test.as_posix()
+        for test in (*unrun, *untested)
+        if test.as_posix() not in left_out
+    ]
     tests = [
         {
             "path": each.id,

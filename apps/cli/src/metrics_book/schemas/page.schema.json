@@ -67,6 +67,12 @@
       "enum": ["dashboard", "guide"],
       "default": "dashboard"
     },
+    "layout": {
+      "const": "fill",
+      "description": "fill: the page's one custom block fills the window beside the menu, from edge to edge, under one slim bar with the title, tabs, filters and buttons. The page does not scroll; the block does. The page holds one section with one custom block, whose height then counts only where there is no window to fill: a PDF, a PowerPoint, a preview, Present and a person's space. Left out, the page is sections of blocks.",
+      "suggestion": "Use layout: fill, or leave layout out.",
+      "examples": ["fill"]
+    },
     "filters": {
       "description": "The shell.yml filters this page offers. A plain name is a filter a reader finds under + Filter. {name: market, show: always} keeps a dimension filter on the bar, even with no value. {name: customer, needed: one} is a filter the page reads nothing without: the reader chooses one value first, or one or more with needed: several.",
       "type": "array",
@@ -1711,7 +1717,7 @@
           "minimum": 160,
           "maximum": 2000,
           "default": 320,
-          "description": "The drawing's height in pixels, on screen and in an export. On a page whose title takes one line and that holds nothing else, 1008 fills one A4 page of the PDF.",
+          "description": "The drawing's height in pixels, on screen and in an export; on a page with layout: fill, only in an export. On a page whose title takes one line and that holds nothing else, 1008 fills one A4 page of the PDF.",
           "examples": [1008]
         },
         "link": {

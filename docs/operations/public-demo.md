@@ -1,6 +1,6 @@
 # Run the public demo from an installed wheel
 
-The public demo holds only the ecommerce sample data and the default Metrics Book brand on its own VM, so the worst an attack can do is take it down.
+The public demo holds only the ecommerce sample data and that sample's own look on its own VM, so the worst an attack can do is take it down.
 The demo does not go live until `docs/decisions/evidence/public_demo_flood.md` exists and records a pass.
 
 The latest recorded 1800-second run, on 24 November, passed the combined
@@ -70,12 +70,17 @@ cd "$DEMO_WORK"
 "$DEMO_WORK/venv/bin/mb" init "$DEMO_WORK/metrics-book-demo" --name metrics_book_demo --json
 cd "$DEMO_WORK/metrics-book-demo"
 "$DEMO_WORK/venv/bin/mb" templates install ecommerce --json
+"$DEMO_WORK/venv/bin/mb" templates look ecommerce --json
 ```
 
 In `stack.yml`, remove the entire `search` mapping and set `secrets.provider: env`.
 The anonymous check refuses a paid search provider and any secret file under `secrets/` except the empty marker from init.
 It also refuses every project key declaration in `secrets.yml`, regardless of its name.
-Leave that manifest empty and leave the template's files and default brand unchanged.
+Leave that manifest empty and leave the template's files and its look unchanged.
+The check compares the pages, blocks, goals, actions, records, connections and alerts too.
+In `shell.yml` it allows your own default period and comparison and nothing else.
+Leave `labels.yml`, `access/domains.yml` and `access/policy_tags.yml` as the install wrote them, and add no `conventions.yml`, `syncs.yml` or `access/apps.yml`.
+The check takes the look the installed template ships, byte for byte, or the default brand, and nothing between the two.
 Create `access/anonymous.yml` with exactly:
 
 ```yaml
@@ -166,7 +171,7 @@ docker compose -p "$DEMO_PROJECT" --env-file "$DEMO_WORK/demo.env" -f compose.ym
 ```
 
 Expect exit 0 and neither `OPENAI_API_KEY` nor `GEMINI_API_KEY` to apply.
-Using a clean browser or HTTP client with no credential, verify `/` shows the default Metrics Book brand and `/brand/palette.css` matches the wheel's default brand bytes, `/api/v1/me` returns `kind: "anonymous"`, and `/api/mcp` answers JSON-RPC `tools/list`.
+Using a clean browser or HTTP client with no credential, verify `/` shows the sample shop's look and `/brand/palette.css` matches the bytes the wheel makes of that look, `/api/v1/me` returns `kind: "anonymous"`, and `/api/mcp` answers JSON-RPC `tools/list`.
 POST `/api/v1/query` for `ecommerce_sales` with `explore { measures { total_net_sales_excl_vat } filters { dim_ecommerce_high_level__dates.calendar_date | month() == @2026-09-01 } }` and expect a nonempty result.
 GET `/api/v1/pages/management/overview/preview?theme=dark` must answer 200 with `Content-Type: image/png` and PNG bytes.
 GET `/api/v1/admin/people`, GET `/api/v1/ops/metrics`, POST `/api/v1/admin/access/changes`, and a request with a bad bearer token must each be refused.

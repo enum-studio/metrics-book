@@ -23204,6 +23204,8 @@ export interface operations {
             /** @enum {string} */
             kind: "dashboard" | "guide";
             labels?: string[];
+            /** @constant */
+            layout?: "fill";
             metric_descriptors?: {
               items: {
                 [key: string]: {
@@ -26948,11 +26950,18 @@ export interface operations {
         };
         content: {
           "application/json": {
+            actions?: {
+              confirm: boolean;
+              label: string;
+              name: string;
+            }[];
             brand: {
               currency: string;
               locale: string;
             };
             html: string;
+            link?: string;
+            links?: string[];
             path: string;
           };
         };

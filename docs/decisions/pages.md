@@ -894,3 +894,48 @@ or month, the steps an author opens a page on.
 
 This stops being right if pages get trends of hours, or of a fiscal calendar:
 then a step needs more than a name.
+
+## One block can fill the window
+
+`layout: fill` at the top of a page file lets one data app, a `custom` block,
+fill the window. The menu stays. One slim bar holds the title, the tabs, the
+filters and the page's buttons, and the block takes everything under it, from
+edge to edge. An app with a list, a search and profiles of its own is cramped as
+a box on a page, where the page scrolls around the app's own scroll. The option
+names the page's shape, not the block, so another kind of block that needs the
+window, such as a street map, can take the same one.
+
+- **Such a page holds one section with one block, and nothing else.**
+  `pages.fill_layout` refuses a second section or block, a kind of block that is
+  not drawn from edge to edge, `kind: guide`, a section title, a hint on the
+  section or the block, and a `width` other than full. Each of those needs a
+  place the window no longer has. A hint goes on the page. Only `custom` is
+  allowed so far: a kind joins the list with the work that draws it at this
+  size, and allowing one later breaks nothing.
+- **`height` is the block's height where there is no window to fill:** a PDF, a
+  PowerPoint, a preview, Present and a block added to a person's space. On the
+  screen it counts for nothing. The exports are those of any page.
+- **A family mixes freely.** Each page says its own layout, so a tab may open an
+  app beside ordinary reports, and the tabs stand in the bar. An entity page's
+  own switch stands beside its title, as on any page.
+- **The page does not scroll; the block does.** It is as tall as the space left,
+  so a panel inside it gets that whole height, and it scrolls what is longer.
+  Until a needed filter is chosen, its choices stand in the same space. Under
+  20rem a block is of no use, so in a window too short for that and the bar, as
+  at a high zoom, the page scrolls.
+- **The subtitle opens from the (?) beside the title,** at every size. A
+  sentence on the bar would cost the block a line.
+- **The questions open in a sheet,** since nothing stands under the block. The
+  address's `#questions` opens it, so a link to the questions works on both. On
+  a phone the bar leaves out how many people read the page, and its buttons say
+  what they do with icons.
+- **There is no close button, and Escape closes only what is open in the page.**
+  The page is an address people stay on, and it is always this size. The map's
+  own Full screen button is another thing: it covers the menu and the browser,
+  starts with a click and ends with Escape, so this does not reuse its code.
+- **A `custom` block's frame, its sandbox and its messages are the same.** Only
+  the size of the element around it changes, so nothing new crosses the bridge,
+  and a script that should look different here says so in its own `settings`.
+
+This stops being right when a page needs two apps side by side, or an app must
+share the window with the stack's own blocks.

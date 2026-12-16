@@ -68,7 +68,7 @@ export async function retryQuery<T>(
  * The api's refusal as the SDK's own error. The SDK sends any other error into
  * the frame as "The call failed.", which would hide the api's message.
  */
-async function refusal<T>(call: Promise<T>): Promise<T> {
+export async function refusal<T>(call: Promise<T>): Promise<T> {
   try {
     return await call;
   } catch (error) {
@@ -295,6 +295,8 @@ export function mountReport(
     /** The block's script threw, or never started. */
     onFailure?: () => void;
   },
+  /** An HTML app's `mb.action` and `mb.open`; a block brings its own. */
+  app?: Plugin,
 ) {
   const doc = container.ownerDocument;
   doc.documentElement.style.cssText = "height:100%;margin:0";
@@ -326,6 +328,7 @@ export function mountReport(
       settledPlugin(),
       numberPlugin(brand),
       ...(block?.plugins ?? []),
+      ...(app === undefined ? [] : [app]),
     ],
     theme: reportTheme(scheme),
   });

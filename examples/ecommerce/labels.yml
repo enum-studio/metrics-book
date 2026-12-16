@@ -1,3 +1,7 @@
+# The labels this project organizes its resources by: marketing, sales, shopify,
+# or whatever the team groups its work by. Declare each label once here, with
+# when to use it, then put it on a resource in that resource's own file
+# (mb labels apply). A label never opens a dataset or decides masking.
 labels:
   # template:ecommerce@1 labels begin
   # label:sales is a topic to find work by; domain:sales decides who may read it.

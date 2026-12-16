@@ -192,7 +192,14 @@ function ContextExportMenu({
               request.mutate(only);
             }}
           >
-            {only === "present" ? LABELS.present : `Download ${LABELS[only]}`}
+            <FileDown
+              size={16}
+              aria-hidden="true"
+              className="button-icon hidden"
+            />
+            <span className="button-words">
+              {only === "present" ? LABELS.present : `Download ${LABELS[only]}`}
+            </span>
           </button>
         )}
         {pending && <p role="status">Preparing {LABELS[format]}…</p>}
@@ -218,7 +225,8 @@ function ContextExportMenu({
           setOpen(!open);
         }}
       >
-        Export
+        <FileDown size={16} aria-hidden="true" className="button-icon hidden" />
+        <span className="button-words">Export</span>
         <ChevronDown size={16} aria-hidden="true" />
       </button>
       <Popover

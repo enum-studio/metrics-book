@@ -32,6 +32,8 @@ import psycopg
 from psycopg import sql
 from psycopg.types.json import Jsonb
 
+from metrics_book.brand import edit
+from metrics_book.brand.reset import reset
 from metrics_book.dataset_catalog import catalog_json
 from metrics_book.dev.brand_image import stage_brand
 from metrics_book.image_dbt import compile_inputs, compiled_models
@@ -97,6 +99,10 @@ def stage(target: Path) -> None:
         "edit: role\n"
         "roles: [admin]\n"
     )
+    # The screens are checked in the core's own look, not the sample shop's.
+    if refusals := edit.run(target, "reset", [reset(None)], dry_run=False).refusals:
+        raise RuntimeError(f"the default look was refused: {refusals}")
+    shutil.rmtree(target / "brand", ignore_errors=True)
     shutil.copytree(stage_brand(target), target / "brand")
     (target / "catalog").mkdir()
     (target / "catalog/datasets.json").write_text(catalog_json(target))

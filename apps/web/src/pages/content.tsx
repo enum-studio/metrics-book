@@ -46,6 +46,7 @@ import { PageFailureNotices } from "./failures";
 import "./dashboard.css";
 import "./guide.css";
 import "./print.css";
+import "./fill-page.css";
 
 const SPAN = {
   full: "lg:col-span-6",
@@ -534,6 +535,9 @@ function PageBody({
           : [],
       )
     : [];
+  // The block fills the window on the live page alone: an export, Present and a
+  // preview have no window to fill, and draw it at its own height.
+  const fill = dashboard && page.layout === "fill";
   const title = guide ? (
     <>
       {eyebrow !== undefined && (
@@ -558,7 +562,7 @@ function PageBody({
     <>
       {print !== null && <PrintLogo theme={theme} />}
       <div className="page-title-line flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
-        <PageTitle page={page}>
+        <PageTitle page={page} subtitle={fill ? page.subtitle : undefined}>
           <h1 className="page-title">
             {tabs !== undefined && page.family !== null
               ? page.family.title
@@ -573,7 +577,9 @@ function PageBody({
           <strong title={parameter.value}>{parameter.value}</strong>
         </p>
       )}
-      {page.subtitle !== "" && <p className="page-note">{page.subtitle}</p>}
+      {page.subtitle !== "" && !fill && (
+        <p className="page-note">{page.subtitle}</p>
+      )}
       {readingTime(page.reading_minutes) !== null && (
         <p data-reading-time className="mt-1 text-meta text-ink-muted">
           {readingTime(page.reading_minutes)}
@@ -593,7 +599,9 @@ function PageBody({
           data-print={print === null ? undefined : ""}
         >
           {guide && <OnThisPage entries={contents} folded={false} />}
-          <div className={guide ? "guide-main" : "contents"}>
+          <div
+            className={guide ? "guide-main" : fill ? "fill-page" : "contents"}
+          >
             <span hidden data-export-filters>
               {[
                 ...(pageUndated(page)
@@ -616,20 +624,30 @@ function PageBody({
               ].join("; ")}
             </span>
             <header
-              data-dashboard-heading={dashboard ? "" : undefined}
+              data-dashboard-heading={dashboard && !fill ? "" : undefined}
               className={
-                controls === undefined
-                  ? "mb-(--density-gap)"
-                  : "mb-(--density-gap) flex min-w-0 flex-wrap items-start justify-between gap-2"
+                fill
+                  ? "fill-bar"
+                  : controls === undefined
+                    ? "mb-(--density-gap)"
+                    : "mb-(--density-gap) flex min-w-0 flex-wrap items-start justify-between gap-2"
               }
             >
-              <div className="min-w-0 grow basis-[min(100%,18rem)] [overflow-wrap:anywhere]">
+              <div
+                className={
+                  fill
+                    ? "fill-title"
+                    : "min-w-0 grow basis-[min(100%,18rem)] [overflow-wrap:anywhere]"
+                }
+              >
                 {title}
               </div>
               {headerActions}
+              {fill && tabs}
+              {fill && controls}
             </header>
-            {tabs}
-            {controls}
+            {!fill && tabs}
+            {!fill && controls}
             {waiting}
             {waiting === undefined && selectedSections.length === 0 && (
               <EmptyState title="This page has no sections">
