@@ -83,7 +83,12 @@ import {
   type CatalogVisibility,
 } from "./visibility.js";
 import type { ReportVisibility } from "./reports.js";
-import { definitionTexts, firstSentence, metricText } from "./metric-text.js";
+import {
+  definitionTexts,
+  distinctionOf,
+  firstSentence,
+  metricText,
+} from "./metric-text.js";
 import {
   MODEL_BUILDS_STATEMENT,
   MODELS_STATEMENT,
@@ -576,6 +581,25 @@ const anchorOf = (
     labels: attrs.labels,
     from_template: row.template !== null || row.id.startsWith("template:"),
   });
+};
+
+/**
+ * What a dimension's description says after the summary its anchor carries.
+ * Every dataset that lists the model sees a dimension one dataset's file
+ * declares, whose text was written for that dataset's readers alone, so only
+ * a dimension of the model itself gives its details.
+ */
+const detailsOf = (
+  row: NodeRow,
+  summary: string,
+  text: Awaited<ReturnType<typeof metricText>>,
+): { details?: string } => {
+  if (nodeAttrs.parse(row.attrs).defined_in_dataset !== false) return {};
+  const whole = (text(row.description, row.id) ?? "").trim();
+  const details = whole.startsWith(summary)
+    ? whole.slice(summary.length).trim()
+    : whole;
+  return details === "" ? {} : { details };
 };
 
 export function createCatalogService(deps: CatalogDeps): CatalogService {
@@ -1253,8 +1277,6 @@ function catalogService(
           // Descriptions, policy annotations, marts and source freshness belong to the catalog detail.
           const text = await metricText(db, allowed);
           const anchor = (node: NodeRow) => anchorOf(node, text);
-          const cut = (rows: NodeRow[]) =>
-            rows.slice(0, LIST_LIMIT).map(anchor);
           const stamp = await catalogSync(db);
           const served = await servedRun(db);
           const marts = await db.query<{ id: string; name: string }>(
@@ -1325,8 +1347,14 @@ function catalogService(
             labels: attrs.labels,
             models: modelAnswers,
             relationships,
-            dimensions: cut(dimensions),
-            metrics: cut(metrics),
+            dimensions: dimensions.slice(0, LIST_LIMIT).map((node) => {
+              const listed = anchor(node);
+              return { ...listed, ...detailsOf(node, listed.summary, text) };
+            }),
+            metrics: metrics.slice(0, LIST_LIMIT).map((node) => ({
+              ...anchor(node),
+              ...distinctionOf(nodeAttrs.parse(node.attrs), node.id, text),
+            })),
             marts: marts.rows.map((mart) => ({ ...mart, freshness: served })),
             ...(refresh.has(row.id) && {
               data_freshness: refresh.get(row.id),

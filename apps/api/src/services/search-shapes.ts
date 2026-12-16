@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { NODE_KINDS } from "./catalog-shapes.js";
+import { NODE_KINDS, notTheSameAs } from "./catalog-shapes.js";
 import { verifiedAnswer } from "./question-shapes.js";
 
 /** The catalog's kinds, and `page`: a report, which is no catalog node. */
@@ -11,6 +11,7 @@ export const searchAnchor = z.object({
   name: z.string(),
   summary: z.string().max(240),
   aliases: z.array(z.string()),
+  not_the_same_as: notTheSameAs,
   /** The project's labels (labels.yml); a search filters by any of them. */
   labels: z.array(z.string()).optional(),
   score: z.number(),

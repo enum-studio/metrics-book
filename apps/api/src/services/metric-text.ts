@@ -335,6 +335,21 @@ function redactionOf({ metrics, fields, models, all, edges }: MetricTextParts) {
   return redact;
 }
 
+/**
+ * A node's "Not the same as" on one line for one reader, or nothing. It is
+ * made of other metrics' names, so it is never served without redact.
+ */
+export function distinctionOf(
+  attrs: { not_the_same_as: string | null },
+  id: string,
+  redact: Awaited<ReturnType<typeof metricText>>,
+): { not_the_same_as?: string } {
+  const shown = (redact(attrs.not_the_same_as, id) ?? "")
+    .replace(/\s+/gu, " ")
+    .trim();
+  return shown === "" ? {} : { not_the_same_as: shown };
+}
+
 /** A description's `**Label:**` sections, split as the build splits them. */
 const SECTION_LABEL = /^\*\*([^*\n]+):\*\*/mu;
 const isFormula = (label: string) => label.trim().toLowerCase() === "formula";

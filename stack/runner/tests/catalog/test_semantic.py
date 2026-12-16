@@ -252,6 +252,7 @@ def test_metric_description_and_aql_have_separate_catalog_fields(
     definition = "Net sales after refunds."
     use = "Compare demand. For profit, use Total contribution profit excl VAT."
     formula = "Sum sold item amounts less refunds. VAT excluded."
+    distinction = "Gross sales, which leaves refunds in."
     (folder / "sales.dataset.aml").write_text(f"""Dataset sales {{
       metric total_net_sales_excl_vat {{
         description: '''
@@ -259,6 +260,7 @@ def test_metric_description_and_aql_have_separate_catalog_fields(
           **When to use:** {use}
           **Formula:** {formula}
 
+          **Not the same as:** {distinction}
           **Also called:** Revenue, Turnover
         '''
         definition: @aql sum(1) ;;
@@ -272,6 +274,7 @@ def test_metric_description_and_aql_have_separate_catalog_fields(
         "definition_text": definition,
         "when_to_use": use,
         "formula": formula,
+        "not_the_same_as": distinction,
         "aql": "sum(1)",
         "type": None,
         "format": None,

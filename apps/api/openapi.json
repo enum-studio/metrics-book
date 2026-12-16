@@ -21655,6 +21655,9 @@
                             },
                             "type": "array"
                           },
+                          "details": {
+                            "type": "string"
+                          },
                           "from_template": {
                             "type": "boolean"
                           },
@@ -21801,6 +21804,9 @@
                             "type": "array"
                           },
                           "name": {
+                            "type": "string"
+                          },
+                          "not_the_same_as": {
                             "type": "string"
                           },
                           "summary": {
@@ -50438,6 +50444,9 @@
                             "type": "array"
                           },
                           "name": {
+                            "type": "string"
+                          },
+                          "not_the_same_as": {
                             "type": "string"
                           },
                           "score": {
