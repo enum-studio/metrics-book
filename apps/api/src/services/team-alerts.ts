@@ -5,12 +5,9 @@ import { needsConsent } from "../auth/client-ids.js";
 import { grantShape } from "../access/database-access.js";
 import { teamSuggestion, alertCondition } from "../access/page-catalog.js";
 import type { createPersonalAlerts } from "./personal-alerts.js";
-import {
-  alertWithholding,
-  describedAlertDatasets,
-} from "./team-alert-visibility.js";
+import { alertWithholding } from "./team-alert-visibility.js";
 import { alertRule } from "./alert-rule.js";
-import { alertField, alertFilters, type AlertFilter } from "./alert-fields.js";
+import { alertField, alertFilters } from "./alert-fields.js";
 import { checkAlertFields } from "./alert-field-access.js";
 import { authorizedAlertSource } from "./alert-source.js";
 import { notFound, ServiceError, unavailable } from "./query.js";

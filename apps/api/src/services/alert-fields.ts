@@ -13,7 +13,7 @@ const filterValue = z.union([
     .string()
     .min(1)
     .refine(
-      (value) => [...value].length <= 200,
+      (value) => Array.from(value).length <= 200,
       "Use a value of at most 200 characters.",
     )
     .refine(
