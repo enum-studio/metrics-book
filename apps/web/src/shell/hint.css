@@ -77,3 +77,48 @@
     display: none;
   }
 }
+
+/* A name that says what it means (explained.tsx). Nothing marks it until the
+   pointer is on it: then it takes the colour a link takes. */
+.explained-name {
+  transition: color 120ms ease-out;
+}
+
+@media (hover: hover) {
+  .explained:hover > .explained-name {
+    color: var(--mb-accent);
+  }
+}
+
+button.explained-name {
+  text-align: inherit;
+  text-transform: inherit;
+  cursor: inherit;
+}
+
+/* Opened by pointing, the text lets the pointer through to what it covers, so
+   moving on closes it. A click, a key or a finger keeps it, to read and copy. */
+[data-explained="pointed"] {
+  pointer-events: none;
+}
+
+/* Holding a finger on a heading opens its text, not the browser's selection. */
+button:has(> .explained) {
+  -webkit-touch-callout: none;
+}
+
+@media (pointer: coarse) {
+  button:has(> .explained) {
+    user-select: none;
+  }
+}
+
+.explained-title {
+  display: block;
+  font-weight: 600;
+}
+
+.explained-note {
+  display: block;
+  margin-block-start: var(--space-1);
+}
