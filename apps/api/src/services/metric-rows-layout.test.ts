@@ -180,6 +180,27 @@ describe("the columns of a list", () => {
     ).toEqual(["lines.color", "= sales"]);
   });
 
+  it.each(["orders", "customers"])(
+    "lists a distinct count alone where %s hides the field it joins on",
+    (model) => {
+      const models = {
+        ...MODELS,
+        [model]: (MODELS[model] ?? []).map((each) =>
+          each.name === "customer_id"
+            ? { ...each, tags: [tag("sha256")] }
+            : each,
+        ),
+      };
+      const counted = {
+        how: "distinct",
+        counted: "orders.customer_id",
+      } as const;
+      const laid = lay({ model: "orders", ...counted }, models);
+      expect(fieldsOf(laid)).toEqual(["orders.customer_id", "= sales"]);
+      expect(laid?.hidden).toEqual(["country"]);
+    },
+  );
+
   it("leaves out a column whose mask cannot name a row, and says so", () => {
     const laid = lay({ model: "orders" });
     expect(fieldsOf(laid)).toContain("orders.email");

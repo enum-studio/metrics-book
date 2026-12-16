@@ -186,7 +186,15 @@ function service(
     semanticSourceDigest: fixtureSemanticDigest(),
     fixedCalendarSource: false,
     rowRules,
-    rowJoins: () => [],
+    // As the build writes them: the rule's table is found through the date.
+    rowJoins: () => [
+      {
+        from_table: `marts.${ORDERS}`,
+        from_column: "order_created_date",
+        to_table: "marts.dim_ecommerce_high_level__dates",
+        to_column: "calendar_date",
+      },
+    ],
   };
   const limiter = createRateLimiter(pool, {
     limit: 1000,
@@ -511,7 +519,7 @@ describe("a list is the reader's own query", () => {
     const at = danish.rows?.columns.findIndex(
       ({ field }) => field === rule.field,
     );
-    expect(danish.status).toBe("adds_up");
+    expect(danish).toMatchObject({ status: "adds_up", reason: null });
     expect(
       new Set(danish.rows?.records.map((record) => record[at ?? -1])),
     ).toEqual(new Set(["DK"]));
@@ -589,6 +597,9 @@ describe("a masked value is never told", () => {
       mask: "sha256",
     });
     expect(JSON.stringify(answer.rows?.records)).not.toContain("cus_");
+    // The customer's own columns would be joined on the hidden value.
+    expect(answer.rows?.columns).toHaveLength(2);
+    expect(answer.rows?.hidden_columns.length).toBeGreaterThan(0);
   });
 
   it("gives no list of a value whose total is open, since a row is one value", async () => {

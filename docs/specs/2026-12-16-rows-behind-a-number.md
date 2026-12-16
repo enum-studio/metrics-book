@@ -136,7 +136,8 @@ Rows can tell more than a total, so four rules are stricter than a query:
    a condition on such a column: being in the list gives the condition away.
    A plain distinct count of the column is fine, since each row adds 1. Under a
    hash its list has no order, because sorting would tell the real values, and
-   one row stands for no value and adds 0.
+   one row stands for no value and adds 0. It lists the hashes alone: columns of
+   the thing counted need a join on the hidden value, which no query may make.
 2. **A masked column shows its stand-in or is left out.** A hash is shown as
    everywhere else. A rounded, shortened or emptied value cannot name a row,
    so the column is left out and named as hidden. So is a masked column with a

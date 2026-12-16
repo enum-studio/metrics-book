@@ -248,6 +248,7 @@ export function layOut(
   const taken = new Set([keyField]);
 
   let source = part.model;
+  let joined = true;
   if (part.counted !== null) {
     // The counted thing's own columns, where each value finds one row.
     const entity = pointsAt(part.counted).find(
@@ -255,7 +256,16 @@ export function layOut(
         keyOf(model).length === 1 && keyOf(model)[0]?.name === field,
     );
     source = entity?.model ?? "";
-    if (entity) taken.add(`${entity.model}.${entity.field}`);
+    if (entity) {
+      const found = fields.get(`${entity.model}.${entity.field}`);
+      taken.add(`${entity.model}.${entity.field}`);
+      // They are joined on the counted field, and no query may join on a
+      // masked one, so its stand-ins are listed alone.
+      joined = [key, found].every(
+        (end) =>
+          end !== undefined && !end.locked && maskOf(end.tags) === undefined,
+      );
+    }
   } else {
     const period = filters.find((filter) => filter.operator === "between");
     const date =
@@ -300,7 +310,7 @@ export function layOut(
     const at = `${source}.${each}`;
     const field = fields.get(at);
     if (field === undefined || taken.has(at)) continue;
-    if (!namesRows(field)) {
+    if (!joined || !namesRows(field)) {
       hidden.push(field.label ?? field.name);
       continue;
     }
