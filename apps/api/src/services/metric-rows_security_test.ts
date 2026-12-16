@@ -7,6 +7,8 @@ import {
   expect,
   it,
 } from "vitest";
+import { mkdtempSync, rmSync } from "node:fs";
+import { join, resolve } from "node:path";
 import { alertFixture } from "../../test/alerts-fixture.js";
 import {
   fixtureSemanticDigest,
@@ -15,15 +17,18 @@ import {
 import { eachRun } from "../../test/engine-runs.js";
 import { authorizer, migrator, pool } from "../../test/service-account.js";
 import { BASE } from "../../test/service-account.js";
+import { writeProjectCatalog } from "../../test/project-catalog.js";
 import { seedTemplateGraph } from "../../test/template-catalog.js";
+import { loadDatasetCatalog } from "../access/catalog.js";
 import type { Principal } from "../access/principal.js";
+import { type AuditLog, AuditUnavailable } from "../audit/audit-log.js";
 import type { SemanticEngine } from "../semantic/engine.js";
 import { createCatalogService } from "./catalog.js";
 import { maskingKey } from "./masking.js";
 import { createMetricRows } from "./metric-rows.js";
 import { rowsInput } from "./metric-rows-shapes.js";
 import { createQueryResultStore } from "./query-results-store.js";
-import { createQueryService } from "./query.js";
+import { createQueryService, openPrepaidRead } from "./query.js";
 import { createRateLimiter } from "./rate-limit.js";
 import type { RowRule } from "./row-scope.js";
 import { ServiceError } from "./service-error.js";
@@ -38,13 +43,37 @@ const LINES = "fct_orders_base__order_lines";
 const DAY = "dim_ecommerce_high_level__dates.calendar_date";
 const NET_SALES = `${dataset}.total_net_sales_excl_vat`;
 const ORDER_COUNT = `${dataset}.number_of_orders`;
+const CUSTOMER_COUNT = "ecommerce_customers.number_of_ordering_customers";
 const AUGUST = { from: "2026-08-01", to: "2026-08-31" };
 
 let fixture: Awaited<ReturnType<typeof alertFixture>>;
+let datasets: ReturnType<typeof loadDatasetCatalog>;
 let engine: SemanticEngine;
 let seeded: string[] = [];
 beforeAll(async () => {
   fixture = await alertFixture();
+  const root = mkdtempSync(
+    join(resolve("../../.metrics_book/state"), "metric-rows-"),
+  );
+  writeProjectCatalog(
+    root,
+    {
+      datasets: [
+        [dataset, "sales"],
+        ["ecommerce_profit", "finance"],
+        ["ecommerce_customers", "customers"],
+        ["ecommerce_inventory", "inventory"],
+        ["ecommerce_operations", "operations"],
+      ].map(([name = "", domain = ""]) => ({
+        name,
+        tags: [`domain:${domain}`],
+        template: null,
+      })),
+    },
+    ["finance"],
+  );
+  datasets = loadDatasetCatalog(root);
+  rmSync(root, { recursive: true });
   engine = (await warmAnfraFixture()).engine;
   seeded = await seedTemplateGraph(migrator, fixtureSemanticDigest());
 }, 180_000);
@@ -113,16 +142,30 @@ async function tag(
       );
   }
   await patch(`dimension:${field}`, { policy_tags: [name] });
+  // The edge says the dimension's tag sits on that column.
+  await migrator.query(
+    "insert into catalog_edge (child_id, parent_id, level, edge_type) values ($1, $2, 'column', 'reads') on conflict do nothing",
+    [`dimension:${field}`, column],
+  );
+  undo.push(() =>
+    migrator.query(
+      "delete from catalog_edge where child_id = $1 and parent_id = $2",
+      [`dimension:${field}`, column],
+    ),
+  );
 }
 
-function service(rowRules: (name: string) => readonly RowRule[] = () => []) {
+function service(
+  rowRules: (name: string) => readonly RowRule[] = () => [],
+  audit: AuditLog = fixture.audit,
+) {
   const asked: string[] = [];
   const counted = eachRun(engine, (run, principal, input, onBatch) => {
     asked.push(input.aql);
     return run(principal, input, onBatch);
   });
   const serving = {
-    ...fixture.datasets,
+    ...datasets,
     semanticSourceDigest: fixtureSemanticDigest(),
     fixedCalendarSource: false,
     rowRules,
@@ -138,7 +181,7 @@ function service(rowRules: (name: string) => readonly RowRule[] = () => []) {
     results: createQueryResultStore(pool),
     catalog: serving,
     authorizer,
-    audit: fixture.audit,
+    audit,
     engine: counted,
     limiter,
     publicBaseUrl: new URL(BASE),
@@ -157,7 +200,7 @@ function service(rowRules: (name: string) => readonly RowRule[] = () => []) {
     links: {
       mint: () => Promise.resolve({ url: "/csv", expiresAt: "2026-12-17" }),
     },
-    limiter,
+    openRead: (principal) => openPrepaidRead(limiter, principal, true),
   });
   return {
     asked,
@@ -207,7 +250,7 @@ describe("a list adds up to its number, or says it does not", () => {
   it.each([
     [NET_SALES, "sum"],
     [ORDER_COUNT, "count"],
-    [`${dataset}.number_of_ordering_customers`, "distinct"],
+    [CUSTOMER_COUNT, "distinct"],
   ])("lists %s as a checked %s", async (metric, how) => {
     const answer = await service().read(viewer(), metric);
     expect(answer).toMatchObject({
@@ -217,6 +260,52 @@ describe("a list adds up to its number, or says it does not", () => {
     });
     expect(answer.rows?.listed).toBeGreaterThan(10);
     expect(Number(answer.rows?.sum)).toBeCloseTo(Number(answer.value), 4);
+  });
+
+  it("lists a ratio by one of its parts, each against its own value", async () => {
+    const name = `${dataset}.average_order_value_excl_vat`;
+    const { read } = service();
+    const first = await read(viewer(), name);
+    expect(first.parts.map(({ listed }) => listed)).toEqual([true, true]);
+    expect(first).toMatchObject({ status: "adds_up", part: { how: "sum" } });
+    const orders = await read(viewer(), name, {
+      ...AUGUST,
+      part: "number_of_orders",
+    });
+    expect(orders).toMatchObject({ status: "adds_up", part: { how: "count" } });
+    expect(orders.value).toBe(first.value);
+    expect(Number(first.part.value) / Number(orders.part.value)).toBeCloseTo(
+      Number(first.value),
+      4,
+    );
+  });
+
+  it("calls the rows of a median what they are, and adds nothing up", async () => {
+    expect(
+      await service().read(
+        viewer(),
+        "ecommerce_operations.median_time_to_ship_in_hours",
+      ),
+    ).toMatchObject({
+      status: "summary",
+      reason: null,
+      part: { how: "median" },
+      rows: { sum: null, share: null },
+    });
+  });
+
+  it("holds a latest number to its day", async () => {
+    const answer = await service().read(
+      viewer(),
+      "ecommerce_inventory.latest_number_of_units_on_hand",
+    );
+    expect(answer).toMatchObject({
+      status: "adds_up",
+      held_to: {
+        field: "fct_ecommerce_high_level__variant_days.calendar_date",
+      },
+    });
+    expect(answer.held_to?.value).toContain(AUGUST.to);
   });
 
   it("gives the same rows as the reader's own query of them", async () => {
@@ -296,14 +385,27 @@ describe("a list is the reader's own query", () => {
       ]),
     );
     const { read, asked } = service();
-    const answer = await read(viewer(), NET_SALES);
-    expect(answer).toMatchObject({
-      status: "none",
-      value: null,
-      rows: null,
-      parts: [{ name: "total_net_sales_excl_vat", listed: false }],
-      reason: { code: "definition_hidden" },
+    // The second names two metrics they may see, one of them built on it.
+    for (const name of [
+      "total_net_sales_excl_vat",
+      "average_order_value_excl_vat",
+    ])
+      expect(await read(viewer(), `${dataset}.${name}`)).toMatchObject({
+        status: "none",
+        value: null,
+        rows: null,
+        parts: [{ name, listed: false }],
+        reason: { code: "definition_hidden" },
+      });
+    expect(asked).toEqual([]);
+  });
+
+  it("answers nothing where its audit row cannot be written", async () => {
+    const { read, asked } = service(() => [], {
+      record: () =>
+        Promise.reject(new AuditUnavailable({ cause: new Error("down") })),
     });
+    expect((await refusal(read(viewer(), NET_SALES))).status).toBe(503);
     expect(asked).toEqual([]);
   });
 
@@ -409,6 +511,37 @@ describe("a masked value is never told", () => {
       expect(rows?.hidden_columns).toHaveLength(1);
     },
   );
+
+  it("lists a plain sum beside a column that is hashed or left out", async () => {
+    // Neither is behind the sum, which is refused only for what it reads.
+    const channel = `${LINES}.sales_channel`;
+    await tag(channel, { mask: "sha256", aggregates: "count_only" });
+    await tag(
+      `${LINES}.shipping_country_code`,
+      { mask: "null", aggregates: "deny" },
+      "place",
+    );
+    const answer = await service().read(viewer(), NET_SALES);
+    expect(answer).toMatchObject({ status: "adds_up", reason: null });
+    const columns = answer.rows?.columns ?? [];
+    expect(columns.find(({ field }) => field === channel)?.mask).toBe("sha256");
+    expect(columns.map(({ field }) => field)).not.toContain(
+      `${LINES}.shipping_country_code`,
+    );
+    expect(answer.rows?.hidden_columns).toHaveLength(1);
+  });
+
+  it("lists a distinct count of a hashed column by its hashes", async () => {
+    await tag(CUSTOMER, { mask: "sha256", aggregates: "count_only" });
+    const answer = await service().read(viewer(), CUSTOMER_COUNT);
+    expect(answer).toMatchObject({ status: "adds_up", reason: null });
+    expect(answer.rows?.columns[0]).toMatchObject({
+      field: CUSTOMER,
+      role: "key",
+      mask: "sha256",
+    });
+    expect(JSON.stringify(answer.rows?.records)).not.toContain("cus_");
+  });
 
   it("gives no list of a value whose total is open, since a row is one value", async () => {
     await tag(`${LINES}.net_sales_excl_vat_eur`, {

@@ -475,6 +475,15 @@ export interface CatalogService {
   ): Promise<TableSchema>;
   /** What a list of rows is planned from, in the same visibility and audit scope as getDataset. */
   rowSchema(principal: Principal, input: { name: string }): Promise<RowSchema>;
+  /**
+   * Whether getMetric would withhold the definition of any of these metrics of
+   * a dataset from this reader, or not find it: definition_hidden, decided on
+   * the same texts in the same visibility. Audited as a read of the dataset.
+   */
+  definitionHidden(
+    principal: Principal,
+    input: { dataset: string; metrics: readonly string[] },
+  ): Promise<boolean>;
   getTerm(principal: Principal, input: { name: string }): Promise<TermAnswer>;
   traceLineage(
     principal: Principal,
@@ -832,6 +841,12 @@ function catalogService(
         limit,
       ])
     ).rows;
+
+  /** What the build wrote about a metric, when the project has such a page. */
+  const generatedOf = ({ id, name, dataset }: NodeRow) =>
+    dataset === null || id.startsWith("template:")
+      ? null
+      : deps.catalog.metricDocumentation?.(dataset, name);
 
   /** A metric's Values block as this caller may use it: a breakdown not offered cannot be asked for. */
   async function offeredValues(
@@ -1609,10 +1624,7 @@ function catalogService(
                         : `dataset:${row.dataset}`,
                     ])
                   ).rows;
-            const generated =
-              row.dataset === null || row.id.startsWith("template:")
-                ? null
-                : deps.catalog.metricDocumentation?.(row.dataset, row.name);
+            const generated = generatedOf(row);
             const technicalOwner = technicalOwnerFor(
               principal,
               generated?.technical_owner,
@@ -1930,6 +1942,36 @@ function catalogService(
     getDataset: (principal, { name }) => readDataset(principal, name, "detail"),
     tableSchema: (principal, { name }) => readDataset(principal, name, "table"),
     rowSchema: (principal, { name }) => readDataset(principal, name, "rows"),
+    definitionHidden: (principal, { dataset, metrics }) => {
+      const id = named("dataset", dataset);
+      return serve<boolean>(principal, id, (allowed) =>
+        snapshot(async (db) => {
+          const text = await metricText(db, allowed);
+          const found = await resolveMany(
+            db,
+            allowed,
+            metrics.map((metric) => `${dataset}.${metric}`),
+            "metric",
+          );
+          const answer = [...found].some(([name, one]) => {
+            // An alias or a like name is another metric, not this one.
+            if (!("row" in one) || one.row.id !== `metric:${name}`) return true;
+            const { row } = one;
+            const { formula, aql } = metricNodeAttrs.parse(row.attrs);
+            return (
+              definitionTexts(
+                text,
+                row.id,
+                formula,
+                aql,
+                generatedOf(row)?.documentation,
+              ).definition_hidden === true
+            );
+          });
+          return { answer, id, dataset, rows: metrics.length };
+        }),
+      );
+    },
 
     listLabels: (principal, liveSyncNames) =>
       serve<LabelsAnswer>(principal, "labels", (allowed) =>

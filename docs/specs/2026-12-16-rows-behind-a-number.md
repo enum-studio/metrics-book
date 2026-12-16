@@ -38,12 +38,17 @@ and one column from the wrong side of a join breaks the list.
 | Sum, or sums added and subtracted over one model | one row per row of that model, with what it adds | the rows add up to the number |
 | Count | one row per counted thing, leaving out rows that add 0 | as many rows as the number |
 | Distinct count | one row per counted value, such as one per customer | as many rows as the number |
-| Ratio | one list per part, such as sales and orders | each part adds up, and the formula shows how the parts give the number |
+| Ratio | one list per part, such as sales and orders, shown one at a time | each part's rows add up to that part |
 | Sums over several models | one list per part | the same |
 | Average or median of rows | the rows and their values | the number is their average or median, and the answer says so instead of showing a sum |
-| Smallest or largest | the rows, largest or smallest first | the number is the first row |
+| Smallest or largest amount | the rows, largest or smallest first | the number is the first row |
 | Latest day or month | the rows of that day or month | the rows add up, and the period line names the day |
 | Share of total, running total, change on a period, average of daily totals | no list | the answer says why, and links the metric it is built on |
+
+A first or last date and a text are not amounts, so they have no list. Nor has a
+number read at its latest moment, since no filter can name a moment exactly, or
+one with a condition on a total. A count or a lowest value that is turned round,
+such as `-count(id)`, lists the rows of the count itself as its one part.
 
 A part that is itself a governed metric carries that metric's name. More than
 eight parts is no list. A total divided by the same total without its filters
@@ -61,6 +66,8 @@ two. This catches every case the table above does not foresee.
   them. When the two differ, the answer says so with both counts.
 - An average, a median, a smallest and a largest value are checked the same way.
 - Numbers may differ only by what adding floating points loses.
+- Past the cap nothing can be checked, so a number that leaves out some of the
+  filters says that instead of being shown as capped.
 
 The check is computed in Postgres over the stored result, so it covers every
 row up to the cap and not only the page shown.
@@ -86,9 +93,11 @@ says so. Every model of the template has one.
 ### R4. The cap is the query's own: 50,000 rows
 
 The panel reads 100 rows at a time. The CSV holds up to 50,000, largest first.
-Past the cap the answer gives the true count and how much of the number the
-rows cover: "50,000 of 182,340 rows, 81% of the number". The share is given only
-where the rows add up, never for a distinct count or an average.
+Past the cap a sum says how much of the number the rows cover: "These are the
+50,000 largest rows, 95.3% of the number". The share is given for a sum only,
+and only between 0 and 100%: with rows below 0 the largest can come to more than
+the whole. The total count of rows is given only where it is known, which is for
+a count. Rows without a value come last.
 
 ### R5. A reader may see the rows they could already query
 
@@ -107,7 +116,8 @@ account go through the same call.
 Two things follow for hidden definitions:
 
 - A metric whose definition is withheld from the reader has no list. Its
-  definition names something they may not see, and the parts would tell it.
+  definition names something they may not see, and the parts would tell it. The
+  same holds where the definition withheld is that of a metric it is built on.
 - `hidden` on a measure or field is a display flag and not an access rule
   (`docs/decisions/semantic.md`). It keeps a field out of the catalog, and a
   query that names it still runs. So a metric over a hidden measure has a list:
@@ -120,7 +130,9 @@ Rows can tell more than a total, so four rules are stricter than a query:
    `aggregates: allowed` lets everyone see average salary. One row of that
    average is one person's salary. The same holds for a metric that counts by
    a condition on such a column: being in the list gives the condition away.
-   A plain distinct count of the column is fine, since each row adds 1.
+   A plain distinct count of the column is fine, since each row adds 1. Under a
+   hash its list has no order, because sorting would tell the real values, and
+   one row stands for no value and adds 0.
 2. **A masked column shows its stand-in or is left out.** A hash is shown as
    everywhere else. A rounded, shortened or emptied value cannot name a row,
    so the column is left out and named as hidden.
@@ -129,8 +141,10 @@ Rows can tell more than a total, so four rules are stricter than a query:
    list would give the filtered value away.
 
 In each case the answer says "Not for your role" and names the tag that would
-open it. Which tags a number reads is taken from its compiled query, not from
-the catalog, so a tag on a hidden field counts too.
+open it. A masked column elsewhere on the model does not close a list. Which
+tags a number reads is taken from the columns its compiled query works it out
+from, and from the fields its definition names in the value and the conditions.
+Where either does not say, any masked tag the query touches closes the list.
 
 What remains: a list of one or two rows can point to a person through columns
 nobody tagged, such as city and date. Masking the name does not prevent that. A
@@ -142,7 +156,8 @@ the guide to policy tags says so.
 Each query writes its usual rows to `audit_event`, with the metric in
 `metrics`. The row also keeps `{rows_behind: {metric, filters}}` in `after`,
 because the hash of a query does not tell an admin which customers were listed.
-The values of a filter on a tagged field are left out; its name is kept.
+The values of a filter on a tagged field are left out; its name is kept. One row
+keeps at most 100 values, each cut at 200 characters, and how many there were.
 
 ### R7. One service, four doors
 
@@ -162,8 +177,13 @@ with a stable code and plain words, the parts, the columns, the first page, the
 CSV link and the AQL it ran. The next pages and the CSV use the stored result that
 every query has.
 
-The demo's visitor and an admin viewing as another person reach the REST route
-as they reach `POST /api/v1/query`, since these are the same queries.
+The filters may make a query of at most 100,000 characters, as
+`POST /api/v1/query` takes.
+
+The demo's visitor reaches the REST route as they reach `POST /api/v1/query`,
+since these are the same queries. An admin viewing as another person does not:
+the record of such a read has no place for the metric's filters, so it could not
+say whose rows were listed. The numbers open nothing while they view.
 
 A click costs two queries, the rows and the check, and counts once against the
 rate limit. Nothing is read, planned or fetched before the click.
@@ -186,7 +206,9 @@ rate limit. Nothing is read, planned or fetched before the click.
   scrolls sideways.
 - In a chart a tap shows the value first, and a second tap on the same point
   opens the rows. With a keyboard, the trend's table view has the same numbers.
-- A target, a forecast and a printed page have no rows to open.
+- A target, a forecast and a printed page have no rows to open. Nor has a table's
+  number whose row cannot be said exactly as filters, such as one in a segment
+  that holds both no value and a blank one.
 
 ### R9. HTML reports and custom blocks come second, through the same route
 

@@ -62,7 +62,7 @@ export function describeParts(
       field !== undefined
         ? ""
         : part.kind === "list"
-          ? (part.reads[0] ?? part.counted ?? "")
+          ? (part.reads[0] ?? part.of ?? "")
           : (part.aql
               .match(/[A-Za-z_][\w.]*/gu)
               ?.find((word) => known.has(word)) ?? "");
@@ -82,41 +82,62 @@ export function describeParts(
 }
 
 /**
- * The masked tag a list would give away, or null. `masked` holds every masked
- * tag the plan of the number itself reads, so it says what the value is worked
- * out from, whatever the catalog says. A plain count or distinct count of a
- * tagged column is the one use that tells nothing: each of its rows adds 1.
+ * What a list would give away: the masked tag behind the value, with no tag
+ * where a lock and not a mask hides it, or null when it gives nothing away.
+ *
+ * A masked tag elsewhere on the model is no reason to refuse: the list's own
+ * query masks or refuses that column. What counts is what this number reads,
+ * and three readings have to agree that it is nothing masked:
+ * - `behind`, from the plan anfra compiled and the api proved: the masked tags
+ *   on the columns whose values reach the number, and those of a measure or
+ *   metric it names that sit on no column. The proof itself refuses a number
+ *   whose condition is on a masked column, whoever wrote the condition.
+ * - the tags the catalog gives each field the definition names, in its value
+ *   and in its conditions. A field there carries the tags of everything it is
+ *   worked out from, or every tag of its model where that cannot be told.
+ * - `masked`, every masked tag on any model the plan touches. Where the plan
+ *   shows no column behind the number, or the catalog does not show a field it
+ *   reads, any tag here refuses.
+ *
+ * A count is the one use of a masked field that tells nothing: each of its
+ * rows adds 1. So the tags of the field it counts are no reason, and any other
+ * still is.
  */
 export function exposes(
   part: RowList,
   masked: readonly string[],
+  behind: readonly string[] | undefined,
   fields: ReadonlyMap<string, Field>,
-): PolicyTagNote | null {
-  const [first] = masked;
-  if (first === undefined) return null;
-  const tagsOf = (name: string) => fields.get(name)?.tags ?? null;
-  const note = (tag: string): PolicyTagNote =>
-    [...fields.values()]
+): { tag: PolicyTagNote | null } | null {
+  const note = (name: string): { tag: PolicyTagNote } => ({
+    tag: [...fields.values()]
       .flatMap((field) => field.tags)
-      .find((each) => each.name === tag) ?? {
-      name: tag,
+      .find((each) => each.name === name) ?? {
+      name,
       description: null,
       masked: true,
       mask: "deny",
-    };
-  const counted = part.counted ?? part.present;
-  const counts = part.how === "count" || part.how === "distinct";
-  if (!counts || counted === null) return note(first);
-  // A field the catalog does not show may be the tagged one.
+    },
+  });
+  const [first] = masked;
   for (const name of part.reads) {
-    const tags = tagsOf(name);
-    if (tags === null) return note(first);
-    const read = tags.find((tag) => tag.masked);
-    if (read !== undefined) return read;
+    const field = fields.get(name);
+    if (field === undefined) {
+      if (first !== undefined) return note(first);
+      continue;
+    }
+    if (field.locked) return { tag: null };
+    const tag = field.tags.find(
+      (each) => each.masked || masked.includes(each.name),
+    );
+    if (tag !== undefined) return { tag };
   }
-  const own = new Set(tagsOf(counted)?.map((tag) => tag.name));
-  const elsewhere = masked.find((tag) => !own.has(tag));
-  return elsewhere === undefined ? null : note(elsewhere);
+  if (first === undefined) return null;
+  if (behind === undefined) return note(first);
+  const counted = part.of === null ? undefined : fields.get(part.of);
+  const own = new Set(counted?.tags.map((tag) => tag.name));
+  const told = behind.find((tag) => !own.has(tag));
+  return told === undefined ? null : note(told);
 }
 
 /**

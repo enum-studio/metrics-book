@@ -32,7 +32,6 @@ import { StatusChip } from "../../../shell/status-chip";
 import { sentence, readable } from "../../../shell/text";
 import { RowsNumber } from "../../../rows/number";
 import {
-  groupFilter,
   pageTarget,
   type RowsFilter,
   type RowsTarget,
@@ -58,6 +57,7 @@ import {
   tableCsv,
   tableQuery,
   type TableRow,
+  rowFilters,
 } from "./data";
 import { partSource, useBlockRead } from "../../page-read";
 import {
@@ -402,24 +402,16 @@ export default function Table(props: BlockProps) {
   const barWidth = "h-2 w-20 min-w-6 shrink sm:@max-[56rem]/data-table:w-10";
   const csv =
     typeof inputs.csv === "boolean" ? inputs.csv : (page?.csv ?? true);
-  const dimensions = declared.flatMap((column) =>
-    column.kind === "dimension" ? [column.name] : [],
-  );
-  const oneRowPerKey =
-    !answer.data.capped &&
-    new Set(rows.map((row) => text(row[key]))).size === rows.length;
   /** A column's number as one that opens its rows: a row's, or the Total's. */
   const readBy = answer.data.behind;
   const behind = (
     column: TableColumn,
     index: number,
-    groups: readonly (RowsFilter | null)[],
+    groups: readonly RowsFilter[] | null,
   ): RowsTarget | null => {
-    if (readBy === undefined) return null;
+    if (readBy === undefined || groups === null) return null;
     const dataset = column.dataset ?? readBy.dataset;
     const date = readBy.dates[dataset] ?? null;
-    const known = groups.filter((group) => group !== null);
-    if (known.length !== groups.length) return null;
     return pageTarget(
       {
         dataset,
@@ -432,20 +424,10 @@ export default function Table(props: BlockProps) {
         parameter,
         range: date === null ? null : filters.range,
         date,
-        groups: known,
+        groups,
       },
     );
   };
-  /** The filters that find one row: its key, and every group where the key repeats. */
-  const rowGroups = (row: TableRow, dataset: string | undefined) =>
-    (oneRowPerKey || (dataset !== undefined && dataset !== readBy?.dataset)
-      ? [key]
-      : [...new Set([key, ...dimensions])]
-    ).map((name) =>
-      ["datetime", "json"].includes(answer.data.types[name] ?? "")
-        ? null
-        : groupFilter(name, row[name]),
-    );
   /** A row that opens its own page keeps that link over its numbers. */
   const linkedRow = (row: TableRow) =>
     typeof inputs.link === "string" &&
@@ -459,7 +441,7 @@ export default function Table(props: BlockProps) {
     <RowsNumber
       target={
         column.kind === "metric" && !linkedRow(row)
-          ? behind(column, index, rowGroups(row, column.dataset))
+          ? behind(column, index, rowFilters(row, answer.data, column.dataset))
           : null
       }
     >

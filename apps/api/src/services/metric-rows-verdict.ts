@@ -76,6 +76,32 @@ const NOUN: Partial<Record<How, string>> = {
   highest: "highest value",
 };
 
+/**
+ * How much of the number the listed rows cover, past the cap of a sum. Null
+ * for anything else, and where rows below 0 take it past the whole.
+ */
+export function shareOf(
+  how: How,
+  value: string | null,
+  sum: string | null,
+): number | null {
+  if (how !== "sum") return null;
+  const share = Number(sum ?? 0) / Number(value ?? 0);
+  return share >= 0 && share <= 1 ? share : null;
+}
+
+const NO_NUMBER: ReadonlySet<string | undefined> = new Set([
+  "date",
+  "datetime",
+  "json",
+  "text",
+  "truefalse",
+]);
+/** Whether a value is a number a list can be checked against: a first date or a last name is none. */
+export const isNumber = (value: string | null, type: string | undefined) =>
+  !NO_NUMBER.has(type) &&
+  (value === null || /^-?\d+(?:\.\d+)?(?:e[-+]?\d+)?$/iu.test(value));
+
 /** Whether the rows come to the number, and what to say when they do not. */
 export function judge(
   part: Pick<RowList, "how" | "aql" | "number">,
@@ -92,7 +118,19 @@ export function judge(
         `Some rows are listed more than once: ${String(tally.rows)} rows hold ${String(tally.keys)} different ones, so they do not add up to the number.`,
       ),
     };
-  if (capped) return { status: "capped", reason: null };
+  const ignores: Pick<RowsAnswer, "status" | "reason"> = {
+    status: "differs",
+    reason: reason(
+      "ignores_filters",
+      "The number leaves out some of the filters, so it covers more than these rows.",
+    ),
+  };
+  // Past the cap the rows cannot be checked, so a number that may cover more
+  // than they do is said to.
+  if (capped)
+    return part.number === part.aql
+      ? { status: "capped", reason: null }
+      : ignores;
   const counts = how === "count" || how === "distinct";
   const measured =
     how === "sum" || counts
@@ -105,25 +143,23 @@ export function judge(
             ? tally.lowest
             : tally.highest;
   if (!sameNumber(measured, value))
-    return {
-      status: "differs",
-      reason:
-        part.number === part.aql
-          ? reason(
-              "does_not_add_up",
-              `The ${NOUN[how] ?? "sum"} of these rows is not the number. The number is worked out over the whole period at once, and these rows one at a time.`,
-            )
-          : reason(
-              "ignores_filters",
-              "The number leaves out some of the filters, so it covers more than these rows.",
-            ),
-    };
-  if (counts && !sameNumber(String(tally.rows), value))
+    return part.number === part.aql
+      ? {
+          status: "differs",
+          reason: reason(
+            "does_not_add_up",
+            `The ${NOUN[how] ?? "sum"} of these rows is not the number. The number is worked out over the whole period at once, and these rows one at a time.`,
+          ),
+        }
+      : ignores;
+  // A row without a counted value adds 0: a masked value cannot be filtered
+  // on, so its list keeps the one row that stands for none.
+  if (counts && !sameNumber(String(tally.adding), value))
     return {
       status: "differs",
       reason: reason(
         "rows_repeat",
-        `The number counts some rows more than once: it is ${value ?? "0"}, and there are ${String(tally.rows)} different rows.`,
+        `The number counts some rows more than once: it is ${value ?? "0"}, and there are ${String(tally.adding)} different rows.`,
       ),
     };
   return {

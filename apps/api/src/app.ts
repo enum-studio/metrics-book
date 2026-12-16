@@ -165,7 +165,11 @@ import type { Logger } from "./log.js";
 import { mcpEndpoint, refuseForeignOrigin } from "./mcp/endpoint.js";
 import { protectedResourceMetadata } from "./mcp/metadata.js";
 import { serverInfo } from "./mcp/server-info.js";
-import { ServiceError, type QueryService } from "./services/query.js";
+import {
+  openPrepaidRead,
+  ServiceError,
+  type QueryService,
+} from "./services/query.js";
 import { meRoutes } from "./rest/me.js";
 import { contractRoutes } from "./rest/contract.js";
 import type { createPreferences } from "./services/preferences.js";
@@ -744,15 +748,17 @@ export function createApp(
   // session. Each path is named in public-paths.ts.
   app.route("/", brandRoutes(brand));
 
+  const { queryLimiter } = deps;
   const metricRows =
     catalog !== undefined &&
     deps.queries !== undefined &&
-    deps.queryLimiter !== undefined
+    queryLimiter !== undefined
       ? createMetricRows({
           catalog,
           queries: deps.queries,
           links,
-          limiter: deps.queryLimiter,
+          openRead: (principal) =>
+            openPrepaidRead(queryLimiter, principal, true),
         })
       : undefined;
 

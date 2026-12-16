@@ -165,6 +165,16 @@ def test_rows_refuses_a_filter_that_is_not_a_field_and_a_value(run: Run) -> None
     assert asked == []
 
 
+def test_rows_refuses_an_empty_value_beside_a_value_of_one_field(run: Run) -> None:
+    filters = ("--filter", "orders.store=", "--filter", "orders.store=DK")
+    code, stdout, asked = run("shop.sales", *filters, "--json")
+    assert code == 2
+    (refusal,) = json.loads(stdout)["refusals"]
+    assert (refusal["code"], refusal["field"]) == (codes.USAGE, "--filter")
+    assert "--filter orders.store=DK" in refusal["suggestion"]
+    assert asked == []
+
+
 def test_rows_csv_downloads_the_stored_rows_with_the_cli_credential(
     run: Run, tmp_path: Path
 ) -> None:

@@ -3,6 +3,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vitest";
 import { HintsDrawn } from "../pages/hint";
 import { pageFilters } from "../pages/filters";
+import { RowsHost } from "./host";
 import { RowsNumber, SeeRowsButton } from "./number";
 import {
   groupFilter,
@@ -11,6 +12,10 @@ import {
   stepRange,
   type RowsTarget,
 } from "./open";
+
+const viewing = vi.hoisted((): { data: object | null } => ({ data: null }));
+vi.mock("../shell/viewing", () => ({ useViewing: () => viewing }));
+vi.mock("@tanstack/react-router", () => ({ useLocation: () => "/pages/a" }));
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 const FILTERS = pageFilters(
@@ -147,4 +152,22 @@ it("is the plain number on an export, and where a number has no rows to open", (
   );
   expect(host.querySelector("button")).toBeNull();
   expect(host.textContent).toBe("1,20012%");
+});
+
+it("is the plain number while an admin views as another person", () => {
+  const drawn = (
+    <HintsDrawn.Provider value={true}>
+      <RowsHost>
+        <RowsNumber target={TARGET}>1,200</RowsNumber>
+        <SeeRowsButton target={TARGET} />
+      </RowsHost>
+    </HintsDrawn.Provider>
+  );
+  expect(draw(drawn).querySelectorAll("button")).toHaveLength(2);
+  act(() => root?.unmount());
+  viewing.data = { target: "someone" };
+  const host = draw(drawn);
+  viewing.data = null;
+  expect(host.querySelector("button")).toBeNull();
+  expect(host.textContent).toBe("1,200");
 });

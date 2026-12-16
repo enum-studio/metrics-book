@@ -267,15 +267,15 @@ function View({ metric }: { metric: Metric }) {
     );
   const table = all.data ?? data;
   const command = queryCommand(dataset, data.aql);
-  /** The metric over some days of this view, for one member or all of them. */
+  /**
+   * The metric over some days of the answer shown, for one member or all of
+   * them. While another breakdown is read, the members are still this one's.
+   */
   const rowsOf = (
     picked: string | undefined,
     range: Range = { start: data.from, end: data.to },
   ): RowsTarget | null => {
-    const field =
-      picked === undefined
-        ? undefined
-        : block?.breakdowns[view?.breakdown ?? ""];
+    const field = block?.breakdowns[data.breakdown?.field ?? ""];
     const group =
       picked === undefined || field === undefined
         ? null

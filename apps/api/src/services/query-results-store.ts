@@ -99,6 +99,8 @@ export type ResultTally = {
   rows: number;
   /** How many different keys the rows have: fewer than rows, and one repeats. */
   keys: number;
+  /** How many rows add something: their value is there and is not 0. */
+  adding: number;
   sum: string | null;
   average: string | null;
   median: string | null;
@@ -786,6 +788,7 @@ export function createQueryResultStore(
       const [tally] = (
         await read<ResultTally>(
           `select count(*)::int as rows, count(distinct coalesce(key, ''))::int as keys,
+                  (count(*) filter (where value <> 0))::int as adding,
                   sum(value)::text as sum, avg(value)::text as average,
                   percentile_cont(0.5) within group (order by value::float8)::text as median,
                   min(value)::text as lowest, max(value)::text as highest

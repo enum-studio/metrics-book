@@ -1,7 +1,13 @@
 import type * as apiClient from "../../../api/client";
 import { QueryClient, QueryObserver } from "@tanstack/react-query";
-import { afterEach, expect, it, vi } from "vitest";
-import { ANONYMOUS_TABLE_ROWS, tableCsv, tableQuery } from "./data";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import {
+  ANONYMOUS_TABLE_ROWS,
+  rowFilters,
+  tableCsv,
+  tableQuery,
+  type TableAnswer,
+} from "./data";
 import { pageFilters } from "../../filters";
 import {
   pageReadQuery,
@@ -488,6 +494,14 @@ it.each([false, true])(
         "fct_orders_base__orders.order_id",
       ),
     );
+    expect(answer.behind).toMatchObject({
+      groups: [
+        "fct_orders_base__orders.order_number",
+        "fulfillment_status",
+        "fct_orders_base__orders.order_id",
+      ],
+      blank: ["fulfillment_status"],
+    });
     expect(answer.formats).toEqual({ total_net_sales_excl_vat: "€#,##0.00" });
     expect(answer.rows).toEqual([
       {
@@ -1116,4 +1130,74 @@ it("keeps two columns of one metric apart: one query, a cell, total and CSV head
   expect(tableCsv(answer)).toBe(
     "id,visits,visits_coverage_no_terms\r\na,30,4\r\nTotal,30,4\r\n",
   );
+});
+
+describe("the filters behind one table row", () => {
+  const behind = {
+    dataset: "shop",
+    dates: {},
+    groups: ["shop.product", "shop.status", "shop.owner"],
+    blank: ["shop.status", "shop.owner"],
+  };
+  const row = (product: string | null, status: string, owner = "ann") => ({
+    "shop.product": product,
+    "shop.status": status,
+    "shop.owner": owner,
+  });
+  const filtersOf = (
+    rows: TableAnswer["rows"],
+    rest: Partial<TableAnswer> = {},
+    dataset?: string,
+  ) =>
+    rowFilters(
+      rows[0] ?? {},
+      {
+        rows,
+        key: "shop.product",
+        capped: false,
+        types: {},
+        formats: {},
+        csv: null,
+        data: { columns: [], rows: [] },
+        behind,
+        ...rest,
+      },
+      dataset,
+    );
+  const is = (field: string, value: string) => ({
+    field,
+    operator: "is",
+    values: [value],
+  });
+
+  it("are every dimension it was grouped by where its key repeats", () => {
+    const every = [
+      is("shop.product", "p1"),
+      is("shop.status", "new"),
+      is("shop.owner", "ann"),
+    ];
+    const rows = [row("p1", "new"), row("p1", "old")];
+    expect(filtersOf(rows)).toEqual(every);
+    // A cut table may have left the key's other rows out.
+    expect(filtersOf([row("p1", "new")], { capped: true })).toEqual(every);
+    // Another dataset's numbers are read by the key alone.
+    expect(filtersOf(rows, {}, "stock")).toEqual([is("shop.product", "p1")]);
+  });
+
+  it("are its key where no other row has it, an empty one included", () => {
+    expect(filtersOf([row("p1", ""), row("p2", "")])).toEqual([
+      is("shop.product", "p1"),
+    ]);
+    expect(filtersOf([row(null, "")])).toEqual([
+      { field: "shop.product", operator: "is_null" },
+    ]);
+  });
+
+  it("are none where one of them cannot be said exactly", () => {
+    // Null and blank are one segment, which no one filter finds.
+    expect(filtersOf([row("p1", ""), row("p1", "new")])).toBeNull();
+    const rows = [row("p1", "new"), row("p1", "old")];
+    expect(filtersOf(rows, { types: { "shop.owner": "datetime" } })).toBeNull();
+    expect(filtersOf(rows, { behind: undefined })).toBeNull();
+  });
 });

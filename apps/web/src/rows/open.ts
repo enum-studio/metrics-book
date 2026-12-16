@@ -32,7 +32,8 @@ export const RowsContext = createContext<OpenRows | undefined>(undefined);
 /**
  * Opens the rows behind a number, or undefined where a number has none to
  * open: on an export, a printed page, a slide and a preview, as a page's (?)
- * buttons (hint.tsx). Nothing is read before it is called.
+ * buttons (hint.tsx), and while an admin views as another person, which the
+ * api refuses (host.tsx). Nothing is read before it is called.
  */
 export function useRowsOpener(): OpenRows | undefined {
   const open = useContext(RowsContext);

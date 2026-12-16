@@ -636,12 +636,18 @@ file and grants no read or write operation.
   `POST /api/v1/query`. It takes a metric, a part and field filters, never AQL.
   - Nothing is widened. A list the caller could not query is refused, and the
     answer says why. A metric they may not see answers like a missing one, and
-    one whose definition is withheld has no list and no parts.
+    one whose definition is withheld, or that is built on such a metric, has
+    no list and no parts.
   - Four rules are stricter than a query, since one row of a total can be one
     person's value: no list when the value or a condition of the number reads a
-    tag masked for the caller (taken from the compiled plan of the number), when
+    tag masked for the caller, when
     a filter picks rows by a masked column, or when the key's mask cannot name
     a row. A masked column whose mask cannot name a row is left out.
+  - A masked tag elsewhere on the model does not close a list. What the number
+    reads is the masked tags on the columns whose values reach it in the proved
+    plan (`QueryMasking.behind`), together with the tags of every field its
+    definition names. Where the plan shows no such column, or the catalog does
+    not show such a field, any masked tag the plan touches closes it.
   - `hidden` in AML is a display flag (`docs/decisions/semantic.md`). The
     catalog's `rowSchema` reads hidden fields to find keys and foreign keys, in
     the same visibility and audit scope as `getDataset`. A value that must not
@@ -650,8 +656,9 @@ file and grants no read or write operation.
     `after.rows_behind`. The values of a filter on a tagged field are left out.
   - The public demo's visitor reaches the route through `isMetricRowsRequest`
     on the door list (`apps/api/src/access/anonymous.ts`), under the query
-    allowance. The impersonation guard lets the same path through, as it does
-    `POST /api/v1/query`. A declared app's token does not reach it.
+    allowance. The impersonation guard refuses it, unlike `POST /api/v1/query`:
+    `impersonation_record` has no place for the metric's filters. A declared
+    app's token does not reach it.
   - Accepted: a list of one or two rows can point to a person through columns
     nobody tagged, such as a city and a date. A query shows the same today.
   Tests: `metric-rows_security_test.ts`, `metric-rows-layout.test.ts`,

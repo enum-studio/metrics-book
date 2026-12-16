@@ -322,10 +322,18 @@ function after({
   }
   return masking === undefined && rowsBehind === undefined
     ? null
-    : JSON.stringify({
-        ...(masking && { unmasked: masking.unmasked, masked: masking.masked }),
-        ...(rowsBehind && { rows_behind: rowsBehind }),
-      });
+    : JSON.stringify(
+        {
+          ...(masking && {
+            unmasked: masking.unmasked,
+            masked: masking.masked,
+          }),
+          ...(rowsBehind && { rows_behind: rowsBehind }),
+        },
+        // One value that holds a credential is hashed, not the whole object.
+        (_key, value: unknown) =>
+          typeof value === "string" ? auditValue(value) : value,
+      );
 }
 
 /** One row's values, in the insert's column order. */

@@ -123,6 +123,7 @@ const SUM: RowList = {
   number: "sales",
   name: "sales",
   present: null,
+  of: null,
   reads: [],
   pins: [],
 };
@@ -201,38 +202,66 @@ describe("what a list would give away", () => {
     ["staff.staff_id", key("staff_id")],
     ["staff.salary", field("salary", { tags: [tag("null", "pay")] })],
     ["staff.email", field("email", { tags: [tag("sha256")] })],
-    ["staff.left", field("left")],
+    ["staff.hours", field("hours", { type: "number" })],
+    ["staff.left", field("left", { locked: true })],
   ]);
-  const told = (part: Partial<RowList>, masked: string[]) =>
-    exposes({ ...SUM, model: "staff", ...part }, masked, fields)?.name ?? null;
+  const told = (
+    part: Partial<RowList>,
+    masked: string[],
+    behind: string[] | undefined = [],
+  ) => {
+    const found = exposes(
+      { ...SUM, model: "staff", ...part },
+      masked,
+      behind,
+      fields,
+    );
+    return found && (found.tag?.name ?? "locked");
+  };
 
-  it("tells nothing when the number reads no masked tag", () => {
-    expect(told({ reads: ["staff.salary"] }, [])).toBeNull();
+  it("lists a plain value beside a masked column", () => {
+    expect(told({ reads: ["staff.hours"] }, ["pay", "pii"])).toBeNull();
+    expect(told({ reads: ["staff.hours"] }, [])).toBeNull();
   });
 
   it("gives a value away that is worked out from a masked field", () => {
     for (const how of ["sum", "average", "median", "lowest"] as const)
       expect(told({ how, reads: ["staff.salary"] }, ["pay"])).toBe("pay");
+    // The plan knows a tag the catalog does not show on the field yet, and one
+    // that sits on the measure and on no field.
+    expect(told({ reads: ["staff.hours"] }, ["pay"], ["pay"])).toBe("pay");
+    expect(told({ reads: ["staff.hours"] }, ["new"], ["new"])).toBe("new");
+    expect(told({ reads: ["staff.left"] }, [])).toBe("locked");
   });
 
   it("counts masked values, since each row adds 1", () => {
+    const of = "staff.email";
     expect(
-      told({ how: "distinct", counted: "staff.email" }, ["pii"]),
+      told({ how: "distinct", counted: of, of }, ["pii"], ["pii"]),
     ).toBeNull();
-    expect(told({ how: "count", present: "staff.email" }, ["pii"])).toBeNull();
+    expect(
+      told({ how: "count", present: of, of }, ["pii"], ["pii"]),
+    ).toBeNull();
+    // A count inside a sum is read like any value.
+    expect(told({ reads: [of] }, ["pii"])).toBe("pii");
   });
 
   it("gives a condition away by being in the list", () => {
-    const part = { how: "count", present: "staff.email" } as const;
+    const part = { how: "count", of: "staff.email" } as const;
     expect(told({ ...part, reads: ["staff.salary"] }, ["pay"])).toBe("pay");
-    // A count of one masked field under a condition on another.
-    expect(told(part, ["pii", "pay"])).toBe("pay");
-    // A field the catalog does not show may be the tagged one.
-    expect(told({ ...part, reads: ["staff.unlisted"] }, ["pii"])).toBe("pii");
+    // A count of one masked field that another reaches as well.
+    expect(told(part, ["pii", "pay"], ["pay", "pii"])).toBe("pay");
   });
 
-  it("is closed for a tag the catalog does not describe", () => {
-    expect(told({ reads: ["staff.left"] }, ["unknown"])).toBe("unknown");
+  it("is closed where what is read is not known", () => {
+    // A field the catalog does not show may be the tagged one.
+    expect(told({ reads: ["staff.unlisted"] }, ["pii"])).toBe("pii");
+    expect(told({ reads: ["staff.unlisted"] }, [])).toBeNull();
+    // A plan that shows no column behind the number, a count's too.
+    const part = { how: "count", of: "staff.email" } as const;
+    expect(
+      exposes({ ...SUM, ...part }, ["pii"], undefined, fields),
+    ).toMatchObject({ tag: { name: "pii" } });
   });
 });
 

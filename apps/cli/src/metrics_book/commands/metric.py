@@ -316,6 +316,18 @@ def _row_filters(chosen: list[str] | None) -> list[JsonValue]:
             values = picked[field, operator] = []
             filters.append({"field": field, "operator": operator, "values": values})
         picked[field, operator].append(value)
+    for (field, operator), values in picked.items():
+        # An empty value and a value of one field leave no row between them.
+        if operator == "is" and {"field": field, "operator": "is_null"} in filters:
+            raise refuse(
+                codes.USAGE,
+                f"No row has both an empty {field} and a value of it.",
+                field="--filter",
+                value=f"{field}=",
+                suggestion=f"Send --filter {field}={values[0]} and "
+                f"--filter {field}= in two commands.",
+                exit_code=2,
+            )
     return filters
 
 

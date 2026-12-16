@@ -93,6 +93,39 @@ it.each(["token", "path", "url", "wrapped"])(
 
 afterAll(() => accessPool.end());
 
+it("digests a credential in one filter value and keeps the filters around it", async () => {
+  const token = `mb_dl_${randomUUID().replaceAll("-", "")}`;
+  const requestId = randomUUID();
+  requests.push(requestId);
+  const filter = { field: "orders.note", operator: "is" };
+  const behind = (value: string) => ({
+    metric: "sales",
+    part: "sales",
+    filters: [{ ...filter, values: ["ordinary", value] }],
+  });
+  await audit.record({
+    principal: {
+      kind: "person",
+      id: "rows-reader",
+      via: "api",
+      roles: [],
+      attributes: {},
+      client_id: null,
+    },
+    requestId,
+    action: "query",
+    resource: { kind: "dataset", id: "shop" },
+    decision: "allow",
+    status: "ok",
+    rowsBehind: behind(token),
+  });
+  const { rows } = await reader.query<{ after: unknown }>(
+    "select after from audit_event where request_id = $1",
+    [requestId],
+  );
+  expect(rows).toEqual([{ after: { rows_behind: behind(sha256(token)) } }]);
+});
+
 it("keeps preview decisions on the recipient and records the admin separately without changing concurrent audits", async () => {
   const recipient = {
     kind: "person" as const,

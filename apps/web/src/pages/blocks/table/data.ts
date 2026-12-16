@@ -40,9 +40,10 @@ import {
   type TableLayout,
 } from "@metrics-book/charts/page-queries";
 import type { PageFilters } from "../../filters";
-import { scopedInput, type Parameter } from "../types";
+import { inputsOf, scopedInput, type Parameter } from "../types";
 import type { PageViewer } from "../../viewer";
 import { isLocked, LOCKED_TEXT } from "../../../shell/states";
+import { groupFilter, type RowsFilter } from "../../../rows/open";
 import {
   pagePart,
   partKey,
@@ -230,6 +231,10 @@ export type TableAnswer = {
   behind?: {
     dataset: string;
     dates: Readonly<Record<string, string | null>>;
+    /** Every dimension the rows were grouped by, shown or not. */
+    groups: readonly string[];
+    /** Those of them read as text with no value as "": the segments and `mine`. */
+    blank: readonly string[];
     narrow?: { field: string; operator: "is"; values: (string | boolean)[] };
   };
   /** The dataset a column without its own reads from, beside `withheld`. */
@@ -277,6 +282,52 @@ export function tableCsv({
   ]
     .map((line) => `${line.map(cell).join(",")}\r\n`)
     .join("");
+}
+
+/** The dimensions a table's rows were grouped by, and which read no value as "". */
+function groupedBy(
+  inputs: Readonly<Record<string, unknown>>,
+  groups: readonly string[],
+) {
+  const { mine, ...segments } = inputsOf(inputs.segments);
+  return {
+    groups,
+    blank: groups.filter(
+      (name) => Object.hasOwn(segments, name) || name === mine,
+    ),
+  };
+}
+
+/** The most rows one of a table's queries answers: a table that long may be cut. */
+const TABLE_ROWS = 50_000;
+
+/**
+ * The filters that find the rows behind one table row's numbers, or null where
+ * they cannot be said exactly. A row is every dimension it was grouped by. Its
+ * key alone says as much where no other row has it, and another dataset's
+ * numbers are read by the key alone.
+ */
+export function rowFilters(
+  row: TableRow,
+  { rows, capped, key, types, behind }: TableAnswer,
+  dataset: string | undefined,
+): RowsFilter[] | null {
+  if (behind === undefined) return null;
+  const alone =
+    (dataset !== undefined && dataset !== behind.dataset) ||
+    (!capped &&
+      rows.length < TABLE_ROWS &&
+      new Set(rows.map((each) => tableText(each[key]))).size === rows.length);
+  const filters = (alone ? [key] : behind.groups).map((name) =>
+    // A moment and a JSON value have no literal, and a blank segment holds the
+    // rows without a value beside those whose value is blank.
+    ["datetime", "json"].includes(types[name] ?? "") ||
+    (behind.blank.includes(name) && row[name] === "")
+      ? null
+      : groupFilter(name, row[name]),
+  );
+  const found = filters.filter((filter) => filter !== null);
+  return found.length === filters.length ? found : null;
 }
 
 export const tableQuery = (
@@ -523,6 +574,12 @@ export const tableQuery = (
           behind: {
             dataset: layout.dataset,
             dates: Object.fromEntries(dated),
+            ...groupedBy(
+              inputs,
+              layout.fields
+                .map(({ name }) => name)
+                .filter((name) => !metrics.some((each) => each.name === name)),
+            ),
             ...(rowsFilter !== undefined && { narrow: rowsFilter }),
           },
           ...(withheld.length > 0 && { withheld, dataset: layout.dataset }),

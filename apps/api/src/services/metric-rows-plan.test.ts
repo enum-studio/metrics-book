@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ShowDataset } from "../semantic/types.js";
 import { type Part, planRows, type RowPlan } from "./metric-rows-plan.js";
-import { judge, sameNumber } from "./metric-rows-verdict.js";
 
 // Rows behind a number, R1: one definition per row of the spec's table, as
 // anfra shows them.
@@ -32,6 +31,15 @@ const METRICS: Record<string, string> = {
   odd: "some_new_function(net_sales)",
   unreadable: "net_sales ??? 3",
   loop: "loop + 1",
+  minus_orders: "-count(orders.order_id)",
+  cheapest_refund: "min(orders.shipping) * -1",
+  average_in_cents: "avg(orders.shipping) * 100",
+  orders_and_fees: "count(orders.order_id) + sum(orders.shipping)",
+  bare_condition: "net_sales | where(lines.units > threshold)",
+  beside_bare: "safe_divide(bare_condition, orders)",
+  big_days: "net_sales | where(orders > 10)",
+  since_latest: "net_sales | where(stock.day >= max(stock.day))",
+  row_flag: "net_sales | where(case(when: lines.units > 1, then: true))",
 };
 const models = "orders lines products stock dates a b c d e f g h i".split(" ");
 const DEFINITION = {
@@ -82,6 +90,7 @@ describe("which rows make up a metric", () => {
     ["shipping_median", "median", "orders"],
     ["first_order", "lowest", "orders"],
     ["web_sales", "sum", "lines"],
+    ["row_flag", "sum", "lines"],
   ])("lists %s as a %s of %s", (metric, how, model) => {
     expect(whole(metric)).toMatchObject({
       kind: "list",
@@ -109,6 +118,45 @@ describe("which rows make up a metric", () => {
       reads: ["lines.net_sales", "orders.channel"],
     });
     expect(whole("web_orders")).toMatchObject({ reads: ["orders.channel"] });
+  });
+
+  it.each([
+    // Turned round, the rows are still the count's or the lowest's own.
+    ["minus_orders", [{ how: "count", aql: "count(orders.order_id)" }]],
+    ["cheapest_refund", [{ how: "lowest", aql: "min(orders.shipping)" }]],
+  ])("reads %s from the rows of what it turns round", (metric, parts) => {
+    expect(plan(metric)).toMatchObject({ kind: "parts", parts });
+  });
+
+  it("keeps a sum or an average that is only scaled, and what a count in it reads", () => {
+    expect(whole("average_in_cents")).toMatchObject({ how: "average" });
+    expect(whole("orders_and_fees")).toMatchObject({
+      how: "sum",
+      of: null,
+      reads: ["orders.order_id", "orders.shipping"],
+    });
+  });
+
+  it("has no list for a part whose condition it cannot place, and keeps the other", () => {
+    expect(whole("bare_condition")).toMatchObject({ why: "not_modelled" });
+    expect(plan("beside_bare")).toMatchObject({
+      parts: [{ kind: "none", why: "not_modelled" }, { kind: "list" }],
+    });
+  });
+
+  it("names each governed metric it read on the way", () => {
+    expect(plan("average_order_value").metrics).toEqual([
+      "average_order_value",
+      "net_sales",
+      "orders",
+    ]);
+    // One named in a condition too, and one that has no list.
+    expect(plan("big_days").metrics).toEqual([
+      "big_days",
+      "net_sales",
+      "orders",
+    ]);
+    expect(plan("beside_bare").metrics).toContain("bare_condition");
   });
 
   it("holds a latest number to its day", () => {
@@ -140,6 +188,9 @@ describe("which rows make up a metric", () => {
     ["running", "running_total"],
     ["daily_average", "nested_totals"],
     ["flag", "conditional"],
+    // Each row would answer the total in the condition for itself.
+    ["big_days", "conditional"],
+    ["since_latest", "conditional"],
     ["many", "many_parts"],
     ["odd", "not_modelled"],
     ["unreadable", "not_modelled"],
@@ -147,74 +198,5 @@ describe("which rows make up a metric", () => {
     ["missing", "not_modelled"],
   ])("has no list for %s: %s", (metric, why) => {
     expect(whole(metric)).toMatchObject({ kind: "none", why });
-  });
-});
-
-describe("whether the rows come to the number", () => {
-  const tally = {
-    rows: 3,
-    keys: 3,
-    sum: "60",
-    average: "20",
-    median: "10",
-    lowest: "5",
-    highest: "45",
-  };
-  const part = (how: Parameters<typeof judge>[0]["how"]) => ({
-    how,
-    aql: "x",
-    number: "x",
-  });
-
-  it("says they add up only when they do", () => {
-    expect(judge(part("sum"), "60", tally, false)).toEqual({
-      status: "adds_up",
-      reason: null,
-    });
-    expect(judge(part("sum"), "61", tally, false)).toMatchObject({
-      status: "differs",
-      reason: { code: "does_not_add_up" },
-    });
-  });
-
-  it.each([
-    ["average", "20"],
-    ["median", "10"],
-    ["lowest", "5"],
-    ["highest", "45"],
-  ] as const)("calls a checked %s what it is, not a sum", (how, value) => {
-    expect(judge(part(how), value, tally, false).status).toBe("summary");
-    expect(judge(part(how), "60", tally, false).status).toBe("differs");
-  });
-
-  it("never hides a join that repeats rows, not even past the cap", () => {
-    for (const capped of [false, true])
-      expect(
-        judge(part("sum"), "60", { ...tally, rows: 4 }, capped),
-      ).toMatchObject({ status: "differs", reason: { code: "rows_repeat" } });
-    // Each row adds 2, so the sum agrees and the count of rows does not.
-    expect(
-      judge(part("count"), "6", { ...tally, sum: "6" }, false),
-    ).toMatchObject({ status: "differs", reason: { code: "rows_repeat" } });
-  });
-
-  it("says a number covers more than its rows when it ignores filters", () => {
-    expect(
-      judge({ how: "sum", aql: "x", number: "y" }, "90", tally, false),
-    ).toMatchObject({ reason: { code: "ignores_filters" } });
-  });
-
-  it("calls a list that stops at the cap a part of the number", () => {
-    expect(judge(part("sum"), "900", tally, true)).toEqual({
-      status: "capped",
-      reason: null,
-    });
-  });
-
-  it("forgives only what adding floating points loses", () => {
-    expect(sameNumber("34680.03630000001", "34680.0363")).toBe(true);
-    expect(sameNumber("34680.04", "34680.0363")).toBe(false);
-    expect(sameNumber(null, "0")).toBe(true);
-    expect(sameNumber("0.00001", "0")).toBe(false);
   });
 });

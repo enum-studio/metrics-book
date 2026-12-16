@@ -46,7 +46,9 @@ export type RowList = {
   name: string | null;
   /** The plain field whose empty rows add nothing, when there is one. */
   present: string | null;
-  /** Every field the value reads: a count's own field is left out. */
+  /** On a count and a distinct count, the field it counts. */
+  of: string | null;
+  /** Every field the value reads: the field a count counts is left out. */
   reads: string[];
   pins: Pin[];
 };
@@ -57,11 +59,24 @@ export type NoList = {
   name: string | null;
 };
 export type Part = RowList | NoList;
-export type RowPlan =
-  /** One list whose rows give the number itself. */
-  | { kind: "whole"; part: Part }
-  /** The number is worked out from these. */
-  | { kind: "parts"; parts: Part[] };
+export type RowPlan = {
+  /**
+   * Every governed metric whose definition this plan was read from, the one
+   * asked for first. The plan tells what each of them is built on.
+   */
+  metrics: string[];
+} & (
+  | {
+      /** One list whose rows give the number itself. */
+      kind: "whole";
+      part: Part;
+    }
+  | {
+      /** The number is worked out from these. */
+      kind: "parts";
+      parts: Part[];
+    }
+);
 
 /** More parts than this is a report, not a number's two or three pieces. */
 export const MAX_PARTS = 8;
@@ -257,6 +272,9 @@ const AGGREGATES: Readonly<Record<string, How>> = {
   max: "highest",
 };
 
+/** What stays itself when each row's value is multiplied by a fixed number. */
+const SCALES: ReadonlySet<How> = new Set(["sum", "average", "median"]);
+
 /** Why a number that goes through one of these functions has no list. */
 const NO_LIST: Readonly<Record<string, NoRows>> = {
   of_all_except: "share_of_total",
@@ -323,6 +341,13 @@ export function planRows(
         ),
     ),
   ]);
+  const governed = new Set((definition.metrics ?? []).map(({ name }) => name));
+  const opened = new Set<string>();
+  /** A definition's text, noted as read when it is a governed metric's. */
+  const textOf = (name: string) => {
+    if (governed.has(name)) opened.add(name);
+    return texts.get(name);
+  };
   const none = (why: NoRows, aql: string): NoList => ({
     kind: "none",
     why,
@@ -331,7 +356,7 @@ export function planRows(
   });
 
   const named = (name: string, depth: number): Shape => {
-    const text = texts.get(name);
+    const text = textOf(name);
     if (text === undefined || depth > MAX_DEPTH)
       return none("not_modelled", name);
     let shape: Shape;
@@ -352,16 +377,21 @@ export function planRows(
       : shape;
   };
 
-  /** Every `model.field` an expression names, measures followed to theirs. */
+  /**
+   * Every `model.field` an expression names, measures followed to theirs. A
+   * bare name that is no metric is a field this reading cannot place, so what
+   * names one is not read at all.
+   */
   const fieldsIn = (node: Node, depth = 0): string[] => {
     if (depth > MAX_DEPTH) throw new Unread();
     switch (node.kind) {
       case "value":
         return [];
       case "name": {
-        const text = texts.get(node.name);
+        const text = textOf(node.name);
         if (text !== undefined) return fieldsIn(parse(text), depth + 1);
-        return node.name.includes(".") ? [node.name] : [];
+        if (!node.name.includes(".")) throw new Unread();
+        return [node.name];
       }
       case "call":
         return node.args.flatMap((arg) => fieldsIn(arg.node, depth + 1));
@@ -372,6 +402,16 @@ export function planRows(
         ];
       case "operation":
         return node.sides.flatMap((side) => fieldsIn(side, depth + 1));
+    }
+  };
+
+  /** The fields an expression names, or null where one cannot be placed. */
+  const placed = (nodes: readonly Node[]): string[] | null => {
+    try {
+      return unique(nodes.flatMap((node) => fieldsIn(node)));
+    } catch (error) {
+      if (!(error instanceof Unread)) throw error;
+      return null;
     }
   };
 
@@ -394,10 +434,12 @@ export function planRows(
       return none("not_modelled", aql);
     const field =
       value.kind === "name" && !texts.has(value.name) ? value.name : null;
+    const fields = placed([value]);
+    if (fields === null) return none("not_modelled", aql);
     // An aggregate of an aggregate, or of anything that is no plain field.
     if (
       value.kind === "pipe" ||
-      fieldsIn(value).length === 0 ||
+      fields.length === 0 ||
       (field === null && hasCall(value, (name) => name in AGGREGATES))
     )
       return none("nested_totals", aql);
@@ -419,7 +461,8 @@ export function planRows(
       number: aql,
       name: null,
       present: isKey ? null : how === "sum" ? null : field,
-      reads: counts ? [] : unique(fieldsIn(value)),
+      of: counts ? field : null,
+      reads: counts ? [] : fields,
       pins: [],
     };
   };
@@ -447,6 +490,15 @@ export function planRows(
       return [];
     });
 
+  /** Whether a condition compares a total, which each row would answer anew. */
+  const totals = (node: Node): boolean =>
+    hasCall(
+      node,
+      (name) =>
+        name in AGGREGATES ||
+        (name in NO_LIST && NO_LIST[name] !== "conditional"),
+    ) || namesIn(node).some((name) => texts.has(name));
+
   const piped = (part: Part, call: Call, text: string): Part => {
     const step = text.slice(call.from, call.to);
     // A pipe takes everything before it, so a sum of two keeps its brackets.
@@ -455,17 +507,25 @@ export function planRows(
     const where = call.name === "where";
     const number = `(${part.number}) | ${step}`;
     if (call.name === "of_all") return { ...part, number, name: null };
+    const pins = where ? pinsOf(call, text) : [];
+    let reads = part.reads;
+    if (where) {
+      const fields = placed(call.args.map((arg) => arg.node));
+      if (fields === null) return none("not_modelled", aql);
+      reads = unique([...reads, ...fields]);
+      // Only a latest or earliest value alone is one the rows can be held to.
+      if (call.args.filter((arg) => totals(arg.node)).length > pins.length)
+        return none("conditional", aql);
+    }
     return {
       ...part,
       aql,
       number,
       name: null,
-      reads: where
-        ? unique([...part.reads, ...call.args.flatMap((a) => fieldsIn(a.node))])
-        : part.reads,
+      reads,
       pins: [
         ...part.pins.map((pin) => ({ ...pin, aql: `${pin.aql} | ${step}` })),
-        ...(where ? pinsOf(call, text) : []),
+        ...pins,
       ],
     };
   };
@@ -489,13 +549,19 @@ export function planRows(
     )
       return {
         ...first,
-        how: lists.length === 1 ? first.how : "sum",
+        how: "sum",
         aql,
         number: aql,
         name: null,
-        present: lists.length === 1 ? first.present : null,
+        present: null,
+        of: null,
+        // A count in a sum is read like any other value.
         reads: unique(
-          lists.flatMap((shape) => (additive(shape) ? shape.reads : [])),
+          lists.flatMap((shape) =>
+            additive(shape)
+              ? [...shape.reads, ...(shape.of === null ? [] : [shape.of])]
+              : [],
+          ),
         ),
       };
     return { kind: "parts", parts: shapes.flatMap(partsOf) };
@@ -514,6 +580,10 @@ export function planRows(
         const [left, right] = shapes;
         switch (node.operator) {
           case "negate":
+            // Less than no rows: the count is the part its rows come to.
+            return left?.kind === "list" && left.how !== "sum"
+              ? { kind: "parts", parts: [left] }
+              : combined(aql, shapes);
           case "+":
           case "-":
             return combined(aql, shapes);
@@ -527,12 +597,13 @@ export function planRows(
                 : left.kind === "constant" && node.operator === "*"
                   ? right
                   : undefined;
-            // A total times a fixed number is still the sum of its rows.
+            // A total times a fixed number is still the sum of its rows, and
+            // an average or a median theirs. A count no longer is one, and
+            // below 0 the lowest row gives the highest value.
             if (scaled !== undefined)
               return scaled.kind === "list" &&
                 scaled.number === scaled.aql &&
-                scaled.how !== "count" &&
-                scaled.how !== "distinct"
+                SCALES.has(scaled.how)
                 ? { ...scaled, aql, number: aql, name: null }
                 : scaled.kind === "constant"
                   ? { kind: "constant", aql }
@@ -583,9 +654,10 @@ export function planRows(
   }
 
   const shape = named(metric, 0);
+  const metrics = [...opened];
   if (shape.kind === "constant")
-    return { kind: "whole", part: none("not_modelled", metric) };
-  if (shape.kind !== "parts") return { kind: "whole", part: shape };
+    return { kind: "whole", part: none("not_modelled", metric), metrics };
+  if (shape.kind !== "parts") return { kind: "whole", part: shape, metrics };
   // A metric divided by itself over another period, and the like, names one
   // part twice. It is listed once.
   const parts = [
@@ -612,6 +684,7 @@ export function planRows(
     return {
       kind: "whole",
       part: { ...none("share_of_total", metric), name: metric },
+      metrics,
     };
   const refused = parts.find((part) => part.kind === "none");
   if (parts.length === 0 || parts.length > MAX_PARTS)
@@ -621,13 +694,31 @@ export function planRows(
         ...none(parts.length === 0 ? "not_modelled" : "many_parts", metric),
         name: metric,
       },
+      metrics,
     };
   if (refused?.kind === "none" && parts.every((part) => part.kind === "none"))
     return {
       kind: "whole",
       part: { ...refused, aql: metric, name: metric },
+      metrics,
     };
-  return { kind: "parts", parts };
+  return { kind: "parts", parts, metrics };
+}
+
+/** Every name an expression writes. */
+function namesIn(node: Node): string[] {
+  switch (node.kind) {
+    case "name":
+      return [node.name];
+    case "call":
+      return node.args.flatMap((arg) => namesIn(arg.node));
+    case "pipe":
+      return [...namesIn(node.input), ...namesIn(node.call)];
+    case "operation":
+      return node.sides.flatMap(namesIn);
+    case "value":
+      return [];
+  }
 }
 
 function hasCall(node: Node, named: (name: string) => boolean): boolean {

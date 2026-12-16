@@ -471,8 +471,15 @@ export interface QueryService {
        * name may appear in the AQL; any other `mb_source_` name is refused.
        */
       sourceCheck?: string;
-      /** Called with the answer's masking decision once it is decided. */
-      onMasking?: (decision: StoredMasking | null) => void;
+      /**
+       * Called with the answer's masking decision once it is decided, and with
+       * a reader of the masked tags behind one of its outputs
+       * (QueryMasking.behind).
+       */
+      onMasking?: (
+        decision: StoredMasking | null,
+        behind: (output: string) => readonly string[] | undefined,
+      ) => void;
       /**
        * The number whose rows this query lists, for its audit rows. From the
        * rows service only (metric-rows.ts).
@@ -480,7 +487,8 @@ export interface QueryService {
       rowsBehind?: NonNullable<AuditEvent["rowsBehind"]>;
       /**
        * What the stored rows come to, read once they are stored, for the
-       * caller of this query alone. From the rows service only.
+       * caller of this query alone. Not read where the value came masked: its
+       * stand-in is no number. From the rows service only.
        */
       tally?: {
         value: string;
@@ -4341,7 +4349,12 @@ export function createQueryService(deps: QueryDeps): QueryService {
                 }
               }
               whole?.release();
-              if (tally !== undefined) {
+              if (
+                tally !== undefined &&
+                answer.masked_fields?.some(
+                  ({ field }) => field === tally.value,
+                ) !== true
+              ) {
                 const read =
                   answer.result_id === null
                     ? undefined
@@ -4395,7 +4408,9 @@ export function createQueryService(deps: QueryDeps): QueryService {
             },
           );
           if (!responseSignal || responseSignal.aborted) close();
-          onMasking?.(masking?.stored() ?? null);
+          onMasking?.(masking?.stored() ?? null, (output) =>
+            masking?.behind(output),
+          );
           return answer;
         } catch (caught) {
           close();

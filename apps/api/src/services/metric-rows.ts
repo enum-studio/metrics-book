@@ -17,16 +17,19 @@ import type {
   RowsFilter,
   rowsInput,
 } from "./metric-rows-shapes.js";
-import { judge, NO_LIST, type Reason, reason } from "./metric-rows-verdict.js";
+import {
+  isNumber,
+  judge,
+  NO_LIST,
+  type Reason,
+  reason,
+  shareOf,
+} from "./metric-rows-verdict.js";
+import { LINEAGE_UNTAGGED } from "./lineage-untagged.js";
 import type { QueryResultLinks } from "./query-result-links.js";
 import type { ResultTally } from "./query-results-store.js";
-import {
-  openPrepaidRead,
-  type QueryAnswer,
-  type QueryService,
-  ServiceError,
-} from "./query.js";
-import type { RateLimiter } from "./rate-limit.js";
+import type { PrepaidRead, QueryAnswer, QueryService } from "./query.js";
+import { ServiceError } from "./service-error.js";
 import type { z } from "zod";
 
 /**
@@ -43,8 +46,12 @@ import type { z } from "zod";
 
 /** One answer holds as many rows as one query does. */
 export const ROWS_MAX = 50_000;
-/** Values an audit row keeps of one filter. */
+/** The longest AQL one request may send, as POST /query takes. */
+const AQL_MAX = 100_000;
+/** Values an audit row keeps of one filter and of all of them, and their length. */
 const AUDIT_VALUES = 20;
+const AUDIT_ROW_VALUES = 100;
+const AUDIT_LENGTH = 200;
 
 type Input = z.output<typeof rowsInput>;
 const invalid = (field: string, value: string, rule: string, next: string) =>
@@ -57,12 +64,13 @@ const invalid = (field: string, value: string, rule: string, next: string) =>
   );
 
 export function createMetricRows(deps: {
-  catalog: Pick<CatalogService, "getMetric" | "rowSchema">;
+  catalog: Pick<CatalogService, "getMetric" | "rowSchema" | "definitionHidden">;
   queries: Pick<QueryService, "queryDataset" | "definitionOf">;
   links: Pick<QueryResultLinks, "mint">;
-  limiter: RateLimiter;
+  /** Takes the reader's one token for a click (openPrepaidRead). */
+  openRead: (principal: Principal) => Promise<PrepaidRead>;
 }) {
-  const { catalog, queries, links, limiter } = deps;
+  const { catalog, queries, links, openRead } = deps;
 
   return {
     async read(
@@ -106,8 +114,8 @@ export function createMetricRows(deps: {
       };
       // A definition that names what this reader may not see is withheld from
       // them everywhere, and its parts would tell it.
-      if (metric.definition_hidden)
-        return answer({
+      const withheld = () =>
+        answer({
           status: "none",
           reason: reason(
             "definition_hidden",
@@ -115,6 +123,7 @@ export function createMetricRows(deps: {
             "Ask who looks after your access for the data it is built on.",
           ),
         });
+      if (metric.definition_hidden) return withheld();
 
       const schema = await catalog.rowSchema(principal, { name: dataset });
       const signal = AbortSignal.any([
@@ -146,6 +155,17 @@ export function createMetricRows(deps: {
         }),
       );
       const plan = planRows(definition, metric.name, keys);
+      // A metric on the way may be built on what this reader may not see while
+      // the one asked for names nothing hidden. Its parts would tell it too.
+      const through = plan.metrics.filter((name) => name !== metric.name);
+      if (
+        through.length > 0 &&
+        (await catalog.definitionHidden(principal, {
+          dataset,
+          metrics: through,
+        }))
+      )
+        return withheld();
       const shown = describeParts(
         plan.kind === "whole" ? [plan.part] : plan.parts,
         definition,
@@ -194,34 +214,38 @@ export function createMetricRows(deps: {
       const rowsBehind = {
         metric: metric.name,
         part: chosen.name,
-        filters: filters.map((filter) =>
-          audited(filter, fields.get(filter.field)),
-        ),
+        filters: auditedFilters(filters, fields),
       };
-      // One click is one read, whatever it takes to answer it.
-      const prepaid = await openPrepaidRead(limiter, principal, true);
-      const options = { responseSignal, requestId, prepaid, rowsBehind };
-      let masked: readonly string[] = [];
       const whole = plan.kind === "whole";
       const numbers = [
         `value: ${metric.name}`,
         ...(whole ? [] : [`part: ${part.number}`]),
         ...part.pins.map((pin, index) => `pin_${String(index)}: ${pin.aql}`),
       ];
+      const numberAql = fitting(
+        `explore { measures { ${numbers.join(", ")} }${filtersOf(clauses)} }`,
+      );
+      // One click is one read, whatever it takes to answer it.
+      const prepaid = await openRead(principal);
+      const options = { responseSignal, requestId, prepaid, rowsBehind };
+      const shownAs = whole ? "value" : "part";
+      let masked: readonly string[] = [];
+      let behind: readonly string[] | undefined;
       let figures: QueryAnswer;
       try {
         figures = await queries.queryDataset(
           principal,
           {
             dataset,
-            aql: `explore { measures { ${numbers.join(", ")} }${filtersOf(clauses)} }`,
+            aql: numberAql,
             limit: 2,
             page_size: 2,
           },
           {
             ...options,
-            onMasking: (decision) => {
+            onMasking: (decision, behindOf) => {
               masked = decision?.masked ?? [];
+              behind = behindOf(shownAs);
             },
           },
         );
@@ -233,7 +257,7 @@ export function createMetricRows(deps: {
       const figure = (column: string) =>
         cellOf(figures, column)?.toString() ?? null;
       const value = figure("value");
-      const partValue = whole ? value : figure("part");
+      const partValue = figure(shownAs);
       const none = (why: Reason) =>
         answer({
           value,
@@ -245,8 +269,22 @@ export function createMetricRows(deps: {
 
       // Stricter than a query: one row of a total over a masked column is the
       // masked value itself, and a row listed for a condition on one tells it.
-      const exposed = exposes(part, masked, fields);
-      if (exposed !== null) return none(maskedReason("masked_value", exposed));
+      const exposed = exposes(part, masked, behind, fields);
+      if (exposed !== null)
+        return none(maskedReason("masked_value", exposed.tag));
+      const standIn = maskedTag(figures, shownAs);
+      if (standIn !== null) return none(maskedReason("masked_value", standIn));
+      const type = figures.columns.find(
+        ({ name }) => name === shownAs,
+      )?.semantic_type;
+      if (!isNumber(partValue, type))
+        return none(
+          reason(
+            "not_modelled",
+            "This number is a date or a text and not an amount, so no list of rows can be checked against it.",
+            NO_LIST.not_modelled.suggestion,
+          ),
+        );
 
       const layout = layOut(
         { name: chosen.name, label: chosen.label, part },
@@ -267,30 +305,53 @@ export function createMetricRows(deps: {
           maskedReason("masked_key", maskOf(layout.key.tags) ?? null),
         );
 
-      const pins = part.pins.flatMap(({ field }, index) => {
+      const pins: { field: string; value: string; clause: string }[] = [];
+      for (const [index, { field }] of part.pins.entries()) {
         const at = figure(`pin_${String(index)}`);
+        // No latest value: the number covers no row, and neither does the list.
+        if (at === null && Number(partValue ?? 0) === 0) continue;
         const literal = at && literalOf(at, fields.get(field)?.type ?? null);
-        return at && literal
-          ? [{ field, value: at, clause: `${field} == ${literal}` }]
-          : [];
-      });
-      const present = part.counted ?? part.present;
-      const rowClauses = [
-        ...clauses,
-        ...new Set(pins.map((pin) => pin.clause)),
-        ...(present === null ? [] : [`${present} is not null`]),
-      ];
+        if (!at || !literal || maskedTag(figures, `pin_${String(index)}`))
+          return none(
+            reason(
+              "not_modelled",
+              "This number is read at one moment, and its rows cannot be held to that moment.",
+              NO_LIST.not_modelled.suggestion,
+            ),
+          );
+        pins.push({ field, value: at, clause: `${field} == ${literal}` });
+      }
       const columns = layout.columns;
       const valueColumn = columns.find((column) => column.role === "value");
       const keyColumn = columns.find((column) => column.role === "key");
       if (valueColumn === undefined || keyColumn === undefined)
         throw new Error("A list of rows has a key and a value");
-      const aql = `explore { dimensions { ${columns
+      // A masked column can be neither filtered nor sorted on: either would
+      // tell its real values. Where the rows are the masked things counted,
+      // each adds 1, so their order says nothing, and the one row that stands
+      // for no value adds 0.
+      const keyMasked = maskOf(layout.key.tags) !== undefined;
+      const countsMasked = keyMasked && part.of === keyColumn.field;
+      const present = part.counted ?? part.present;
+      const rowClauses = [
+        ...clauses,
+        ...new Set(pins.map((pin) => pin.clause)),
+        ...(present === null || countsMasked ? [] : [`${present} is not null`]),
+      ];
+      const sorts = [
+        ...(countsMasked
+          ? []
+          : [
+              `${valueColumn.name} ${part.how === "lowest" ? "asc" : "desc"} nulls last`,
+            ]),
+        ...(keyMasked ? [] : [`${keyColumn.name} asc`]),
+      ];
+      const dimensions = columns
         .filter((column) => column.role !== "value")
-        .map((column) => `${column.name}: ${column.aql}`)
-        .join(", ")} } measures { ${valueColumn.name}: ${part.aql} }${filtersOf(
-        rowClauses,
-      )} sorts { ${valueColumn.name} ${part.how === "lowest" ? "asc" : "desc"}, ${keyColumn.name} asc } }`;
+        .map((column) => `${column.name}: ${column.aql}`);
+      const aql = fitting(
+        `explore { dimensions { ${dimensions.join(", ")} } measures { ${valueColumn.name}: ${part.aql} }${filtersOf(rowClauses)}${sorts.length === 0 ? "" : ` sorts { ${sorts.join(", ")} }`} }`,
+      );
       let tally: ResultTally | undefined;
       let listed: QueryAnswer;
       try {
@@ -313,21 +374,11 @@ export function createMetricRows(deps: {
         if (refused === null) throw error;
         return none(refused);
       }
-      if (tally === undefined) throw new Error("The rows were not added up");
       // The proof above read the value alone. Whatever else masked it, a
-      // masked value is never shown as one.
-      const hidden = listed.masked_fields?.find(
-        ({ field }) => field === valueColumn.name,
-      );
-      if (hidden)
-        return none(
-          maskedReason("masked_value", {
-            name: hidden.tag,
-            description: null,
-            masked: true,
-            mask: hidden.mask,
-          }),
-        );
+      // masked value is never shown as one, and is no number to add up.
+      const hidden = maskedTag(listed, valueColumn.name);
+      if (hidden !== null) return none(maskedReason("masked_value", hidden));
+      if (tally === undefined) throw new Error("The rows were not added up");
       const capped = listed.has_more;
       const verdict = judge(part, partValue, tally, capped);
       const csv = await links.mint(
@@ -356,8 +407,8 @@ export function createMetricRows(deps: {
           listed: tally.rows,
           sum: adds || counts ? (tally.sum ?? "0") : null,
           share:
-            capped && adds && Number(partValue ?? 0) !== 0
-              ? Number(tally.sum ?? 0) / Number(partValue)
+            verdict.status === "capped"
+              ? shareOf(part.how, partValue, tally.sum)
               : null,
           columns: columns.map((column) => ({
             name: column.name,
@@ -408,6 +459,26 @@ const cellOf = ({ result }: QueryAnswer, column: string) => {
   const cell = result.records[0]?.[result.fields.indexOf(column)];
   return typeof cell === "string" || typeof cell === "boolean" ? cell : null;
 };
+
+/** The tag an answer's column came masked under, or null when it did not. */
+function maskedTag(answer: QueryAnswer, column: string): PolicyTagNote | null {
+  const found = answer.masked_fields?.find(({ field }) => field === column);
+  return found === undefined
+    ? null
+    : { name: found.tag, description: null, masked: true, mask: found.mask };
+}
+
+/** A query no longer than one a caller may send, which the filters decide. */
+function fitting(aql: string): string {
+  if (aql.length > AQL_MAX)
+    throw invalid(
+      "filters",
+      `${String(aql.length)} characters`,
+      `The filters and the metric make one query of at most ${String(AQL_MAX)} characters.`,
+      "Send fewer or shorter filter values.",
+    );
+  return aql;
+}
 
 const filtersOf = (clauses: readonly string[]) =>
   clauses.length === 0 ? "" : ` filters { ${clauses.join(", ")} }`;
@@ -486,24 +557,33 @@ function clausesOf(filter: RowsFilter, field: Field | undefined): string[] {
   }
 }
 
-/** A filter as the audit keeps it: a tagged field's values are left out. */
-function audited(filter: RowsFilter, field: Field | undefined) {
-  const { operator } = filter;
-  const values = "values" in filter ? filter.values.map(String) : undefined;
-  const tagged = field === undefined || field.locked || field.tags.length > 0;
-  return {
-    field: filter.field,
-    operator,
-    ...(values !== undefined &&
-      (tagged
-        ? { count: values.length }
-        : {
-            values: values
-              .slice(0, AUDIT_VALUES)
-              .map((value) => value.slice(0, 200)),
-            ...(values.length > AUDIT_VALUES && { count: values.length }),
-          })),
-  };
+/**
+ * The filters as one audit row keeps them. A tagged field's values are left
+ * out, and so are those past what a row holds, with how many there were. A
+ * value is cut between characters and holds none Postgres cannot store.
+ */
+export function auditedFilters(
+  filters: readonly RowsFilter[],
+  fields: ReadonlyMap<string, Pick<Field, "locked" | "tags">>,
+) {
+  let left = AUDIT_ROW_VALUES;
+  return filters.map((filter) => {
+    const named = { field: filter.field, operator: filter.operator };
+    if (!("values" in filter)) return named;
+    const count = filter.values.length;
+    const field = fields.get(filter.field);
+    if (field === undefined || field.locked || field.tags.length > 0)
+      return { ...named, count };
+    const values = filter.values
+      .slice(0, Math.min(AUDIT_VALUES, left))
+      .map((value) =>
+        Array.from(String(value).toWellFormed().replaceAll("\0", "\uFFFD"))
+          .slice(0, AUDIT_LENGTH)
+          .join(""),
+      );
+    left -= values.length;
+    return { ...named, values, ...(count > values.length && { count }) };
+  });
 }
 
 const MASKED = {
@@ -537,7 +617,8 @@ function refusedFor(
     case "masked_field_filter":
     case "masked_field_use":
     case "masked_field_denied":
-    case "masked_field_passthrough": {
+    case "masked_field_passthrough":
+    case LINEAGE_UNTAGGED: {
       const hidden = filters
         .flatMap((filter) => fields.get(filter.field)?.tags ?? [])
         .find((tag) => tag.masked);
