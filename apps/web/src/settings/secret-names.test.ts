@@ -35,6 +35,8 @@ it("finds the market wherever a name holds it", () => {
     ["SOURCES__SHOP_", "__PASSWORD", "Shop password"],
     ["SOURCES__SHOP__", "_PASSWORD", "Shop password"],
     ["SOURCES__SHOP__PASSWORD_", "", "Shop password"],
+    ["SOURCES__ORDER_SERVICE__", "__PASSWORD", "Order service password"],
+    ["SOURCES__SHOP__", "_STORE_PASSWORD", "Shop store password"],
   ] as const)
     expect(
       Object.values(

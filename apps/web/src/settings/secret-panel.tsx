@@ -72,12 +72,15 @@ const Code = ({ children }: { children: ReactNode }) => (
   </code>
 );
 
-/** Every second part is what stood in backticks. */
-const CODE = /`([^`]+)`/u;
+/** Every second part is what stood in backticks; one without its pair is text. */
+function codeIn(text: string) {
+  const parts = text.split("`");
+  return parts.length % 2 === 1 ? parts : [text];
+}
 
 /** Text from secrets.yml with its `code` as code: nothing in it is ever HTML. */
 function Words({ text, links = false }: { text: string; links?: boolean }) {
-  const parts = text.split(CODE);
+  const parts = codeIn(text);
   return parts.map((part, index) =>
     index % 2 === 1 ? (
       <Code key={String(index)}>{part}</Code>
@@ -94,12 +97,14 @@ function Words({ text, links = false }: { text: string; links?: boolean }) {
   );
 }
 
+/** A character nobody sees, or one that only looks like a space. */
+const UNSEEN = /[^\P{C}\n\t]|[^\P{Z} ]|\p{Default_Ignorable_Code_Point}/u;
+
 /**
- * Code of more than one word is a command to copy, unless it holds a
- * character nobody sees: what is copied is what the page shows.
+ * Code of more than one word is a command to copy, unless it holds an unseen
+ * character: what is copied is what the page shows.
  */
-const isCommand = (code: string) =>
-  /\S\s+\S/u.test(code) && !/[^\P{C}\n\t]/u.test(code);
+const isCommand = (code: string) => /\S\s+\S/u.test(code) && !UNSEEN.test(code);
 
 /**
  * How to get a secret as steps: each command on a line of its own to copy,
@@ -110,7 +115,7 @@ export function stepsOf(text: string) {
   // Words and commands by turns, starting and ending with words.
   const turns: string[] = [];
   let words = "";
-  text.split(CODE).forEach((part, index) => {
+  codeIn(text).forEach((part, index) => {
     if (index % 2 === 0) words += part;
     else if (isCommand(part)) {
       turns.push(words, part.trim());
@@ -122,13 +127,17 @@ export function stepsOf(text: string) {
     if (index % 2 === 1) return [{ command: turn, words: "" }];
     let words = turn.trim();
     if (index > 0) {
-      const cut = words.replace(/^[,;:.]/u, "").trimStart();
-      // What was the middle of a sentence now begins one.
-      if (cut !== words) words = cut.charAt(0).toUpperCase() + cut.slice(1);
+      const cut = words.replace(/^[,;:.](?:\s+|$)/u, "");
+      // What was the middle of a sentence now begins one. An address stays as it is.
+      if (cut !== words)
+        words = /^https?:/u.test(cut)
+          ? cut
+          : cut.charAt(0).toUpperCase() + cut.slice(1);
     }
     if (index < turns.length - 1)
       words = words.replace(/[,;:]$/u, "").trimEnd();
-    return words === "" ? [] : [{ command: "", words }];
+    // A bracket or a full stop left over from the sentence says nothing.
+    return /[\p{L}\p{N}]/u.test(words) ? [{ command: "", words }] : [];
   });
 }
 

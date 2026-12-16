@@ -453,8 +453,37 @@ it.each([
   // What nobody sees is never offered to copy.
   ["`mb\u200b x`", [["words", "`mb\u200b x`"]]],
   ["`mb \u202ex`", [["words", "`mb \u202ex`"]]],
+  ["`mb a\u00a0x`", [["words", "`mb a\u00a0x`"]]],
+  ["`mb \u3164x`", [["words", "`mb \u3164x`"]]],
   ["`mb x\rmb y`", [["words", "`mb x\rmb y`"]]],
   ["An odd ` mark stays", [["words", "An odd ` mark stays"]]],
+  [
+    "An odd ` mark, then run `mb x y`.",
+    [["words", "An odd ` mark, then run `mb x y`."]],
+  ],
+  [
+    "`mb x y`. https://example.com/x has more.",
+    [
+      ["command", "mb x y"],
+      ["words", "https://example.com/x has more."],
+    ],
+  ],
+  [
+    "`mb x y`.env is written!",
+    [
+      ["command", "mb x y"],
+      ["words", ".env is written!"],
+    ],
+  ],
+  [
+    "Run `mb x y` (or `mb z w`).",
+    [
+      ["words", "Run"],
+      ["command", "mb x y"],
+      ["words", "(or"],
+      ["command", "mb z w"],
+    ],
+  ],
 ])("splits %j into words and commands", (text, steps) => {
   expect(
     stepsOf(text).map(({ command, words }) =>

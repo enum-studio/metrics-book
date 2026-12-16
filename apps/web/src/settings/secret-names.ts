@@ -77,7 +77,8 @@ export type Alike = {
  * The secrets that are one of several alike, such as one login per market:
  * three names or more that differ only in one to three words after the first.
  * None of those words says what kind of value it is, and one of the rest does:
- * else they are the fields of one login.
+ * else they are the fields of one login. A word they all share belongs to the
+ * rest: "Order service", never "Service SE".
  */
 export function alikeSecrets(
   names: readonly string[],
@@ -106,11 +107,19 @@ export function alikeSecrets(
   });
   const members = Map.groupBy(ways, ({ same }) => same);
   const alike = new Map<string, Alike>();
-  const most = new Map<string, number>();
+  const best = new Map<string, { count: number; length: number }>();
   for (const { name, part, rest, same } of ways) {
     const count = members.get(same)?.length ?? 0;
-    if (count < ALIKE || count <= (most.get(name) ?? 0)) continue;
-    most.set(name, count);
+    const { length } = part;
+    const other = best.get(name);
+    if (
+      count < ALIKE ||
+      (other &&
+        (count < other.count ||
+          (count === other.count && length >= other.length)))
+    )
+      continue;
+    best.set(name, { count, length });
     alike.set(name, {
       part: part
         .map((word) => (word.length <= 3 ? word.toUpperCase() : spell([word])))
