@@ -27,6 +27,7 @@ import {
 } from "../semantic/engine.js";
 import { createLogger } from "../log.js";
 import { createAuditLog } from "../audit/audit-log.js";
+import { warmPrincipal } from "./answer-warm-up.js";
 import { createOpsAction } from "./ops-action.js";
 import type { OpsContext, OpsReport } from "./ops-contracts.js";
 import { createOpsQueries } from "./ops-queries.js";
@@ -349,13 +350,14 @@ async function seed(
     request?: string;
     age?: string;
     hash?: string;
+    principal?: [kind: "person" | "service_account", id: string];
   } = {},
 ) {
   const id = options.request ?? randomUUID();
   requests.push(id);
   await migrator.query(
     `insert into audit_event (principal_kind,principal_id,via,request_id,action,resource_kind,resource_id,dataset,decision,status,duration_ms,metrics,at,sql_hash)
-     values ('person','private-caller','api',$1,'query','dataset',coalesce($2,'(unknown)'),$2,$3,$4,$5,$6,clock_timestamp()-$7::interval,$8)`,
+     values ($9,$10,'api',$1,'query','dataset',coalesce($2,'(unknown)'),$2,$3,$4,$5,$6,clock_timestamp()-$7::interval,$8)`,
     [
       id,
       options.dataset === undefined ? "timings" : options.dataset,
@@ -365,6 +367,7 @@ async function seed(
       options.metrics ?? ["metric_one", "metric_two", "metric_one"],
       options.age ?? "0 hours",
       options.hash ?? null,
+      ...(options.principal ?? ["person", "private-caller"]),
     ],
   );
   return id;
@@ -574,6 +577,55 @@ it("caps distinct SQL hashes and reports deterministically with scalar values", 
         value === null ||
           ["string", "boolean", "number"].includes(typeof value),
       ).toBe(true);
+});
+
+it("lists a reader's SQL before the warm-up's, however much slower the warm-up ran", async () => {
+  const warm = warmPrincipal({ roles: ["finance_viewer"], attributes: {} });
+  const stored = await trace();
+  const ranked = async (
+    duration: number,
+    hash: string,
+    principal: ["person" | "service_account", string],
+  ) => {
+    const request = await seed(duration, { dataset: DATASET, hash, principal });
+    await createQueryEvidence(evidencePool, SHA).record({
+      request_id: request,
+      sql: `fixture SQL ${hash}`,
+    });
+    return request;
+  };
+  const warmed: string[] = [];
+  for (let number = 0; number < 12; number++)
+    warmed.unshift(
+      await ranked(2000 + number, String(number).padStart(64, "0"), [
+        "service_account",
+        warm.id,
+      ]),
+    );
+  // The warm-up ran the reader's own statement too, and waited longer.
+  await ranked(9000, createHash("sha256").update(stored.sql).digest("hex"), [
+    "service_account",
+    warm.id,
+  ]);
+  const listed = (report: OpsReport) =>
+    sqlRows(report).map((item) => item.values.query_request_id);
+  const report = await service.queries(permitted, new Map());
+  expect(listed(report)).toEqual([queryId, ...warmed.slice(0, 9)]);
+  expect(sqlRows(report)[0]?.values).toMatchObject({
+    compiled_sql: stored.sql,
+    duration_ms: 1,
+  });
+  // Only a service account is the warm-up; a person under its name reads.
+  const person = await ranked(5, "e".repeat(64), ["person", warm.id]);
+  expect(listed(await service.queries(permitted, new Map()))).toEqual([
+    person,
+    queryId,
+    ...warmed.slice(0, 8),
+  ]);
+  // The warm-up's slow SQL still shows where no reader's was slow.
+  const slow = await service.queries(permitted, new Map([["slow", ["true"]]]));
+  expect(listed(slow).slice(1)).toEqual(warmed.slice(0, 9));
+  expect(sqlRows(slow)[0]?.values.duration_ms).toBe(9000);
 });
 
 it("audits every SQL disclosure by dataset and query request and refuses failed writes", async () => {

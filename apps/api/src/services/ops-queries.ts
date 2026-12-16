@@ -61,21 +61,25 @@ const GROUPS = `with samples as (
 )
 select * from aggregates where kind='window' or not $3::boolean or p95_ms>800
 order by (kind='window') desc,p95_ms desc nulls last,kind,name collate "C" limit 101`;
+// The answer warm-up (answer-warm-up.ts) runs every page's SQL after a publish
+// and waits behind readers, so its SQL fills only the places readers leave and
+// never stands for a statement a reader ran too.
 const CANDIDATES = `with samples as (
-  select distinct on (request_id) request_id,dataset,sql_hash,duration_ms,at,id
+  select distinct on (request_id) request_id,dataset,sql_hash,duration_ms,at,id,
+    (principal_kind='service_account' and principal_id like 'answer\\_warm\\_up\\_%') as warm
   from audit_event where action='query' and decision='allow' and status='ok' and dataset is not null
     and at >= $1::timestamptz-$2::interval and at <= $1::timestamptz
   order by request_id,at desc,id desc
 ), hashes as (
-  select dataset,sql_hash,percentile_cont(0.95) within group (order by duration_ms) as p95_ms
-  from samples where sql_hash is not null group by dataset,sql_hash
+  select dataset,sql_hash,warm,percentile_cont(0.95) within group (order by duration_ms) as p95_ms
+  from samples where sql_hash is not null group by dataset,sql_hash,warm
 ), representatives as (
-  select distinct on (samples.dataset,samples.sql_hash) samples.* from samples join hashes using (dataset,sql_hash)
+  select distinct on (samples.dataset,samples.sql_hash) samples.* from samples join hashes using (dataset,sql_hash,warm)
   where not $3::boolean or hashes.p95_ms>800
-  order by samples.dataset,samples.sql_hash,duration_ms desc nulls last,at desc,id desc
+  order by samples.dataset,samples.sql_hash,samples.warm,duration_ms desc nulls last,at desc,id desc
 )
 select request_id,dataset,sql_hash,duration_ms from representatives
-order by duration_ms desc nulls last,request_id limit 10`;
+order by warm,duration_ms desc nulls last,request_id limit 10`;
 const SQL = `select request_id,sql,git_sha from query_execution where request_id=any($1::uuid[])
   and at > clock_timestamp()-interval '30 days' and at <= clock_timestamp()`;
 
