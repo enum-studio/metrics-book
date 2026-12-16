@@ -42,7 +42,8 @@ What an agent reads: `mb help kit` and the skill `design-with-the-kit`.
   (`<style>`, `style` attributes, style strings and stylesheets in script)
   and skips the blocks `mb fmt` writes; `drawn.py` reads what a chart sets
   outside CSS, the size, weight and face of its text as attributes and a
-  `viewBox` that stretches it (`kit.chart.stretched`); `checks.py` finds `kit.literal.size`, `.space`,
+  `viewBox` that stretches it (`kit.chart.stretched`; see
+  [the sample step chart before and after](../assets/specs/2026-12-07-design-kit/chart-text.png)); `checks.py` finds `kit.literal.size`, `.space`,
   `.radius`, `.shadow`, `.font`, `.weight`, `.focus`, `.motion` and
   `kit.role.property`. `compose.py` adds `kit.compose.kpi_row` (more than
   eight KPI tiles in one row of a dashboard page, counted as
