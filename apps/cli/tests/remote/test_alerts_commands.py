@@ -647,7 +647,9 @@ def test_filters_group_a_repeated_field_into_is_one_of() -> None:
             "--filter",
             "orders.country=SE",
             "--filter",
-            "orders.channel=web",
+            " orders.channel = web ",
+            "--filter",
+            "orders.city=Copenhagen, DK",
             "--by",
             "orders.store",
             "--dry-run",
@@ -659,6 +661,8 @@ def test_filters_group_a_repeated_field_into_is_one_of() -> None:
     assert body["filters"] == [
         {"field": "orders.country", "values": ["DK", "SE"]},
         {"field": "orders.channel", "values": ["web"]},
+        # A comma is part of the value: repeat the flag for more values.
+        {"field": "orders.city", "values": ["Copenhagen, DK"]},
     ]
     assert body["by"] == "orders.store"
 
@@ -693,6 +697,8 @@ def test_a_team_change_can_replace_or_remove_filters_and_by() -> None:
     [
         (["--filter", "orders.country"], "filters"),
         (["--filter", "=DK"], "filters"),
+        (["--filter", "  =DK"], "filters"),
+        (["--filter", "orders.country=  "], "filters"),
         (["--filter", "orders.country=DK", "--no-filters"], "filters"),
         (["--by", "orders.store", "--no-by"], "by"),
     ],

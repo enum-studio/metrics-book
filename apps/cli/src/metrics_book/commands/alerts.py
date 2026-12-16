@@ -169,9 +169,14 @@ def describe_condition(when: JsonValue) -> str:
 
 FILTER_HELP = (
     "Keep rows whose dimension is this value, as model.field=value. "
-    "Repeat it; the same field repeated means is one of."
+    "Repeat the flag for more; the same field repeated means is one of. "
+    "A comma is part of the value, not a list. A value with no rows in a "
+    "period never triggers the alert."
 )
-BY_HELP = "Check each value of one dimension (model.field) on its own."
+BY_HELP = (
+    "Check each value of one dimension (model.field) on its own. A breakdown "
+    "over 1000 values fails each check; filter it first."
+)
 
 
 def parse_filters(filters: list[str]) -> list[JsonValue]:
@@ -179,12 +184,13 @@ def parse_filters(filters: list[str]) -> list[JsonValue]:
     grouped: dict[str, list[JsonValue]] = {}
     for entry in filters:
         field, separator, value = entry.partition("=")
+        field, value = field.strip(), value.strip()
         if not separator or not field or not value:
             usage(
                 "filters",
                 "Use --filter model.field=value, such as --filter orders.country=DK.",
             )
-        values = grouped.setdefault(field.strip(), [])
+        values = grouped.setdefault(field, [])
         if value not in values:
             values.append(value)
     return [{"field": field, "values": values} for field, values in grouped.items()]
