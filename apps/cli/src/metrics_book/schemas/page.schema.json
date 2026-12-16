@@ -69,7 +69,7 @@
     },
     "layout": {
       "const": "fill",
-      "description": "fill: the page's one block, a custom block or a map with places, fills the window beside the menu, from edge to edge, under one slim bar with the title, tabs, filters and buttons. The page does not scroll; the block does. The page holds one section with that one block. A custom block's height then counts only where there is no window to fill: a PDF, a PowerPoint, a preview, Present and a person's space. Left out, the page is sections of blocks.",
+      "description": "fill: the page's one block, a custom block or a map with places or draw, fills the window beside the menu, from edge to edge, under one slim bar with the title, tabs, filters and buttons. The page does not scroll; the block does. The page holds one section with that one block. A custom block's height then counts only where there is no window to fill: a PDF, a PowerPoint, a preview, Present and a person's space. Left out, the page is sections of blocks.",
       "suggestion": "Use layout: fill, or leave layout out.",
       "examples": ["fill"]
     },

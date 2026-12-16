@@ -400,7 +400,7 @@ sections:
               bounds: {west: -9.25, south: 38.68, east: -9.08, north: 38.80}
 ```
 
-The map then fills the window beside the menu, under one slim bar with the title, the filters and the Page's buttons. Its list already has a search, the filters by value and the CSV, so such a Page rarely needs a table. `mb check` refuses a map without `places`, and anything beside the map, with `pages.fill_layout`. A PDF, a PowerPoint and Present draw the map as on any Page.
+The map then fills the window beside the menu, under one slim bar with the title, the filters and the Page's buttons. Its list already has a search, the filters by value and the CSV, so such a Page rarely needs a table. `mb check` refuses a map with neither `places` nor a `draw` script, and anything beside the map, with `pages.fill_layout`. A PDF, a PowerPoint and Present draw the map as on any Page.
 
 Set `image` to show a small photo of each point in the list:
 

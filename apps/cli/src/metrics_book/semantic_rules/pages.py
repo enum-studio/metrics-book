@@ -1086,8 +1086,8 @@ def check_pages(
             refuse_here(
                 where,
                 "no places",
-                "Only a map with places fills the window: they give it streets and "
-                "a list of its points over them",
+                "Only a map with places or draw fills the window: places give it "
+                "streets and a list of its points over them",
                 "Name the map's places, or remove layout: fill",
             )
         if "hint" in inputs:

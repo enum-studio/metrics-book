@@ -904,7 +904,7 @@ window can take the same one.
   place the window no longer has. A hint goes on the page. Only `custom` and
   `map` are allowed so far: a kind joins the list with the work that draws it at
   this size, and allowing one later breaks nothing.
-- **A map needs `places`.** They give it streets and a list over them with a
+- **A map needs `places`,** or a script of its own in `draw`. Places give it streets and a list over them with a
   search, filters and a CSV, so the page needs no table. The plain world map
   has its choices and its list beside it, and would leave the window empty.
 - **`height` is the block's height where there is no window to fill:** a PDF, a
