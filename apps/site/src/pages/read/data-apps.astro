@@ -6,10 +6,10 @@
 // 16 December 2026; nginx.conf sends both here. The word dashboard stays in the
 // section that compares the two, its question and the search description.
 //
-// A data app is a page in pages/ or an HTML file in semantic/apps/, and the
-// two can do different things: a page saves records and opens other pages; an
-// HTML app does neither (mb help reports, "What a report or custom block cannot
-// do"). Never promise for one what only the other does.
+// A data app is a page in pages/ or an HTML file in semantic/apps/. Both save
+// through declared actions and open declared entity pages with mb.action and
+// mb.open (mb help reports). A page has ready blocks for it; an HTML app writes
+// its own buttons. Never promise for one what only the other does.
 //
 // The jobs are the about: rows of the sample project's pages. The files are
 // examples/ecommerce, shortened. The HTML sample is the Executive flash report
@@ -133,8 +133,8 @@ const pageRows = [
 const htmlRows = [
   ["Made of", "one HTML file, laid out any way you like"],
   ["Answers", "what-if questions, as you change the inputs"],
-  ["Saves", "nothing; it only reads your metrics"],
-  ["Opens", "no other page; details open inside the app"],
+  ["Saves", "what your team writes, through the actions it declares"],
+  ["Opens", "the pages it declares, such as one order"],
   ["Good for", "a planner or a flash report with its own layout"],
 ] as const;
 
@@ -147,7 +147,7 @@ const faq = [
   },
   {
     q: "Which of the two kinds should I start with?",
-    a: "A page. It has ready blocks, it can save what your team writes, and one row can open the next page. Pick an HTML app when the job needs a layout that blocks cannot give you and nothing has to be saved.",
+    a: "A page. It has ready blocks, so saving what your team writes and opening the next page need no code. Pick an HTML app when the job needs a layout that blocks cannot give you.",
   },
   {
     q: "Can I still have a page that only shows how we are doing?",
