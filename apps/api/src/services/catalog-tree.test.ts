@@ -42,6 +42,29 @@ it("carries reading metadata only for the supplied visible rows and redacts metr
   expect(answer.terms[0]).toHaveProperty("related_metrics", ["shop.sales"]);
 });
 
+it("leaves out a short name that holds a metric the reader may not see", () => {
+  const row: TreeRow = {
+    id: "metric:shop.sales",
+    kind: "metric",
+    name: "sales",
+    label: "Sales",
+    dataset: "shop",
+    model_id: null,
+    diagram_ids: [],
+    related_metrics: [],
+    attrs: { aliases: ["margin share"], short_name: "margin share" },
+  };
+  const answer = catalogTreeAnswer(
+    [row],
+    { git_sha: "abc", synced_at: "2026-11-24T12:00:00Z" },
+    (text) => text?.replace("margin", "another metric") ?? null,
+  );
+  expect(answer.domains[0]?.metrics[0]).not.toHaveProperty("short_name");
+  expect(answer.domains[0]?.metrics[0]?.aliases).toEqual([
+    "another metric share",
+  ]);
+});
+
 it("caps metric summaries and aliases after the prose transform", () => {
   const row: TreeRow = {
     id: "metric:shop.sales",

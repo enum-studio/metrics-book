@@ -164,18 +164,29 @@ def page_catalog_json(project_root: Path) -> str:
             raise ProjectError(f"{name}: a metric must name exactly one dataset")
         return {"metric": name, "dataset": datasets[0]}
 
-    def named_short(ref: dict[str, str]) -> dict[str, str]:
-        """The short name of a block's metric as the label a block draws. The
-        page's own `label:` replaces it."""
-        short = short_names.get((ref["dataset"], ref["metric"]))
-        return {} if short is None else {"label": short}
+    def name_figures(inputs: dict[str, Any]) -> None:
+        """Give each figure a page's block draws its metric's short name as the
+        label, where the page gives none. Only a block's figures take a label:
+        the home, an area, a record type and the metrics a text links are plain
+        references, and the api refuses anything more on them."""
 
-    def statement_line(line: Any) -> dict[str, Any]:
-        """A profit and loss line, with its metric's short name when the page
-        gives the line no label."""
-        resolved = {"metric": metric(line)} if isinstance(line, str) else resolve(line)
-        ref = resolved.get("metric")
-        return resolved if ref is None else {**named_short(ref), **resolved}
+        def give(figure: dict[str, Any], ref: dict[str, Any]) -> None:
+            if short := short_names.get((ref["dataset"], ref["metric"])):
+                figure.setdefault("label", short)
+
+        def give_lines(lines: list[dict[str, Any]]) -> None:
+            for line in lines:
+                if "metric" in line:
+                    give(line, line["metric"])
+                give_lines(line.get("lines", []))
+
+        if "text" not in inputs:
+            for figure in inputs.get("metrics", []):
+                give(figure, figure)
+        for column in inputs.get("columns", []):
+            if isinstance(column, dict) and "metric" in column:
+                give(column, column)
+        give_lines(inputs.get("lines", []))
 
     values = read_metric_values(semantic)
 
@@ -205,7 +216,6 @@ def page_catalog_json(project_root: Path) -> str:
         metric_values.yml names them."""
         own = isinstance(entry, dict)
         named: dict[str, Any] = metric(entry["metric"] if own else entry)
-        named |= named_short(named)
         if own:
             named |= limits(entry, named)
             if "label" in entry:
@@ -263,7 +273,10 @@ def page_catalog_json(project_root: Path) -> str:
                 continue
             elif key == "lines" and isinstance(item, list):
                 # A profit and loss statement's lines, nested ones included.
-                resolved[key] = [statement_line(line) for line in item]
+                resolved[key] = [
+                    {"metric": metric(line)} if isinstance(line, str) else resolve(line)
+                    for line in item
+                ]
             elif key == "split_by":
                 resolved[key] = {
                     metric(name)["metric"]: dimensions
@@ -271,11 +284,10 @@ def page_catalog_json(project_root: Path) -> str:
                 }
             elif key == "columns" and isinstance(item, list):
                 resolved[key] = [
-                    {**metric(column), **named_short(metric(column))}
+                    metric(column)
                     if isinstance(column, str) and column in metrics
                     else {
                         **metric(column["metric"]),
-                        **named_short(metric(column["metric"])),
                         **{k: v for k, v in column.items() if k != "metric"},
                         **limits(column, metric(column["metric"])),
                     }
@@ -348,6 +360,7 @@ def page_catalog_json(project_root: Path) -> str:
             for block in section["blocks"]:
                 inputs = next(iter(block.values()))
                 inputs.setdefault("exports", exports)
+                name_figures(inputs)
                 script = inputs.get("draw", inputs.get("script"))
                 if script is not None:
                     text = read_block_script(project_root / "blocks" / f"{script}.js")

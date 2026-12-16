@@ -369,7 +369,8 @@ Prose may therefore differ with a hidden metric present or absent: "another
 metric" can tell a reader that hidden content was mentioned. This is accepted.
 
 This does not remove a metric's label, a key inside a longer word or encoded
-form, or every dataset name next to a redacted metric. Descriptions are reviewed
+form, or every dataset name next to a redacted metric. A metric's short name is
+treated as its label: page definitions carry it, a locked tile's included. Descriptions are reviewed
 in git; text redaction does not authorize arbitrary prose word by word.
 The optional, nullable `defined_in` is the containing dataset's AML path, read
 through the catalog visibility filter. An older API may omit it. It names a git

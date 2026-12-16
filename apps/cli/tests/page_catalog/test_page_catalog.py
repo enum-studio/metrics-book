@@ -199,6 +199,38 @@ def test_a_block_draws_a_metric_under_its_short_name(catalog_project: Path) -> N
     assert prose["prose"]["metrics"] == [sales]
 
 
+def test_a_metric_outside_a_block_takes_no_label(catalog_project: Path) -> None:
+    """The api reads the home, a record type and an area as plain references, and
+    refuses to start on a catalog that gives one a label."""
+    model = catalog_project / "semantic/models/orders.aml"
+    model.write_text(
+        model.read_text().replace(
+            "metric number_of_orders { type: 'number' }",
+            "metric number_of_orders { type: 'number' description: "
+            "'**Definition:** A.\n**Short name:** Orders' }",
+        )
+    )
+    for relative, change in {
+        "shell.yml": {"home": {"metrics": ["number_of_orders"]}},
+        "records/order_note.yml": {"attach": {"metrics": ["number_of_orders"]}},
+        "semantic/areas/sales.yml": {"metrics": ["number_of_orders"]},
+    }.items():
+        path = catalog_project / relative
+        document = yaml.safe_load(path.read_text()) | change
+        if "attach" in change:
+            del document["entity"], document["key"]
+        path.write_text(yaml.safe_dump(document))
+    catalog = json.loads(page_catalog_json(catalog_project))
+    orders = {"metric": "number_of_orders", "dataset": "sales"}
+    [record] = catalog["record_types"]
+    [area] = catalog["areas"]
+    assert catalog["shell"]["home"]["metrics"] == [orders]
+    assert catalog["shell"]["groups"][0]["pages"][0]["badge"] == orders
+    assert record["attach"]["metrics"] == [orders]
+    assert area["metrics"] == [orders]
+    assert catalog["alert_rules"][0]["metric"] == orders
+
+
 @pytest.mark.parametrize(
     ("grains", "finest"),
     [

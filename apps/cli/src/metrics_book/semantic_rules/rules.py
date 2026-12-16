@@ -642,7 +642,11 @@ def metric_short_name(text: str) -> str | None:
 
 
 def is_short_name(name: str) -> bool:
-    return len(name) <= SHORT_NAME_MAX and not any(c in name for c in "\n[]<>*,")
+    """Short enough, and plain: no Markdown, no comma, and no control or invisible
+    format character, which the api refuses in a page's label."""
+    return len(name) <= SHORT_NAME_MAX and not any(
+        c in "[]<>*," or unicodedata.category(c) in ("Cc", "Cf") for c in name
+    )
 
 
 def same_name(name: str) -> str:
