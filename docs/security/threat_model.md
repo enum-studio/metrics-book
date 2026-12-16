@@ -285,7 +285,9 @@ title and an outside link passed. `shell.yml` must be the text mb init and mb te
 install write. A project may set only the default period and comparison in it, each a
 word of a fixed list, so an own group, filter, comment or `ui` link is refused.
 The check refuses changed and extra files, not missing ones. It skips `__pycache__`,
-`.DS_Store` and `semantic/.anfra`, and neither catalog reads them. `labels.yml`,
+`.DS_Store` and `semantic/.anfra`, and neither catalog takes a project's own text from
+them. A metric tree or dataset policy in the first two can still change a metric's
+neighbours or its fixed "who may see" line. `labels.yml`,
 `conventions.yml`, `access/domains.yml` and `access/policy_tags.yml` are not compared:
 a project's own text in labels, domains and policy tags still passes. The brand is one of two exact states:
 the default, with no file under brand or palettes, or the look the installed template
