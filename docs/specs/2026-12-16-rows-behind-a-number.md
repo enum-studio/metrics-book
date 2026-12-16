@@ -155,10 +155,40 @@ rate limit. Nothing is read, planned or fetched before the click.
   opens the rows. With a keyboard, the trend's table view has the same numbers.
 - A target, a forecast and a printed page have no rows to open.
 
+### R9. HTML reports and custom blocks come second, through the same route
+
+The first version covers the built-in page blocks and the metric page. Reports
+and custom blocks follow in a change of their own, with a small plugin of ours
+beside the three the web app already runs (`apps/web/src/reports/numbers.ts`,
+`settled.ts` and `blockPlugin`). anfra's own `view-underlying-data` plugin stays
+out: it would send a query of its own instead of asking this route.
+
+They come second because a report writes its own query. Its click has to be
+turned into a metric and filters first, and the frame is untrusted code, so
+that step needs its own security review.
+
+The route is shaped for both from the start:
+
+- The request is `{filters, part}` on a named metric, with `dataset` when two
+  datasets share the name. A filter is `{field, operator, values}`. The period,
+  the page's filters, a report's filters and the clicked point are all filters,
+  and an empty group is `is_null`. Nothing in it names a page or a block.
+- It takes no AQL. A number a report computed itself is not a governed metric,
+  and a condition that is not a field filter cannot be sent. Both are refused
+  with a reason the plugin can show.
+- The answer carries its own words and reason codes, so a caller needs no
+  knowledge of the metric's definition.
+
+What the second step must keep: the frame sends only the metric and filters,
+after a click. The web app calls the route with the reader's own sign-in and
+opens the same panel outside the frame. The access decision, the masks and the
+audit are then those of a page. A custom block reaches only the datasets its
+page declares.
+
 ## Not in this change
 
-- Rows behind a number in an HTML report. A report writes its own query, and
-  the answer's AQL can be copied into it.
+- The plugin for HTML reports and custom blocks (R9). Until then a report can
+  copy the AQL in the answer into a query of its own.
 - Choosing, sorting or filtering the panel's columns.
 - A switch that turns the rows off for one metric. The same rows stay one query
   away, so it would look like protection without giving any.
