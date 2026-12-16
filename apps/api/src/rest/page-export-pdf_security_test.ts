@@ -1553,14 +1553,16 @@ const KEY_ACCOUNTS = {
   ],
 };
 it.each([
-  {
+  ...["pdf", "pptx"].map((format) => ({
+    format,
     who: "sees the figure masked",
     roles: ["viewer", "finance_viewer"],
     tiles: [RULE.metric],
     trend: "0.1",
     datasets: ["ecommerce_sales"],
-  },
+  })),
   {
+    format: "pdf",
     who: "may not see the figure's dataset, so no tile on screen either",
     roles: ["viewer"],
     tiles: undefined,
@@ -1568,6 +1570,7 @@ it.each([
     datasets: ["ecommerce_sales"],
   },
   {
+    format: "pdf",
     who: "sees every figure",
     roles: ["viewer", "finance_viewer", "pii_reader"],
     tiles: [RULE.metric, KEY_ACCOUNTS],
@@ -1575,8 +1578,8 @@ it.each([
     datasets: ["ecommerce_profit", "ecommerce_sales"],
   },
 ])(
-  "prints the figures on the reader's own screen, each chart at its chosen step, for a reader who $who",
-  async ({ roles, tiles, trend, datasets }) => {
+  "prints in a $format the figures on the reader's own screen, each chart at its chosen step, for a reader who $who",
+  async ({ format, roles, tiles, trend, datasets }) => {
     const { remove } = await tagCustomer();
     try {
       await withBlocks(
@@ -1592,7 +1595,7 @@ it.each([
             channel: ["web"],
             [`trend.${trend}.grain`]: ["week"],
           };
-          const { export_id } = await queue("pdf", app, filters, session);
+          const { export_id } = await queue(format, app, filters, session);
           const { rows } = await pool.query<{
             filters: unknown;
             datasets: string[];

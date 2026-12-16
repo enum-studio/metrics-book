@@ -296,6 +296,8 @@ it("prints a block without the figures its reader may not have, and never one th
     { field: "orders.channel", label: "Channel", values: ["web"] },
   ];
   const trend = { trend: { metrics: [sales] } };
+  // Its order names values a row rule may keep from the reader.
+  const split = { by: "orders.channel", label: "Channel", order: ["web"] };
   const hint = {
     hint: "Margin after costs.",
     hint_metrics: [{ dataset: "profit", metric: "margin" }],
@@ -310,7 +312,14 @@ it("prints a block without the figures its reader may not have, and never one th
           ...hint,
           // A row rule keeps the limited figure from every reader of it.
           blocks: [
-            { kpi_tiles: { metrics: [sales, { ...profit, where }] } },
+            {
+              kpi_tiles: {
+                metrics: [
+                  { ...sales, breakdown: split },
+                  { ...profit, where },
+                ],
+              },
+            },
             { kpi_tiles: { metrics: [sales, profit] } },
             trend,
           ],
@@ -336,7 +345,11 @@ it("prints a block without the figures its reader may not have, and never one th
       format: "pdf",
     },
   });
-  const tiles = { kpi_tiles: { metrics: [sales] } };
+  const tiles = {
+    kpi_tiles: {
+      metrics: [{ ...sales, breakdown: { ...split, order: [] } }],
+    },
+  };
   const both = { kpi_tiles: { metrics: [sales, profit] } };
   const printed = { trend: { ...trend.trend, annotation_metrics: [] } };
   expect(await read([], {})).toEqual([

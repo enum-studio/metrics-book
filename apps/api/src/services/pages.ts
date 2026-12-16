@@ -1086,7 +1086,8 @@ export function createPageService({
                           ),
                         },
                       };
-                    return block;
+                    // A print gets no descriptors and opens no breakdown.
+                    return readableOrders(block, undefined);
                   }),
                 }))
               : sections.map((section) => ({
