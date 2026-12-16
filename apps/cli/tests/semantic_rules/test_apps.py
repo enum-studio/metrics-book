@@ -502,3 +502,58 @@ def test_inline_module_import_is_outside_the_markup_pin_check() -> None:
     markup = '<script type="module">import "https://cdn.example/a.js"</script>'
     write_files(APPS, {**listed(app()), "home.html": HTML + markup})
     assert check_apps(SEMANTIC, read_repo(SEMANTIC)) == []
+
+
+def test_a_report_declares_only_the_projects_actions_and_entity_pages() -> None:
+    write_files(
+        Path("."),
+        {
+            "actions/log_note.yml": "label: Log note\n",
+            "pages/stores/[store].yml": "page: Store\n",
+            "pages/stores/overview.yml": "page: Stores\n",
+            "pages/people/[member].yml": "page: Member\n",
+        },
+    )
+    declared = (
+        "    actions: [log_note]\n"
+        "    link: stores/[store]\n"
+        "    links: [people/[member]]\n"
+    )
+    assert (
+        problems(
+            listed(
+                app(extra=declared.replace("[people/[member]]", '["people/[member]"]'))
+            )
+        )
+        == []
+    )
+
+    wrong = (
+        "    actions: [log_note, remove_all]\n"
+        "    link: stores/overview\n"
+        '    links: ["people/[member]", "https://example.com/[x]"]\n'
+    )
+    write_files(APPS, listed(app(extra=wrong)))
+    found = check_apps(SEMANTIC, read_repo(SEMANTIC))
+    assert [(problem.code, problem.value) for problem in found] == [
+        ("report.unknown_action", "remove_all"),
+        ("report.unknown_page", "stores/overview"),
+        ("report.unknown_page", "https://example.com/[x]"),
+    ]
+    assert found[0].suggestion == "log_note"
+    assert found[1].suggestion == "stores/[store]"
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [
+        "    actions: log_note\n",
+        "    actions: []\n",
+        '    actions: ["../x"]\n',
+        "    link: [a]\n",
+        "    links: stores/[store]\n",
+    ],
+)
+def test_a_reports_declarations_have_one_shape(extra: str) -> None:
+    write_files(APPS, listed(app(extra=extra)))
+    assert check_apps(SEMANTIC, read_repo(SEMANTIC))

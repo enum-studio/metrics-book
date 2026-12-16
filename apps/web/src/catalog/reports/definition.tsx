@@ -12,6 +12,7 @@ import {
   definitionQuery,
   loadReportDatasets,
   reportQuery,
+  type Definition as ReportSource,
   type Report,
 } from "../../reports/data";
 import { ReportFrame } from "../../reports/report";
@@ -93,12 +94,10 @@ function Audience({ roles }: { roles: readonly string[] }) {
 /** The report in its sandboxed frame, under a bar naming its file. */
 function ReportView({
   report,
-  html,
-  brand,
+  definition,
 }: {
   report: Report;
-  html: string;
-  brand: Parameters<typeof ReportFrame>[0]["brand"];
+  definition: ReportSource;
 }) {
   const datasets = useQuery(datasetsQuery(report));
   return (
@@ -122,10 +121,11 @@ function ReportView({
       ) : (
         <ReportFrame
           key={report.path}
-          brand={brand}
+          brand={definition.brand}
           title={report.label}
-          html={html}
+          html={definition.html}
           datasets={datasets.data}
+          calls={definition}
         />
       )}
     </section>
@@ -372,11 +372,7 @@ export default function ReportDefinition() {
         ))}
       </nav>
       {tab === "report" && (
-        <ReportView
-          report={data}
-          html={definition.data.html}
-          brand={definition.data.brand}
-        />
+        <ReportView report={data} definition={definition.data} />
       )}
       {tab === "reads" && <Reads report={data} tree={tree.data} />}
       {tab === "definition" && (
