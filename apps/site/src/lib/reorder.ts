@@ -1,5 +1,5 @@
-// The reorder tool in the tour's last tab: an illustration of a data app,
-// with made-up products. The page draws it at 6 weeks, and the script redraws
+// The reorder tool on the front page and the Data apps page: an illustration
+// of a data app, with made-up products. The page draws it at 6 weeks, and the script redraws
 // it when someone picks 4 or 8.
 
 export const WEEKS = [4, 6, 8] as const;

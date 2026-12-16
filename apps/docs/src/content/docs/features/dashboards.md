@@ -15,5 +15,5 @@ A page names its metrics and blocks, such as tiles, trends and tables, and holds
 
 ## Learn more
 
-- [Dashboards on metricsbook.io](https://metricsbook.io/read/dashboards/)
+- [Data apps on metricsbook.io](https://metricsbook.io/read/data-apps/)
 - [Build Pages and team navigation](/docs/guides/pages/)

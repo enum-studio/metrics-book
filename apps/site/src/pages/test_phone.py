@@ -31,7 +31,7 @@ PAGES = [
     "/govern/masking/",
     "/govern/server/",
     "/read/",
-    "/read/dashboards/",
+    "/read/data-apps/",
     "/read/goals/",
     "/read/catalog/",
     "/read/guides/",
@@ -45,7 +45,6 @@ PAGES = [
     "/ask/mcp/",
     "/ask/cli/",
     "/ask/api/",
-    "/ask/apps/",
     "/ask/frontend/",
     "/ask/syncs/",
 ]
@@ -256,14 +255,13 @@ LONG = 36  # lib/code.ts
 
 
 SAMPLED = {
-    "/read/dashboards/": 1,
+    "/read/data-apps/": 2,
     "/read/goals/": 1,
     "/read/catalog/": 1,
     "/read/guides/": 1,
     "/ask/": 2,
     "/ask/mcp/": 2,
     "/ask/api/": 2,
-    "/ask/apps/": 2,
     "/ask/frontend/": 1,
 }
 
