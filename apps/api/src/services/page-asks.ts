@@ -114,6 +114,7 @@ export type PageReadContext = {
     value: string;
     choices?: { dataset: string; label: string | null };
   } | null;
+  kind?: string;
   /** What an entity page shows under its title (`headerOf`). */
   header?: PageHeader;
   anonymous: boolean;

@@ -905,14 +905,10 @@ it("writes an entity page's header as the screen shows it, masked where it is ma
   expect(text).toContain(
     "# Sales: Acme Ltd\n\nStatus: active. Contact: ab12 (masked for you by the policy tag pii). Net sales: 123.4500.\n\nDaily",
   );
+  // What is true of the entity is not narrowed by the page's filters.
   expect(reads[0]?.input).toMatchObject({
     dataset: "sales",
-    input: {
-      filters: [
-        { field: "partners.country", values: ["DK"] },
-        { field: "partners.partner_id", values: ["P-1"] },
-      ],
-    },
+    input: { filters: [{ field: "partners.partner_id", values: ["P-1"] }] },
   });
   // The filters leave the entity out: nothing is said of it, and no "none".
   entity = { result: { fields: [], records: [] } };

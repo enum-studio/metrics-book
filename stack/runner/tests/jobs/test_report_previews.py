@@ -486,7 +486,7 @@ def test_page_targets_leave_out_the_cores_own_guides() -> None:
 
 
 def test_page_targets_name_the_datasets_the_top_of_an_entity_page_reads() -> None:
-    from metrics_book_runner.jobs.report_previews import page_targets
+    from metrics_book_runner.jobs.report_previews import page_targets, read_datasets
 
     page = {
         "path": "products/[product]",
@@ -510,6 +510,8 @@ def test_page_targets_name_the_datasets_the_top_of_an_entity_page_reads() -> Non
     assert bare["datasets"] == headed["datasets"] == ["stock"]
     assert bare["top_datasets"] == ["returns"]
     assert headed["top_datasets"] == ["catalogue", "returns", "sales"]
+    # What both a stored preview and `mb kit preview` let the render read.
+    assert read_datasets(bare) == ["stock", "returns"]
 
 
 def test_only_a_withheld_header_metric_leaves_the_render_standing() -> None:

@@ -1153,6 +1153,28 @@ def check_pages(
         )
         return entity_label(next(page for page in read if page.path == name), read)
 
+    def top_metrics(
+        document: Document, parameter: str | None
+    ) -> Sequence[object] | None:
+        """The metrics the top of an entity page reads: those of its header, its
+        parent's for a tab, none where it reads the entity's name alone. None
+        when it reads nothing there."""
+        if parameter is None or document.value.get("kind") == "guide":
+            return None
+        name = document.path.relative_to(home / "pages").with_suffix("").as_posix()
+        head = home / "pages" / f"{parent_page(name, pages) or name}.yml"
+        header = next(
+            (d.value.get("header") for d in documents if d.path == head), None
+        )
+        if header is not None:
+            return [
+                fact
+                for fact in header.get("facts", [])
+                if isinstance(fact, dict) and "metric" in fact
+            ]
+        label = label_of(name)
+        return [] if label and datasets_holding(blocks, label["dimension"]) else None
+
     def check_header(document: Document, parameter: str | None) -> None:
         """An entity page's header names what one dataset answers for its entity
         (docs/decisions/pages.md, The top of a page is short)."""
@@ -1686,6 +1708,7 @@ def check_pages(
                 document,
                 parameter is not None,
                 planner_facts(),
+                top_metrics(document, parameter),
             )
         )
         if "hint" in document.value:
@@ -2162,7 +2185,10 @@ class PlannerFacts:
 
 
 def plan_problems(
-    document: Document, entity: bool, facts: PlannerFacts
+    document: Document,
+    entity: bool,
+    facts: PlannerFacts,
+    header: Sequence[object] | None,
 ) -> list[Problem]:
     """page.too_many_queries when the queries the API's read is sure to plan
     pass its bound (`metrics_book.page_plan`)."""
@@ -2175,6 +2201,7 @@ def plan_problems(
         compare=facts.compare,
         period=facts.period,
         entity=entity,
+        header=header,
     )
     if len(planned) <= MAX_PAGE_QUERIES:
         return []

@@ -400,13 +400,15 @@ export type PageHeader = {
 
 /**
  * What an entity page reads for its top: its header, else only the open
- * entity's name, where a label names the entities. Undefined on any other page.
+ * entity's name, where a label names the entities. Undefined on any other page,
+ * and on a guide, which opens with its own title and words.
  */
 export const headerOf = (page: {
+  kind?: string;
   header?: PageHeader;
   parameter?: { choices?: { dataset: string; label: string | null } } | null;
 }): PageHeader | undefined => {
-  if (page.parameter == null) return undefined;
+  if (page.parameter == null || page.kind === "guide") return undefined;
   const { choices } = page.parameter;
   return (
     page.header ??

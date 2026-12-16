@@ -287,6 +287,18 @@ it("puts an always shown filter away with its cross, set or not, until Default o
     (each) => {
       seed()(each);
       each.setQueryDefaults(READS, { enabled: true });
+      // Default stands beside a reader's own views, and only there.
+      each.setQueryData(viewsQuery(PAGE.path).queryKey, {
+        views: [
+          {
+            id: "11111111-1111-4111-8111-111111111111",
+            name: "South",
+            page_path: PAGE.path,
+            search_params: { market: ["South"] },
+            created_at: "2026-11-20T10:00:00Z",
+          },
+        ],
+      });
     },
   );
   const press = async (found: HTMLElement | null | undefined) => {

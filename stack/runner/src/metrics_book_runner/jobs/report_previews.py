@@ -733,6 +733,11 @@ def top_datasets(page: dict[str, Any]) -> set[str]:
     )
 
 
+def read_datasets(target: dict[str, Any]) -> list[str]:
+    """Every dataset a render of the page may read: its blocks' and its top's."""
+    return [*target.get("datasets", []), *target.get("top_datasets", [])]
+
+
 def admits(page: dict[str, Any], role: str) -> bool:
     return bool(page["audience"] == "everyone" or role in page["audience"])
 
@@ -2488,10 +2493,7 @@ def run(context: JobContext) -> None:
                                         "path": sample[0],
                                         "filters": sample[1],
                                         "theme": mode,
-                                        "datasets": [
-                                            *later["datasets"],
-                                            *later.get("top_datasets", []),
-                                        ],
+                                        "datasets": read_datasets(later),
                                         "kind": later.get("kind", "report"),
                                         "alert_rules": later_rules,
                                         "public": public,

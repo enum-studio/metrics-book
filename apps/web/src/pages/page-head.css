@@ -185,16 +185,17 @@
   /* An entity's name is as long as it is: it takes the next line whole, and
      its buttons follow its last word. */
   .page-crumb + .page-title-line {
-    display: block;
     grid-column: 1 / -1;
   }
 
   /* No line breaks between the name and its buttons, only inside the name. */
+  .page-crumb + .page-title-line,
   .page-crumb + .page-title-line > .hinted {
     display: block;
     white-space: nowrap;
   }
 
+  .page-crumb + .page-title-line > :not(.hinted),
   .page-crumb + .page-title-line > .hinted > * {
     white-space: normal;
   }

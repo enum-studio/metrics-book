@@ -409,6 +409,37 @@ it("names where an entity page's entities are read: the label's dataset, else an
   expect(await answer(["sales", "profit"])).toEqual(parameter);
 });
 
+it("names an export's entity from the export's own datasets, not those its notes are from", async () => {
+  const answer = async (datasets: string[]) =>
+    (
+      await service().pageService.getPage(
+        {
+          ...person,
+          page_export: {
+            id: "00000000-0000-4000-8000-000000000001",
+            reference_date: "2026-12-16",
+            catalog_datasets: ["profit", "sales"],
+            query_datasets: datasets,
+            row_scopes: {},
+            alert_sources: {},
+            record_sources: { order_note: ["sales"] },
+            alert_rules: [],
+            conditions: [],
+            filters: [],
+            format: "pdf",
+          },
+        },
+        "products/SKU-1",
+      )
+    ).parameter?.choices;
+  expect(await answer(["profit", "sales"])).toEqual({
+    dataset: "sales",
+    label: "products.title",
+  });
+  expect(await answer(["profit"])).toEqual({ dataset: "profit", label: null });
+  expect(await answer([])).toBeUndefined();
+});
+
 it("says of an entity only what its reader may query", async () => {
   const header = async (refused: string[]) =>
     (
@@ -444,11 +475,11 @@ it("names the page that lists an entity page's entities, where its reader may op
       ).pageService.getPage({ ...person, ...session }, "products/SKU-1")
     ).list;
   expect(await list([])).toEqual({ path: "overview", title: "Overview" });
-  expect(await list(["overview"])).toEqual({
+  expect(await list(["page:overview"])).toEqual({
     path: "customers",
     title: "Overview",
   });
-  expect(await list(["overview", "customers"])).toBeUndefined();
+  expect(await list(["page:overview", "page:customers"])).toBeUndefined();
   // A picture has nothing to press.
   expect(await list([], { observePreviewCatalog: true })).toBeUndefined();
 });

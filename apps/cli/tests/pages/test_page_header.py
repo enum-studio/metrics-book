@@ -200,3 +200,29 @@ def test_the_schema_refuses_a_header_it_cannot_draw(
 ) -> None:
     write(page_project, header)
     assert [p.field.split(".")[0] for p in findings(page_project)] == ["header"]
+
+
+def test_check_counts_what_the_top_of_an_entity_page_reads(page_project: Path) -> None:
+    (page_project / "semantic/metric_values.yml").write_text(
+        "datasets:\n  sales:\n    date: partners.partner_id\n"
+    )
+    trend = {"trend": {"metrics": ["number_of_partners"]}}
+    bare = {"page": "Partner", "subpages": ["notes"], "sections": []}
+    tab = "pages/partners/[partner]/notes.yml"
+    (page_project / tab).parent.mkdir()
+    (page_project / tab).write_text(
+        yaml.safe_dump(
+            {"page": "Notes", "sections": [{"blocks": [trend] * 39}]}, sort_keys=False
+        )
+    )
+
+    def counted() -> list[Any]:
+        return [
+            p.value for p in findings(page_project) if p.code == "page.too_many_queries"
+        ]
+
+    # The entity's own facts and the header's metric: two more than its 39.
+    write(page_project, HEADER, subpages=["notes"])
+    assert counted() == [41]
+    (page_project / ENTITY).write_text(yaml.safe_dump(bare, sort_keys=False))
+    assert counted() == []

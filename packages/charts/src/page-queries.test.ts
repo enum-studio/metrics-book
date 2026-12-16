@@ -139,6 +139,7 @@ describe("page block queries", () => {
       dataset: "sales",
       facts: [],
     });
+    expect(headerOf({ kind: "guide", parameter: { choices } })).toBeUndefined();
     expect(headerOf({ parameter: {} })).toBeUndefined();
     expect(headerOf({ header, parameter: null })).toBeUndefined();
   });

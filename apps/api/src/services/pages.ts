@@ -530,8 +530,9 @@ export function createPageService({
   /**
    * The dataset the page's header reads where it holds the label, so one query
    * names the entity and reads its facts, else the dataset whose label names
-   * the entities, else another that holds them, whichever the reader may query. The label is named only with a dataset
-   * that holds it, so it never names a field of one the reader may not query.
+   * the entities, else another that holds them, whichever the reader may query.
+   * The label is named only with a dataset that holds it, so it never names a
+   * field of one the reader may not query.
    */
   function entityParameter(
     page: CatalogPage,
@@ -1054,7 +1055,14 @@ export function createPageService({
               ),
             ),
           );
-          const entity = entityParameter(page, queryable);
+          // An export asks only its own datasets, not those its notes are from.
+          const printed = principal.page_export?.query_datasets;
+          const entity = entityParameter(
+            page,
+            printed === undefined
+              ? queryable
+              : new Set(printed.filter((name) => queryable.has(name))),
+          );
           const answer: PageAnswer = {
             ...(freshness !== undefined && { data_freshness: freshness }),
             ...(descriptors !== undefined && {

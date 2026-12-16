@@ -309,7 +309,9 @@ type Deps = {
         PageAnswer,
         "sections" | "filter_definitions" | "filters" | "parameter" | "areas"
       > &
-        Partial<Pick<PageAnswer, "record_types" | "exports" | "header">>
+        Partial<
+          Pick<PageAnswer, "record_types" | "exports" | "header" | "kind">
+        >
     >;
   };
   catalog: { forPrincipal(principal: Principal): PageReadCatalog };
@@ -445,6 +447,7 @@ export function createPageRead(deps: Deps) {
                   choices: entity.choices,
                 }),
               },
+        ...(page.kind !== undefined && { kind: page.kind }),
         ...(page.header !== undefined && { header: page.header }),
         anonymous: principal.kind === "anonymous",
         exported: principal.page_export !== undefined,
