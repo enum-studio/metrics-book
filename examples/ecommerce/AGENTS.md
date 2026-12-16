@@ -1053,6 +1053,13 @@ keeps that dimension on the bar without a value, or `{name: customer, needed: on
 filters people use most; mark one needed only when the page means nothing
 without it. `mb page list --json` gives `needed_filters`: pass one on every
 read and export, such as `--filter customer=Acme`, or get `pages.filter_needed`.
+A reader may draw a trend by another step: day, week, month, quarter or year,
+where it gives 3 to 120 points. Pass the same choice as
+`--filter trend.0.1.grain=week` (section, then block, from 0), also on
+`mb pages plan` and in `get_page`'s `filters`; a step the trend does not offer
+gets `pages.grain_not_offered` with the ones it does. `grain` in
+`semantic/metric_values.yml` is the finest step a metric offers on a page's
+trend, and `grain_switch: false` on the trend offers none.
 PDF and PowerPoint use `--pdf` and `--pptx`; the command queues the export,
 waits for it and saves the requested file. Both render as the signed-in person.
 A `statement` block sets `size: a4` or `size: letter`. Its optional `label`

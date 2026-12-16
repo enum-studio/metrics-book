@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { withTrendGrains } from "@metrics-book/charts/page-filters";
 import { mapQuery } from "@metrics-book/charts/page-queries";
 import { filteredMetrics } from "./filtered-metrics.js";
 import {
@@ -1030,6 +1031,22 @@ it("exports a windowed month trend over its window against last year, as the pag
   expect(reads[1]?.input.aql).toContain(
     "orders.date >= @2024-10-01, orders.date <= @2025-10-31",
   );
+  expect(text).toContain("### sales.net_sales (Last year)");
+});
+
+it("exports a trend at the step a reader chose, over the same window against last year", async () => {
+  const { markdown, reads } = reader();
+  const trend = { metrics: [ref], grain: "month", window: 13 };
+  const text = await markdown(principal, {
+    ...page,
+    sections: withTrendGrains([{ blocks: [{ trend }] }], {
+      "trend.0.0.grain": "week",
+    }),
+  });
+  expect(reads.map(({ input }) => input.aql)).toEqual([
+    expect.stringMatching(/ \| week\(\).*>= @2025-09-29, .*<= @2026-10-31/u),
+    expect.stringMatching(/ \| week\(\).*>= @2024-09-30, .*<= @2025-11-01/u),
+  ]);
   expect(text).toContain("### sales.net_sales (Last year)");
 });
 

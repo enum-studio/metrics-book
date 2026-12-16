@@ -575,6 +575,8 @@ def export_page(
     """Export a deployed page with the data this credential may read.
 
     PDF and PowerPoint wait for a queued export, then download it.
+    To draw a trend by another step, name it by section and block, from 0:
+    --filter trend.0.1.grain=week.
     Example: mb page export sales/overview --markdown --filter country=DK --json
     """
     if sum((markdown, pdf, pptx)) != 1:

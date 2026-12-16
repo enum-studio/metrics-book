@@ -207,6 +207,7 @@ const post = (
   signedIn: string | null = cookie,
   format = "markdown",
   address?: string,
+  filters?: Record<string, string>,
 ) =>
   from(
     app,
@@ -217,7 +218,7 @@ const post = (
         "content-type": "application/json",
         ...(signedIn ? { cookie: signedIn, origin: BASE } : {}),
       },
-      body: JSON.stringify({ format }),
+      body: JSON.stringify({ format, filters }),
     },
     address,
   );
@@ -400,6 +401,27 @@ it("refuses to export a page whose needed filter is open, before any data read o
     expect(await result.json()).toMatchObject({
       error: "pages.filter_needed",
       field: "filters.country",
+    });
+  }
+  expect(runtime.reads).toEqual([]);
+});
+it("refuses a trend's step the page does not offer, before any data read or job", async () => {
+  const { app, runtime } = application();
+  for (const format of ["markdown", "pdf"]) {
+    const result = await post(
+      app,
+      "sales/overview",
+      cookie,
+      format,
+      undefined,
+      {
+        "trend.9.9.grain": "week",
+      },
+    );
+    expect(result.status).toBe(400);
+    expect(await result.json()).toMatchObject({
+      error: "pages.grain_not_offered",
+      field: "filters.trend.9.9.grain",
     });
   }
   expect(runtime.reads).toEqual([]);

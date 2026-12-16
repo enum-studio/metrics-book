@@ -1,8 +1,5 @@
-import {
-  dateTimeFormat,
-  formatResultCell,
-  type ValuesAnswer,
-} from "@metrics-book/charts";
+import { dateTimeFormat, formatResultCell } from "@metrics-book/charts";
+import type { TrendGrain } from "@metrics-book/charts/page-filters";
 
 /** Timestamps belong to the viewer's local day; metric dates stay calendar dates. */
 export function localDay(value: string | Date): string {
@@ -28,18 +25,17 @@ export function dayHeading(value: string, now = new Date()): string {
   }).format(new Date(value));
 }
 
-export function calendarDate(
-  value: string,
-  grain: ValuesAnswer["grain"] = "day",
-): string {
+export function calendarDate(value: string, grain: TrendGrain = "day"): string {
+  const day = formatResultCell(value, { semantic_type: "date" });
+  if (grain === "year") return day.slice(0, 4);
+  if (grain === "quarter")
+    return `Q${String(Math.ceil(Number(day.slice(5, 7)) / 3))} ${day.slice(0, 4)}`;
   return dateTimeFormat("en-GB", {
     day: grain === "month" ? undefined : "numeric",
     month: "short",
     year: "numeric",
     timeZone: "UTC",
-  }).format(
-    new Date(`${formatResultCell(value, { semantic_type: "date" })}T00:00:00Z`),
-  );
+  }).format(new Date(`${day}T00:00:00Z`));
 }
 
 export function periodLabel({

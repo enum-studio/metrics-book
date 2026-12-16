@@ -3,6 +3,7 @@ import {
   alertRulesSearch,
   dataSourceSearch,
   datasetSearch,
+  otherPageSearch,
   pagesSearch,
   savedPageSearch,
   reportSearch,
@@ -147,6 +148,16 @@ it("reads a report's tab", () => {
   });
   expect(reportSearch(fromAddress({ tab: "report" }))).toEqual({});
   expect(reportSearch(fromAddress({ tab: "schedule" }))).toEqual({});
+});
+
+it("leaves a chart's own choices on the page they were made on", () => {
+  expect(
+    otherPageSearch({
+      period: "last_month",
+      "trend.0.1.grain": "week",
+      "trend.0.1.view": "table",
+    }),
+  ).toEqual({ period: "last_month" });
 });
 
 describe("pagesSearch", () => {

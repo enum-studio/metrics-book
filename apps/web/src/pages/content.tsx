@@ -41,6 +41,7 @@ import {
   usePrintState,
 } from "./print-mode";
 import { BlockIdContext } from "./page-read";
+import { TrendStepsContext, type TrendSteps } from "./trend-steps";
 import { PageFailureNotices } from "./failures";
 import "./dashboard.css";
 import "./guide.css";
@@ -766,12 +767,17 @@ function OnThisPage({
   );
 }
 
+const NO_STEPS: TrendSteps = { chosen: {} };
+
 /**
  * One block of a page on its own, at its place on the page as the reader
  * sees it, as a block in a person's space draws it
  * (docs/specs/2026-12-10-your-space.md, Y2). Its data comes from the page
  * read in PageReadContext, which reads this block alone. A place the page no
  * longer has draws nothing.
+ *
+ * `steps` is the step a trend is drawn at: never the address's, which names
+ * another page's charts.
  */
 export function PinnedBlock({
   page,
@@ -779,12 +785,14 @@ export function PinnedBlock({
   filters,
   theme,
   blocks,
+  steps = NO_STEPS,
 }: {
   page: Page;
   place: string;
   filters: PageFilters;
   theme: Theme;
   blocks: Readonly<Record<string, Block>>;
+  steps?: TrendSteps;
 }) {
   const [section = -1, index = -1] = place.split(".").map(Number);
   const block = page.sections[section]?.blocks[index];
@@ -794,22 +802,24 @@ export function PinnedBlock({
   const [name, inputs] = entry;
   return (
     <PageDefinition.Provider value={page}>
-      <div className="grid grid-cols-1">
-        <PageBlock
-          blocks={blocks}
-          name={name}
-          inputs={inputs}
-          place={{ section, block: index }}
-          areas={page.areas}
-          recordTypes={page.record_types}
-          hasNaming={false}
-          filters={filters}
-          filtered={page.filters.length > 0}
-          parameter={page.parameter}
-          theme={theme}
-          actions={[]}
-        />
-      </div>
+      <TrendStepsContext.Provider value={steps}>
+        <div className="grid grid-cols-1">
+          <PageBlock
+            blocks={blocks}
+            name={name}
+            inputs={inputs}
+            place={{ section, block: index }}
+            areas={page.areas}
+            recordTypes={page.record_types}
+            hasNaming={false}
+            filters={filters}
+            filtered={page.filters.length > 0}
+            parameter={page.parameter}
+            theme={theme}
+            actions={[]}
+          />
+        </div>
+      </TrendStepsContext.Provider>
     </PageDefinition.Provider>
   );
 }

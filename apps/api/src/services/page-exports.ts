@@ -14,6 +14,7 @@ import { and, eq, gt, sql } from "drizzle-orm";
 import {
   pageFilters,
   trendRanges,
+  withTrendGrains,
   type Range,
 } from "@metrics-book/charts/page-filters";
 import { pageExport } from "../db/schema.js";
@@ -33,6 +34,7 @@ import type { createPageService } from "./pages.js";
 import type { createPageMarkdown } from "./page-markdown.js";
 import { linked } from "./links.js";
 import { refuseOpenFilters } from "./needed-filters.js";
+import { refuseTrendGrains } from "./trend-grains.js";
 import type { Ui } from "./ui.js";
 import { ServiceError, unavailable, notFound } from "./query.js";
 import {
@@ -446,6 +448,21 @@ export function createPageExports(deps: {
       }
       const answer = await deps.pageService.getPage(principal, path, requestId);
       refuseOpenFilters(answer.filter_definitions ?? [], input.filters ?? {});
+      const referenceDate = (deps.now?.() ?? new Date())
+        .toISOString()
+        .slice(0, 10);
+      const applied = pageFilters(
+        answer.filter_definitions ?? [],
+        input.filters ?? {},
+        {
+          today: referenceDate,
+          weekStarts: deps.weekStarts ?? "monday",
+          shown: page.filters,
+        },
+      );
+      // Before any block is left out, so each trend keeps its place.
+      refuseTrendGrains(answer.sections, input.filters ?? {}, applied);
+      answer.sections = withTrendGrains(answer.sections, input.filters ?? {});
       const allowed = new Set(
         await visibleDatasets(
           deps.authorizer,
@@ -482,18 +499,6 @@ export function createPageExports(deps: {
           input.parameter && page.parameter
             ? withParameter(path, page.parameter, input.parameter)
             : path;
-        const referenceDate = (deps.now?.() ?? new Date())
-          .toISOString()
-          .slice(0, 10);
-        const applied = pageFilters(
-          answer.filter_definitions ?? [],
-          input.filters ?? {},
-          {
-            today: referenceDate,
-            weekStarts: deps.weekStarts ?? "monday",
-            shown: page.filters,
-          },
-        );
         // A trend reads its own window and comparison (trendRanges, docs/specs/
         // 2026-12-07-trend-window.md), which follow from the page's reviewed
         // definition and filters. They widen only the pinned dates of the

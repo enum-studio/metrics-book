@@ -130,6 +130,31 @@ it("marks a view active whatever the order of its keys and values", async () => 
   expect(pressed()).toEqual(["Nordics"]);
 });
 
+it("keeps the step of a trend in a view, and the Default tab puts it back", async () => {
+  const weekly: SavedView = {
+    ...NORDICS,
+    name: "Weekly",
+    search_params: { "trend.0.0.grain": "week", "trend.0.0.view": "table" },
+  };
+  const { router } = await openAt(
+    "/pages/sales/overview?trend.0.0.grain=quarter",
+    seedViews([weekly]),
+  );
+  expect(pressed()).toEqual([]);
+  expect(saveButton()).toBeDefined();
+  act(() => {
+    tab("Weekly").click();
+  });
+  await settle();
+  expect(router.state.location.search).toEqual({ "trend.0.0.grain": "week" });
+  expect(pressed()).toEqual(["Weekly"]);
+  act(() => {
+    tab("Default").click();
+  });
+  await settle();
+  expect(router.state.location.search).toEqual({});
+});
+
 it("applies a view's declared filters on the same route and drops the rest", async () => {
   const { router } = await openAt(
     "/pages/sales/overview?country=FI&metric_search=rev",

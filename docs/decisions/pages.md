@@ -824,3 +824,41 @@ project adds the questions its own meetings need or turns a core one off.
 
 This stops being right if reports are built by people who never touch a page
 file; then the answers need an editor in the app.
+
+## A reader chooses a chart's step
+
+A trend opens on the step its author set, and a menu beside Chart and Table
+draws it by day, week, month, quarter or year. The spec's "Settled by
+inspection" list is unchanged: `grain` in the page file still names day, week
+or month, the steps an author opens a page on.
+
+- **One menu per chart, not one on the filter bar.** A page holds trends over
+  30 days and over 13 months, and no one step suits both.
+- **A step is offered where it gives 3 to 120 points.** Fewer is no line, and
+  more is a line nobody reads a point on. The author's own step always stays,
+  so a chart never loses the picture it was made for.
+- **A chart with a `window` keeps its stretch of time.** Thirteen months by
+  week is the same thirteen months, from the start of the week that holds the
+  first day. Reading thirteen weeks instead would answer another question.
+- **The comparison stays the one the chart had.** One drawn by month compares
+  with last year at every step, and month, quarter and year always do.
+- **`grain` in `metric_values.yml` is the finest step a metric offers.** It
+  already says by what step a metric is read on its own page. `mb build` writes
+  the coarsest of a trend's metrics into the page catalog as `finest_grain`, so
+  the browser, the api and the PDF renderer offer the same steps without
+  reading the metric, also where a reader may not see its description.
+- **The choice is an address key, `trend.<section>.<block>.grain`,** beside the
+  Chart or Table choice. Filters already travel from the address into saved
+  views, reads and exports, so the step does too, with no field of its own in
+  any contract. A link to another page leaves it behind, since it names a place
+  on this one.
+- **An export and a plan refuse a step the chart does not offer; a page falls
+  back to the author's.** An agent asked for that very step and would take the
+  other for it. A reader's old link should still open after the period or the
+  page changed.
+- **A choice reads its own chart alone.** The page's read holds the steps that
+  stood when it started, so a shared link costs one read, and a later choice
+  reads that block through the same route as a block in a person's space.
+
+This stops being right if pages get trends of hours, or of a fiscal calendar:
+then a step needs more than a name.

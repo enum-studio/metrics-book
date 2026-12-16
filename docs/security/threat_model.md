@@ -11233,7 +11233,10 @@ configured date remain nontemporal. A trend block with its own `window`, or a
 month trend, reads its own range and a comparison (a year earlier for a
 month trend or `prior_year`), both computed by `trendRanges` from the page's
 reviewed definition and filters; a malformed window falls back to the page
-range. The export adds those ranges only to the pinned dates of the datasets
+range. A reader may ask for a trend by another step (`trend.0.1.grain` in the
+filters). An export refuses a step `trendSteps` does not offer, and a step
+changes the pinned range only by moving a window's first day back to the start
+of the week, month, quarter or year that holds it, and its comparison with it. The export adds those ranges only to the pinned dates of the datasets
 of that trend's metrics; every other dataset keeps the page range and its
 comparison. Within one dataset the pin bounds days, not blocks: any query
 the render bearer runs on that dataset may read any pinned day. Trend notes

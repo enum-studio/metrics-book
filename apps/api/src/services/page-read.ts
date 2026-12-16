@@ -1,5 +1,8 @@
 import { z } from "zod";
-import { pageFilters } from "@metrics-book/charts/page-filters";
+import {
+  pageFilters,
+  withTrendGrains,
+} from "@metrics-book/charts/page-filters";
 import { figureRanges } from "@metrics-book/charts/page-queries";
 import type { Principal } from "../access/principal.js";
 import { anonymousLanes } from "../http/anonymous-limits.js";
@@ -21,6 +24,7 @@ import type { PageMetricDescriptor } from "./catalog-shapes.js";
 import type { CatalogTreeWithDates } from "./catalog-tree.js";
 import { sqlKept } from "./compiled-sql.js";
 import { refuseOpenFilters } from "./needed-filters.js";
+import { refuseTrendGrains } from "./trend-grains.js";
 import { descriptorMetricNames } from "./page-metric-names.js";
 import {
   pageAsks,
@@ -83,7 +87,7 @@ const QUERY_DONE = Object.freeze(
 );
 
 export const pageReadInput = z.strictObject({
-  /** The page's filter bar, as the page's address holds it. */
+  /** The page's filter bar and its trends' steps, as the page's address holds them. */
   filters: z
     .record(
       z.string().max(1024),
@@ -399,7 +403,14 @@ export function createPageRead(deps: Deps) {
     );
     refuseOpenFilters(page.filter_definitions ?? [], input.filters ?? {});
     const entity = page.parameter;
-    const sections = exportedSections(page, principal.page_export?.format);
+    // A plan answers someone who asked for this very step. A page opened on an
+    // address whose step no longer fits its period draws the author's.
+    if (input.plan)
+      refuseTrendGrains(page.sections, input.filters ?? {}, filters);
+    const sections = withTrendGrains(
+      exportedSections(page, principal.page_export?.format),
+      input.filters ?? {},
+    );
     // Which metrics no aggregate of may reach this reader: the read leaves
     // them out of its queries. The plan prover still checks every query.
     const withholding = deps.queries.metricWithholding?.(principal);

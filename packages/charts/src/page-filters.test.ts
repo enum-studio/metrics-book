@@ -2,12 +2,19 @@ import { describe, expect, it } from "vitest";
 import {
   entityPagePath,
   guideRanges,
+  offeredTrendGrains,
   openFilters,
   pageFilters,
+  pointDays,
   segmentKey,
   trendComparisonName,
+  trendGrainKey,
+  trendGrains,
   trendRanges,
+  trendSteps,
   unfinishedStep,
+  withTrendGrain,
+  withTrendGrains,
   type FilterSearch,
   type ShellFilter,
 } from "./page-filters.js";
@@ -253,4 +260,161 @@ it("leaves a needed filter open until it has the values the page takes", () => {
   // A filter that is only listed or shown never holds the page back.
   expect(open(customer, {})).toBe(false);
   expect(open({ ...customer, show: "always" }, {})).toBe(false);
+});
+
+describe("a reader's step", () => {
+  const MONTH = { period: "last_30_days" };
+  it.each([
+    // The month to Saturday 5 December 2026 is five days.
+    [{}, {}, ["day"]],
+    [{}, MONTH, ["day", "week"]],
+    // The author's month stays, though it gives two points.
+    [{ grain: "month" }, MONTH, ["day", "week", "month"]],
+    [{}, { period: "last_year" }, ["week", "month", "quarter"]],
+    // Thirteen months: 370 days is too many points, two years too few.
+    [{ grain: "month", window: 13 }, {}, ["week", "month", "quarter"]],
+    [{ grain: "month", window: 60 }, {}, ["month", "quarter", "year"]],
+    // A metric kept by month offers no finer step.
+    [
+      { grain: "month", window: 13, finest_grain: "month" },
+      {},
+      ["month", "quarter"],
+    ],
+    // The author's own step stays, whatever the metric is kept at.
+    [{ grain: "day", finest_grain: "week" }, MONTH, ["day", "week"]],
+    [{ grain: "month", window: 13, grain_switch: false }, {}, ["month"]],
+    [{ grain: "month", window: 13, draw: "own_chart" }, {}, ["month"]],
+  ] as const)("offers %j under %j: %j", (inputs, search, steps) => {
+    expect(trendSteps(inputs, page(search))).toEqual(steps);
+  });
+
+  it("offers the first and last step of a year that starts in its first days", () => {
+    const year = pageFilters(
+      SHELL,
+      { period: "year_to_date" },
+      { today: "2026-03-01", weekStarts: "monday" },
+    );
+    expect(trendSteps({}, year)).toEqual(["day", "week", "month"]);
+  });
+
+  const at = (
+    chosen: string,
+    inputs: Record<string, unknown>,
+    search: FilterSearch = {},
+    weekStarts?: string,
+  ) => trendRanges(withTrendGrain(inputs, chosen), page(search, weekStarts));
+
+  it("keeps a window's days, from the start of the step that holds its first", () => {
+    const window = { grain: "month", window: 13 };
+    expect(at("week", window)).toEqual({
+      grain: "week",
+      range: { start: "2025-12-01", end: "2026-12-05" },
+      comparison: { start: "2024-12-02", end: "2025-12-06" },
+    });
+    expect(at("week", window, {}, "sunday").range.start).toBe("2025-11-30");
+    expect(at("quarter", window)).toEqual({
+      grain: "quarter",
+      range: { start: "2025-10-01", end: "2026-12-05" },
+      comparison: { start: "2024-10-01", end: "2025-12-05" },
+    });
+  });
+
+  it("keeps the page's period where the trend has no window", () => {
+    const { range, comparison } = page(MONTH);
+    expect(at("week", {}, MONTH)).toEqual({ grain: "week", range, comparison });
+  });
+
+  it("compares a month trend with a year earlier at every step", () => {
+    expect(at("day", { grain: "month" }, MONTH).comparison).toEqual({
+      start: "2025-11-06",
+      end: "2025-12-05",
+    });
+    expect(trendComparisonName("day", "prior_period", "month")).toBe(
+      "Last year",
+    );
+    expect(trendComparisonName("quarter", "prior_period", "day")).toBe(
+      "Last year",
+    );
+    expect(trendComparisonName("week", "prior_period", "day")).toBe(
+      "Previous period",
+    );
+  });
+
+  it("moves a windowed trend's comparison back by its own length", () => {
+    const { range, comparison } = at("day", { grain: "week", window: 8 });
+    expect(range).toEqual({ start: "2026-10-12", end: "2026-12-05" });
+    expect(comparison).toEqual({ start: "2026-08-18", end: "2026-10-11" });
+  });
+
+  it.each(["year", "hour", "", ["week", "day"]])(
+    "draws the author's step when asked for %j",
+    (chosen) => {
+      const window = { grain: "month", window: 13 };
+      expect(trendRanges(withTrendGrain(window, chosen), page())).toEqual(
+        trendRanges(window, page()),
+      );
+    },
+  );
+
+  it("takes each trend's step by its place on the page", () => {
+    const trend = { grain: "month", window: 13 };
+    const sections = [
+      { blocks: [{ text: {} }, { trend }] },
+      { blocks: [{ trend }] },
+    ];
+    const search = {
+      [trendGrainKey(0, 0)]: "week",
+      // As `mb page export --filter` sends it.
+      [trendGrainKey(0, 1)]: ["week"],
+      [trendGrainKey(1, 0)]: "day",
+      [trendGrainKey(9, 9)]: "week",
+      period: "last_30_days",
+    };
+    expect(withTrendGrains(sections, search)).toEqual([
+      { blocks: [{ text: {} }, { trend: { ...trend, shown_grain: "week" } }] },
+      { blocks: [{ trend: { ...trend, shown_grain: "day" } }] },
+    ]);
+    // Thirteen months by day is not offered, and 0.0 and 9.9 are no trends.
+    expect(offeredTrendGrains(sections, search, page())).toEqual({
+      "trend.0.1.grain": "week",
+    });
+    expect(
+      trendGrains({
+        "trend.0.1.grain": "week",
+        "trend.0.1.view": "table",
+        "trend.x.grain": "day",
+        "trend.1.1.grain": "hour",
+        period: "week",
+      }),
+    ).toEqual({ "trend.0.1.grain": "week" });
+  });
+
+  it("says which days a point holds, cut to those the line covers", () => {
+    const range = { start: "2026-08-12", end: "2026-12-05" };
+    const days = (step: string, grain: "week" | "month" | "quarter" | "year") =>
+      pointDays(step, { grain, range });
+    expect(days("2026-11-01", "month")).toEqual({
+      start: "2026-11-01",
+      end: "2026-11-30",
+    });
+    expect(days("2026-07-01T00:00:00.000Z", "quarter")).toEqual({
+      start: "2026-08-12",
+      end: "2026-09-30",
+    });
+    expect(days("2026-11-30", "week")).toEqual({
+      start: "2026-11-30",
+      end: "2026-12-05",
+    });
+    expect(days("2026-01-01", "year")).toEqual(range);
+  });
+
+  it("marks an unfinished quarter and year as still running", () => {
+    const filters = {
+      period: "year_to_date",
+      range: { start: "2026-01-01", end: "2026-12-05" },
+    } as const;
+    expect(unfinishedStep("2026-10-01", "quarter", filters)).toBe("running");
+    expect(unfinishedStep("2026-07-01", "quarter", filters)).toBeNull();
+    expect(unfinishedStep("2026-01-01", "year", filters)).toBe("running");
+  });
 });

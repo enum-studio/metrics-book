@@ -2,8 +2,8 @@ import {
   formatDifference,
   formatValue,
   type NumberBrand,
-  type ValuesAnswer,
 } from "@metrics-book/charts";
+import type { TrendGrain } from "@metrics-book/charts/page-filters";
 import { X } from "lucide-react";
 import { calendarDate } from "../shell/dates";
 import { useEffect, useRef, useState } from "react";
@@ -129,7 +129,7 @@ export function LineView({
   format: string | null;
   brand: NumberBrand;
   label: string;
-  dateGrain?: ValuesAnswer["grain"];
+  dateGrain?: TrendGrain;
   /** The comparison line's name in the tooltip, such as "Last year". */
   comparisonLabel?: string;
   better?: Direction;

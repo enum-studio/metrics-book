@@ -26,11 +26,22 @@ import { Select } from "../../shell/page";
 import { Loading } from "../../shell/states";
 import { readable } from "../../shell/text";
 import type { MetricRef } from "../data";
-import { partSource, useBlockRead, type PartSource } from "../page-read";
+import {
+  PageReadContext,
+  pageReadQuery,
+  partSource,
+  useBlockRead,
+  type PartSource,
+} from "../page-read";
+import { useStepRead, useTrendStep } from "../trend-steps";
 import {
   trendComparisonName,
+  trendGrain,
   trendRanges,
+  trendSteps,
+  withTrendGrain,
   type PageFilters,
+  type TrendGrain,
   type TrendRanges,
 } from "../filters";
 import {
@@ -48,7 +59,6 @@ import {
   trendAnnotations,
   trendQuery,
   type Annotation,
-  type Grain,
   type Point,
 } from "./data";
 import { BlockToolsHint } from "../hint";
@@ -124,7 +134,7 @@ export function TrendTable({
   toDate,
 }: {
   label: string;
-  grain: Grain;
+  grain: TrendGrain;
   current: readonly Point[];
   previous: readonly Point[];
   comparisonLabel: string;
@@ -253,7 +263,7 @@ function TrendLine({
   annotate,
   view,
   large,
-  viewSwitch,
+  tools,
   onFigure,
 }: {
   metric: MetricRef;
@@ -264,7 +274,7 @@ function TrendLine({
   annotate: boolean;
   view: TrendView;
   large: ReturnType<typeof useLargeView>;
-  viewSwitch: ReactNode;
+  tools: ReactNode;
   /** Hears whether there is a chart or a table to show large. */
   onFigure: (drawn: boolean) => void;
 }) {
@@ -320,7 +330,11 @@ function TrendLine({
     () => markersOn(categories, visibleNotes ?? []),
     [categories, visibleNotes],
   );
-  const comparisonLabel = trendComparisonName(grain, filters.compare);
+  const comparisonLabel = trendComparisonName(
+    grain,
+    filters.compare,
+    trendGrain(props.inputs.grain, filters.range),
+  );
   const lines = useMemo(
     () =>
       trend.data === undefined
@@ -416,7 +430,7 @@ function TrendLine({
     <LargeBlock
       large={large}
       title={data?.label ?? readable(metric.metric)}
-      tools={viewSwitch}
+      tools={tools}
     >
       {figure}
     </LargeBlock>
@@ -462,11 +476,70 @@ function ViewSwitch({
   );
 }
 
+const STEPS = {
+  day: "Day",
+  week: "Week",
+  month: "Month",
+  quarter: "Quarter",
+  year: "Year",
+} satisfies Record<TrendGrain, string>;
+
+/** The steps the trend may be drawn in; with one alone there is nothing to choose. */
+function StepSwitch({
+  steps,
+  step,
+  choose,
+}: {
+  steps: readonly TrendGrain[];
+  step: TrendGrain;
+  choose: (step: TrendGrain) => void;
+}) {
+  if (steps.length < 2) return null;
+  return (
+    <Select
+      className="trend-step"
+      aria-label="Show by"
+      title="How much time each point of this chart covers"
+      value={step}
+      onChange={(event) => {
+        const next = steps.find((each) => each === event.target.value);
+        if (next !== undefined) choose(next);
+      }}
+    >
+      {steps.map((each) => (
+        <option key={each} value={each}>
+          {STEPS[each]}
+        </option>
+      ))}
+    </Select>
+  );
+}
+
+const NO_READ = pageReadQuery("", {}, null, null);
+
+/** Draws a trend from `read`, which it starts itself where the read is its `own`. */
+function StepRead({
+  read,
+  own,
+  children,
+}: ReturnType<typeof useStepRead> & { children: ReactNode }) {
+  useQuery({
+    ...(read ?? NO_READ),
+    notifyOnChangeProps: [],
+    ...(!own && { enabled: false }),
+  });
+  return (
+    <PageReadContext.Provider value={read}>{children}</PageReadContext.Provider>
+  );
+}
+
 /** How many metrics show as buttons; a longer list is a menu. */
 const CHOICES = 6;
 
 /** One line per metric over the period, the comparison period as a quieter second line, and the annotations on it as markers. */
-export default function Trend(props: BlockProps) {
+export default function Trend(given: BlockProps) {
+  const step = useTrendStep(given.inputs, given.place);
+  const props = { ...given, inputs: step.inputs };
   const metrics = metricRefs(props.inputs.metrics);
   const [chosen, setChosen] = useState(0);
   const large = useLargeView();
@@ -495,13 +568,37 @@ export default function Trend(props: BlockProps) {
   const metric = metrics[index];
   const { inputs } = props;
   const ranges = trendRanges(inputs, props.filters);
+  const own = trendGrain(inputs.grain, props.filters.range);
+  const stepRead = useStepRead(
+    step.key,
+    // Another tab reads on its own, at any step.
+    trendTabPlanned(inputs, index) ? ranges.grain : own,
+    (asked) =>
+      trendTabPlanned(inputs, index)
+        ? trendRanges(withTrendGrain(given.inputs, asked), props.filters).grain
+        : own,
+  );
   if (metric === undefined)
     return <BlockEmpty>This block names no metric.</BlockEmpty>;
-  const viewSwitch = <ViewSwitch view={view} choose={setView} />;
+  const { choose } = step;
+  const tools = (
+    <div className="flex min-w-0 items-center gap-2">
+      {choose !== undefined && (
+        <StepSwitch
+          steps={trendSteps(inputs, props.filters)}
+          step={ranges.grain}
+          choose={(next) => {
+            choose(next === own ? undefined : next);
+          }}
+        />
+      )}
+      <ViewSwitch view={view} choose={setView} />
+    </div>
+  );
   return (
     <div className="flex min-w-0 flex-col gap-2">
       <div className="flex items-center gap-2 self-end">
-        {viewSwitch}
+        {tools}
         <BlockToolsHint />
         <LargeViewButton large={large} disabled={!drawn} />
       </div>
@@ -549,18 +646,20 @@ export default function Trend(props: BlockProps) {
           ))}
         </div>
       )}
-      <TrendLine
-        key={`${metric.dataset}.${figureAql(metric)}`}
-        metric={metric}
-        index={index}
-        props={props}
-        trend={ranges}
-        annotate={trendAnnotations(metric, inputs)}
-        view={view}
-        large={large}
-        viewSwitch={viewSwitch}
-        onFigure={setDrawn}
-      />
+      <StepRead {...stepRead}>
+        <TrendLine
+          key={`${metric.dataset}.${figureAql(metric)}`}
+          metric={metric}
+          index={index}
+          props={props}
+          trend={ranges}
+          annotate={trendAnnotations(metric, inputs)}
+          view={view}
+          large={large}
+          tools={tools}
+          onFigure={setDrawn}
+        />
+      </StepRead>
     </div>
   );
 }

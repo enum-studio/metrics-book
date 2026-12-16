@@ -22,7 +22,7 @@ import { brandQuery } from "../../../shell/brand";
 import { Select } from "../../../shell/page";
 import { Loading } from "../../../shell/states";
 import { readable } from "../../../shell/text";
-import { pagesSearch } from "../../../url-state";
+import { otherPageSearch } from "../../../url-state";
 import { trendComparisonName } from "../../filters";
 import { partSource, useBlockRead } from "../../page-read";
 import {
@@ -60,7 +60,7 @@ function PointName({ link, point }: { link: unknown; point: MapPoint }) {
       className="link min-w-0 truncate"
       to="/pages/$"
       params={{ _splat: page }}
-      search={(previous) => pagesSearch(previous)}
+      search={(previous) => otherPageSearch(previous)}
     >
       {point.label}
     </Link>
@@ -286,7 +286,7 @@ function PlainMap(props: BlockProps) {
         void navigate({
           to: "/pages/$",
           params: { _splat: target },
-          search: (previous) => pagesSearch(previous),
+          search: (previous) => otherPageSearch(previous),
         });
     },
     [inputs.link, navigate],

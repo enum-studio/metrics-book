@@ -13,6 +13,7 @@ import { Popover } from "../shell/popover";
 import { readable, sentence } from "../shell/text";
 import { meQuery } from "../shell/theme";
 import { useViewing } from "../shell/viewing";
+import { isTrendGrainKey, trendGrains } from "./filters";
 import "./views.css";
 
 const route = getRouteApi("/shell/wide/pages/$");
@@ -56,6 +57,17 @@ export function declaredFilters(
   return kept;
 }
 
+/** What a view keeps of an address: the page's filters, and the steps chosen on its trends. */
+const viewValues = (
+  stored: unknown,
+  filters: readonly string[],
+): FilterValues => ({
+  ...declaredFilters(stored, filters),
+  ...(typeof stored === "object" &&
+    stored !== null &&
+    trendGrains({ ...stored })),
+});
+
 /** Two sets of values hold the same filters, in any order of keys or of a list's values. */
 export function sameFilters(left: FilterValues, right: FilterValues): boolean {
   const key = (values: FilterValues) =>
@@ -81,6 +93,8 @@ function suggestName(values: FilterValues, filters: readonly string[]): string {
       ? [value.map(readable).join(" and ")]
       : [`${String(value.length)} ${sentence(name).toLowerCase()} values`];
   });
+  const steps = new Set(Object.values(trendGrains(values)));
+  parts.push(...[...steps].map((step) => `by ${step}`));
   const name = parts.join(", ").slice(0, 60);
   return name.charAt(0).toUpperCase() + name.slice(1);
 }
@@ -195,11 +209,11 @@ function TabRow({
   const [holding, setHolding] = useState(false);
   const key = viewsQuery(path).queryKey;
 
-  const current = declaredFilters(search, filters);
+  const current = viewValues(search, filters);
   const tabs = views.map((view) => ({
     id: view.id,
     name: view.name,
-    values: declaredFilters(view.search_params, filters),
+    values: viewValues(view.search_params, filters),
   }));
   // What the page needs is always chosen, so it alone is no view of its own,
   // and a tab that names no value for it keeps the one on the page.
@@ -228,7 +242,9 @@ function TabRow({
     void navigate({
       search: (previous) => ({
         ...Object.fromEntries(
-          Object.entries(previous).filter(([name]) => !filters.includes(name)),
+          Object.entries(previous).filter(
+            ([name]) => !filters.includes(name) && !isTrendGrainKey(name),
+          ),
         ),
         ...held,
         ...chosen,
