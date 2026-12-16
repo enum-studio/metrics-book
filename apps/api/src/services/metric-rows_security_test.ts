@@ -1,0 +1,516 @@
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+} from "vitest";
+import { alertFixture } from "../../test/alerts-fixture.js";
+import {
+  fixtureSemanticDigest,
+  warmAnfraFixture,
+} from "../../test/anfra-fixture.js";
+import { eachRun } from "../../test/engine-runs.js";
+import { authorizer, migrator, pool } from "../../test/service-account.js";
+import { BASE } from "../../test/service-account.js";
+import { seedTemplateGraph } from "../../test/template-catalog.js";
+import type { Principal } from "../access/principal.js";
+import type { SemanticEngine } from "../semantic/engine.js";
+import { createCatalogService } from "./catalog.js";
+import { maskingKey } from "./masking.js";
+import { createMetricRows } from "./metric-rows.js";
+import { rowsInput } from "./metric-rows-shapes.js";
+import { createQueryResultStore } from "./query-results-store.js";
+import { createQueryService } from "./query.js";
+import { createRateLimiter } from "./rate-limit.js";
+import type { RowRule } from "./row-scope.js";
+import { ServiceError } from "./service-error.js";
+import { DEFAULT_UI } from "./ui.js";
+
+// Rows behind a number, R2 and R5, on real Postgres, Cerbos and anfra: a list
+// is the reader's own query, it adds up to the number, and it tells nobody
+// what a masked value is.
+const dataset = "ecommerce_sales";
+const ORDERS = "fct_orders_base__orders";
+const LINES = "fct_orders_base__order_lines";
+const DAY = "dim_ecommerce_high_level__dates.calendar_date";
+const NET_SALES = `${dataset}.total_net_sales_excl_vat`;
+const ORDER_COUNT = `${dataset}.number_of_orders`;
+const AUGUST = { from: "2026-08-01", to: "2026-08-31" };
+
+let fixture: Awaited<ReturnType<typeof alertFixture>>;
+let engine: SemanticEngine;
+let seeded: string[] = [];
+beforeAll(async () => {
+  fixture = await alertFixture();
+  engine = (await warmAnfraFixture()).engine;
+  seeded = await seedTemplateGraph(migrator, fixtureSemanticDigest());
+}, 180_000);
+afterAll(async () => {
+  await migrator.query("delete from catalog_node where id = any($1::text[])", [
+    seeded,
+  ]);
+  await fixture.close();
+});
+
+// Each case tags what it is about and leaves the catalog as it found it.
+const undo: (() => Promise<unknown>)[] = [];
+beforeEach(() => {
+  undo.length = 0;
+});
+afterEach(async () => {
+  for (const back of undo.reverse()) await back();
+});
+async function patch(id: string, attrs: object) {
+  const { rows } = await migrator.query<{ attrs: object }>(
+    "select attrs from catalog_node where id = $1",
+    [id],
+  );
+  const [before] = rows;
+  if (before === undefined) throw new Error(`No catalog node ${id}`);
+  await migrator.query(
+    "update catalog_node set attrs = attrs || $2::jsonb where id = $1",
+    [id, JSON.stringify(attrs)],
+  );
+  undo.push(() =>
+    migrator.query("update catalog_node set attrs = $2::jsonb where id = $1", [
+      id,
+      JSON.stringify(before.attrs),
+    ]),
+  );
+}
+/** A tag as the catalog sync writes it: declared, on the column, on its field. */
+async function tag(
+  field: string,
+  policy: { mask: string; aggregates: string },
+  name = "pii",
+) {
+  const column = `dbt_column:${field}`;
+  const [, short = ""] = field.split(".");
+  for (const [id, kind, named, attrs] of [
+    [`policy_tag:${name}`, "policy_tag", name, policy],
+    [column, "dbt_column", short, { policy_tags: [name] }],
+  ] as const) {
+    const { rows } = await migrator.query(
+      `insert into catalog_node (id, kind, layer, name, description, attrs, datasets)
+       values ($1, $2, $3, $4, 'A fixture tag.', $5::jsonb, array[$6])
+       on conflict (id) do nothing returning id`,
+      [
+        id,
+        kind,
+        kind === "policy_tag" ? "semantic" : "mart",
+        named,
+        JSON.stringify(attrs),
+        dataset,
+      ],
+    );
+    if (rows.length === 0) await patch(id, attrs);
+    else
+      undo.push(() =>
+        migrator.query("delete from catalog_node where id = $1", [id]),
+      );
+  }
+  await patch(`dimension:${field}`, { policy_tags: [name] });
+}
+
+function service(rowRules: (name: string) => readonly RowRule[] = () => []) {
+  const asked: string[] = [];
+  const counted = eachRun(engine, (run, principal, input, onBatch) => {
+    asked.push(input.aql);
+    return run(principal, input, onBatch);
+  });
+  const serving = {
+    ...fixture.datasets,
+    semanticSourceDigest: fixtureSemanticDigest(),
+    fixedCalendarSource: false,
+    rowRules,
+    rowJoins: () => [],
+  };
+  const limiter = createRateLimiter(pool, {
+    limit: 1000,
+    windowSeconds: 86400,
+  });
+  const queries = createQueryService({
+    ui: DEFAULT_UI,
+    pool,
+    results: createQueryResultStore(pool),
+    catalog: serving,
+    authorizer,
+    audit: fixture.audit,
+    engine: counted,
+    limiter,
+    publicBaseUrl: new URL(BASE),
+    maskingKey: maskingKey("0f".repeat(32)),
+  });
+  const rows = createMetricRows({
+    catalog: createCatalogService({
+      commit: "0000000000000000000000000000000000000000",
+      pool,
+      authorizer,
+      audit: fixture.audit,
+      catalog: serving,
+      reports: { visibleReportIds: () => Promise.resolve([]) },
+    }),
+    queries,
+    links: {
+      mint: () => Promise.resolve({ url: "/csv", expiresAt: "2026-12-17" }),
+    },
+    limiter,
+  });
+  return {
+    asked,
+    queries,
+    read: (principal: Principal, name: string, input: object = AUGUST) =>
+      rows.read(principal, name, rowsInput.parse(input)),
+  };
+}
+
+let callers = 0;
+const caller = (
+  roles: string[],
+  kind: Principal["kind"] = "person",
+  attributes: Principal["attributes"] = {},
+): Principal => ({
+  kind,
+  id: kind === "anonymous" ? kind : `rows-${kind}-${String(++callers)}`,
+  client_id: null,
+  via: "api",
+  roles,
+  attributes,
+});
+const viewer = () => caller(["viewer"]);
+const reader = () => caller(["viewer", "pii_reader"]);
+const refusal = (work: Promise<unknown>) =>
+  work.then(
+    () => {
+      throw new Error("expected a refusal");
+    },
+    (error: unknown) => {
+      if (!(error instanceof ServiceError)) throw error;
+      return error;
+    },
+  );
+const auditOf = async (principal: Principal) =>
+  (
+    await migrator.query<{
+      metrics: string[] | null;
+      after: { rows_behind?: Record<string, unknown> } | null;
+    }>(
+      "select metrics, after from audit_event where principal_id = $1 and action = 'query' order by id",
+      [principal.id],
+    )
+  ).rows;
+
+describe("a list adds up to its number, or says it does not", () => {
+  it.each([
+    [NET_SALES, "sum"],
+    [ORDER_COUNT, "count"],
+    [`${dataset}.number_of_ordering_customers`, "distinct"],
+  ])("lists %s as a checked %s", async (metric, how) => {
+    const answer = await service().read(viewer(), metric);
+    expect(answer).toMatchObject({
+      status: "adds_up",
+      reason: null,
+      part: { how },
+    });
+    expect(answer.rows?.listed).toBeGreaterThan(10);
+    expect(Number(answer.rows?.sum)).toBeCloseTo(Number(answer.value), 4);
+  });
+
+  it("gives the same rows as the reader's own query of them", async () => {
+    const { read, queries } = service();
+    const principal = viewer();
+    const answer = await read(principal, NET_SALES);
+    const own = await queries.queryDataset(principal, {
+      dataset,
+      aql: answer.rows?.aql ?? "",
+      limit: 50_000,
+      page_size: 100,
+    });
+    expect(own.total_rows).toBe(answer.rows?.listed);
+  });
+
+  it("never says rows add up when a join repeats them", async () => {
+    // The order lines' key, declared in the catalog as the field that says
+    // which order a line is on: many lines share one, as a repeating join's.
+    await patch(`dimension:${LINES}.order_line_id`, { primary_key: false });
+    await patch(`dimension:${LINES}.sales_channel`, { primary_key: true });
+    const answer = await service().read(viewer(), NET_SALES);
+    expect(answer).toMatchObject({
+      status: "differs",
+      reason: { code: "rows_repeat" },
+    });
+  });
+});
+
+describe("a list is the reader's own query", () => {
+  it("answers a metric they may not read as one that does not exist", async () => {
+    const { read, asked } = service();
+    const restricted = await refusal(
+      read(
+        viewer(),
+        "ecommerce_profit.total_cost_of_goods_sold_excl_vat",
+        AUGUST,
+      ),
+    );
+    const missing = await refusal(read(viewer(), "ecommerce_profit.missing"));
+    expect([restricted.status, restricted.code]).toEqual([
+      missing.status,
+      missing.code,
+    ]);
+    expect(restricted.status).toBe(404);
+    expect(asked).toEqual([]);
+  });
+
+  it("covers the demo's visitor and a service account in the same way", async () => {
+    for (const kind of ["anonymous", "service_account"] as const) {
+      const allowed = service();
+      expect(
+        await allowed.read(caller(["viewer"], kind), ORDER_COUNT),
+      ).toMatchObject({ status: "adds_up" });
+      const refused = service();
+      for (const [roles, metric] of [
+        [[], ORDER_COUNT],
+        [["viewer"], "ecommerce_profit.total_cost_of_goods_sold_excl_vat"],
+      ] as const)
+        expect(
+          (await refusal(refused.read(caller([...roles], kind), metric)))
+            .status,
+        ).toBe(404);
+      expect(refused.asked).toEqual([]);
+    }
+  });
+
+  it("gives no list where the definition is withheld", async () => {
+    // A metric of sales built on a model only finance sees.
+    await migrator.query(
+      "update catalog_node set datasets = '{ecommerce_profit}' where id = $1",
+      [`model:${LINES}`],
+    );
+    undo.push(() =>
+      migrator.query("update catalog_node set datasets = $2 where id = $1", [
+        `model:${LINES}`,
+        ["ecommerce_profit", dataset],
+      ]),
+    );
+    const { read, asked } = service();
+    const answer = await read(viewer(), NET_SALES);
+    expect(answer).toMatchObject({
+      status: "none",
+      value: null,
+      rows: null,
+      parts: [{ name: "total_net_sales_excl_vat", listed: false }],
+      reason: { code: "definition_hidden" },
+    });
+    expect(asked).toEqual([]);
+  });
+
+  it("lists a hidden measure's rows only as the reader can query them", async () => {
+    // `hidden` is a display flag (docs/decisions/semantic.md): the value per
+    // row is one the reader can ask for by name.
+    const { read, queries } = service();
+    const principal = viewer();
+    const answer = await read(principal, NET_SALES);
+    expect(answer.status).toBe("adds_up");
+    const key = answer.rows?.columns.find(({ role }) => role === "key");
+    const own = await queries.queryDataset(principal, {
+      dataset,
+      aql: `explore { dimensions { k: ${key?.field ?? ""} } measures { v: total_net_sales_excl_vat } filters { ${DAY} >= @2026-08-01, ${DAY} <= @2026-08-31 } }`,
+      limit: 50_000,
+      page_size: 1,
+    });
+    expect(own.total_rows).toBeGreaterThanOrEqual(answer.rows?.listed ?? 1e9);
+    // A tag is what closes it, on a hidden field too: the same question, and
+    // neither the query nor the list gives the value.
+    const field = `${LINES}.net_sales_excl_vat_eur`;
+    await tag(field, { mask: "null", aggregates: "count_only" });
+    const closed = service();
+    expect(
+      (
+        await refusal(
+          closed.queries.queryDataset(principal, {
+            dataset,
+            aql: "explore { measures { v: total_net_sales_excl_vat } }",
+          }),
+        )
+      ).status,
+    ).toBe(403);
+    expect(await closed.read(principal, NET_SALES)).toMatchObject({
+      status: "none",
+      rows: null,
+      reason: { code: "masked_value", tag: { name: "pii" } },
+    });
+  });
+
+  it("lists only the rows a row rule leaves, and their number", async () => {
+    await patch(`dataset:${dataset}`, {
+      row_scoped: true,
+      semantic_source_digest: fixtureSemanticDigest(),
+    });
+    const rule: RowRule = {
+      field: `${ORDERS}.shipping_country_code`,
+      attribute: "countries",
+      table: `marts.${ORDERS}`,
+      column: "shipping_country_code",
+    };
+    const { read } = service((name) => (name === dataset ? [rule] : []));
+    const limited = (countries: string[]) =>
+      caller(["viewer"], "person", { countries });
+    const danish = await read(limited(["DK"]), ORDER_COUNT, {
+      ...AUGUST,
+      page_size: 1000,
+    });
+    const at = danish.rows?.columns.findIndex(
+      ({ field }) => field === rule.field,
+    );
+    expect(danish.status).toBe("adds_up");
+    expect(
+      new Set(danish.rows?.records.map((record) => record[at ?? -1])),
+    ).toEqual(new Set(["DK"]));
+    const none = await read(limited([]), ORDER_COUNT);
+    expect(none.rows?.listed ?? 0).toBe(0);
+  });
+});
+
+describe("a masked value is never told", () => {
+  const CUSTOMER = `${ORDERS}.customer_id`;
+  const COUNTRY = `${ORDERS}.shipping_country_code`;
+
+  it("shows a hash for a masked column, and the value to who may see it", async () => {
+    await tag(CUSTOMER, { mask: "sha256", aggregates: "count_only" });
+    const { read } = service();
+    const column = (answer: Awaited<ReturnType<typeof read>>) => {
+      const at =
+        answer.rows?.columns.findIndex(({ field }) => field === CUSTOMER) ?? -1;
+      return {
+        mask: answer.rows?.columns[at]?.mask,
+        values: (answer.rows?.records ?? []).flatMap((record) =>
+          typeof record[at] === "string" ? [record[at]] : [],
+        ),
+      };
+    };
+    const masked = column(await read(viewer(), ORDER_COUNT));
+    const real = column(await read(reader(), ORDER_COUNT));
+    expect(real.mask).toBeNull();
+    expect(real.values[0]).toMatch(/^cus_/u);
+    expect(masked.mask).toBe("sha256");
+    expect(masked.values.length).toBeGreaterThan(0);
+    expect(masked.values.filter((each) => each.startsWith("cus_"))).toEqual([]);
+  });
+
+  it.each(["null", "constant", "deny"])(
+    "leaves a column out where its mask, %s, names nothing",
+    async (mask) => {
+      await tag(COUNTRY, { mask, aggregates: "count_only" });
+      const { rows } = await service().read(viewer(), ORDER_COUNT);
+      expect(rows?.columns.map(({ field }) => field)).not.toContain(COUNTRY);
+      expect(rows?.hidden_columns).toHaveLength(1);
+    },
+  );
+
+  it("gives no list of a value whose total is open, since a row is one value", async () => {
+    await tag(`${LINES}.net_sales_excl_vat_eur`, {
+      mask: "null",
+      aggregates: "allowed",
+    });
+    const { read, asked } = service();
+    const principal = viewer();
+    const answer = await read(principal, NET_SALES);
+    expect(answer.value).not.toBeNull();
+    expect(answer).toMatchObject({
+      status: "none",
+      rows: null,
+      reason: { code: "masked_value", tag: { name: "pii" } },
+    });
+    // Only the number was asked for.
+    expect(asked).toHaveLength(1);
+    expect(await read(reader(), NET_SALES)).toMatchObject({
+      status: "adds_up",
+    });
+  });
+
+  it("gives no list whose rows are named by a key that is masked away", async () => {
+    await tag(`${ORDERS}.order_id`, {
+      mask: "null",
+      aggregates: "count_only",
+    });
+    expect(await service().read(viewer(), ORDER_COUNT)).toMatchObject({
+      status: "none",
+      rows: null,
+      reason: { tag: { name: "pii" } },
+    });
+  });
+
+  it("gives no list picked by a masked value, and keeps that value out of the audit", async () => {
+    const filters = [{ field: COUNTRY, operator: "is", values: ["DK"] }];
+    const open = reader();
+    await service().read(open, ORDER_COUNT, { ...AUGUST, filters });
+    await tag(COUNTRY, { mask: "sha256", aggregates: "count_only" });
+    const { read } = service();
+    expect(
+      await read(viewer(), ORDER_COUNT, { ...AUGUST, filters }),
+    ).toMatchObject({
+      status: "none",
+      rows: null,
+      reason: { code: "masked_filter", tag: { name: "pii" } },
+    });
+    const principal = reader();
+    await read(principal, ORDER_COUNT, { ...AUGUST, filters });
+    const kept = async (who: Principal) =>
+      (await auditOf(who)).flatMap(({ after }) =>
+        after?.rows_behind ? [after.rows_behind] : [],
+      );
+    // Before the tag its value is named; after it, only the field.
+    expect(JSON.stringify(await kept(open))).toContain('"DK"');
+    const tagged = await kept(principal);
+    expect(tagged.length).toBeGreaterThan(0);
+    expect(JSON.stringify(tagged)).toContain(COUNTRY);
+    expect(JSON.stringify(tagged)).not.toContain('"DK"');
+  });
+});
+
+it("writes both queries to the audit with the metric and its filters", async () => {
+  const principal = viewer();
+  await service().read(principal, NET_SALES);
+  const behind = (await auditOf(principal)).filter(
+    ({ after }) => after?.rows_behind,
+  );
+  expect(behind).toHaveLength(2);
+  for (const row of behind) {
+    expect(row.metrics).toContain("total_net_sales_excl_vat");
+    expect(row.after?.rows_behind).toMatchObject({
+      metric: "total_net_sales_excl_vat",
+      filters: [
+        { field: DAY, operator: "between", values: [AUGUST.from, AUGUST.to] },
+      ],
+    });
+  }
+});
+
+it("takes field filters and never an expression", async () => {
+  const { read, asked } = service();
+  for (const filters of [
+    [{ field: "sql_text('1')", operator: "is", values: ["x"] }],
+    [{ field: COUNT_INJECTION, operator: "is", values: ["x"] }],
+    [{ field: DAY, operator: "is", values: ["2026-08-01) or (true"] }],
+  ])
+    await expect(
+      (async () => read(viewer(), ORDER_COUNT, { filters }))(),
+    ).rejects.toThrow();
+  // A quote in a value stays inside its literal.
+  const quoted = await read(viewer(), ORDER_COUNT, {
+    ...AUGUST,
+    filters: [
+      {
+        field: `${ORDERS}.sales_channel`,
+        operator: "is",
+        values: ["web' or 'a' == 'a"],
+      },
+    ],
+  });
+  expect(quoted.rows?.listed ?? 0).toBe(0);
+  expect(asked.join("\n")).not.toContain("sql_text");
+});
+const COUNT_INJECTION = `${ORDERS}.order_id } filters { true`;

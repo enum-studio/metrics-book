@@ -1,0 +1,250 @@
+import { DEFAULT_NUMBER_BRAND } from "@metrics-book/charts";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import {
+  createMemoryHistory,
+  createRootRoute,
+  createRouter,
+  RouterProvider,
+} from "@tanstack/react-router";
+import { act } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, expect, it, vi } from "vitest";
+import { brandQuery, parseBrand } from "../shell/brand";
+import { DEFAULT_LOOK } from "../shell/brand-look.fixture";
+import { useDialogs } from "../shell/dialog-test";
+import type { RowsAnswer, RowsTarget } from "./open";
+import RowsPanel from "./panel";
+
+const served = vi.hoisted(() => ({
+  answer: undefined as ((request: Request) => Promise<Response>) | undefined,
+}));
+vi.mock("../api/client", async (importOriginal) => {
+  type ClientModule = typeof import("../api/client");
+  const original = await importOriginal<ClientModule>();
+  return {
+    ...original,
+    api: original.createApi({
+      baseUrl: "http://api.test",
+      fetch: (request) => {
+        if (served.answer === undefined) throw new Error("no answer set");
+        return served.answer(request);
+      },
+    }),
+  };
+});
+Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
+useDialogs();
+const TARGET: RowsTarget = {
+  dataset: "shop",
+  metric: "sales",
+  label: "Sales",
+  range: { start: "2026-11-09", end: "2026-11-15" },
+  filters: [{ field: "orders.channel", operator: "is", values: ["Web"] }],
+};
+const column = (
+  name: string,
+  role: "key" | "date" | "value" | "other",
+  mask: "sha256" | null = null,
+) => ({ name, label: name, field: `orders.${name}`, type: "text", role, mask });
+const ROWS: NonNullable<RowsAnswer["rows"]> = {
+  total: 2,
+  listed: 2,
+  sum: "1200",
+  share: null,
+  columns: [column("Order", "key"), column("Sales", "value")],
+  hidden_columns: [],
+  records: [
+    ["A-1", "800"],
+    ["A-2", "400"],
+  ],
+  result_id: "r1",
+  next_cursor: null,
+  csv_url: "/api/v1/query-results/r1.csv",
+  csv_expires_at: "2026-11-25T12:00:00Z",
+  aql: "explore {}",
+};
+const ANSWER: RowsAnswer = {
+  metric: {
+    id: "metric:shop.sales",
+    name: "sales",
+    label: "Sales",
+    dataset: "shop",
+    format: "#,###0",
+  },
+  value: "1200",
+  parts: [{ name: "sales", label: "Sales", listed: true }],
+  part: {
+    name: "sales",
+    label: "Sales",
+    format: "#,###0",
+    value: "1200",
+    how: "sum",
+  },
+  status: "adds_up",
+  reason: null,
+  held_to: null,
+  rows: ROWS,
+};
+
+let root: Root | undefined;
+afterEach(() => {
+  act(() => root?.unmount());
+  document.body.replaceChildren();
+  served.answer = undefined;
+});
+
+/** The panel over a stand-in for the API, and the bodies it was sent. */
+async function panel(answer: (body: { part?: string }) => RowsAnswer) {
+  const sent: { url: string; body: { part?: string } }[] = [];
+  served.answer = async (request) => {
+    const body = (await request.json()) as { part?: string };
+    sent.push({ url: new URL(request.url).pathname, body });
+    return Response.json(answer(body));
+  };
+  const client = new QueryClient();
+  client.setQueryData(
+    brandQuery.queryKey,
+    parseBrand({
+      name: "Acme",
+      paths: {},
+      ...DEFAULT_NUMBER_BRAND,
+      ...DEFAULT_LOOK,
+    }),
+  );
+  const router = createRouter({
+    routeTree: createRootRoute({
+      component: () => (
+        <RowsPanel target={TARGET} opener={null} close={() => undefined} />
+      ),
+    }),
+    history: createMemoryHistory(),
+  });
+  const host = document.body.appendChild(document.createElement("div"));
+  root = createRoot(host);
+  await act(async () => {
+    root?.render(
+      <QueryClientProvider client={client}>
+        <RouterProvider router={router} />
+      </QueryClientProvider>,
+    );
+    await router.load();
+  });
+  const shown = () => document.querySelector("[data-rows-panel]");
+  await vi.waitFor(async () => {
+    await act(async () => Promise.resolve());
+    expect(shown()?.hasAttribute("data-status")).toBe(true);
+  });
+  return { sent, text: () => shown()?.textContent ?? "", shown };
+}
+
+it("asks for the number's own period and filters, and shows its count and CSV", async () => {
+  const { sent, text, shown } = await panel(() => ANSWER);
+  expect(sent).toEqual([
+    {
+      url: "/api/v1/metrics/shop.sales/rows",
+      body: {
+        filters: TARGET.filters,
+        from: "2026-11-09",
+        to: "2026-11-15",
+        page_size: 100,
+      },
+    },
+  ]);
+  expect(text()).toContain("Channel: Web · 2 rows");
+  expect(text()).toContain("A-1");
+  expect(text()).not.toContain("do not add up");
+  expect(shown()?.querySelector("a[download]")?.getAttribute("href")).toBe(
+    ROWS.csv_url,
+  );
+});
+
+it("says so above the rows when they do not come to the number", async () => {
+  const { text } = await panel(() => ({
+    ...ANSWER,
+    status: "differs",
+    rows: { ...ROWS, sum: "1600" },
+    reason: {
+      code: "rows_repeat",
+      message: "A row is counted once for each of its matches.",
+      suggestion: null,
+      tag: null,
+    },
+  }));
+  expect(text()).toContain("These rows do not add up to the number.");
+  expect(text()).toContain("The rows come to 1,600, the number is 1,200.");
+});
+
+it("says how much of a sum the largest rows cover, and nothing for a distinct count", async () => {
+  const capped = {
+    ...ANSWER,
+    status: "capped" as const,
+    rows: { ...ROWS, total: 80000, listed: 50000, share: 0.912 },
+  };
+  const sum = await panel(() => capped);
+  expect(sum.text()).toContain(
+    "These are the 50,000 largest of 80,000 rows, 91.2% of the number.",
+  );
+  act(() => root?.unmount());
+  const distinct = await panel(() => ({
+    ...capped,
+    part: { ...capped.part, how: "distinct" as const },
+    rows: { ...capped.rows, share: null },
+  }));
+  expect(distinct.text()).toContain("of 80,000 rows.");
+  expect(distinct.text()).not.toContain("%");
+});
+
+it("shows no rows and no CSV where the reader may not see them, with what opens them", async () => {
+  const { text, shown } = await panel(() => ({
+    ...ANSWER,
+    status: "none",
+    rows: null,
+    reason: {
+      code: "masked_value",
+      message: "This number is worked out from values you may not see.",
+      suggestion: "Ask for a role that may see pii.",
+      tag: { name: "pii", description: "Points to a person." },
+    },
+  }));
+  expect(shown()?.querySelector("[data-rows-none]")).not.toBeNull();
+  expect(text()).toContain("Ask for a role that may see pii.");
+  expect(text()).toContain("Points to a person.");
+  expect(shown()?.querySelector("a[download], table")).toBeNull();
+});
+
+it("lists one part of a ratio at a time", async () => {
+  const parts = ["Sales", "Orders"].map((label) => ({
+    name: label.toLowerCase(),
+    label,
+    listed: true,
+  }));
+  const { sent, shown, text } = await panel((body) => ({
+    ...ANSWER,
+    parts,
+    part: {
+      ...ANSWER.part,
+      name: body.part ?? "sales",
+      value: body.part === "orders" ? "2" : "1200",
+      how: body.part === "orders" ? "count" : "sum",
+    },
+    rows: { ...ROWS, result_id: body.part ?? "sales" },
+  }));
+  const orders = [...(shown()?.querySelectorAll("[role=tab]") ?? [])].find(
+    (tab) => tab.textContent === "Orders",
+  );
+  if (!(orders instanceof HTMLElement)) throw new Error("No part switch");
+  act(() => {
+    orders.click();
+  });
+  await vi.waitFor(async () => {
+    await act(async () => Promise.resolve());
+    expect(text()).toContain("2 · 2 rows");
+  });
+  expect(sent.at(-1)?.body.part).toBe("orders");
+  // Each row of a count adds 1, so that column says nothing.
+  expect(
+    [...(shown()?.querySelectorAll("thead th") ?? [])].map(
+      (th) => th.textContent,
+    ),
+  ).toEqual(["Order"]);
+});

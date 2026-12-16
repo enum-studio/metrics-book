@@ -200,6 +200,11 @@ beforeEach(async () => {
   await fixture.db.query("savepoint values_seed");
   await fixture.db.query(
     `insert into catalog_node (id, kind, layer, name, attrs, dataset, datasets)
+     select 'dataset:' || name, 'dataset', 'semantic', name, '{}'::jsonb, name, array[name]
+       from unnest(array['ecommerce_sales', 'ecommerce_profit']) as name`,
+  );
+  await fixture.db.query(
+    `insert into catalog_node (id, kind, layer, name, attrs, dataset, datasets)
      select 'metric:' || dataset || '.' || metric, 'metric', 'semantic', metric,
             $1::jsonb, dataset, array[dataset]
        from (values ('ecommerce_sales', 'total_net_sales_excl_vat'),
@@ -387,6 +392,7 @@ function appWith(audit: AuditLog, auth = account.built.auth) {
   });
   return createApp({
     pool: api,
+    queryLimiter: limiter,
     book: createBookService({
       pages: bookPages,
       pageService: createPageService({
@@ -683,6 +689,20 @@ function routes(): ({
         "/metrics/ecommerce_profit.total_cost_of_goods_sold_excl_vat/values",
       missing: "/metrics/missing/values",
       allowed: ["viewer", "sales_viewer", "admin", "service"],
+    },
+    // Queries of the caller's own: a metric they may not see answers like a
+    // missing one (metric-rows_security_test.ts).
+    {
+      path: "/metrics/ecommerce_sales.total_net_sales_excl_vat/rows",
+      method: "POST",
+      body: {},
+      allowed: ["viewer", "sales_viewer", "admin", "service"],
+    },
+    {
+      path: "/metrics/ecommerce_profit.total_cost_of_goods_sold_excl_vat/rows",
+      method: "POST",
+      body: {},
+      allowed: ["admin"],
     },
     {
       path: `/datasets/${fixture.sales}`,

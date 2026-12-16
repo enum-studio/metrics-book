@@ -136,6 +136,7 @@ Sections and blocks appear in file order. A section has a `blocks` list and can 
       totals: true
   ```
 
+- A reader can open the rows behind a number on a Page: with the small rows button on a tile, or with a click on a point of a trend or a number in a table or pivot. A table row that links to an entity Page keeps its link. The panel shows the same filters and period, a count and a CSV download, and says so when the rows do not add up to the number. It needs no setup. Its columns are the row's key, its date, the value, what the row belongs to, then the fields the model shows, in the order its file lists them. Put the fields that matter most first: the panel shows the first eight and the CSV all of them. A model needs one `primary_key: true` dimension for its rows to be listed.
 - To explain a number, write a `hint:` on the Page (on a report with `about:` it opens in the panel at the title), on a section with a title, or on a `kpi_tiles`, `trend`, `table`, `pivot`, `map`, `profit_and_loss` or `custom` block. The reader sees a small (?) beside the title, and the text opens on hover, focus or a tap. It takes the same Markdown as `prose`, with `[[metric]]` and term links, and at most 400 characters. An agent reads every hint: `get_page` and the Markdown export print it as a quote under what it explains. A PDF, a PowerPoint, a preview and Present leave it out, since nobody can open it there. A reader who may not see a metric the hint links gets the Page without that hint.
 
   ```yaml

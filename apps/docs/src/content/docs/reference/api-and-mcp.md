@@ -13,6 +13,7 @@ All REST paths below are relative to `/api/v1`. The connector is `/api/mcp`.
 | --------------- | ------------------------------------------------------- | ------------------------------------ |
 | `search`        | `query`, optional `kinds`, `labels`, `include_templates`, `limit` | `GET /search` with `q` for the query |
 | `get_metric`    | `name`, dataset-qualified or an alias                   | `GET /metrics/{name}`                |
+| `get_metric_rows` | `name`, optional `from`, `to`, `filters`, `part`, `page_size` | `POST /metrics/{name}/rows` |
 | `list_alert_recipients` | Optional `cursor` | `GET /me/alert-recipients` |
 | `list_personal_alerts` | none | `GET /me/alerts` |
 | `create_personal_alert` | `label`, `metric`, `when`, `grain`, optional `severity` and `channels` | `POST /me/alerts` |
@@ -54,6 +55,18 @@ as an administrator to preview the deployed rule. In the web app, open
 **Settings > Alert rules** and choose **Shared rule** to draft the same
 declaration. Choose **Metric business owner** to notify the person currently
 assigned on the metric. Reassigning the metric updates who receives future alerts.
+
+`get_metric_rows` lists the rows behind one number of a metric. Send the filters the number was read with, each as `{field, operator, values}` with `is`, `is_not`, `between`, `is_null` or `is_not_null`. `from` and `to` set the period on the metric's own date. It runs as a query of your own, so a list you could not query is refused here too. `status` says how the rows relate to the number:
+
+| `status` | Meaning |
+| --- | --- |
+| `adds_up` | the rows come to the number |
+| `summary` | the number is the average, median, lowest or highest of the rows |
+| `capped` | more than 50,000 rows; these are the largest, and `rows.share` says how much of a sum they cover |
+| `differs` | the rows do not come to the number; `reason` says why |
+| `none` | no list; `reason` says why and what would open it |
+
+Do not present the rows of a `differs` or `none` answer as the number's own. A ratio has one list per part: `parts` names them and `part` chooses one. Pages default to 100 rows; continue with `get_query_page` and `rows.result_id`, or download `rows.csv_url`.
 
 Search returns small anchors with names, summaries, aliases, scores and template provenance. It defaults to 10 hits, with a maximum of 50. REST takes comma-separated `kinds` and textual booleans; MCP uses arrays and booleans. The kind `page` finds reports by title and by the question, decision and action of their `about:`; only Pages you may open are searched, by words alone.
 

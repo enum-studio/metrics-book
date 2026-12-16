@@ -162,6 +162,9 @@ with a stable code and plain words, the parts, the columns, the first page, the
 CSV link and the AQL it ran. The next pages and the CSV use the stored result that
 every query has.
 
+The demo's visitor and an admin viewing as another person reach the REST route
+as they reach `POST /api/v1/query`, since these are the same queries.
+
 A click costs two queries, the rows and the check, and counts once against the
 rate limit. Nothing is read, planned or fetched before the click.
 
