@@ -272,6 +272,7 @@ def test_each_project_image_builds_as_a_non_root_user(
             "openssl-provider-legacy=3.5.10-1~deb13u1 \\\n"
             "    libc6=2.41-12+deb13u6 libc-bin=2.41-12+deb13u6 "
             "libzstd1=1.5.7+dfsg-1+deb13u1 \\\n"
+            "    passwd=1:4.17.5-0+deb13u1 login.defs=1:4.17.5-0+deb13u1 \\\n"
             "  && rm -rf /var/lib/apt/lists/* /var/cache/apt/archives/*.deb"
             " /var/cache/apt/*.bin \\\n"
             "  && mkdir /repo/.anfra \\\n"
