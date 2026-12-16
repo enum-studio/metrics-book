@@ -14,16 +14,16 @@ from metrics_book.semantic_rules.aml import (
     files_under,
     metric_references,
 )
-from metrics_book.semantic_rules.links import METRIC_LINK
 from metrics_book.semantic_rules.row_permissions import validate_row_policy_sources
 from metrics_book.semantic_rules.rules import (
     LINE_LABEL,
+    dimension_aliases,
     is_term,
+    metric_aliases,
     metric_link_spelling,
     metric_links,
     metric_sections,
 )
-from metrics_book.semantic_rules.terms import ALIASES_LINE
 from metrics_book.semantic_source import read_semantic_source
 from metrics_book_runner.artifacts import read_file
 from metrics_book_runner.catalog.graph import Edge, Graph, GraphError, Node
@@ -64,22 +64,8 @@ def description_attrs(
             key.lower().replace(" ", "_"): value
             for key, value in metric_sections(description or "").items()
         }
-        if "also_called" in sections:
-            aliases = sections["also_called"].split(",")
-        else:
-            aliases = [
-                alias
-                for sentence in re.findall(
-                    r"Also called ([^.]+)\.", sections.get("definition", "")
-                )
-                for alias in re.split(r",\s*|\s+or\s+", sentence)
-            ]
         return {
-            "aliases": [
-                alias.strip()
-                for alias in aliases
-                if alias.strip() and not METRIC_LINK.search(alias)
-            ],
+            "aliases": metric_aliases(description or ""),
             "definition_text": sections.get("definition", ""),
             "when_to_use": sections.get("when_to_use", ""),
             "not_the_same_as": sections.get("not_the_same_as", ""),
@@ -92,14 +78,9 @@ def description_attrs(
         key: sections[key] for key in DESCRIPTION_SECTIONS if key in sections
     }
     result["summary"] = re.split(r"(?<=[.!?])\s+", parts[0].strip(), maxsplit=1)[0]
-    # The aliases are the label's own line, as mb check reads them. What stands
-    # below it is prose, and every reader of the model is given the aliases.
-    line = ALIASES_LINE.search(description or "")
-    result["aliases"] = [
-        alias.strip()
-        for alias in (line[1] if line else "").split(",")
-        if alias.strip().lower() not in ("", "none")
-    ]
+    # As mb check reads them: what stands below the line is prose, and every
+    # reader of the model is given the aliases.
+    result["aliases"] = dimension_aliases(description or "")
     return result
 
 

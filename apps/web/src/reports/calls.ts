@@ -1,0 +1,244 @@
+/**
+ * The two calls a script in a frame may make besides reading: run a declared
+ * action and open a declared entity page. A page's custom block and an HTML
+ * app share them. The frame holds no credential, so both run here, on the host
+ * side, where the declaration from git, the click and the confirm step are
+ * checked.
+ */
+import { api, read } from "../api/client";
+import type { operations } from "../api/schema";
+import { entityPagePath } from "../pages/filters";
+import { forbidden, refusal, type Plugin } from "./host";
+
+export type ActionBody =
+  operations["run_action"]["requestBody"]["content"]["application/json"];
+type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
+export const record = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+const json = (value: unknown, depth = 0): value is Json =>
+  depth < 32 &&
+  (value === null ||
+    typeof value === "string" ||
+    typeof value === "boolean" ||
+    (typeof value === "number" && Number.isFinite(value)) ||
+    (Array.isArray(value)
+      ? value.every((item: unknown) => json(item, depth + 1))
+      : record(value) &&
+        Object.values(value).every((item) => json(item, depth + 1))));
+function actionBody(value: unknown): ActionBody {
+  if (!record(value)) throw forbidden("Invalid action input");
+  if (typeof value.record_id === "string" && value.hide === true)
+    return { record_id: value.record_id, hide: true };
+  if (!record(value.fields)) throw forbidden("Invalid action fields");
+  // fromEntries keeps every name a field of its own, `__proto__` included.
+  const fields = Object.fromEntries(
+    Object.entries(value.fields).map(([key, item]): [string, Json] => {
+      if (!json(item)) throw forbidden("Invalid action field");
+      return [key, item];
+    }),
+  );
+  if (typeof value.entity_key === "string")
+    return { entity_key: value.entity_key, fields };
+  if (typeof value.record_id === "string")
+    return { record_id: value.record_id, fields };
+  throw forbidden("Invalid action entity");
+}
+
+/** A save waiting for the person's answer: exactly what would be posted. */
+export type Save = { name: string; body: ActionBody };
+/** Resolves true when the save may go ahead. */
+export type Confirm = (save: Save, signal: AbortSignal) => Promise<boolean>;
+
+let actionPending = false;
+
+function releaseActivation() {
+  if (navigator.userActivation.isActive)
+    requestAnimationFrame(releaseActivation);
+  else actionPending = false;
+}
+
+// How long a browser holds a gesture, so how long the arrival click can be live.
+const GESTURE_MS = 5_000;
+
+/**
+ * A gesture the host page still holds when a frame is drawn is the click that
+ * brought the person there, not one made in the frame, so a script would save
+ * or open at load with it. Call this when the frame is mounted; the answer
+ * turns true once that gesture has lapsed, and after five seconds at the
+ * latest: the person's own clicks renew the gesture and must not be refused for
+ * as long as they keep clicking.
+ */
+export function pastArrival(): () => boolean {
+  // Outside a browser there is no gesture to hold.
+  const held = () =>
+    "userActivation" in navigator && navigator.userActivation.isActive;
+  let arriving = held();
+  const until = performance.now() + GESTURE_MS;
+  const wait = () => {
+    if (held()) requestAnimationFrame(wait);
+    else arriving = false;
+  };
+  if (arriving) requestAnimationFrame(wait);
+  return () => !arriving || performance.now() >= until;
+}
+
+/**
+ * Runs one declared action for a script. It takes a click, runs one save at a
+ * time, asks the person first where `confirm` says so, and posts to the same
+ * action endpoint as every other caller.
+ */
+export async function runAction(
+  actions: readonly string[],
+  request: unknown,
+  signal: AbortSignal,
+  confirm: Confirm | undefined,
+  undeclared: () => Error,
+  arrived: () => boolean,
+) {
+  if (
+    !record(request) ||
+    typeof request.name !== "string" ||
+    !/^[a-z][a-z0-9_]*$/.test(request.name) ||
+    !actions.includes(request.name)
+  )
+    throw undeclared();
+  if (actionPending || !arrived() || !navigator.userActivation.isActive)
+    throw forbidden(
+      "This action requires transient user activation on the page",
+    );
+  actionPending = true;
+  try {
+    // Parsed once: the person confirms the same object that is posted.
+    const body = actionBody(request.body);
+    if (confirm && !(await confirm({ name: request.name, body }, signal)))
+      throw forbidden("The person did not confirm this save");
+    signal.throwIfAborted();
+    // The api's own words reach the script, as a refused query's do.
+    return await refusal(
+      read(
+        api.POST("/api/v1/actions/{name}", {
+          params: { path: { name: request.name } },
+          body,
+          signal,
+        }),
+      ),
+    );
+  } finally {
+    requestAnimationFrame(releaseActivation);
+  }
+}
+
+// A record's key is text; a page's address holds no control character, and a
+// browser reads a whole segment of one or two dots as a step up the path.
+const KEY = /^(?!\.{1,2}$)[^\p{Cc}]{1,512}$/u;
+
+/**
+ * Opens one of the declared pages at one key. The script names the key, and may
+ * name which declared page it belongs to: `link`, or one of `links`, written
+ * exactly as the file in git has it. That file names every folder, so a script
+ * chooses no other folder, host or query, and a page that is not declared is
+ * refused. Without a page the key opens `link`. It takes a click, and one page
+ * opens at a time.
+ */
+export function pageOpener(
+  link: unknown,
+  open: (page: string) => Promise<unknown>,
+  links?: unknown,
+  holder: "block" | "app" = "block",
+  arrived: () => boolean = () => true,
+) {
+  let opening = false;
+  const declared = [
+    ...(typeof link === "string" ? [link] : []),
+    ...(Array.isArray(links)
+      ? links.filter((page): page is string => typeof page === "string")
+      : []),
+  ];
+  return async (request: unknown) => {
+    // The frame sends a bare key, or {key, page} when the script names a page.
+    const named =
+      record(request) &&
+      Object.keys(request).length === 2 &&
+      "key" in request &&
+      "page" in request;
+    const key = named ? request.key : request;
+    const page = named ? request.page : undefined;
+    if (declared.length === 0)
+      throw forbidden(`This ${holder} declares no link to open`);
+    const text = typeof key === "number" ? String(key) : key;
+    if (typeof text !== "string" || !KEY.test(text))
+      throw forbidden("Open a linked page with the record's key");
+    if (page === undefined && typeof link !== "string")
+      throw forbidden("Name which linked page to open");
+    if (
+      page !== undefined &&
+      (typeof page !== "string" || !declared.includes(page))
+    )
+      throw forbidden(`This page is not declared on the ${holder}`);
+    if (opening) throw forbidden("A page is already opening");
+    if (!arrived() || !navigator.userActivation.isActive)
+      throw forbidden(
+        "Opening a page requires transient user activation on the page",
+      );
+    opening = true;
+    try {
+      await open(entityPagePath(page ?? String(link), text));
+    } finally {
+      opening = false;
+    }
+  };
+}
+
+/**
+ * `mb.action` and `mb.open` for an HTML app. What it may run and open comes
+ * from the app's `_meta.yaml` entry through the api, never from the frame.
+ */
+export function appPlugin(app: {
+  actions: readonly string[];
+  link?: string | undefined;
+  links?: readonly string[] | undefined;
+  open: (page: string) => Promise<unknown>;
+  confirm: Confirm;
+}): Plugin {
+  const arrived = pastArrival();
+  return {
+    name: "mb",
+    version: "1.0.0",
+    host: {
+      calls: {
+        action: {
+          frame: true,
+          handler: (request: unknown, { signal }) =>
+            runAction(
+              app.actions,
+              request,
+              signal,
+              app.confirm,
+              () => forbidden("This action is not declared for this app"),
+              arrived,
+            ),
+        },
+        open: {
+          frame: true,
+          handler: pageOpener(app.link, app.open, app.links, "app", arrived),
+        },
+      },
+    },
+    frame: {
+      setup: `var __anfraPlugin = { default(context) {
+      context.window.mb = Object.freeze({
+        action: (name, body) => context.call("mb.action", {name, body}),
+        open: (key, page) => context.call("mb.open", page === undefined ? key : {key, page}),
+      });
+    }};`,
+    },
+  };
+}
+
+/** What a preview, an export or a signed-out viewer gets: nothing to run or open. */
+export const noAppCalls = () =>
+  appPlugin({
+    actions: [],
+    open: () => Promise.resolve(),
+    confirm: () => Promise.resolve(false),
+  });

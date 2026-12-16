@@ -6,6 +6,7 @@ project is touched."""
 import difflib
 import errno
 import fcntl
+import hashlib
 import os
 import re
 import shutil
@@ -400,4 +401,10 @@ def _lines(content: bytes | None, name: str) -> list[str]:
     name = Path(name).name.casefold()
     if name in PACKAGE_FILES | {"templates.lock.yml"}:
         return package_preview(content, template_lock=name == "templates.lock.yml")
-    return [] if content is None else content.decode(errors="replace").splitlines(True)
+    if content is None:
+        return []
+    # A font or a picture is named by size and digest: its bytes are no use here.
+    if b"\0" in content:
+        digest = hashlib.sha256(content).hexdigest()[:12]
+        return [f"binary, {len(content)} bytes, sha256 {digest}\n"]
+    return content.decode(errors="replace").splitlines(True)

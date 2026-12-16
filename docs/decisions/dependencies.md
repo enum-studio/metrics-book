@@ -96,6 +96,8 @@ and it has a second path on simplejson, which it requires too.
 
 - `exclude-dependencies` in the root `pyproject.toml` keeps orjson out of
   `uv.lock`, the jobs image and `jobs_constraints.txt`.
+  `uv pip check` reports it as missing for dlt, and `test_installed_wheel.py`
+  accepts that gap and no other.
 - An install from PyPI does not read that setting, and a project may lock a
   package that needs orjson. So every module of the `metrics_book` and
   `metrics_book_runner` packages that imports dlt first imports
@@ -182,4 +184,5 @@ to find what orjson refused. Peak memory was 1,472 MiB against 1,301; at 200,000
 rows, three runs each, it was 764 against 509 and the time 20 seconds against 16.
 
 Stops being right when an orjson release fixes all four advisories: remove
-`exclude-dependencies`, `dlt_json.py` and `pipeline_values.py`, and relock.
+`exclude-dependencies`, `dlt_json.py`, `pipeline_values.py` and the gap in
+`test_installed_wheel.py`, and relock.

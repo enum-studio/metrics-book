@@ -86,7 +86,7 @@ print(json.dumps(dict(
 }
 
 /**
- * Decides one half of the 10,954 warning candidates of the ecommerce template
+ * Decides one half of the 11,255 warning candidates of the ecommerce template
  * as the api does, from anfra's shown definitions and the catalog's
  * relationships, without a compile: the candidates whose SHA-256 starts with
  * an even byte for half 0, odd for half 1. The pinned counts and digests were
@@ -107,8 +107,8 @@ export async function decideWarningHalf(half: 0 | 1) {
         `set RECORDED_ANFRA in apps/api/test/warning-decisions.ts to ${pinned}.`,
     );
   const { pairs, metadata } = templateSweep();
-  expect(pairs).toHaveLength(10_954);
-  expect(new Set(pairs.map((pair) => JSON.stringify(pair))).size).toBe(10_954);
+  expect(pairs).toHaveLength(11_255);
+  expect(new Set(pairs.map((pair) => JSON.stringify(pair))).size).toBe(11_255);
   // Split by a hash of the pair, so a new or reordered candidate changes
   // only the half it lands in.
   const mine = pairs.filter(
