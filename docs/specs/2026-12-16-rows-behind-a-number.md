@@ -156,6 +156,12 @@ tags a number reads is taken from the columns its compiled query works it out
 from, and from the fields its definition names in the value and the conditions.
 Where either does not say, any masked tag the query touches closes the list.
 
+**Row rules.** A list under a row rule is proved like any query under one. Two
+limits of that proof show here. A number dated by a shared calendar has no list
+and no value, since no rule reaches the calendar; date the metric by the row's
+own day. Columns with a time of day are left out and named, because the proof
+does not read how the semantic layer writes them.
+
 What remains: a list of one or two rows can point to a person through columns
 nobody tagged, such as city and date. Masking the name does not prevent that. A
 query has the same exposure today. The remedy is a tag on those columns, and

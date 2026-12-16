@@ -530,6 +530,7 @@ describe("a list is the reader's own query", () => {
       new Set(danish.rows?.records.map((record) => record[at ?? -1])),
     ).toEqual(new Set(["DK"]));
     expect(Number(danish.value)).toBeGreaterThan(0);
+    expect(danish.rows?.hidden_columns).toContain("Order created timestamp");
     const none = await read(limited([]), ORDER_COUNT);
     expect(none.rows?.listed ?? 0).toBe(0);
   });

@@ -167,6 +167,7 @@ function rowsOf(
             fields,
           })),
           relationships: [],
+          row_scoped: false,
           truncated: false,
         }),
       definitionHidden: (_principal, { metrics }) =>

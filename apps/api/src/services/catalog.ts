@@ -432,6 +432,8 @@ export type RowSchema = {
     }[];
   }[];
   relationships: RelationshipAnswer[];
+  /** Whether row rules narrow the dataset: only a declared false says they do not. */
+  row_scoped: boolean;
   truncated: boolean;
 };
 
@@ -1304,6 +1306,12 @@ function catalogService(
                 ),
               })),
               relationships,
+              row_scoped: !(
+                typeof row.attrs === "object" &&
+                row.attrs !== null &&
+                "row_scoped" in row.attrs &&
+                row.attrs.row_scoped === false
+              ),
               truncated,
             };
             return { answer, id: row.id, dataset: name, rows: 1 };

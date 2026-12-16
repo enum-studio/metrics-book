@@ -80,6 +80,7 @@ function lay(
   part: Partial<RowList> & { model: string },
   models = MODELS,
   filtered = "days.day",
+  row_scoped = false,
 ) {
   const schema = {
     models: Object.entries(models).map(([name, fields]) => ({
@@ -88,6 +89,7 @@ function lay(
       fields,
     })),
     relationships: joins,
+    row_scoped,
     truncated: false,
   } as unknown as RowSchema;
   const definition = {
@@ -231,6 +233,26 @@ describe("the columns of a list", () => {
     // Who may see the tag gets the column.
     const clear = { name: "pay", description: null, masked: false } as const;
     expect(namesRows(field("pay_total", { ...pay, tags: [clear] }))).toBe(true);
+  });
+
+  it("leaves out a time of day under row rules, and dates rows by the day", () => {
+    const models = {
+      ...MODELS,
+      orders: [
+        key("order_id"),
+        day("created"),
+        field("paid_at", { type: "datetime" }),
+      ],
+    };
+    const part = { model: "orders" };
+    expect(fieldsOf(lay(part, models))).toContain("orders.paid_at");
+    const ruled = lay(part, models, "days.day", true);
+    expect(fieldsOf(ruled)).toEqual([
+      "orders.order_id",
+      "orders.created",
+      "= sales",
+    ]);
+    expect(ruled?.hidden).toEqual(["paid_at"]);
   });
 
   it("leaves out a field that is locked until its tag is declared", () => {

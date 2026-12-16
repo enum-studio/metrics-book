@@ -222,6 +222,10 @@ export function layOut(
   const key = keyField === null ? undefined : fields.get(keyField);
   if (keyField === null || key === undefined) return null;
 
+  // anfra writes a time of day with a function the row rule proof does not
+  // read, and one such column would refuse the whole list.
+  const listable = (field: Field) =>
+    namesRows(field) && !(schema.row_scoped && field.type === "datetime");
   const names = new Set<string>();
   const alias = (wanted: string) => {
     let name = wanted;
@@ -271,7 +275,7 @@ export function layOut(
     const date =
       period && periodField(period.field, part.model, schema.relationships);
     const field = date ? fields.get(date) : undefined;
-    if (date && field && !taken.has(date) && namesRows(field)) {
+    if (date && field && !taken.has(date) && listable(field)) {
       taken.add(date);
       columns.push(columnOf(field, date, "date"));
     }
@@ -310,7 +314,7 @@ export function layOut(
     const at = `${source}.${each}`;
     const field = fields.get(at);
     if (field === undefined || taken.has(at)) continue;
-    if (!joined || !namesRows(field)) {
+    if (!joined || !listable(field)) {
       hidden.push(field.label ?? field.name);
       continue;
     }

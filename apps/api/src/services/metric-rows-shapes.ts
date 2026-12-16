@@ -167,8 +167,8 @@ export const rowsAnswer = z.object({
         }),
       ),
       /**
-       * Columns left out: their mask cannot name a row, or they would be
-       * joined on a masked field.
+       * Columns left out: their mask cannot name a row, they would be joined
+       * on a masked field, or they are a time of day under row rules.
        */
       hidden_columns: z.array(z.string()),
       records: z.array(z.array(z.union([z.string(), z.boolean(), z.null()]))),
