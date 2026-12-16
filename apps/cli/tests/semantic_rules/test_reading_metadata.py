@@ -73,7 +73,7 @@ def test_reading_tags_appear_at_most_once(tmp_path: Path, tag: str) -> None:
         ("\n**Also called:** [[number_of_orders]]", "semantic.section_aliases"),
         ("\n**Short name:** Orders, Buys", "semantic.section_short_name"),
         ("\n**Short name:** [[number_of_orders]]", "semantic.section_short_name"),
-        (f"\n**Short name:** {'O' * 41}", "semantic.section_short_name"),
+        (f"\n**Short name:** {'O' * 31}", "semantic.section_short_name"),
         # The api refuses a label with a character nobody sees.
         ("\n**Short name:** Or\u00adders", "semantic.section_short_name"),
         ("\n**Also called:** Buys\n**Short name:** Orders", "semantic.section_form"),

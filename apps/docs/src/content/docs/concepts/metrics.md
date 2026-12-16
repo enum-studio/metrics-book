@@ -82,7 +82,9 @@ A label says exactly what a number is, so it can be too long for a tile. Add a *
 - A metric without a short name shows its label, as before.
 - A page's own `label:` replaces the short name on that page.
 - Queries, filters, page addresses and CSV headings keep the metric's key, so a new short name breaks nothing.
-- A short name is one plain name of at most 40 characters. `mb check` refuses a short name that another metric has as its short name, label, key or alias.
+- A short name is one plain name of at most 30 characters. `mb check` refuses a short name that another metric has as its short name, label, key or alias.
+- Short names are compared without case, spaces or a last s, so "Visit" and "Visits" are one name.
+- The same metric key in two datasets is one number, so both may have the same short name.
 
 `mb check` checks section order, links, tags and naming. When another metric shares a word of the label, **When to use** must link at least one of those metrics with `[[metric_key]]`. **Formula** must link every metric referenced by bare key in the AQL. Keep aliases in **Also called**. A name points at one metric, so `mb check` refuses an alias that another visible metric has as its alias, label or key. The same holds between fields. `mb fmt` moves a legacy "Also called ..." sentence from **Definition** into that section.
 

@@ -49,7 +49,7 @@ OPTIONAL_LINES = (
     "Read it by",
 )
 # Counted in characters: a tile's label and a table's heading hold it on a phone.
-SHORT_NAME_MAX = 40
+SHORT_NAME_MAX = 30
 READING_SECTIONS = (
     "Why it matters",
     "Caveats",
@@ -655,6 +655,13 @@ def same_name(name: str) -> str:
     return unicodedata.normalize("NFKC", name).casefold().strip()
 
 
+def same_short_name(name: str) -> str:
+    """What a short name and another name share when people read them as one on a
+    page: as same_name, and no space or last s tells them apart either."""
+    key = "".join(same_name(name).split())
+    return key.removesuffix("s") or key
+
+
 def dimension_aliases(text: str) -> list[str]:
     """The other names a dimension's description gives it on its **Aliases:** line.
     What stands below the line is prose, and `None` is no name."""
@@ -673,12 +680,16 @@ def shared_name_problems(
     that points at two of the metrics or two of the dimensions people can see: both
     write it, or it is the other's label or key. Two datasets that write one
     dimension of a model write the same field, as the catalog reads it. A hidden
-    metric's short name counts too, since a page can show the metric."""
+    metric's short name counts too, since a page can show the metric.
+
+    A short name is compared more loosely than the others, and one metric key in two
+    datasets is one number, so both may have the same short name."""
     metrics = line == "Also called"
     # Who keeps a name several have: its label or key, then its short name.
     ranks = {"name": 0, "label": 0, "Short name": 1, line: 2}
-    # Each name as written, then every field that has it and as what.
-    holders: dict[str, tuple[str, dict[str, tuple[AmlField, str]]]] = {}
+    # Every field that has a name, as what, and how it writes the name.
+    holders: dict[str, dict[str, tuple[AmlField, str, str]]] = {}
+    loose: dict[str, dict[str, tuple[AmlField, str, str]]] = {}
     for field in fields:
         text = field.description or ""
         short = [(metric_short_name(text) or "", "Short name")] if metrics else []
@@ -695,19 +706,41 @@ def shared_name_problems(
         )
         for name, how in names:
             if key := same_name(name):
-                held = holders.setdefault(key, (name, {}))[1]
-                held.setdefault(_qualified(field), (field, how))
+                entry = (field, how, name)
+                holders.setdefault(key, {}).setdefault(_qualified(field), entry)
+                loose.setdefault(same_short_name(name), {}).setdefault(
+                    _qualified(field), entry
+                )
+    short_groups = {
+        key: held
+        for key, held in loose.items()
+        if any(how == "Short name" for _, how, _ in held.values())
+    }
+    groups = [
+        held
+        for held in short_groups.values()
+        if len({field.name for field, _, _ in held.values()}) > 1
+    ] + [
+        held
+        for key, held in holders.items()
+        if same_short_name(key) not in short_groups
+    ]
     kind = "metric" if metrics else "field"
-    for name, held in holders.values():
-        best = min(ranks[how] for _, how in held.values())
-        if len(held) < 2 or all(ranks[how] == 0 for _, how in held.values()):
+    for held in groups:
+        name = next(iter(held.values()))[2]
+        best = min(ranks[how] for _, how, _ in held.values())
+        if len(held) < 2 or all(ranks[how] == 0 for _, how, _ in held.values()):
             continue
-        owners = [key for key, (_, how) in held.items() if ranks[how] == best]
+        owners = [key for key, (_, how, _) in held.items() if ranks[how] == best]
+        borrowed: dict[tuple[str, str], list[str]] = {}
+        for key, (_, how, written) in held.items():
+            if ranks[how] > best:
+                borrowed.setdefault((how, written), []).append(key)
         suggestions = [
-            f"Remove {name!r} from **{how}:** of " + ", ".join(borrowing)
-            for how in ("Short name", line)
-            if ranks[how] > best
-            and (borrowing := [key for key, (_, as_) in held.items() if as_ == how])
+            f"Remove {written!r} from **{how}:** of " + ", ".join(keys)
+            for (how, written), keys in sorted(
+                borrowed.items(), key=lambda each: ranks[each[0][0]]
+            )
         ]
         if best and len(owners) > 1:
             shown = "Short name" if best == ranks["Short name"] else line
@@ -719,11 +752,12 @@ def shared_name_problems(
             )
         suggestion = "; ".join(suggestions)
         listed = ", ".join(
-            f"{key} ({field.path.relative_to(root.parent)}:{field.start_line}, {how})"
-            for key, (field, how) in held.items()
+            f"{key} ({field.path.relative_to(root.parent)}:{field.start_line}, {how}"
+            + (")" if same_name(written) == same_name(name) else f" {written!r})")
+            for key, (field, how, written) in held.items()
         )
         # The first that has to change: one that borrows it, else any that writes it.
-        first, how = next(
+        first, how, _ = next(
             (entry for entry in held.values() if ranks[entry[1]] > best),
             held[owners[0]],
         )

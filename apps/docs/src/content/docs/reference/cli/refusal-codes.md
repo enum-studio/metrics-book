@@ -1365,7 +1365,7 @@ Metric reading metadata refuses these forms:
 | semantic.section_form | Write nonempty sections once, in their documented order. |
 | semantic.section_generated | Remove the section because it is generated. |
 | semantic.section_aliases | Separate plain alias names with commas. |
-| semantic.section_short_name | Write one plain name of at most 40 characters, without a comma or a link. |
+| semantic.section_short_name | Write one plain name of at most 30 characters, without a comma or a link. |
 | semantic.name_shared | Give each **Also called** name to one visible metric in the project, and each of the **Aliases** to one visible field. It may not be another one's label or key either. That holds for fields of the same name on two models too: keep the aliases on one of them, usually the dimension table's. Case, character width and outer spaces do not tell names apart. |
 | semantic.section_comparison | Link a metric in every comparison sentence. |
 | semantic.section_link_unknown | Use an existing dimension or term. The finding suggests the nearest name. |

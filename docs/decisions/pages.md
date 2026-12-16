@@ -427,7 +427,10 @@ full name behind it. The home's key numbers, bridges and drivers take it from
 the catalog's `short_name`.
 
 - It is display text. Queries, sorts, addresses and CSV headings keep the key.
-- `mb check` refuses one that is any other name of another metric. A hidden
+- `mb check` refuses one over 30 characters, or one that is any other name of
+  another metric. It compares them without case, spaces or a last s, because
+  "Visit" and "Visits" on two tiles read as one number. One metric key in two
+  datasets is one number, and may have one short name in both. A hidden
   metric's counts too, because a page can show the metric.
 - The catalog lists it first among the metric's other names, so search and MCP
   find the metric by the word people see.

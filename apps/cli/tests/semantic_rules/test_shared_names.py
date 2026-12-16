@@ -136,7 +136,7 @@ def test_a_name_of_one_visible_metric_passes(
         (
             {"also": "visits"},
             "Also called",
-            "Remove 'Visits' from **Also called:** of web.number_of_sessions",
+            "Remove 'visits' from **Also called:** of web.number_of_sessions",
         ),
         (
             {"label": "Visits"},
@@ -170,6 +170,47 @@ def test_a_short_name_three_metrics_want_is_settled_in_one_answer(
 
     assert "Keep 'Visits' under **Short name:** of one metric" in found.suggestion
     assert "from **Also called:** of web.number_of_pages" in found.suggestion
+
+
+@pytest.mark.parametrize("other", ["Class booking", "ClassBookings", "class  bookings"])
+def test_a_short_name_reads_the_same_without_spaces_or_a_last_s(
+    tmp_path: Path, other: str
+) -> None:
+    (found,) = shared(
+        tmp_path,
+        metric("number_of_bookings", short="Class bookings"),
+        metric("number_of_classes", short=other),
+    )
+
+    assert f"web.number_of_classes (semantic/web.aml:2, Short name {other!r})" in (
+        found.what
+    )
+
+
+def test_names_that_only_search_reads_still_differ_by_a_last_s(tmp_path: Path) -> None:
+    assert not shared(
+        tmp_path, metric("number_of_orders", "buy"), metric("number_of_carts", "buys")
+    )
+
+
+def test_one_metric_in_two_datasets_keeps_one_short_name(tmp_path: Path) -> None:
+    visits = metric("number_of_visits", short="Visits")
+
+    assert not shared(tmp_path, visits, visits)
+
+
+def test_a_third_metric_may_not_take_the_short_name_two_datasets_share(
+    tmp_path: Path,
+) -> None:
+    visits = metric("number_of_visits", short="Visits")
+
+    (found,) = shared(
+        tmp_path, visits, visits + metric("number_of_sessions", short="Visit")
+    )
+
+    assert "web.number_of_sessions (semantic/web.aml:3, Short name 'Visit')" in (
+        found.what
+    )
 
 
 def test_a_short_name_of_its_own_passes(tmp_path: Path) -> None:
