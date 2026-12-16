@@ -115,6 +115,7 @@ function CanDo({
 }) {
   const access = useQuery(personAccessQuery(id));
   // Says which pages every viewer opens, so without it the list is too long.
+  // It is worth a wait, but not its retries: a longer list is still the truth.
   const project = useQuery(accessRolesQuery);
   const { nameOf } = useRoles();
   if (suspended)
@@ -141,7 +142,7 @@ function CanDo({
         )}
       </>
     );
-  if (access.isPending || project.isPending)
+  if (access.isPending || (project.isPending && project.failureCount === 0))
     return <Loading what="what they can do" />;
   if (access.isError) return <Refused error={access.error} />;
   if (access.data.roles.length === 0)

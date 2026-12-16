@@ -1291,6 +1291,14 @@ it("shows what a person can do as the api answers it, and what gives each right"
   });
   await until(() => front().querySelector("[data-loading]") !== null);
   expect(front().querySelector('[aria-label="Rights"]')).toBeNull();
+  // Refused once, it does not hold the answer back while it asks again.
+  act(() => {
+    client
+      .getQueryCache()
+      .find({ queryKey: accessRolesQuery.queryKey })
+      ?.setState({ fetchFailureCount: 1 });
+  });
+  await until(() => front().querySelector('[aria-label="Rights"]') !== null);
   // Every role is explained, so there is nothing left to check.
   expect(button("Check access", front())).toBeUndefined();
 });
