@@ -484,6 +484,40 @@ those fields and keep the same API meaning.
   A relationship to a model AML hides is left out, because the ERD has no
   table to draw it on.
 
+## Agents read the same documentation as people
+
+From 2026-12-16. anfra has the AML field `ai_context` for notes to agents. We
+do not read it. anfra 0.26.0 accepts it on datasets, models, dimensions,
+measures and metrics, and returns it from neither `show` nor `search`. The
+description sections already say what such a note would: 115 of the template's
+116 metrics have "Not the same as" and "Caveats". They are checked by `mb
+check`, redacted for each reader and shown to people, so nothing is said to an
+agent that a person cannot read. A second text could disagree with them.
+
+What was missing is that an agent did not see them when it chose a field:
+
+- `search` and `get_dataset` answer `not_the_same_as` with each metric that has
+  the section, and `search` with each term. The catalog job stores it as its own
+  attribute, as it already did for terms.
+- `get_dataset` answers `details` with each dimension whose description says
+  more than its `summary`: the rest of the text, so nothing is sent twice. In
+  the template, 148 of 268 visible dimensions had text that neither
+  `get_dataset` nor `get_term` gave. A dimension that a dataset's file declares
+  keeps its summary alone: other datasets with the same model see it too, and
+  its text was written for one dataset's readers.
+- "Not for" and "Caveats" stay in `get_metric`. In `get_dataset` they would add
+  about 4,000 characters for the sales dataset, after the choice is made.
+
+Both fields are prose and take the per-name redaction of every other section.
+`mb check` warns on `ai_context` with `semantic.ai_context_unread`, since a note
+there is lost without a word.
+
+Whether this makes agents pick the right metric more often is not measured.
+
+Stops being right when a project needs to tell agents something that would
+mislead or burden a person. Then read `ai_context`, as a project format
+decision (rule 16).
+
 ## A relationship is a node, and lineage does not walk it
 
 The ERD needs the dataset that declares a join, its two fields, its

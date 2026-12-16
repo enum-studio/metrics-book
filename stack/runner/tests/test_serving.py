@@ -136,6 +136,7 @@ def test_on_postgres_anfra_logs_in_as_the_reader_and_its_file_holds_no_password(
     assert result.exit_code == 0, result.output
     assert data_source(anfra_config) == {
         "type": "postgresql",
+        "settings": {"statement_timeout_ms": 30_000},
         "connection": {
             "host": "postgres",
             "port": 5432,

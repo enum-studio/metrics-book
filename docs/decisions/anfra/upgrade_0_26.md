@@ -1,6 +1,6 @@
 # Upgrade anfra to 0.26.0
 
-The image moves from 0.25.1 to 0.26.0, for core 0.5.17. No number moves: the
+The image moves from 0.25.1 to 0.26.0, for core 0.5.16. No number moves: the
 compiler writes the same SQL, byte for byte, for every sample query we compared.
 None of 0.26.0's new switches is turned on: two would stop the one-compile
 path, and the Rust engine gets its own change. The same day anfra's maintainers

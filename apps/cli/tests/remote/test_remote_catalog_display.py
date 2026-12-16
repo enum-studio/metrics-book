@@ -139,6 +139,35 @@ def test_search_preview_preserves_complete_wire_data() -> None:
     )
 
 
+def test_a_dataset_shows_what_tells_its_fields_apart() -> None:
+    dataset = copy.deepcopy(DATASET)
+    metric, dimension = (
+        {
+            "kind": kind,
+            "id": f"{kind}:sales.one",
+            "name": "one",
+            "summary": "One.",
+            "aliases": [],
+            "from_template": False,
+        }
+        for kind in ("metric", "dimension")
+    )
+    dataset.update(
+        metrics=[metric | {"not_the_same_as": "[[two]] adds VAT."}, metric],
+        dimensions=[dimension | {"details": "Null in a shop."}],
+    )
+
+    lines = dataset_text(dataset).splitlines()
+
+    plain = "  metric | metric:sales.one | one | One. | false"
+    assert f"{plain} | not_the_same_as=[[two]] adds VAT." in lines
+    assert plain in lines
+    assert (
+        "  dimension | dimension:sales.one | one | One. | false | "
+        "details=Null in a shop."
+    ) in lines
+
+
 def test_null_fields_and_empty_sections_are_explicit() -> None:
     metric = copy.deepcopy(METRIC)
     metric.update(label=None, summary=None, related_terms=[], reports=[])

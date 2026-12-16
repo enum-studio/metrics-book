@@ -79,6 +79,7 @@ def description_attrs(
             ],
             "definition_text": sections.get("definition", ""),
             "when_to_use": sections.get("when_to_use", ""),
+            "not_the_same_as": sections.get("not_the_same_as", ""),
             "formula": sections.get("formula", ""),
             "summary": sections.get("definition", ""),
         }
