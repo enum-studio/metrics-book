@@ -1107,7 +1107,10 @@ file and grants no read or write operation.
   page's declared actions and requires the host page's transient user activation
   (`navigator.userActivation.isActive`). A call at load receives a refusal
   without posting. A click anywhere on the host page counts as activation,
-  including a click inside the child frame. The host permits one action call
+  including a click inside the child frame. A gesture the host page still
+  holds when a frame is mounted is the click that brought the person there, so
+  the frame's saves and opens are refused until it has lapsed
+  (`reports/report_calls_security_test.ts`). The host permits one action call
   until that activation clears. Pending calls and further calls within the same
   activation receive the same refusal, even after the first call finishes.
   Before it posts, the host asks the person to confirm every hide and every
@@ -1116,6 +1119,9 @@ file and grants no read or write operation.
   every value from the one parsed body it then posts, each isolated against
   text direction. Cancel holds the focus and Confirm takes no press for half a
   second, so the second click of a double click in the frame confirms nothing.
+  A script that has the person click on one spot for longer than that can still
+  place the dialog's Confirm under a click; the dialog dims the page and names
+  the save, and that is the accepted residual.
   The click on Confirm does not free a second save. The api does not ask for
   the step, so it guards against a script, not against a caller of the api.
   The host posts to the existing authenticated actions endpoint, which decides

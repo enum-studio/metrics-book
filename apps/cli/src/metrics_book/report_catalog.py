@@ -1,6 +1,7 @@
 """The reports an api may offer, with their declared audiences and data use."""
 
 import json
+import re
 from collections.abc import Callable
 from pathlib import Path
 
@@ -56,6 +57,8 @@ def report_catalog(
     )
 
     def action(name: str) -> dict[str, object]:
+        if re.fullmatch(r"[a-z][a-z0-9_]*", name) is None:
+            raise AmlReadError(f"{name!r} is not an action's name")
         """A declared action as the host asks a person about it."""
         definition = project_root / "actions" / f"{name}.yml"
         try:

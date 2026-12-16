@@ -29,16 +29,14 @@ function actionBody(value: unknown): ActionBody {
   if (!record(value)) throw new Error("Invalid action input");
   if (typeof value.record_id === "string" && value.hide === true)
     return { record_id: value.record_id, hide: true };
-  if (
-    !record(value.fields) ||
-    !Object.values(value.fields).every((item) => json(item))
-  )
-    throw new Error("Invalid action fields");
-  const fields: Record<string, Json> = {};
-  for (const [key, item] of Object.entries(value.fields)) {
-    if (!json(item)) throw new Error("Invalid action field");
-    fields[key] = item;
-  }
+  if (!record(value.fields)) throw new Error("Invalid action fields");
+  // fromEntries keeps every name a field of its own, `__proto__` included.
+  const fields = Object.fromEntries(
+    Object.entries(value.fields).map(([key, item]): [string, Json] => {
+      if (!json(item)) throw new Error("Invalid action field");
+      return [key, item];
+    }),
+  );
   if (typeof value.entity_key === "string")
     return { entity_key: value.entity_key, fields };
   if (typeof value.record_id === "string")
@@ -60,6 +58,25 @@ function releaseActivation() {
 }
 
 /**
+ * A gesture the host page still holds when a frame is drawn is the click that
+ * brought the person there, not one made in the frame, so a script would save
+ * or open at load with it. Call this when the frame is mounted; the answer
+ * turns true once that gesture has lapsed.
+ */
+export function pastArrival(): () => boolean {
+  // Outside a browser there is no gesture to hold.
+  const held = () =>
+    "userActivation" in navigator && navigator.userActivation.isActive;
+  let arriving = held();
+  const wait = () => {
+    if (held()) requestAnimationFrame(wait);
+    else arriving = false;
+  };
+  if (arriving) requestAnimationFrame(wait);
+  return () => !arriving;
+}
+
+/**
  * Runs one declared action for a script. It takes a click, runs one save at a
  * time, asks the person first where `confirm` says so, and posts to the same
  * action endpoint as every other caller.
@@ -70,6 +87,7 @@ export async function runAction(
   signal: AbortSignal,
   confirm: Confirm | undefined,
   undeclared: () => Error,
+  arrived: () => boolean,
 ) {
   if (
     !record(request) ||
@@ -78,7 +96,7 @@ export async function runAction(
     !actions.includes(request.name)
   )
     throw undeclared();
-  if (actionPending || !navigator.userActivation.isActive)
+  if (actionPending || !arrived() || !navigator.userActivation.isActive)
     throw forbidden(
       "This action requires transient user activation on the page",
     );
@@ -118,6 +136,7 @@ export function pageOpener(
   open: (page: string) => Promise<unknown>,
   links?: unknown,
   holder: "block" | "app" = "block",
+  arrived: () => boolean = () => true,
 ) {
   let opening = false;
   const declared = [
@@ -148,7 +167,7 @@ export function pageOpener(
     )
       throw forbidden(`This page is not declared on the ${holder}`);
     if (opening) throw forbidden("A page is already opening");
-    if (!navigator.userActivation.isActive)
+    if (!arrived() || !navigator.userActivation.isActive)
       throw forbidden(
         "Opening a page requires transient user activation on the page",
       );
@@ -172,6 +191,7 @@ export function appPlugin(app: {
   open: (page: string) => Promise<unknown>;
   confirm: Confirm;
 }): Plugin {
+  const arrived = pastArrival();
   return {
     name: "mb",
     version: "1.0.0",
@@ -180,13 +200,18 @@ export function appPlugin(app: {
         action: {
           frame: true,
           handler: (request: unknown, { signal }) =>
-            runAction(app.actions, request, signal, app.confirm, () =>
-              forbidden("This action is not declared for this app"),
+            runAction(
+              app.actions,
+              request,
+              signal,
+              app.confirm,
+              () => forbidden("This action is not declared for this app"),
+              arrived,
             ),
         },
         open: {
           frame: true,
-          handler: pageOpener(app.link, app.open, app.links, "app"),
+          handler: pageOpener(app.link, app.open, app.links, "app", arrived),
         },
       },
     },

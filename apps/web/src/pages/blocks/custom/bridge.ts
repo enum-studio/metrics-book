@@ -1,6 +1,7 @@
 import { type Plugin } from "../../../reports/host";
 import {
   pageOpener,
+  pastArrival,
   record,
   runAction,
   type Confirm,
@@ -14,6 +15,7 @@ export const runBlockAction = (
   request: unknown,
   signal: AbortSignal,
   confirm?: Confirm,
+  arrived: () => boolean = () => true,
 ) =>
   runAction(
     actions,
@@ -21,6 +23,7 @@ export const runBlockAction = (
     signal,
     confirm,
     () => new Error("This action is not declared on the page"),
+    arrived,
   );
 
 /**
@@ -63,6 +66,7 @@ export function blockPlugin(
     "<",
     "\\u003c",
   );
+  const arrived = pastArrival();
   return {
     name: "block",
     version: "1.0.0",
@@ -74,11 +78,17 @@ export function blockPlugin(
         action: {
           frame: true,
           handler: (request: unknown, { signal }) =>
-            runBlockAction(actions, request, signal, confirm),
+            runBlockAction(actions, request, signal, confirm, arrived),
         },
         open: {
           frame: true,
-          handler: pageOpener(props.inputs?.link, open, props.inputs?.links),
+          handler: pageOpener(
+            props.inputs?.link,
+            open,
+            props.inputs?.links,
+            "block",
+            arrived,
+          ),
         },
       },
       middleware: [

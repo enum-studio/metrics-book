@@ -45,11 +45,24 @@ const SILENT = `<!doctype html><body><script>
   document.body.append(button);
 </script>`;
 
+// A custom block's script, which asks for the same confirm step.
+const BLOCK = `
+  const button = document.createElement("button");
+  button.textContent = "Flag from a block";
+  button.onclick = async () => {
+    try { await Anfra.block.action("flag", {entity_key: "P-3", fields: {}}); console.log("app block: done"); }
+    catch (error) { console.log("app block: " + error.message); }
+  };
+  document.body.append(button);
+`;
+
 const PAGE = `<!doctype html><body><div id="root"></div><script type="module">
   import {createElement, Fragment, useEffect, useRef} from "react";
   import {createRoot} from "react-dom/client";
   import {mountReport} from "/src/reports/host.ts";
   import {appPlugin, noAppCalls} from "/src/reports/calls.ts";
+  import {blockDefinition} from "/src/pages/blocks/custom/index.tsx";
+  import {blockPlugin} from "/src/pages/blocks/custom/bridge.ts";
   import {useActionConfirm} from "/src/reports/action-confirm.tsx";
   const brand = ${JSON.stringify(DEFAULT_NUMBER_BRAND)};
   const actions = [
@@ -64,17 +77,22 @@ const PAGE = `<!doctype html><body><div id="root"></div><script type="module">
   function App() {
     const box = useRef(null);
     const silent = useRef(null);
+    const block = useRef(null);
     const {confirm, dialog} = useActionConfirm(actions);
     useEffect(() => {
       const app = mountReport(box.current, ${JSON.stringify(APP).replaceAll("<", "\\u003c")}, {}, "light", "App", false, brand, undefined,
         appPlugin({actions: actions.map(({name}) => name), link: "stores/[store]", links: ["people/[member]"],
           open: async (page) => { console.log("app opened: " + page); }, confirm}));
       const preview = mountReport(silent.current, ${JSON.stringify(SILENT).replaceAll("<", "\\u003c")}, {}, "light", "Preview", false, brand, undefined, noAppCalls());
-      return () => { app.unmount(); preview.unmount(); };
+      const custom = mountReport(block.current, blockDefinition(${JSON.stringify(BLOCK).replaceAll("<", "\\u003c")}), {}, "light", "Block", false, brand, {plugins: [
+        blockPlugin({filters: {}, parameter: null, width: "full"}, [], ["flag"], [], undefined, confirm),
+      ]});
+      return () => { app.unmount(); preview.unmount(); custom.unmount(); };
     }, [confirm]);
     return createElement(Fragment, null,
       createElement("div", {ref: box, style: {height: 200}}),
       createElement("div", {ref: silent, style: {height: 100}}),
+      createElement("div", {ref: block, style: {height: 100}}),
       dialog);
   }
   createRoot(document.getElementById("root")).render(createElement(App));
@@ -211,6 +229,25 @@ it("lets an HTML app save only what it declares, from a click, after the person 
       "preview: This app declares no link to open",
     );
     expect(posted).toEqual([saved, flagged]);
+    await rest();
+
+    // A block asks too, under either of its names.
+    await page
+      .locator("iframe")
+      .nth(2)
+      .contentFrame()
+      .getByRole("button", { name: "Flag from a block" })
+      .click();
+    await dialog.waitFor();
+    await heard("app confirm disabled: true");
+    expect(posted).toEqual([saved, flagged]);
+    await answer("Confirm");
+    await heard("app block: done");
+    expect(posted).toEqual([
+      saved,
+      flagged,
+      ["/api/v1/actions/flag", { entity_key: "P-3", fields: {} }],
+    ]);
   } finally {
     await browser?.close();
     await vite.close();
