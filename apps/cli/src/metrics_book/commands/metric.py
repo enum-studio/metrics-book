@@ -340,11 +340,15 @@ def _rows_text(data: JsonValue) -> str:
     lines = [f"{cell(metric['name'])}: {literal(data['value'])}"]
     parts = data["parts"]
     assert isinstance(parts, list)
-    if len(parts) > 1:
+    # The rows come to the part's value, which need not be the metric's.
+    if len(parts) > 1 or part["name"] != metric["name"]:
         names = ", ".join(
             cell(each["name"]) for each in parts if isinstance(each, dict)
         )
-        lines.append(f"part: {cell(part['name'])}: {literal(part['value'])} of {names}")
+        lines.append(
+            f"part: {cell(part['name'])} ({cell(part['label'])}): "
+            f"{literal(part['value'])}" + (f" of {names}" if len(parts) > 1 else "")
+        )
     lines.append(f"status: {cell(data['status'])}")
     if isinstance(why, dict):
         lines.append(f"reason: {cell(why['code'])}: {cell(why['message'])}")

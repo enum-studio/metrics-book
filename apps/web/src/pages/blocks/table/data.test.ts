@@ -1184,6 +1184,33 @@ describe("the filters behind one table row", () => {
     expect(filtersOf(rows, {}, "stock")).toEqual([is("shop.product", "p1")]);
   });
 
+  it("compare the keys once for all the cells of an answer", () => {
+    let reads = 0;
+    const rows = ["p1", "p2", "p3"].map((product) => {
+      const read: TableAnswer["rows"][number] = row(null, "new");
+      return Object.defineProperty(read, "shop.product", {
+        get: () => {
+          reads++;
+          return product;
+        },
+      });
+    });
+    const answer: TableAnswer = {
+      rows,
+      key: "shop.product",
+      capped: false,
+      types: {},
+      formats: {},
+      csv: null,
+      data: { columns: [], rows: [] },
+      behind,
+    };
+    for (const each of rows)
+      expect(rowFilters(each, answer, undefined)).toHaveLength(1);
+    // Each key once to compare them, and once for its own filter.
+    expect(reads).toBe(2 * rows.length);
+  });
+
   it("are its key where no other row has it, an empty one included", () => {
     expect(filtersOf([row("p1", ""), row("p2", "")])).toEqual([
       is("shop.product", "p1"),

@@ -6,7 +6,9 @@ import {
   describeParts,
   exposes,
   type Field,
+  hiddenFilter,
   layOut,
+  namesRows,
 } from "./metric-rows-layout.js";
 import type { RowList } from "./metric-rows-plan.js";
 import type { RowsFilter } from "./metric-rows-shapes.js";
@@ -26,6 +28,7 @@ const field = (name: string, rest: Partial<Field> = {}): Field => ({
   type: "text",
   hidden: false,
   primary_key: false,
+  calculated: false,
   tags: [],
   locked: false,
   ...rest,
@@ -126,6 +129,8 @@ const SUM: RowList = {
   of: null,
   reads: [],
   pins: [],
+  ignores: [],
+  conditions: [],
 };
 const fieldsOf = (laid: ReturnType<typeof lay>) =>
   laid?.columns.map((column) => column.field ?? `= ${column.aql}`);
@@ -180,6 +185,31 @@ describe("the columns of a list", () => {
     expect(fieldsOf(laid)).toContain("orders.email");
     expect(fieldsOf(laid)).not.toContain("orders.birth_year");
     expect(laid?.hidden).toEqual(["birth_year"]);
+  });
+
+  it("leaves out a masked field that is worked out, which may be a total", () => {
+    const pay = { calculated: true, tags: [tag("sha256", "pay")] };
+    const models = {
+      ...MODELS,
+      orders: [
+        key("order_id"),
+        field("pay_total", pay),
+        field("initials", { calculated: true }),
+      ],
+    };
+    const laid = lay({ model: "orders" }, models);
+    expect(fieldsOf(laid)).not.toContain("orders.pay_total");
+    expect(fieldsOf(laid)).toContain("orders.initials");
+    expect(laid?.hidden).toEqual(["pay_total"]);
+    // As the thing a distinct count lists, it names no row either.
+    const counted = lay(
+      { model: "orders", how: "distinct", counted: "orders.pay_total" },
+      models,
+    );
+    expect(counted && namesRows(counted.key)).toBe(false);
+    // Who may see the tag gets the column.
+    const clear = { name: "pay", description: null, masked: false } as const;
+    expect(namesRows(field("pay_total", { ...pay, tags: [clear] }))).toBe(true);
   });
 
   it("leaves out a field that is locked until its tag is declared", () => {
@@ -265,7 +295,65 @@ describe("what a list would give away", () => {
   });
 });
 
+describe("the filters a caller sends", () => {
+  it("pick no rows by a masked or a locked field, whatever they ask of it", () => {
+    const fields = new Map([
+      ["staff.salary", field("salary", { tags: [tag("null", "pay")] })],
+      ["staff.left", field("left", { locked: true })],
+      ["staff.hired", field("hired", { type: "date", tags: [tag("year")] })],
+      ["staff.team", field("team")],
+    ]);
+    const filter = (at: string): RowsFilter => ({
+      field: at,
+      operator: "is_not_null",
+    });
+    const team = filter("staff.team");
+    expect(hiddenFilter([], fields)).toBeNull();
+    expect(hiddenFilter([team], fields)).toBeNull();
+    expect(hiddenFilter([team, filter("staff.salary")], fields)).toMatchObject({
+      tag: { name: "pay" },
+    });
+    expect(hiddenFilter([filter("staff.left")], fields)).toEqual({ tag: null });
+    expect(
+      hiddenFilter(
+        [
+          {
+            field: "staff.hired",
+            operator: "between",
+            values: ["2026-08-01", "2026-08-31"],
+          },
+        ],
+        fields,
+      ),
+    ).toMatchObject({ tag: { name: "pii" } });
+  });
+});
+
 describe("the parts of a number", () => {
+  it("names a single part apart from its metric, and says what it is of its field", () => {
+    const named = (part: Partial<RowList>, label: string | null = null) =>
+      describeParts(
+        [{ ...SUM, name: null, ...part }],
+        {
+          models: [{ name: "lines", fields: [{ name: "sales", label }] }],
+        } as unknown as ShowDataset,
+        new Map([["lines.amount", field("amount", { label: "Amount" })]]),
+        { name: "sales", label: "Sales", format: null },
+      ).map((each) => [each.name, each.label]);
+    expect(named({ how: "lowest", reads: ["lines.amount"] })).toEqual([
+      ["amount", "Lowest of Amount"],
+    ]);
+    expect(named({ how: "count", of: "lines.amount" })).toEqual([
+      ["amount", "Count of Amount"],
+    ]);
+    // sales = lines.sales / 1000: the part's name is never the metric's.
+    expect(named({ name: "lines.sales" }, "Line sales")).toEqual([
+      ["sales_2", "Line sales"],
+    ]);
+    expect(named({ name: "lines.sales" })).toEqual([["sales_2", "sales"]]);
+    expect(named({ name: "sales" })).toEqual([["sales", "Sales"]]);
+  });
+
   it("names a part that has no list by the metric it reads", () => {
     const named = describeParts(
       [

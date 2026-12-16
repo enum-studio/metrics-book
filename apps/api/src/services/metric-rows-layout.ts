@@ -2,7 +2,7 @@ import type { ShowDataset, ShowField } from "../semantic/types.js";
 import type { RowSchema } from "./catalog.js";
 import type { PolicyTagNote } from "./catalog-shapes.js";
 import { GROUPABLE_MASKS } from "./masking.js";
-import type { Part, RowList } from "./metric-rows-plan.js";
+import type { How, Part, RowList } from "./metric-rows-plan.js";
 import type { RowsAnswer, RowsFilter } from "./metric-rows-shapes.js";
 
 /**
@@ -20,9 +20,32 @@ export type Column = NonNullable<RowsAnswer["rows"]>["columns"][number] & {
 export const maskOf = (tags: readonly PolicyTagNote[]) =>
   tags.find((tag) => tag.masked && !GROUPABLE_MASKS.has(tag.mask)) ??
   tags.find((tag) => tag.masked);
-/** Whether equal rows stay equal under the field's mask, so it can name a row. */
-export const namesRows = ({ tags, locked }: Field) =>
-  !locked && tags.every((tag) => !tag.masked || GROUPABLE_MASKS.has(tag.mask));
+/**
+ * Whether equal rows stay equal under the field's mask, so it can name a row.
+ * A masked field that is worked out never does: it may hold a total over the
+ * masked column, which a query shows in the clear under `aggregates: allowed`,
+ * and the catalog does not say which ones do.
+ */
+export const namesRows = ({ tags, locked, calculated }: Field) =>
+  !locked &&
+  tags.every(
+    (tag) => !tag.masked || (!calculated && GROUPABLE_MASKS.has(tag.mask)),
+  );
+/**
+ * The filter a caller may not pick rows by, with its tag, or null when there is
+ * none. A lock hides a field without a tag to name.
+ */
+export function hiddenFilter(
+  filters: readonly RowsFilter[],
+  fields: ReadonlyMap<string, Field>,
+): { tag: PolicyTagNote | null } | null {
+  for (const filter of filters) {
+    const field = fields.get(filter.field);
+    const tag = field && maskOf(field.tags);
+    if (tag !== undefined || field?.locked) return { tag: tag ?? null };
+  }
+  return null;
+}
 
 export type Named = {
   name: string;
@@ -31,7 +54,20 @@ export type Named = {
   part: Part;
 };
 
-/** The parts as a reader knows them: by the metric or measure they are. */
+/** What a part no metric names is of the field it reads; a sum is the field's own. */
+const OF: Partial<Record<How, string>> = {
+  count: "Count of",
+  distinct: "Distinct count of",
+  average: "Average of",
+  median: "Median of",
+  lowest: "Lowest of",
+  highest: "Highest of",
+};
+
+/**
+ * The parts as a reader knows them: by the metric or measure they are. Only
+ * the metric itself has the metric's name, so a caller can tell the two apart.
+ */
 export function describeParts(
   parts: readonly Part[],
   definition: ShowDataset,
@@ -46,7 +82,7 @@ export function describeParts(
     ),
     ...(definition.metrics ?? []).map((field) => [field.name, field] as const),
   ]);
-  const used = new Set<string>();
+  const used = new Set([metric.name]);
   return parts.map((part, index) => {
     if (part.name === metric.name)
       return {
@@ -72,9 +108,15 @@ export function describeParts(
     for (let count = 2; used.has(name); count++)
       name = `${base}_${String(count)}`;
     used.add(name);
+    const source = field ?? measured;
+    const label = source?.label ?? source?.name ?? `Part ${String(index + 1)}`;
+    const of =
+      field === undefined && measured !== undefined && part.kind === "list"
+        ? OF[part.how]
+        : undefined;
     return {
       name,
-      label: field?.label ?? measured?.label ?? `Part ${String(index + 1)}`,
+      label: of === undefined ? label : `${of} ${label}`,
       format: typeof field?.format === "string" ? field.format : null,
       part,
     };
@@ -90,8 +132,10 @@ export function describeParts(
  * and three readings have to agree that it is nothing masked:
  * - `behind`, from the plan anfra compiled and the api proved: the masked tags
  *   on the columns whose values reach the number, and those of a measure or
- *   metric it names that sit on no column. The proof itself refuses a number
- *   whose condition is on a masked column, whoever wrote the condition.
+ *   metric it names that sit on no column. The proof refuses a condition on a
+ *   masked column itself, whoever wrote it. It lets a condition on a total over
+ *   one pass where the tag's `aggregates` allow that total, so it does not
+ *   speak for the caller's filters: metric-rows.ts checks each of those.
  * - the tags the catalog gives each field the definition names, in its value
  *   and in its conditions. A field there carries the tags of everything it is
  *   worked out from, or every tag of its model where that cannot be told.

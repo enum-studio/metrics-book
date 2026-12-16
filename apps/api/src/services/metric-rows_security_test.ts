@@ -44,6 +44,9 @@ const DAY = "dim_ecommerce_high_level__dates.calendar_date";
 const NET_SALES = `${dataset}.total_net_sales_excl_vat`;
 const ORDER_COUNT = `${dataset}.number_of_orders`;
 const CUSTOMER_COUNT = "ecommerce_customers.number_of_ordering_customers";
+const COHORTS = "fct_ecommerce_high_level__cohort_months";
+/** A dataset dimension written as a measure | dimensionalize(the cohort). */
+const COHORT_TOTAL = "cohort_net_sales_in_month_zero_excl_vat_eur";
 const AUGUST = { from: "2026-08-01", to: "2026-08-31" };
 
 let fixture: Awaited<ReturnType<typeof alertFixture>>;
@@ -158,6 +161,8 @@ async function tag(
 function service(
   rowRules: (name: string) => readonly RowRule[] = () => [],
   audit: AuditLog = fixture.audit,
+  /** A hidden dimension this project shows, which anfra's answer then lists. */
+  shown?: { model: string; name: string },
 ) {
   const asked: string[] = [];
   const counted = eachRun(engine, (run, principal, input, onBatch) => {
@@ -196,7 +201,34 @@ function service(
       catalog: serving,
       reports: { visibleReportIds: () => Promise.resolve([]) },
     }),
-    queries,
+    queries: {
+      queryDataset: (...sent) => queries.queryDataset(...sent),
+      definitionOf: async (name, signal) => {
+        const definition = await queries.definitionOf?.(name, signal);
+        return (
+          definition && {
+            ...definition,
+            models: definition.models?.map((model) =>
+              model.name === shown?.model
+                ? {
+                    ...model,
+                    fields: [
+                      ...model.fields.filter(({ name }) => name !== shown.name),
+                      {
+                        fqn: `${model.fqn}.${shown.name}`,
+                        name: shown.name,
+                        role: "dimension" as const,
+                        type: "number",
+                        hidden: false,
+                      },
+                    ],
+                  }
+                : model,
+            ),
+          }
+        );
+      },
+    },
     links: {
       mint: () => Promise.resolve({ url: "/csv", expiresAt: "2026-12-17" }),
     },
@@ -561,6 +593,98 @@ describe("a masked value is never told", () => {
     expect(asked).toHaveLength(1);
     expect(await read(reader(), NET_SALES)).toMatchObject({
       status: "adds_up",
+    });
+  });
+
+  it("gives no list picked by a total over a masked column, which a query may be", async () => {
+    // `aggregates: allowed` opens the total, and the proof lets a filter on it
+    // pass. One order's total of one line is that line's value.
+    await tag(`${LINES}.net_sales_excl_vat_eur`, {
+      mask: "null",
+      aggregates: "allowed",
+    });
+    const total = `${LINES}.total_net_sales_before_refunds_excl_vat`;
+    for (const filter of [
+      { field: total, operator: "is", values: [100] },
+      { field: total, operator: "is_not_null" },
+    ]) {
+      const { read, asked } = service();
+      const answer = await read(viewer(), ORDER_COUNT, {
+        ...AUGUST,
+        filters: [filter],
+      });
+      expect(answer).toMatchObject({
+        status: "none",
+        rows: null,
+        reason: { code: "conditional" },
+      });
+      // Only the number was asked for.
+      expect(asked).toHaveLength(1);
+    }
+    // On the column itself the filter is refused as a masked one.
+    expect(
+      await service().read(viewer(), ORDER_COUNT, {
+        ...AUGUST,
+        filters: [
+          {
+            field: `${LINES}.net_sales_excl_vat_eur`,
+            operator: "is",
+            values: [100],
+          },
+        ],
+      }),
+    ).toMatchObject({
+      status: "none",
+      value: null,
+      rows: null,
+      reason: { code: "masked_filter", tag: { name: "pii" } },
+    });
+  });
+
+  describe("a dimension that holds a total over a masked column", () => {
+    const METRIC = "ecommerce_customers.cohort_retention_rate";
+    const field = `${COHORTS}.${COHORT_TOTAL}`;
+    const shown = { model: COHORTS, name: COHORT_TOTAL };
+    const open = () => service(undefined, undefined, shown);
+    beforeEach(async () => {
+      await tag(`${COHORTS}.net_sales_excl_vat_eur`, {
+        mask: "sha256_number",
+        aggregates: "allowed",
+      });
+      // The catalog sync gives it the tag of what its measure reads.
+      await patch(`dimension:${field}`, { policy_tags: ["pii"] });
+    });
+
+    it("is left out of the columns, and shown to who may see it", async () => {
+      const fieldsOf = async (who: Principal) =>
+        (await open().read(who, METRIC, {})).rows?.columns.map(
+          ({ field }) => field,
+        );
+      expect(await fieldsOf(reader())).toContain(field);
+      const columns = await fieldsOf(viewer());
+      expect(columns?.length).toBeGreaterThan(0);
+      expect(columns).not.toContain(field);
+    });
+
+    it("gives no list where its definition does not say it is worked out", async () => {
+      await patch(`dimension:${field}`, {
+        aql: `{{ #SOURCE.${COHORT_TOTAL} }}`,
+      });
+      expect(await open().read(viewer(), METRIC, {})).toMatchObject({
+        status: "none",
+        rows: null,
+        reason: { code: "masked_value", tag: { name: "pii" } },
+      });
+    });
+
+    it("picks no rows as a filter", async () => {
+      const filters = [{ field, operator: "is_not_null" }];
+      expect(await open().read(viewer(), METRIC, { filters })).toMatchObject({
+        status: "none",
+        value: null,
+        rows: null,
+        reason: { code: "masked_filter", tag: { name: "pii" } },
+      });
     });
   });
 

@@ -17,7 +17,7 @@ export function getMetricRows(server: McpServer, context: ToolContext) {
     "get_metric_rows",
     {
       description:
-        "List the rows behind one number of a metric: send the filters the number was read with, the period included. status says whether the rows add up to it; when it is differs or none, reason says why, and the rows must not be presented as the number's. A ratio is listed one part at a time: choose with part. Rows come largest first, up to 50,000; read later pages with get_query_page and rows.result_id, or download rows.csv_url into your workspace.",
+        "List the rows behind one number of a metric: send the filters the number was read with, the period included. status says whether the rows add up to part.value; when it is differs or none, reason says why, and the rows must not be presented as the number's. part is the metric itself, or under another name one of the parts the number is worked out from, such as the sales of a ratio: say which, and choose with part. Rows come largest first, up to 50,000; read later pages with get_query_page and rows.result_id, or download rows.csv_url into your workspace.",
       inputSchema: metricRowsInput,
       annotations: ANNOTATIONS,
     },

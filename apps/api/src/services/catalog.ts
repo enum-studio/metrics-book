@@ -403,6 +403,9 @@ export type MetricEdges = {
   }[];
 };
 
+/** A dimension's definition that is one column of its model's own table. */
+const PLAIN_COLUMN = /^\s*\{\{\s*#SOURCE\.("?)\w+\1\s*\}\}\s*$/u;
+
 /**
  * What a list of rows is planned from (metric-rows.ts): every model's fields,
  * the hidden ones too, since a row's key or the key of what it points at often
@@ -419,6 +422,8 @@ export type RowSchema = {
       type: string | null;
       hidden: boolean;
       primary_key: boolean;
+      /** Worked out by its definition, which may hold a total, and no plain column. */
+      calculated: boolean;
       tags: PolicyTagNote[];
       /** Locked for everyone until the project declares the tag in git. */
       locked: boolean;
@@ -1294,6 +1299,9 @@ function catalogService(
                     type: attrs.type,
                     hidden: attrs.hidden,
                     primary_key: attrs.primary_key,
+                    // Without a definition anfra reads the column of its name.
+                    calculated:
+                      attrs.aql !== null && !PLAIN_COLUMN.test(attrs.aql),
                     tags:
                       notes(attrs.policy_tags, attrs.policy_tags_unfit) ?? [],
                     locked:

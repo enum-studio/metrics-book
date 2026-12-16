@@ -42,6 +42,10 @@ export type RowList = {
    * on every row, so the rows are those of the same number without that step.
    */
   number: string;
+  /** The fields whose filters `of_all` leaves out; null where it may be any field. */
+  ignores: string[] | null;
+  /** Every field the value's own conditions name. */
+  conditions: string[];
   /** The governed metric or measure this is, when it is one whole. */
   name: string | null;
   /** The plain field whose empty rows add nothing, when there is one. */
@@ -459,6 +463,8 @@ export function planRows(
       counted: how === "distinct" && !isKey ? field : null,
       aql,
       number: aql,
+      ignores: [],
+      conditions: [],
       name: null,
       present: isKey ? null : how === "sum" ? null : field,
       of: counts ? field : null,
@@ -499,6 +505,22 @@ export function planRows(
         (name in NO_LIST && NO_LIST[name] !== "conditional"),
     ) || namesIn(node).some((name) => texts.has(name));
 
+  /** The fields whose filters an `of_all` leaves out, or null where it may be any. */
+  const ignoredBy = (call: Call, text: string): string[] | null => {
+    const named: string[] = [];
+    for (const { label, node } of call.args) {
+      const written = text.slice(node.from, node.to);
+      // Its filters stay, and only the grain widens.
+      if (label === "keep_filters" && written === "true") return [];
+      if (label === "keep_filters" && written === "false") continue;
+      // A whole model takes filters on other models with it.
+      if (label !== null || node.kind !== "name" || !node.name.includes("."))
+        return null;
+      named.push(node.name);
+    }
+    return named.length === 0 ? null : named;
+  };
+
   const piped = (part: Part, call: Call, text: string): Part => {
     const step = text.slice(call.from, call.to);
     // A pipe takes everything before it, so a sum of two keeps its brackets.
@@ -506,13 +528,19 @@ export function planRows(
     if (part.kind === "none") return { ...part, aql, name: null };
     const where = call.name === "where";
     const number = `(${part.number}) | ${step}`;
-    if (call.name === "of_all") return { ...part, number, name: null };
+    if (call.name === "of_all") {
+      const ignored = ignoredBy(call, text);
+      const ignores =
+        ignored && part.ignores && unique([...part.ignores, ...ignored]);
+      return { ...part, number, ignores, name: null };
+    }
     const pins = where ? pinsOf(call, text) : [];
-    let reads = part.reads;
+    let { reads, conditions } = part;
     if (where) {
       const fields = placed(call.args.map((arg) => arg.node));
       if (fields === null) return none("not_modelled", aql);
       reads = unique([...reads, ...fields]);
+      conditions = unique([...conditions, ...fields]);
       // Only a latest or earliest value alone is one the rows can be held to.
       if (call.args.filter((arg) => totals(arg.node)).length > pins.length)
         return none("conditional", aql);
@@ -523,6 +551,7 @@ export function planRows(
       number,
       name: null,
       reads,
+      conditions,
       pins: [
         ...part.pins.map((pin) => ({ ...pin, aql: `${pin.aql} | ${step}` })),
         ...pins,
@@ -555,6 +584,9 @@ export function planRows(
         name: null,
         present: null,
         of: null,
+        conditions: unique(
+          lists.flatMap((shape) => (additive(shape) ? shape.conditions : [])),
+        ),
         // A count in a sum is read like any other value.
         reads: unique(
           lists.flatMap((shape) =>
@@ -656,7 +688,11 @@ export function planRows(
   const shape = named(metric, 0);
   const metrics = [...opened];
   if (shape.kind === "constant")
-    return { kind: "whole", part: none("not_modelled", metric), metrics };
+    return {
+      kind: "whole",
+      part: { ...none("not_modelled", metric), name: metric },
+      metrics,
+    };
   if (shape.kind !== "parts") return { kind: "whole", part: shape, metrics };
   // A metric divided by itself over another period, and the like, names one
   // part twice. It is listed once.

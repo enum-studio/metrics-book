@@ -66,7 +66,7 @@ assigned on the metric. Reassigning the metric updates who receives future alert
 | `differs` | the rows do not come to the number; `reason` says why |
 | `none` | no list; `reason` says why and what would open it |
 
-Do not present the rows of a `differs` or `none` answer as the number's own. A ratio has one list per part: `parts` names them and `part` chooses one. Pages default to 100 rows; continue with `get_query_page` and `rows.result_id`, or download `rows.csv_url`.
+Do not present the rows of a `differs` or `none` answer as the number's own. A ratio has one list per part: `parts` names them and `part` chooses one. The rows come to `part.value`, which is not the metric's own `value` where `part.name` is another name, as for `1 - avg(orders.discount)`. Pages default to 100 rows; continue with `get_query_page` and `rows.result_id`, or download `rows.csv_url`.
 
 Search returns small anchors with names, summaries, aliases, scores and template provenance. It defaults to 10 hits, with a maximum of 50. REST takes comma-separated `kinds` and textual booleans; MCP uses arrays and booleans. The kind `page` finds reports by title and by the question, decision and action of their `about:`; only Pages you may open are searched, by words alone.
 

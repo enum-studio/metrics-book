@@ -153,6 +153,7 @@ it("asks for the number's own period and filters, and shows its count and CSV", 
   expect(text()).toContain("Channel: Web · 2 rows");
   expect(text()).toContain("A-1");
   expect(text()).not.toContain("do not add up");
+  expect(shown()?.querySelector("[data-rows-part]")).toBeNull();
   expect(shown()?.querySelector("a[download]")?.getAttribute("href")).toBe(
     ROWS.csv_url,
   );
@@ -210,6 +211,44 @@ it("shows no rows and no CSV where the reader may not see them, with what opens 
   expect(text()).toContain("Ask for a role that may see pii.");
   expect(text()).toContain("Points to a person.");
   expect(shown()?.querySelector("a[download], table")).toBeNull();
+});
+
+it("shows the one part a metric is worked out from, with the value its rows come to", async () => {
+  const label = "Average of Discount";
+  const worked = {
+    ...ANSWER,
+    value: "0.85",
+    metric: { ...ANSWER.metric, name: "kept", format: "0.00" },
+    parts: [{ name: "discount", label, listed: true }],
+    part: {
+      ...ANSWER.part,
+      name: "discount",
+      label,
+      format: "0.00",
+      value: "0.15",
+      how: "average" as const,
+    },
+    status: "summary" as const,
+  };
+  const average = await panel(() => worked);
+  expect(average.text()).toContain("0.85");
+  expect(average.text()).toContain(`${label}0.15 · 2 rows`);
+  expect(average.text()).toContain(`${label} is the average of these rows.`);
+  expect(average.text()).not.toContain("The number");
+  expect(average.shown()?.querySelector("[role=tablist], select")).toBeNull();
+  act(() => root?.unmount());
+  const differs = await panel(() => ({
+    ...worked,
+    status: "differs",
+    reason: {
+      code: "does_not_add_up",
+      message: "Why.",
+      suggestion: null,
+      tag: null,
+    },
+  }));
+  expect(differs.text()).toContain(`These rows do not add up to ${label}.`);
+  expect(differs.text()).toContain(`${label} is 0.15.`);
 });
 
 it("lists one part of a ratio at a time", async () => {
