@@ -337,17 +337,29 @@ function TileView({
   const { label, about, format, direction } = data;
   const previousSpark = weekly?.data ?? data.previousSpark ?? [];
   const atPoint = at === null ? undefined : spark[at];
-  const lastPoint = spark.length > 1 ? spark.at(-1) : undefined;
+  const lastPoint = spark.at(-1);
   const weekOf = ({ date }: Point) =>
     `Week of ${withToDate(calendarDate(date, "week"), date, toDate)}`;
   const value = atPoint === undefined ? data.value : atPoint.value;
-  // A tile without a change of its own has no room for a week's.
+  // A tile that draws no change of its own has no room for a week's: one
+  // without a comparison, or with a status that the comparison does not have.
+  const changes =
+    data.value !== null &&
+    data.comparison !== null &&
+    (formatStatus(data.value, format) === null ||
+      statusChange(
+        data.value,
+        data.comparison,
+        format,
+        filters.compare,
+        brand,
+      ) !== null);
   const comparison =
     at === null
       ? data.comparison
-      : data.value === null || data.comparison === null
-        ? null
-        : (previousSpark[at]?.value ?? null);
+      : changes
+        ? (previousSpark[at]?.value ?? null)
+        : null;
   const changed = value !== null && comparison !== null;
   const reading = { format, direction, compare: filters.compare, brand };
   // A limited figure says so on the tile: its label alone could read as the

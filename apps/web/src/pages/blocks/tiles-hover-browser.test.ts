@@ -67,11 +67,11 @@ it.each([1280, 375])(
       await page.mouse.move(x + (step * rest.chart.width) / 14, y);
       await expect
         .poll(() => page.locator("[data-kpi-tile][data-at]").count())
-        .toBe(4);
+        .toBe(5);
       expect(await layout()).toEqual(rest);
     }
-    // The last tile's comparison is still being read.
-    expect(await tiles.last().innerText()).toMatch(/Week of \d+ \w+ \d{4}/u);
+    // The fourth tile's comparison is still being read.
+    expect(await tiles.nth(3).innerText()).toMatch(/Week of \d+ \w+ \d{4}/u);
     await page.mouse.move(1, 1);
     await expect
       .poll(() => page.locator("[data-kpi-tile][data-at]").count())

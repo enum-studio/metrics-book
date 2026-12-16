@@ -61,9 +61,12 @@ const TILES = [
   { metric: "orders", dataset: "shop" },
   { metric: "return_rate", dataset: "shop" },
   { metric: "stock_risk", dataset: "shop" },
+  { metric: "late_orders", dataset: "shop" },
 ] as const;
 const STATUS =
   '[>=60][status:worse]"At risk";[>=50][status:warning]"Watch";[status:better]"Healthy"';
+// Its value has a status and the value it is compared with has none.
+const PART_STATUS = '[>=54][status:warning]"Watch";0.0';
 const PAGE: Page = {
   path: "sales/overview",
   title: "Sales overview",
@@ -137,6 +140,7 @@ function seed(client: QueryClient) {
     [TILES[1], "Orders", "#,##0", 57],
     [TILES[2], "Return rate", "0.0%", 0.001],
     [TILES[3], "Stock risk", STATUS, 1],
+    [TILES[4], "Late orders", PART_STATUS, 1],
   ] as const)
     client.setQueryData(tileQuery(metric, FILTERS, null, true).queryKey, {
       label,
@@ -149,8 +153,8 @@ function seed(client: QueryClient) {
       spark: weeks("2026-09-07", scale).map((week, index) =>
         metric === TILES[3] && index === 7 ? { ...week, value: null } : week,
       ),
-      // The weeks before are read once someone points at one: the last two
-      // tiles' are still on their way.
+      // The weeks before are read once someone points at one: the third
+      // and the fourth tile's are still on their way.
       previousSpark:
         metric === TILES[2] || metric === TILES[3]
           ? []
