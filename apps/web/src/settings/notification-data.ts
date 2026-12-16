@@ -53,6 +53,8 @@ export const DEMO_PERSONAL_ALERT: PersonalAlert = {
   when: { change: "-10%", against: "prior_period" },
   grain: "week",
   severity: "warning",
+  filters: [],
+  by: null,
   enabled: true,
   channels: ["inbox"],
 };

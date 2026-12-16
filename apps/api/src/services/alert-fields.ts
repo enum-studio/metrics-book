@@ -1,6 +1,6 @@
 import { aqlLiteral } from "@metrics-book/charts/page-queries";
 import { z } from "zod";
-import { literalOf } from "./metric-rows.js";
+import { literalOf } from "./filter-literal.js";
 
 /** A dimension a personal or team alert filters or breaks down by. */
 export const alertField = z
