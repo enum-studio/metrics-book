@@ -42,6 +42,20 @@ const actions: CatalogAction[] = [
     { name: "colour", type: "text" },
   ],
 }));
+/** Writes partner_note with limits narrower than the record type's. */
+actions.push({
+  name: "short_note",
+  label: "Short note",
+  entity: "partners.partner",
+  roles: ["admin"],
+  target: { records: "partner_note" },
+  fields: [
+    { name: "text", type: "text", required: true, max: 5 },
+    { name: "kind", type: "choice", options: ["call"] },
+    { name: "score", type: "number", min: 2, max: 8 },
+    { name: "due", type: "date", required: true },
+  ],
+});
 const store = createRecordStore(api, authorizer, {
   actions,
   record_types: RECORD_TYPES,
@@ -111,6 +125,58 @@ it.each([
   expect(caught.rule).toBeTypeOf("string");
   expect(caught.suggestion).toBeTypeOf("string");
 });
+const short = { text: "short", due: "2026-01-01" };
+it.each([
+  [{ text: "sixsix" }, "records.field_too_long", "text", 6],
+  [{ score: 9 }, "records.field_out_of_range", "score", 9],
+  [{ score: 1 }, "records.field_out_of_range", "score", 1],
+  [{ kind: "visit" }, "records.choice_unknown", "kind", "visit"],
+  [{ due: null }, "actions.field_required", "due", undefined],
+])(
+  "holds the action's own limits where the record type allows %j",
+  async (given, code, field, value) => {
+    const key = randomUUID();
+    const request = randomUUID();
+    await expect(
+      service.run(
+        principal,
+        request,
+        "short_note",
+        { entity_key: key, fields: { ...short, ...given } },
+        false,
+      ),
+    ).rejects.toMatchObject({
+      code,
+      field,
+      ...(value !== undefined && { value }),
+    });
+    expect(await store.currentByKeys("partner_note", [key])).toEqual([]);
+    const { rows } = await owner.query(
+      "select decision,status from audit_event where request_id=$1",
+      [request],
+    );
+    expect(rows).toEqual([{ decision: "deny", status: code }]);
+  },
+);
+
+it("takes a value at the action's limits and holds them on a new version", async () => {
+  // Five characters as Postgres counts them, ten UTF-16 units.
+  const fields = { ...short, text: "👍👍👍👍👍", kind: "call", score: 8 };
+  const created = await run("short_note", fields);
+  if (created.record === null) throw new Error("create returned no record");
+  const { id } = created.record;
+  await expect(
+    service.run(
+      principal,
+      randomUUID(),
+      "short_note",
+      { record_id: id, fields: { ...short, text: "sixsix" } },
+      false,
+    ),
+  ).rejects.toMatchObject({ code: "records.field_too_long", field: "text" });
+  expect(await store.history("partner_note", id)).toHaveLength(1);
+});
+
 it("preserves type, target, hidden-record and edit-none refusals", async () => {
   await expect(run("missing", { text: "x" })).rejects.toMatchObject({
     code: "records.type_unknown",
