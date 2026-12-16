@@ -444,6 +444,19 @@ warning or silent filter is still refused. The production warning classifier
 is unchanged. All 2,374 silent unchanged pairs and their explanations also
 match the previous sweep on each warehouse.
 
+#### Renewed on 16 December 2026
+
+The full sweep gives 7,948 warned pairs with SHA-256
+`1b4c661d6eef11628988640310d4b507b831b7e39042326d8b4219b23b026349`, and 7,934
+without the 14 pairs above. The list is the same, pair for pair, at `7992eee3`
+(6 December) and at the commit this pin was renewed on, so neither anfra
+0.25.1 nor the moved inventory fields (#298) changed a warning. The old count
+was already out of date on 6 December. The likely cause is the budgets split by
+a dimension: #46 renewed the answer pins they had moved, and not this one. The
+older list cannot be made again, so the 159 pairs are not named here. Every
+warned pair in the new list passed the sweep's own check: either its numbers do
+not move, or they move for an accepted reason.
+
 The Postgres sweep passed in the combined run. DuckDB's sidecar stopped
 answering its Unix socket during that run; its cause is not established.
 The unchanged DuckDB sweep passed alone. Evidence, timings and host load:

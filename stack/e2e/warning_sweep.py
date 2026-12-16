@@ -274,15 +274,15 @@ def approved_empty_count(
 
 def require_approved_warning_delta(rows: list[list[str]]) -> None:
     pairs = {tuple(row) for row in rows}
-    assert len(rows) == len(pairs) == 7789
+    assert len(rows) == len(pairs) == 7948
     assert pairs >= APPROVED_COUNT_BREAKDOWNS
     assert warned_pairs_digest(rows) == (
-        "d399f2946ac43d6ea5c3e6dd2061decbc3d0e6dc6f7b6ad9fd2ab8f6cb1ef8f2"
+        "1b4c661d6eef11628988640310d4b507b831b7e39042326d8b4219b23b026349"
     )
     previous = [row for row in rows if tuple(row) not in APPROVED_COUNT_BREAKDOWNS]
-    assert len(previous) == 7775
+    assert len(previous) == 7934
     assert warned_pairs_digest(previous) == (
-        "178de4087e5905fe84f1d938ab9da24238d100d3b22dc3c32709a44e3fdcec56"
+        "4569f0851b80b21d6ba514e3ec474198ddc8dfe97a2f37cb21772c9a48e7b68d"
     )
 
 
