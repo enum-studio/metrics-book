@@ -29,7 +29,7 @@ import {
 
 const CHECKOUT = fileURLToPath(new URL("../../../", import.meta.url));
 const SEMANTIC = join(CHECKOUT, "templates/ecommerce/semantic");
-// The API and web tests share this semantic build; previews keep their own.
+// The API and web tests and the report previews share this semantic build.
 export let STATE = join(CHECKOUT, ".metrics_book/state/test/semantic");
 const BUILD_SCRIPT = join(SEMANTIC, "scripts/dev_anfra.py");
 const LOGS = join(CHECKOUT, ".metrics_book/state/test/anfra-logs");

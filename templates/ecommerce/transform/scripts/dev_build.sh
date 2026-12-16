@@ -89,8 +89,13 @@ mkdir -p .metrics_book/state/dev
 state="$(mktemp -d "$checkout/.metrics_book/state/dev/build.XXXXXX")"
 downloads=""
 container=""
+loading=""
 kept=false
 cleanup() {
+  if [ -n "$loading" ]; then
+    kill "$loading" 2> /dev/null || true
+    wait "$loading" || true
+  fi
   if [ -n "$keep" ] && [ "$kept" = false ]; then
     rm -rf "$keep"
   fi
@@ -109,11 +114,6 @@ trap 'exit 143' TERM
 mkdir -p "$checkout/.cache/dbt-downloads"
 downloads="$(mktemp -d "$checkout/.cache/dbt-downloads/run.XXXXXX")"
 export DBT_DOWNLOADS_DIR="$downloads"
-
-project="$state/project"
-uv run mb init "$project" --name dev_build > /dev/null
-uv run mb templates install ecommerce --project "$project" > /dev/null
-project_dir="$project/transform"
 
 export DBT_SEND_ANONYMOUS_USAGE_STATS=false
 export DBT_TARGET_PATH="$state/target"
@@ -135,8 +135,19 @@ load=(uv run python "$scripts_dir/load_sample_data.py" --warehouse "$warehouse"
 profile=(uv run python -m metrics_book.dbt_profile --warehouse "$warehouse"
   --out-dir "$state")
 
+# The load needs nothing of the project, so on duckdb it runs while the project
+# is made. On postgres the server starts first.
 if [ "$warehouse" = duckdb ]; then
-  "${load[@]}" --duckdb-path "$build_dir/build.duckdb"
+  "${load[@]}" --duckdb-path "$build_dir/build.duckdb" &
+  loading=$!
+fi
+
+project="$state/project"
+uv run mb init "$project" --name dev_build > /dev/null
+uv run mb templates install ecommerce --project "$project" > /dev/null
+project_dir="$project/transform"
+
+if [ "$warehouse" = duckdb ]; then
   "${profile[@]}" --duckdb-path "$build_dir/build.duckdb"
 else
   name="$(basename "$checkout")-dev-warehouse"
@@ -172,6 +183,13 @@ else
   "${profile[@]}" --postgres-port "$port"
 fi
 
+dbt_flags=(--project-dir "$project_dir" --profiles-dir "$state")
+uv run dbt deps "${dbt_flags[@]}"
+if [ -n "$loading" ]; then
+  wait "$loading"
+  loading=""
+fi
+
 # The chain loads the project's published records before every build, so the
 # models read raw_records as they find it. Without --budget-records each
 # published type is loaded empty, as before anyone publishes.
@@ -186,8 +204,6 @@ else
   PYTHONPATH="$checkout/stack/testkit/src${PYTHONPATH:+:$PYTHONPATH}" MB_DEV_WAREHOUSE_URL="$url" "${records[@]}"
 fi
 
-dbt_flags=(--project-dir "$project_dir" --profiles-dir "$state")
-uv run dbt deps "${dbt_flags[@]}"
 # A selector that matches nothing is an error, not an empty build that passes.
 # A test runs only when the selection builds every model it reads, so a base
 # package builds on its own while the tests between packages wait for a build

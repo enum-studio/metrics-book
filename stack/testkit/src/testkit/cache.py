@@ -5,7 +5,7 @@ import hashlib
 import os
 import shutil
 import subprocess
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Mapping
 from pathlib import Path
 
 CHECKOUT = Path(__file__).resolve().parents[4]
@@ -36,12 +36,22 @@ def digest(*parts: str | bytes | Path | Iterable[Path]) -> str:
 
 
 def run(
-    command: list[str], *, cwd: Path | None = None, input: str | None = None
+    command: list[str],
+    *,
+    cwd: Path | None = None,
+    input: str | None = None,
+    env: Mapping[str, str] | None = None,
 ) -> str:
     """Run one setup command; a failure carries the command's own output."""
     try:
         return subprocess.run(
-            command, cwd=cwd, input=input, text=True, check=True, capture_output=True
+            command,
+            cwd=cwd,
+            input=input,
+            env=env,
+            text=True,
+            check=True,
+            capture_output=True,
         ).stdout
     except subprocess.CalledProcessError as error:
         error.add_note(error.stdout + error.stderr)
