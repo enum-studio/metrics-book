@@ -91,16 +91,34 @@ export function useSheetSwipe(
         if (at.scrollTop > 0) return true;
       return false;
     };
+    const end = (event: TouchEvent) => {
+      const was = held;
+      held = null;
+      if (was?.drags !== true) return;
+      const { block, open, onStand } = latest.current;
+      const rested = event.timeStamp - was.last.at > 80;
+      onStand(
+        restingStand(
+          heightAt(was.from, was.y - was.last.y),
+          rested ? 0 : was.last.speed,
+          block,
+          open,
+        ),
+      );
+    };
     const start = (event: TouchEvent) => {
       const [touch, second] = event.touches;
       const { target } = event;
-      held = null;
+      // A second finger ends a drag: the sheet comes to rest where it is.
+      end(event);
       if (
         touch === undefined ||
         second !== undefined ||
-        // The grip drags by itself, and a slider keeps its finger.
+        // The grip drags by itself, a slider keeps its finger, and what opens
+        // over the page from here has a scroll of its own.
         (target instanceof Element &&
-          target.closest(".city-grip, input[type=range]") !== null)
+          target.closest(".city-grip, input[type=range], dialog, [popover]") !==
+            null)
       )
         return;
       const { stand, block, open } = latest.current;
@@ -137,21 +155,6 @@ export function useSheetSwipe(
           (last.y - touch.clientY) / Math.max(1, event.timeStamp - last.at),
       };
       latest.current.onDrag(heightAt(held.from, up));
-    };
-    const end = (event: TouchEvent) => {
-      const was = held;
-      held = null;
-      if (was?.drags !== true) return;
-      const { block, open, onStand } = latest.current;
-      const rested = event.timeStamp - was.last.at > 80;
-      onStand(
-        restingStand(
-          heightAt(was.from, was.y - was.last.y),
-          rested ? 0 : was.last.speed,
-          block,
-          open,
-        ),
-      );
     };
     element.addEventListener("touchstart", start, { passive: true });
     element.addEventListener("touchmove", move, { passive: false });

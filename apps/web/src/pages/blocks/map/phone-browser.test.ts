@@ -103,3 +103,38 @@ it("raises an open place to the block's height before the place scrolls", async 
   expect(lower.scrolled).toBeGreaterThan(50);
   await page.close();
 });
+
+it("leaves the sheet at rest when a second finger lands, and under a chart opened large", async () => {
+  const page = await open();
+  await page.locator(".city-card").first().tap();
+  await page.waitForTimeout(400);
+  const height = () =>
+    page.evaluate(
+      () =>
+        document.querySelector(".city-panel")?.getBoundingClientRect().height,
+    );
+  const half = await height();
+  const box = await page.locator(".city-page").boundingBox();
+  if (box === null) throw new Error("No page");
+  const at = (y: number) => ({ x: box.x + 60, y: box.y + y });
+  const touch = await page.context().newCDPSession(page);
+  const send = (
+    type: "touchStart" | "touchMove" | "touchEnd",
+    touchPoints: { x: number; y: number }[],
+  ) => touch.send("Input.dispatchTouchEvent", { type, touchPoints });
+  await send("touchStart", [at(40)]);
+  await send("touchMove", [at(20)]);
+  await send("touchMove", [at(0)]);
+  await page.waitForTimeout(120);
+  await send("touchMove", [at(0)]);
+  await send("touchStart", [at(0), { ...at(60), x: box.x + 200 }]);
+  await send("touchEnd", []);
+  await page.waitForTimeout(400);
+  expect(await page.locator(".city[data-dragging]").count()).toBe(0);
+  expect(await height()).toBe(half);
+
+  await page.getByRole("button", { name: "View large" }).first().tap();
+  await swipe(page, "dialog[open]", 250);
+  expect(await height()).toBe(half);
+  await page.close();
+});
