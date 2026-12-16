@@ -146,7 +146,9 @@ queries had no limit in Postgres.
 It is a backstop. anfra already cancels a query in Postgres when its caller
 hangs up, which the api does after 30 seconds. It cannot when it has lost its
 connection to Postgres, and Postgres does not notice a lost reader until it has
-something to send. Such a query then ran to its end with nobody waiting.
+something to send. Such a query then ran to its end with nobody waiting. The
+limit covers a query that is still computing. One that is blocked sending its
+answer to a lost anfra does no work, and ends when TCP gives up.
 
 The limit equals the api's deadline (`ANFRA_TIMEOUT_MS` in
 `apps/api/src/services/ops-runtime.ts`). The api's clock starts first, so the
