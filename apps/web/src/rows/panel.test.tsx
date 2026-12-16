@@ -190,6 +190,7 @@ it("compares no two figures that are the same", async () => {
   }));
   expect(text()).toContain("Some of these rows add nothing to the number.");
   expect(text()).not.toContain("The rows come to");
+  expect(text()).not.toContain("do not add up");
 });
 
 it("says how much of a sum the largest rows cover, and nothing for a distinct count", async () => {

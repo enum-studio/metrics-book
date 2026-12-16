@@ -186,7 +186,15 @@ function service(
     semanticSourceDigest: fixtureSemanticDigest(),
     fixedCalendarSource: false,
     rowRules,
-    rowJoins: () => [],
+    // As the build writes them from the dataset's relationships.
+    rowJoins: () => [
+      {
+        from_table: `marts.${ORDERS}`,
+        from_column: "order_created_date",
+        to_table: "marts.dim_ecommerce_high_level__dates",
+        to_column: "calendar_date",
+      },
+    ],
   };
   const limiter = createRateLimiter(pool, {
     limit: 1000,
@@ -531,8 +539,11 @@ describe("a list is the reader's own query", () => {
     ).toEqual(new Set(["DK"]));
     expect(Number(danish.value)).toBeGreaterThan(0);
     expect(danish.rows?.hidden_columns).toContain("Order created timestamp");
-    const none = await read(limited([]), ORDER_COUNT);
-    expect(none.rows?.listed ?? 0).toBe(0);
+    // Who may see no country gets no answer at all, as from any query.
+    expect(await refusal(read(limited([]), ORDER_COUNT))).toMatchObject({
+      status: 404,
+      code: "not_found",
+    });
   });
 });
 

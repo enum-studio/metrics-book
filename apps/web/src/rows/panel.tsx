@@ -131,15 +131,20 @@ function Said({ answer, brand }: { answer: RowsAnswer; brand: NumberBrand }) {
         .
       </p>
     );
-  if (status === "differs" && reason !== null)
+  if (status === "differs" && reason !== null) {
+    // The sum can be right while some rows add nothing to it.
+    const sum = rows?.sum ?? null;
+    const right = sum !== null && Number(sum) === Number(part.value);
     return (
       <p className="mb-notice" role="note">
-        <strong>These rows do not add up to {number}.</strong> {reason.message}
-        {rows?.sum != null &&
-          Number(rows.sum) !== Number(part.value) &&
-          ` The rows come to ${money(rows.sum)}, ${number} is ${money(part.value)}.`}
+        {!right && <strong>These rows do not add up to {number}. </strong>}
+        {reason.message}
+        {sum !== null &&
+          money(sum) !== money(part.value) &&
+          ` The rows come to ${money(sum)}, ${number} is ${money(part.value)}.`}
       </p>
     );
+  }
   return null;
 }
 
@@ -353,7 +358,7 @@ function List({
           title={
             rows.hidden_columns.length === 0
               ? undefined
-              : `Hidden from you: ${rows.hidden_columns.join(", ")}`
+              : `Not listed: ${rows.hidden_columns.join(", ")}`
           }
         >
           {left

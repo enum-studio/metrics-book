@@ -60,8 +60,8 @@ The same request asks for the number under the same filters and compares the
 two. This catches every case the table above does not foresee.
 
 - They match: the panel shows the count and the number, and no more.
-- They do not match: the panel shows both totals and the reason, above the
-  rows. A list that fails the check is never shown as if it added up.
+- They do not match: the panel shows the reason above the rows, with both
+  totals where they differ. A list that fails the check is never shown as if it added up.
 - A join repeats rows: the check counts the rows and the different keys among
   them. When the two differ, the answer says so with both counts.
 - An average, a median, a smallest and a largest value are checked the same way.
