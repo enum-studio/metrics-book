@@ -6,7 +6,7 @@ None of 0.26.0's new switches is turned on: two would stop the one-compile
 path, and the Rust engine gets its own change. The same day anfra's maintainers
 answered two of our issues, and this record says what we do with each answer.
 
-The SDK stays at 0.25.1 for now and follows on its own (see "The SDK waits").
+The SDK followed a day later (see "The SDK and its cross-filters").
 
 This record stops being right when a pin changes the compiler, when the core
 sets `ANFRA_RESTRICT_TO` or the Rust engine, or when anfra ships its worker
@@ -31,7 +31,7 @@ What `api/openapi.yaml` changes. No operation is added or removed:
 | A column may carry `transform`, the grain of a date | The parsers drop it |
 | A request may carry `call_origin` | The api never sends it: its allowlist names every key |
 | A dataset may carry `permissions` | anfra never sets it; a host does. The api decides access through Cerbos |
-| A filter may be `{ or: [...] }` | The api's query input refuses it, as before |
+| A filter may be `{ or: [...] }` | The api accepts it too, since the SDK's cross-filters send it (see "The SDK and its cross-filters") |
 
 ## The maintainers' advice, checked
 
@@ -149,17 +149,66 @@ All 1,721 queries gave the same SQL with Rust.
 Turn it on in its own change, with a security review of the image and the
 numbers comparison under Checks.
 
-## The SDK waits
+## The SDK and its cross-filters
 
 `@holistics/anfra-sdk` 0.26.0 was published on 15 December at 12:36 UTC. The
-release-age rule ([dependencies.md](../dependencies.md)) lets it in a day
-later, with no exception. Skew is harmless here: the api uses only the SDK's
-types, and the report frame talks to our api, never to anfra.
+release-age rule ([dependencies.md](../dependencies.md)) holds a package back for
+a day. The maintainer approved taking this one version four hours early, on
+16 December. Before that we checked that npm's signatures and the build
+attestation verify, that anfra's release workflow built it from its `v0.26.0` tag
+as it built 0.25.1, and that it brings no other new package and no install
+script. The security reviewer rebuilt the SDK from that tag, and all the
+published JavaScript matched but the version number. `pnpm-workspace.yaml` names
+this exact version as an exception, because CI checks the lock too. The line goes
+once the version is a day old.
 
-The SDK also changes what a report sends. A cross-filter used to arrive as an
-AQL condition. It now arrives as an `or` filter, which the api's query input
-refuses. `apps/web/src/reports/host.ts` has to translate it in the same change
-that moves the SDK. No template or example report uses a cross-filter.
+Until then SDK 0.25.1 ran against server 0.26.0. That skew was harmless: the api
+uses only the SDK's types, and the report frame talks to our api, never to anfra.
+
+**The SDK changes what a report sends.** When a reader picks rows that filters
+by field cannot say, such as Denmark in January and Sweden in March, 0.25.1
+sent one AQL condition. 0.26.0 sends an `or` filter, a group of filters per
+picked row, because anfra now takes one. Every other pick is still a plain
+filter.
+
+**So the api takes it too.** `POST /api/v1/query` accepts `or` filters in
+anfra's own shape and passes them on whole, so any client can use them, not
+only a report. The condition was a way around what anfra could not say, and
+it goes. anfra gives each value its column's type and quotes it, which the
+condition left to the SDK. A person with row rules gains by it: a picked value
+with a `$` was refused in a condition and is data in a filter. Every other pick
+gave them the same answer in both forms (9 kinds, 16 December).
+
+anfra 0.26.0 fails with an internal error on a value holding a U+2028 or U+2029
+line separator, in any filter (holistics/anfra#230).
+
+- **Every check reads inside the groups.** `fieldFilters` in
+  `apps/api/src/semantic/query-input.ts` lists each filter with its place. The
+  native function scan, the row rule scan, the long constant scan and the
+  masking proof read them there.
+- **The groups have a size.** At most 10,000 groups, filters and values together,
+  counted before anything else reads them. On the 12-CPU test server anfra
+  compiled 2,000 groups of two filters, the limit, in 5 seconds and 100 groups
+  in 0.4. The slowest shape we found, 9,800 `is_null` filters, took 7 on a busier
+  server. Five conditions of 100,000 characters, half of what the api takes,
+  needed 14.
+- **A row rule stays outside.** The api adds a person's rules as filters of
+  their own beside the `or`, so a group can only narrow what the rules leave.
+- **`matches` is refused under row rules**, in a group as in a condition. A
+  person with row rules cannot pick months with a gap, on 0.26.0 as before.
+- **Where a check knows a fixed shape, an `or` is not one.** Its SQL is not
+  kept past the day, and a figure beside it keeps every policy tag, as beside a
+  condition. An `or` over several fields answers with `warnings_not_checked`.
+
+**Not taken over: a month without a date drill.** 0.26.0 can read a column's
+date grain from `transform` and filter on the whole month a reader picks. The
+api's parser drops `transform`, so a report whose query groups by month still
+needs a mapped date drill, as on 0.25.1.
+
+**Deprecated for report authors:** `options` and `loadOptions()` on a filter.
+They still work and log a warning. Use `suggestedOptions`, a list of
+`{ value }`, and `loadSuggestedOptions()`. No report of the template, the
+example or the test fixtures uses the old names.
 
 ## The five upgrade questions
 

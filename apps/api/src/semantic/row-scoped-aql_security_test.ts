@@ -253,6 +253,35 @@ describe("caller AQL under row rules", () => {
         construct: operator,
       });
   });
+  it("reads every filter inside an or group as it reads one alone", () => {
+    const plain = { field: `${lines}.code`, operator: "is", values: ["a/b"] };
+    const grouped = (filter: object) =>
+      rowScopedExpression("explore { measures { m } }", {
+        filters: [
+          plain,
+          {
+            or: [
+              { filters: [plain] },
+              { filters: [plain, { ...plain, ...filter }] },
+            ],
+          },
+        ],
+      });
+    const at = "input.filters[1].or[1].filters[1]";
+    expect(grouped({})).toBeUndefined();
+    expect(grouped({ operator: "is_null", values: [] })).toBeUndefined();
+    for (const [filter, key, construct] of [
+      [{ operator: "matches" }, "operator", "matches"],
+      [{ operator: "like", values: ["a\\"] }, "operator", "like"],
+      [{ field: `${lines}.qty / 0` }, "field", "/"],
+      [{ modifier: "cast(a" }, "modifier", "cast("],
+      [{ aggregation: "cast(a" }, "aggregation", "cast("],
+    ] as const)
+      expect(grouped(filter), key).toEqual({
+        field: `${at}.${key}`,
+        construct,
+      });
+  });
   it("names the input field that holds one, and reads filter values as data", () => {
     expect(
       rowScopedExpression("explore { measures { m } }", {

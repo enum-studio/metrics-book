@@ -301,15 +301,22 @@ it.each(["pdf", "pptx"])(
       expect((await from(app, path, { method: "POST", headers })).status).toBe(
         401,
       );
-    const query = await from(app, "/api/v1/query", {
-      method: "POST",
-      headers: { ...headers, "content-type": "application/json" },
-      body: JSON.stringify({
-        dataset: "ecommerce_sales",
-        aql: "explore { measures { total_net_sales_excl_vat } }",
-      }),
-    });
-    expect(query.status).toBe(401);
+    // Without the export's own filter, or with it in a group a row need not match.
+    const own = { field: "orders.channel", operator: "is", values: ["web"] };
+    for (const filters of [undefined, [{ or: [{ filters: [own] }] }]]) {
+      const query = await from(app, "/api/v1/query", {
+        method: "POST",
+        headers: { ...headers, "content-type": "application/json" },
+        body: JSON.stringify({
+          dataset: "ecommerce_sales",
+          aql: "explore { measures { total_net_sales_excl_vat } }",
+          ...(filters && {
+            input: { filters, conditions: [], sorts: [], dateDrills: [] },
+          }),
+        }),
+      });
+      expect(query.status).toBe(401);
+    }
   },
 );
 

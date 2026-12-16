@@ -36,7 +36,7 @@ import {
   demoRefusal,
   demoResultTooLarge,
 } from "../http/anonymous-limits.js";
-import type { QueryTransforms } from "../semantic/query-input.js";
+import { fieldFilters, type QueryTransforms } from "../semantic/query-input.js";
 import {
   hasLimitDirective,
   planOutputNames,
@@ -1004,14 +1004,21 @@ const failureFields = (error: unknown) => ({
 });
 
 export function warningPlan(aql: string, input?: QueryTransforms) {
+  const fields = input ? fieldFilters(input).map(({ filter }) => filter) : [];
+  // One clause each: an `or` over several fields is one the scan cannot check.
+  const clauses = (input?.filters ?? []).map((filter) => [
+    ...new Set(
+      fieldFilters({ filters: [filter] }).map((each) => each.filter.field),
+    ),
+  ]);
   const filters = [
     ...(input?.conditions.map((c) => c.expr) ?? []),
-    ...(input?.filters.map((f) => f.field) ?? []),
+    ...clauses.map((names) => names.join(" or ")),
   ];
   const tooLong =
     aql.length +
       (input?.conditions.reduce((n, c) => n + c.expr.length, 0) ?? 0) +
-      (input?.filters.reduce((n, f) => n + f.field.length, 0) ?? 0) >
+      fields.reduce((n, f) => n + f.field.length, 0) >
     WARNING_PLAN_MAX_CHARS;
   // Newlines keep each input's line comments from masking the following input.
   const scanned = scanWarningText(
@@ -1021,7 +1028,7 @@ export function warningPlan(aql: string, input?: QueryTransforms) {
     ? "This query is too long to check for field warnings (over 64 KiB)."
     : scanned.unfinished
       ? "A quoted string could not be scanned safely."
-      : scanned.uncertain || input?.filters.some((f) => f.aggregation)
+      : scanned.uncertain || fields.some((f) => f.aggregation)
         ? "A filter clause could not be proved to use isolated fields; its effects are not checked."
         : scanned.breakdowns.size > 1
           ? "Breakdowns with more than one field are not checked."

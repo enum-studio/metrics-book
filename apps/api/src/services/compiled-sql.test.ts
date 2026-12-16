@@ -172,6 +172,9 @@ it("recognizes a page's own filters and a reader's row rules, and no input that 
       filters: [{ ...is("orders.day", ["2026-01-15"]), modifier: "start" }],
     }),
     input({ filters: [is("now()", ["x"])] }),
+    input({
+      filters: [{ or: [{ filters: [is("partners.market", ["DK"])] }] }],
+    }),
     input({ conditions: [{ expr: "partners.market = 'DK'" }] }),
     input({ dateDrills: [{ field: "orders.day", grain: "hour" }] }),
     input({ sorts: [{ field: "now()", direction: "asc" }] }),

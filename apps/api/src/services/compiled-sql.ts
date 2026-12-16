@@ -460,6 +460,7 @@ function fixedInput(input: QueryTransforms, horizon: DateHorizon): boolean {
     input.conditions.length === 0 &&
     input.filters.every(
       (filter) =>
+        !("or" in filter) &&
         filter.operator === "is" &&
         filter.modifier === undefined &&
         filter.aggregation === undefined &&

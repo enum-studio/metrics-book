@@ -70,6 +70,22 @@ it.each(["core.submitQuery", "core.fieldSuggestions", "export.query"])(
         operator: "is",
         values: ["US"],
       };
+      // A cross-filter: the api takes a number inside a group as text too.
+      const picked = (quantity: unknown) => ({
+        or: [
+          {
+            filters: [
+              { field: "orders.quantity", operator: "is", values: [quantity] },
+              ownFilter,
+            ],
+          },
+          {
+            filters: [
+              { field: "orders.country", operator: "is_null", values: [] },
+            ],
+          },
+        ],
+      });
       await mount.call(
         name,
         name === "core.fieldSuggestions"
@@ -78,7 +94,7 @@ it.each(["core.submitQuery", "core.fieldSuggestions", "export.query"])(
               dataset: "sales",
               aql: "explore { measures { count() } }",
               input: {
-                filters: [ownFilter],
+                filters: [ownFilter, picked(17)],
                 conditions: [{ expr: "true" }],
                 sorts: [],
                 dateDrills: [],
@@ -91,9 +107,15 @@ it.each(["core.submitQuery", "core.fieldSuggestions", "export.query"])(
         dataset: "sales",
         input: {
           filters: [
-            name === "core.fieldSuggestions"
-              ? { field: "orders.country", operator: "contains", values: ["D"] }
-              : ownFilter,
+            ...(name === "core.fieldSuggestions"
+              ? [
+                  {
+                    field: "orders.country",
+                    operator: "contains",
+                    values: ["D"],
+                  },
+                ]
+              : [ownFilter, picked("17")]),
             ...filters,
           ],
           conditions: [
