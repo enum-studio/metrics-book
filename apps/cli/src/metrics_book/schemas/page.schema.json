@@ -1719,7 +1719,7 @@
         "link": {
           "type": "string",
           "minLength": 1,
-          "description": "The entity page the block may open, such as stores/[store]. From a click, the script calls Anfra.block.open(key) and the app opens that page for the key, keeping the page's filters.",
+          "description": "The entity page the block may open, such as stores/[store]. From a click, the script calls mb.open(key) and the app opens that page for the key, keeping the page's filters.",
           "examples": ["stores/[store]"]
         },
         "links": {
@@ -1731,7 +1731,7 @@
             "type": "string",
             "minLength": 1
           },
-          "description": "More entity pages the block may open, beside link. The script names one of them with Anfra.block.open(key, page), page being the declared page exactly as written here, such as people/[member]; any other page is refused. Anfra.block.open(key) opens link.",
+          "description": "More entity pages the block may open, beside link. The script names one of them with mb.open(key, page), page being the declared page exactly as written here, such as people/[member]; any other page is refused. mb.open(key) opens link.",
           "examples": [["people/[member]", "venues/[venue]"]]
         },
         "settings": {

@@ -210,7 +210,7 @@ const pageAnswer = z.object({
   /** The page's labels (labels.yml): they organize, never decide access. */
   labels: z.array(z.string()).optional(),
   kind: z.enum(["dashboard", "guide"]),
-  /** `app`: the page's one `custom` block fills the screen, and its `height` counts only in an export. Left out on a page of sections. */
+  /** `fill`: the page's one `custom` block fills the window, and its `height` counts only in an export. Left out on a page of sections. */
   layout: z.literal("fill").optional(),
   /** Computed by mb build for a guide. */
   reading_minutes: z.number().optional(),

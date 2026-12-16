@@ -64,6 +64,8 @@ async function open(
   await page.goto(`${vite.origin}${path}?case=${which}`);
   const app = page.frameLocator("[data-block] > iframe").frameLocator("iframe");
   if (which === "needed") await page.locator("[data-choose-filter]").waitFor();
+  else if (which === "refused")
+    await page.locator("[data-block] > :not(iframe)").first().waitFor();
   else if (which === "gone") await page.locator("[data-empty-state]").waitFor();
   else await app.locator("#list tbody tr").first().waitFor();
   // Letters of another font have another width, and the bar another height.
@@ -242,6 +244,23 @@ it("keeps a long title, its (?) and the buttons apart on a phone", async () => {
   }
 }, 60_000);
 
+it("breaks a title of one long word before it pushes the (?) away", async () => {
+  const { page } = await open([320, 700], "word");
+  await page.getByRole("button", { name: /^About Produkt/ }).click();
+  expect((await layout(page)).sideways).toBe(0);
+  await page.close();
+}, 60_000);
+
+it("has nothing to scroll where the app is refused", async () => {
+  const { page } = await open([1280, 800], "refused");
+  expect(
+    await page
+      .locator(".fill-page")
+      .evaluate((each) => each.scrollHeight - each.clientHeight),
+  ).toBe(0);
+  await page.close();
+}, 60_000);
+
 it("scrolls the page, not the app away, in a window too short for both", async () => {
   for (const size of [
     [320, 256],
@@ -272,6 +291,17 @@ it("closes an open filter when the reader presses in the app", async () => {
   await menu.waitFor();
   await app.locator("#list").click({ position: { x: 900, y: 600 } });
   await menu.waitFor({ state: "detached" });
+  // So does the (?) a press has opened.
+  const about = page.getByRole("button", { name: "About Products" });
+  await about.click();
+  await page
+    .locator('[aria-label="About Products"][aria-expanded=true]')
+    .waitFor();
+  await app.locator("#list").click({ position: { x: 900, y: 600 } });
+  await page.mouse.move(900, 700);
+  await page
+    .locator('[aria-label="About Products"][aria-expanded=false]')
+    .waitFor();
   await page.close();
 }, 60_000);
 

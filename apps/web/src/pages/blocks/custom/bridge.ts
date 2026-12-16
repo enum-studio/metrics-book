@@ -169,7 +169,9 @@ export function blockPlugin(
   datasets: readonly string[] = [],
   open: (page: string) => Promise<unknown> = () => Promise.resolve(),
 ): Plugin {
-  const settings = JSON.stringify({ ...props, data }).replaceAll(
+  // The names the reader may run, so a script hides what it cannot do. The
+  // host decides each call again.
+  const settings = JSON.stringify({ ...props, data, actions }).replaceAll(
     "<",
     "\\u003c",
   );
@@ -212,7 +214,11 @@ export function blockPlugin(
       // A resize observer that runs out of time in a frame is no fault of the script.
       context.window.addEventListener("error", event => { if (!String(event.message).startsWith("ResizeObserver loop")) context.emit("failure", true); });
       context.window.addEventListener("unhandledrejection", () => context.emit("failure", true));
-      context.provide({ ...${settings}, action: (name, body) => context.call("block.action", {name, body}), open: (key, page) => context.call("block.open", page === undefined ? key : {key, page}) });
+      // mb is Metrics Book's own name in the frame; Anfra stays the SDK's.
+      const action = (name, body) => context.call("block.action", {name, body});
+      const open = (key, page) => context.call("block.open", page === undefined ? key : {key, page});
+      context.window.mb = Object.freeze({ action, open });
+      context.provide({ ...${settings}, action, open });
       const apply = theme => {
         context.window.document.documentElement.style.colorScheme = theme.scheme;
         context.window.document.documentElement.classList.toggle("dark", theme.scheme === "dark");

@@ -205,6 +205,21 @@ def test_a_store_order_carries_the_country_of_its_store(rows: Rows) -> None:
     assert countries == {("loc_cph", "DK"), ("loc_aar", "DK"), ("loc_sto", "SE")}
 
 
+def test_every_order_has_a_city_of_its_country_and_a_store_order_its_stores(
+    rows: Rows,
+) -> None:
+    from sample_ecommerce.cities import CITIES, STORE_CITIES
+
+    for order in rows["orders"]:
+        latitude, longitude, _ = CITIES[order["shipping_country_code"]][
+            order["shipping_city"]
+        ]
+        assert order["shipping_latitude"] == latitude
+        assert order["shipping_longitude"] == longitude
+        if order["location_id"]:
+            assert order["shipping_city"] == STORE_CITIES[order["location_id"]]
+
+
 def test_sessions_with_purchase_are_the_web_and_app_orders_of_the_channel(
     rows: Rows,
 ) -> None:

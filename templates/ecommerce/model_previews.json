@@ -108,6 +108,13 @@
     "marketing_spend_excl_vat_eur",
     "platform_conversion_value_excl_vat_eur"
   ],
+  "dim_orders_base__shipping_cities": [
+    "shipping_city_id",
+    "shipping_city",
+    "shipping_country_code",
+    "latitude",
+    "longitude"
+  ],
   "fct_orders_base__customer_months": [
     "month_start_date",
     "customer_first_order_date",
@@ -140,7 +147,8 @@
     "channel",
     "is_ad_order",
     "shipping_country_code",
-    "is_cancelled_order"
+    "is_cancelled_order",
+    "delivery_status"
   ],
   "fct_orders_base__refund_lines": [
     "refund_created_date",

@@ -437,17 +437,17 @@ Its `height` is the project's number in pixels, 320 without one. The frame never
 asks for its own height: an untrusted drawing that could resize itself could push
 the page around, and an export would have to wait for it to stop. This stops
 being right when a drawing's height depends on how many rows it reads.
-Its `link` names the one entity page it may open. `Anfra.block.open(key)` gives
+Its `link` names the one entity page it may open. `mb.open(key)` gives
 the host a key, and the host builds the page's path and navigates, as a table's
 row does, so the address is the page's own. A frame cannot change the address
 itself, and the host takes no path from it: an untrusted drawing could otherwise
 send a person to any screen. A key that spells the name of a page in the same
 folder opens that page, as it does from a table's row. It needs a recent click,
-and a block opens one page at a time. It does not use up the click as `block.action` does: a browser counts a
+and a block opens one page at a time. It does not use up the click as `mb.action` does: a browser counts a
 click as recent for some seconds and each new click extends that, so a person
 going quickly from one row to the next would be refused, and opening a declared
 page writes nothing.
-`links` declares more entity pages, and `Anfra.block.open(key, page)` names one
+`links` declares more entity pages, and `mb.open(key, page)` names one
 of them, written exactly as declared: the frame sends the key and that text, and
 the host opens only a page the file declares, so a drawing of venues and the
 people who visit them opens each kind's own page. A page is compared whole,
@@ -472,6 +472,15 @@ only checked JavaScript files, never the raw blocks directory or links.
 `Anfra.block.data` holds the built-in data reader's results. Metric results
 retain raw rows and column metadata under `data` alongside their display values;
 `Anfra.block` also carries filters, the parameter, width and the action bridge.
+The two things Metrics Book adds to the SDK, saving through a declared action
+and opening a declared page, have our own names, `mb.action` and `mb.open`.
+They are the same functions as `Anfra.block.action` and `Anfra.block.open`,
+which keep working. We do not wrap the SDK: `Anfra.createApp`, `Anfra.theme`
+and queries stay as anfra wrote them, so anfra's documentation and skill apply
+unchanged, and only what our host answers is named `mb`. There is no
+`mb.filters`: page filters are a block's data, and an HTML app has the SDK's
+own filter controls. `mb` is a plain global, so a script that declares its own
+`mb` keeps it. This stops being right when anfra takes an `mb` global.
 Theme tokens are CSS properties named `--anfra-*` and follow `Anfra.theme`.
 External module imports are refused because browsers cannot enforce their SRI;
 external script elements use the report check's integrity tokens.
