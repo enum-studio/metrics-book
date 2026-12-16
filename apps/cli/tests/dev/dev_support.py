@@ -3,6 +3,7 @@
 import json
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from itertools import groupby
 from pathlib import Path
 
 import testkit
@@ -16,6 +17,10 @@ COMMIT = "0123456789abcdef0123456789abcdef01234567"
 OTHER_COMMIT = "fedcba9876543210fedcba9876543210fedcba98"
 
 
+# The project's images `mb build` builds at once, in the order it names them.
+TOGETHER = ("api", "anfra", "cerbos", "postgres")
+
+
 @dataclass(frozen=True)
 class Call:
     kind: str
@@ -24,6 +29,15 @@ class Call:
     env: Mapping[str, str]
     stdin: str | None = None
     timeout: float | None = None
+
+
+def built_together(call: Call) -> int:
+    """The place in TOGETHER of the project image call builds, or -1."""
+    if call.argv[:2] != ("docker", "build"):
+        return -1
+    dockerfile = Path(call.argv[call.argv.index("--file") + 1]).name
+    service = dockerfile.removesuffix(".Dockerfile")
+    return TOGETHER.index(service) if service in TOGETHER else -1
 
 
 class FakeExecutor:
@@ -140,7 +154,14 @@ class FakeExecutor:
         raise AssertionError(f"unexpected capture: {argv}")
 
     def runs(self) -> list[Call]:
-        return [call for call in self.calls if call.kind == "run"]
+        """The commands run, in order. The project's images after the jobs image
+        build side by side, so those are listed in mb build's own order."""
+        listed: list[Call] = []
+        runs = (call for call in self.calls if call.kind == "run")
+        for together, grouped in groupby(runs, lambda call: built_together(call) >= 0):
+            calls = list(grouped)
+            listed += sorted(calls, key=built_together) if together else calls
+        return listed
 
 
 def make_core(root: Path) -> Path:
