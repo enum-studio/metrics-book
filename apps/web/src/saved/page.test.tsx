@@ -576,3 +576,41 @@ it("draws nothing of a block whose page the person can no longer open", async ()
   expect(document.querySelector(".space-block")).toBeNull();
   expect(document.querySelector("[data-block]")).toBeNull();
 });
+
+it("reads a kept step under the name its chart has on the page now", async () => {
+  // Kept when another chart of the same metric stood before it.
+  const saved = withBlock({ country: "DK", "trend.sales.2.grain": "week" });
+  mockReads(NONE, saved);
+  const held: QueryClient[] = [];
+  await openAt("/saved?folder=f3", (client) => {
+    held.push(client);
+    seedSaved(client, saved);
+    client.setQueryData(pageQuery("sales/overview").queryKey, {
+      ...BLOCK_PAGE,
+      filters: ["country"],
+      sections: [
+        {
+          blocks: [
+            {
+              trend: {
+                metrics: [{ dataset: "shop", metric: "sales" }],
+                grain: "month",
+                window: 13,
+              },
+            },
+          ],
+        },
+      ],
+    });
+  });
+  const reads = held[0]
+    ?.getQueryCache()
+    .findAll({ queryKey: ["pages", "read"] })
+    .map(({ queryKey }) => JSON.stringify(queryKey));
+  expect(reads).toHaveLength(1);
+  expect(reads?.[0]).toContain('"trend.sales.grain":"week"');
+  expect(reads?.[0]).not.toContain("trend.sales.2.grain");
+  expect(document.querySelector(".sv-sub-line")?.textContent).toContain(
+    "By week",
+  );
+});

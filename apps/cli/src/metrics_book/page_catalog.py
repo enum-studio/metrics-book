@@ -17,6 +17,7 @@ from metrics_book.project.inputs import require_project_files
 from metrics_book.project.metric_values import (
     breakdown_field,
     expected_range,
+    finest_grain,
     read_metric_values,
 )
 from metrics_book.project.owner_policies import owner_roles
@@ -228,6 +229,14 @@ def page_catalog_json(project_root: Path) -> str:
                 resolved[key] = metric(item)
             elif key == "metrics" and isinstance(item, list):
                 resolved[key] = [tile(entry, value) for entry in item]
+            elif key == "trend" and isinstance(item, dict):
+                resolved[key] = resolve(item)
+                refs = resolved[key].get("metrics", [])
+                grain = finest_grain(
+                    values, [(ref["dataset"], ref["metric"]) for ref in refs]
+                )
+                if grain is not None:
+                    resolved[key]["finest_grain"] = grain
             elif key == "breakdown" and "metrics" in value:
                 # Each metric above carries its own.
                 continue

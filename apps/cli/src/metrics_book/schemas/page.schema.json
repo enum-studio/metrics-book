@@ -442,6 +442,11 @@
           "enum": ["day", "week", "month"],
           "default": "day"
         },
+        "grain_switch": {
+          "type": "boolean",
+          "default": true,
+          "description": "Whether a reader may draw the trend by another step: day, week, month, quarter or year, where it gives 3 to 120 points. grain in metric_values.yml sets the finest one. A trend with draw offers none."
+        },
         "window": {
           "type": "integer",
           "minimum": 2,

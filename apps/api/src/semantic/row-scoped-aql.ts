@@ -23,6 +23,8 @@
  * this scan, may compute.
  */
 
+import { fieldFilters, type QueryTransforms } from "./query-input.js";
+
 /**
  * AQL functions that cannot raise an error on a stored value: aggregates,
  * whose input rows the rules have already limited when they run, the date
@@ -360,24 +362,14 @@ function intervalYears(tokens: Token[], from: number): number | undefined {
  */
 export function rowScopedExpression(
   aql: string,
-  input?: {
-    filters?: readonly {
-      field: string;
-      operator: string;
-      values?: readonly (string | boolean)[];
-      modifier?: string | undefined;
-      aggregation?: string | undefined;
-    }[];
-    conditions?: readonly { expr: string }[];
-    sorts?: readonly { field: string }[];
-    dateDrills?: readonly { field: string; grain: string }[];
-  },
+  input?: Partial<QueryTransforms>,
 ): RowScopedExpression | undefined {
   const texts: [string, string][] = [["aql", aql]];
-  for (const [index, filter] of (input?.filters ?? []).entries())
+  const filters = fieldFilters({ filters: input?.filters ?? [] });
+  for (const { at, filter } of filters)
     for (const key of ["field", "operator", "modifier", "aggregation"] as const)
       if (filter[key] !== undefined)
-        texts.push([`input.filters[${String(index)}].${key}`, filter[key]]);
+        texts.push([`input.${at}.${key}`, filter[key]]);
   for (const [index, condition] of (input?.conditions ?? []).entries())
     texts.push([`input.conditions[${String(index)}].expr`, condition.expr]);
   for (const [index, sort] of (input?.sorts ?? []).entries())
@@ -391,18 +383,18 @@ export function rowScopedExpression(
     if (construct !== undefined)
       return { field, construct: construct.slice(0, 64) };
   }
-  for (const [index, filter] of (input?.filters ?? []).entries()) {
+  for (const { at, filter } of filters) {
     const operator = filter.operator.trim().toLowerCase();
     const pattern = PATTERN_FILTER_OPERATORS.has(operator);
     if (
       (!pattern && !FILTER_OPERATORS.has(operator)) ||
       (pattern &&
-        (filter.values ?? []).some(
+        filter.values.some(
           (value) => typeof value !== "string" || !safePattern(value),
         ))
     )
       return {
-        field: `input.filters[${String(index)}].operator`,
+        field: `input.${at}.operator`,
         construct: filter.operator.slice(0, 64),
       };
   }

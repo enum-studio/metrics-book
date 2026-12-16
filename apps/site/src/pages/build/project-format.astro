@@ -24,7 +24,7 @@ import { LINKS } from "../../links";
 
 const title = "Project format: know where every part of your BI lives | Metrics Book";
 const description =
-  "Your sources, models, metrics, access rules and dashboards each have one place in one repository of your own, so every agent session puts its work where the last one did.";
+  "Your sources, models, metrics, access rules and data apps each have one place in one repository of your own, so every agent session puts its work where the last one did.";
 
 // The hero's drawing: one repository, each part named in plain words first.
 const layout: [string, string][] = [
@@ -33,7 +33,7 @@ const layout: [string, string][] = [
   ["What each metric means", "semantic/"],
   ["Your business words", "terms/"],
   ["Who may see what", "access/"],
-  ["Dashboards and guides", "pages/"],
+  ["Data apps and guides", "pages/"],
   ["The whole setup", "stack.yml"],
   ["How any agent works here", "AGENTS.md"],
 ];
@@ -44,7 +44,7 @@ const folders: [string, string][] = [
   ["semantic/", "metrics, datasets and reports"],
   ["terms/", "your business words"],
   ["access/", "who may see what, with tests"],
-  ["pages/", "dashboards and guides"],
+  ["pages/", "data apps and guides"],
   ["records/, actions/", "what people may write back"],
   ["perf/", "page speed budgets"],
   ["secrets.yml", "the name of every secret, never a value"],
@@ -145,9 +145,9 @@ const faq = [
     cta={{ label: "Start with the quickstart", href: LINKS.quickstart }}
     link={{ label: "Core and projects", href: LINKS.coreAndProjects }}
   >
-    Your sources, models, metrics, access rules and dashboards each have one place, in one repository of your own. Any
+    Your sources, models, metrics, access rules and data apps each have one place, in one repository of your own. Any
     agent finds its way around, and so do you.
-    <div class="repo" slot="show" role="img" aria-label="One repository with a place for each part: your sources, cleaned and tested tables, what each metric means, your business words, who may see what, dashboards and guides, the whole setup and how any agent works here.">
+    <div class="repo" slot="show" role="img" aria-label="One repository with a place for each part: your sources, cleaned and tested tables, what each metric means, your business words, who may see what, data apps and guides, the whole setup and how any agent works here.">
       <p class="label">Your project: one repository, one place for each part</p>
       <ul class="card">
         {

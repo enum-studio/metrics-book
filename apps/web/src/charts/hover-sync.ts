@@ -1,8 +1,9 @@
+import type { TrendGrain } from "@metrics-book/charts/page-filters";
 import { useSyncExternalStore } from "react";
 
 /** The grain and calendar range a series is drawn over. */
 export type SeriesScope = {
-  grain: "day" | "week" | "month";
+  grain: TrendGrain;
   range: { start: string; end: string };
 };
 

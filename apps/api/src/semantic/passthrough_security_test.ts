@@ -97,6 +97,19 @@ describe("the passthrough scan", () => {
       [
         {
           ...empty,
+          filters: [
+            {
+              or: [
+                { filters: [{ field: call, operator: "is", values: ["c_1"] }] },
+              ],
+            },
+          ],
+        },
+        "input.filters[0].or[0].filters[0].field",
+      ],
+      [
+        {
+          ...empty,
           conditions: [{ expr: `sql_truefalse('starts_with', ${call}, 'c')` }],
         },
         "input.conditions[0].expr",

@@ -83,8 +83,9 @@ export function LargeBlock({
             large.setOpen(false);
           }}
           heading={
-            <div className="flex min-w-0 items-center justify-between gap-3">
-              <h2 className="min-w-0 font-display text-body font-semibold text-ink">
+            // On a phone, controls that leave the title no room go under it.
+            <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-3 gap-y-2">
+              <h2 className="min-w-0 flex-[1_1_10rem] font-display text-body font-semibold text-ink">
                 {title}
               </h2>
               {tools}

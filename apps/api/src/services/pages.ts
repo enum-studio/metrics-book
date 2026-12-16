@@ -182,6 +182,26 @@ function withVisibleHint<T extends Hinted>(
   return { ...rest, ...visibleHint(entry, datasets) };
 }
 
+/** Whether a block names only datasets its reader may see, and query where it reads rows. */
+export const blockVisible = (
+  block: CatalogPage["sections"][number]["blocks"][number],
+  datasets: ReadonlySet<string>,
+  queryable: ReadonlySet<string>,
+) =>
+  Object.values(block).every(
+    (inputs) =>
+      (inputs.datasets ?? []).every(
+        (dataset) => datasets.has(dataset) && queryable.has(dataset),
+      ) &&
+      // Every dataset the block names anywhere, nested lines included,
+      // so a block shape that nests its metrics cannot slip past.
+      pageDatasets(inputs).every(
+        (name) =>
+          datasets.has(name) &&
+          (inputs.code === undefined || queryable.has(name)),
+      ),
+  );
+
 /**
  * The sections without a block that names a dataset the person may not
  * describe, and without a section that empties. A hint that links such a
@@ -194,19 +214,7 @@ export const visibleSections = (
 ) =>
   sections.flatMap((section) => {
     const blocks = section.blocks.filter((block) =>
-      Object.values(block).every(
-        (inputs) =>
-          (inputs.datasets ?? []).every(
-            (dataset) => datasets.has(dataset) && queryable.has(dataset),
-          ) &&
-          // Every dataset the block names anywhere, nested lines included,
-          // so a block shape that nests its metrics cannot slip past.
-          pageDatasets(inputs).every(
-            (name) =>
-              datasets.has(name) &&
-              (inputs.code === undefined || queryable.has(name)),
-          ),
-      ),
+      blockVisible(block, datasets, queryable),
     );
     return blocks.length === 0 && section.blocks.length > 0
       ? []

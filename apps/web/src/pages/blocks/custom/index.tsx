@@ -17,7 +17,7 @@ import {
 import { mountReport, type Datasets } from "../../../reports/host";
 import { brandQuery } from "../../../shell/brand";
 import { Loading } from "../../../shell/states";
-import { pagesSearch } from "../../../url-state";
+import { otherPageSearch } from "../../../url-state";
 import { BlockFailure } from "../state";
 import { usePageMetricDescriptors, usePageViewer } from "../../viewer";
 import { scopedInput, type BlockProps } from "../types";
@@ -90,7 +90,7 @@ export function CustomFrame({
       navigate({
         to: "/pages/$",
         params: { _splat: page },
-        search: (previous) => pagesSearch(previous),
+        search: (previous) => otherPageSearch(previous),
       }),
     [navigate],
   );

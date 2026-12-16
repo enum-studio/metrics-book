@@ -7,6 +7,7 @@ import { accountQueryReference } from "../api/account-reference";
 import {
   badgeRequest,
   type Figure,
+  type Grain,
   figureAql,
   scalarAql,
   scalarsAql,
@@ -285,7 +286,7 @@ export async function metricRows(
   ref: MetricRef,
   range: Range,
   input: PageFilters["input"],
-  grain?: "day" | "week" | "month",
+  grain?: Grain,
   reviewedDate?: string | null,
 ) {
   const date =

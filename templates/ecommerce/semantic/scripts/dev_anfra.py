@@ -164,6 +164,7 @@ def run_anfra(anfra_arguments: list[str], *, publish_port: int | None = None) ->
         command = [
             *("docker", "run", "--rm", "--interactive", *network),
             *("--pids-limit", "512", "--init", "--env", "ANFRA_QUERY_CACHE_ENABLED=0"),
+            *("--env", "ANFRA_NODE_ENV_ANFRA_AML_ENGINE=rust"),
             *("--name", f"mb-{CHECKOUT.name}-dev-anfra-{uuid.uuid4().hex[:8]}"),
             *("--tmpfs", sidecars),
             *("--volume", f"{repo}:/repo:ro"),

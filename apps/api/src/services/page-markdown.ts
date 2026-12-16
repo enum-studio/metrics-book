@@ -5,6 +5,7 @@ import {
   pageFilters,
   rangeFilter,
   trendComparisonName,
+  trendGrain,
   trendRanges,
   type FilterSearch,
 } from "@metrics-book/charts/page-filters";
@@ -1424,7 +1425,11 @@ export function createPageMarkdown(deps: Deps) {
             ...(inputs.compare !== false && trend.comparison !== null
               ? [
                   {
-                    label: trendComparisonName(grain, applied.compare),
+                    label: trendComparisonName(
+                      grain,
+                      applied.compare,
+                      trendGrain(inputs.grain, applied.range),
+                    ),
                     range: trend.comparison,
                   },
                 ]

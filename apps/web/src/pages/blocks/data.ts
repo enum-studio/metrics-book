@@ -1,5 +1,6 @@
 import {
   type Figure,
+  type Grain,
   figureAql,
   figureFilter,
   partNames,
@@ -33,7 +34,6 @@ import type { PageMetricRead, PageViewer } from "../viewer";
 import type { Direction } from "../../charts/change";
 import { scopedInput, type Parameter } from "./types";
 
-export type Grain = "day" | "week" | "month";
 export type Point = { date: string; value: number | null };
 
 type TileDisplay = {

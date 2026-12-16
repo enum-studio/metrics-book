@@ -6,7 +6,12 @@ import type {
   LineageNode,
 } from "./catalog-shapes.js";
 import type { Queryable } from "./freshness.js";
-import { lineageColumn, lineageEdge, nodeAttrs } from "./catalog-shapes.js";
+import {
+  lineageColumn,
+  lineageEdge,
+  nodeAttrs,
+  summaryOf,
+} from "./catalog-shapes.js";
 import {
   anyMasked,
   policyTagNotes,
@@ -500,10 +505,7 @@ export async function walk(
       ...asNode(
         {
           ...row,
-          description: text(
-            nodeAttrs.parse(row.attrs).summary ?? row.description,
-            row.id,
-          ),
+          description: text(summaryOf(row, nodeAttrs.parse(row.attrs)), row.id),
         },
         row.depth,
       ),
@@ -697,7 +699,7 @@ async function projectedWalk(
       {
         ...node,
         description: text(
-          nodeAttrs.parse(node.attrs).summary ?? node.description,
+          summaryOf(node, nodeAttrs.parse(node.attrs)),
           node.id,
         ),
       },
