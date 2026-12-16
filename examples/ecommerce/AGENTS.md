@@ -1253,7 +1253,7 @@ Add `draw: step_chart` to `kpi_tiles`, `trend`, `notice` or `alerts` to draw its
 `blocks/step_chart.js`. Use `custom: {script: step_chart, datasets: [sales]}`
 for SDK queries on named datasets. Scripts run in the report frame without
 credentials. `Anfra.block` carries data, filters, the parameter and width;
-`Anfra.theme` carries the scheme and CSS tokens. `Anfra.block.action(name, body)`
+`Anfra.theme` carries the scheme and CSS tokens. `mb.action(name, body)`
 crosses the host bridge for actions declared on that page. For a `trend`,
 `Anfra.block.data[i].annotations` holds that trend's notes: id, date (the first
 day), to (the last, or null for one day), text and narrow.
@@ -1265,10 +1265,10 @@ report that prints on one A4 page, draw it as one `custom` block with
 `height: 1008` and set `exports: [pdf]` on the page: one format shows as a
 `Download PDF` button instead of the Export menu.
 Give a `custom` block `link: stores/[store]` to let it open that entity page:
-from a click, `Anfra.block.open(key)` opens the page for the key at its own
+from a click, `mb.open(key)` opens the page for the key at its own
 address with the page's filters. The block names only the key. To open
 more than one kind of page, list the others in `links:` and call
-`Anfra.block.open(key, "people/[member]")` with the page written exactly as
+`mb.open(key, "people/[member]")` with the page written exactly as
 declared; any other page is refused. `mb check` refuses a link or a link in
 `links` that is not an entity page of the project (`pages.unknown_page`).
 Draw many `custom` blocks with one script instead of a copy per page: give each
