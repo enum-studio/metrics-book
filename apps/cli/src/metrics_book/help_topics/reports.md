@@ -113,6 +113,8 @@ file goes, the palette, the checks and the interactions below.
   palette (`mb brand palette <name>`), never the block.
 - Everywhere else a report reaches a colour as `var(--mb-...)`, or reads the
   property in script for its charts.
+- Dark is a class the app sets itself. Toggle `dark` on the root element from
+  `Anfra.theme.scheme === "dark"`, once and in `Anfra.theme.subscribe`.
 - `mb check` refuses a report whose palette block is missing, doubled or
   stale, one that holds another colour literal, an unlisted report, and any
   query or filter that anfra cannot compile. Run `mb fmt`, then `mb check`.
