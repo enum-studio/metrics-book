@@ -109,7 +109,7 @@ export function AlertRow({
           <p className="text-meta text-ink-muted">{meta}</p>
         )}
       </div>
-      <div className="self-start xl:order-last xl:self-center">
+      <div className="self-start justify-self-end xl:order-last xl:self-center">
         <input
           type="checkbox"
           role="switch"

@@ -282,7 +282,7 @@
     inline-size: 2.25rem;
     block-size: 1.25rem;
     border: 0;
-    border-radius: var(--radius-round);
+    border-radius: var(--radius-pill);
     background: var(--mb-input);
     cursor: pointer;
   }
