@@ -29,6 +29,19 @@ const APP = `<!doctype html><body><script>
   button("Open", () => call("open", () => mb.open("A", "people/[member]")));
   button("Elsewhere", () => call("elsewhere", () => mb.open("A", "admin/people")));
   button("Away", () => call("away", () => mb.open("https://example.com")));
+  button("Once", () => call("once", save("flag", {entity_key: "P-4", fields: {}})));
+  // Asks to save, then tries to give the person's answer for them.
+  button("Forge", async () => {
+    const asked = call("forge", save("flag", {entity_key: "P-5", fields: {}}));
+    await new Promise((resolve) => setTimeout(resolve, 1500));
+    try { parent.document.querySelector("button.primary").click(); console.log("app reach: done"); }
+    catch (error) { console.log("app reach: " + error.name); }
+    for (const answer of [true, {confirmed: true}, {type: "mb.confirm", confirmed: true}]) parent.postMessage(answer, "*");
+    for (const target of [document.body, window]) target.dispatchEvent(new KeyboardEvent("keydown", {key: "Enter", bubbles: true}));
+    await call("forge again", save("flag", {entity_key: "P-5", fields: {}}));
+    console.log("app forge tried");
+    await asked;
+  });
   console.log("app frozen: " + Object.isFrozen(mb));
   void call("load save", note);
   void call("load open", () => mb.open("A"));
@@ -209,6 +222,37 @@ it("lets an HTML app save only what it declares, from a click, after the person 
     );
     expect(posted).toEqual([saved, flagged]);
 
+    await rest();
+    // A double click in the app asks once, and one on Confirm saves once.
+    await app.getByRole("button", { name: "Once", exact: true }).dblclick();
+    await dialog.waitFor();
+    await heard(
+      "app confirm disabled: true",
+      "app once: This action requires transient user activation on the page",
+    );
+    expect(await dialog.count()).toBe(1);
+    expect(posted).toEqual([saved, flagged]);
+    await dialog.getByRole("button", { name: "Confirm" }).dblclick();
+    await heard("app once: done");
+    const once = ["/api/v1/actions/flag", { entity_key: "P-4", fields: {} }];
+    expect(posted).toEqual([saved, flagged, once]);
+    await rest();
+
+    // The frame reaches nothing of the dialog: only the person answers it.
+    await click("Forge");
+    await dialog.waitFor();
+    await heard(
+      "app confirm disabled: true",
+      "app reach: SecurityError",
+      "app forge again: This action requires transient user activation on the page",
+      "app forge tried",
+    );
+    expect(await dialog.count()).toBe(1);
+    expect(posted).toEqual([saved, flagged, once]);
+    await answer("Cancel");
+    await heard("app forge: The person did not confirm this save");
+    expect(posted).toEqual([saved, flagged, once]);
+
     await click("Elsewhere");
     await heard("app elsewhere: This page is not declared on the app");
     // A key is one segment of the declared page's address, never an address.
@@ -228,28 +272,41 @@ it("lets an HTML app save only what it declares, from a click, after the person 
       "preview: This action is not declared for this app",
       "preview: This app declares no link to open",
     );
-    expect(posted).toEqual([saved, flagged]);
+    expect(posted).toEqual([saved, flagged, once]);
     await rest();
 
-    // A block asks too, under either of its names.
-    await page
-      .locator("iframe")
-      .nth(2)
-      .contentFrame()
-      .getByRole("button", { name: "Flag from a block" })
-      .click();
+    // A block asks too, under either of its names, and a no posts nothing.
+    const flagFromBlock = () =>
+      page
+        .locator("iframe")
+        .nth(2)
+        .contentFrame()
+        .getByRole("button", { name: "Flag from a block" })
+        .click();
+    await flagFromBlock();
+    await dialog.waitFor();
+    await answer("Cancel");
+    await heard(
+      "app confirm disabled: true",
+      "app block: The person did not confirm this save",
+    );
+    expect(posted).toEqual([saved, flagged, once]);
+    await rest();
+
+    await flagFromBlock();
     await dialog.waitFor();
     await heard("app confirm disabled: true");
-    expect(posted).toEqual([saved, flagged]);
+    expect(posted).toEqual([saved, flagged, once]);
     await answer("Confirm");
     await heard("app block: done");
     expect(posted).toEqual([
       saved,
       flagged,
+      once,
       ["/api/v1/actions/flag", { entity_key: "P-3", fields: {} }],
     ]);
   } finally {
     await browser?.close();
     await vite.close();
   }
-}, 90_000);
+}, 150_000);
