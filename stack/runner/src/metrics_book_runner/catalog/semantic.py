@@ -24,6 +24,7 @@ from metrics_book.semantic_rules.rules import (
     metric_links,
     metric_sections,
     metric_short_name,
+    same_name,
 )
 from metrics_book.semantic_source import read_semantic_source
 from metrics_book_runner.artifacts import read_file
@@ -70,7 +71,11 @@ def description_attrs(
         return {
             "aliases": [
                 *([short] if short else []),
-                *metric_aliases(description or ""),
+                *(
+                    name
+                    for name in metric_aliases(description or "")
+                    if short is None or same_name(name) != same_name(short)
+                ),
             ],
             "short_name": short,
             "definition_text": sections.get("definition", ""),

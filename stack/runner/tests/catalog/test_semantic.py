@@ -411,11 +411,11 @@ def test_documentation_links_do_not_propagate_datasets() -> None:
 def test_search_reads_also_called_section() -> None:
     attrs = description_attrs(
         "**Definition:** Orders.\n**When to use:** Demand.\n**Formula:** Count.\n"
-        "**Short name:** Orders\n**Also called:** Purchases, Checkouts\n"
+        "**Short name:** Orders\n**Also called:** orders, Purchases, Checkouts\n"
         "**Caveats:** Completed only.",
         metric=True,
     )
-    # The short name is one more name search finds it by.
+    # The short name is one more name search finds it by, listed once.
     assert attrs["aliases"] == ["Orders", "Purchases", "Checkouts"]
     assert attrs["short_name"] == "Orders"
     node = Node(
