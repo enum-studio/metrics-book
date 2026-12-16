@@ -958,6 +958,7 @@ built from two marts relates both through `dim_ecommerce_high_level__dates` or
 | `inventory_turnover_ratio` | total cost of goods sold / the same average stock value |
 | `median_time_to_ship_in_hours` | orders: median `time_to_ship_in_hours`, went ahead |
 | `on_time_delivery_rate` | orders: count where `is_delivered_on_time` / count where `is_delivered_order` |
+| `late_delivery_rate` | orders: count where `is_delivered_order` less count where `is_delivered_on_time` / count where `is_delivered_order` |
 | `complaint_rate` | complaints: count `complaint_id` / number of orders |
 
 ## Reconciliation

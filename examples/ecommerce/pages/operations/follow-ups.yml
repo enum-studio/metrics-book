@@ -29,6 +29,8 @@ sections:
               label: Order value
             - record: order_follow_up
               show: latest
+          segments:
+            delivery_status: [failed, late]
           sort: order_created_date
           direction: desc
           search: true

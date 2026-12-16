@@ -18,7 +18,7 @@ sections:
             - median_time_to_ship_in_hours
             - median_time_to_deliver_in_days
   - title: Deliveries by city
-    hint: The table starts with the city where the fewest orders arrive by the promised day. Open a city to see its orders.
+    hint: A bigger dot has a larger share of late orders. The table starts with the worst city. Open a city to see its orders.
     blocks:
       - map:
           points: dim_orders_base__shipping_cities.city
@@ -26,7 +26,7 @@ sections:
           longitude: dim_orders_base__shipping_cities.longitude
           label: dim_orders_base__shipping_cities.shipping_city
           metrics:
-            - on_time_delivery_rate
+            - late_delivery_rate
             - failed_delivery_rate
             - median_time_to_deliver_in_days
           link: operations/city/[city]
@@ -36,11 +36,11 @@ sections:
           dataset: ecommerce_operations
           columns:
             - dimension: shipping_country_code
-            - on_time_delivery_rate
+            - late_delivery_rate
             - failed_delivery_rate
             - median_time_to_deliver_in_days
-          sort: on_time_delivery_rate
-          direction: asc
+          sort: late_delivery_rate
+          direction: desc
           search: true
           csv: true
           link: operations/city/[city]

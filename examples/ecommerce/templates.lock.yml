@@ -28,9 +28,9 @@ templates:
       pages/management/retention.yml: c2aaeba279b22d8b8bc7573fa404bf1eb9c79a422099b2021cf92ccc89bedd3b
       pages/operations/[order].yml: a9ae9b6492e0868854a1ec52e45a05a76c07df5969bd01e7912120e224adcfa9
       pages/operations/city/[city].yml: a28b2c8abae80611c8948eb8ba4b4a8475a306f6fcf458043f22218919b84fa5
-      pages/operations/city/[city]/orders.yml: d7d330263ea14d2c56a7683b8543dfeb2f7191f956f2d899fc44c8139e718854
-      pages/operations/deliveries.yml: 59477d0b0506a239d50f9ae65d74184e11b24ae395dc4d8ff1e838bb68b530f7
-      pages/operations/follow-ups.yml: b797e85303e3def21871b82fae948ba80592c52e40b54e05e204230303b0394a
+      pages/operations/city/[city]/orders.yml: 44b2d21503b556aae3b554f3434567142ffbac51bf4a548ece7f6065c702d145
+      pages/operations/deliveries.yml: ccceb95b419a1cf3179cc0bbeebfef77989a36508d1ae4720c53ccb155c4b575
+      pages/operations/follow-ups.yml: 986c7177dc05ae90a1886e46124a1e774e5b1ead86e1bef5a639371fd6c67e40
       pages/operations/orders.yml: 78371afa899d38c324a994f36231be3fef1b2d1c1dda3afd1b3960a2efb81737
       pages/operations/performance.yml: e1e6aa1b245d4d069c26743dba94e0be6a5348a8beb7e8c98018fe58464a76d5
       pages/products/[product].yml: 53f0bc6b79aad3f5883f112d50a69d0eacaf2676b403ca3b85daea26efe3ed2e
@@ -70,7 +70,7 @@ templates:
       semantic/datasets/templates/ecommerce/ecommerce_exchange_rates.dataset.aml: f2f6e760e098fda1ec1bbdfd79b83265d0b3027c1a8945d5370e63af5804842c
       semantic/datasets/templates/ecommerce/ecommerce_inventory.dataset.aml: 82c9ea9cfef0d0b42e1d89a2c722023cdb566946bcc1a86b222f4c2e17c4563a
       semantic/datasets/templates/ecommerce/ecommerce_marketing.dataset.aml: bf8f0a8fb08815746485a17eebd950c872205a55d8310b6a306e2093cf8f46df
-      semantic/datasets/templates/ecommerce/ecommerce_operations.dataset.aml: 44c91145eeb0fb61d0f7b6ec44bbb387ed3f587b795d75506b6c377f278e6732
+      semantic/datasets/templates/ecommerce/ecommerce_operations.dataset.aml: e49ec8df461b182290eee51bc36f2e9569dd48b63674c37311767f231639c90c
       semantic/datasets/templates/ecommerce/ecommerce_profit.dataset.aml: e84b19488931bde6db21d33ec008afdd6499873411e2fb9e31d64ece40887470
       semantic/datasets/templates/ecommerce/ecommerce_returns.dataset.aml: 9136d91a9c284c5c9d263302ee1898f875f612b5ba11ca2b96722a7439016cf6
       semantic/datasets/templates/ecommerce/ecommerce_sales.dataset.aml: 8028b1955a317414bfcb03dc797e7ff871401709b10aa91faa87589efe0db615
