@@ -201,8 +201,9 @@ class TaggedFields:
     def dimension_tags(self, dimension: str) -> set[str]:
         """A dimension's policy tags: its own `policy:` tag, or one a column it
         reads declares or inherits and does not declassify. A dimension no
-        #SOURCE reference ties to a column takes every tag of its mart, as the
-        catalog sync reads it."""
+        #SOURCE reference ties to a column takes every tag of its mart, and one
+        a dataset writes in @aql also the tags of the fields it names, such as
+        its metrics."""
         found: set[str] = set()
         for field, block in self.fields.get(dimension.lower(), ()):
             if field.kind != "dimension":
@@ -216,6 +217,9 @@ class TaggedFields:
                 self._every_column(model)
             ]:
                 found |= read.tags
+            if field.aql and block.kind == "dataset":
+                for read in self.reads(field, block):
+                    found |= read.tags
         return found
 
     def reads(self, field: AmlField, block: AmlBlock) -> frozenset[Read]:
@@ -261,22 +265,32 @@ class TaggedFields:
         if name.startswith(f"#{SOURCE}"):
             return [self._column(model or block.name, name.removeprefix(f"#{SOURCE}"))]
         owner, _, bare = name.rpartition(".")
+        metrics: list[tuple[AmlField, AmlBlock] | Read] = []
         if not owner:
+            if field.kind == "dimension" and field.aql and block.kind == "dataset":
+                # Beside a field or column of the model so named, as the catalog
+                # sync reads it.
+                metrics += [
+                    hit
+                    for hit in self.fields.get(f"{block.name}.{bare}".lower(), ())
+                    if hit[0].kind == "metric"
+                ]
             if self._model(name):
-                return []  # A model named whole reads its rows, not a column.
+                return metrics  # A model named whole reads its rows, not a column.
             owner = model or block.name
-        hits: list[tuple[AmlField, AmlBlock] | Read] = [
+        hits = [
             hit
             for hit in self.fields.get(f"{owner}.{bare}".lower(), ())
             if hit[0] != field
         ]
         if hits:
-            return hits
-        if not self._model(owner):
-            return None
-        if bare.lower() in self.marts.get(self._mart(owner), {}):
-            return [self._column(owner, bare)]
-        return [self._every_column(owner)] if "." in name else None
+            return [*metrics, *hits]
+        if self._model(owner):
+            if bare.lower() in self.marts.get(self._mart(owner), {}):
+                return [*metrics, self._column(owner, bare)]
+            if "." in name:
+                return [self._every_column(owner)]
+        return metrics or None
 
     def _model(self, name: str) -> AmlBlock | None:
         return self.models.get(name) or self.models.get(name.lower())
