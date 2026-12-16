@@ -202,15 +202,11 @@ export const blockVisible = (
       ),
   );
 
-/**
- * The sections without a block that names a dataset the person may not
- * describe, and without a section that empties. A hint that links such a
- * dataset's metric is left out on its own.
- */
-export const visibleSections = (
+/** The sections without the blocks the reader may not see, and without a section that empties. */
+const sectionsInView = (
   sections: CatalogPage["sections"],
-  datasets: Set<string>,
-  queryable: Set<string>,
+  datasets: ReadonlySet<string>,
+  queryable: ReadonlySet<string>,
 ) =>
   sections.flatMap((section) => {
     const blocks = section.blocks.filter((block) =>
@@ -218,20 +214,30 @@ export const visibleSections = (
     );
     return blocks.length === 0 && section.blocks.length > 0
       ? []
-      : [
-          {
-            ...withVisibleHint(section, datasets),
-            blocks: blocks.map((block) =>
-              Object.fromEntries(
-                Object.entries(block).map(([name, inputs]) => [
-                  name,
-                  withVisibleHint(inputs, datasets),
-                ]),
-              ),
-            ),
-          },
-        ];
+      : [{ ...section, blocks }];
   });
+
+/**
+ * The sections without a block that names a dataset the person may not
+ * describe, and without a section that empties. A hint that links such a
+ * dataset's metric is left out on its own.
+ */
+export const visibleSections = (
+  sections: CatalogPage["sections"],
+  datasets: ReadonlySet<string>,
+  queryable: ReadonlySet<string>,
+) =>
+  sectionsInView(sections, datasets, queryable).map((section) => ({
+    ...withVisibleHint(section, datasets),
+    blocks: section.blocks.map((block) =>
+      Object.fromEntries(
+        Object.entries(block).map(([name, inputs]) => [
+          name,
+          withVisibleHint(inputs, datasets),
+        ]),
+      ),
+    ),
+  }));
 
 /** Every metric the sections name, in any block, at most 64. */
 function pageMetricNames(sections: CatalogPage["sections"]) {
@@ -860,6 +866,9 @@ export function createPageService({
             throw error;
           }
           const { page, value } = chosen;
+          // A print sees only the datasets its export pinned. The same person
+          // without those pins is the reader whose screen it draws.
+          const { page_export: pins, ...reader } = principal;
           const hasCustom = page.sections.some((section) =>
             section.blocks.some((block) =>
               Object.entries(block).some(
@@ -881,6 +890,7 @@ export function createPageService({
             ],
             family,
             queriedForPage,
+            onScreen,
           ] = inOrder(
             await Promise.allSettled([
               (early ?? pageIndependent()).then((outcomes) =>
@@ -890,6 +900,12 @@ export function createPageService({
               hasCustom && !queriesAnyway
                 ? visibleDatasets(authorizer, catalog, principal, "query")
                 : undefined,
+              pins === undefined
+                ? undefined
+                : Promise.all([
+                    visibleDatasets(authorizer, catalog, reader),
+                    visibleDatasets(authorizer, catalog, reader, "query"),
+                  ]),
             ]),
           );
           const queried = queriedAnyway ?? queriedForPage;
@@ -904,14 +920,24 @@ export function createPageService({
               )
               .map(({ entity }) => entity),
           );
+          // The hidden figures leave their blocks before the export's pins are
+          // applied: the export pinned no dataset for them, and the pins drop a
+          // whole block for one dataset they lack. So a print keeps the blocks,
+          // and their places, its reader has on screen. The pins come last and
+          // decide everything the answer holds.
+          const [seen, askable] =
+            onScreen === undefined
+              ? [datasets, queryable]
+              : [new Set(onScreen[0]), new Set(onScreen[1])];
           const {
-            pages: [sections = []],
+            pages: [figures = []],
             masking,
           } = await readableFigures(
             { pool, authorizer, catalog, placements },
             principal,
-            [visibleSections(page.sections, datasets, queryable)],
+            [sectionsInView(page.sections, seen, askable)],
           );
+          const sections = visibleSections(figures, datasets, queryable);
           const needsAreas = sections.some((section) =>
             section.blocks.some((block) =>
               ["areas", "metrics", "metric_list"].some((name) => name in block),
