@@ -216,6 +216,25 @@ it.each([
   60_000,
 );
 
+it.each([
+  [375, 553],
+  [320, 568],
+  [667, 375],
+  [740, 360],
+  [1024, 600],
+])(
+  "keeps the map's buttons apart in a low window of %i by %i",
+  async (width, height) => {
+    const page = await open("?fill", width, height);
+    const screen = await box(page, ".city-screen");
+    const views = await box(page, ".city-views");
+    expect(views.top).toBeGreaterThanOrEqual(screen.bottom);
+    expect(views.bottom).toBeLessThan((await box(page, ".city-panel")).top);
+    expect(await page.locator(".city-views button").count()).toBe(3);
+    await page.close();
+  },
+);
+
 it("raises an open place to the top of a map that is the page", async () => {
   const page = await open("?fill");
   await page.locator(".city-card").first().tap();

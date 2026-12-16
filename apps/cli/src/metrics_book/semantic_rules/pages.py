@@ -1081,7 +1081,8 @@ def check_pages(
                 )
         name, inputs = held[0][2]
         where = ("sections", 0, "blocks", 0, name)
-        if name == "map" and not inputs.get("places"):
+        # A script that draws a map stands in a frame, as a custom block does.
+        if name == "map" and not {"places", "draw"} & inputs.keys():
             refuse_here(
                 where,
                 "no places",

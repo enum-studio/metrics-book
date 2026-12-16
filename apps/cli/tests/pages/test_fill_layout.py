@@ -19,9 +19,9 @@ APP: dict[str, Any] = {"script": "explorer", "datasets": ["sales"], "height": 82
 
 
 MAP: dict[str, Any] = {
-    "points": "dim_partners.partner_id",
-    "latitude": "dim_partners.latitude",
-    "longitude": "dim_partners.longitude",
+    "points": "partners.partner_id",
+    "latitude": "partners.latitude",
+    "longitude": "partners.longitude",
     "metrics": ["number_of_partners"],
 }
 LISBON = {
@@ -73,11 +73,19 @@ def test_a_page_with_one_app_compiles_with_its_layout(page_project: Path) -> Non
     assert page["sections"][0]["blocks"][0]["custom"]["height"] == 820
 
 
-def test_a_page_with_one_street_map_compiles_with_its_layout(
-    page_project: Path,
+@pytest.mark.parametrize(
+    "block",
+    [street_map(), {"map": {**MAP, "draw": "explorer"}}],
+    ids=["places", "draw"],
+)
+def test_a_page_with_one_map_compiles_with_its_layout(
+    page_project: Path, block: dict[str, Any]
 ) -> None:
-    write(page_project, sections=[{"blocks": [street_map()]}])
-    assert [p for p in findings(page_project) if p.code == "pages.fill_layout"] == []
+    write(page_project, sections=[{"blocks": [block]}])
+    if "draw" not in block["map"]:
+        (page_project / "blocks/explorer.js").unlink()
+    assert findings(page_project) == []
+    assert compiled(page_project)["layout"] == "fill"
 
 
 def test_a_page_without_a_layout_compiles_as_it_did(page_project: Path) -> None:
