@@ -434,16 +434,19 @@ export default function AccessPage() {
             to the audit log. All times are UTC.
           </Hint>
         </div>
-        <button
-          type="button"
-          className={PRIMARY}
-          disabled={rules.isPending}
-          onClick={() => {
-            setDoing({ kind: onRules ? "add-rule" : "add" });
-          }}
-        >
-          {onRules ? "Add rule" : "Add person"}
-        </button>
+        {/* Someone who may not read the page may not add to it either. */}
+        {!people.isError && !rules.isError && (
+          <button
+            type="button"
+            className={PRIMARY}
+            disabled={rules.isPending}
+            onClick={() => {
+              setDoing({ kind: onRules ? "add-rule" : "add" });
+            }}
+          >
+            {onRules ? "Add rule" : "Add person"}
+          </button>
+        )}
       </header>
       <AccessTabs
         tab={tab}

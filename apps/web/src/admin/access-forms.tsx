@@ -444,6 +444,12 @@ const ASKED_ONCE = {
   refetchOnReconnect: false,
 } as const;
 
+/**
+ * An address of plain letters only. For any other the api may answer that no
+ * provider can verify it, whatever rules fit, and that must be read first.
+ */
+const PLAIN = /^[\x20-\x7e]+$/u;
+
 /** What every rule gives this address now, decided by the api. */
 function AccessNow({ email }: { email: string }) {
   const tested = useQuery({
@@ -457,7 +463,11 @@ function AccessNow({ email }: { email: string }) {
   const given = tested.data.rules.filter((rule) => rule.outcome !== "no_match");
   return (
     <div className="flex flex-col gap-3">
-      <p>{tested.data.summary}</p>
+      <p>
+        {given.length > 0 && PLAIN.test(email)
+          ? "Rules that fit this address, and what each one needs:"
+          : tested.data.summary}
+      </p>
       {given.length > 0 && <Given rules={given} />}
     </div>
   );

@@ -51,10 +51,26 @@ export function extrasOf(
 export type Right = {
   label: string;
   value: string;
+  /** The same names apart, for a screen that folds a long list. */
+  names?: readonly string[];
   /** What gives it: a role's name, "Given to this person", or the sign-in rule. */
   through: string;
   /** Where it counts, for a right that does not count everywhere. */
   where?: string;
+};
+
+const OWN = "Given to this person";
+/** Roles by name first, then what was given to the person directly. */
+const giversText = (givers: readonly string[]) => {
+  const own = givers.filter((giver) => giver.startsWith(OWN));
+  const roles = givers.filter((giver) => !giver.startsWith(OWN));
+  return list.format(
+    [...roles, ...own].map((giver, index) =>
+      index > 0 && giver.startsWith(OWN)
+        ? `given${giver.slice("given".length)}`
+        : giver,
+    ),
+  );
 };
 
 /**
@@ -75,7 +91,7 @@ export function rightsOf(
     const shared = rules.filter(({ email }) => email === null).map(admits);
     if (isRight(role))
       return own || shared.length === 0
-        ? list.format(["Given to this person", ...shared])
+        ? list.format([OWN, ...shared])
         : list.format(shared);
     if (shared.length === 0) return nameOf(role.role);
     return own
@@ -93,7 +109,7 @@ export function rightsOf(
     const givers = alone.length > 0 ? alone : access.roles.filter(adds);
     for (const { role } of givers) credited.add(role);
     return (
-      list.format([...new Set(givers.map(giver))]) ||
+      giversText([...new Set(givers.map(giver))]) ||
       // The role that gives it may be one the api left out of a long list.
       (access.truncated
         ? "A role not named here, or several together"
@@ -115,6 +131,7 @@ export function rightsOf(
     return [...by].map(([from, values]) => ({
       label,
       value: values.join(", "),
+      names: values,
       through: from,
     }));
   };
@@ -236,9 +253,7 @@ export function rightsOf(
         ...new Set(
           assignments
             .filter((rule) => attribute in rule.attributes)
-            .map((rule) =>
-              rule.email !== null ? "Given to this person" : admits(rule),
-            ),
+            .map((rule) => (rule.email !== null ? OWN : admits(rule))),
         ),
       ]),
       where: `Counts in ${list.format(datasets.map(sentence))}.`,

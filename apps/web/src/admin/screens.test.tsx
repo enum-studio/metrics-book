@@ -706,8 +706,9 @@ it("shows what any address would get, announced politely and asked once", async 
   askAddress("new@example.test");
   expect(testedKeys()).toEqual([["access", "test", "new@example.test"]]);
   expect(live()?.textContent).toContain(
-    "With verified email/domain, possible roles: viewer.",
+    "Rules that fit this address, and what each one needs:",
   );
+  expect(live()?.textContent).not.toContain("possible roles");
   expect(live()?.textContent).toContain(
     "Everyone at example.testViewer, needs sign-in with Google and a verified domain",
   );
@@ -720,6 +721,34 @@ it("shows what any address would get, announced politely and asked once", async 
   expect(options?.refetchOnWindowFocus).toBe(false);
   expect(options?.refetchOnReconnect).toBe(false);
   expect(options?.staleTime).toBeGreaterThan(0);
+});
+
+it("shows the api's own warning about an address that nobody can verify", async () => {
+  const summary = "This address cannot be verified.";
+  const email = "new@example.\u212a";
+  await openPeople(
+    [
+      person(email, {
+        access_now: "deny",
+        roles: [],
+        impersonate: "no_access",
+      }),
+    ],
+    [],
+    "/admin/access?show=no-access",
+    [[["access", "test", email], { ...TESTED, summary }]],
+  );
+  press(email);
+  press("Check access", front());
+  expect(live()?.textContent).toContain(summary);
+});
+
+it("offers a reader who may not see the page no way to add to it", async () => {
+  await open("/admin/access", ["people"], undefined, "403", [
+    [assignmentsQuery.queryKey, { assignments: [], complete: true }],
+  ]);
+  expect(document.body.textContent).toContain("Ask your admin.");
+  expect(button("Add person")).toBeUndefined();
 });
 
 it("checks a person's access from their panel as the typed address does", async () => {
@@ -738,7 +767,7 @@ it("checks a person's access from their panel as the typed address does", async 
   press("new@example.test");
   press("Check access", front());
   expect(front().textContent).toContain("Check access");
-  expect(live()?.textContent).toContain("possible roles: viewer.");
+  expect(live()?.textContent).toContain("Rules that fit this address");
   expect(testedKeys()).toEqual([["access", "test", "new@example.test"]]);
 });
 
@@ -1285,6 +1314,18 @@ it("shows what a person can do as the api answers it, and what gives each right"
     ),
     expect.stringMatching(/^Only these rowsRegion: eu/u),
   ]);
+  // A long list of pages starts folded, with nothing left unsaid.
+  const pages = Array.from({ length: 12 }, (_, n) => `Page ${String(n)}`);
+  act(() => {
+    client.setQueryData(personAccessQuery("ann").queryKey, {
+      ...answer,
+      together: { ...answer.together, pages },
+    } as never);
+  });
+  await until(() => button("and 4 more", front()) !== undefined);
+  expect(front().textContent).not.toContain("Page 8");
+  press("and 4 more", front());
+  expect(front().textContent).toContain(pages.join(", "));
   // Until the roles are in, it cannot tell what every viewer opens.
   act(() => {
     void client.resetQueries(accessRolesQuery);

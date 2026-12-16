@@ -115,6 +115,21 @@ it("names the sign-in rule too when a rule of their own gives the same role", ()
   ]);
 });
 
+it("names the roles first when a page comes from a role and from their own right", () => {
+  const opens = (name: string) => ({ ...role(name), reports: ["Board pack"] });
+  const reader = { ...finance, reports: ["Board pack"] };
+  expect(
+    lines({
+      roles: [opens("board"), reader, opens("viewer")],
+      together: { ...access({}).together, reports: ["Board pack"] },
+    }).find(([label]) => label === "Opens"),
+  ).toEqual([
+    "Opens",
+    "Board pack",
+    "board, Viewer, Everyone at example.test and given to this person",
+  ]);
+});
+
 it("says when only several roles together give a right", () => {
   const together = { ...access({}).together, reports: ["Board pack"] };
   expect(lines({ together })).toContainEqual([

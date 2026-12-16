@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { Hint } from "../shell/hint";
 import { CopyValue } from "../shell/page";
 import { SideSheet } from "../shell/side-sheet";
@@ -9,6 +9,7 @@ import {
   accessRolesQuery,
   expired,
   personAccessQuery,
+  type AccessRoles,
   type Assignment,
   type PersonAccess,
 } from "./access";
@@ -48,18 +49,47 @@ export function StatusText({ status }: { status: Status }) {
   );
 }
 
+/** A project has many pages. Past this many names, the first few and a count. */
+const NAMES_SHOWN = 8;
+function Names({ names }: { names: readonly string[] }) {
+  const [all, setAll] = useState(false);
+  if (all || names.length <= NAMES_SHOWN + 1) return names.join(", ");
+  return (
+    <>
+      {names.slice(0, NAMES_SHOWN).join(", ")}{" "}
+      <button
+        type="button"
+        className="link"
+        onClick={() => {
+          setAll(true);
+        }}
+      >
+        and {names.length - NAMES_SHOWN} more
+      </button>
+    </>
+  );
+}
+
 /**
  * Each right on a line: what it is about, what it holds and what gives it.
  * Lines of one kind share their label, so the names down the side stay few.
+ * It reads no query: one that had failed would start over as this mounts, and
+ * the panel would go back to loading, over and over.
  */
-function Rights({ access }: { access: PersonAccess }) {
-  const { nameOf } = useRoles();
-  const project = useQuery(accessRolesQuery);
-  const rights = rightsOf(access, project.data, nameOf);
+function Rights({
+  access,
+  project,
+  nameOf,
+}: {
+  access: PersonAccess;
+  project: AccessRoles | undefined;
+  nameOf: (role: string) => string;
+}) {
+  const rights = rightsOf(access, project, nameOf);
   return (
     <>
       <ul className="border-t border-border" aria-label="Rights">
-        {rights.map(({ label, value, through, where }, index) => {
+        {rights.map(({ label, value, names, through, where }, index) => {
           const repeated = rights[index - 1]?.label === label;
           return (
             <li
@@ -74,7 +104,7 @@ function Rights({ access }: { access: PersonAccess }) {
               <span
                 className={`min-w-0 [overflow-wrap:anywhere] sm:col-start-2 ${label === "Hidden from them" || value === "No data" ? "text-ink-secondary" : "text-ink"}`}
               >
-                {value}
+                {names === undefined ? value : <Names names={names} />}
                 {where !== undefined && (
                   <>
                     {" "}
@@ -147,7 +177,7 @@ function CanDo({
   if (access.isError) return <Refused error={access.error} />;
   if (access.data.roles.length === 0)
     return <p className="text-ink-secondary">No roles, so no data.</p>;
-  return <Rights access={access.data} />;
+  return <Rights access={access.data} project={project.data} nameOf={nameOf} />;
 }
 
 /** When the person last tried to sign in, and what that attempt was given. */
@@ -251,7 +281,7 @@ export function PersonPanel({
 }) {
   const { email, person, own, status } = entry;
   const start = useImpersonate();
-  const { nameOf, isTeam } = useRoles();
+  const { nameOf, isTeam, find } = useRoles();
   const id = person?.id ?? null;
   // A domain or group rule made since the last sign-in is in no record yet.
   // An open invitation gives nothing yet, so it explains no role they hold.
@@ -343,8 +373,9 @@ export function PersonPanel({
               <h3 className="section-title">What this person can do</h3>
               <Hint about="what this person can do">
                 The answer the access policies give now, and beside each line
-                the role or rule that gives it. What every viewer can open is
-                left out.
+                the role or rule that gives it.
+                {find("viewer") !== undefined &&
+                  " What every viewer can open is left out."}
               </Hint>
             </div>
             <CanDo id={id} suspended={status === "suspended"} rules={active} />
