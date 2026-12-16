@@ -29,9 +29,14 @@ vi.mock("../api/client", async (importOriginal) => {
   };
 });
 vi.mock("../charts/line", () => ({
-  LineView: (props: { categories: string[]; dateGrain?: string }) => (
+  LineView: (props: {
+    categories: string[];
+    dateGrain?: string;
+    onSelect?: (category: string) => void;
+  }) => (
     <div
       data-line
+      onClick={() => props.onSelect?.(props.categories[0] ?? "")}
       data-grain={props.dateGrain}
       data-points={props.categories.join("|")}
     />
@@ -111,6 +116,7 @@ const open = async (
     });
     for (const name of ["read", "trend"])
       client.setQueryDefaults(["pages", name], { enabled: true });
+    client.setQueryDefaults(["rows"], { enabled: true });
   });
   await settle();
   return opened;
@@ -219,4 +225,23 @@ it("chooses the metric in a menu where its buttons do not fit on one row", async
   } finally {
     wide.mockRestore();
   }
+});
+
+it("lists the rows of the step it shows, cut to the days the chart reads", async () => {
+  // jsdom opens no dialog.
+  HTMLDialogElement.prototype.showModal = vi.fn();
+  HTMLDialogElement.prototype.close = vi.fn();
+  await open();
+  await choose("quarter");
+  act(() => {
+    document.querySelector<HTMLElement>("[data-line]")?.click();
+  });
+  await settle();
+  await vi.waitFor(() => {
+    expect(served.asked.at(-1)?.path).toContain("/rows");
+  });
+  expect(served.asked.at(-1)?.body).toMatchObject({
+    from: "2026-07-01",
+    to: "2026-09-30",
+  });
 });

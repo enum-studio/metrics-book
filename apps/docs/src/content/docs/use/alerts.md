@@ -11,7 +11,7 @@ jobs: [{ title: Set an alert, line: Follow a metric to hear when it moves., sect
 
 Press Follow on a metric's page. Its alerts then reach you. Settings, under Following, lists everything you follow, each with Unfollow.
 
-"Set up alert" on a metric or a dashboard asks when a number should tell you.
+"Set up alert" on a metric or a data app asks when a number should tell you.
 
 ## Read your alerts newest first
 

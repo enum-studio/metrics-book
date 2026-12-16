@@ -81,7 +81,7 @@ export const GO_KEYS = {
   s: "Search",
   i: "Alerts",
   r: "Reports",
-  h: "First dashboard",
+  h: "First data app",
 } as const;
 type GoKey = keyof typeof GO_KEYS;
 const isGoKey = (key: string): key is GoKey => key in GO_KEYS;
@@ -117,7 +117,7 @@ export function shortcutGroups(): {
       rows: [{ keys: ["P"], label: "Pin it to your home, or unpin it" }],
     },
     {
-      title: "On a dashboard",
+      title: "In a data app",
       rows: [
         { keys: ["F"], label: "Add a filter" },
         { keys: ["C"], label: "Compare, on or off" },

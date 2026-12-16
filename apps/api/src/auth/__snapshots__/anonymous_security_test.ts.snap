@@ -152,6 +152,7 @@ exports[`walks every registered route and refuses every non-allowlisted route be
   "POST /api/v1/me/saved/folders/restore",
   "POST /api/v1/me/sign-out-everywhere",
   "POST /api/v1/me/views",
+  "POST /api/v1/metrics/:name/rows",
   "POST /api/v1/ops/jobs/:job",
   "POST /api/v1/page-export-render/exchange",
   "POST /api/v1/pages/:path{.+}/export",

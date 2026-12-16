@@ -302,6 +302,7 @@ function seed(client: QueryClient) {
       capped: false,
       truncated: false,
       limit: 5000,
+      date: null,
       format: EURO,
       csv: "/api/v1/query-results/pivot.csv",
     },

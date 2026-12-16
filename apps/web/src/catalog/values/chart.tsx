@@ -1,6 +1,7 @@
 import { valuesOption, type NumberBrand } from "@metrics-book/charts";
 import { useEffect, useRef } from "react";
 import { echarts } from "../../charts/echarts";
+import { onPoint } from "../../charts/select-point";
 import { useChartTheme } from "../../charts/theme";
 import type { Values } from "./queries";
 
@@ -8,12 +9,20 @@ export function ValuesChart({
   brand,
   answer,
   lines,
+  onSelect,
 }: {
   brand: NumberBrand;
   answer: Values;
   lines: boolean;
+  /** Hears the first day of the step a reader clicks. */
+  onSelect?: (start: string) => void;
 }) {
   const target = useRef<HTMLDivElement>(null);
+  const select = useRef(onSelect);
+  useEffect(() => {
+    select.current = onSelect;
+  });
+  const selectable = onSelect !== undefined;
   const theme = useChartTheme();
   useEffect(() => {
     const element = target.current;
@@ -53,11 +62,19 @@ export function ValuesChart({
     draw();
     const observer = new ResizeObserver(draw);
     observer.observe(element);
+    const stopSelecting = selectable
+      ? onPoint(chart, element, (index) => {
+          const point = answer.series[0]?.points[index];
+          if (point !== undefined && point.value !== null)
+            select.current?.(point.start);
+        })
+      : undefined;
     return () => {
+      stopSelecting?.();
       observer.disconnect();
       chart.dispose();
     };
-  }, [answer, lines, theme, brand]);
+  }, [answer, lines, theme, brand, selectable]);
   return (
     <div
       ref={target}

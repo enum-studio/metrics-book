@@ -5,6 +5,8 @@ import {
 } from "@metrics-book/charts";
 import { DataRow, DataTable } from "../../shell/data-table";
 import { sentence } from "../../shell/text";
+import { RowsNumber } from "../../rows/number";
+import type { RowsTarget } from "../../rows/open";
 import type { Values } from "./queries";
 
 export const comparisonLabel = (compare: Values["compare"]) =>
@@ -25,6 +27,7 @@ export function Breakdown({
   share,
   member,
   select,
+  rowsOf = () => null,
 }: {
   brand: NumberBrand;
   breakdown: NonNullable<Values["breakdown"]>;
@@ -34,6 +37,8 @@ export function Breakdown({
   share: boolean;
   member: string | undefined;
   select: (member: string | undefined) => void;
+  /** A member's value, or the total's, as a number that opens its rows. */
+  rowsOf?: (member: string | undefined) => RowsTarget | null;
 }) {
   const { rows, members } = breakdown;
   const number = (label: string) => ({
@@ -90,7 +95,16 @@ export function Breakdown({
                 )}
                 {memberLabel(row.member)}
               </button>,
-              formatValue(row.value, format, brand),
+              row.value === null ? (
+                formatValue(row.value, format, brand)
+              ) : (
+                <RowsNumber
+                  key="value"
+                  target={rowsOf(all ? undefined : row.member)}
+                >
+                  {formatValue(row.value, format, brand)}
+                </RowsNumber>
+              ),
               ...(share
                 ? [
                     row.share === null

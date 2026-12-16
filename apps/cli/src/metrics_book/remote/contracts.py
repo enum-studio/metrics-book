@@ -100,6 +100,7 @@ _ALLOWED = {
     "search",
     "get_metric",
     "get_metric_values",
+    "list_metric_rows",
     "my_metrics",
     "get_goals",
     "get_dataset",

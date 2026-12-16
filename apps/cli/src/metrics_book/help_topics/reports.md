@@ -126,14 +126,19 @@ the reader, so row rules and masks apply. Where the key is masked for them,
 the rows come back hidden or the query is refused: show the group's count and
 say that the rows need another role.
 
+`mb metric rows NAME --from 2026-08-01 --to 2026-08-31 --json` writes that
+query for you. `rows.aql` is the list, and `status` says whether its rows add
+up to the number. Start from it, and keep its key and filters. On a Page
+nothing needs writing: the built-in blocks open the rows on a click.
+
 ### What a report or custom block cannot do
 
 Both run in a sandboxed frame:
 
 - Images load only from `data:` and `blob:` addresses. An image from another
   site, or from the app itself, stays blank.
-- A link cannot open another page of the app, and no call does it either. Use
-  a `table` or `map` block with `link` for that.
+- A link cannot open another page of the app. A custom block with `link` opens
+  one with `Anfra.block.open(key)`; a report has no such call, so use a page.
 - An overlay stays inside the frame. Give the block the height it needs.
 - A custom block queries only the datasets its `custom:` entry lists.
 

@@ -1,5 +1,6 @@
 import io
 import os
+from contextlib import nullcontext
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 from typing import Annotated, Any
@@ -13,7 +14,7 @@ from metrics_book.commands.records import note_text
 from metrics_book.output import codes
 from metrics_book.output.refusal import refuse
 from metrics_book.output.result import Result, emit, refusing
-from metrics_book.remote import JsonValue
+from metrics_book.remote import JsonObject, JsonValue
 from metrics_book.remote.authentication import resolve_credential
 from metrics_book.remote.catalog_display import emit_detail, metric_text
 from metrics_book.remote.client import execute_read, remote_client
@@ -25,9 +26,11 @@ from metrics_book.remote.contracts import (
 )
 from metrics_book.remote.display import cell, literal
 from metrics_book.remote.options import JsonOption, UrlOption
+from metrics_book.remote.query_results import csv_destination, download_csv
 from metrics_book.remote.results import remote_refusal, remote_result
 
 VALUES = "get_metric_values"
+ROWS = "list_metric_rows"
 # A 960 by 480 chart at double scale is well under this; a larger reply is not a chart.
 PNG_BYTE_CAP = 16 * 1024 * 1024
 ROW_COLUMNS = ("value", "share", "comparison", "change")
@@ -44,7 +47,8 @@ def read(
 ) -> None:
     """Read one authorized metric from the deployment.
 
-    Its numbers over time are a leaf of their own: mb metric values NAME.
+    Its numbers over time are a leaf of their own: mb metric values NAME. The rows
+    behind one number are mb metric rows NAME.
 
     Example: mb metric sales.revenue --url https://metrics.example.com --json
     """
@@ -56,7 +60,7 @@ _read.command()(read)
 
 
 class MetricGroup(TyperGroup):
-    """Read by name, with list and values leaves."""
+    """Read by name, with list, values and rows leaves."""
 
     leaf = get_command(_read)
 
@@ -67,7 +71,7 @@ class MetricGroup(TyperGroup):
         parent: Context | None = None,
         **extra: Any,
     ) -> Context:
-        if args[:1] in (["values"], ["list"], ["mine"]):
+        if args[:1] in (["values"], ["rows"], ["list"], ["mine"]):
             return super().make_context(info_name, args, parent, **extra)
         return self.leaf.make_context(info_name, args, parent, **extra)
 
@@ -284,6 +288,192 @@ def values(
         json_output=json_output,
         text="" if json_output else _values_text(json_value(result.details["data"])),
     )
+
+
+def _row_filters(chosen: list[str] | None) -> list[JsonValue]:
+    """model.field=value as the API's filters; one field's values are one filter."""
+    picked: dict[tuple[str, str], list[JsonValue]] = {}
+    filters: list[JsonValue] = []
+    for each in chosen or []:
+        field, separator, value = each.partition("=")
+        operator = "is"
+        if field.endswith("!"):
+            field, operator = field[:-1], "is_not"
+        if not separator or "." not in field:
+            raise refuse(
+                codes.USAGE,
+                "A filter is model.field=value.",
+                field="--filter",
+                value=each,
+                suggestion="Use --filter dim_customers.country=DK.",
+                exit_code=2,
+            )
+        if value == "":
+            empty = "is_null" if operator == "is" else "is_not_null"
+            filters.append({"field": field, "operator": empty})
+            continue
+        if (field, operator) not in picked:
+            values = picked[field, operator] = []
+            filters.append({"field": field, "operator": operator, "values": values})
+        picked[field, operator].append(value)
+    for (field, operator), values in picked.items():
+        # An empty value and a value of one field leave no row between them.
+        if operator == "is" and {"field": field, "operator": "is_null"} in filters:
+            raise refuse(
+                codes.USAGE,
+                f"No row has both an empty {field} and a value of it.",
+                field="--filter",
+                value=f"{field}=",
+                suggestion=f"Send --filter {field}={values[0]} and "
+                f"--filter {field}= in two commands.",
+                exit_code=2,
+            )
+    return filters
+
+
+def _rows_text(data: JsonValue) -> str:
+    assert isinstance(data, dict)
+    metric, part, rows, why = (
+        data[key] for key in ("metric", "part", "rows", "reason")
+    )
+    assert isinstance(metric, dict) and isinstance(part, dict)
+    lines = [f"{cell(metric['name'])}: {literal(data['value'])}"]
+    parts = data["parts"]
+    assert isinstance(parts, list)
+    # The rows come to the part's value, which need not be the metric's.
+    if len(parts) > 1 or part["name"] != metric["name"]:
+        names = ", ".join(
+            cell(each["name"]) for each in parts if isinstance(each, dict)
+        )
+        lines.append(
+            f"part: {cell(part['name'])} ({cell(part['label'])}): "
+            f"{literal(part['value'])}" + (f" of {names}" if len(parts) > 1 else "")
+        )
+    lines.append(f"status: {cell(data['status'])}")
+    if isinstance(why, dict):
+        lines.append(f"reason: {cell(why['code'])}: {cell(why['message'])}")
+        if why["suggestion"] is not None:
+            lines.append(f"suggestion: {cell(why['suggestion'])}")
+    if not isinstance(rows, dict):
+        return "\n".join(lines)
+    columns, records = rows["columns"], rows["records"]
+    assert isinstance(columns, list) and isinstance(records, list)
+    lines += [f"{key}: {literal(rows[key])}" for key in ("total", "listed", "sum")]
+    lines.append(
+        " | ".join(
+            cell(column["name"], table=True)
+            for column in columns
+            if isinstance(column, dict)
+        )
+    )
+    for record in records:
+        assert isinstance(record, list)
+        lines.append(" | ".join(cell(literal(each), table=True) for each in record))
+    lines += [f"{key}: {literal(rows[key])}" for key in ("result_id", "next_cursor")]
+    return "\n".join(lines)
+
+
+@app.command("rows")
+@refusing("metric rows", (*codes.REMOTE_CODES, *codes.SHARED))
+def rows(
+    name: Annotated[
+        str,
+        typer.Argument(help="Catalog name, id or alias, passed verbatim to the API."),
+    ],
+    start: Annotated[
+        str | None,
+        typer.Option("--from", help="First day of the period, YYYY-MM-DD."),
+    ] = None,
+    end: Annotated[
+        str | None,
+        typer.Option("--to", help="Last day of the period, YYYY-MM-DD."),
+    ] = None,
+    chosen: Annotated[
+        list[str] | None,
+        typer.Option(
+            "--filter",
+            help="Apply model.field=value; repeat for several values. "
+            "Use != to leave a value out. A bare model.field= finds empty values.",
+        ),
+    ] = None,
+    part: Annotated[
+        str | None,
+        typer.Option(help="Which part of a ratio to list; the answer names them."),
+    ] = None,
+    page_size: Annotated[
+        int | None, typer.Option("--page-size", help="Rows per page: 1..1,000.")
+    ] = None,
+    csv: Annotated[
+        Path | None,
+        typer.Option("--csv", help="Download all the rows to a new CSV file."),
+    ] = None,
+    url: UrlOption = None,
+    json_output: JsonOption = False,
+) -> None:
+    """List the rows behind one number of a metric.
+
+    Send the period and filters the number was read with. status says whether
+    the rows come to the number: adds_up, summary (it is their average, median,
+    lowest or highest), capped (more than 50,000 rows), differs or none. The
+    last two carry a reason, and their rows must not be shown as the number's.
+    Rows come largest first. Read later pages with mb query-results show.
+
+    Example: mb metric rows sales.revenue --from 2026-08-01 --to 2026-08-31 --json
+
+    Refusal codes: usage for a filter that is not model.field=value;
+    remote.refused for a part or value the metric does not have;
+    remote.not_found for hidden or missing metrics; remote.* for deployment
+    failures; auth.* for credentials; filesystem.error for an unwritable --csv.
+    """
+    body: JsonObject = {"filters": _row_filters(chosen)}
+    asked = {"from": start, "to": end, "part": part, "page_size": page_size}
+    body.update({key: value for key, value in asked.items() if value is not None})
+    validate_request(ROWS, body=body)
+    with (
+        csv_destination(csv, "--csv")
+        if csv is not None
+        else nullcontext(None) as target
+    ):
+        client = remote_client(url)
+        reply = client.call(ROWS, path_parameters={"name": name}, body=body)
+        data = reply.data
+        assert isinstance(data, dict)
+        listed = data["rows"]
+        if isinstance(listed, dict):
+            # Download links are bearer credentials for other clients, never CLI output.
+            data = {
+                **data,
+                "rows": {k: v for k, v in listed.items() if k != "csv_url"},
+            }
+        result = remote_result(
+            data, status_code=reply.status_code, request_id=reply.request_id
+        )
+        if client.credential is not None:
+            result.details["tightened_paths"] = list(client.credential.tightened_paths)
+        if target is not None and csv is not None:
+            if not isinstance(listed, dict):
+                why = data["reason"]
+                raise refuse(
+                    codes.REMOTE_REFUSED,
+                    str(why["message"])
+                    if isinstance(why, dict)
+                    else "There are no rows to download.",
+                    field="--csv",
+                    suggestion="Leave --csv out to read the reason with the number.",
+                )
+            downloaded = download_csv(
+                client, str(listed["result_id"]), csv, target, "--csv"
+            )
+            result = Result(
+                changed=downloaded.changed,
+                details={**result.details, "csv": downloaded.details},
+            )
+        emit(
+            "metric rows",
+            result,
+            json_output=json_output,
+            text="" if json_output else _rows_text(data),
+        )
 
 
 @app.command("mine")

@@ -400,8 +400,13 @@
 }
 
 .rail-tip {
+  /* Its left and top are set beside the icon, so no default of a popover stays. */
   position: fixed;
+  inset: auto;
   z-index: 80;
+  margin: 0;
+  border: 0;
+  overflow: visible;
   padding: var(--space-1) var(--space-3);
   border-radius: var(--radius-control);
   background: var(--mb-ink);

@@ -1378,6 +1378,30 @@ it("shows a tile at the trend's hovered point when its weekly series has the sam
   expect(tile()?.querySelector("[data-kpi-at]")).toBeNull();
 });
 
+it("names the week on a tile with one week so far", async () => {
+  await show(
+    [{ kpi_tiles: { metrics: [SALES], sparkline: true } }],
+    (client) => {
+      client.setQueryData(tileQuery(SALES, FILTERS, null, true).queryKey, {
+        ...WEEKLY,
+        spark: WEEKLY.spark.slice(0, 1),
+      });
+    },
+  );
+  try {
+    act(() => {
+      publishHover({ grain: "week", range: FILTERS.range, date: "2026-11-02" });
+    });
+    expect(block("kpi_tiles").querySelector("[data-kpi-at]")?.textContent).toBe(
+      "Week of 2 Nov 2026",
+    );
+  } finally {
+    act(() => {
+      publishHover(null);
+    });
+  }
+});
+
 it("leaves a tile as it is when the hovered series has another grain or range", async () => {
   await show(
     [{ kpi_tiles: { metrics: [SALES], sparkline: true } }],

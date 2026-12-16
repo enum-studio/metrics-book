@@ -162,3 +162,33 @@ it.each([
   },
   60_000,
 );
+
+// The source groups by a date's bucket in its own AQL, with no mapped date
+// drill, so only the column's `transform` tells the SDK how long the bucket is.
+// A date by day has none, and needs none.
+it.each(["day", "week", "month", "quarter", "year"])(
+  "filters the whole %s a picked bar stands for, grouped in AQL",
+  async (grain) => {
+    await stack.freshAllowance();
+    const { picked, narrowed } = await frame.evaluate<{
+      picked: Record<string, unknown>;
+      narrowed: Record<string, unknown>[];
+    }>(`(async () => {
+      const app = Anfra.createApp({ title: "Cross-filter a bucket" });
+      const aql = "explore { dimensions { bucket: dim_ecommerce_high_level__dates.calendar_date | ${grain}() } measures { sales: total_net_sales_excl_vat } }";
+      const source = app.createQuery("source", { dataset: "ecommerce_sales", aql });
+      const target = app.createQuery("target", { dataset: "ecommerce_sales", aql });
+      app.mapCrossFilter(source, target);
+      await app.execute();
+      if (source.error) throw new Error(source.error.message);
+      const rows = [...source.result.rows].sort((a, b) => a.bucket.localeCompare(b.bucket));
+      const picked = rows[Math.floor(rows.length / 2)];
+      source.select([picked]);
+      await app.execute();
+      if (target.error) throw new Error(target.error.message);
+      return { picked, narrowed: target.result.rows };
+    })()`);
+    expect(narrowed).toEqual([picked]);
+  },
+  60_000,
+);

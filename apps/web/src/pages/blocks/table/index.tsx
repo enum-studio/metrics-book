@@ -2,7 +2,7 @@ import { DownloadCsv, DownloadText } from "../download-csv";
 import { Select } from "../../../shell/page";
 import { useQueries, useQuery } from "@tanstack/react-query";
 import { Link, useLocation, useNavigate } from "@tanstack/react-router";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import {
   formatResultCell,
   formatStatus,
@@ -30,6 +30,12 @@ import { LINK_CARD_TARGET } from "../../../shell/link-card";
 import { Loading } from "../../../shell/states";
 import { StatusChip } from "../../../shell/status-chip";
 import { sentence, readable } from "../../../shell/text";
+import { RowsNumber } from "../../../rows/number";
+import {
+  pageTarget,
+  type RowsFilter,
+  type RowsTarget,
+} from "../../../rows/open";
 import { figureAbout } from "../data";
 import { accountQueryReference } from "../../../api/account-reference";
 import { otherPageSearch, pagesSearch } from "../../../url-state";
@@ -51,6 +57,7 @@ import {
   tableCsv,
   tableQuery,
   type TableRow,
+  rowFilters,
 } from "./data";
 import { partSource, useBlockRead } from "../../page-read";
 import {
@@ -398,6 +405,52 @@ export default function Table(props: BlockProps) {
     "h-2 w-20 min-w-6 shrink sm:@max-[56rem]/data-table:w-10 max-sm:[.data-table_&]:w-6 max-sm:[.data-table_&]:max-w-20 max-sm:[.data-table_&]:grow";
   const csv =
     typeof inputs.csv === "boolean" ? inputs.csv : (page?.csv ?? true);
+  /** A column's number as one that opens its rows: a row's, or the Total's. */
+  const readBy = answer.data.behind;
+  const behind = (
+    column: TableColumn,
+    index: number,
+    groups: readonly RowsFilter[] | null,
+  ): RowsTarget | null => {
+    if (readBy === undefined || groups === null) return null;
+    const dataset = column.dataset ?? readBy.dataset;
+    const date = readBy.dates[dataset] ?? null;
+    return pageTarget(
+      {
+        dataset,
+        metric: figureMetric(column.name),
+        where: column.where,
+      },
+      {
+        label: heading(column, index),
+        filters,
+        parameter,
+        range: date === null ? null : filters.range,
+        date,
+        groups,
+      },
+    );
+  };
+  /** A row that opens its own page keeps that link over its numbers. */
+  const linkedRow = (row: TableRow) =>
+    typeof inputs.link === "string" &&
+    linkedPage(inputs.link, text(row[key])) !== null;
+  const opens = (
+    row: TableRow,
+    column: TableColumn,
+    index: number,
+    shown: ReactNode,
+  ) => (
+    <RowsNumber
+      target={
+        column.kind === "metric" && !linkedRow(row)
+          ? behind(column, index, rowFilters(row, answer.data, column.dataset))
+          : null
+      }
+    >
+      {shown}
+    </RowsNumber>
+  );
   const cell = (
     row: TableRow,
     column: (typeof declared)[number],
@@ -479,7 +532,9 @@ export default function Table(props: BlockProps) {
           </svg>
           <span className="shrink-0 whitespace-nowrap">
             <StatusChip status={formatStatus(number, format)}>
-              {formatted}
+              {number === null
+                ? formatted
+                : opens(row, column, index, formatted)}
             </StatusChip>
           </span>
         </div>
@@ -494,7 +549,7 @@ export default function Table(props: BlockProps) {
     return column.kind === "metric" && !asText ? (
       <span className="block text-right tabular-nums">
         <StatusChip status={formatStatus(number, format)}>
-          {formatted}
+          {number === null ? formatted : opens(row, column, index, formatted)}
         </StatusChip>
       </span>
     ) : (
@@ -510,7 +565,14 @@ export default function Table(props: BlockProps) {
     const value = column.kind === "metric" ? totals?.[column.name] : null;
     if (!numeric(value)) return "";
     const format = answer.data.formats[column.name] ?? null;
-    const formatted = formatValue(value, format, brand.data);
+    const narrow = readBy?.narrow;
+    const formatted = (
+      <RowsNumber
+        target={behind(column, index, narrow === undefined ? [] : [narrow])}
+      >
+        {formatValue(value, format, brand.data)}
+      </RowsNumber>
+    );
     return column.bar ? (
       <div
         data-bar-amount

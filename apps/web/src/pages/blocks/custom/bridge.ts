@@ -169,7 +169,9 @@ export function blockPlugin(
   datasets: readonly string[] = [],
   open: (page: string) => Promise<unknown> = () => Promise.resolve(),
 ): Plugin {
-  const settings = JSON.stringify({ ...props, data }).replaceAll(
+  // The names the reader may run, so a script hides what it cannot do. The
+  // host decides each call again.
+  const settings = JSON.stringify({ ...props, data, actions }).replaceAll(
     "<",
     "\\u003c",
   );

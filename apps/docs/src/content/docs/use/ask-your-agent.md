@@ -9,7 +9,7 @@ jobs: [{ title: Ask about a number, line: Ask your agent what you would ask a co
 
 ## Ask what you would ask a colleague
 
-Ask in your own words, such as "why did net sales drop last week?" or "which channel grew most this quarter?". Your agent reads the Metrics Book and each metric's definition before it answers, so its numbers match your dashboards.
+Ask in your own words, such as "why did net sales drop last week?" or "which channel grew most this quarter?". Your agent reads the Metrics Book and each metric's definition before it answers, so its numbers match your data apps.
 
 A key copied with "Copy key" on a metric's page names that metric exactly.
 
@@ -17,7 +17,7 @@ A key copied with "Copy key" on a metric's page names that metric exactly.
 
 An answer shows the first rows of a table in the chat. Ask for the whole table and your agent downloads every row as a CSV file, instead of reading them all into the conversation.
 
-## Ask about a dashboard or a report
+## Ask about a data app or a report
 
 Ask "what does the weekly trading report show?" and your agent reads the pages and reports you can open, with the same filters you would pick. It links to the page, so you can open it in Metrics Book.
 
@@ -37,4 +37,4 @@ If a definition leaves your question open, your agent can send it to the person 
 
 ## Your agent reads, it does not change the numbers
 
-Your agent cannot change a metric, a dashboard or who may see what. Those change only through the team that runs your Metrics Book.
+Your agent cannot change a metric, a data app or who may see what. Those change only through the team that runs your Metrics Book.
