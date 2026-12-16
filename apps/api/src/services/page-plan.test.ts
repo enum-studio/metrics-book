@@ -45,7 +45,7 @@ const open = { ruled: () => false };
 const trend = (
   part: string,
   range: { start: string; end: string },
-  grain: "day" | "week" | "month" = "month",
+  grain: "day" | "week" | "month" | "quarter" | "year" = "month",
   more: Partial<OwnAsk> = {},
 ): OwnAsk => ({
   kind: "own",
@@ -183,6 +183,27 @@ describe("planPage", () => {
       }),
     ]);
   });
+
+  it.each([
+    // Both windows start and end with their quarters, so no bucket holds both.
+    ["quarter", "2025-12-31", "2026-01-01", 1],
+    // The fourth quarter of 2025 holds days of both.
+    ["quarter", "2025-11-30", "2025-12-01", 2],
+    ["year", "2025-12-31", "2026-01-01", 1],
+    ["year", "2025-06-30", "2025-07-01", 2],
+  ] as const)(
+    "by %s, reads a window to %s and one from %s in %i queries",
+    (grain, end, start, queries) => {
+      const plan = planPage(
+        [
+          trend("current", { start, end: "2026-12-02" }, grain),
+          trend("comparison", { start: "2024-01-01", end }, grain),
+        ],
+        open,
+      );
+      expect(plan).toHaveLength(queries);
+    },
+  );
 
   it("keeps a series' windows apart when one bucket could hold dates of both", () => {
     // A week starting up to six days before 1 December holds 30 November.

@@ -38,7 +38,7 @@ import {
 } from "../../../rows/open";
 import { figureAbout } from "../data";
 import { accountQueryReference } from "../../../api/account-reference";
-import { pagesSearch } from "../../../url-state";
+import { otherPageSearch, pagesSearch } from "../../../url-state";
 import { linkedPage } from "../../entity";
 import { BlockToolsHint } from "../../hint";
 import { LargeBlock, LargeViewButton, useLargeView } from "../large-view";
@@ -805,7 +805,7 @@ export default function Table(props: BlockProps) {
                     className={`link ${LINK_CARD_TARGET}`}
                     to="/pages/$"
                     params={{ _splat: page }}
-                    search={(previous) => pagesSearch(previous)}
+                    search={(previous) => otherPageSearch(previous)}
                   >
                     {cell(row, column, index)}
                   </Link>

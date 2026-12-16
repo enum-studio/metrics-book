@@ -1,7 +1,7 @@
 import { SectionOnly } from "../shell/ui";
 import { hashKey, useQuery, useQueryClient } from "@tanstack/react-query";
 import { noEntity } from "@metrics-book/charts/page-queries";
-import { useEffect, useMemo, useRef } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { getRouteApi, Link } from "@tanstack/react-router";
 import { ApiError } from "../api/client";
 import { MetricAlertAction } from "../settings/metric-alert-action";
@@ -18,11 +18,20 @@ import { BlockControls, PageContent } from "./content";
 import { AddBlock } from "../space/add-block";
 import { useSectionOn } from "../shell/ui";
 import { useViewing } from "../shell/viewing";
+import { pagesSearch } from "../url-state";
 import { isGuidePage, pageQuery, shellQuery } from "./data";
 import { entityHead } from "./entity";
 import { ChooseEntity, EntitySwitcher } from "./entity-picker";
 import { ChooseNeeded, FilterBar } from "./filter-bar";
-import { filtersOf, openFilters, readFilters, takenOff } from "./filters";
+import {
+  filtersOf,
+  offeredTrendGrains,
+  openFilters,
+  readFilters,
+  takenOff,
+  trendGrainKeys,
+  trendGrains,
+} from "./filters";
 import { FreshnessPill } from "./freshness";
 import { PageTabs } from "./page-tabs";
 import { QuestionsSection } from "../questions/questions-section";
@@ -46,6 +55,7 @@ import {
 } from "./page-read";
 import { endLastView, keepLastView, whenIdle } from "./last-view";
 import { watchPageTiming } from "./page-timing";
+import { TrendStepsContext, type TrendSteps } from "./trend-steps";
 import { usePageViewer } from "./viewer";
 import { ViewTabs } from "./views";
 
@@ -95,16 +105,39 @@ export default function PageScreen() {
     () => readFilters(declared, shared.search),
     [declared, shared.search],
   );
+  // The steps the reader chose on the page's trends.
+  const steps = useMemo(() => trendGrains(shared.search), [shared.search]);
   // A link to another entity keeps the bar as it is, put away filters too.
   const linkFilters = useMemo(
-    () =>
-      Object.fromEntries(
+    () => ({
+      ...Object.fromEntries(
         Object.entries(shared.search).filter(([name]) =>
           declared.some((filter) => filter.name === name),
         ),
       ),
-    [declared, shared.search],
+      ...steps,
+    }),
+    [declared, shared.search, steps],
   );
+  // The page's read holds the steps that stood when it started, so a shared
+  // address reads them at once. One chosen later is read by its trend alone.
+  const readOf = hashKey([path, ownFilters, parameter?.value]);
+  const [stood, setStood] = useState({ readOf, steps });
+  if (stood.readOf !== readOf) setStood({ readOf, steps });
+  const readSteps = stood.readOf === readOf ? stood.steps : steps;
+  const trendSteps = useMemo<TrendSteps>(
+    () => ({
+      chosen: steps,
+      choose: (key, step) => {
+        void navigate({
+          search: (previous) => pagesSearch({ ...previous, [key]: step }),
+          resetScroll: false,
+        });
+      },
+    }),
+    [steps, navigate],
+  );
+  const presentSteps = useMemo<TrendSteps>(() => ({ chosen: steps }), [steps]);
   // One read of the page's data, planned and streamed by the server, top of
   // the page first. Present draws from the same read; an export's file is
   // drawn by the preview, which holds its own.
@@ -118,7 +151,7 @@ export default function PageScreen() {
   const viewer = usePageViewer(true);
   const readOptions = pageReadQuery(
     path,
-    ownFilters,
+    { ...ownFilters, ...readSteps },
     parameter?.value ?? null,
     viewer ?? null,
   );
@@ -247,10 +280,14 @@ export default function PageScreen() {
   };
   // An export opens its map on the place this page's map shows.
   const { [MAP_PLACE]: mapPlace } = search;
-  const exportFilters =
-    typeof mapPlace === "string"
-      ? { ...ownFilters, [MAP_PLACE]: mapPlace }
-      : ownFilters;
+  // The steps drawn: for one its trend does not offer, the screen draws the
+  // author's, so no export, view name or added block may name it.
+  const drawnSteps = offeredTrendGrains(page.data.sections, steps, values);
+  const exportFilters = {
+    ...ownFilters,
+    ...drawnSteps,
+    ...(typeof mapPlace === "string" && { [MAP_PLACE]: mapPlace }),
+  };
   // A business guide's meta line names the period its figures read.
   const figures = figureFilters(values, page.data.filters.length > 0);
   const period =
@@ -264,20 +301,22 @@ export default function PageScreen() {
   )
     return (
       <PageReadContext.Provider value={reading ? readOptions : undefined}>
-        <Present
-          page={page.data}
-          filters={values}
-          exportFilters={exportFilters}
-          theme={theme}
-          step={search.step}
-          leave={leave}
-          changeStep={(step) => {
-            void navigate({
-              search: (previous) => ({ ...previous, step: String(step) }),
-              replace: true,
-            });
-          }}
-        />
+        <TrendStepsContext.Provider value={presentSteps}>
+          <Present
+            page={page.data}
+            filters={values}
+            exportFilters={exportFilters}
+            theme={theme}
+            step={search.step}
+            leave={leave}
+            changeStep={(step) => {
+              void navigate({
+                search: (previous) => ({ ...previous, step: String(step) }),
+                replace: true,
+              });
+            }}
+          />
+        </TrendStepsContext.Provider>
       </PageReadContext.Provider>
     );
   // Saved views and freshness belong to the live dashboard, never to an export.
@@ -314,6 +353,7 @@ export default function PageScreen() {
           path={path}
           filters={page.data.filters}
           needed={needed}
+          steps={drawnSteps}
         />
       )}
       {bar}
@@ -327,105 +367,118 @@ export default function PageScreen() {
     spaceOn &&
     me.data?.kind === "person" &&
     viewingAs === null;
+  const trendKeys = trendGrainKeys(page.data.sections);
   const blockControls = addable
-    ? (place: string, name: string) => (
-        <AddBlock
-          page={path}
-          place={place}
-          name={name}
-          filters={ownFilters}
-          needs={needed.length > 0}
-        />
-      )
+    ? (place: string, name: string) => {
+        const key = trendKeys[place] ?? "";
+        const step = drawnSteps[key];
+        return (
+          <AddBlock
+            page={path}
+            place={place}
+            name={name}
+            filters={
+              step === undefined ? ownFilters : { ...ownFilters, [key]: step }
+            }
+            needs={needed.length > 0}
+          />
+        );
+      }
     : undefined;
   const body = (
     <BlockControls.Provider value={blockControls}>
       <PageReadContext.Provider value={reading ? readOptions : undefined}>
         <ClearFilters.Provider value={clear}>
           {format !== undefined && controls}
-          <PageContent
-            key={path}
-            blocks={BLOCKS}
-            exportFormat={format}
-            controls={format === undefined ? controls : undefined}
-            waiting={open && <ChooseNeeded key={open.name} filter={open} />}
-            tabs={
-              format === undefined && page.data.family !== null ? (
-                // The opened address: an entity page's tab paths carry its key.
-                <PageTabs family={page.data.family} open={path} />
-              ) : undefined
-            }
-            actions={
-              <div className="flex flex-wrap items-center gap-2">
-                {resource && (
-                  <ResourceMeta
-                    kind="page"
-                    target={path}
-                    label={page.data.title}
-                  />
-                )}
-                {format === undefined && (
-                  <MetricAlertAction
-                    key={path}
-                    context="page"
-                    {...pageAlertChoices(page.data)}
-                  />
-                )}
-                {!waiting && (
-                  <ExportMenu
-                    signedIn={me.data?.kind === "person"}
+          <TrendStepsContext.Provider
+            value={format === undefined ? trendSteps : presentSteps}
+          >
+            <PageContent
+              key={path}
+              blocks={BLOCKS}
+              exportFormat={format}
+              controls={format === undefined ? controls : undefined}
+              waiting={open && <ChooseNeeded key={open.name} filter={open} />}
+              tabs={
+                format === undefined && page.data.family !== null ? (
+                  // The opened address: an entity page's tab paths carry its key.
+                  <PageTabs family={page.data.family} open={path} />
+                ) : undefined
+              }
+              actions={
+                <div className="flex flex-wrap items-center gap-2">
+                  {resource && (
+                    <ResourceMeta
+                      kind="page"
+                      target={path}
+                      label={page.data.title}
+                    />
+                  )}
+                  {format === undefined && (
+                    <MetricAlertAction
+                      key={path}
+                      context="page"
+                      {...pageAlertChoices(page.data)}
+                    />
+                  )}
+                  {!waiting && (
+                    <ExportMenu
+                      signedIn={me.data?.kind === "person"}
+                      page={page.data}
+                      filters={exportFilters}
+                      theme={theme}
+                      present={() => {
+                        if (document.fullscreenEnabled)
+                          void document.documentElement
+                            .requestFullscreen()
+                            .then(
+                              () => true,
+                              () => false,
+                            );
+                        void navigate({
+                          search: (previous) => ({
+                            ...previous,
+                            export: "present",
+                            step: "1",
+                          }),
+                        });
+                      }}
+                    />
+                  )}
+                </div>
+              }
+              entity={
+                format === undefined && parameter?.choices !== undefined ? (
+                  <EntitySwitcher
                     page={page.data}
-                    filters={exportFilters}
-                    theme={theme}
-                    present={() => {
-                      if (document.fullscreenEnabled)
-                        void document.documentElement.requestFullscreen().then(
-                          () => true,
-                          () => false,
-                        );
-                      void navigate({
-                        search: (previous) => ({
-                          ...previous,
-                          export: "present",
-                          step: "1",
-                        }),
-                      });
-                    }}
+                    parameter={parameter}
+                    filters={linkFilters}
                   />
-                )}
-              </div>
-            }
-            entity={
-              format === undefined && parameter?.choices !== undefined ? (
-                <EntitySwitcher
-                  page={page.data}
-                  parameter={parameter}
-                  filters={linkFilters}
-                />
-              ) : undefined
-            }
-            eyebrow={guide?.eyebrow}
-            period={period}
-            page={page.data}
-            filters={values}
-            theme={theme}
-            metricSearch={{
-              value:
-                typeof search.metric_search === "string"
-                  ? search.metric_search
-                  : "",
-              change: (value) => {
-                void navigate({
-                  search: (previous) => ({
-                    ...previous,
-                    metric_search: value,
-                  }),
-                  replace: true,
-                  resetScroll: false,
-                });
-              },
-            }}
-          />
+                ) : undefined
+              }
+              eyebrow={guide?.eyebrow}
+              period={period}
+              page={page.data}
+              filters={values}
+              theme={theme}
+              metricSearch={{
+                value:
+                  typeof search.metric_search === "string"
+                    ? search.metric_search
+                    : "",
+                change: (value) => {
+                  void navigate({
+                    search: (previous) => ({
+                      ...previous,
+                      metric_search: value,
+                    }),
+                    replace: true,
+                    resetScroll: false,
+                  });
+                },
+              }}
+            />
+          </TrendStepsContext.Provider>
           {resource && !waiting && (
             <div
               className={
