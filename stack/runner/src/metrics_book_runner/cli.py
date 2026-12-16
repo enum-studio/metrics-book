@@ -913,7 +913,9 @@ def worker(
                 while True:
                     if not take_and_run(connection, project, git_sha):
                         # A manifest this cannot read is the observer's to report.
-                        with suppress(WarehouseError, ArtifactError, OSError):
+                        with suppress(
+                            WarehouseError, ArtifactError, OSError, ValueError
+                        ):
                             # Before the work below, which it would give way to.
                             if serving_tables.request_due(connection, store):
                                 continue

@@ -7039,9 +7039,10 @@ guard in Phase 7.
     by its own chain, or by the worker's job `serving_tables`. Both run in the build
     lane under the build lock, with the same writer, copy and lister. The generation
     must first pass the check a rollback makes of its owner, modes, sizes and links.
-    The worker puts the folder in place by one rename under the serving lock, then
-    writes the size, digest and inode state to `.tables.json` (0644, one link, the
-    worker's, checked like the record), and only then names the file in the
+    No uid 1000 process may be alive when the writer starts, nor when its file is
+    copied. Under the serving lock the worker writes the size, digest and inode
+    state to `.tables.json` (0644, one link, the worker's, checked like the record),
+    puts the folder in place by one rename, and only then names the file in the
     manifest. A folder without a digest was never named, and is replaced; a file
     that does not match its digest is neither named nor replaced. `.tables.json`
     counts before the record's own entry. `.publication.json` is not rewritten, so

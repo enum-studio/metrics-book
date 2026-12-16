@@ -736,6 +736,60 @@ def test_tables_without_a_digest_are_never_served_and_are_written_again(
 
 
 @pytest.mark.usefixtures("tables_later")
+def test_a_writer_killed_again_and_again_still_gives_the_run_its_tables(
+    duckdb_warehouse: DuckdbWarehouse, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Killed on either side of the rename, with an older attempt's digest there."""
+    warehouse = duckdb_warehouse
+    run = publish(warehouse, 7)
+    final = warehouse.marts / run / serve_tables.FOLDER
+    assert warehouse.write_tables(run, go_on)
+    replace_with_views(tables_path(warehouse, run))
+    shutil.rmtree(final)
+    start(warehouse, tmp_path)
+    rename = os.rename
+
+    def killed_before(source: Path, target: Path) -> None:
+        if target == final:
+            raise KeyboardInterrupt
+        rename(source, target)
+
+    def killed_after(source: Path, target: Path) -> None:
+        rename(source, target)
+        if target == final:
+            raise KeyboardInterrupt
+
+    for killed in (killed_before, killed_after):
+        with monkeypatch.context() as patched:
+            patched.setattr(duckdb_module.os, "rename", killed)
+            with pytest.raises(KeyboardInterrupt):
+                warehouse.write_tables(run, go_on)
+        assert served_rows(warehouse, QUERY) == [(7,)]
+
+    assert warehouse.write_tables(run, go_on)
+    assert served_path(warehouse) == tables_path(warehouse, run)
+    assert served_rows(warehouse, QUERY) == [(7,)]
+
+
+@pytest.mark.usefixtures("tables_later")
+def test_a_lost_empty_file_and_a_damaged_history_do_not_stop_the_worker(
+    duckdb_warehouse: DuckdbWarehouse,
+) -> None:
+    warehouse = duckdb_warehouse
+    run = publish(warehouse, 7)
+    (warehouse.marts / run / lake_generation.EMPTY_FILE).unlink()
+    history = warehouse.anfra_config / "served.json"
+    kept = history.read_text()
+    history.write_text("{")
+    with pytest.raises(WarehouseError, match="is not JSON"):
+        warehouse.tables_wanted()
+    history.write_text(kept)
+    assert warehouse.tables_wanted() == run
+    assert warehouse.write_tables(run, go_on)
+    assert served_rows(warehouse, QUERY) == [(7,)]
+
+
+@pytest.mark.usefixtures("tables_later")
 def test_later_tables_that_fail_their_check_are_neither_served_nor_replaced(
     duckdb_warehouse: DuckdbWarehouse, tmp_path: Path
 ) -> None:
@@ -1310,7 +1364,10 @@ def test_a_new_stack_hands_anfras_limits_to_its_first_publish(
     manifest = warehouse.anfra_config / "data_sources.yml"
     monkeypatch.setenv("ANFRA_MEMORY", "2048m")
     start(warehouse, tmp_path)
-    assert "&memory_limit=512MiB" in manifest.read_text()
+    # A core before 0.5.17 reads this folder too, so it can still take over.
+    assert "&memory_limit=512MiB&temp_directory=/tmp/anfra_scratch/.unpublished&" in (
+        manifest.read_text()
+    )
     # Nothing is published yet, and a second start reads what the first wrote.
     assert warehouse.current_run() is None
     start(warehouse, tmp_path)

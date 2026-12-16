@@ -99,7 +99,7 @@ def refused(value: object, rule: str) -> WarehouseRefusal:
         field=RECORD_KEY,
         value=value,
         rule=rule,
-        suggestion="The last published run is still served. Check the jobs "
+        suggestion="The served run stays served. Check the jobs "
         "container's memory and disks, then publish again.",
     )
 
@@ -216,7 +216,7 @@ def refuse_without_room(
                 f"tables: the disk needs {needed} bytes free, {floor} of them "
                 "the floor that stays free.",
                 suggestion="Free disk on the host or give the volume more, then "
-                "publish again. The last published run is still served.",
+                "publish again. The served run stays served.",
             )
 
 
@@ -232,7 +232,7 @@ def refuse_without_room_for_copy(size: int, store: Path) -> None:
             rule=f"The marts came to {size} bytes of DuckDB tables: their disk needs "
             f"{floor + size} bytes free, {floor} of them the floor that stays free.",
             suggestion="Free disk on the host or give the volume more, then "
-            "publish again. The last published run is still served.",
+            "publish again. The served run stays served.",
         )
 
 

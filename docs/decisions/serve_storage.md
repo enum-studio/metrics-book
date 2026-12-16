@@ -89,9 +89,10 @@ A run with 256 MB of Parquet or more (`LATER_FROM_BYTES` in `serve_tables.py`) i
 now served from its views as soon as its Parquet is sealed. The tables come after:
 
 1. The chain writes the file right after the publish, before the catalog, by the
-   steps above and from the generation's sealed Parquet. It moves the file's folder
-   into the generation by one rename. The size, SHA-256 and inode state go in
-   `.tables.json` there. `.publication.json` stays as it was sealed, because a sync
+   steps above and from the generation's sealed Parquet. The size, SHA-256 and inode
+   state go in `.tables.json` in the generation, and then the file's folder moves in
+   by one rename. Killed between the two, the next attempt finds no tables and
+   writes them again. `.publication.json` stays as it was sealed, because a sync
    reads that file under a grant of its own.
 2. It points the manifest at the file. The run, its history and its numbers stay
    the same. Later steps wait no longer than when publish wrote the tables itself.

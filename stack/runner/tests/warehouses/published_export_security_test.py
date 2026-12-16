@@ -4205,7 +4205,8 @@ assert sorted(json.loads((run/'.publication.json').read_bytes())['exports']) == 
     'fct_orders', 'tablemart']
 expected = {run: (0o2750, 5), run/'.lake.ducklake': (0o600, None),
             run/'.marts.json': (0o644, 4), run/'.publication.json': (0o644, 4),
-            run/'.serve': (0o2750, None), run/'.serve/serve.duckdb': (0o640, None)}
+            run/'.serve': (0o2750, None), run/'.serve/serve.duckdb': (0o640, None),
+            run/'.empty.parquet': (0o640, None)}
 for mart, granted in (('fct_orders',True),('ineligible',False),('tablemart',True)):
     assert [p.name for p in (run/mart).iterdir()] == ['0.parquet']
     expected[run/mart] = (0o2750, 5 if granted else None)

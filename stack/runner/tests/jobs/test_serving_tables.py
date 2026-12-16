@@ -3,7 +3,7 @@
 import psycopg
 import pytest
 from jobs_support import Runs, served_run, steps
-from runner_support import GIT_SHA
+from runner_support import GIT_SHA, mbr, wait_until
 from test_publish import build_and_publish
 from testkit.postgres import Database
 from warehouses.warehouses_support import served_path, tables_path, views_path
@@ -26,7 +26,8 @@ def served(
     monkeypatch.setattr(serve_tables, "LATER_FROM_BYTES", 1)
     monkeypatch.setattr(serving_tables, "WATCH_SECONDS", 0)
     run = build_and_publish(runs)
-    runs.connection.execute("update run set status='passed' where id=%s", (run,))
+    # Their session lives on here, so an idle worker would wait for them.
+    runs.connection.execute("update run set status='passed' where status='running'")
     assert served_path(warehouse) == views_path(warehouse, run)
     return warehouse, run
 
@@ -70,33 +71,103 @@ def test_it_gives_way_to_a_run_that_waits_and_is_asked_for_again(
     waiting: str,
 ) -> None:
     warehouse, run = served
-    serving_tables.request_due(runs.connection, warehouse)
+    assert serving_tables.request_due(runs.connection, warehouse)
     build = serve_tables.built
-    asked: list[str] = []
+    with psycopg.connect(database.url("jobs_rw"), autocommit=True) as other:
 
-    def asked_meanwhile(*args: object, **kwargs: object) -> object:
-        with psycopg.connect(database.url("jobs_rw"), autocommit=True) as other:
+        def asked_meanwhile(*args: object, **kwargs: object) -> object:
+            records.request_job(other, "noop", {}, by="api", trigger="manual")
+            return build(*args, **kwargs)  # type: ignore[arg-type]
+
+        with monkeypatch.context() as patched:
             if waiting == "request":
-                asked.append(
-                    records.request_job(other, "noop", {}, by="api", trigger="manual")
-                )
+                patched.setattr(serve_tables, "built", asked_meanwhile)
             else:
+                # Started by hand, and already waiting for the lock.
                 records.start_run(other, job="noop", trigger="manual", git_sha=GIT_SHA)
-        return build(*args, **kwargs)  # type: ignore[arg-type]
-
-    with monkeypatch.context() as patched:
-        patched.setattr(serve_tables, "built", asked_meanwhile)
-        assert take_and_run(runs.connection, runs.project, GIT_SHA)
-    ((job, status),) = requests(runs.connection)
-    assert status == "passed"
-    (step,) = steps(job)
-    assert (step.status, step.detail["outcome"]) == ("skipped", "gave_way")
-    assert served_path(warehouse) == views_path(warehouse, run)
-    if asked:
-        assert take_and_run(runs.connection, runs.project, GIT_SHA)
-    serving_tables.request_due(runs.connection, warehouse)
+            assert take_and_run(runs.connection, runs.project, GIT_SHA)
+        ((job, status),) = requests(runs.connection)
+        assert status == "passed"
+        (step,) = steps(job)
+        assert (step.status, step.detail["outcome"]) == ("skipped", "gave_way")
+        assert served_path(warehouse) == views_path(warehouse, run)
+        if waiting == "request":
+            assert take_and_run(runs.connection, runs.project, GIT_SHA)
+        else:
+            assert not serving_tables.request_due(runs.connection, warehouse)
+    # The run started by hand is over, or died with its session.
+    assert serving_tables.request_due(runs.connection, warehouse)
     assert take_and_run(runs.connection, runs.project, GIT_SHA)
     assert served_path(warehouse) == tables_path(warehouse, run)
+
+
+def test_a_chain_writes_its_tables_whatever_the_idle_worker_asked_for(
+    runs: Runs, served: tuple[DuckdbWarehouse, str]
+) -> None:
+    warehouse, run = served
+    records.request_job(
+        runs.connection, serving_tables.JOB, {"run_id": run}, by="api", trigger="manual"
+    )
+    chain = runs.start("chain")
+    serving_tables.after_publish(chain)
+    (step,) = steps(chain.run_id)
+    assert (step.status, step.detail["outcome"]) == ("passed", "written")
+    assert served_path(warehouse) == tables_path(warehouse, run)
+
+
+def test_nobody_asks_while_a_chain_works(
+    runs: Runs, served: tuple[DuckdbWarehouse, str], database: Database
+) -> None:
+    warehouse, _ = served
+    chain = runs.start("chain")
+    with psycopg.connect(database.url("jobs_rw"), autocommit=True) as worker:
+        assert not serving_tables.request_due(worker, warehouse)
+        runs.connection.execute(
+            "update run set status='passed' where id=%s", (chain.run_id,)
+        )
+        assert serving_tables.request_due(worker, warehouse)
+
+
+def test_a_chain_goes_on_and_says_why_its_tables_failed(
+    runs: Runs,
+    served: tuple[DuckdbWarehouse, str],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    warehouse, run = served
+
+    def full(*args: object) -> None:
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(serve_tables, "refuse_without_room", full)
+    chain = runs.start("chain")
+    serving_tables.after_publish(chain)
+    (step,) = steps(chain.run_id)
+    assert (step.status, step.detail) == (
+        "failed",
+        {
+            "run_id": run,
+            "outcome": "failed",
+            "error": "[Errno 28] No space left on device",
+        },
+    )
+    assert "No space left on device" in capsys.readouterr().err
+    assert served_path(warehouse) == views_path(warehouse, run)
+
+
+def test_the_idle_worker_asks_by_itself(
+    runs: Runs, served: tuple[DuckdbWarehouse, str]
+) -> None:
+    warehouse, run = served
+    # The build lock and the run locks of the run that published.
+    runs.connection.execute("select pg_advisory_unlock_all()")
+    worker = mbr("worker")
+    try:
+        wait_until(lambda: served_path(warehouse) == tables_path(warehouse, run), 60)
+    finally:
+        worker.terminate()
+        output, _ = worker.communicate(timeout=20)
+    assert "Traceback" not in output
 
 
 def test_a_run_whose_tables_keep_failing_stays_on_its_views(
@@ -108,6 +179,11 @@ def test_a_run_whose_tables_keep_failing_stays_on_its_views(
         raise serve_tables.refused("crashed", "The table writer answers.")
 
     monkeypatch.setattr(serve_tables, "refuse_other_contents", broken)
+    assert serving_tables.request_due(runs.connection, warehouse)
+    assert take_and_run(runs.connection, runs.project, GIT_SHA)
+    # Not again at once: what failed may pass in a while.
+    assert not serving_tables.request_due(runs.connection, warehouse)
+    monkeypatch.setattr(serving_tables, "RETRY_SECONDS", 0)
     for _ in range(serving_tables.ATTEMPTS + 2):
         serving_tables.request_due(runs.connection, warehouse)
         take_and_run(runs.connection, runs.project, GIT_SHA)

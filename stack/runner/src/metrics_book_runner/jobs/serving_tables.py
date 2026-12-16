@@ -8,34 +8,47 @@ that waits: the run is then served as it was, and the worker asks again later.
 """
 
 import time
+import traceback
 from collections.abc import Callable
 from datetime import UTC, datetime
 from typing import Protocol, runtime_checkable
+
+import typer
 
 from metrics_book_runner import records
 from metrics_book_runner.context import JobContext
 
 JOB = "serving_tables"
 WATCH_SECONDS = 2.0
+ERROR_MAX = 2000
 # A worker stopped by a deploy fails its run too, so one failure is not the end.
 ATTEMPTS = 3
-# One at a time: an idle worker whose lane is paused asks again every moment.
+# A disk that is full now may have room in a while.
+RETRY_SECONDS = 300
+# One at a time, and never while a run works or waits: a chain writes its own
+# tables, and an idle worker whose lane is paused asks again every moment.
 ASK = (
     "insert into job_request (job, args, requested_by, trigger)"
     " select %(job)s, jsonb_build_object('run_id', %(run)s::text), %(job)s, 'schedule'"
     " where not exists (select 1 from job_request"
     "  where job = %(job)s and completed_at is null)"
-    " and (select count(*) from job_request q join run r on r.id = q.run_id"
+    " and not exists (select 1 from run where status = 'running'"
+    "  and job not in ('sync', 'restore_test'))"
+    " and (select count(*) < %(attempts)s and coalesce(max(r.finished_at)"
+    "   < now() - make_interval(secs => %(retry)s), true)"
+    "  from job_request q join run r on r.id = q.run_id"
     "  where q.job = %(job)s and q.args->>'run_id' = %(run)s"
-    "  and r.status = 'failed') < %(attempts)s returning id"
+    "  and r.status = 'failed') returning id"
 )
-# Other lanes have their own worker. A run started by hand waits for the build lock
-# without a request, so it counts from its own row.
+# Other lanes have their own worker, and this job has nothing to add to a chain
+# that writes the same tables. A run started by hand waits for the build lock
+# without a request; it holds its run lock, as a dead one does not.
 WAITING = (
     "select 1 from job_request where taken_at is null and completed_at is null"
-    " and job not in ('sync', 'restore_test')"
-    " union all select 1 from run where status = 'running' and started_at > %s"
-    " and job not in ('sync', 'restore_test') and id <> %s limit 1"
+    " and job not in ('sync', 'restore_test', 'serving_tables')"
+    " union all select 1 from run where status = 'running' and id <> %s"
+    " and job not in ('sync', 'restore_test', 'serving_tables')"
+    " and not pg_try_advisory_xact_lock(hashtext(%s), hashtext(id::text)) limit 1"
 )
 
 
@@ -50,16 +63,17 @@ class RunWaitingError(Exception):
 
 
 def request_due(connection: records.Connection, warehouse: object) -> bool:
-    """Asks for the job when the served run has no tables and no request for it
-    waits, and says whether it did.
-    A run whose tables failed ATTEMPTS times stays on its views until the next
-    publish."""
+    """Asks for the job when the served run has no tables and nothing else runs, and
+    says whether it did. A run whose tables failed ATTEMPTS times stays on its views
+    until the next publish."""
     if not isinstance(warehouse, ServesTables):
         return False
     run = warehouse.tables_wanted()
     if run is None:
         return False
-    asked = {"job": JOB, "run": run, "attempts": ATTEMPTS}
+    # A killed worker's run still counts as running, and its request as waiting.
+    records.fail_dead_runs(connection)
+    asked = {"job": JOB, "run": run, "attempts": ATTEMPTS, "retry": RETRY_SECONDS}
     return connection.execute(ASK, asked).fetchone() is not None
 
 
@@ -84,7 +98,7 @@ def after_publish(context: JobContext) -> None:
         if run_id is not None:
             write(context, warehouse, run_id)
     except Exception as error:
-        code = getattr(error, "code", None)
+        typer.echo(context.redact(traceback.format_exc()), err=True, nl=False)
         context.record_step(
             JOB,
             "ops",
@@ -94,7 +108,7 @@ def after_publish(context: JobContext) -> None:
             detail={
                 "run_id": run_id,
                 "outcome": "failed",
-                "error": {"code": code if isinstance(code, str) else "unexpected"},
+                "error": context.redact(str(error))[:ERROR_MAX] or type(error).__name__,
             },
         )
 
@@ -108,7 +122,8 @@ def write(context: JobContext, warehouse: ServesTables, run_id: str) -> None:
         if time.monotonic() - looked < WATCH_SECONDS:
             return
         looked = time.monotonic()
-        if context.connection.execute(WAITING, (started_at, context.run_id)).fetchone():
+        waiting = (context.run_id, records.RUN_LOCK)
+        if context.connection.execute(WAITING, waiting).fetchone():
             raise RunWaitingError
 
     try:

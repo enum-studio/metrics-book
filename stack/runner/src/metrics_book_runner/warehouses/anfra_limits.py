@@ -52,7 +52,7 @@ MOST_SCRATCH_MIB = 99_999_999
 LIMITS = re.compile(
     r"&memory_limit=(?P<memory>[1-9][0-9]{0,6})MiB&temp_directory="
     + re.escape(SCRATCH)
-    + r"/(?P<folder>(?:\.unpublished|[A-Za-z0-9-]{1,64})(?:\.views)?)"
+    + r"/(?P<folder>\.unpublished|[A-Za-z0-9-]{1,64}(?:\.views)?)"
     r"&max_temp_directory_size=(?P<scratch>[0-9]{1,8})MiB"
 )
 

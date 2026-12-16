@@ -200,7 +200,7 @@ def sealed_state(generation: Path) -> dict[str, tuple[int, ...]]:
     return state
 
 
-def check_generations() -> dict[str, int]:
+def check_generations(waiting_run: str | None = None) -> dict[str, int]:
     """Every sealed generation as D5 and D11 state it: folders sealed to the
     worker, served files the worker's PARQUET_MODE inodes named by the record, a
     sync-read mart's copies alone (nlink 1), any other file shared by at most
@@ -239,8 +239,8 @@ def check_generations() -> dict[str, int]:
         expected = {lake_generation.CATALOG_COPY, *record["files"]}
         expected |= {lake_generation.MARTS_FILE, lake_generation.RECORD_FILE}
         expected |= {lake_generation.EMPTY_FILE}
-        # Only the run served from its views may lack tables.
-        waiting = directory.name == WAREHOUSE.tables_wanted()
+        # Only the run the caller names, served from its views, lacks tables.
+        waiting = directory.name == waiting_run
         if not waiting:
             expected.add(serve_tables.FOLDER)
         later = directory / serve_tables.LATER_FILE
@@ -589,7 +589,7 @@ def main() -> None:
                 (new,) = generation_files(runs[0], name)
                 assert os.path.samefile(old, new) == shared, name
                 assert new.stat().st_nlink == (2 if shared else 1), name
-            assert check_generations()["linked"] == 2
+            assert check_generations(waiting_run=runs[0])["linked"] == 2
             assert held.execute("select old_column from marts.changed").fetchone() == (
                 7,
             )

@@ -138,8 +138,16 @@ are what to look at.
 
 **Pages stay slow after a publish.** `mb ops runs` shows the `serving_tables`
 runs. A run that stopped for another one has a skipped step with `gave_way`, and is
-asked for again once the worker is idle. After three failed runs the worker waits
-for the next publish; each one's error says why.
+asked for again once the worker is idle. A failed one is tried again after five
+minutes. After three failed runs the worker waits for the next publish. The step's
+`error` in the chain, or the run's own error, says why.
+
+**`serving_manifest_unsupported` after going back to a core before 0.5.17.** That
+core does not know the scratch folder `<run>.views`, which a run has while it is
+served from its views. Do not remove the manifest, as the refusal suggests: that
+serves empty marts. Go back to the newer core and wait until `mb ops runs` shows
+the tables written. Or remove `.views` from `temp_directory` in `data_sources.yml`
+in the config volume, and start the older core again.
 
 **A query fails with DuckDB's out-of-memory error.** It needed more than its run's
 share of anfra's memory and could not spill the rest. anfra keeps answering

@@ -1930,7 +1930,9 @@ class DuckdbWarehouse(PruningWarehouse):
         with suppress(ServingRefusalError, WarehouseError):
             current = self._named_path()
         path = path or self._serve_path(run)
-        folder = run if path == self._tables_path(run) else run + anfra_limits.VIEWS
+        # An unpublished stack never has tables, so its views need no other folder.
+        own = run == UNPUBLISHED or path == self._tables_path(run)
+        folder = run if own else run + anfra_limits.VIEWS
         return f"{path}{anfra_limits.options(folder, current)}"
 
     def _replace_serving(
@@ -2444,7 +2446,7 @@ class DuckdbWarehouse(PruningWarehouse):
         marts: Mapping[str, lake.LakeMart],
         generation: Path | None = None,
         watch: Callable[[], None] = lambda: None,
-    ) -> tuple[dict[str, object], tuple[int, ...]]:
+    ) -> tuple[dict[str, object], tuple[int, int, int, int, int]]:
         """Writes the marts of a generation, the staged one unless another is given,
         again as one file of DuckDB tables in the staged folder. Answers its size and
         digest, and its inode state from before anything read it.
@@ -3198,9 +3200,9 @@ class DuckdbWarehouse(PruningWarehouse):
     def _add_tables(
         self, run: str, watch: Callable[[], None]
     ) -> serve_tables.ServedTables | None:
-        """Puts a table file in an installed generation, under its final name in one
-        rename, and then its size and digest. Until both are there nothing reads it.
-        None when the run is no longer the served one."""
+        """Puts a table file in an installed generation: its size and digest, then the
+        file under its final name in one rename. Until both are there nothing reads
+        it. None when the run is no longer the served one."""
         root = self.marts.resolve()
         generation = root / run
         final = generation / serve_tables.FOLDER
@@ -3216,6 +3218,7 @@ class DuckdbWarehouse(PruningWarehouse):
                 # The file there does not match its record. anfra may have it open
                 # under this name, so it stays as evidence and the views answer.
                 raise publication_changed(generation)
+        refuse_live_builders()
         with self._staging() as (staged, staging_name):
             folders: dict[str, int] = {}
             try:
@@ -3230,12 +3233,11 @@ class DuckdbWarehouse(PruningWarehouse):
                 if self._current() != run:
                     return None
                 if os.path.lexists(final):
-                    # An attempt that was killed before it wrote the digest.
+                    # Tables whose digest was lost.
                     shutil.rmtree(final)
-                os.rename(root / staging_name / serve_tables.FOLDER, final)
-                path = self._tables_path(run)
-                sync_regular_file(path)
-                sync_directory(final)
+                # The digest first: after a kill between the two, the next attempt
+                # finds no tables. The other way round it would find tables that do
+                # not match an older digest, and leave them as evidence.
                 replace_file(
                     generation / serve_tables.LATER_FILE,
                     json.dumps(
@@ -3243,9 +3245,12 @@ class DuckdbWarehouse(PruningWarehouse):
                     ),
                     mode=MARKER_MODE,
                 )
-                return serve_tables.ServedTables(
-                    run, path, serve_tables.inode_state(path)
-                )
+                os.rename(root / staging_name / serve_tables.FOLDER, final)
+                path = self._tables_path(run)
+                sync_regular_file(path)
+                sync_directory(final)
+                sync_directory(generation)
+                return serve_tables.ServedTables(run, path, state)
 
     def rollback_target(self) -> tuple[str, str]:
         with self.serving_lock():
@@ -3511,7 +3516,7 @@ class DuckdbWarehouse(PruningWarehouse):
             selected = tables or self._selected_views(file)
             # A core before 0.5.17 gave the views the run's own folder too.
             folders = {None, selected[0]}
-            if tables is None:
+            if tables is None and selected[0] != UNPUBLISHED:
                 folders.add(selected[0] + anfra_limits.VIEWS)
             if limited not in folders:
                 raise ValueError("another run's scratch folder")
@@ -3564,7 +3569,10 @@ class DuckdbWarehouse(PruningWarehouse):
         if not path.exists():
             return []
         self._trusted_file(path)
-        records = json.loads(read_file(path))
+        try:
+            records = json.loads(read_file(path))
+        except ValueError as error:
+            raise WarehouseError(f"{path} is not JSON") from error
         if not isinstance(records, list):
             raise WarehouseError(f"{path} is not a list of run ids")
         for record in records:
