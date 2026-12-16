@@ -944,6 +944,10 @@ def test_page_job_keeps_failed_previews_and_prunes_only_after_success(
             candidate.unlink()
     for candidate in (root / "semantic/apps").rglob("*.html"):
         candidate.unlink()
+    # The other pages are gone, and a script no page uses is refused.
+    for candidate in (root / "blocks").glob("*.js"):
+        if f"draw: {candidate.stem}" not in page_file.read_text():
+            candidate.unlink()
     project = load_project(root)
     origin = str(preview_stack["origin"])
     key = preview_stack["key"]

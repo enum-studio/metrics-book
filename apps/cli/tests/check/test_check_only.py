@@ -113,7 +113,7 @@ def test_only_names_a_release_only_check(
         )
 
 
-@pytest.mark.parametrize("flag", ["--area", "--staged", "--no-docker"])
+@pytest.mark.parametrize("flag", ["--area", "--staged", "--no-docker", "--no-tests"])
 def test_only_conflicting_modes_are_usage_errors(named_plan: None, flag: str) -> None:
     result = CliRunner().invoke(
         app, ["check", "--jobs", "1", "--only", "chosen", flag, "--json"]
