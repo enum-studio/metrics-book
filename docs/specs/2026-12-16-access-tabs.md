@@ -5,8 +5,8 @@ Sign-in rules. The list of roles shrinks to the handful people talk about, an
 admin can create one in the app, and a person, a role and a tag each lead to
 the other two.
 
-Status: a proposal, 16 December 2026. Nothing is built. Three questions at the
-end decide the build.
+Status: a proposal, 16 December 2026. Nothing is built. Martin chose option A,
+roles made in the app, the same day. Two questions at the end are open.
 
 ## What is wrong today
 
@@ -84,7 +84,7 @@ decides every request.
 | Cost | one table, one change to a database function, API, `mb`, form | a file format, a check, `mb` | B, plus a git connection for each host |
 | Risk | one edit changes many people at once | an admin needs an agent or a developer | the API holds a token that can write to the repository |
 
-**Recommended: A.** A role made here only groups rights that git already
+**Chosen: A** (Martin, 16 December 2026). A role made here only groups rights that git already
 declares. It opens nothing new, so it is the same kind of decision as giving a
 person those rights, and that already lives in the database. C puts a
 write token for the repository in the API, which rule 14 of `AGENTS.md` is
@@ -162,9 +162,8 @@ roles. The Policy tags tab is our own.
 
 ## Questions
 
-1. **May an admin create roles in the app (option A)?** Recommended: yes. If
-   no, the Roles tab still shows roles and who has them, and roles are made
-   through B.
+1. **May an admin create roles in the app (option A)?** Answered: yes, 16
+   December 2026.
 2. **May an admin give one right straight to a person, on top of the role?**
    Recommended: yes, and the People list shows it. If no, every exception needs
    a role of its own, and the list of roles grows again.
@@ -186,5 +185,5 @@ review before merge.
 7. The form to create and edit a role.
 8. "All folders" in the shipped policy. S
 
-Question 1 decides 6 and 7. Question 2 decides parts of 3 and 5. Question 3
-decides 8. The first pull request and the second need no answer but a go.
+Pull requests 6 and 7 follow from the answer to question 1. Question 2 decides parts of 3 and 5. Question 3
+decides 8. The first pull request and the second need only a go.
