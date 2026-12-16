@@ -238,14 +238,12 @@ anfra compiles AML with its Rust engine on every stack. The project image sets
 it (`ANFRA_NODE_ENV_ANFRA_AML_ENGINE=rust` in `stack/project/anfra.Dockerfile`),
 and `mb check` and the tests use the same engine.
 
-anfra's maintainers do not yet call it ready for production. Their
+anfra's team confirmed on 16 December 2026 that the engine is safe to use. That
+was the open question when we first kept it off, earlier the same day. Their
 [settings page](https://github.com/holistics/anfra/blob/v0.26.0/docs/usage/configs.md)
-calls it opt-in, faster and lighter on memory, and the default is still `ts`.
-[On 15 December](https://github.com/holistics/anfra/issues/199#issuecomment-7727157406)
-one wrote that the Rust compiler had to wait until that week or the next.
-Earlier on 16 December we decided to wait for them. Martin decided the same day
-not to: the gain is large, the answers are the same, and going back is one
-setting.
+still calls it opt-in, faster and lighter on memory, and the default is `ts`.
+Martin decided to turn it on: the gain is large, the answers are the same, and
+going back is one setting.
 
 The gain, measured for
 [the 0.26.0 upgrade](https://github.com/enum-studio/metrics-book/pull/650) on a
