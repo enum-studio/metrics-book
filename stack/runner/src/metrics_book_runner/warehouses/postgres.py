@@ -98,6 +98,11 @@ if TYPE_CHECKING:
     from dlt.destinations.impl.postgres.configuration import PostgresCredentials
 
 SETTINGS = frozenset({"threads", "benchmark_run_id", "benchmark_deadline"})
+# The longest one of anfra's queries may run, for when anfra cannot cancel it. It
+# equals the api's own deadline (ANFRA_TIMEOUT_MS in apps/api/src/main.ts), which
+# starts earlier, so it never ends a query somebody still waits for
+# (docs/decisions/anfra.md, "Postgres ends a query nobody can cancel").
+READ_TIMEOUT_MS = 30_000
 URL_VARIABLE = "WAREHOUSE_DATABASE_URL"
 READER_URL_VARIABLE = "WAREHOUSE_READER_DATABASE_URL"
 DIAGNOSTICS_URL_VARIABLE = "WAREHOUSE_DIAGNOSTICS_DATABASE_URL"
@@ -696,7 +701,11 @@ class PostgresWarehouse(PruningWarehouse):
             "user": user,
             "dbname": self.dbname,
         }
-        return {"type": "postgresql", "connection": connection}
+        return {
+            "type": "postgresql",
+            "settings": {"statement_timeout_ms": READ_TIMEOUT_MS},
+            "connection": connection,
+        }
 
     def serving_catalog_missing(self) -> bool:
         return False
