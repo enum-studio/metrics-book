@@ -8,8 +8,10 @@ from pathlib import Path
 
 import yaml
 
+from metrics_book.dbt_paths import check_dbt_paths
 from metrics_book.output import codes
-from metrics_book.output.refusal import Refusal
+from metrics_book.output.refusal import Refusal, RefusalError
+from metrics_book.project import ProjectError, as_refusal
 
 DBT_PROJECT_FILE = "dbt_project.yml"
 PRUNED = {".git", ".venv", "node_modules", ".metrics_book", "transform/dbt_packages"}
@@ -44,48 +46,53 @@ def dbt_project_of(path: Path) -> Path | None:
     return None
 
 
+def _print(file: str, refusal: Refusal) -> None:
+    print(json.dumps(dict(file=file, line=0, what=refusal.rule, **asdict(refusal))))
+
+
 def main() -> int:
-    failed = False
+    own = Path("transform") / DBT_PROJECT_FILE
+    failed_paths = False
+    try:
+        check_dbt_paths(Path("."))
+    except (RefusalError, ProjectError) as error:
+        failed_paths = True
+        for refusal in as_refusal(error, own.as_posix()).refusals:
+            _print(refusal.field.split(":", 1)[0], refusal)
+    failed = failed_paths
     for directory, folders, files in os.walk("."):
         folders[:] = [
             n for n in folders if (Path(directory) / n).as_posix() not in PRUNED
         ]
         path = Path(directory) / DBT_PROJECT_FILE
         invalid = False
-        if path == Path("transform") / DBT_PROJECT_FILE and path.is_file():
+        # Only paths that stay inside can be compared; the others are refused above.
+        if path == own and path.is_file() and not failed_paths:
             config = yaml.safe_load(path.read_text())
             transform = path.parent.resolve()
             locations = {
                 k: [(transform / p).resolve() for p in v]
                 for k, v in config.items()
-                if k.endswith("-paths")
+                if k.endswith("-paths") and isinstance(v, list)
             }
             models = locations.get("model-paths", [transform / "models"])
             macros = locations.get("macro-paths", [transform / "macros"])
             invalid = any(
-                not p.is_relative_to(transform)
-                for paths in locations.values()
-                for p in paths
-            ) or any(
                 m.is_relative_to(n) or n.is_relative_to(m)
                 for m in models
                 for n in macros
             )
-        if DBT_PROJECT_FILE in files and (
-            path != Path("transform") / DBT_PROJECT_FILE or invalid
-        ):
+        if DBT_PROJECT_FILE in files and (path != own or invalid):
             failed = True
-            refusal = Refusal(
-                codes.PROJECT_UNUSABLE,
-                "dbt_project.yml",
+            _print(
                 str(path),
-                "dbt in transform; paths stay inside; macros and models do not overlap",
-                "remove extra projects or outside paths; separate macro/model paths",
-            )
-            print(
-                json.dumps(
-                    dict(file=str(path), line=0, what=refusal.rule, **asdict(refusal))
-                )
+                Refusal(
+                    codes.PROJECT_UNUSABLE,
+                    "dbt_project.yml",
+                    str(path),
+                    "dbt in transform; macros and models do not overlap",
+                    "remove extra projects; separate macro/model paths",
+                ),
             )
     return int(failed)
 

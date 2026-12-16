@@ -43,6 +43,7 @@ executor: Executor = SubprocessExecutor()
         codes.SYNC_ADAPTER_UNREGISTERED,
         codes.BUILD_TARGET_REQUIRES_POSTGRES,
         codes.BUILD_TARGET_REQUIRES_ENV,
+        codes.BUILD_DBT_PATH_OUTSIDE,
         *(code for code in codes.SYNC_DELIVERY_REFUSALS if code not in codes.BRAND),
         codes.SYNC_REVIEW_REQUIRED,
         codes.SYNC_REVIEW_UNVERIFIED,
@@ -80,6 +81,9 @@ def command(
     build.core_version_mismatch means stack.core differs from this mb's version.
     build.core_image_unavailable means a core image is neither local nor in the
     registry. Use --core <path> to build from a core checkout.
+
+    build.dbt_path_outside means a path in transform/dbt_project.yml could lead dbt
+    out of transform/. mb check refuses it too.
 
     When access/anonymous.yml exists, the required sample check runs before
     any image build. Only checked anonymous configuration is baked into the api

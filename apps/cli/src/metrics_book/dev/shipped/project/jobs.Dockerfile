@@ -37,7 +37,10 @@ USER 0:0
 RUN printf 'Types: deb\nURIs: https://snapshot.debian.org/archive/debian/20261101T000000Z/\nSuites: trixie\nComponents: main\nSigned-By: /usr/share/keyrings/debian-archive-keyring.gpg\n' > /etc/apt/sources.list.d/debian.sources \
   && apt-get update && apt-get install -y --no-install-recommends git=1:2.47.3-0+deb13u1 \
   && rm -rf /var/lib/apt/lists/*
-COPY --chown=1000:1000 transform /project/transform
+RUN install -d -o 1000 -g 1000 /project /project/transform
+# Only what the lock check and the install read, so a changed model fetches nothing.
+# packages.yml can read a variable of dbt_project.yml or vars.yml.
+COPY --chown=1000:1000 --parents transform/dbt_project.ym[l] transform/vars.ym[l] transform/packages.ym[l] transform/dependencies.ym[l] transform/package-lock.ym[l] /project/
 USER 1000:1000
 RUN mkdir -p /project/transform/dbt_packages && \
   if [ -f /project/transform/dbt_project.yml ]; then \
@@ -76,39 +79,10 @@ FROM ${BASE_IMAGE} AS infisical_extracted
 RUN --mount=from=infisical_archive,target=/archive \
   mkdir /tmp/out && tar -xzf /archive/cli.tar.gz -C /tmp/out infisical
 
-FROM ${BASE_IMAGE} AS project
-# Builds use uid 1000. Compose bootstraps serve_init and jobs as root to upgrade
-# store ownership, then enters uid 1001 before secrets or project code.
-USER 1000:1000
-ARG GIT_SHA
-ARG SYNC_ENABLED=0
-ARG SYNC_DEFINITION_DIGEST
-ENV MB_SYNC_ENABLED=${SYNC_ENABLED} \
-  SYNC_DEFINITION_DIGEST=${SYNC_DEFINITION_DIGEST}
-ARG WAREHOUSE_TYPE
-ARG SEARCH_PROVIDER
-ARG SEARCH_MODEL
-# This holds the provider's name, never a value.
-# hadolint ignore=DL3064
-ARG SECRETS_PROVIDER
-ARG INFISICAL_PROJECT_ID
-ARG INFISICAL_ENV
-ARG INFISICAL_DOMAIN
-# Where the secrets entrypoint reads from and signs in to, from this project's
-# stack.yml at the commit mb build was run on: a reviewed change and a new image,
-# never a setting of whatever runs compose. None of it is a secret.
-# This holds the provider's name, never a value.
-# hadolint ignore=DL3064
-ENV MB_SECRETS_PROVIDER=${SECRETS_PROVIDER} \
-  MB_INFISICAL_PROJECT_ID=${INFISICAL_PROJECT_ID} \
-  MB_INFISICAL_ENV=${INFISICAL_ENV} \
-  MB_INFISICAL_DOMAIN=${INFISICAL_DOMAIN}
-ENV MB_SEARCH_PROVIDER=${SEARCH_PROVIDER} \
-  MB_SEARCH_MODEL=${SEARCH_MODEL}
-# The project's commit, not the core's: it is what a deploy and mb verify compare.
-ENV GIT_SHA=${GIT_SHA} \
-  PROJECT_ROOT=/project
-
+# What must hold before pip or dbt reads the project. It reads every file, so each
+# commit runs it again, and it hands on one empty folder: the steps that mount
+# that folder wait for this check, and are cached by what they read themselves.
+FROM ${BASE_IMAGE} AS checked_inputs
 USER 0:0
 # COPY merges a source directory into its destination instead of copying a file.
 RUN --mount=type=bind,target=/context /app/.venv/bin/python3 -I - <<'PYTHON'
@@ -138,8 +112,110 @@ for name in ("stack.yml", "secrets.yml", "warehouse_drops.yml"):
 PYTHON
 
 USER 1000:1000
+RUN mkdir /tmp/checked_inputs
 
+# What dbt reads, and nothing else of the project: transform/ and its packages. The
+# two stages below build on it, side by side, and Docker's layer cache keeps both
+# until a file here or the core image changes. image_dbt refuses a dbt path or a link
+# that leaves transform/, which these stages could not see. Set no value that
+# changes with each commit in any of the three.
+FROM ${BASE_IMAGE} AS dbt_files
+USER 1000:1000
 # Build-time dbt owns these files so it can write target/ beside the models.
+COPY --chown=1000:1000 transform /project/transform
+COPY --from=dbt_packages --chown=1000:1000 /project/transform/dbt_packages /project/transform/dbt_packages
+RUN --mount=from=checked_inputs,source=/tmp/checked_inputs,target=/tmp/checked_inputs,ro \
+  python -m metrics_book.image_dbt paths /project
+
+FROM dbt_files AS parsed_models
+ARG WAREHOUSE_TYPE
+# dbt needs a profile to parse and never connects, so the profile is a
+# stand-in of the project's warehouse type: the manifest records the adapter,
+# and the models choose their materialization by it. The runner writes the real
+# profile when a job runs. The template's macros read MB_RUN_ID while dbt parses,
+# so it is set to a value that names no run. The base image's GIT_SHA is unset:
+# the run gives dbt no commit, so a model that reads one fails here, not there.
+# A project that has no dbt project yet (just made by mb init) gets no manifest.
+RUN <<'SCRIPT'
+set -eu
+mkdir -p /project/transform/target
+if [ ! -f /project/transform/dbt_project.yml ]; then
+  echo "transform/ has no dbt_project.yml; this image has no dbt manifest" >&2
+  exit 0
+fi
+case "$WAREHOUSE_TYPE" in
+  duckdb) target='type: duckdb, path: ":memory:", config_options: {autoinstall_known_extensions: false, autoload_known_extensions: false, allow_community_extensions: false, lock_configuration: true, allowed_configs: [enable_profiling, profiling_output]}' ;;
+  postgres) target="type: postgres, host: localhost, port: 5432, user: parse, password: '', dbname: parse, schema: parse" ;;
+  bigquery) target='type: bigquery, method: oauth-secrets, token: stand-in, project: stand-in, dataset: stand-in, location: EU, threads: 1' ;;
+  snowflake) target='type: snowflake, account: stand-in, user: stand-in, password: stand-in, database: stand_in, warehouse: stand-in, schema: stand-in, threads: 1' ;;
+  *) echo "no stand-in dbt profile for a $WAREHOUSE_TYPE warehouse" >&2; exit 1 ;;
+esac
+mkdir -p /tmp/dbt_profiles
+printf 'metrics_book:\n  target: parse\n  outputs:\n    parse: {%s}\n' "$target" > /tmp/dbt_profiles/profiles.yml
+export DBT_PROFILES_DIR=/tmp/dbt_profiles DBT_SEND_ANONYMOUS_USAGE_STATS=False HOME=/tmp
+# The nil uuid: the template wants a run's uuid, and no run has this one.
+export MB_RUN_ID=00000000-0000-0000-0000-000000000000
+unset GIT_SHA
+dbt parse --project-dir /project/transform --log-path /tmp/dbt_logs
+SCRIPT
+
+# The two answers the compile below needs of stack.yml and access/domains.yml: is a
+# domain restricted, and on which warehouse. Another change to either file runs this
+# stage again and leaves its output, and so the compile, as it was.
+FROM ${BASE_IMAGE} AS compile_inputs
+USER 1000:1000
+COPY --chmod=u=rwX,go=rX --parents stack.yml access/domains.ym[l] /project/
+RUN mkdir /tmp/compile_inputs && \
+  python -m metrics_book.image_dbt inputs /project --output /tmp/compile_inputs
+
+# For a project with a restricted domain, its models compiled offline, which is slow:
+# catalog/compiled_manifest.json, with the checksum of every file in transform/ it
+# was made from. It decides nothing. The api image's model_domains stage holds those
+# checksums against the files of its own commit, and makes every refusal there.
+FROM dbt_files AS compiled_models
+COPY --from=compile_inputs /tmp/compile_inputs/ /tmp/compile_inputs/
+RUN mkdir /tmp/compiled_models && \
+  env -u GIT_SHA python -m metrics_book.image_dbt compile /project \
+    --inputs /tmp/compile_inputs --output /tmp/compiled_models
+
+FROM ${BASE_IMAGE} AS project
+# Builds use uid 1000. Compose bootstraps serve_init and jobs as root to upgrade
+# store ownership, then enters uid 1001 before secrets or project code.
+USER 1000:1000
+# First, so a change to any other file reuses the installed packages.
+COPY --chown=1000:1000 pipelines /project/pipelines
+# Pip reads only the parser's ASCII output, never project-controlled syntax.
+# The read-only build mount supplies pip without shipping its vendored packages.
+USER 0:0
+# The step works in a temporary directory it makes, so WORKDIR cannot name it.
+# hadolint ignore=DL3003
+RUN --mount=from=checked_inputs,source=/tmp/checked_inputs,target=/tmp/checked_inputs,ro \
+  --mount=from=pip,source=/usr/local/lib/python3.13/site-packages/pip,target=/usr/local/lib/python3.13/site-packages/pip,ro \
+  set -eu; \
+  if [ -e /project/python_packages ] || [ -L /project/python_packages ]; then \
+    echo '{"code":"python_packages.target_exists"}' >&2; exit 1; \
+  fi; \
+  if [ -e /project/pipelines/requirements.lock ] || [ -L /project/pipelines/requirements.lock ]; then \
+    canonical=$(mktemp /tmp/mb_requirements.XXXXXX); \
+    pip_work=$(mktemp -d /tmp/mb_pip.XXXXXX); \
+    trap 'rm -f "$canonical"; rmdir "$pip_work"' EXIT; \
+    /app/.venv/bin/python3 -I -B -m metrics_book.checks.python_packages \
+      --canonical "$canonical" /project; \
+    if [ -s "$canonical" ]; then \
+      cd "$pip_work"; \
+      /usr/local/bin/python3 -I -B -m pip --isolated install \
+      --require-hashes --no-deps --only-binary :all: \
+      --index-url https://pypi.org/simple --no-cache-dir --no-compile \
+      --target /project/python_packages -r "$canonical"; \
+      chmod -R go-w /project/python_packages; \
+    fi; \
+  fi
+USER 1000:1000
+# From this commit's files, not from a cached stage: the api build proves the
+# compiled models against them.
+COPY --chown=1000:1000 transform /project/transform
+COPY --from=dbt_files --chown=1000:1000 /project/transform/dbt_packages /project/transform/dbt_packages
+COPY --from=parsed_models --chown=1000:1000 /project/transform/target /project/transform/target
 # This holds the names of secrets, never a value.
 # hadolint ignore=DL3064
 ARG SECRET_NAMES
@@ -164,35 +240,6 @@ COPY --chmod=u=rwX,go=rX stack.yml warehouse_drops.ym[l] /project/
 COPY --chown=1000:1000 stack.yml /project/stack.yml
 # Names only, never a value; the runner reads it to know which values to redact.
 COPY --chown=1000:1000 secrets.yml /project/secrets.yml
-COPY --chown=1000:1000 pipelines /project/pipelines
-# Pip reads only the parser's ASCII output, never project-controlled syntax.
-# The read-only build mount supplies pip without shipping its vendored packages.
-USER 0:0
-# The step works in a temporary directory it makes, so WORKDIR cannot name it.
-# hadolint ignore=DL3003
-RUN --mount=from=pip,source=/usr/local/lib/python3.13/site-packages/pip,target=/usr/local/lib/python3.13/site-packages/pip,ro \
-  set -eu; \
-  if [ -e /project/python_packages ] || [ -L /project/python_packages ]; then \
-    echo '{"code":"python_packages.target_exists"}' >&2; exit 1; \
-  fi; \
-  if [ -e /project/pipelines/requirements.lock ] || [ -L /project/pipelines/requirements.lock ]; then \
-    canonical=$(mktemp /tmp/mb_requirements.XXXXXX); \
-    pip_work=$(mktemp -d /tmp/mb_pip.XXXXXX); \
-    trap 'rm -f "$canonical"; rmdir "$pip_work"' EXIT; \
-    /app/.venv/bin/python3 -I -B -m metrics_book.checks.python_packages \
-      --canonical "$canonical" /project; \
-    if [ -s "$canonical" ]; then \
-      cd "$pip_work"; \
-      /usr/local/bin/python3 -I -B -m pip --isolated install \
-      --require-hashes --no-deps --only-binary :all: \
-      --index-url https://pypi.org/simple --no-cache-dir --no-compile \
-      --target /project/python_packages -r "$canonical"; \
-      chmod -R go-w /project/python_packages; \
-    fi; \
-  fi
-USER 1000:1000
-COPY --chown=1000:1000 transform /project/transform
-COPY --from=dbt_packages --chown=1000:1000 /project/transform/dbt_packages /project/transform/dbt_packages
 COPY --chown=1000:1000 jobs /project/jobs
 # The catalog reads definitions, not files the job may rewrite. Root owns them
 # so the jobs user can read them but cannot change the next catalog snapshot.
@@ -218,32 +265,36 @@ USER 0:0
 RUN chown -R 0:0 /project/access && chmod -R go-w /project/access
 USER 1000:1000
 
-# dbt needs a profile to parse and never connects, so the profile is a
-# stand-in of the project's warehouse type: the manifest records the adapter,
-# and the models choose their materialization by it. The runner writes the real
-# profile when a job runs. The template's macros read MB_RUN_ID while dbt parses,
-# so it is set to a value that names no run.
-# A project that has no dbt project yet (just made by mb init) gets no manifest.
-RUN <<'SCRIPT'
-set -eu
-if [ ! -f /project/transform/dbt_project.yml ]; then
-  echo "transform/ has no dbt_project.yml; this image has no dbt manifest" >&2
-  exit 0
-fi
-case "$WAREHOUSE_TYPE" in
-  duckdb) target='type: duckdb, path: ":memory:", config_options: {autoinstall_known_extensions: false, autoload_known_extensions: false, allow_community_extensions: false, lock_configuration: true, allowed_configs: [enable_profiling, profiling_output]}' ;;
-  postgres) target="type: postgres, host: localhost, port: 5432, user: parse, password: '', dbname: parse, schema: parse" ;;
-  bigquery) target='type: bigquery, method: oauth-secrets, token: stand-in, project: stand-in, dataset: stand-in, location: EU, threads: 1' ;;
-  snowflake) target='type: snowflake, account: stand-in, user: stand-in, password: stand-in, database: stand_in, warehouse: stand-in, schema: stand-in, threads: 1' ;;
-  *) echo "no stand-in dbt profile for a $WAREHOUSE_TYPE warehouse" >&2; exit 1 ;;
-esac
-mkdir -p /tmp/dbt_profiles
-printf 'metrics_book:\n  target: parse\n  outputs:\n    parse: {%s}\n' "$target" > /tmp/dbt_profiles/profiles.yml
-export DBT_PROFILES_DIR=/tmp/dbt_profiles DBT_SEND_ANONYMOUS_USAGE_STATS=False HOME=/tmp
-# The nil uuid: the template wants a run's uuid, and no run has this one.
-export MB_RUN_ID=00000000-0000-0000-0000-000000000000
-dbt parse --project-dir /project/transform --log-path /tmp/dbt_logs
-SCRIPT
+# Last in this stage: what changes with each commit, so no step above runs again for
+# it.
+ARG GIT_SHA
+ARG SYNC_ENABLED=0
+ARG SYNC_DEFINITION_DIGEST
+ENV MB_SYNC_ENABLED=${SYNC_ENABLED} \
+  SYNC_DEFINITION_DIGEST=${SYNC_DEFINITION_DIGEST}
+ARG WAREHOUSE_TYPE
+ARG SEARCH_PROVIDER
+ARG SEARCH_MODEL
+# This holds the provider's name, never a value.
+# hadolint ignore=DL3064
+ARG SECRETS_PROVIDER
+ARG INFISICAL_PROJECT_ID
+ARG INFISICAL_ENV
+ARG INFISICAL_DOMAIN
+# Where the secrets entrypoint reads from and signs in to, from this project's
+# stack.yml at the commit mb build was run on: a reviewed change and a new image,
+# never a setting of whatever runs compose. None of it is a secret.
+# This holds the provider's name, never a value.
+# hadolint ignore=DL3064
+ENV MB_SECRETS_PROVIDER=${SECRETS_PROVIDER} \
+  MB_INFISICAL_PROJECT_ID=${INFISICAL_PROJECT_ID} \
+  MB_INFISICAL_ENV=${INFISICAL_ENV} \
+  MB_INFISICAL_DOMAIN=${INFISICAL_DOMAIN}
+ENV MB_SEARCH_PROVIDER=${SEARCH_PROVIDER} \
+  MB_SEARCH_MODEL=${SEARCH_MODEL}
+# The project's commit, not the core's: it is what a deploy and mb verify compare.
+ENV GIT_SHA=${GIT_SHA} \
+  PROJECT_ROOT=/project
 
 # Keep the exact built catalog beside the definitions the worker executes. The
 # api image regenerates it from this jobs image and checks the same SHA/digest.
@@ -266,6 +317,9 @@ RUN mkdir -p /tmp/quality_catalog && \
 FROM project AS packaged
 COPY --from=sync_catalog --chown=0:0 --chmod=u=rwX,go=rX /tmp/sync_catalog/ /project/catalog/
 COPY --from=quality_catalog --chown=0:0 --chmod=0644 /tmp/quality_catalog/quality.json /project/catalog/quality.json
+# Root's, like the manifest's other readers: only a project with a restricted domain
+# has it (compiled_models above).
+COPY --from=compiled_models --chown=0:0 --chmod=u=rwX,go=rX /tmp/compiled_models/ /project/catalog/
 # Question ids from this commit's Answers-question trailers, read by mb build;
 # the runner closes their docs gaps once the commit is published. Ids only,
 # never a value; root's, so the container's user cannot change them.
