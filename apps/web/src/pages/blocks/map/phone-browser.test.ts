@@ -1,0 +1,163 @@
+// @vitest-environment node
+import { chromium, type Browser, type Page } from "@playwright/test";
+import { afterAll, beforeAll, expect, it } from "vitest";
+import { coreLook, corePalettes } from "../../../shell/test-palettes";
+import { startTestVite } from "../../../test-vite-server";
+
+// A street map on a phone, drawn by MapLibre: where it opens and what a finger
+// scrolls are the browser's to say.
+const path = "/map-phone-test";
+
+let vite: Awaited<ReturnType<typeof startTestVite>> | undefined;
+let browser: Browser | undefined;
+beforeAll(async () => {
+  const palette = corePalettes()["harbor"];
+  if (palette === undefined) throw new Error("No harbor palette");
+  const html = `<!doctype html><html lang="en"><head><meta name="viewport" content="width=device-width, initial-scale=1"><style>${palette}\n${coreLook()}</style></head>
+<body><div id="root"></div><script type="module" src="/src/pages/blocks/map/phone.fixture.tsx"></script></body></html>`;
+  vite = await startTestVite({
+    name: "map-phone-test",
+    configureServer(server) {
+      server.middlewares.use((request, response, next) => {
+        if (request.url?.split("?")[0] !== path) {
+          next();
+          return;
+        }
+        response.setHeader("content-type", "text/html");
+        void server.transformIndexHtml(path, html).then((text) => {
+          response.end(text);
+        }, next);
+      });
+    },
+  });
+  browser = await chromium.launch();
+}, 60_000);
+afterAll(async () => {
+  await browser?.close();
+  await vite?.close();
+});
+
+async function open() {
+  if (browser === undefined || vite === undefined) throw new Error("No start");
+  const page = await browser.newPage({
+    viewport: { width: 390, height: 844 },
+    hasTouch: true,
+    isMobile: true,
+  });
+  await page.goto(`${vite.origin}${path}`);
+  await page
+    .locator("[data-custom-settled=passed]")
+    .waitFor({ state: "attached" });
+  return page;
+}
+
+/** Drags one finger straight up (or down) from the middle of an element. */
+async function swipe(page: Page, on: string, up: number) {
+  const box = await page.locator(on).first().boundingBox();
+  if (box === null) throw new Error(`No ${on}`);
+  const x = box.x + box.width / 2;
+  const y = box.y + 20;
+  const touch = await page.context().newCDPSession(page);
+  const send = (
+    type: "touchStart" | "touchMove" | "touchEnd",
+    touchPoints: { x: number; y: number }[],
+  ) => touch.send("Input.dispatchTouchEvent", { type, touchPoints });
+  await send("touchStart", [{ x, y }]);
+  for (let step = 1; step <= 10; step += 1) {
+    await send("touchMove", [{ x, y: y - (up * step) / 10 }]);
+    await page.waitForTimeout(16);
+  }
+  await page.waitForTimeout(120);
+  await send("touchEnd", []);
+  await page.waitForTimeout(400);
+}
+
+it("opens on the whole city on a phone", async () => {
+  const page = await open();
+  expect(await page.locator(".city-count").textContent()).toBe("90 in view");
+  await page.close();
+});
+
+it("raises an open place to the block's height before the place scrolls", async () => {
+  const page = await open();
+  await page.locator(".city-card").first().tap();
+  await page.waitForTimeout(400);
+  const panel = () =>
+    page.evaluate(() => {
+      const sheet = document.querySelector(".city-panel");
+      const map = document.querySelector(".city");
+      return {
+        top: Math.round(
+          (sheet?.getBoundingClientRect().top ?? 0) -
+            (map?.getBoundingClientRect().top ?? 0),
+        ),
+        scrolled: sheet?.querySelector(".city-scroll")?.scrollTop ?? 0,
+      };
+    });
+  expect((await panel()).top).toBeGreaterThan(200);
+  await swipe(page, ".city-page", 250);
+  expect(await panel()).toEqual({ top: 13, scrolled: 0 });
+  await swipe(page, ".city-page [data-block]", 200);
+  const lower = await panel();
+  expect(lower.top).toBe(13);
+  expect(lower.scrolled).toBeGreaterThan(50);
+  await page.close();
+});
+
+it("brings the sheet to rest when a second finger lands or what it touches leaves, and leaves it alone under a chart opened large", async () => {
+  const page = await open();
+  await page.locator(".city-card").first().tap();
+  await page.waitForTimeout(400);
+  const height = () =>
+    page.evaluate(
+      () =>
+        document.querySelector(".city-panel")?.getBoundingClientRect().height,
+    );
+  const half = await height();
+  const box = await page.locator(".city-page").boundingBox();
+  if (box === null) throw new Error("No page");
+  const at = (y: number) => ({ x: box.x + 60, y: box.y + y });
+  const touch = await page.context().newCDPSession(page);
+  const send = (
+    type: "touchStart" | "touchMove" | "touchEnd",
+    touchPoints: { x: number; y: number }[],
+  ) => touch.send("Input.dispatchTouchEvent", { type, touchPoints });
+  await send("touchStart", [at(40)]);
+  await send("touchMove", [at(20)]);
+  await send("touchMove", [at(0)]);
+  await page.waitForTimeout(120);
+  await send("touchMove", [at(0)]);
+  await send("touchStart", [at(0), { ...at(60), x: box.x + 200 }]);
+  await send("touchEnd", []);
+  await page.waitForTimeout(400);
+  expect(await page.locator(".city[data-dragging]").count()).toBe(0);
+  expect(await height()).toBe(half);
+
+  // What is under the finger leaves, as a loading line does for a place's page.
+  await page.evaluate(() => {
+    const loading = document.createElement("p");
+    loading.id = "loading";
+    loading.style.height = "80px";
+    document.querySelector(".city-page")?.prepend(loading);
+  });
+  const line = await page.locator("#loading").boundingBox();
+  if (line === null) throw new Error("No line");
+  const on = (y: number) => ({ x: line.x + 60, y: line.y + y });
+  const scrolled = await page.evaluate(() => scrollY);
+  await send("touchStart", [on(60)]);
+  await send("touchMove", [on(40)]);
+  await page.evaluate(() => document.querySelector("#loading")?.remove());
+  await send("touchMove", [on(20)]);
+  expect(await page.locator(".city[data-dragging]").count()).toBe(1);
+  await page.waitForTimeout(120);
+  await send("touchEnd", []);
+  await page.waitForTimeout(400);
+  expect(await page.locator(".city[data-dragging]").count()).toBe(0);
+  expect(await height()).toBe(half);
+  expect(await page.evaluate(() => scrollY)).toBe(scrolled);
+
+  await page.getByRole("button", { name: "View large" }).first().tap();
+  await swipe(page, "dialog[open]", 250);
+  expect(await height()).toBe(half);
+  await page.close();
+});
