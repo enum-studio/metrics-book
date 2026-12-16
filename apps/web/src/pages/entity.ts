@@ -112,6 +112,12 @@ export const entityQuery = (parameter: EntityParameter, key: string) =>
     { field: parameter.dimension, operator: "is", values: [key] },
   ]);
 
+/** The field an entity's shown text is read from: its key's, where it has no name or a masked one. */
+export const shownField = (
+  parameter: EntityParameter,
+  { key, name }: { key: string; name: string },
+): string => (name === key ? parameter.dimension : entityNameField(parameter));
+
 /**
  * The open entity's name, from what this tab has read; undefined until it has,
  * and the key where it has no name to show. The switcher asks for it.
@@ -129,5 +135,7 @@ export function useEntityName(
   const nameOf = useNameOf();
   if (parameter?.choices !== undefined && isPending) return undefined;
   const name = data?.entities[0]?.name ?? parameter?.value ?? "";
-  return parameter == null ? name : nameOf(name, entityNameField(parameter));
+  return parameter == null
+    ? name
+    : nameOf(name, shownField(parameter, { key: parameter.value, name }));
 }

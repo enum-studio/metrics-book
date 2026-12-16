@@ -3134,3 +3134,38 @@ it("writes a value's name in a pivot, and the stored value once for an agent's f
   );
   expect(text).not.toContain("`countries.country`");
 });
+
+it("lists no stored value of a block that was refused", async () => {
+  const { markdown, dependencies } = reader();
+  dependencies.queries.queryDataset = () =>
+    Promise.reject(notFound("dataset_not_found"));
+  const text = await markdown(principal, {
+    ...page,
+    sections: [
+      {
+        blocks: [
+          {
+            trend: {
+              metrics: [
+                {
+                  ...ref,
+                  label: "Web sales",
+                  where: [
+                    {
+                      field: "orders.channel",
+                      label: "Channel",
+                      values: ["paid_search"],
+                    },
+                  ],
+                },
+              ],
+              compare: false,
+            },
+          },
+        ],
+      },
+    ],
+  });
+  expect(text).not.toContain("paid_search");
+  expect(text).not.toContain("Stored values");
+});

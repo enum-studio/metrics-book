@@ -4,8 +4,10 @@ value-name-cases.json keeps the two in step."""
 
 import re
 from collections.abc import Mapping
+from typing import Any
 
-ValueNames = Mapping[str, Mapping[str, str]]
+# By `model.field`: `names`, the project's own, and `key`, true for a primary key.
+ValueNames = Mapping[str, Mapping[str, Any]]
 
 _CODE = re.compile(r"[a-z][a-z0-9]*(?:_[a-z0-9]+)*")
 _NOT_A_CODE = re.compile(r"h_[0-9a-f]{16}|true|false|null")
@@ -21,12 +23,15 @@ _ACRONYM = re.compile(
 
 def value_name(value: str, field: str, names: ValueNames) -> str:
     """The project's own name for the value, else a code in title case, else
-    the value as it is, as an id and a masked value are."""
-    own = names.get(field, {}).get(value)
-    if own is not None:
+    the value as it is, as an id and a masked value are. A primary key's value
+    is an id when it holds a digit."""
+    about = names.get(field, {})
+    own = about.get("names", {}).get(value)
+    if isinstance(own, str):
         return own
     if (
-        _ID_FIELD.search(field)
+        (about.get("key") is True and any(each.isdigit() for each in value))
+        or _ID_FIELD.search(field)
         or _NOT_A_CODE.fullmatch(value)
         or not _CODE.fullmatch(value)
     ):

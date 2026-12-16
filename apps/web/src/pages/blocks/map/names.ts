@@ -11,17 +11,19 @@ export function useNamedPoints(
   inputs: Readonly<Record<string, unknown>>,
 ): readonly MapPoint[] {
   const nameOf = usePageNameOf();
+  const key = String(inputs.points);
   const label = String(inputs.label ?? inputs.points);
   const category = String(inputs.category);
   return useMemo(
     () =>
       (points ?? []).map((point) => ({
         ...point,
-        label: nameOf(point.label, label),
+        // A point without a name shows its key, which is named as a key.
+        label: nameOf(point.label, point.label === point.key ? key : label),
         ...(point.category !== null && {
           categoryName: nameOf(point.category, category),
         }),
       })),
-    [points, nameOf, label, category],
+    [points, nameOf, key, label, category],
   );
 }

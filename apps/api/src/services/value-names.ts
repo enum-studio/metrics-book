@@ -17,7 +17,8 @@ export const valueNamesAnswer = z.record(
 /**
  * The fields this reader gets names for. The names hold values from git, so a
  * field's are sent only to a reader who may query a dataset that holds it
- * without row rules: there, each of its values can be read already.
+ * without row rules: there, each value with rows can be read already. One named
+ * ahead of its first row is sent too, as the pages guide says.
  */
 export function readableValueNames(
   pages: Pick<PageCatalog, "value_names">,

@@ -380,12 +380,19 @@ def test_the_child_reads_the_ui_block_from_the_projects_shell(
 def test_an_alert_s_group_reads_the_project_s_names() -> None:
     item = alert("/inbox", withheld=False) | {
         "group": {"products.category": "gift_card", "orders.channel": "paid_search"}
+        | {"customers.code": "cus_a1b2"}
     }
     text, markup = message(
         [item],
         "https://m.example",
-        value_names={"products.category": {"gift_card": "Gifts & Cards"}},
+        value_names={
+            "products.category": {"names": {"gift_card": "Gifts & Cards"}},
+            "customers.code": {"key": True},
+        },
     )
-    group = '{"products.category": "Gifts & Cards", "orders.channel": "Paid Search"}'
+    group = (
+        '{"products.category": "Gifts & Cards", "orders.channel": "Paid Search", '
+        '"customers.code": "cus_a1b2"}'
+    )
     assert f"Group: {group}" in text
     assert "Gifts &amp; Cards" in markup

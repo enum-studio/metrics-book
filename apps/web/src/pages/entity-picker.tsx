@@ -24,7 +24,7 @@ import {
   type EntityParameter,
   useEntityName,
   withEntity,
-  entityNameField,
+  shownField,
 } from "./entity";
 import { useNameOf } from "./value-names";
 import type { FilterSearch } from "./filters";
@@ -80,7 +80,6 @@ export function ChoiceList({
   const rows = useRef<HTMLDivElement>(null);
   const [text, setText] = useState("");
   const nameOf = useNameOf();
-  const field = entityNameField(parameter);
   const search = text.trim();
   const paused = usePaused(search);
   const all = useQuery(entitiesQuery(parameter));
@@ -116,11 +115,18 @@ export function ChoiceList({
     .filter(
       ({ key, name }) =>
         accepts(key) &&
-        (valueMatches(search, name, nameOf(name, field)) ||
+        (valueMatches(
+          search,
+          name,
+          nameOf(name, shownField(parameter, { key, name })),
+        ) ||
           key.toLowerCase().includes(sought)),
     )
     .sort((a, b) => a.name.localeCompare(b.name))
-    .map((each) => ({ ...each, shown: nameOf(each.name, field) }));
+    .map((each) => ({
+      ...each,
+      shown: nameOf(each.name, shownField(parameter, each)),
+    }));
   // Two entities may share a name; their keys tell them apart.
   const names = Map.groupBy(found, ({ shown }) => shown);
   // A masked name cannot be searched, and its key still can.

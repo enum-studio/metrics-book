@@ -272,11 +272,13 @@ it("names a point's stored label and category, and keeps its key", async () => {
     seed(INPUTS, {
       "number_of_store_visits:current": answer([
         { ...point("1", 100, "pop_up"), label: "harbour_front" },
+        // Without a name a point shows its key, an id here.
+        { ...point("2", 50), key: "st_2", label: "st_2" },
       ]),
       "store_conversion_rate:current": answer([]),
     }),
   );
-  expect(chart().getAttribute("data-points")).toBe("Harbour Front=100");
+  expect(chart().getAttribute("data-points")).toBe("Harbour Front=100|st_2=50");
   const link = document.querySelector("a[href='/pages/stores/1']");
   expect(link?.textContent).toBe("Harbour Front");
   expect(document.body.textContent).toContain("Pop Up");

@@ -21,6 +21,10 @@ test("a project's own name wins, whatever it is", () => {
 });
 
 test("an id is shown as it is stored", () => {
+  for (const [value, name] of cases.key_values)
+    expect(
+      valueName(value ?? "", CATEGORY, { [CATEGORY]: { key: true } }),
+    ).toBe(name);
   for (const field of cases.id_fields)
     expect(valueName("cus_a1b2", field)).toBe("cus_a1b2");
   expect(valueName("web_a1", "orders.order", names)).toBe("web_a1");

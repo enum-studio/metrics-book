@@ -27,6 +27,10 @@
     ["tv", "TV"],
     ["shoes", "Shoes"]
   ],
+  "key_values": [
+    ["cus_a1b2", "cus_a1b2"],
+    ["paid_search", "Paid Search"]
+  ],
   "id_fields": [
     "orders.id",
     "orders.customer_id",

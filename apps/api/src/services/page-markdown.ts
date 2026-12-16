@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import { randomUUID } from "node:crypto";
 import { valueName, type NumberBrand } from "@metrics-book/charts";
 import {
@@ -534,6 +535,9 @@ function lanes(size: number) {
 /** How many of a map's points its Markdown lists: the top ones by its first metric. */
 const MAP_MARKDOWN_POINTS = 50;
 
+/** The stored value behind each name, by field. */
+type StoredNames = Map<string, Map<string, string>>;
+
 /** The page's readers all keep the caller's principal, including record and alert reads. */
 export function createPageMarkdown(deps: Deps) {
   return async function pageMarkdown(
@@ -546,13 +550,17 @@ export function createPageMarkdown(deps: Deps) {
     const anonymous = principal.kind === "anonymous";
     // The stored value behind each name this page wrote, by field: what an
     // agent filters by.
-    const stored = new Map<string, Map<string, string>>();
+    const stored: StoredNames = new Map();
+    // A block's own until it is kept, as its definitions are: a refused block
+    // says only that it is missing.
+    const blockNames = new AsyncLocalStorage<StoredNames>();
     function shownAs<T>(value: T, field: string): T | string {
       if (typeof value !== "string") return value;
       const name = valueName(value, field, page.value_names);
       if (name !== value) {
-        const values = stored.get(field) ?? new Map<string, string>();
-        stored.set(field, values.set(value, name));
+        const into = blockNames.getStore() ?? stored;
+        const values = into.get(field) ?? new Map<string, string>();
+        into.set(field, values.set(value, name));
       }
       return name;
     }
@@ -2239,6 +2247,7 @@ export function createPageMarkdown(deps: Deps) {
         ref: { dataset: string; metric: string };
         detail: MetricAnswer;
       }[];
+      names?: StoredNames;
     } | null;
     async function readBlock(block: CatalogBlock): Promise<Rendered> {
       reserve();
@@ -2249,15 +2258,19 @@ export function createPageMarkdown(deps: Deps) {
       if (anonymous && (kind === "alerts" || kind === "records")) return null;
       const named = refs(inputs);
       try {
-        const drawn = await renderBlock(kind, inputs, named);
+        const names: StoredNames = new Map();
+        const drawn = await blockNames.run(names, () =>
+          renderBlock(kind, inputs, named),
+        );
         if (drawn === null) return null;
-        const rendered = await defined(drawn, named);
+        const rendered = { ...(await defined(drawn, named)), names };
         // A block that shows nothing now has nothing to explain. A refused
         // hint leaves the block's numbers standing.
         const hint = drawn === "" ? null : await readHint(inputs.hint);
         return hint === null
           ? rendered
           : {
+              ...rendered,
               text: `${hint.text}\n\n${rendered.text}`,
               definitions: [...hint.definitions, ...rendered.definitions],
             };
@@ -2332,6 +2345,11 @@ export function createPageMarkdown(deps: Deps) {
         if (rendered.text) {
           countBytes(rendered.text);
           blocks.push(rendered.text);
+          for (const [field, values] of rendered.names ?? [])
+            stored.set(
+              field,
+              new Map([...(stored.get(field) ?? []), ...values]),
+            );
         }
       } catch (error) {
         if (refusedBlock(error)) return;
