@@ -793,11 +793,11 @@ describe("a filtered or broken-down personal or team rule", () => {
   }
   const refusals = async (who: string) =>
     (
-      await migrator.query<{ reason: string | null }>(
-        "select reason from audit_event where principal_id=$1 and action='query' and via='alert_check'",
+      await migrator.query<{ status: string | null }>(
+        "select status from audit_event where principal_id=$1 and action='query' and via='alert_check'",
         [who],
       )
-    ).rows.map((row) => row.reason);
+    ).rows.map((row) => row.status);
   const removeTeam = (id: string) =>
     migrator.query("delete from team_alert_rule where id=$1", [id]);
 
@@ -831,10 +831,10 @@ describe("a filtered or broken-down personal or team rule", () => {
         expect(run.failures).toEqual([{ failures: 0, status: "passed" }]);
       }
       expect(miss.rows).toEqual([]);
-      const reasons = await refusals(masked.id);
+      const statuses = await refusals(masked.id);
       expect(
-        reasons.some((reason) =>
-          ["masked_field_filter", "masked_field_denied"].includes(reason ?? ""),
+        statuses.some((status) =>
+          ["masked_field_filter", "masked_field_denied"].includes(status ?? ""),
         ),
       ).toBe(true);
       // Not one notification row of any kind reached the masked member.
@@ -901,10 +901,10 @@ describe("a filtered or broken-down personal or team rule", () => {
       failures: [{ failures: 0, status: "passed" }],
     });
     expect(miss).toEqual(hit);
-    const reasons = await refusals(owner.id);
+    const statuses = await refusals(owner.id);
     expect(
-      reasons.some((reason) =>
-        ["masked_field_filter", "masked_field_denied"].includes(reason ?? ""),
+      statuses.some((status) =>
+        ["masked_field_filter", "masked_field_denied"].includes(status ?? ""),
       ),
     ).toBe(true);
   });
