@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { afterAll, beforeAll, expect, it } from "vitest";
+import { afterAll, beforeAll, expect, it, onTestFinished } from "vitest";
 import {
   budgetBatchFixture,
   budgetRefusal,
@@ -194,6 +194,27 @@ it("retains an existing record's comment when setting its value", async () => {
     target.attach_to,
   );
   expect(stored?.fields).toEqual({ value: "30", comment: "Seasonal campaign" });
+});
+
+it("holds the action's value limits against the exact decimal", async () => {
+  const value = fixture.actions[0]?.fields[0];
+  if (value === undefined) throw new Error("set_budget declares no value");
+  Object.assign(value, { min: 0, max: 100 });
+  onTestFinished(() => {
+    delete value.min;
+    delete value.max;
+  });
+  const before = await fixture.count();
+  // The first is 100 as a float.
+  for (const over of ["100.000000000000000000001", "-0.01"])
+    expect(await budgetRefusal(run([fixture.item(over, "07")]))).toMatchObject({
+      code: "records.field_out_of_range",
+      field: "items[0].value",
+      value: over,
+    });
+  expect(await fixture.count()).toBe(before);
+  const taken = await run([fixture.item("100.00", "07")], true);
+  expect(taken.status).toBe("dry_run");
 });
 
 it("names the malformed item's index before writing any item", async () => {
