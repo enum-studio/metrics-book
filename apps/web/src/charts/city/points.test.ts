@@ -1,6 +1,11 @@
 import { expect, it } from "vitest";
 import type { MapPoint } from "../map-layout";
-import { MOST_PILLS, pilledPoints } from "./points";
+import {
+  heatStrength,
+  MOST_PILLS,
+  pilledPoints,
+  type PointData,
+} from "./points";
 
 const VIEW = { west: 0, south: 0, east: 10, north: 10 };
 const SIZE = { width: 1000, height: 1000 };
@@ -42,4 +47,32 @@ it("never gives more numbers than the map can hold", () => {
     point(index, index / 500, index),
   );
   expect(pilledPoints(points, false, VIEW, wide)?.size).toBe(MOST_PILLS);
+});
+
+const heat = (...places: [longitude: number, weight: number][]) =>
+  new Map(
+    heatStrength({
+      type: "FeatureCollection",
+      features: places.map(([longitude, weight], id) => ({
+        type: "Feature",
+        id,
+        properties: { weight },
+        geometry: { type: "Point", coordinates: [longitude, 38.7] },
+      })),
+    } satisfies PointData),
+  );
+
+it("gives the busiest land the last colour at every zoom", () => {
+  const alone = heat([-9.1, 1]);
+  // Two places 0.1 degrees apart: one warm spot from afar, two from near.
+  const apart = heat([-9.1, 1], [-9, 1]);
+  expect(new Set([...alone.values()].map((one) => one.toFixed(4))).size).toBe(
+    1,
+  );
+  expect(apart.get(4)).toBeCloseTo((alone.get(4) ?? 0) / 2, 1);
+  expect(apart.get(14)).toBeCloseTo(alone.get(14) ?? 0, 5);
+});
+
+it("does not call a map without values busy", () => {
+  expect(heat([-9.1, 0]).get(12)).toBe(heat([-9.1, 1]).get(12));
 });

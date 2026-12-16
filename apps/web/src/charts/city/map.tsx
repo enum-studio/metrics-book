@@ -141,7 +141,7 @@ function cityStyle(
   open: string | null,
 ): StyleSpecification {
   const base = basemapLayers(roles, looks.colours);
-  const points = pointLayers(view, looks, open);
+  const points = pointLayers(view, looks, open, features);
   // The heat lies on the land but under the names, so they stay readable.
   const names = base.findIndex(({ type }) => type === "symbol");
   return {
