@@ -730,7 +730,9 @@ file and grants no read or write operation.
   at most 240 characters, as its definition too. Both read the catalog's
   `defined_in_dataset`, and only an explicit `false` gives the whole text. Its
   name, label, summary, aliases, domain and labels do reach every reader of the
-  model, since they are how the dimension is listed and found.
+  model, since they are how the dimension is listed and found. The aliases are
+  the `**Aliases:**` line alone, never the prose below it
+  (`stack/runner/tests/catalog/test_semantic.py`).
   Tests: `tools_security_test.ts`, `catalog_security_test.ts`.
 - A dbt model's `manifest.primary_key` names columns, so the lineage answer
   gives it only when the caller sees every column of it, and null otherwise.
