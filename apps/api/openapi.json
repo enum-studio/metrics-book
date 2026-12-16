@@ -42240,6 +42240,10 @@
                       },
                       "type": "array"
                     },
+                    "layout": {
+                      "const": "app",
+                      "type": "string"
+                    },
                     "metric_descriptors": {
                       "additionalProperties": false,
                       "properties": {

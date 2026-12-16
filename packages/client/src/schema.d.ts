@@ -22920,6 +22920,8 @@ export interface operations {
             /** @enum {string} */
             kind: "dashboard" | "guide";
             labels?: string[];
+            /** @constant */
+            layout?: "app";
             metric_descriptors?: {
               items: {
                 [key: string]: {

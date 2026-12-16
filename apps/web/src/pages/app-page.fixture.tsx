@@ -1,0 +1,214 @@
+import { DEFAULT_NUMBER_BRAND } from "@metrics-book/charts";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import {
+  createMemoryHistory,
+  createRouter,
+  RouterProvider,
+} from "@tanstack/react-router";
+import { createRoot } from "react-dom/client";
+import { treeQuery } from "../api/catalog";
+import { ownHomeQuery } from "../api/curation";
+import { usageQuery } from "../api/usage";
+import {
+  resourceCountQuery,
+  resourceQuestionsQuery,
+  verifiedAnswersQuery,
+} from "../questions/data";
+import { routeTree } from "../router";
+import { savedStateQuery } from "../saved/queries";
+import { brandQuery, parseBrand } from "../shell/brand";
+import { DEFAULT_LOOK } from "../shell/brand-look.fixture";
+import { meQuery } from "../shell/theme";
+import { viewingQuery } from "../shell/viewing";
+import script from "./app-page.sample.js?raw";
+import emitted from "./blocks/custom/look.fixture.json";
+import { pageQuery, shellQuery, type Page, type Shell } from "./data";
+import { viewsQuery } from "./views";
+import "../styles.css";
+
+/*
+ * A page whose app fills the screen, drawn by the app's own router from
+ * answers already in the cache. `?case=` picks the page: `box` is the same
+ * block on an ordinary page, `tabs` a family, `needed` one that waits for a
+ * filter, and `bare` one with nothing to filter. Only
+ * app-page-browser.test.ts serves it.
+ */
+const ASKED = new URLSearchParams(location.search);
+const CASE = ASKED.get("case") ?? "app";
+const PATH = "products/explorer";
+
+const SHELL: Shell = {
+  guides: [],
+  guide_jobs: [],
+  groups: [
+    {
+      name: "Shop",
+      pages: ["Sales overview", "Products", "Customers", "Returns"].map(
+        (title) => ({
+          path:
+            title === "Products" ? PATH : title.toLowerCase().replace(" ", "/"),
+          title,
+          kind: "dashboard",
+          subpages: [],
+          badge: null,
+          icon: null,
+        }),
+      ),
+    },
+  ],
+  filters: [
+    { name: "period", kind: "period", default: "month_to_date" },
+    { name: "compare", kind: "compare", default: "prior_period" },
+    { name: "country", kind: "dimension", dimension: "shop.country" },
+  ],
+  exports: [],
+  csv: true,
+  ui: { enabled: true, sections: { off: [] }, links: {} },
+};
+const PAGE: Page = {
+  path: PATH,
+  title: "Products",
+  family:
+    CASE === "tabs"
+      ? {
+          title: "Products",
+          tabs: ["Explorer", "Stock", "Returns", "Suppliers"].map((tab) => ({
+            path: tab === "Explorer" ? PATH : `products/${tab.toLowerCase()}`,
+            tab,
+          })),
+        }
+      : null,
+  subtitle:
+    "Every product, what it sells and how often it comes back. Open one to see its year.",
+  kind: "dashboard",
+  ...(CASE === "box" ? {} : { layout: "app" }),
+  filters: CASE === "bare" ? [] : ["period", "compare", "country"],
+  ...(CASE === "needed" && {
+    filter_definitions: SHELL.filters.map((filter) =>
+      filter.name === "country"
+        ? { ...filter, needed: "one", choices: { dataset: "shop" } }
+        : filter,
+    ),
+  }),
+  parameter: null,
+  sections: [
+    {
+      blocks: [
+        {
+          custom: {
+            script: "products",
+            datasets: [],
+            height: 820,
+            code: { text: script, sha256: "0".repeat(64) },
+          },
+        },
+      ],
+    },
+  ],
+  exports: ["present", "pdf"],
+  csv: true,
+};
+
+const client = new QueryClient({
+  defaultOptions: {
+    queries: { staleTime: Number.POSITIVE_INFINITY, retry: false },
+  },
+});
+/** The look mb build would write for the palette the test page is served with. */
+function kit() {
+  const root = document.documentElement;
+  const values = (dark: boolean) => {
+    root.classList.toggle("dark", dark);
+    const style = getComputedStyle(root);
+    const tokens = Object.fromEntries(
+      Object.keys(emitted.tokens.light)
+        .map((name) => [name, style.getPropertyValue(name).trim()] as const)
+        .filter(([, value]) => value !== ""),
+    );
+    root.classList.remove("dark");
+    return tokens;
+  };
+  return { tokens: { light: values(false), dark: values(true) }, fonts: [] };
+}
+
+client.setQueryData(shellQuery.queryKey, SHELL);
+client.setQueryData(pageQuery(PATH).queryKey, PAGE);
+client.setQueryData(
+  brandQuery.queryKey,
+  parseBrand({
+    name: "Acme",
+    paths: {},
+    ...DEFAULT_NUMBER_BRAND,
+    ...DEFAULT_LOOK,
+    kit: kit(),
+  }),
+);
+client.setQueryData(meQuery.queryKey, {
+  kind: "person",
+  id: "viewer",
+  name: "Viewer",
+  email: "viewer@example.com",
+  may_admin: false,
+  access_version: "v1",
+  theme: ASKED.get("theme") === "dark" ? "dark" : "light",
+});
+client.setQueryData(viewingQuery.queryKey, null);
+client.setQueryData(resourceCountQuery("page", PATH).queryKey, {
+  open: 1,
+  answered: 1,
+  verified: 0,
+});
+client.setQueryData(resourceQuestionsQuery("page", PATH).queryKey, {
+  questions: [],
+  next_cursor: null,
+});
+client.setQueryData(verifiedAnswersQuery("page", PATH).queryKey, {
+  answers: [],
+});
+client.setQueryData(viewsQuery(PATH).queryKey, { views: [] });
+client.setQueryData(savedStateQuery("page", PATH).queryKey, {
+  pinned: false,
+  saved: false,
+  folder_id: null,
+});
+client.setQueryData(usageQuery("page", PATH).queryKey, {
+  agents_30d: 2,
+  computed_through: "2026-12-14T10:00:00Z",
+  doors: { api: 0, mcp: 2, report: 0, sync: 0, web: 31 },
+  history_since: "2026-11-01",
+  how_counted: "Each person and agent counts once.",
+  last_read_day: "2026-12-14",
+  of: 12,
+  people_30d: 14,
+  rank: 2,
+  reads_30d: 33,
+  teams: [],
+  unused_days: null,
+  weeks: [4, 9, 11, 9],
+});
+client.setQueryData(ownHomeQuery.queryKey, {
+  fallback: true,
+  sections: [],
+  next_cursor: null,
+});
+client.setQueryData(treeQuery.queryKey, {
+  bridge: null,
+  domains: [],
+  datasets: [],
+  terms: [],
+  truncated: false,
+  catalog: { git_sha: "abc1234", synced_at: "2026-10-30T10:00:00Z" },
+});
+
+const router = createRouter({
+  routeTree,
+  context: { queryClient: client },
+  history: createMemoryHistory({ initialEntries: [`/pages/${PATH}`] }),
+});
+const root = document.querySelector("#root");
+if (root === null) throw new Error("No root");
+createRoot(root).render(
+  <QueryClientProvider client={client}>
+    <RouterProvider router={router} />
+  </QueryClientProvider>,
+);

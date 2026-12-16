@@ -414,6 +414,7 @@ def page_catalog_json(project_root: Path) -> str:
                 ),
                 **hint_of(document),
                 "kind": page.kind,
+                **({"layout": document["layout"]} if "layout" in document else {}),
                 "parameter": page.parameter,
                 "dimension": dimension,
                 **(

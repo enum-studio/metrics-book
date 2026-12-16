@@ -165,6 +165,19 @@ Sections and blocks appear in file order. A section has a `blocks` list and can 
   ```js
   const { rows, metric, floor } = Anfra.block.inputs.settings;
   ```
+- For an application of its own, such as a list with a search and profiles that open over it, set `layout: app` on the Page. Its one `custom` block then fills the screen beside the menu, from edge to edge and to the bottom of the window. One slim bar above it holds the title, the tabs, the filters and the Page's buttons; the subtitle opens from the (?) beside the title, and the questions open from a button.
+
+  ```yaml
+  page: Products
+  subtitle: Every product, its sales and who buys it.
+  layout: app
+  filters: [period, {name: country, show: always}]
+  sections:
+    - blocks:
+        - custom: {script: products, datasets: [sales], height: 900}
+  ```
+
+  Such a Page holds one section with that one block; `mb check` refuses anything beside it with `pages.app_layout`. The Page itself does not scroll, so the script does: set `html, body {height: 100%; margin: 0}`, let the parts that can be long scroll on their own, and draw no border or rounded corners around the whole. The frame follows the window, from 1920 px wide down to a phone, so use media queries as on any Page. `height` counts only where there is no window to fill: a PDF, a PowerPoint, a preview, Present and a block in a person's space.
 - For a report drawn as one sheet, give the `custom` block a `height` in pixels (160 to 2000, 320 without one) and set `exports: [pdf]` on the Page. Its header then shows a `Download PDF` button in place of the Export menu. The PDF is A4 with 24 px around the Page, so under a one-line Page title a block of 1008 px fills the first page and nothing runs over.
 
   ```yaml

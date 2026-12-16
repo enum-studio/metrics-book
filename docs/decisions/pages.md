@@ -877,3 +877,40 @@ or month, the steps an author opens a page on.
 
 This stops being right if pages get trends of hours, or of a fiscal calendar:
 then a step needs more than a name.
+
+## One app can fill the screen
+
+`layout: app` at the top of a page file lets one `custom` block fill the
+screen. The menu stays. One slim bar holds the title, the tabs, the filters and
+the page's buttons, and the app takes everything under it, from edge to edge.
+An app with a list, a search and profiles of its own is cramped as a box on a
+page, where the page scrolls around the app's own scroll.
+
+- **Such a page holds one section with one `custom` block, and nothing else.**
+  `pages.app_layout` refuses a second section or block, another kind of block,
+  `kind: guide`, a section title, a hint on the section or the block, and a
+  `width` other than full. Each of those needs a place the screen no longer has. A hint goes on
+  the page. A built-in block drawn by a script is refused too: nobody has asked
+  for a trend over a whole screen, and allowing it later breaks nothing.
+- **`height` is the app's height where there is no window to fill:** a PDF, a
+  PowerPoint, a preview, Present and a block added to a person's space. On the
+  screen it counts for nothing. The exports are those of any page.
+- **A family mixes freely.** Each page says its own layout, so a tab may open an
+  app beside ordinary reports, and the tabs stand in the bar.
+- **The page does not scroll; the app does.** The frame is as tall as the space
+  left, so a panel inside it gets that whole height, and the app scrolls what is
+  longer. Until a needed filter is chosen, its choices stand in the same space.
+- **The subtitle opens from the (?) beside the title,** at every size. A
+  sentence on the bar would cost the app a line.
+- **The questions open in a sheet,** since nothing stands under the app. On a
+  phone the bar leaves out how many people read the page.
+- **The frame, its sandbox and its messages are the same.** Only the size of the
+  element around it changes, so nothing new crosses the bridge, and a script
+  that should look different here says so in its own `settings`.
+
+The map's full screen covers the menu and the browser, starts with a click and
+ends with Escape. An app's page is an address people stay on, so it does not
+reuse that code.
+
+This stops being right when a page needs two apps side by side, or an app must
+share the screen with the stack's own blocks.

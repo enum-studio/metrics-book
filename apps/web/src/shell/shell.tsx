@@ -48,7 +48,7 @@ export function Shell({ children }: { children?: ReactNode }) {
     page.data?.exports.includes("present") === true;
   return (
     <div
-      className="flex min-h-dvh flex-col"
+      className="shell flex min-h-dvh flex-col"
       // One marker on every rail, settings included, that a person is signed in.
       data-shell={kind === "person" ? "signed-in" : undefined}
     >
@@ -57,13 +57,13 @@ export function Shell({ children }: { children?: ReactNode }) {
         Skip to content
       </a>
       <ViewingBanner />
-      <div className="flex flex-1 flex-col lg:flex-row">
+      <div className="shell-row flex flex-1 flex-col lg:flex-row">
         {!presenting && (
           <Suspense fallback={<NavigationSpace />}>
             <Navigation />
           </Suspense>
         )}
-        <div className="flex min-w-0 flex-1 flex-col">
+        <div className="shell-screen flex min-w-0 flex-1 flex-col">
           <OfflineBanner />
           {presenting && <DemoNotice placement="present" />}
           {children ?? <Outlet />}

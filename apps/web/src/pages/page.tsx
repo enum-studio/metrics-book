@@ -367,6 +367,9 @@ export default function PageScreen() {
     spaceOn &&
     me.data?.kind === "person" &&
     viewingAs === null;
+  // An app that fills the screen has no page around it: what stands over a
+  // block or under the sections moves into its bar.
+  const app = format === undefined && page.data.layout === "app";
   const trendKeys = trendGrainKeys(page.data.sections);
   const blockControls = addable
     ? (place: string, name: string) => {
@@ -386,7 +389,7 @@ export default function PageScreen() {
       }
     : undefined;
   const body = (
-    <BlockControls.Provider value={blockControls}>
+    <BlockControls.Provider value={app ? undefined : blockControls}>
       <PageReadContext.Provider value={reading ? readOptions : undefined}>
         <ClearFilters.Provider value={clear}>
           {format !== undefined && controls}
@@ -406,14 +409,16 @@ export default function PageScreen() {
                 ) : undefined
               }
               actions={
-                <div className="flex flex-wrap items-center gap-2">
+                <div className="page-actions flex flex-wrap items-center gap-2">
                   {resource && (
                     <ResourceMeta
                       kind="page"
                       target={path}
                       label={page.data.title}
+                      questions={app ? "sheet" : "below"}
                     />
                   )}
+                  {app && blockControls?.("0.0", "custom")}
                   {format === undefined && (
                     <MetricAlertAction
                       key={path}
@@ -479,7 +484,7 @@ export default function PageScreen() {
               }}
             />
           </TrendStepsContext.Provider>
-          {resource && !waiting && (
+          {resource && !waiting && !app && (
             <div
               className={
                 page.data.kind === "guide" ? "guide-reading mt-12" : "mt-8"

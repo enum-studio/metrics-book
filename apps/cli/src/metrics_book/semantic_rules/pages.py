@@ -1030,6 +1030,69 @@ def check_pages(
                 "over two blocks",
             )
 
+    def check_app_layout(document: Document) -> None:
+        """A page whose app fills the screen holds that app and nothing else
+        (docs/decisions/pages.md, One app can fill the screen)."""
+        page = document.value
+        if page.get("layout") != "app":
+            return
+
+        def refuse_here(
+            where: tuple[str | int, ...], value: object, rule: str, suggestion: str
+        ) -> None:
+            refuse_at(document, where, codes.PAGES_APP_LAYOUT, value, rule, suggestion)
+
+        if page.get("kind") == "guide":
+            refuse_here(
+                ("layout",),
+                "app",
+                "A guide is read from top to bottom, so it takes no layout",
+                "Remove layout, or remove kind: guide",
+            )
+            return
+        sections = page["sections"]
+        held = [
+            (i, j, next(iter(block.items())))
+            for i, section in enumerate(sections)
+            for j, block in enumerate(section["blocks"])
+        ]
+        if len(sections) != 1 or len(held) != 1 or held[0][2][0] != "custom":
+            names = ", ".join(name for _, _, (name, _) in held) or "no blocks"
+            refuse_here(
+                ("sections",),
+                f"{len(sections)} sections: {names}",
+                "A page with layout: app holds one section with one custom block",
+                "Keep the one custom block and move the rest to a sub page, or "
+                "remove layout: app",
+            )
+            return
+        for key in ("title", "hint"):
+            if key in sections[0]:
+                refuse_here(
+                    ("sections", 0, key),
+                    sections[0][key],
+                    f"A page with layout: app has no place for a section's {key}",
+                    "Remove it: the page's own title stands in the bar"
+                    if key == "title"
+                    else "Move it to the page's hint, which opens beside the title",
+                )
+        inputs = held[0][2][1]
+        where = ("sections", 0, "blocks", 0, "custom")
+        if "hint" in inputs:
+            refuse_here(
+                (*where, "hint"),
+                inputs["hint"],
+                "A page with layout: app has no place for a block's hint",
+                "Move it to the page's hint, which opens beside the title",
+            )
+        if inputs.get("width", "full") != "full":
+            refuse_here(
+                (*where, "width"),
+                inputs["width"],
+                "An app that fills the screen is as wide as the screen",
+                "Remove width",
+            )
+
     def check_subpages(document: Document) -> None:
         """P1: a page's sub pages are the files in the folder named after it,
         listed in its subpages, one level deep. A sub page of an entity page is
@@ -1379,6 +1442,7 @@ def check_pages(
                 suggestion,
             )
         check_subpages(document)
+        check_app_layout(document)
         listed = document.value.get("filters", [])
         shown, _ = page_filters(document.value, filter_dimensions)
         for i, entry in enumerate(listed):

@@ -461,6 +461,7 @@ and add a line under Changes. Do not delete the row.
 | `ops.write_uncertain` | current |
 | `pages.entity_parameter` | current |
 | `pages.app_guide_too_long` | current |
+| `pages.app_layout` | current |
 | `pages.area_too_long` | current |
 | `pages.book_group_repeated` | current |
 | `pages.book_too_long` | current |
@@ -1106,6 +1107,9 @@ owner and decides access; a label never does (`docs/decisions/access.md`).
 
 ## Changes
 
+- 2026-12-16: `pages.app_layout` added. A page with `layout: app` fills the screen
+  with one `custom` block, so it holds no other block or section, no section
+  title, no hint but the page's own, and no `width`.
 - 2026-12-16: `semantic.ai_context_unread` added, a warning. anfra accepts
   `ai_context` and nothing reads it; the warning names the description section
   for the note.
