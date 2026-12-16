@@ -1,6 +1,6 @@
 """unique() broken down by a dimension several facts share lists another fact's rows.
 
-anfra 0.25.0 lists the rows of `unique(<model>.<field>)` broken down by a second
+anfra 0.26.0 lists the rows of `unique(<model>.<field>)` broken down by a second
 one-side model through the model of the dataset that reaches both: the fewest
 joins, then the first in the dataset's `models:`. A one_to_one join counts both
 ways, whichever side it is written from, and the two models themselves compete.
@@ -8,9 +8,10 @@ A path through a many_to_many ranks below every other: with none
 but such paths, anfra reads FROM the unique() model and walks the fewest joins,
 the first many_to_many in the dataset's `relationships:` breaking a tie. The
 fact the metric aggregates plays no part, so the metric can average over
-another fact's days without a sign. A model that reaches the breakdown through a
-fact lists only the rows that join that fact, so the check tells facts from
-dimensions by the project's fact-mart prefix
+another fact's days without a sign. anfra's maintainers call that ambiguous and
+advise switching the other fact's join off (holistics/anfra#210). A model that
+reaches the breakdown through a fact lists only the rows that join that fact,
+so the check tells facts from dimensions by the project's fact-mart prefix
 (docs/specs/2026-12-09-unique-over-shared-dimension.md). The prediction is
 proved against the pinned image in test_unique_source_against_anfra.py.
 """

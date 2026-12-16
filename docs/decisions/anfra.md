@@ -1,18 +1,21 @@
-# anfra 0.25.1 on the Parquet hand-off
+# anfra 0.26.0 on the Parquet hand-off
 
-The core pins anfra 0.25.1 and SDK 0.25.1 together. The image's multi-platform
-digest is `sha256:772daf2519cc09c56f8538d75271dc823f66a2b0e62a4970ed609fac937d5581`.
-Why 0.25.1, and what it changes: [upgrade_0_25_1.md](anfra/upgrade_0_25_1.md).
+The core pins anfra 0.26.0. The image's multi-platform digest is
+`sha256:cff3e481e5af45c44f47a4e55dd6fd0fdf020667e0968b9ba5f4d049cb5557e5`.
+Why 0.26.0, and what it changes: [upgrade_0_26.md](anfra/upgrade_0_26.md).
+The SDK is at 0.25.1 until its release is a day old, and then follows.
 The earlier measurements below describe 0.14.2 unless dated otherwise.
 
 ## One anfra process per core, 12 December 2026
 
-anfra 0.25.1 compiles in one Node sidecar per process, one compile at a
-time: three compiles at once each take about twice as long
-(holistics/anfra#199). Every `/core.query` compiles in anfra, even when the
-api holds its SQL, because anfra takes AQL, never SQL (rule 4). So one anfra
-compiled a heavy page's queries one after another. On a 16-core host with
-one anfra, a warm read of a 56-query page spent 5.6 s of its 7.1 s in
+anfra compiles in one Node sidecar per process, one compile at a time: three
+compiles at once each take about twice as long (holistics/anfra#199). That
+still holds on 0.26.0. When this was decided, every `/core.query` compiled in
+anfra, even when the api held its SQL. Since 14 December the api sends the SQL
+it compiled and proved
+([the design](../specs/2026-12-13-run-compiled-sql.md)), so only first
+compiles queue. On 12 December one anfra compiled a heavy page's queries one
+after another. On a 16-core host with one anfra, a warm read of a 56-query page spent 5.6 s of its 7.1 s in
 compile, with about 2.5 compiles in flight (the page read's 3 lanes waiting
 on one compiler) and anfra idle between reads.
 
@@ -60,6 +63,29 @@ fewer cores. A page's queries run side by side across processes instead.
 Stops being right when anfra compiles several queries at once in one
 process (its worker pool, holistics/anfra#199): then one process per host,
 sized by anfra itself, is simpler.
+
+### What goes when the worker pool ships
+
+On 15 December 2026 anfra's maintainers advised against running the compiler
+processes ourselves and asked us to wait for the pool. We add nothing to the
+replicas until then. With the pool, these go:
+- the replicas in `stack/compose.yml`, `MB_HOST_ANFRA_PROCESSES`, and the split
+  of anfra's memory and cores between them in `mb sizing`;
+- `apps/api/src/semantic/anfra-processes.ts` and `anfra-process-count.ts`:
+  finding the processes, choosing the least busy one, passing over a dead one;
+- the warm-up and the health check per process, which become one of each.
+
+Measure first, on the Linux test host, one process with the pool against
+today's replicas with the same memory and cores in total:
+- a burst of 56 different compiles, the heavy page above, cold and warm;
+- the first compile of every dataset after a start;
+- memory after that burst, and whether each pool worker holds its own program;
+- what readers see while anfra restarts: replicas cover for each other, one
+  process does not;
+- the three-lane limit of a page read, which may then be too low.
+
+Remove the replicas only if one process is no slower on the burst and its
+restart is short enough for a reader to wait through.
 
 ## Queries take turns for anfra, 11 December 2026
 
@@ -116,6 +142,10 @@ unpacks finds the same fixable HIGH Go findings on 0.25.0 and 0.25.1:
 `anfra-node` is byte for byte the same. The rule above stands: `trivy_image`
 turns green with the first anfra release built with `golang.org/x/net` 0.62.0
 and `klauspost/compress` 1.20.2 or later.
+
+On 15 December 2026 the pin moved to 0.26.0. Its `go.mod` still names
+`golang.org/x/net` v0.59.0, and anfra-canal is unchanged at v1.2.0, so the
+findings and the rule above stand (holistics/anfra#209).
 
 ## Serve the sidecars from the image
 
