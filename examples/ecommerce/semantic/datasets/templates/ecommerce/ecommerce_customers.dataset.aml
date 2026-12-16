@@ -782,7 +782,7 @@ Dataset ecommerce_customers {
       - Other-table fields repeat plan and give wrong rates.
 
       **Why it matters:** A shortfall calls for acquisition review before it reduces the future repeat-customer base.
-      **Also called:** plan variance
+      **Also called:** new customers plan variance
       **Not the same as:** [[plan_number_of_new_customers]] is a count, while this is the relative gap from that count.
       **Caveats:** A change in identification coverage can move actual acquisition without changing the budget.
       **Decisions:** Customer and marketing review acquisition gaps alongside cost per new buyer.

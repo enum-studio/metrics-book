@@ -639,7 +639,7 @@ Dataset ecommerce_marketing {
       - Other-table fields repeat plan and give wrong rates.
 
       **Why it matters:** Spend outside plan needs a decision about funding and expected sales, not just an explanation of volume.
-      **Also called:** plan variance
+      **Also called:** marketing spend plan variance
       **Not the same as:** [[plan_total_marketing_spend_excl_vat]] is an amount, while this is the relative gap between actual and plan.
       **Caveats:** A positive variance means overspend, not a better marketing result. Days without a plan distort the comparison.
       **Decisions:** Marketing reviews budget departures alongside sales and contribution before changing spend.
