@@ -909,12 +909,12 @@ const secretInAudit = async () =>
 
 it("refuses a filter field masked for the writer as a missing metric, writing one deny and no filter value", async () => {
   await tagFields();
-  const masked = people.editor?.principal;
-  if (!masked) throw new Error("Missing editor");
+  // Both editors of the team; only `open` may unmask tapii.
+  const masked = await person(["finance", "viewer"]);
   const open = await person(["finance", "viewer", "tapii_reader"]);
   await migrator.query(
-    "insert into team_alert_editor(role,user_id,added_by) values('finance',$1,'test')",
-    [open.id],
+    "insert into team_alert_editor(role,user_id,added_by) values('finance',$1,'test'),('finance',$2,'test')",
+    [open.id, masked.id],
   );
   const count = async () =>
     (
@@ -980,19 +980,19 @@ it("refuses a filter field masked for the writer as a missing metric, writing on
   expect(await secretInAudit()).toBe(0);
   await migrator.query("delete from team_alert_rule where id=$1", [made.id]);
   await migrator.query(
-    "delete from team_alert_editor where role='finance' and user_id=$1",
-    [open.id],
+    "delete from team_alert_editor where role='finance' and user_id=any($1::text[])",
+    [[open.id, masked.id]],
   );
 });
 
 it("withholds a filtered rule from a masked member and one who may not query, everywhere it is read", async () => {
   await tagFields();
-  const masked = people.editor?.principal;
-  if (!masked) throw new Error("Missing editor");
+  // Both editors of the team; only `open` may unmask tapii.
+  const masked = await person(["finance", "viewer"]);
   const open = await person(["finance", "viewer", "tapii_reader"]);
   await migrator.query(
-    "insert into team_alert_editor(role,user_id,added_by) values('finance',$1,'test')",
-    [open.id],
+    "insert into team_alert_editor(role,user_id,added_by) values('finance',$1,'test'),('finance',$2,'test')",
+    [open.id, masked.id],
   );
   const made = alertOf(
     await service.change(
@@ -1169,8 +1169,8 @@ it("withholds a filtered rule from a masked member and one who may not query, ev
   } finally {
     await migrator.query("delete from team_alert_rule where id=$1", [ruleId]);
     await migrator.query(
-      "delete from team_alert_editor where role='finance' and user_id=$1",
-      [open.id],
+      "delete from team_alert_editor where role='finance' and user_id=any($1::text[])",
+      [[open.id, masked.id]],
     );
   }
 });

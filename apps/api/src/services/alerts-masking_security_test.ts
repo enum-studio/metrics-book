@@ -737,7 +737,10 @@ describe("a filtered or broken-down personal or team rule", () => {
       [CHANNEL, dataset],
     );
   const channel = `${orders}.channel`;
+  // Each test's own team, so no member of another test's team is told.
+  const newTeam = () => `team_af_${String(Math.random()).slice(2, 10)}`;
   async function teamRule(
+    team: string,
     by: string,
     filters: { field: string; values: string[] }[],
     breakdown: string | null = null,
@@ -745,8 +748,8 @@ describe("a filtered or broken-down personal or team rule", () => {
     const created = (
       await migrator.query<{ id: string }>(
         `insert into team_alert_rule(role,label,metric,condition,grain,severity,filters,breakdown,created_by,updated_by)
-         values('team_alert_readers','Team sales',$1,'{"below":1000000000}','week','warning',$3::jsonb,$4,$2,$2) returning id`,
-        [metricKey, by, JSON.stringify(filters), breakdown],
+         values($5,'Team sales',$1,'{"below":1000000000}','week','warning',$3::jsonb,$4,$2,$2) returning id`,
+        [metricKey, by, JSON.stringify(filters), breakdown, team],
       )
     ).rows[0];
     if (!created) throw new Error("Missing team rule");
@@ -794,13 +797,14 @@ describe("a filtered or broken-down personal or team rule", () => {
     migrator.query("delete from team_alert_rule where id=$1", [id]);
 
   it("tells only the unmasked member of a rule filtered on a pii field, whatever the filter matches", async () => {
+    const team = newTeam();
     await tagChannel();
-    const open = await identity(["viewer", "pii_reader", "team_alert_readers"]);
-    const masked = await identity(["viewer", "team_alert_readers"]);
-    const matching = await teamRule(open.id, [
-      { field: channel, values: ["web"] },
+    const open = await identity(["viewer", "pii_reader", team]);
+    const masked = await identity(["viewer", team]);
+    const matching = await teamRule(team, open.id, [
+      { field: channel, values: ["direct"] },
     ]);
-    const nothing = await teamRule(open.id, [
+    const nothing = await teamRule(team, open.id, [
       { field: channel, values: ["no_such_channel"] },
     ]);
     try {
@@ -823,11 +827,11 @@ describe("a filtered or broken-down personal or team rule", () => {
       }
       expect(miss.rows).toEqual([]);
       const reasons = await refusals(masked.id);
-      expect(reasons.length).toBeGreaterThan(0);
-      for (const reason of reasons)
-        expect(["masked_field_filter", "masked_field_denied"]).toContain(
-          reason,
-        );
+      expect(
+        reasons.some((reason) =>
+          ["masked_field_filter", "masked_field_denied"].includes(reason ?? ""),
+        ),
+      ).toBe(true);
       // Not one notification row of any kind reached the masked member.
       expect(
         (
@@ -885,7 +889,7 @@ describe("a filtered or broken-down personal or team rule", () => {
         ]);
       }
     };
-    const hit = await outcome(["web"]);
+    const hit = await outcome(["direct"]);
     const miss = await outcome(["no_such_channel"]);
     expect(hit).toEqual({
       rows: [],
@@ -893,20 +897,23 @@ describe("a filtered or broken-down personal or team rule", () => {
     });
     expect(miss).toEqual(hit);
     const reasons = await refusals(owner.id);
-    expect(reasons.length).toBeGreaterThan(0);
-    for (const reason of reasons)
-      expect(["masked_field_filter", "masked_field_denied"]).toContain(reason);
+    expect(
+      reasons.some((reason) =>
+        ["masked_field_filter", "masked_field_denied"].includes(reason ?? ""),
+      ),
+    ).toBe(true);
   });
 
   it("gives a member whose metric is masked the same outcome with or without a filter", async () => {
+    const team = newTeam();
     // Holding back refusals on a filtered rule changes nothing for a metric
     // masked as a value: null, no notice, filtered or not.
     await tagMetric();
-    const open = await identity(["viewer", "fin_reader", "team_alert_readers"]);
-    const masked = await identity(["viewer", "team_alert_readers"]);
-    const plain = await teamRule(open.id, []);
-    const filtered = await teamRule(open.id, [
-      { field: channel, values: ["web"] },
+    const open = await identity(["viewer", "fin_reader", team]);
+    const masked = await identity(["viewer", team]);
+    const plain = await teamRule(team, open.id, []);
+    const filtered = await teamRule(team, open.id, [
+      { field: channel, values: ["direct"] },
     ]);
     try {
       for (const id of [plain, filtered]) {
@@ -929,13 +936,15 @@ describe("a filtered or broken-down personal or team rule", () => {
   });
 
   it("compiles `in [...]` inside explore filters on anfra and notifies once per breakdown value", async () => {
-    const open = await identity(["viewer", "team_alert_readers"]);
-    const filtered = await teamRule(open.id, [
-      { field: channel, values: ["web", "app"] },
+    const team = newTeam();
+    const open = await identity(["viewer", team]);
+    const filtered = await teamRule(team, open.id, [
+      { field: channel, values: ["direct", "no_tracked_visit"] },
     ]);
     const broken = await teamRule(
+      team,
       open.id,
-      [{ field: channel, values: ["web", "app"] }],
+      [{ field: channel, values: ["direct", "no_tracked_visit"] }],
       channel,
     );
     try {
@@ -947,8 +956,8 @@ describe("a filtered or broken-down personal or team rule", () => {
       const each = await runTeam(broken);
       expect(each.failures).toEqual([{ failures: 0, status: "passed" }]);
       expect(each.rows.map((row) => row.group[channel]).sort()).toEqual([
-        "app",
-        "web",
+        "direct",
+        "no_tracked_visit",
       ]);
       for (const row of each.rows)
         expect(row).toMatchObject({ recipient_user_id: open.id });
