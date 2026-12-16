@@ -31,6 +31,7 @@ JOB_NAMES = frozenset(
         "expire_query_results",
         "anonymous_prune",
         "quality_score",
+        "serving_tables",
         "usage",
     )
 )

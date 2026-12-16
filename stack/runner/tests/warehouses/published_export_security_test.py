@@ -4199,13 +4199,14 @@ assert (2,5,1003) in struct.iter_unpack(
 # The sealed layout: every inode the worker's, the sync uid named on exactly
 # the generation folder, its two records and the exported marts' folders and
 # copies; never the catalog copy, the tables of every mart or a mart no sync reads.
-assert sorted(os.listdir(run)) == ['.lake.ducklake', '.marts.json',
+assert sorted(os.listdir(run)) == ['.empty.parquet', '.lake.ducklake', '.marts.json',
     '.publication.json', '.serve', 'fct_orders', 'ineligible', 'tablemart']
 assert sorted(json.loads((run/'.publication.json').read_bytes())['exports']) == [
     'fct_orders', 'tablemart']
 expected = {run: (0o2750, 5), run/'.lake.ducklake': (0o600, None),
             run/'.marts.json': (0o644, 4), run/'.publication.json': (0o644, 4),
-            run/'.serve': (0o2750, None), run/'.serve/serve.duckdb': (0o640, None)}
+            run/'.serve': (0o2750, None), run/'.serve/serve.duckdb': (0o640, None),
+            run/'.empty.parquet': (0o640, None)}
 for mart, granted in (('fct_orders',True),('ineligible',False),('tablemart',True)):
     assert [p.name for p in (run/mart).iterdir()] == ['0.parquet']
     expected[run/mart] = (0o2750, 5 if granted else None)
@@ -4291,7 +4292,7 @@ with psycopg.connect(URL, autocommit=True) as app:
         assert published.handoff(rows) == rows
 # Exactly what a sync reads: the generation folder, its records, and the
 # exported marts' folders and copies.
-assert sorted(os.listdir(run)) == ['.lake.ducklake', '.marts.json',
+assert sorted(os.listdir(run)) == ['.empty.parquet', '.lake.ducklake', '.marts.json',
     '.publication.json', '.serve', 'fct_orders', 'ineligible', 'tablemart']
 assert json.loads((run/'.marts.json').read_bytes()) == [
     'fct_orders', 'ineligible', 'tablemart']

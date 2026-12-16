@@ -36,6 +36,7 @@ from metrics_book_runner.jobs import (
     load,
     policy_tag_lineage,
     quality_score,
+    serving_tables,
     transform,
 )
 from metrics_book_runner.report import LOAD_STEP, Outcome, report
@@ -100,6 +101,7 @@ def run(context: JobContext) -> None:
             find_job(name, context.project.root)(context)
             catalog_ran = catalog_ran or name == "catalog"
             if name == "publish":
+                serving_tables.after_publish(context)
                 record_orphans(context)
     except Exception:
         # dbt writes a model before it tests it: a later run builds on the rows

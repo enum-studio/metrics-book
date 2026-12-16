@@ -44,6 +44,7 @@ from metrics_book_runner.warehouses import (
     WarehouseError,
     WarehouseRefusal,
     anfra_limits,
+    lake_generation,
     lake_step,
     serve_tables,
     serve_tables_child,
@@ -577,6 +578,285 @@ def test_the_writer_reaches_no_file_but_the_generation_and_its_own(
     assert outside.read_text() == "not the writer's"
 
 
+@pytest.fixture
+def tables_later(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Every run counts as too large for publish to write its tables."""
+    monkeypatch.setattr(serve_tables, "LATER_FROM_BYTES", 1)
+
+
+def go_on() -> None:
+    pass
+
+
+@pytest.mark.usefixtures("tables_later")
+def test_a_runs_views_and_tables_never_spill_into_one_folder(
+    duckdb_warehouse: DuckdbWarehouse, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """anfra can have both open, and DuckDB crashes when they share a folder."""
+    warehouse = duckdb_warehouse
+    manifest = warehouse.anfra_config / "data_sources.yml"
+    monkeypatch.setenv("ANFRA_MEMORY", "2g")
+    start(warehouse, tmp_path)
+    run = publish(warehouse, 7)
+    own = f"temp_directory=/tmp/anfra_scratch/{run}&"
+    views = f"temp_directory=/tmp/anfra_scratch/{run}.views&"
+    assert views in manifest.read_text()
+    assert warehouse.current_run() == run
+    # An older core gave the views the run's own folder: still read.
+    manifest.write_text(manifest.read_text().replace(views, own))
+    assert warehouse.current_run() == run
+
+    assert warehouse.write_tables(run, go_on)
+
+    assert own in manifest.read_text()
+    assert served_path(warehouse) == tables_path(warehouse, run)
+    assert warehouse.current_run() == run
+
+
+@pytest.mark.usefixtures("tables_later")
+def test_a_large_run_is_served_first_and_gets_its_tables_after(
+    duckdb_warehouse: DuckdbWarehouse, tmp_path: Path
+) -> None:
+    warehouse = duckdb_warehouse
+    assert warehouse.tables_wanted() is None
+    run = publish(warehouse, 7)
+    generation = warehouse.marts / run
+    assert served_path(warehouse) == views_path(warehouse, run)
+    assert served_rows(warehouse, QUERY) == [(7,)]
+    assert not (generation / serve_tables.FOLDER).exists()
+    sealed = serve_tables.inode_state(generation / lake_generation.RECORD_FILE)
+    history = (warehouse.anfra_config / "served.json").read_bytes()
+    assert warehouse.tables_wanted() == run
+
+    assert warehouse.write_tables(run, go_on)
+
+    path = tables_path(warehouse, run)
+    assert served_path(warehouse) == path
+    assert served_rows(warehouse, QUERY) == [(7,)]
+    assert warehouse.tables_wanted() is None
+    # The record a sync may hold open is the same file, and the history the same.
+    record = generation / lake_generation.RECORD_FILE
+    assert serve_tables.inode_state(record) == sealed
+    assert (warehouse.anfra_config / "served.json").read_bytes() == history
+    assert json.loads((generation / serve_tables.LATER_FILE).read_text()) == {
+        serve_tables.RECORD_KEY: {
+            "size": path.stat().st_size,
+            "sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
+        },
+        serve_tables.STATE_KEY: list(serve_tables.inode_state(path)),
+    }
+    modes = {
+        generation / serve_tables.LATER_FILE: 0o644,
+        path: lake_generation.FILE_MODE,
+        path.parent: lake_generation.FOLDER_MODE,
+    }
+    for item, mode in modes.items():
+        assert stat.S_IMODE(item.stat().st_mode) == mode, item
+    assert leftovers(warehouse) == []
+    start(warehouse, tmp_path)
+    assert served_path(warehouse) == path
+    # A publish tried again keeps them too.
+    warehouse.publish(run, export_models=(), manifest=PUBLISH_MANIFEST)
+    assert served_path(warehouse) == path
+    second = publish(warehouse, 11)
+    assert served_path(warehouse) == views_path(warehouse, second)
+    assert warehouse.rollback() == run
+    assert served_path(warehouse) == path
+    assert served_rows(warehouse, QUERY) == [(7,)]
+
+
+@pytest.mark.usefixtures("tables_later")
+@pytest.mark.parametrize("step", ["converse", "run_publish_copy"])
+def test_tables_that_give_way_leave_the_run_served_as_it_was(
+    duckdb_warehouse: DuckdbWarehouse, monkeypatch: pytest.MonkeyPatch, step: str
+) -> None:
+    warehouse = duckdb_warehouse
+    run = publish(warehouse, 7)
+    working = False
+    module = serve_tables if step == "converse" else duckdb_module
+    original = getattr(module, step)
+
+    def marked(*args: Any, **kwargs: Any) -> Any:
+        nonlocal working
+        working = True
+        return original(*args, **kwargs)
+
+    def give_way() -> None:
+        if working:
+            raise LookupError("another run is waiting")
+
+    with monkeypatch.context() as patched:
+        patched.setattr(module, step, marked)
+        with pytest.raises(LookupError):
+            warehouse.write_tables(run, give_way)
+    assert served_path(warehouse) == views_path(warehouse, run)
+    assert served_rows(warehouse, QUERY) == [(7,)]
+    assert leftovers(warehouse) == []
+    assert warehouse.tables_wanted() == run
+    assert warehouse.write_tables(run, go_on)
+    assert served_path(warehouse) == tables_path(warehouse, run)
+
+
+@pytest.mark.usefixtures("tables_later")
+def test_tables_of_a_run_that_was_replaced_meanwhile_are_not_served(
+    duckdb_warehouse: DuckdbWarehouse, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    warehouse = duckdb_warehouse
+    first = publish(warehouse, 7)
+    compare, published = serve_tables.refuse_other_contents, []
+
+    def during(*args: Any) -> None:
+        compare(*args)
+        published.append(publish(warehouse, 11))
+
+    monkeypatch.setattr(serve_tables, "refuse_other_contents", during)
+    assert not warehouse.write_tables(first, go_on)
+    assert warehouse.current_run() == published[0]
+    assert served_path(warehouse) == views_path(warehouse, published[0])
+    assert served_rows(warehouse, QUERY) == [(11,)]
+    assert not (warehouse.marts / first / serve_tables.FOLDER).exists()
+    assert not warehouse.write_tables(first, go_on)
+
+
+@pytest.mark.usefixtures("tables_later")
+def test_tables_without_a_digest_are_never_served_and_are_written_again(
+    duckdb_warehouse: DuckdbWarehouse, tmp_path: Path
+) -> None:
+    """What a worker killed between the two leaves."""
+    warehouse = duckdb_warehouse
+    run = publish(warehouse, 7)
+    assert warehouse.write_tables(run, go_on)
+    replace_with_views(tables_path(warehouse, run))
+    (warehouse.marts / run / serve_tables.LATER_FILE).unlink()
+    start(warehouse, tmp_path)
+    assert served_path(warehouse) == views_path(warehouse, run)
+    assert warehouse.write_tables(run, go_on)
+    assert served_path(warehouse) == tables_path(warehouse, run)
+    assert served_rows(warehouse, QUERY) == [(7,)]
+
+
+@pytest.mark.usefixtures("tables_later")
+def test_a_writer_killed_again_and_again_still_gives_the_run_its_tables(
+    duckdb_warehouse: DuckdbWarehouse, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Killed on either side of the rename, with an older attempt's digest there."""
+    warehouse = duckdb_warehouse
+    run = publish(warehouse, 7)
+    final = warehouse.marts / run / serve_tables.FOLDER
+    assert warehouse.write_tables(run, go_on)
+    replace_with_views(tables_path(warehouse, run))
+    shutil.rmtree(final)
+    start(warehouse, tmp_path)
+    rename = os.rename
+
+    def killed_before(source: Path, target: Path) -> None:
+        if target == final:
+            raise KeyboardInterrupt
+        rename(source, target)
+
+    def killed_after(source: Path, target: Path) -> None:
+        rename(source, target)
+        if target == final:
+            raise KeyboardInterrupt
+
+    for killed in (killed_before, killed_after):
+        with monkeypatch.context() as patched:
+            patched.setattr(duckdb_module.os, "rename", killed)
+            with pytest.raises(KeyboardInterrupt):
+                warehouse.write_tables(run, go_on)
+        assert served_rows(warehouse, QUERY) == [(7,)]
+
+    assert warehouse.write_tables(run, go_on)
+    assert served_path(warehouse) == tables_path(warehouse, run)
+    assert served_rows(warehouse, QUERY) == [(7,)]
+
+
+@pytest.mark.usefixtures("tables_later")
+def test_a_lost_empty_file_and_a_damaged_history_do_not_stop_the_worker(
+    duckdb_warehouse: DuckdbWarehouse,
+) -> None:
+    warehouse = duckdb_warehouse
+    run = publish(warehouse, 7)
+    (warehouse.marts / run / lake_generation.EMPTY_FILE).unlink()
+    history = warehouse.anfra_config / "served.json"
+    kept = history.read_text()
+    history.write_text("{")
+    with pytest.raises(WarehouseError, match="is not JSON"):
+        warehouse.tables_wanted()
+    history.write_text(kept)
+    assert warehouse.tables_wanted() == run
+    assert warehouse.write_tables(run, go_on)
+    assert served_rows(warehouse, QUERY) == [(7,)]
+
+
+@pytest.mark.usefixtures("tables_later")
+def test_later_tables_that_fail_their_check_are_neither_served_nor_replaced(
+    duckdb_warehouse: DuckdbWarehouse, tmp_path: Path
+) -> None:
+    warehouse = duckdb_warehouse
+    run = publish(warehouse, 7)
+    assert warehouse.write_tables(run, go_on)
+    path = tables_path(warehouse, run)
+    flip(path)
+    changed = path.stat().st_ino
+    start(warehouse, tmp_path)
+    with pytest.raises(WarehouseError, match="export_changed"):
+        warehouse.write_tables(run, go_on)
+    assert path.stat().st_ino == changed
+    assert served_path(warehouse) == views_path(warehouse, run)
+    assert served_rows(warehouse, QUERY) == [(7,)]
+
+
+@pytest.mark.usefixtures("tables_later")
+@pytest.mark.parametrize("change", ["writable", "linked", "another_shape"])
+def test_a_digest_the_worker_did_not_write_is_not_believed(
+    duckdb_warehouse: DuckdbWarehouse, tmp_path: Path, change: str
+) -> None:
+    warehouse = duckdb_warehouse
+    run = publish(warehouse, 7)
+    assert warehouse.write_tables(run, go_on)
+    record = warehouse.marts / run / serve_tables.LATER_FILE
+    if change == "writable":
+        record.chmod(0o666)
+    elif change == "linked":
+        os.link(record, tmp_path / "held")
+    else:
+        record.write_text(json.dumps({serve_tables.RECORD_KEY: {"size": 1}}))
+    start(warehouse, tmp_path)
+    assert served_path(warehouse) == views_path(warehouse, run)
+    assert served_rows(warehouse, QUERY) == [(7,)]
+
+
+@pytest.mark.usefixtures("tables_later")
+def test_a_writer_that_adds_a_view_after_the_publish_is_refused(
+    duckdb_warehouse: DuckdbWarehouse, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    warehouse = duckdb_warehouse
+    run = publish(warehouse, 7)
+    converse = serve_tables.converse
+
+    def writer_misbehaves(request: dict[str, Any], *limits: Any) -> dict[str, Any]:
+        if request["operation"] == "build":
+            CHANGED["view"](request)
+        return converse(request, *limits)
+
+    monkeypatch.setattr(serve_tables, "converse", writer_misbehaves)
+    with pytest.raises(WarehouseRefusal) as refused:
+        warehouse.write_tables(run, go_on)
+    assert refused.value.code == PUBLISH_SERVED_TABLES
+    assert served_path(warehouse) == views_path(warehouse, run)
+    assert not (warehouse.marts / run / serve_tables.FOLDER).exists()
+    assert leftovers(warehouse) == []
+
+
+def test_small_marts_get_their_tables_before_they_are_served(
+    duckdb_warehouse: DuckdbWarehouse,
+) -> None:
+    run = publish(duckdb_warehouse, 7)
+    assert served_path(duckdb_warehouse) == tables_path(duckdb_warehouse, run)
+    assert duckdb_warehouse.tables_wanted() is None
+
+
 def publish_both(warehouse: DuckdbWarehouse, marts: Mapping[str, str]) -> str:
     """A run that rebuilt only these marts of fct_orders and fct_daily."""
     run = str(uuid4())
@@ -1001,6 +1281,8 @@ def test_pruning_a_run_removes_its_tables_after_the_reader_grace(
         "{marts}/{run}/.serve/serve.duckdb?access_mode=read_only"
         + LIMITED.replace("0" * 8, "{run}")
         + "&allow_community_extensions=true",
+        "{marts}/{run}/.serve/serve.duckdb?access_mode=read_only"
+        + LIMITED.replace("0" * 8, "{run}.views"),
     ],
 )
 def test_a_manifest_names_a_runs_tables_by_their_one_path(
@@ -1042,7 +1324,8 @@ def test_each_open_run_gets_a_share_of_anfras_memory_and_a_folder_to_spill_to(
         "&memory_limit=512MiB&temp_directory=/tmp/anfra_scratch/{}"
         "&max_temp_directory_size=5120MiB"
     )
-    assert f"{path}?access_mode=read_only{limits.format(first)}\n" in (
+    folder = f"{first}.views" if served == "views" else first
+    assert f"{path}?access_mode=read_only{limits.format(folder)}\n" in (
         manifest.read_text()
     )
     assert warehouse.current_run() == first
@@ -1081,7 +1364,10 @@ def test_a_new_stack_hands_anfras_limits_to_its_first_publish(
     manifest = warehouse.anfra_config / "data_sources.yml"
     monkeypatch.setenv("ANFRA_MEMORY", "2048m")
     start(warehouse, tmp_path)
-    assert "&memory_limit=512MiB" in manifest.read_text()
+    # An older core reads this folder too, so it can still take over.
+    assert "&memory_limit=512MiB&temp_directory=/tmp/anfra_scratch/.unpublished&" in (
+        manifest.read_text()
+    )
     # Nothing is published yet, and a second start reads what the first wrote.
     assert warehouse.current_run() is None
     start(warehouse, tmp_path)

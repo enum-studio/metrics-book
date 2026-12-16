@@ -7,6 +7,7 @@ import sys
 import threading
 import time
 from collections.abc import Iterator
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import TextIO
 from uuid import uuid4
@@ -16,6 +17,7 @@ import pytest
 import yaml
 from runner_support import REPOSITORY
 from test_rotation_support import full_test
+from testkit.anfra import RUST_ENGINE
 from testkit.postgres import TEST_WAIT_SECONDS, Database, container_name, docker
 
 SHORT_GRACE_SECONDS = 5
@@ -466,6 +468,9 @@ def test_real_anfra_publish_and_rollback_without_mixed_or_failed_answers(
             "/tmp:size=64m",
             "--tmpfs",
             "/home/anfra/.anfra:size=512m,uid=1000,gid=1000,mode=0700,exec",
+            *RUST_ENGINE,
+            "--env",
+            "ANFRA_NODE_ENV_TMPDIR=/home/anfra/.anfra",
             "--publish",
             "127.0.0.1::7878",
             "--volumes-from",
@@ -555,18 +560,43 @@ def test_real_anfra_publish_and_rollback_without_mixed_or_failed_answers(
             )
             assert refused_view.status_code != 200
             operation("schema", runs[1])
-            schema = client.post(
-                base + "/api/core.query",
-                json={
-                    "lang": "sql",
-                    "data_source": "serve",
-                    "query": (
-                        "select new_column, v from marts.changed cross join marts.added"
-                    ),
-                },
-            )
-            schema.raise_for_status()
-            assert schema.json()["result"]["records"] == [["11", "11"]]
+
+            def new_shape(reader: httpx.Client) -> object:
+                schema = reader.post(
+                    base + "/api/core.query",
+                    json={
+                        "lang": "sql",
+                        "data_source": "serve",
+                        "query": (
+                            "select new_column, v from marts.changed "
+                            "cross join marts.added"
+                        ),
+                    },
+                )
+                schema.raise_for_status()
+                return schema.json()["result"]["records"]
+
+            assert new_shape(client) == [["11", "11"]]
+            # The worker gives the served run its tables while anfra answers from the
+            # run's views: every answer is the same, and none fails.
+            written, seen = threading.Event(), []
+
+            def ask() -> None:
+                with httpx.Client(timeout=30) as reader:
+                    while not written.is_set():
+                        seen.append(new_shape(reader))
+
+            with ThreadPoolExecutor(2) as askers:
+                asking = [askers.submit(ask) for _ in range(2)]
+                try:
+                    operation("tables", runs[1])
+                finally:
+                    written.set()
+                for asker in asking:
+                    asker.result()
+            assert seen and all(answer == [["11", "11"]] for answer in seen)
+            assert new_shape(client) == [["11", "11"]]
+            assert query(client) == (600000, 6600000, 33)
             sealed = json.loads(operation("generations"))
             assert sealed == {"generations": 2, "linked": 2}, sealed
             assert operation("rollback") == runs[0]

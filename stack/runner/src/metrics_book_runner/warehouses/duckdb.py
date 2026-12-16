@@ -24,7 +24,7 @@ import tempfile
 import threading
 import time
 from collections import deque
-from collections.abc import Collection, Iterable, Iterator, Mapping
+from collections.abc import Callable, Collection, Iterable, Iterator, Mapping
 from contextlib import contextmanager, suppress
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -553,8 +553,10 @@ def error_code(error: OSError) -> str:
 
 def run_publish_copy(
     copy_request: Mapping[str, object],
+    watch: Callable[[], None] = lambda: None,
 ) -> dict[str, dict[str, str | int]]:
-    """Fails only when the child moves no byte for PUBLISH_STALL_SECONDS.
+    """Fails only when the child moves no byte for PUBLISH_STALL_SECONDS, or when
+    `watch`, called as it works, raises.
 
     `files` lists what to copy (mode `copy`) or hash (mode `hash`), each as
     {mart, file, path, size, hash}; `root` is the descriptor its paths walk from
@@ -611,6 +613,7 @@ def run_publish_copy(
                 selector.register(process.stdout, selectors.EVENT_READ)
                 moved = time.monotonic()
                 while True:
+                    watch()
                     remaining = limit - (time.monotonic() - moved)
                     if remaining <= 0:
                         raise copy_refusal("export_stalled", "copy_seconds", limit)
@@ -796,8 +799,24 @@ def published_owner() -> int:
 
 
 def read_publication(parent: int) -> dict[str, Any]:
+    return fields(read_marker(parent, lake_generation.RECORD_FILE), {"files": dict})
+
+
+def tables_record(
+    parent: int, publication: Mapping[str, Any] | None = None
+) -> Mapping[str, Any]:
+    """What holds the size, digest and inode state of a generation's tables: the
+    record of tables made after the publish, else the publication's own."""
+    try:
+        marker = read_marker(parent, serve_tables.LATER_FILE)
+    except FileNotFoundError:
+        return publication or read_publication(parent)
+    return fields(marker, {serve_tables.RECORD_KEY: dict})
+
+
+def read_marker(parent: int, name: str) -> Any:
     descriptor = os.open(
-        ".publication.json", os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=parent
+        name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=parent
     )
     with os.fdopen(descriptor, "rb") as stream:
         info = os.fstat(stream.fileno())
@@ -809,7 +828,7 @@ def read_publication(parent: int) -> dict[str, Any]:
             or info.st_size > MAX_BYTES
         ):
             raise WarehouseError("export_changed")
-        return fields(json.loads(stream.read(MAX_BYTES + 1)), {"files": dict})
+        return json.loads(stream.read(MAX_BYTES + 1))
 
 
 def child_environment(kind: str, declared: set[str]) -> ChildEnvironment:
@@ -1816,7 +1835,7 @@ class DuckdbWarehouse(PruningWarehouse):
             refuse_unless_run_id(run)
             path = self._tables_path(run)
             with directory((root / run).absolute()) as parent:
-                record = read_publication(parent)
+                record = tables_record(parent)
             known = serve_tables.recorded(record)
             if known is None:
                 return None
@@ -1910,7 +1929,11 @@ class DuckdbWarehouse(PruningWarehouse):
         # A manifest this writes over may be another warehouse's, or damaged.
         with suppress(ServingRefusalError, WarehouseError):
             current = self._named_path()
-        return f"{path or self._serve_path(run)}{anfra_limits.options(run, current)}"
+        path = path or self._serve_path(run)
+        # An unpublished stack never has tables, so its views need no other folder.
+        own = run == UNPUBLISHED or path == self._tables_path(run)
+        folder = run if own else run + anfra_limits.VIEWS
+        return f"{path}{anfra_limits.options(folder, current)}"
 
     def _replace_serving(
         self,
@@ -1933,6 +1956,8 @@ class DuckdbWarehouse(PruningWarehouse):
         names = tuple(names)
         if columns is None and names and marts is None:
             marts = self._record_marts(run, names)
+        empty = self.marts / run / lake_generation.EMPTY_FILE
+        whole = lake_generation.has_empty_file(empty.parent, identity.current_uid())
         staged = self.anfra_config / f".{SERVE_FILE}.{uuid4()}.new"
         # DuckDB rejects a pre-created empty file. Build in a private directory,
         # then create the published inode ourselves with exclusive, no-follow open.
@@ -1972,6 +1997,7 @@ class DuckdbWarehouse(PruningWarehouse):
                             )
                             for index in range(len(mart.files))
                         ],
+                        empty=empty if whole else None,
                     )
                     ddl.create_view_as(connection, SERVED_SCHEMA, name, body)
             descriptor = os.open(
@@ -2323,6 +2349,7 @@ class DuckdbWarehouse(PruningWarehouse):
         owner: int,
         *,
         max_bytes: int | None = None,
+        watch: Callable[[], None] = lambda: None,
     ) -> dict[str, dict[str, str | int]]:
         return run_publish_copy(
             {
@@ -2333,7 +2360,8 @@ class DuckdbWarehouse(PruningWarehouse):
                 "owner": owner,
                 "max_bytes": self.export_max_bytes if max_bytes is None else max_bytes,
                 "margin_bytes": PUBLISH_FREE_MARGIN_BYTES,
-            }
+            },
+            watch,
         )
 
     def _place_files(
@@ -2416,24 +2444,26 @@ class DuckdbWarehouse(PruningWarehouse):
         staging_name: str,
         folders: dict[str, int],
         marts: Mapping[str, lake.LakeMart],
-    ) -> tuple[dict[str, object], tuple[int, ...]]:
-        """Writes the staged marts again as one file of DuckDB tables, beside them.
-        Answers its size and digest, and its inode state from before anything read it.
+        generation: Path | None = None,
+        watch: Callable[[], None] = lambda: None,
+    ) -> tuple[dict[str, object], tuple[int, int, int, int, int]]:
+        """Writes the marts of a generation, the staged one unless another is given,
+        again as one file of DuckDB tables in the staged folder. Answers its size and
+        digest, and its inode state from before anything read it.
 
         A uid 1000 child parses the Parquet and writes the file; the supervisor
         copies it, as it copies a lake file, and a second child lists the copy."""
-        generation = self.marts.resolve() / staging_name
+        staging = self.marts.resolve() / staging_name
         resources = serve_tables.Resources(duckdb_memory_limit(CGROUP_ROOT))
-        serve_tables.refuse_without_room(marts, self.lake.folder, generation)
+        serve_tables.refuse_without_room(marts, self.lake.folder, staging)
         # The step identity reads what it will read once the run is published; it
         # can change none of it, and the catalog copy stays the supervisor's own.
         self._let_readers_in(staged)
-        with serve_tables.built(marts, generation, self.lake.folder, resources) as (
-            work,
-            size,
-        ):
+        with serve_tables.built(
+            marts, generation or staging, self.lake.folder, resources, watch
+        ) as (work, size):
             refuse_live_builders()
-            serve_tables.refuse_without_room_for_copy(size, generation)
+            serve_tables.refuse_without_room_for_copy(size, staging)
             folders |= lake_generation.seal_mart_folders(staged, [serve_tables.FOLDER])
             with lake_catalog.open_folder(self.lake) as scratch:
                 copied = self._copy(
@@ -2453,8 +2483,9 @@ class DuckdbWarehouse(PruningWarehouse):
                     # The disk was checked for this file; export_max_bytes bounds
                     # what a publish captures from the lake.
                     max_bytes=size,
+                    watch=watch,
                 )
-        path = generation / serve_tables.FOLDER / serve_tables.FILE
+        path = staging / serve_tables.FOLDER / serve_tables.FILE
         state = serve_tables.inode_state(path)
         serve_tables.refuse_other_contents(marts, path, resources)
         refuse_live_builders()
@@ -2498,7 +2529,7 @@ class DuckdbWarehouse(PruningWarehouse):
                         for name in exports
                         for index, item in enumerate(recorded[name].files)
                     ]
-                    tables = serve_tables.recorded(previous)
+                    tables = serve_tables.recorded(tables_record(parent, previous))
                     if tables is not None:
                         captured.append(
                             {
@@ -2538,7 +2569,7 @@ class DuckdbWarehouse(PruningWarehouse):
                             previous.get("snapshot"),
                             recorded_digests,
                             previous,
-                            tables=previous[serve_tables.RECORD_KEY]
+                            tables={"size": tables[0], "sha256": tables[1]}
                             if tables is not None
                             else None,
                         )
@@ -2576,7 +2607,13 @@ class DuckdbWarehouse(PruningWarehouse):
                         os.close(catalog)
                     folders = lake_generation.seal_mart_folders(staged, names)
                     digests = self._place_files(staged, folders, marts, exports, run_id)
-                    if manifest is not None:
+                    lake_generation.write_file(
+                        staged,
+                        lake_generation.EMPTY_FILE,
+                        serve_tables.empty_parquet(),
+                        lake_generation.FILE_MODE,
+                    )
+                    if manifest is not None and not serve_tables.later(marts):
                         # Without a manifest there is no record to hold a digest.
                         served_tables, tables_state = self._place_tables(
                             staged, staging_name, folders, marts
@@ -3130,6 +3167,91 @@ class DuckdbWarehouse(PruningWarehouse):
         run = self._current()
         return None if run == UNPUBLISHED else run
 
+    def tables_wanted(self) -> str | None:
+        """The served run, when anfra reads it through views and its tables can be
+        written: a publish too large to write them itself, or a run served again
+        without them."""
+        selected = self._manifest_selection()
+        if selected is None or selected[0] == UNPUBLISHED:
+            return None
+        run, path = selected
+        if path == self._tables_path(run) or self._empty(run):
+            return None
+        # A run published without a manifest has no record to write them from.
+        record = self.marts / run / lake_generation.RECORD_FILE
+        return run if os.path.lexists(record) else None
+
+    def write_tables(self, run: str, watch: Callable[[], None]) -> bool:
+        """Writes the served run's marts as tables and has anfra read them. The run,
+        its record and its numbers stay the same. False when another run took its
+        place meanwhile. `watch` is called while it works, and stops it by raising:
+        the run is then served as it was."""
+        refuse_unless_run_id(run)
+        tables = self._checked_tables(run) or self._add_tables(run, watch)
+        with self.serving_lock():
+            if tables is None or self._current() != run:
+                return False
+            path = self._still(tables, run)
+            if path is None:
+                raise publication_changed(self.marts / run)
+            self._activate(run, path=path)
+        return True
+
+    def _add_tables(
+        self, run: str, watch: Callable[[], None]
+    ) -> serve_tables.ServedTables | None:
+        """Puts a table file in an installed generation: its size and digest, then the
+        file under its final name in one rename. Until both are there nothing reads
+        it. None when the run is no longer the served one."""
+        root = self.marts.resolve()
+        generation = root / run
+        final = generation / serve_tables.FOLDER
+        with self.serving_lock():
+            if self._current() != run:
+                return None
+            names = self._published_marts(run)
+            self._require_sealed_generation(run, names)
+            marts = self._record_marts(run, names)
+            with directory(generation.absolute()) as parent:
+                known = serve_tables.recorded(tables_record(parent))
+            if known is not None and os.path.lexists(final):
+                # The file there does not match its record. anfra may have it open
+                # under this name, so it stays as evidence and the views answer.
+                raise publication_changed(generation)
+        refuse_live_builders()
+        with self._staging() as (staged, staging_name):
+            folders: dict[str, int] = {}
+            try:
+                placed, state = self._place_tables(
+                    staged, staging_name, folders, marts, generation, watch
+                )
+                for folder in folders.values():
+                    os.fsync(folder)
+            finally:
+                lake_generation.close_all(folders)
+            with self.serving_lock():
+                if self._current() != run:
+                    return None
+                if os.path.lexists(final):
+                    # Tables whose digest was lost.
+                    shutil.rmtree(final)
+                # The digest first: after a kill between the two, the next attempt
+                # finds no tables. The other way round it would find tables that do
+                # not match an older digest, and leave them as evidence.
+                replace_file(
+                    generation / serve_tables.LATER_FILE,
+                    json.dumps(
+                        {serve_tables.RECORD_KEY: placed, serve_tables.STATE_KEY: state}
+                    ),
+                    mode=MARKER_MODE,
+                )
+                os.rename(root / staging_name / serve_tables.FOLDER, final)
+                path = self._tables_path(run)
+                sync_regular_file(path)
+                sync_directory(final)
+                sync_directory(generation)
+                return serve_tables.ServedTables(run, path, state)
+
     def rollback_target(self) -> tuple[str, str]:
         with self.serving_lock():
             return self._rollback_target()
@@ -3390,8 +3512,13 @@ class DuckdbWarehouse(PruningWarehouse):
             if not isinstance(path, str):
                 raise ValueError("unexpected serving path")
             file, limited = anfra_limits.split(path)
-            selected = self._selected_tables(file) or self._selected_views(file)
-            if limited not in (None, selected[0]):
+            tables = self._selected_tables(file)
+            selected = tables or self._selected_views(file)
+            # An older core gave the views the run's own folder too.
+            folders = {None, selected[0]}
+            if tables is None and selected[0] != UNPUBLISHED:
+                folders.add(selected[0] + anfra_limits.VIEWS)
+            if limited not in folders:
                 raise ValueError("another run's scratch folder")
             return selected
         except (
@@ -3442,7 +3569,10 @@ class DuckdbWarehouse(PruningWarehouse):
         if not path.exists():
             return []
         self._trusted_file(path)
-        records = json.loads(read_file(path))
+        try:
+            records = json.loads(read_file(path))
+        except ValueError as error:
+            raise WarehouseError(f"{path} is not JSON") from error
         if not isinstance(records, list):
             raise WarehouseError(f"{path} is not a list of run ids")
         for record in records:

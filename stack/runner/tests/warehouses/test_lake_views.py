@@ -162,7 +162,8 @@ def emitted(plan: dict[str, Any]) -> dict[str, int]:
     """Rows each Parquet scan of a profiled query passed on, by mart."""
     found: dict[str, int] = {}
     if plan.get("operator_name") == "READ_PARQUET":
-        mart = Path(plan["extra_info"]["Filename(s)"]).parent.name
+        # A one-file mart's scan names the generation's empty file after its own.
+        mart = Path(plan["extra_info"]["Filename(s)"].split(",")[0]).parent.name
         found[mart] = plan["operator_cardinality"]
     for child in plan.get("children", []):
         found.update(emitted(child))

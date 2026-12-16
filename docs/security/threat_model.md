@@ -7053,7 +7053,7 @@ guard in Phase 7.
   five minutes, including unpublished, expired and rolled-away runs. Readers
   must finish within that grace period; an old pool connection is not protected
   indefinitely. Pruning is not erasure at that minute: anfra keeps a run's tables
-  open for up to an hour after its last query, and can read the removed file
+  open for up to 80 minutes after its last query, and can read the removed file
   until then. Publish and rollback remove expired and orphaned catalogs only;
   they delete no run folder. The prune job's generation pass removes a run folder
   outside the kept runs, with its catalog, once its grace period has passed, and
@@ -7073,12 +7073,10 @@ guard in Phase 7.
   - The writer is uid 1000 because it parses step-written Parquet. The worker
     launches it by path under `python -I`, after the step's processes are gone
     (`refuse_live_builders`), from sealed Parquet it can read and not write. Its
-    connection may open only the generation's staging folder and its own work
+    connection may open only the generation's folder and its own work
     folder, has external access and extension loading off, and its configuration
     locked, before any statement reads a file.
-    One statement runs before that: it writes a Parquet file of no rows into the
-    work folder, which lets DuckDB read a mart of one file on every thread. The
-    child's environment is `PATH` and the image's `DUCKDB_JE_MALLOC_CONF`. A
+    The child's environment is `PATH` and the image's `DUCKDB_JE_MALLOC_CONF`. A
     writer that ran out of memory or died is started once more, with one table on
     one thread, within the same deadline and under the same checks.
   - Its output is untrusted. The worker opens it without following links,
@@ -7093,14 +7091,14 @@ guard in Phase 7.
     process opens the file with DuckDB, at publish or later; `explain` opens it
     in a uid 1000 child.
   - A second uid 1000 child lists the worker's sealed copy, with external access
-    off. Publish refuses (`publish.served_tables`) a view, macro, sequence,
+    off. The worker refuses (`publish.served_tables`) a view, macro, sequence,
     index, type, constraint, extra schema, extra or missing table, comment or
     tag, a table whose whole `create table` statement is not the recorded
     columns' (so a collation, default or generated column refuses too), or
     another row count than the record. DuckLake can leave a file's row count
     out; that mart's rows are then not compared. A file of plain tables gives
     anfra no SQL to run. A reused child identity is not a fresh trust boundary:
-    code already running as uid 1000 at publish could write a file that DuckDB
+    code already running as uid 1000 at that moment could write a file that DuckDB
     misparses, for the writer and the lister alike. A step already had anfra's
     DuckDB parse its Parquet, in the same read-only container; the native file
     reader is other code in the same library. The worker's checks run on the
@@ -7127,6 +7125,22 @@ guard in Phase 7.
     empty marts, as any lost catalog does, and raises the
     `serving_catalog_missing` alert. A publish retried on an installed run
     refuses with `export_changed` instead.
+  - Since 16 December 2026 a run with 256 MB of Parquet or more is published
+    from its views, and its tables are added to the installed generation after it:
+    by its own chain, or by the worker's job `serving_tables`. Both run in the build
+    lane under the build lock, with the same writer, copy and lister. The generation
+    must first pass the check a rollback makes of its owner, modes, sizes and links.
+    No uid 1000 process may be alive when the writer starts, nor when its file is
+    copied. Under the serving lock the worker writes the size, digest and inode
+    state to `.tables.json` (0644, one link, the worker's, checked like the record),
+    puts the folder in place by one rename, and only then names the file in the
+    manifest. A folder without a digest was never named, and is replaced; a file
+    that does not match its digest is neither named nor replaced. `.tables.json`
+    counts before the record's own entry. `.publication.json` is not rewritten, so
+    the grant a sync holds on it stays on the same file.
+    Each generation also holds an empty Parquet file the worker wrote, which a view
+    names beside a mart's only file. Without it, or when it is not the worker's
+    own, views are written without it.
   - The digest catches a changed file and a restore that mixed two volumes. A
     disk that returns other bytes with no write goes unnoticed at a start or a
     rollback. It is no signature: the record is on the same volume, and whoever
@@ -7140,7 +7154,9 @@ guard in Phase 7.
     scratch folder and that folder's largest size
     (`warehouses/anfra_limits.py`). The worker accepts exactly that text after
     the file, with the scratch folder of the same run, and refuses any other
-    option. The `anfra_scratch` volume is the only disk anfra can write. Large
+    option. A run's views have a folder of their own, `<run>.views`, as two open
+    databases that spill into one folder crash anfra; a path to tables with that
+    folder is refused. The `anfra_scratch` volume is the only disk anfra can write. Large
     queries spill mart rows there, unmasked, as anfra already held them in
     memory. Only anfra mounts it, mode 0700 for uid 1000, and nothing reads a
     file back but the query that wrote it. DuckDB removes a file when its query
