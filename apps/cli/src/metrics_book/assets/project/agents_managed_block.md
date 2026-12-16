@@ -1595,9 +1595,11 @@ Anonymous demo access needs `access/anonymous.yml` (`version: 1`, `roles: [viewe
 and `ALLOW_ANONYMOUS_ACCESS=1`. `mb check` refuses other roles
 (`anonymous_role_not_viewer`), sources that differ from the installed sample template
 (`anonymous_needs_sample_data`), and project secret keys (`anonymous_paid_key`).
-The required check runs on every change and cannot be disabled. Data and policy
-files must match the installed sample template or mb init byte for byte, with no extras,
-no search provider and only the default DuckDB warehouse settings
+The required check runs on every change and cannot be disabled. Data, policy
+and page files, goals, actions, records, connections and alerts must match the installed
+sample template or mb init byte for byte, with no extras. `shell.yml` may set only its
+default period and comparison. The project has no search provider and only the
+default DuckDB warehouse settings
 (`anonymous_not_sample_project`). `mb build` checks before baking the file into
 the image. Startup checks a nonempty, entirely template-labelled catalog.
 Use a fresh demo volume: converting a real project can retain old rows.

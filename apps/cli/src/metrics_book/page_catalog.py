@@ -14,7 +14,7 @@ from metrics_book.output.refusal import Refusal, RefusalError
 from metrics_book.project import ProjectError, parse_yaml
 from metrics_book.project.connection_operations import operation_digest
 from metrics_book.project.goals import GoalNode, load_goal_plans
-from metrics_book.project.inputs import require_project_files
+from metrics_book.project.inputs import definition_inputs, require_project_files
 from metrics_book.project.metric_values import (
     breakdown_field,
     expected_range,
@@ -522,7 +522,7 @@ def page_catalog_json(project_root: Path) -> str:
     add_owner_roles(catalog["actions"], catalog["record_types"], blocks)
     if (semantic / "areas").is_dir():
         areas = []
-        for path in sorted((semantic / "areas").rglob("*.yml")):
+        for path in sorted(definition_inputs(project_root, "semantic/areas")):
             document = parse_yaml(
                 path.relative_to(project_root).as_posix(), path.read_text()
             )

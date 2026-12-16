@@ -1273,6 +1273,13 @@ A `custom` block is 320 px high unless it sets `height` (160 to 2000). For a
 report that prints on one A4 page, draw it as one `custom` block with
 `height: 1008` and set `exports: [pdf]` on the page: one format shows as a
 `Download PDF` button instead of the Export menu.
+For an app with a list, a search and profiles of its own, set `layout: fill` on
+the page: its one `custom` block fills the window beside the menu, under one slim
+bar with the title, tabs, filters and buttons. The page does not scroll, so the
+script sets `html, body {height: 100%}` and scrolls inside, with no border around
+the whole. `height` then counts only in a PDF, a PowerPoint, a preview, Present
+and a person's space. `mb check` refuses anything beside that block
+(`pages.fill_layout`).
 Give a `custom` block `link: stores/[store]` to let it open that entity page:
 from a click, `mb.open(key)` opens the page for the key at its own
 address with the page's filters. The block names only the key. To open
@@ -1590,9 +1597,11 @@ Anonymous demo access needs `access/anonymous.yml` (`version: 1`, `roles: [viewe
 and `ALLOW_ANONYMOUS_ACCESS=1`. `mb check` refuses other roles
 (`anonymous_role_not_viewer`), sources that differ from the installed sample template
 (`anonymous_needs_sample_data`), and project secret keys (`anonymous_paid_key`).
-The required check runs on every change and cannot be disabled. Data and policy
-files must match the installed sample template or mb init byte for byte, with no extras,
-no search provider and only the default DuckDB warehouse settings
+The required check runs on every change and cannot be disabled. Data, policy
+and page files, goals, actions, records, connections and alerts must match the installed
+sample template or mb init byte for byte, with no extras. `shell.yml` may set only its
+default period and comparison. The project has no search provider and only the
+default DuckDB warehouse settings
 (`anonymous_not_sample_project`). `mb build` checks before baking the file into
 the image. Startup checks a nonempty, entirely template-labelled catalog.
 Use a fresh demo volume: converting a real project can retain old rows.
