@@ -4,6 +4,7 @@ import copy
 import hashlib
 import json
 from collections.abc import Sequence
+from itertools import zip_longest
 from pathlib import Path
 from typing import Any
 
@@ -28,6 +29,7 @@ from metrics_book.project.pages import (
     load_shell,
     page_filters,
 )
+from metrics_book.project.table_splits import split_tables, table_splits
 from metrics_book.project.ui import UI_CODES, default_ui
 from metrics_book.project.writes import load_writes
 from metrics_book.quality.templates import Documentation
@@ -85,7 +87,9 @@ def page_catalog_json(project_root: Path) -> str:
         if p.code.startswith("blocks.")
         or p.code
         in (
+            codes.PAGES_TABLE_CHANGE,
             codes.PAGES_TABLE_DATASET,
+            codes.PAGES_TABLE_SPLITS,
             codes.PAGES_TABLE_TOTALS,
             codes.PAGES_BREAKDOWN_NOT_OFFERED,
             codes.PAGES_WHERE_VALUE,
@@ -306,6 +310,25 @@ def page_catalog_json(project_root: Path) -> str:
         if "dimension" in entry
     }
 
+    def rows_dataset(table: dict[str, Any]) -> str | None:
+        """The dataset that decides a table's rows, when one alone can."""
+        rows = table["rows"]
+        matches = [rows] if "." in rows else dimensions.get(rows, [])
+        owners = {name.split(".")[0] for name in matches}
+        candidates = {
+            b.name
+            for b in blocks
+            if b.kind == "dataset"
+            and (owners.intersection(b.models) or b.name in owners)
+        }
+        main = table_main(table, candidates, blocks, metrics)
+        if main is not None:
+            return main
+        answering = {dataset for _, _, dataset in table_metrics(table, metrics)}
+        if answering:
+            candidates &= answering
+        return next(iter(candidates)) if len(candidates) == 1 else None
+
     pages = []
     project_pages = load_pages(project_root)
     loaded = load_conventions(project_root)
@@ -339,25 +362,16 @@ def page_catalog_json(project_root: Path) -> str:
                 if "table" in block:
                     table = block["table"]
                     table.setdefault("csv", csv)
-                    rows = table["rows"]
-                    matches = [rows] if "." in rows else dimensions.get(rows, [])
-                    owners = {name.split(".")[0] for name in matches}
-                    candidates = {
-                        b.name
-                        for b in blocks
-                        if b.kind == "dataset"
-                        and (owners.intersection(b.models) or b.name in owners)
-                    }
-                    main = table_main(table, candidates, blocks, metrics)
-                    answering = {
-                        dataset for _, _, dataset in table_metrics(table, metrics)
-                    }
-                    if main is not None:
-                        candidates = {main}
-                    elif answering:
-                        candidates &= answering
-                    if len(candidates) == 1:
-                        table["dataset"] = next(iter(candidates))
+                    splits = table_splits(table)
+                    for split, own in zip_longest(splits, split_tables(table)):
+                        main = rows_dataset(own)
+                        if main is not None:
+                            (table if split is None else split)["dataset"] = main
+                    if splits:
+                        # The block reads as a table of its first split, and
+                        # the reader's choice puts another in its place.
+                        first = {k: v for k, v in splits[0].items() if k != "button"}
+                        block["table"] = {**table, **first, "splits": splits}
                 if "statement" in block and "label" in inputs:
                     owner = inputs["label"].split(".")[0]
                     candidates = {

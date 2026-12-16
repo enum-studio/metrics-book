@@ -502,8 +502,58 @@
           "default": "full"
         },
         "rows": {
-          "type": "string",
-          "minLength": 1
+          "errorMessage": "rows is a dimension, or a list of 2 to 6 the reader picks from with buttons, each a dimension or {dimension, button, label, link}",
+          "description": "What one row is: a dimension, or a list of 2 to 6 of them. A list puts a button for each above the table, the first one open, and the same columns read for the one the reader presses. An entry names its button, its label and the page its rows open. Only the chosen one is read; the address, a saved view, the exports and get_page follow it. Columns are metrics then, without segments, actions or draw.",
+          "oneOf": [
+            {
+              "type": "string",
+              "minLength": 1
+            },
+            {
+              "type": "array",
+              "minItems": 2,
+              "maxItems": 6,
+              "items": {
+                "oneOf": [
+                  {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "dimension": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "button": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 30,
+                        "pattern": "\\S",
+                        "description": "The button's text; the dimension's own label when it is left out.",
+                        "examples": ["Country"]
+                      },
+                      "label": {
+                        "type": "string",
+                        "pattern": "^[a-z][a-z0-9_]*\\.[a-z][a-z0-9_]*$",
+                        "description": "Display-name dimension of this dimension's model, as a table's label.",
+                        "examples": ["orders.order_number"]
+                      },
+                      "link": {
+                        "type": "string",
+                        "minLength": 1,
+                        "description": "The entity page a row of this dimension opens, as a table's link.",
+                        "examples": ["partners/[partner]"]
+                      }
+                    },
+                    "required": ["dimension"]
+                  }
+                ]
+              }
+            }
+          ]
         },
         "label": {
           "type": "string",
@@ -519,8 +569,8 @@
         "sort": {
           "type": "string",
           "minLength": 1,
-          "description": "Column the table opens sorted by: the rows, the label, a dimension or a metric column, as written in columns; a column with a where by its label. The reader can still sort another way.",
-          "examples": ["net_sales"]
+          "description": "Column the table opens sorted by: the rows, the label, a dimension or a metric column, as written in columns; a column with a where by its label; a column that shows its change by that name and .change. The reader can still sort another way.",
+          "examples": ["net_sales", "net_sales.change"]
         },
         "direction": {
           "enum": ["asc", "desc"],
@@ -545,6 +595,16 @@
                   },
                   "bar": {
                     "type": "boolean"
+                  },
+                  "change": {
+                    "enum": ["percent", "number"],
+                    "description": "Add a column beside this one with its change on the comparison period the reader picked: in percent, or as a number. A metric that is itself a percentage changes in points either way. No comparison, no column."
+                  },
+                  "change_min": {
+                    "type": "number",
+                    "exclusiveMinimum": 0,
+                    "description": "Show the percent only for a row whose comparison value is at least this, and sort the others last: from 2 to 6 is not a trend. With change: percent.",
+                    "examples": [1000]
                   },
                   "label": {
                     "type": "string",
@@ -684,6 +744,21 @@
           "rows": "partners.partner",
           "columns": ["number_of_partners"],
           "totals": true
+        },
+        {
+          "rows": [
+            { "dimension": "orders.country", "button": "Country" },
+            {
+              "dimension": "orders.customer",
+              "button": "Customer",
+              "link": "customers/[customer]"
+            }
+          ],
+          "columns": [
+            { "metric": "net_sales", "change": "percent", "change_min": 1000 },
+            "average_order_value"
+          ],
+          "sort": "net_sales.change"
         },
         {
           "rows": "partners.partner",

@@ -11,6 +11,7 @@ from typing import Any
 
 from metrics_book.project import check_names_once, parse_yaml, validate
 from metrics_book.project.inputs import definition_inputs
+from metrics_book.project.table_splits import split_tables
 
 PERIODS = (
     "today",
@@ -143,10 +144,16 @@ def entity_label(page: Page, pages: Collection[Page]) -> dict[str, Any] | None:
         *_blocks(family, "statement"),
         *(
             table
-            for table in _blocks(family, "table")
+            for block in _blocks(family, "table")
+            for table in split_tables(block)
             if table["rows"].split(".")[-1] == page.parameter
         ),
-        *(table for table in _blocks(pages, "table") if table.get("link") in paths),
+        *(
+            table
+            for block in _blocks(pages, "table")
+            for table in split_tables(block)
+            if table.get("link") in paths
+        ),
     ]
     for inputs in named:
         if "label" in inputs:
