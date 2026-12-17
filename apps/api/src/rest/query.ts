@@ -17,6 +17,8 @@ import type { Authenticate, Resource } from "../auth/authenticate.js";
 import { sameOrigin } from "../http/same-origin.js";
 import { type QueryValue, TRANSFORM_GRAINS } from "../semantic/types.js";
 import { MASKS } from "../services/masking.js";
+import { queryTransforms } from "../semantic/query-input.js";
+import { governedInput, queryOptionFields } from "./query-options.js";
 import {
   bufferQueryAnswer,
   unavailable,
@@ -26,6 +28,7 @@ import {
 import {
   describe,
   emptyQuery,
+  invalidInput,
   jsonBody,
   queryInput,
   type RestEnv,
@@ -200,18 +203,27 @@ export function queryRoutes(
     validate(
       "json",
       queryInput.extend({
+        input: queryTransforms.extend(queryOptionFields).optional(),
         page_size: z.number().int().min(1).max(1000).optional(),
         sort: z.string().optional(),
       }),
     ),
-    (c) =>
-      withQueryResponse(
+    (c) => {
+      // The SDK's options are checked here, where the project's week start is
+      // known, and leave the input before the query service sees it.
+      const body = c.req.valid("json");
+      const governed = governedInput(body.input, queries.weekStarts);
+      if ("refusal" in governed) {
+        const { field, value, rule, suggestion } = governed.refusal;
+        return invalidInput(c, field, value, rule, suggestion);
+      }
+      const input = { ...body, input: governed.input };
+      return withQueryResponse(
         c.env,
         c.req.raw.signal,
         async (responseSignal) =>
           answer(c, async () => {
             // The query service adds a page export's pinned periods itself.
-            const input = c.req.valid("json");
             let body: Buffer | undefined;
             await queries
               .queryDataset(c.get("principal"), input, {
@@ -246,7 +258,8 @@ export function queryRoutes(
             });
           }),
         responseOptions,
-      ),
+      );
+    },
   );
   return routes;
 }

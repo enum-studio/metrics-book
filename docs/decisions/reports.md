@@ -742,3 +742,35 @@ was returned.
 This stops being right when an app needs to search the text of a field, count
 records without reading them, or read history; each is its own route with its
 own limits.
+
+## Query options an app's SDK sends
+
+**`timezone`, `weekStartDay` and `seeds` in a query's input are answered, not
+passed to anfra.** Written before the code. An app that declares a time zone or
+a week start, or replays a query with its seeds, sends them in every query's
+input. The api's admitted input is strict (`queryTransforms`), so it refused the
+whole query as `invalid_input` on `input`, with no word on which option. The
+cause was the shape, not a limit worth keeping: anfra's options exist, but the
+api sets three of them itself, and each is part of what a stored answer is keyed
+by.
+
+| Option | The api's own value | What a caller gets |
+|---|---|---|
+| `timezone` | `Etc/UTC`, always. Kept answers are keyed by the UTC day (the compile-each-query-once spec), so a zone per query would move a period's dates within one key. | `UTC` and its aliases are accepted and change nothing. Any other zone is refused: `invalid_input`, field `input.timezone`. |
+| `weekStartDay` | The project's `week_starts` in `brand.json`, the same day pages and metric values use. | That day is accepted and changes nothing. Another day is refused: field `input.weekStartDay`, the rule names the project's day. |
+| `seeds` | `referenceTime` is the api's own, set only for a compile ahead of a UTC day. | An empty `seeds` is accepted. A `referenceTime` is refused: field `input.seeds.referenceTime`. |
+| `pagination` | The host's: page 1 only, sent as `limit`. | Unchanged: page 1 only, `pageSize` sent as `limit`. |
+
+A refusal carries `field`, `value`, the `rule` and a `suggestion` that passes,
+such as setting `query.default.input.timezone` to `UTC` in the app. The check is
+in `POST /api/v1/query` only (`apps/api/src/rest/query-options.ts`), which knows
+the project's week start. It runs after the shape is read and before the query
+service, and what the service receives holds none of the three keys, so row
+rules, masking, the compile key and the allowlist see exactly the input they saw
+before. MCP, page exports and every other caller keep the strict shape. An
+option is never chosen by a caller: it is either what the api does already or
+refused, so a caller cannot move a number, or a period's boundary, by sending one.
+
+This stops being right when anfra serves every zone from one compile (then the
+UTC key goes and a zone can be an option of its own), or when a project needs a
+reader's week start: that is a project setting first, in `brand.json`.
