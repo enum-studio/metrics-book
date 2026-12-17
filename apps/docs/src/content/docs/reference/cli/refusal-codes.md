@@ -802,6 +802,7 @@ and add a line under Changes. Do not delete the row.
 | `brand.media_metadata` | current |
 | `pages.filter_conflict` | current |
 | `pages.filter_repeated` | current |
+| `pages.header` | current |
 | `saved.target_unavailable` | current |
 | `saved.folder_unavailable` | current |
 | `saved.folder_limit` | current |
@@ -1117,6 +1118,9 @@ owner and decides access; a label never does (`docs/decisions/access.md`).
 
 ## Changes
 
+- 2026-12-16: `pages.header` added. A page's `header` stands on an entity page, not
+  on a tab of one, and names only fields and metrics that its dataset can answer
+  for the page's entity.
 - 2026-12-16: `pages.table_period` added, a warning from `mb check` for a table
   on a page with a period filter whose rows do not follow it: no metric of its
   main dataset dates them. It names a metric to add. It refuses `period: false`

@@ -811,6 +811,71 @@ describe("a page's blocks as asks", () => {
     ).toMatchObject([{ part: "statement", error: { code: "invalid_query" } }]);
   });
 
+  it("reads an entity page's header before its blocks: its dimensions in one query, and each metric for the period", async () => {
+    const parameter = {
+      dimension: "orders.id",
+      value: "42",
+      choices: { dataset: "sales", label: "orders.customer" },
+    };
+    const blocks = [{ kpi_tiles: { metrics: [ORDERS] } }];
+    const header = {
+      dataset: "sales",
+      status: "orders.segment",
+      facts: [
+        { dimension: "orders.country", label: "Country" },
+        { ...SALES, label: "Sales" },
+      ],
+    };
+    const scoped = {
+      ...input,
+      filters: [filter, { field: "orders.id", operator: "is", values: ["42"] }],
+    };
+    const { asks } = await pageAsks(
+      context(blocks, { parameter, header }),
+      lookups,
+    );
+    expect(
+      asks.map(({ block, part, priority }) => [block, part, priority]),
+    ).toEqual([
+      ["header", "entity", 0],
+      ["header", partNames.period(partNames.figure(SALES), "current"), 0],
+      ["0.0", "tile:0:current", 1],
+      ["0.0", "tile:0:comparison", 1],
+    ]);
+    expect(asks[0]).toMatchObject({
+      dataset: "sales",
+      aql: "explore { dimensions { entity_key: orders.id, entity_name: orders.customer, value_0: orders.segment, value_1: orders.country } }",
+      // The entity's own facts: the page's country filter does not narrow them.
+      input: { ...scoped, filters: scoped.filters.slice(1) },
+    });
+    expect(asks[1]).toMatchObject({
+      metric: "net_sales",
+      range,
+      input: scoped,
+    });
+    // An export's queries all carry its filters.
+    const exported = await pageAsks(
+      context(blocks, { parameter, header, exported: true }),
+      lookups,
+    );
+    expect(exported.asks[0]).toMatchObject({ input: scoped });
+    // With no header of its own, an entity page still reads the name it opens with.
+    const named = await pageAsks(context(blocks, { parameter }), lookups);
+    expect(named.asks[0]).toMatchObject({
+      block: "header",
+      aql: "explore { dimensions { entity_key: orders.id, entity_name: orders.customer } }",
+    });
+    // A Markdown read must not fall back to an unscoped label-only query.
+    const markdown = await pageAsks(
+      context(blocks, { parameter, skipHeader: true }),
+      lookups,
+    );
+    expect(markdown.asks.map(({ block }) => block)).toEqual(["0.0", "0.0"]);
+    // No entity, nothing to say of it.
+    const plain = await pageAsks(context(blocks, { header }), lookups);
+    expect(plain.asks.map(({ block }) => block)).toEqual(["0.0", "0.0"]);
+  });
+
   it("reads a statement's facts in the label's own query, on the same filters", async () => {
     const parameter = { dimension: "orders.id", value: "42" };
     const { asks } = await pageAsks(

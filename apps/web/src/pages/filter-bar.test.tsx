@@ -304,7 +304,7 @@ it("shows a dimension's values as words, keeping the raw value as the filter val
   });
 });
 
-it("shows an entity page's parameter as a fixed chip", async () => {
+it("leaves the entity to the title: the bar holds the page's own filters", async () => {
   await openAt("/pages/sales/overview", (client) => {
     client.setQueryData(pageQuery(PAGE.path).queryKey, {
       ...PAGE,
@@ -316,10 +316,11 @@ it("shows an entity page's parameter as a fixed chip", async () => {
       },
     });
   });
-  const parameter = document.querySelector("[data-parameter]");
-  expect(parameter?.textContent).toBe("no_tracked_visit");
-  expect(parameter?.getAttribute("title")).toBe("no_tracked_visit");
-  expect(parameter?.closest(".chip")?.querySelector("button")).toBeNull();
+  expect(
+    [...bar().querySelectorAll("[data-filter]")].map((each) =>
+      each.getAttribute("data-filter"),
+    ),
+  ).toEqual(["period"]);
   expect(bar().textContent).not.toContain("Compare");
 });
 

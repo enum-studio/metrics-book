@@ -867,6 +867,130 @@ it("writes a statement's declared entity label and resolved period under the cal
   });
 });
 
+it("writes an entity page's header as the screen shows it, masked where it is masked there", async () => {
+  const { dependencies, reads } = reader();
+  const { queries } = dependencies;
+  let entity: Partial<QueryAnswer> = {
+    result: {
+      fields: ["entity_key", "entity_name", "value_0", "value_1"],
+      records: [["P-1", "Acme Ltd", "active", "ab12"]],
+    },
+    masked_fields: [{ field: "value_1", tag: "pii", mask: "sha256" }],
+  };
+  const markdown = createPageMarkdown({
+    ...dependencies,
+    queries: {
+      ...queries,
+      queryDataset: async (as, asked, ...rest) => ({
+        ...(await queries.queryDataset(as, asked, ...rest)),
+        ...(asked.aql.includes("entity_key") && entity),
+      }),
+    },
+  });
+  const partner: PageAnswer = {
+    ...page,
+    parameter: {
+      name: "partner",
+      dimension: "partners.partner_id",
+      value: "P-1",
+      choices: { dataset: "sales", label: "partners.name" },
+    },
+    header: {
+      dataset: "sales",
+      status: "partners.stage",
+      facts: [
+        { dimension: "partners.email", label: "Contact" },
+        { ...ref, label: "Net sales" },
+      ],
+    },
+  };
+  const text = await markdown(principal, partner, { country: ["DK"] });
+  expect(text).toContain(
+    "# Sales: Acme Ltd\n\nStatus: active. Contact: ab12 (masked for you by the policy tag pii). Net sales: 123.4500.\n\nDaily",
+  );
+  // The exported dimensions and measures carry the same selection.
+  expect(reads[0]?.input).toMatchObject({
+    dataset: "sales",
+    input: {
+      filters: [
+        { field: "partners.country", values: ["DK"] },
+        { field: "partners.partner_id", values: ["P-1"] },
+      ],
+    },
+  });
+  expect(reads[0]?.input).toHaveProperty(
+    "input.conditions.0.expr",
+    expect.stringContaining(
+      "(orders.date >= @2026-10-01 and orders.date <= @2026-10-31)",
+    ),
+  );
+  expect(reads[1]?.input).toMatchObject({
+    input: {
+      filters: [
+        { field: "partners.country", values: ["DK"] },
+        { field: "partners.partner_id", values: ["P-1"] },
+      ],
+    },
+  });
+  entity = {
+    result: {
+      fields: ["entity_key", "entity_name", "value_0", "value_1"],
+      records: [
+        ["P-1", "![logo](https://example.org/a)", "<img>", "[open](url)"],
+      ],
+    },
+  };
+  const literal = await markdown(principal, partner, {});
+  expect(literal).toContain(String.raw`!\[logo\](https://example.org/a)`);
+  expect(literal).toContain(
+    String.raw`Status: \<img\>. Contact: \[open\](url).`,
+  );
+  // No row for the entity: nothing is said of it, and no "none".
+  entity = { result: { fields: [], records: [] } };
+  const excluded = await markdown(principal, partner, { country: ["SE"] });
+  expect(excluded).toContain("# Sales\n\nNet sales: 123.4500.\n\nDaily");
+  expect(excluded).not.toMatch(/Acme Ltd|Status:|Contact:/u);
+  // Two names, or a masked one, name no entity: the page keeps its own title.
+  entity = {
+    result: {
+      fields: ["entity_key", "entity_name", "value_0", "value_1"],
+      records: [
+        ["P-1", "Acme Ltd", "active", "a"],
+        ["P-1", "Other", "active", "b"],
+      ],
+    },
+  };
+  expect(await markdown(principal, partner, {})).toContain(
+    "# Sales\n\nStatus: active. Contact: several. Net sales",
+  );
+  entity = {
+    result: {
+      fields: ["entity_key", "entity_name", "value_0", "value_1"],
+      records: [["P-1", "ab12", "active", "a"]],
+    },
+    masked_fields: [{ field: "entity_name", tag: "pii", mask: "sha256" }],
+  };
+  expect(await markdown(principal, partner, {})).toContain("# Sales\n\nStatus");
+  // A refused metric is one fact's, and a refused header leaves the page.
+  const refusing = (said: string) =>
+    createPageMarkdown({
+      ...dependencies,
+      queries: {
+        ...queries,
+        queryDataset: (as, asked, ...rest) =>
+          asked.aql.includes("entity_key") === (said === "header")
+            ? Promise.reject(new ServiceError(403, "forbidden", "No"))
+            : markdownQuery(as, asked, ...rest),
+      },
+    })(principal, partner, {});
+  const markdownQuery: typeof queries.queryDataset = async (...asked) => ({
+    ...(await queries.queryDataset(...asked)),
+    ...entity,
+  });
+  expect(await refusing("metric")).toContain("Net sales: not visible to you.");
+  expect(await refusing("header")).toContain("# Sales\n\nDaily");
+});
+
 it("shows no ambiguous statement label instead of choosing another entity's name", async () => {
   const { markdown } = reader(["First", "Second"]);
   const text = await markdown(principal, {

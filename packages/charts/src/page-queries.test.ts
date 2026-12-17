@@ -41,6 +41,10 @@ import {
   seriesAql,
   statementLabel,
   statementFacts,
+  headerDimensions,
+  headerLabel,
+  headerOf,
+  headerQuery,
   statementQuery,
   joinTableRows,
   refuseSharedKeyMask,
@@ -103,6 +107,41 @@ describe("page block queries", () => {
     expect(statementLabel("orders.customer_name")).toBe(true);
     expect(statementLabel("orders.customer_name; drop")).toBe(false);
     expect(statementLabel(3)).toBe(false);
+  });
+
+  it("reads an entity page's header in one query: the name, the status, then each fact once", () => {
+    const choices = { dataset: "sales", label: "products.title" };
+    const header = {
+      dataset: "sales",
+      status: "products.stage",
+      facts: [
+        { dimension: "products.brand", label: "Brand" },
+        { metric: "net_sales", dataset: "sales" },
+        { dimension: "products.stage", label: "Stage" },
+      ],
+    };
+    const dimensions = headerDimensions(header);
+    expect(dimensions).toEqual(["products.stage", "products.brand"]);
+    expect(
+      headerQuery("products.id", headerLabel(header, { choices }), dimensions),
+    ).toEqual({
+      aql: "explore { dimensions { entity_key: products.id, entity_name: products.title, value_0: products.stage, value_1: products.brand } }",
+      limit: 100,
+      page_size: 100,
+    });
+    // A dataset that does not hold the label names no entity.
+    expect(
+      headerLabel({ ...header, dataset: "stock" }, { choices }),
+    ).toBeNull();
+    expect(headerOf({ header, parameter: { choices } })).toBe(header);
+    // Without a header the page still reads its title.
+    expect(headerOf({ parameter: { choices } })).toEqual({
+      dataset: "sales",
+      facts: [],
+    });
+    expect(headerOf({ kind: "guide", parameter: { choices } })).toBeUndefined();
+    expect(headerOf({ parameter: {} })).toBeUndefined();
+    expect(headerOf({ header, parameter: null })).toBeUndefined();
   });
 
   it("reads a statement's facts beside its label, as named dimensions", () => {

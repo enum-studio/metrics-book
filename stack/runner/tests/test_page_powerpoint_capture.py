@@ -69,6 +69,17 @@ def test_capture_reads_visible_blocks_native_cells_and_2x_images() -> None:
             tiles = capture_page(page).sections[0].blocks[1]
             assert tiles.tiles == ()
             assert tiles.png.startswith(b"\x89PNG")
+            assert result.parameter == ""
+            page.locator("header > div").evaluate(
+                """top => top.insertAdjacentHTML('beforeend', `
+                  <p class="page-crumb">Product details</p>
+                  <span data-page-status>In season</span>
+                  <dl data-page-facts><div><dt>Brand</dt><dd>Fjord</dd></div>
+                  <div><dt>Net sales</dt><dd>48,200</dd></div></dl>`)"""
+            )
+            assert capture_page(page).parameter == (
+                "Product details\nIn season; Brand: Fjord; Net sales: 48,200"
+            )
             one_x = browser.new_page(device_scale_factor=1)
             one_x.set_content("<main></main>")
             with pytest.raises(ValueError, match=r"^powerpoint_requires_2x$"):

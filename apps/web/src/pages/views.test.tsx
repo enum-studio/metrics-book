@@ -46,10 +46,9 @@ const refuse = (status: number, kind: string) => (client: QueryClient) => {
     .catch(() => undefined);
 };
 
+const shownRow = () => document.querySelector<HTMLElement>("[data-views]");
 const row = () => {
-  const found = document.querySelector<HTMLElement>(
-    "[role='group'][aria-label='Saved views']",
-  );
+  const found = shownRow();
   if (found === null) throw new Error("no saved views");
   return found;
 };
@@ -65,7 +64,7 @@ const pressed = () =>
     (each) => each.textContent,
   );
 const saveButton = () =>
-  [...row().querySelectorAll<HTMLButtonElement>("button")].find(
+  [...(shownRow()?.querySelectorAll<HTMLButtonElement>("button") ?? [])].find(
     (each) => each.textContent === "Save view",
   );
 const settle = () =>
@@ -120,6 +119,22 @@ it("shows the default tab first, then the person's views, with the matching one 
   ).toEqual(["Default", "Nordics"]);
   expect(pressed()).toEqual(["Default"]);
   expect(saveButton()).toBeUndefined();
+  // They stand at the end of the filters, on the same bar.
+  expect(
+    row().closest(".page-filters")?.querySelector("[data-filter]"),
+  ).not.toBeNull();
+  expect(row().querySelector("[role='group']")?.ariaLabel).toBe("Saved views");
+});
+
+it("takes no place for a reader with no saved view until a filter is changed", async () => {
+  const { router } = await openAt("/pages/sales/overview", seedViews([]));
+  expect(shownRow()).toBeNull();
+  await act(() =>
+    router.navigate({ href: "/pages/sales/overview?country=DK" }),
+  );
+  expect(
+    [...row().querySelectorAll("button")].map((each) => each.textContent),
+  ).toEqual(["Save view"]);
 });
 
 it("marks a view active whatever the order of its keys and values", async () => {
@@ -354,11 +369,12 @@ it("deletes a person's own view from its tab, by keyboard as well", async () => 
   });
   expect(
     [...row().querySelectorAll(".view-tab")].map((each) => each.textContent),
-  ).toEqual(["Default", "Save view"]);
+  ).toEqual(["Save view"]);
   expect(client.getQueryData(viewsQuery(PAGE.path).queryKey)).toEqual({
     views: [],
   });
-  expect(document.activeElement?.textContent).toBe("Default");
+  // The last view took its row with it: Undo is what is left to press.
+  expect(document.activeElement?.textContent).toBe("Undo");
   expect(document.querySelector(".views-undo")?.textContent).toBe(
     "Deleted Nordics.Undo",
   );
@@ -421,9 +437,12 @@ it("brings a deleted view back with Undo, and drops the offer after six seconds"
   });
   await advance(10);
   expect(undo()).toBeDefined();
+  act(() => {
+    undo()?.blur();
+  });
   await advance(6000);
   expect(undo()).toBeUndefined();
-  expect(document.querySelector(".views-undo")?.textContent).toBe("");
+  expect(shownRow()).toBeNull();
 });
 
 /** A deleted view, its notice up, on fake timers. */
@@ -584,7 +603,7 @@ it("asks the api again when Retry is pressed", async () => {
   await settle();
   expect(get).toHaveBeenCalledWith("/api/v1/me/views", expect.anything());
   expect(tab("Nordics")).toBeDefined();
-  expect(row().querySelector("[role='status']")).toBeNull();
+  expect(row().querySelector(".views-failed")).toBeNull();
 });
 
 it("tells a view with too many filters apart from other bad bodies", async () => {
@@ -620,9 +639,7 @@ it("does not ask for the person's own views while viewing as someone else", asyn
     } as never);
     client.setQueryData(viewsQuery(PAGE.path).queryKey, { views: [NORDICS] });
   });
-  expect(
-    [...row().querySelectorAll("button")].map((each) => each.textContent),
-  ).toEqual(["Default"]);
+  expect(shownRow()).toBeNull();
   expect(get).not.toHaveBeenCalledWith("/api/v1/me/views", expect.anything());
 });
 
@@ -659,7 +676,7 @@ it.each([
     refuse(403, "views.person_required"),
   ],
 ])(
-  "shows only the default tab, with no save or delete, for %s",
+  "shows no views, and nothing to save or delete, for %s",
   async (_who, kind, seed) => {
     const get = vi.spyOn(api, "GET");
     await openAt("/pages/sales/overview?country=DK", (client) => {
@@ -674,11 +691,7 @@ it.each([
         } as never);
       seed?.(client);
     });
-    expect(
-      [...row().querySelectorAll("button")].map((each) => each.textContent),
-    ).toEqual(["Default"]);
-    expect(row().querySelector(".view-del")).toBeNull();
-    expect(saveButton()).toBeUndefined();
+    expect(shownRow()).toBeNull();
     // A person's list is asked for even when it is refused; no one else's is.
     if (kind === "anonymous")
       expect(get).not.toHaveBeenCalledWith(

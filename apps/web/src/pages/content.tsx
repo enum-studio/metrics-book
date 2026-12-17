@@ -9,7 +9,11 @@ import {
   type ReactNode,
 } from "react";
 import { ChevronDown } from "lucide-react";
-import { pageDates, tilesBreakDown } from "@metrics-book/charts/page-queries";
+import {
+  headerDimensions,
+  pageDates,
+  tilesBreakDown,
+} from "@metrics-book/charts/page-queries";
 import {
   exportSections,
   placedSections,
@@ -33,6 +37,8 @@ import type { Page } from "./data";
 import type { PageFilters } from "./filters";
 import { BlockHint, Hinted, HintsDrawn, ToolsHint } from "./hint";
 import { PageDefinition } from "./definition-context";
+import { useEntityName } from "./entity";
+import { EntityHead } from "./page-head";
 import { PreviewIdentity } from "./preview-context";
 import {
   PrintMode,
@@ -56,6 +62,19 @@ const SPAN = {
 } as const;
 const memberBlock = (block: Page["sections"][number]["blocks"][number]) =>
   "alerts" in block || "records" in block;
+
+/** A statement the top of its page leaves nothing to: its own drawing, or a fact the header does not show, stays. */
+const saidAbove = (
+  page: Page,
+  { statement }: Page["sections"][number]["blocks"][number],
+) => {
+  if (statement === undefined || inputsOf(statement).draw !== undefined)
+    return false;
+  const { facts } = inputsOf(statement);
+  const shown: unknown[] =
+    page.header === undefined ? [] : headerDimensions(page.header);
+  return !Array.isArray(facts) || facts.every((fact) => shown.includes(fact));
+};
 
 type SectionBlock = { name: string; inputs: unknown; index: number };
 
@@ -470,20 +489,30 @@ function PageBody({
     viewer?.kind !== "person";
   // Each block keeps its place in the page's file, which names it in the
   // page read, even where member blocks are left out.
+  // On screen the title already names the entity, the bar its dates and the
+  // header its facts, so a statement would say it all again.
+  const said =
+    dashboard &&
+    print === null &&
+    previewIdentity === undefined &&
+    parameter !== null;
   const sections = useMemo(
     () =>
       placedSections(page, exportFormat).flatMap((section): PlacedSection[] => {
         const blocks = section.blocks.filter(
           ({ block, index }) =>
             !(hideMemberBlocks && memberBlock(block)) &&
+            !(said && saidAbove(page, block)) &&
             (only === undefined ||
               only.has(`${String(section.index)}.${String(index)}`)),
         );
-        return (hideMemberBlocks || only !== undefined) && blocks.length === 0
+        const left = said && blocks.length < section.blocks.length;
+        return (hideMemberBlocks || left || only !== undefined) &&
+          blocks.length === 0
           ? []
           : [{ ...section, blocks }];
       }),
-    [hideMemberBlocks, page, exportFormat, only],
+    [hideMemberBlocks, page, exportFormat, only, said],
   );
   const actions = useMemo(
     () => [
@@ -521,10 +550,14 @@ function PageBody({
   const hasNaming = sections.some((section) =>
     section.blocks.some(({ block }) => "naming" in block),
   );
-  // A guide's meta line: its minutes and, on a business guide, the period.
-  const meta = [readingTime(page.reading_minutes), period].filter(
-    (part) => part !== null && part !== undefined && part !== "",
-  );
+  // A guide's meta line: what it is open for, its minutes and, on a business
+  // guide, the period.
+  const known = useEntityName(parameter);
+  const meta = [
+    known ?? parameter?.value,
+    readingTime(page.reading_minutes),
+    period,
+  ].filter((part) => part !== null && part !== undefined && part !== "");
   const anchors = sectionAnchors(sections);
   const contents = guide
     ? sections.flatMap(({ title: heading, index }) =>
@@ -541,6 +574,9 @@ function PageBody({
   // The block fills the window on the live page alone: an export, Present and a
   // preview have no window to fill, and draw it at its own height.
   const fill = dashboard && page.layout === "fill";
+  // On screen the (?) beside the title opens with the subtitle. Paper, a slide
+  // and a picture have nothing to open, so there it keeps its line.
+  const folded = dashboard && print === null && previewIdentity === undefined;
   const dates = pageDates(page);
   const title = guide ? (
     <>
@@ -565,23 +601,30 @@ function PageBody({
   ) : (
     <>
       {print !== null && <PrintLogo theme={theme} />}
-      <div className="page-title-line flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
-        <PageTitle page={page} subtitle={fill ? page.subtitle : undefined}>
-          <h1 className="page-title">
-            {tabs !== undefined && page.family !== null
-              ? page.family.title
-              : page.title}
-          </h1>
-        </PageTitle>
-        {entity}
-      </div>
-      {parameter !== null && entity === undefined && (
-        <p data-parameter-title className="text-section">
-          {sentence(parameter.name)}:{" "}
-          <strong title={parameter.value}>{parameter.value}</strong>
-        </p>
+      {parameter === null ? (
+        <div className="page-title-line">
+          <PageTitle page={page} subtitle={folded ? page.subtitle : undefined}>
+            <h1 className="page-title">
+              {tabs !== undefined && page.family !== null
+                ? page.family.title
+                : page.title}
+            </h1>
+          </PageTitle>
+        </div>
+      ) : (
+        <EntityHead
+          page={page}
+          filters={filters}
+          entity={entity}
+          lead={folded ? page.subtitle : undefined}
+          live={folded}
+          exported={exportFormat === "pdf" || exportFormat === "pptx"}
+          waiting={Boolean(waiting)}
+          tabbed={tabs !== undefined}
+          named={print === null}
+        />
       )}
-      {page.subtitle !== "" && !fill && (
+      {page.subtitle !== "" && !folded && (
         <p className="page-note">{page.subtitle}</p>
       )}
       {readingTime(page.reading_minutes) !== null && (
@@ -635,14 +678,18 @@ function PageBody({
                   ? "fill-bar"
                   : controls === undefined
                     ? "mb-(--density-gap)"
-                    : "mb-(--density-gap) flex min-w-0 flex-wrap items-start justify-between gap-2"
+                    : guide
+                      ? "mb-(--density-gap) flex min-w-0 flex-wrap items-start justify-between gap-2"
+                      : "page-head"
               }
             >
               <div
                 className={
                   fill
                     ? "fill-title"
-                    : "min-w-0 grow basis-[min(100%,18rem)] [overflow-wrap:anywhere]"
+                    : guide
+                      ? "min-w-0 grow basis-[min(100%,18rem)] [overflow-wrap:anywhere]"
+                      : "page-head-title"
                 }
               >
                 {title}

@@ -248,18 +248,16 @@ export function EntitySwitcher(props: PickerProps) {
       <button
         ref={anchor}
         type="button"
-        className="chip"
+        className="entity-switch"
         data-entity-switcher
         aria-haspopup="dialog"
         aria-expanded={open}
         aria-label={name === undefined ? what : `${what}: ${name}. Switch`}
-        title={parameter.value}
+        title={`Switch ${readable(parameter.name).toLowerCase()}`}
         onClick={() => {
           setOpen(!open);
         }}
       >
-        <span className="chip-k">{what}</span>
-        <span className="chip-v">{name}</span>
         <ChevronsUpDown size={16} aria-hidden="true" />
       </button>
       <Popover

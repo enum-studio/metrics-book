@@ -10,6 +10,11 @@ import { act, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { DEFAULT_NUMBER_BRAND } from "@metrics-book/charts";
+import {
+  HEADER_BLOCK,
+  headerDimensions,
+  partNames,
+} from "@metrics-book/charts/page-queries";
 import { statementValues } from "@metrics-book/charts/profit-and-loss";
 import { brandQuery, parseBrand } from "../shell/brand";
 import { DEFAULT_LOOK } from "../shell/brand-look.fixture";
@@ -17,7 +22,9 @@ import { customDataQuery } from "./blocks/custom/data";
 import Pivot from "./blocks/pivot";
 import { statementQuery } from "./blocks/profit-and-loss/data";
 import { tableCsv, tableQuery } from "./blocks/table/data";
+import type { Page } from "./data";
 import { pageFilters } from "./filters";
+import { EntityHead } from "./page-head";
 import { PreviewIdentity } from "./preview-context";
 import {
   applyLine,
@@ -125,7 +132,11 @@ function landed(lines: object[]) {
   };
   return { client, read };
 }
-async function draw(client: QueryClient, block: ReactNode) {
+async function draw(
+  client: QueryClient,
+  block: ReactNode,
+  drawn = "table, [role=alert]",
+) {
   const router = createRouter({
     routeTree: createRootRoute({ component: () => block }),
     history: createMemoryHistory({ initialEntries: ["/"] }),
@@ -147,7 +158,7 @@ async function draw(client: QueryClient, block: ReactNode) {
   });
   await act(() =>
     vi.waitFor(() => {
-      expect(document.querySelector("table, [role=alert]")).not.toBeNull();
+      expect(document.querySelector(drawn)).not.toBeNull();
     }),
   );
 }
@@ -185,6 +196,68 @@ it("opens a pivot on the metric the read answered, without the withheld one in i
     ["Sales", "true"],
     ["Orders", "false"],
   ]);
+  expect(sent).toEqual([]);
+});
+
+it("draws a header without the metric the reader may not see, and no query fails for it", async () => {
+  const header = {
+    dataset: "shop",
+    facts: [{ dimension: "shops.country", label: "Country" }, ref("cost")],
+  };
+  const { client } = landed([
+    {
+      block: HEADER_BLOCK,
+      part: partNames.entity,
+      answer: answer(
+        headerDimensions(header).map((_, index) => `value_${String(index)}`),
+        [["DK"]],
+      ),
+    },
+    {
+      block: HEADER_BLOCK,
+      ...refused(partNames.period(partNames.figure(ref("cost")), "current")),
+    },
+  ]);
+  await draw(
+    client,
+    <EntityHead
+      page={
+        {
+          path: "shops/[shop]",
+          title: "Shop",
+          family: null,
+          parameter: { name: "shop", dimension: "shops.id", value: "7" },
+          header,
+        } as unknown as Page
+      }
+      filters={FILTERS}
+      entity={null}
+      lead={undefined}
+      live={false}
+      exported
+      waiting={false}
+      tabbed={false}
+      named
+    />,
+    "[data-page-facts]",
+  );
+  await act(() =>
+    vi.waitFor(() => {
+      expect(
+        document.querySelector("[data-page-facts]")?.textContent,
+      ).toContain("Not visible to you");
+    }),
+  );
+  expect(document.querySelector("[data-page-facts] dd")?.textContent).toBe(
+    "DK",
+  );
+  // An export fails on any failed query (settled.ts).
+  expect(
+    client
+      .getQueryCache()
+      .getAll()
+      .filter((query) => query.state.status === "error"),
+  ).toEqual([]);
   expect(sent).toEqual([]);
 });
 

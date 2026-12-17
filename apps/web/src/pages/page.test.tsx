@@ -342,24 +342,19 @@ const PARTNER = {
   value: "acme",
 };
 
-it("names an entity page's value under its title", async () => {
+it("gives an entity page its entity for a title, with the page above it", async () => {
   await openAt(
     "/pages/sales/overview",
     seedPage(withSections([{ blocks: [] }], PARTNER)),
   );
-  expect(document.querySelector("[data-parameter-title]")?.textContent).toBe(
-    "Partner: acme",
-  );
-  expect(
-    document
-      .querySelector("[data-parameter-title] strong")
-      ?.getAttribute("title"),
-  ).toBe("acme");
+  const title = document.querySelector("h1");
+  expect([title?.textContent, title?.title]).toEqual(["acme", "acme"]);
+  expect(document.querySelector(".page-crumb")?.textContent).toBe(PAGE.title);
   expect(
     document
       .querySelector("h1")
       ?.closest("header")
-      ?.classList.contains("mb-(--density-gap)"),
+      ?.classList.contains("page-head"),
   ).toBe(true);
   expect(
     document
