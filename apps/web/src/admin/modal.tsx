@@ -27,7 +27,7 @@ export function Modal({
   error?: Error | null;
   /** An action apart from the form's own, at the far end of the foot. */
   aside?: ReactNode;
-  onSubmit?: () => void;
+  onSubmit?: (data: FormData) => void;
   onClose: () => void;
   children?: ReactNode;
 }) {
@@ -71,7 +71,8 @@ export function Modal({
         className="flex flex-col gap-4"
         onSubmit={(event) => {
           event.preventDefault();
-          if (!pending && !disabled) onSubmit?.();
+          if (!pending && !disabled)
+            onSubmit?.(new FormData(event.currentTarget));
         }}
       >
         {children}

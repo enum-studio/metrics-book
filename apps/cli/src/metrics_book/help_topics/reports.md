@@ -139,6 +139,12 @@ A page's `draw:` function reads a trend's notes in
 `Anfra.block.data[i].annotations`: each note's id, date (its first day), to
 (its last, or null for one day), text and narrow.
 
+A plain `trend` block needs no script to take a note: a reader who may run an
+action targeting the `annotation` record type gets Add note on it, and Edit and
+Hide on their own notes. It sends the same request as
+`mb actions run <action> --metric M --from D`. The page's current filters set
+the note's `narrow` values.
+
 ## The build-data-app skill
 
 `mb skills sync` installs anfra's `build-data-app` skill, pinned in

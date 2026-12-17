@@ -540,6 +540,10 @@ export type Annotation = {
   to: string | null;
   narrow: Record<string, string>;
   text: string;
+  /** Who wrote the note, as the record states it: the id of the person who signed in. */
+  author: string;
+  /** Every field the record holds, so an edit starts from them all. */
+  fields: Record<string, unknown>;
 };
 
 /** The conventional attach record type; a project without it answers 404. */
@@ -610,6 +614,8 @@ export const annotationsQuery = (
             ? [
                 {
                   id: record.id,
+                  author: record.author,
+                  fields: { ...record.fields },
                   text,
                   date: record.from.slice(0, 10),
                   to:
