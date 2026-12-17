@@ -74,8 +74,10 @@ export function CustomFrame({
       parameter: props.parameter,
       width: props.width,
       inputs: scriptInputs(props.inputs),
+      // A saved image, PDF or slide has no one to operate an inner scroller.
+      snapshot: framePath === "/report-preview-frame",
     }),
-    [props.filters, props.parameter, props.width, props.inputs],
+    [props.filters, props.parameter, props.width, props.inputs, framePath],
   );
   const open = useOpenPage();
   const { confirm, dialog } = useActionConfirm(
