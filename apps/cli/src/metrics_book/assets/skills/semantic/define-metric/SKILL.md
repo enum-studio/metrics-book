@@ -44,6 +44,9 @@ amql.org is unversioned and does not name anfra; when it disagrees with the pin,
    Put other names in Definition as "Also called ..." with a full stop.
    Each of those names points at one metric: no other visible metric in the
    project may have it as another name, label or key.
+   When the label is too long for a tile, add one `**Short name:**` line after
+   Formula, such as `**Short name:** Visits`: pages show it and say the label on
+   hover. No other metric may have it as any of its names.
    Put nearby questions, metric links and caveats in When to use.
    Put the calculation, row grain and exclusions in Formula, linking every
    metric the AQL references by bare name. Link a shared-word look-alike in

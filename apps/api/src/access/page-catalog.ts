@@ -578,6 +578,8 @@ const catalog = z
   .strictObject({
     shell,
     pages: z.array(page),
+    /** Compiled references for inferred figure labels, keyed by page path. */
+    figure_name_metrics: z.record(name, z.array(name)).optional(),
     actions: z.array(action),
     record_types: z.array(recordType),
     connections: z.array(connection),

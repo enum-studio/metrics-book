@@ -369,8 +369,12 @@ Prose may therefore differ with a hidden metric present or absent: "another
 metric" can tell a reader that hidden content was mentioned. This is accepted.
 
 This does not remove a metric's label, a key inside a longer word or encoded
-form, or every dataset name next to a redacted metric. Descriptions are reviewed
-in git; text redaction does not authorize arbitrary prose word by word.
+form, or every dataset name next to a redacted metric. A reader receives an inferred metric short name on a page or
+tree edge only when the catalog can show the entire name. Page-authored labels
+keep their wording. Exact lookup and search match only readable aliases. For a
+node with a withheld alias, search ranks the redacted document by words and
+omits its shared embedding, which was built from the full document.
+Descriptions are reviewed in git.
 The optional, nullable `defined_in` is the containing dataset's AML path, read
 through the catalog visibility filter. An older API may omit it. It names a git
 file and grants no read or write operation.

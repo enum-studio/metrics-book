@@ -65,6 +65,7 @@ from metrics_book.semantic_rules.rules import (
     markdown_safety_sentences,
     markdown_tokens,
     metric_links,
+    metric_short_name,
 )
 from metrics_book.semantic_rules.terms import Document, invalid_yaml, read_document
 from metrics_book.templates.library import MANIFEST
@@ -642,8 +643,13 @@ def check_pages(
         fields = {f"{f.owner}.{f.name}": f for f in dimensions}
         # A name several datasets declare keeps every label it has.
         labels: dict[str, set[str]] = {}
-        for each in (f for b in blocks for f in b.fields if f.label):
-            labels.setdefault(each.name, set()).add(str(each.label))
+        for each in (f for b in blocks for f in b.fields):
+            short = each.kind == "metric" and metric_short_name(
+                each.description or "", conventions.metric_labels
+            )
+            labels.setdefault(each.name, set()).update(
+                str(said) for said in (each.label, short) if said
+            )
 
         def names(entry: Any) -> set[str]:
             """What a reader and a sort call an entry, compared without case."""

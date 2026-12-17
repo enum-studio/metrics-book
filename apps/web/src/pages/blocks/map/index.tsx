@@ -366,7 +366,7 @@ function PlainMap(
   const choices = [
     ...metrics.map((each, at) => ({
       value: String(at),
-      name: readable(each.metric),
+      name: each.heading ?? readable(each.metric),
       meaning: meanings.metric(
         each.dataset,
         each.metric,

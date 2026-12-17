@@ -4,7 +4,7 @@ import { CatalogMetricName } from "../../../catalog/metric/metric-name";
 import { MetricLink } from "../../../catalog/metric/sheet-link";
 import { brandQuery } from "../../../shell/brand";
 import { Loading } from "../../../shell/states";
-import { sentence } from "../../../shell/text";
+import { shownName } from "../../../shell/text";
 import { bridgeQuery } from "../guide/queries";
 import {
   answerRanges,
@@ -116,7 +116,7 @@ function Row({
           </span>
         )}
         <CatalogMetricName dataset={line.dataset} metric={line.metric}>
-          {line.label ?? sentence(line.metric)}
+          {shownName(line, line.metric)}
         </CatalogMetricName>
       </MetricLink>
       <svg
@@ -158,11 +158,11 @@ function Waterfall({ data, brand }: { data: Bridge; brand: NumberBrand }) {
     <figure data-bridge className="panel min-w-0 bg-surface">
       <figcaption className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
         <h3 className="text-section font-semibold text-ink">
-          {`From ${start?.label ?? data.label ?? sentence(data.metric)} down to ${data.label ?? sentence(data.metric)}`}
+          {`From ${start === undefined ? shownName(data, data.metric) : shownName(start, start.metric)} down to ${shownName(data, data.metric)}`}
         </h3>
         {start !== undefined && (
           <span className="text-meta text-ink-muted">
-            Share of {start.label ?? sentence(start.metric)}
+            Share of {shownName(start, start.metric)}
           </span>
         )}
       </figcaption>
