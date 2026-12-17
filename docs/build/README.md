@@ -153,8 +153,8 @@ and `it.each(...)("%s", (_label, value) => ...)` so failures name the seed.
 Only selected cases are generated. Helpers print `MB_TEST_ROTATION_SEED`; pytest's `-s` shows collection output and `-v` shows case IDs.
 Sorted cases wrap from `(commit_count * window) % case_count` and cover all cases within `ceil(case_count / window)` commits.
 `MB_TEST_ROTATION_SEED=<count>` reproduces a slice.
-`MB_TEST_ROTATION=all` runs every rotated and reduced family. The local release gate,
-`uv run python apps/cli/scripts/release.py verify <version>`, sets it before
+`MB_TEST_ROTATION=all` runs every rotated and reduced family. The full release proof,
+`uv run python apps/cli/scripts/release.py verify <version> --heavy`, run only when a maintainer asks, sets it before
 `uv run --frozen mb check --all --json`, then
 `uv run --frozen pytest stack/e2e -q -n 4 --dist loadgroup`, stopping at a failure.
 Both steps inherit the release environment. E2e runs separately because the full release proof can exceed an ordinary check's 1,800 second deadline.
@@ -717,7 +717,8 @@ A fetch that starts after the quiet window is not waited for.
 
 - Read `docs/decisions/release.md` before packaging or deployment changes.
   `apps/cli/scripts/release.py` prepares the changelog before the tag;
-  `release_dry_run.py` proves local packaging without publishing. The first
+  `release_dry_run.py` proves local packaging without publishing and runs
+  no test suite unless given `--heavy`. The first
   public release has not shipped. Tag-only signing and publishing run first at
   that release.
 - `mb upgrade` changes managed files in a reviewed project pull request.

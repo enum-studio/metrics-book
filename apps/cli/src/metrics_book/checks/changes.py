@@ -27,6 +27,17 @@ def git_common_directory(root: Path) -> Path:
 NAMED_BASE = "refs/worktree/changes-base"
 
 
+def unborn(git: Callable[..., str], failure: type[Exception] = ChangesError) -> bool:
+    """Whether HEAD names a branch with no commit yet, by running `git`, which
+    raises `failure` when a command fails. Any other trouble with HEAD, or with
+    git itself, is left to the next git command, which fails on it."""
+    try:
+        branch = git("symbolic-ref", "--quiet", "HEAD").strip()
+    except failure:
+        return False  # a detached HEAD, which names a commit
+    return branch not in git("for-each-ref", "--format=%(refname)", branch).split()
+
+
 def change_base(git: Callable[..., str]) -> str:
     """The commit a change is measured from, by running `git` in the checkout.
 
@@ -42,11 +53,14 @@ def change_base(git: Callable[..., str]) -> str:
     merge base of its parents. Git does not record which parent was main, and a
     phase that merged main before main fast-forwarded to it has main second, so
     both sides count. A squash merge's base is its one parent; a root commit's
-    is the empty tree. A shallow checkout fails, since its missing history would
-    select nothing.
+    is the empty tree. So is a repository with no commit yet, such as a project
+    `mb init` made without a Git identity to commit as: every file is new. A
+    shallow checkout fails, since its missing history would select nothing.
     """
     if git("for-each-ref", "--format=%(refname)", NAMED_BASE).strip():
         return git("rev-parse", "--verify", f"{NAMED_BASE}^{{commit}}").strip()
+    if unborn(git):
+        return git("hash-object", "-t", "tree", "/dev/null").strip()
     on_main = (
         not git("branch", "--show-current").strip()
         and git(

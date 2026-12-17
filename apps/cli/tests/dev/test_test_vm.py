@@ -57,11 +57,21 @@ case "$1" in
       *"mb dev clean"*) echo '{"ok": true}' ;;
       *"uv sync"*) ;;
       *memory.stat*) echo "${STUB_MEMORY_USED-}" ;;
-      *"kill -TERM"*) kill "$(cat "$STUB_RUN_PID")" ;;
+      # Only a run that wrote its pid file is found.
+      *"stop-run.sh"*)
+        for last; do :; done
+        [ -s "$last" ] && kill "$(cat "$STUB_RUN_PID")" ;;
       *"bash -c"*)
         echo ran
         if [ -n "$STUB_SLEEP" ]; then
           echo $$ > "$STUB_RUN_PID"
+          previous=
+          for argument; do
+            [ "$previous" = run ] && pid_file=$argument
+            previous=$argument
+          done
+          sleep "${STUB_PID_DELAY:-0}"
+          echo $$ > "$pid_file"
           exec sleep "$STUB_SLEEP"
         fi
         exit "$STUB_STATUS" ;;
@@ -540,15 +550,30 @@ def test_a_run_clones_from_the_mirror_the_scripts_checkout_came_from(
     assert git(checkouts / sha, "rev-parse", "HEAD") == sha
 
 
+# A delay: the stop comes before the command wrote its pid file.
+@pytest.mark.parametrize("pid_delay", ["0", "1"])
 def test_a_run_stopped_with_no_terminal_still_stops_cleans_and_reports(
-    repo_root: Path, tmp_path: Path
+    repo_root: Path, tmp_path: Path, pid_delay: str
 ) -> None:
     result, checkouts, calls = run_vm(
-        repo_root, tmp_path, "proof", SHA, "--", "true", signal_after_start=True
+        repo_root,
+        tmp_path,
+        "proof",
+        SHA,
+        "--",
+        "true",
+        signal_after_start=True,
+        extra={"STUB_PID_DELAY": pid_delay},
     )
 
     assert result.returncode != 0
-    kill = next(i for i, call in enumerate(calls) if "kill -TERM" in call)
+    [started] = [call for call in calls if "bash -c" in call]
+    [stop] = [call for call in calls if "stop-run.sh" in call]
+    # The whole tree stops, as root: the run carries the mark stop-run.sh seeks.
+    mark = stop.split("stop-run.sh ")[1].split()[0]
+    assert f"--env MB_TEST_RUN={mark} " in started
+    assert stop.startswith("docker exec --user 0 metrics-book-test ")
+    kill = calls.index(stop)
     assert any("mb dev clean" in call for call in calls[kill:])
     assert summary(checkouts, "proof")["exit_code"] != 0
 
@@ -570,7 +595,7 @@ def test_a_proof_past_its_limit_stops_cleans_and_says_so(
 
     assert result.returncode == 124
     assert "limit of 7 minutes" in result.stderr and "--minutes" in result.stderr
-    kill = next(i for i, call in enumerate(calls) if "kill -TERM" in call)
+    kill = next(i for i, call in enumerate(calls) if "stop-run.sh" in call)
     assert any("mb dev clean" in call for call in calls[kill:])
     found = summary(checkouts, "proof")
     assert found["exit_code"] == 124

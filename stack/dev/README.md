@@ -260,8 +260,10 @@ A full run of one commit:
 /srv/checkouts/main/stack/dev/test-vm.sh full $SHA
 ```
 
-A full run leaves some checks and tests to the release: `left_out_by_design` in
-`mb check --all --e2e --dry-run --json` lists them. Run all of them before a tag:
+A full run leaves some checks and tests out by design: `left_out_by_design` in
+`mb check --all --e2e --dry-run --json` lists them. `release` runs all of them,
+only when a maintainer asks; a tag needs what `AGENTS.md`'s Through Git rule 6
+lists, not this run:
 
 ```bash
 /srv/checkouts/main/stack/dev/test-vm.sh release $SHA
@@ -290,8 +292,15 @@ sets another limit, a whole number from 1 to 60. On the limit the run stops as a
 killed run does, its clone, containers and results cleaned and kept as usual, and
 exits 124 with a message naming the limit and `--minutes`; `summary.json` has
 `timed_out` and `limit_minutes`. `--exclusive` proofs obey it too. `full` and
-`release` have no limit. Ctrl-C
-stops the run in the container too. Two runs of one commit do not overlap:
+`release` have no limit. Ctrl-C, a kill or a lost ssh session
+stops the run in the container too: `stop-run.sh` sends SIGTERM to every
+process the command started, found by the run's mark `MB_TEST_RUN` in their
+environment and by the tree of its first process while that process still
+carries the mark, so an orphaned `mb check` or pytest child goes too and a
+reused pid is never followed, and SIGKILL to what is left after 30 seconds.
+A stop in the run's first seconds waits up to ten for the command to start. The reaper then removes
+their containers. A SIGKILL to `test-vm.sh` itself still leaves the run going.
+Two runs of one commit do not overlap:
 the second refuses while `/srv/checkouts/$SHA.lock` is held.
 
 Runs share the VM through slots, one for every 5 CPUs and 15 GiB Docker has
