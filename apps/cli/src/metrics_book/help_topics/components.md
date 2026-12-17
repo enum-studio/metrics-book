@@ -227,6 +227,10 @@ Text outside a component takes a text style: `mb-type-display` (one hero
 figure), `-title`, `-heading`, `-body`, `-ui`, `-meta` and `-label`. Each
 sets its size, line height, weight and face from the tokens; `-label` also
 the label face, case and tracking. A KPI value is `title`, never display.
+Text drawn on an SVG chart takes a chart class, one size and weight each:
+`mb-chart-headline` (the chart's one sentence), `mb-chart-value` (the value
+on a mark), `mb-chart-label` (the name of a mark) and `mb-chart-axis` (the
+ticks). They set `fill`, so write no `font-size` or `font-weight` on a chart.
 
 ## States
 

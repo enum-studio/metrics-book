@@ -66,6 +66,7 @@ and add a line under Changes. Do not delete the row.
 | `kit.block.foreign` | current |
 | `kit.block.missing` | current |
 | `kit.block.stale` | current |
+| `kit.chart.stretched` | current |
 | `kit.compose.glow` | current |
 | `kit.compose.kpi_row` | current |
 | `kit.compose.primary` | current |

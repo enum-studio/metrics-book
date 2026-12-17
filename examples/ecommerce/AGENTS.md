@@ -1116,10 +1116,11 @@ to stay as it is. Set the
 order and colours of a field's values once, for every page, in the same file:
 `value_order: {dim_products.category: [shoes, bags]}`, never over a field with a
 policy tag (`policy_tags.value_order_tagged`). A stored code reads as a name
-everywhere a person sees it, `gift_card` as Gift Card; a query, a filter, an
+everywhere a person sees it, `gift_card` as Gift Card and true or false as Yes
+or No; a query, a filter, an
 address and a CSV keep the stored value. Name a value yourself in the same file:
 `value_names: {dim_products.category: {gift_card: Gifts & Cards, tv: TV}}`, one
-name per value of a text field without a policy tag. `get_page` shows names and
+name per value of a text or true/false field without a policy tag. `get_page` shows names and
 ends with "Stored values", the codes to filter by. `title` puts a small
 heading above the block's tiles. The tile picks the form: shares of one bar for
 counts and amounts that add up, a meter for rates, dots for the rest.
