@@ -333,7 +333,7 @@ export function TrendNotes({
             {tools !== undefined &&
               first !== undefined &&
               note.author === tools.writer.me && (
-                <span className="ml-2 inline-flex gap-2">
+                <span className="mt-1 flex gap-2 sm:ml-2 sm:mt-0 sm:inline-flex">
                   {(["edit", "hide"] as const).map((kind) => (
                     <button
                       key={kind}

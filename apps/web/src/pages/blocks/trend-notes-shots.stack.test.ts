@@ -89,7 +89,6 @@ it("adds, edits and hides a note from a plain trend at every size in both themes
           await edited.locator("[data-note-action=hide]").click();
           await page.screenshot({ path: join(OUT, `hide-${name}.png`) });
           await dialog.getByRole("button", { name: /Hide note/ }).click();
-          await dialog.getByRole("button", { name: /Confirm/ }).click();
           await browserExpect(dialog).toHaveCount(0, { timeout: 60_000 });
           await browserExpect(
             notes.locator("li", { hasText: `Edited (${name})` }),

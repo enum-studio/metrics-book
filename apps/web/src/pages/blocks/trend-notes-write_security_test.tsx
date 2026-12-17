@@ -2,6 +2,7 @@ import { notifyManager, type QueryClient } from "@tanstack/react-query";
 import { act } from "react";
 import { afterEach, expect, it, vi } from "vitest";
 import { meQuery } from "../../shell/theme";
+import { viewingQuery } from "../../shell/viewing";
 import { pageQuery, type Page } from "../data";
 import { pageFilters } from "../filters";
 import { close, openAt, PAGE, SHELL, TODAY } from "../test-open";
@@ -117,7 +118,7 @@ const buttons = () =>
     .join("|");
 
 const press = async (button: Element | null | undefined) => {
-  if (!(button instanceof HTMLButtonElement)) throw new Error("no button");
+  if (!(button instanceof HTMLElement)) throw new Error("no button");
   await act(async () => {
     button.click();
     await new Promise<void>((resolve) => {
@@ -140,7 +141,20 @@ const posted = () => {
     return Promise.resolve(
       input.url.includes("/actions/")
         ? Response.json({ status: "done", record: { id: "n", version: 1 } })
-        : Response.json({ records: [] }),
+        : Response.json({
+            // The notes read again after a write: the reader's own stays.
+            records: [
+              {
+                id: "mine",
+                author: "viewer",
+                fields: { text: "My note" },
+                from: "2026-11-05",
+                to: null,
+                narrow: {},
+                hidden: false,
+              },
+            ],
+          }),
     );
   });
   return requests;
@@ -206,6 +220,18 @@ it("shows none to the public demo's anonymous visitor", async () => {
   await vi.waitFor(() => {
     expect(document.querySelector("[data-trend-notes]")).toBeNull();
   });
+  expect(buttons()).toBe("");
+});
+
+it("shows none while the reader views the page as someone else", async () => {
+  await show(WRITER, {}, (client) => {
+    client.setQueryData(viewingQuery.queryKey, {
+      actor: { id: "admin", name: "Admin", email: "admin@example.test" },
+      target: { id: "other", name: "Other", email: "other@example.test" },
+      remaining_seconds: 600,
+    } as never);
+  });
+  expect(document.querySelector("[data-trend-notes]")).not.toBeNull();
   expect(buttons()).toBe("");
 });
 
@@ -283,7 +309,6 @@ it("edits and hides one's own note by its record id, through the same action", a
   requests.length = 0;
   await press(document.querySelector("[data-note-action=hide]"));
   const submit = () => sheet("Hide note")?.querySelector("button[type=submit]");
-  await press(submit());
   await press(submit());
   await vi.waitFor(() => {
     expect(requests.some((each) => each.url.includes("/actions/"))).toBe(true);

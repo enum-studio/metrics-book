@@ -4,6 +4,7 @@ import { api, read } from "../../api/client";
 import { accountQueryReference } from "../../api/account-reference";
 import { Labelled, Modal } from "../../admin/modal";
 import { INPUT } from "../../admin/ui";
+import { useViewing } from "../../shell/viewing";
 import { usePageNameOf } from "../value-names";
 import type { MetricRef, Page } from "../data";
 import type { PageFilters } from "../filters";
@@ -46,7 +47,10 @@ export function useNoteWriter(
 ): NoteWriter | null {
   const page = usePageDefinition();
   const me = useQuery({ ...accountQueryReference, enabled: false }).data;
-  if (viewer === null || viewer === "anonymous") return null;
+  const viewing = useViewing().data;
+  // Only the signed-in person's own page: not a preview, an export or a view as someone else.
+  if (viewer === null || !viewer.startsWith("person:") || viewing != null)
+    return null;
   if (me?.kind !== "person") return null;
   const type = page?.record_types?.find(
     (each) => each.name === ANNOTATION_TYPE,
@@ -170,7 +174,8 @@ export function NoteSheet({
       close();
     },
   });
-  const sure = action.confirm === true || state.kind === "hide";
+  // The hide form already asks; the action asks again only where it says to.
+  const sure = action.confirm === true && state.kind !== "hide";
   return (
     <Modal
       title={TITLES[state.kind]}
