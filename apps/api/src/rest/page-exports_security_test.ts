@@ -115,6 +115,24 @@ const pages: PageCatalog = {
       csv: true,
       sections: [{ blocks: [{ kpi_tiles: { metrics: [RULE.metric] } }] }],
     },
+    {
+      path: "sales/orders/[order]",
+      title: "Order details",
+      subtitle: "",
+      parent: null,
+      subpages: [],
+      tab: "Order details",
+      kind: "dashboard",
+      audience: "everyone",
+      parameter: "order",
+      dimension: "orders.order_id",
+      // Its one number stands in the header.
+      header: { dataset: RULE.metric.dataset, facts: [RULE.metric] },
+      filters: ["period"],
+      exports: ["markdown", "pdf", "pptx"],
+      csv: true,
+      sections: [{ blocks: [{ prose: { text: "Public prose" } }] }],
+    },
     ...[
       { path: "finance/profit", audience: ["finance_viewer"] },
       { path: "sales/family", audience: "everyone" as const },
@@ -489,6 +507,27 @@ it.each(["pdf", "pptx"])(
     expect(runtime.reads).toEqual([]);
   },
 );
+
+it("pins the period of a dataset only an entity page's header measures", async () => {
+  const { app } = application();
+  const queued = await post(app, "sales/orders/42", cookie, "pdf");
+  expect(queued.status).toBe(202);
+  const { export_id } = z
+    .object({ export_id: z.uuid() })
+    .parse(await queued.json());
+  const { rows } = await migrator.query<{
+    required_filters: { dataset?: string; condition?: string }[];
+  }>("select required_filters from page_export where id=$1", [export_id]);
+  const pinned = rows[0]?.required_filters.filter(
+    ({ condition }) => condition !== undefined,
+  );
+  expect(pinned).toEqual([
+    {
+      dataset: RULE.metric.dataset,
+      condition: expect.stringMatching(/ >= @\d{4}-\d\d-\d\d and /u) as string,
+    },
+  ]);
+});
 
 it("authorizes and audits Present without querying data or queuing a file", async () => {
   const { app, runtime } = application();

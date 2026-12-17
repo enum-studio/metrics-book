@@ -137,6 +137,7 @@ export function pagePreviewSource(
             datasets: [
               ...new Set([
                 ...pageDatasets(page.sections),
+                ...pageDatasets(page.header),
                 ...(page.entity_datasets ?? []),
                 ...alertRules.map((rule) => rule.metric.dataset),
               ]),

@@ -106,7 +106,12 @@ function ChoiceChip({
           setOpen(!open);
         }}
       >
-        <span className="chip-k">{name}</span>
+        <span
+          className="chip-k"
+          data-said={filter.kind === "period" || undefined}
+        >
+          {name}
+        </span>
         <span className="chip-v">{sentence(value)}</span>
         <ChevronDown size={16} aria-hidden="true" />
       </button>
@@ -664,15 +669,15 @@ function ClearFiltersButton({
 
 /**
  * The shell's filters in order, each with its default. The page's `filters`
- * list hides the rest, and an entity page's parameter is a chip no control
- * changes; under the title's switcher it shows only once the bar sticks.
+ * list hides the rest. An entity page is named by its title, and by the bar
+ * once that has scrolled away.
  * Period and comparison are chips that open their choices; a declared dimension
  * shows as a chip once set, and "+ Filter" offers the ones that are not. One
  * the page needs comes first, and one it always shows keeps its place unset
  * until a reader takes it off (`off`); with none left to add there is no
  * "+ Filter".
- * `clear` adds Clear filters after them while a filter is set, and `trailing`
- * ends the bar.
+ * `clear` adds Clear filters after them while a filter is set, `views` the
+ * reader's saved views, and `trailing` ends the bar.
  */
 export function FilterBar({
   filters,
@@ -681,6 +686,7 @@ export function FilterBar({
   off = [],
   compact = false,
   clear,
+  views,
   trailing,
 }: {
   filters: readonly ShellFilter[];
@@ -691,13 +697,14 @@ export function FilterBar({
   compact?: boolean;
   /** Clears the page's own filters; passed only while one is set. */
   clear?: () => void;
+  /** The reader's saved views, and saving what is set now as one. */
+  views?: ReactNode;
   /** Shown at the bar's end, such as the page's freshness. */
   trailing?: ReactNode;
 }) {
   const set = useSetFilter();
   const write = useFilterAddress();
   const entity = useEntityName(page.parameter);
-  const switched = compact && page.parameter?.choices !== undefined;
   const [menu, setMenu] = useState<Menu>(null);
   const sentinel = useRef<HTMLDivElement>(null);
   const bar = useRef<HTMLFieldSetElement>(null);
@@ -763,13 +770,7 @@ export function FilterBar({
     };
   }, []);
 
-  if (
-    compact &&
-    shown.length === 0 &&
-    (page.parameter === null || switched) &&
-    trailing === undefined
-  )
-    return null;
+  if (compact && shown.length === 0 && trailing === undefined) return null;
   const opener = (name: string) => (open: boolean) => {
     // Its last value was unticked: the chip goes with its list.
     if (!open && off.includes(name)) refocus.current = () => add.current;
@@ -787,22 +788,8 @@ export function FilterBar({
       >
         <legend className="sr-only">Filters</legend>
         <span className="filter-bar-title mr-2" aria-hidden="true">
-          {page.title}
+          {entity === "" || entity === undefined ? page.title : entity}
         </span>
-        {page.parameter !== null && (
-          <span
-            className={`chip cursor-default hover:bg-state-hover ${switched ? "filter-bar-entity" : ""}`}
-          >
-            <span className="chip-k">{sentence(page.parameter.name)}</span>
-            <span
-              className="chip-v"
-              data-parameter
-              title={page.parameter.value}
-            >
-              {entity}
-            </span>
-          </span>
-        )}
         {shown.map((filter) =>
           filter.kind === "period" ? (
             <ChoiceChip
@@ -869,6 +856,7 @@ export function FilterBar({
             )}
           />
         )}
+        {views}
         {trailing !== undefined && (
           <span className="ml-auto flex min-w-0 items-center">{trailing}</span>
         )}

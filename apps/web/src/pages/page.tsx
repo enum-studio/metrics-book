@@ -326,6 +326,9 @@ export default function PageScreen() {
   const freshness = page.data.data_freshness;
   const clear =
     format === undefined && shared.filtered ? shared.clear : undefined;
+  const needed = declared.flatMap((filter) =>
+    filter.needed === undefined ? [] : [filter.name],
+  );
   const bar = (
     <FilterBar
       compact={format === undefined}
@@ -334,6 +337,18 @@ export default function PageScreen() {
       values={values}
       off={takenOff(declared, shared.search)}
       clear={clear}
+      views={
+        live &&
+        page.data.filters.length > 0 && (
+          <ViewTabs
+            key={path}
+            path={path}
+            filters={page.data.filters}
+            needed={needed}
+            steps={drawnSteps}
+          />
+        )
+      }
       trailing={
         live && freshness !== undefined && freshness.inputs.length > 0 ? (
           <FreshnessPill freshness={freshness} />
@@ -341,24 +356,8 @@ export default function PageScreen() {
       }
     />
   );
-  const needed = declared.flatMap((filter) =>
-    filter.needed === undefined ? [] : [filter.name],
-  );
-  // Below 640 the saved views and the filter chips share one sideways strip.
-  const controls = (
-    <div className="page-controls edge-strip">
-      {live && page.data.filters.length > 0 && (
-        <ViewTabs
-          key={path}
-          path={path}
-          filters={page.data.filters}
-          needed={needed}
-          steps={drawnSteps}
-        />
-      )}
-      {bar}
-    </div>
-  );
+  // Below 640 the filters and the saved views are one sideways strip.
+  const controls = <div className="page-controls edge-strip">{bar}</div>;
   // A person adds a block of the live page to their space as they see it;
   // the alert and record lists belong to their page, so they stay there.
   const addable =

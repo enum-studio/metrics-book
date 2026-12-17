@@ -296,6 +296,8 @@ const block = z
       });
   });
 const audience = z.union([z.literal("everyone"), z.array(name).min(1)]);
+/** A dimension as a query writes it. */
+const fieldName = z.string().regex(/^[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*$/u);
 const page = z
   .strictObject({
     path: name.refine(validPagePath),
@@ -324,6 +326,25 @@ const page = z
         dimension: name,
         dataset: name.nullable(),
         datasets: z.array(name),
+      })
+      .optional(),
+    /**
+     * What an entity page says of the open entity under its name, a tab's read
+     * from the page it belongs to: the dataset mb build found to hold every
+     * dimension, the status drawn as a chip, and the facts beside it.
+     */
+    header: z
+      .strictObject({
+        dataset: name,
+        status: fieldName.optional(),
+        facts: z
+          .array(
+            z.union([
+              z.strictObject({ dimension: fieldName, label: name }),
+              metric.extend({ label: name.optional() }),
+            ]),
+          )
+          .max(6),
       })
       .optional(),
     filters: z.array(name),
@@ -379,7 +400,11 @@ const page = z
       }),
     ),
   })
-  .refine((value) => (value.parameter === null) === (value.dimension === null));
+  .refine((value) => (value.parameter === null) === (value.dimension === null))
+  .refine(
+    (value) => value.header === undefined || value.parameter !== null,
+    "Only an entity page has a header",
+  );
 const field = z
   .strictObject({
     name,

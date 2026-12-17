@@ -10,7 +10,14 @@ import {
   trendRanges,
   type FilterSearch,
 } from "@metrics-book/charts/page-filters";
-import { mapDataset, mapQuery } from "@metrics-book/charts/page-queries";
+import {
+  HEADER_BLOCK,
+  headerDimensions,
+  headerLabel,
+  headerQuery,
+  mapDataset,
+  mapQuery,
+} from "@metrics-book/charts/page-queries";
 import {
   columnsOf,
   figureAql,
@@ -90,6 +97,8 @@ import type { Ui } from "./ui.js";
 import type { GuideJob, GuideSection, PageAnswer } from "./pages.js";
 import type { QueryAnswer, QueryService } from "./query.js";
 import { ALERTS_PART } from "./alert-names.js";
+import { pageExportPeriods } from "./page-export-periods.js";
+import { withHeaderMetrics } from "./page-metric-names.js";
 import type { PageRead } from "./page-read.js";
 import type { Logger } from "../log.js";
 import { unstoredQuery } from "./query-unstored.js";
@@ -118,6 +127,11 @@ const cell = (value: unknown): string => {
     .replaceAll("|", "\\|")
     .replaceAll(/[\r\n]+/g, " ");
 };
+// Warehouse text in a heading or fact must never introduce Markdown or HTML.
+const headerValue = (value: unknown) =>
+  typeof value === "string"
+    ? value.replaceAll(/[\r\n]+/g, " ").replaceAll(/[\\`*_~[\]<>|&]/gu, "\\$&")
+    : cell(value);
 const recordKey = (value: unknown): string | null => {
   if (value === null || value === undefined) return null;
   if (
@@ -307,7 +321,11 @@ const hintText = (hint: string) =>
     .map((line) => `> ${line}`.trimEnd())
     .join("\n");
 export function renderPageMarkdown(
-  page: Pick<PageAnswer, "title" | "subtitle"> & { hint?: string },
+  page: Pick<PageAnswer, "title" | "subtitle"> & {
+    hint?: string;
+    /** An entity page's header, on one line under the title as on the screen. */
+    facts?: string;
+  },
   filters: string,
   sections: { title?: string; hint?: string; blocks: string[] }[],
   metrics: Map<string, Definition>,
@@ -318,6 +336,7 @@ export function renderPageMarkdown(
   return (
     [
       `# ${page.title}`,
+      page.facts ?? "",
       page.subtitle,
       page.hint ?? "",
       filters,
@@ -698,6 +717,9 @@ export function createPageMarkdown(deps: Deps) {
             // a table, map or pivot: every other answer is read once and not
             // stored, as Markdown's own queries are.
             figuresOnly: true,
+            // The screen reads entity details outside the selected period.
+            // Markdown reads them separately under the export's bounds.
+            skipHeader: true,
             // Only the alerts blocks Markdown writes.
             alerts: (block) => {
               const [section, index] = block.split(".").map(Number);
@@ -709,6 +731,7 @@ export function createPageMarkdown(deps: Deps) {
               );
             },
             stores: ({ block }) => {
+              if (block === HEADER_BLOCK) return false;
               const [section, index] = block.split(".").map(Number);
               const entry = page.sections[section ?? -1]?.blocks[index ?? -1];
               if (entry === undefined) return true;
@@ -2249,6 +2272,9 @@ export function createPageMarkdown(deps: Deps) {
       }[];
       names?: StoredNames;
     } | null;
+    /** A refusal of one thing the page reads, which leaves the rest standing. */
+    const notShown = (error: unknown) =>
+      locked(error) || refusedBlock(error) || (!anonymous && refusal(error));
     async function readBlock(block: CatalogBlock): Promise<Rendered> {
       reserve();
       const entry = Object.entries(block)[0];
@@ -2356,6 +2382,102 @@ export function createPageMarkdown(deps: Deps) {
         throw error;
       }
     }
+    /**
+     * An entity page's header as the screen draws it: the entity's name, and
+     * its facts in one line, limited to the export's filters and periods. What is
+     * refused is left out or said of one fact alone, as a block's refusal is,
+     * and the page keeps its own title.
+     */
+    async function headerText(): Promise<{ name?: string; facts?: string }> {
+      const { header } = page;
+      if (header === undefined || !entity) return {};
+      const dimensions = headerDimensions(header);
+      const label = headerLabel(header, entity);
+      try {
+        const pins = await pageExportPeriods(
+          principal,
+          {
+            getMetric: (_as, { name }) => {
+              const split = name.indexOf(".");
+              return metric({
+                dataset: name.slice(0, split),
+                metric: name.slice(split + 1),
+              });
+            },
+            getDataset: (as, request) =>
+              read(() => deps.catalog.getDataset(as, request)),
+          },
+          withHeaderMetrics(page.sections, header),
+          [applied.range, ...(applied.comparison ? [applied.comparison] : [])],
+          [],
+        );
+        const answer = await query({
+          dataset: header.dataset,
+          ...headerQuery(entity.dimension, label, dimensions),
+          input: {
+            ...input,
+            conditions: [
+              ...input.conditions,
+              ...pins
+                .filter(({ dataset }) => dataset === header.dataset)
+                .map(({ condition }) => ({ expr: condition })),
+            ],
+          },
+        });
+        const { fields, records } = answer.result;
+        const shown = (alias: string) => {
+          const values = new Set(
+            records.map((row) => headerValue(row[fields.indexOf(alias)])),
+          );
+          const tag = answer.masked_fields?.find(
+            ({ field }) => field === alias,
+          )?.tag;
+          const [first = ""] = values;
+          const value = values.size > 1 ? "several" : first || "none";
+          return tag === undefined
+            ? value
+            : `${value} (masked for you by the policy tag ${headerValue(tag)})`;
+        };
+        // No row says nothing of the entity: the reader may not see it.
+        const said = (dimension: string, words: string) =>
+          records.length === 0
+            ? ""
+            : `${words}: ${shown(`value_${String(dimensions.indexOf(dimension))}`)}.`;
+        const measured = async (fact: { metric: string; dataset: string }) => {
+          try {
+            return headerValue(await value(fact, applied.range));
+          } catch (error) {
+            if (refusedBlock(error)) return "not visible to you";
+            if (notShown(error)) return "not available right now";
+            throw error;
+          }
+        };
+        const words = await mapReads(header.facts, async (fact) =>
+          "dimension" in fact
+            ? said(fact.dimension, headerValue(fact.label))
+            : `${headerValue(fact.label ?? fact.metric)}: ${await measured(fact)}.`,
+        );
+        if (header.status !== undefined)
+          words.unshift(said(header.status, "Status"));
+        // A title names one entity: a masked name, or two of them, is none.
+        const names = new Set(
+          label === null ||
+            answer.masked_fields?.some(({ field }) => field === "entity_name")
+            ? []
+            : records.map((row) =>
+                headerValue(row[fields.indexOf("entity_name")]),
+              ),
+        );
+        const [name = ""] = names.size === 1 ? names : [];
+        return {
+          ...(name !== "" && { name }),
+          facts: words.filter((each) => each !== "").join(" "),
+        };
+      } catch (error) {
+        if (notShown(error)) return {};
+        throw error;
+      }
+    }
     // Every block is read before any is kept, and they are kept in page
     // order, so the text, the definitions and a failure are the ones a read
     // of one block after another gives.
@@ -2373,9 +2495,14 @@ export function createPageMarkdown(deps: Deps) {
             ),
           ),
         );
+    const top = await headerText().then(
+      (text) => ({ text }),
+      (error: unknown) => ({ error }),
+    );
     if (settled !== null) await Promise.all(settled.flat());
     // Every block has its answers: what the read still runs, nothing reads.
     shared?.stop();
+    if ("error" in top) throw top.error;
     const pageHint = await keptHint(page.hint);
     const sections = [];
     for (const [at, section] of page.sections.entries()) {
@@ -2416,7 +2543,15 @@ export function createPageMarkdown(deps: Deps) {
       ...(entity ? [`${entity.name}: ${parameter ?? entity.value}.`] : []),
     ].join(" ");
     const markdown = renderPageMarkdown(
-      { title: page.title, subtitle: page.subtitle, hint: pageHint },
+      {
+        title:
+          top.text.name === undefined
+            ? page.title
+            : `${page.title}: ${top.text.name}`,
+        ...(top.text.facts !== undefined && { facts: top.text.facts }),
+        subtitle: page.subtitle,
+        hint: pageHint,
+      },
       words,
       sections,
       metrics,

@@ -43550,6 +43550,55 @@
                       },
                       "type": "array"
                     },
+                    "header": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "dataset": {
+                          "type": "string"
+                        },
+                        "facts": {
+                          "items": {
+                            "anyOf": [
+                              {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "dimension": {
+                                    "type": "string"
+                                  },
+                                  "label": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": ["dimension"],
+                                "type": "object"
+                              },
+                              {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "dataset": {
+                                    "type": "string"
+                                  },
+                                  "label": {
+                                    "type": "string"
+                                  },
+                                  "metric": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": ["metric", "dataset"],
+                                "type": "object"
+                              }
+                            ]
+                          },
+                          "type": "array"
+                        },
+                        "status": {
+                          "type": "string"
+                        }
+                      },
+                      "required": ["dataset", "facts"],
+                      "type": "object"
+                    },
                     "hint": {
                       "type": "string"
                     },
@@ -43566,6 +43615,19 @@
                     "layout": {
                       "const": "fill",
                       "type": "string"
+                    },
+                    "list": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "path": {
+                          "type": "string"
+                        },
+                        "title": {
+                          "type": "string"
+                        }
+                      },
+                      "required": ["path", "title"],
+                      "type": "object"
                     },
                     "metric_descriptors": {
                       "additionalProperties": false,

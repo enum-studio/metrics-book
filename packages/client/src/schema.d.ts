@@ -23495,12 +23495,31 @@ export interface operations {
               show?: "always";
             }[];
             filters: string[];
+            header?: {
+              dataset: string;
+              facts: (
+                | {
+                    dimension: string;
+                    label?: string;
+                  }
+                | {
+                    dataset: string;
+                    label?: string;
+                    metric: string;
+                  }
+              )[];
+              status?: string;
+            };
             hint?: string;
             /** @enum {string} */
             kind: "dashboard" | "guide";
             labels?: string[];
             /** @constant */
             layout?: "fill";
+            list?: {
+              path: string;
+              title: string;
+            };
             metric_descriptors?: {
               items: {
                 [key: string]: {

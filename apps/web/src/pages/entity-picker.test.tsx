@@ -85,6 +85,7 @@ const rows = () => [
 const texts = () => rows().map((row) => row.textContent);
 const switcher = () =>
   document.querySelector<HTMLButtonElement>("[data-entity-switcher]");
+const heading = () => document.querySelector("h1")?.textContent;
 const field = () => {
   const found = document.querySelector<HTMLInputElement>(".pop-search");
   if (found === null) throw new Error("No search field");
@@ -125,8 +126,11 @@ it("offers the entities by name at the page's own path, and opens the one picked
   expect(router.latestLocation.pathname).toBe("/pages/sales/P-1");
   expect(router.latestLocation.search).toEqual({ period: "last_month" });
   // The page now reads as the entity's name, with its key behind it.
-  expect(switcher()?.textContent).toBe("PartnerAlder Gym");
-  expect(switcher()?.title).toBe("P-1");
+  expect(heading()).toBe("Alder Gym");
+  expect(document.querySelector("h1")?.title).toBe("P-1");
+  expect(document.querySelector(".page-crumb")?.textContent).toBe(
+    "Partner details",
+  );
   expect(lastEntity(TEMPLATE, "viewer")).toBe("P-1");
 });
 
@@ -173,9 +177,11 @@ it("reads no entity until the switcher opens, then switches by keyboard and keep
   const list = client.getQueryCache().find(entitiesQuery(CHOOSING));
   expect(list).toBeUndefined();
   // Opened from a link, it reads the one name, once the page is idle.
-  expect(switcher()?.textContent).toBe("Partner");
+  // The key stands in for the name until then.
+  expect(heading()).toBe("P-1");
+  expect(switcher()?.ariaLabel).toBe("Partner");
   await vi.waitFor(() => {
-    expect(switcher()?.textContent).toBe("PartnerAlder Gym");
+    expect(heading()).toBe("Alder Gym");
   });
   expect(
     asked.filter(({ url }) => url.endsWith("/api/v1/query")),
@@ -211,9 +217,7 @@ it("keeps naming the key where the reader may list no entity", async () => {
     }),
   );
   expect(switcher()).toBeNull();
-  expect(document.querySelector("[data-parameter-title]")?.textContent).toBe(
-    "Partner: P-1",
-  );
+  expect(heading()).toBe("P-1");
   close();
   await openAt(
     "/pages/sales/[partner]",
@@ -273,7 +277,8 @@ it("shows the key where the name cannot be read", async () => {
   reply = () => ({ error: "unavailable" });
   await openAt("/pages/sales/P-1", seed(SEEDS));
   await vi.waitFor(() => {
-    expect(switcher()?.textContent).toBe("PartnerP-1");
+    expect(asked.some(({ url }) => url.endsWith("/api/v1/query"))).toBe(true);
+    expect(heading()).toBe("P-1");
   });
 });
 
