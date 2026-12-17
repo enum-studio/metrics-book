@@ -147,6 +147,12 @@ def budget_api():
                         "old": None,
                         "new": item["fields"]["value"],
                         "change": "new",
+                        # The api marks an item it wrote as a backfill.
+                        **(
+                            {"backfill": True}
+                            if payload.get("backfill") and item["attach_from"] < "2500"
+                            else {}
+                        ),
                     }
                     for index, item in enumerate(payload["items"])
                 ]
@@ -682,7 +688,7 @@ def test_a_write_that_replaces_nothing_does_not_ask_to(budget_api) -> None:
     assert "replace" not in requests[0][2]
 
 
-def test_backfill_is_sent_only_when_asked_and_marks_the_closed_periods_it_fills(
+def test_backfill_is_sent_only_when_asked_and_shows_the_periods_the_api_marks(
     budget_api,
 ) -> None:
     arguments = [
@@ -702,7 +708,7 @@ def test_backfill_is_sent_only_when_asked_and_marks_the_closed_periods_it_fills(
     assert [change["backfill"] for change in document["changes"]] == [True, True]
 
 
-def test_backfill_leaves_a_period_that_is_still_open_unmarked(budget_api) -> None:
+def test_backfill_leaves_a_period_the_api_did_not_mark_unmarked(budget_api) -> None:
     with budget_api() as (origin, _):
         result = CliRunner().invoke(
             app,

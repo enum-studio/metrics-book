@@ -12451,16 +12451,25 @@ Extends "Period records and budget owners". The decision is in
 target". Migration `0141_record_budget_backfill`.
 
 - **The boundary.** Closed targets stay immutable (rule 15). A backfill only
-  adds a first record to a closed period that holds no live record; it cannot
-  edit, hide or replace one. Postgres refuses the rest as
-  `records.period_closed_has_target` or `records.period_closed`.
+  adds records to a closed period in which the metric holds no live record at
+  all; it cannot edit, hide or replace one, and it cannot add a split value
+  beside a closed split target (the period's total would move). Postgres
+  refuses the rest as `records.period_closed_has_target` or
+  `records.period_closed`. Records the same transaction wrote do not count, so
+  one batch fills an empty period with a whole set of split values. The
+  trigger tells them apart by the writer of the row, not by anything a caller
+  can set: a row is ours when its transaction is still in progress and the row
+  is visible to us. A record that a concurrent backfill is still writing is
+  invisible until it commits and is serialised by the metric's advisory lock.
 - **One switch, one owner (rule 3).** The two record triggers skip the closed
   check only while the transaction-local setting `metrics_book.record_backfill`
   is `on`. `record_apply_unchecked`, a security definer function `api_rw` can
   reach only through `record_apply`, sets it from the decision inputs it is
   given, for a person on an owner-edited period type, and resets it after the
-  record's version. `api_rw` holds no insert grant on a record table, so a
-  value it sets itself reaches no write.
+  record's version. `api_rw` reaches `record_apply_unchecked` through
+  `record_apply`, `record_budget_set` and `alert_follow_up_explain`, and holds
+  no insert grant on a record table, so a value it sets itself reaches no
+  write.
 - **Who (rules 5 and 14).** The api asks Cerbos the `backfill` action of the
   record type, not `write`, for each item of a closed period, and refuses with
   the audited denial when the allow names no owner or admin role. The shipped
@@ -12474,6 +12483,12 @@ target". Migration `0141_record_budget_backfill`.
   as it would under `write` to someone allowed to backfill. A project that
   keeps backfill for admin alone but lets owners write open periods is
   unaffected by the second.
+- **Another plan source.** The gap check reads `record` rows only. A project
+  that also supplies a plan for closed months through git or a pipeline would
+  see that plan replaced by a backfilled record, which moves a closed period's
+  number (rule 15) without `expected_changes`. Such a project backfills only
+  where no other source covers the period, and a person says so in the pull
+  request. Postgres cannot see another source.
 - **Tests.** `record-backfill_security_test.ts` (Postgres, no api),
   `budget-backfill_security_test.ts` (the shipped Cerbos policy, the batch and
   the audit) and the `RecordTypeWriters` Cerbos suite.

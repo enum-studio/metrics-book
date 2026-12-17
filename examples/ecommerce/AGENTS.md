@@ -155,8 +155,11 @@ on the API and shows old and new values without changing records.
 `--backfill` sets periods that already closed and hold no target, so a project
 that starts using targets mid-year fills its past months, as totals or splits
 and at any grain, in the same all-or-none batches. It changes nothing that
-exists: a closed period that already has a target refuses the whole batch with
-`records.period_closed_has_target`, naming the record and the item, and
+exists: a closed period in which the metric holds any target, even a split
+value beside the one you add, refuses the whole batch with
+`records.period_closed_has_target`, naming the record and the item (a quarter
+or year that started before this month is refused when any month in it holds
+a target), and
 `--replace` still refuses closed targets. Without `--backfill` a closed period
 is `records.period_closed`, whose suggestion names the flag. The write is
 decided by Cerbos as the `backfill` action of the record type, which the
@@ -164,6 +167,8 @@ shipped `record_type.yaml` gives the metric's budget owners and admin; remove it
 from `budget_owner_write` to keep backfill for admin alone, and run
 `mb access policies sync --dry-run` for the current policies. Each item's audit
 row carries `backfill: true`, and `--dry-run` marks the periods it would fill.
+Backfill only where no other plan source (a file in git, a pipeline) covers the
+period: the check sees records alone, and the record would replace that plan.
 `mb budgets list <metric> [--year 2027] --json` reads live records and names
 whether each period is a total or split by a dimension. `mb budgets owners`
 names the people and roles that may set the metric's budget.

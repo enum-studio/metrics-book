@@ -144,6 +144,8 @@ export type BudgetChange = Omit<BudgetItem, "fields"> &
     old: string | null;
     new: string;
     change: "new" | "changed" | "unchanged";
+    /** True when Postgres wrote the item as a backfill of a closed period. */
+    backfill?: boolean;
   };
 /** A record at another grain that a batch replaced: hidden, its history kept. */
 export type BudgetReplaced = Omit<BudgetItem, "fields"> & {

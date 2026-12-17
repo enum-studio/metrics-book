@@ -10,7 +10,7 @@ import calendar
 import csv
 import re
 import unicodedata
-from datetime import UTC, date, datetime, timedelta
+from datetime import date, timedelta
 from pathlib import Path
 from typing import Annotated
 
@@ -404,11 +404,6 @@ def period_label(start: str, grain: str) -> str:
     return start if grain == "day" else start[:7]
 
 
-def first_of_this_month() -> str:
-    """The first day of the current UTC month: a period before it is closed."""
-    return datetime.now(UTC).date().replace(day=1).isoformat()
-
-
 def budget_diff(data: JsonObject) -> str:
     changes = data["changes"]
     assert isinstance(changes, list)
@@ -505,8 +500,11 @@ def set_budgets(
     its days, or the days back into a month:
     mb budgets set number_of_orders --file june_by_day.csv --replace --dry-run
     A period that starts before the current month is closed, and is refused
-    unless --backfill fills it. Backfill sets a closed period that has no
-    target and never changes one that has, so closed targets stay as they were.
+    unless --backfill fills it. Backfill sets a closed period in which the
+    metric has no target and never changes or adds to one that has (a split
+    value beside a closed one is refused, and so is a quarter or year when any
+    month in it has a target), so closed targets stay as they were. Backfill
+    only where no other plan source covers the period.
     It needs the backfill action the project's policies give the metric's
     budget owners and admin, and every item is audited as a backfill:
     mb budgets set number_of_orders --file past.csv --backfill --dry-run
@@ -564,8 +562,6 @@ def set_budgets(
             str(change["attach_from"]), str(change["attach_grain"])
         )
         change["value"] = change["new"]
-        if backfill and str(change["attach_from"]) < first_of_this_month():
-            change["backfill"] = True
     emit(
         "budgets set",
         Result(details=dict(reply.data)),

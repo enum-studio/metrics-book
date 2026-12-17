@@ -109,6 +109,8 @@ export const budgetChange = budgetItem.omit({ fields: true }).extend({
   old: z.string().nullable(),
   new: z.string(),
   change: z.enum(["new", "changed", "unchanged"]),
+  /** Present and true when the item filled a closed period as a backfill. */
+  backfill: z.boolean().optional(),
 });
 
 /** A budget at another grain the batch replaced, with the value it held. */

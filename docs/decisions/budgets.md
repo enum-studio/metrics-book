@@ -104,6 +104,20 @@ shown against a target, and the plan mart gains rows for those periods only.
   and its suggestion names the flag. With it, an item for a closed period that
   already has a target refuses the batch as `records.period_closed_has_target`,
   and an item for an open period is written as always.
+- **No target at all.** Any live record of the metric in the closed period
+  holds it: a total, a split value, even the same split dimension on another
+  value. Adding a value beside a closed split target would move the plan
+  mart's total for that period, so it is refused as
+  `records.period_closed_has_target`. A quarter or year that started before the
+  current month counts as closed, and is refused when any month in it holds a
+  target: Q4 is refused when December has one. The records one batch writes do
+  not hold the period against each other, so a whole set of split values fills
+  an empty period in one call.
+- **One plan source per period.** The gap check sees only `record` rows. A
+  project that also supplies plan numbers for closed months another way (a
+  file in git, a pipeline) would have that shown plan replaced by the record,
+  so it backfills only where no other source covers the period. `--dry-run`
+  does not warn about this yet.
 - **Postgres decides (rule 3).** `record_apply_unchecked` is the only code that
   turns the transaction-local setting `metrics_book.record_backfill` on, for
   one record's two inserts, and only for a person on an owner-edited period

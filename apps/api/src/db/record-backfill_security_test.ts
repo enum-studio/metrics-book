@@ -33,6 +33,8 @@ const NAMES = [
   "existing",
   "overlap",
   "split",
+  "batch",
+  "race",
   "reset",
   "audit",
   "service",
@@ -41,7 +43,10 @@ const NAMES = [
 const BUDGET = budgetType(
   NAMES.map((name) => ({ metric: metricOf(name), dataset: "orders" })),
 );
-BUDGET.split_by = { [metricOf("split")]: ["country"] };
+BUDGET.split_by = {
+  [metricOf("split")]: ["country"],
+  [metricOf("batch")]: ["country"],
+};
 
 let writer: RecordWriter;
 
@@ -220,15 +225,109 @@ describe("backfill of a closed period with no target", () => {
         apply("create", metric, { period }, inputs(metric, true)),
       ).resolves.toMatchObject({ version: 1 });
     const split = metricOf("split");
-    for (const country of ["DK", "SE"])
-      await expect(
+    await expect(
+      apply(
+        "create",
+        split,
+        { period: closedMonth(4), narrow: { country: "DK" } },
+        inputs(split, true),
+      ),
+    ).resolves.toMatchObject({ version: 1 });
+  });
+
+  it("refuses a second split value beside a closed split target: the month's total would move", async () => {
+    const metric = metricOf("split");
+    const period = closedMonth(7);
+    const first = await writtenBefore(metric, period, { country: "SE" });
+    expect(
+      await refusal(
         apply(
           "create",
-          split,
-          { period: closedMonth(4), narrow: { country } },
-          inputs(split, true),
+          metric,
+          { period, narrow: { country: "DK" } },
+          inputs(metric, true),
         ),
-      ).resolves.toMatchObject({ version: 1 });
+      ),
+    ).toEqual({
+      code: "records.period_closed_has_target",
+      field: "attach_from",
+      value: first,
+    });
+    // The same value again and a total beside it are refused alike.
+    for (const target of [{ period, narrow: { country: "SE" } }, { period }])
+      expect(
+        (await refusal(apply("create", metric, target, inputs(metric, true))))
+          .code,
+      ).toBe("records.period_closed_has_target");
+  });
+
+  it("fills an empty closed period with a whole set of split values in one transaction", async () => {
+    const metric = metricOf("batch");
+    const period = closedMonth(8);
+    const client = await api.connect();
+    try {
+      await client.query("begin isolation level read committed");
+      for (const country of ["DK", "SE", "NO"])
+        await client.query(
+          `select record_apply('person',$1,'{finance_budget_owner}','browser',null,'session',$2,$3,'allow','create','budget',null,$4,$5,$6)`,
+          [
+            writer.id,
+            writer.session,
+            randomUUID(),
+            JSON.stringify({
+              attach_metric: metric,
+              attach_grain: period.grain,
+              attach_from: period.from,
+              attach_to: period.to,
+              narrow: { country },
+            }),
+            JSON.stringify({ value: 5 }),
+            JSON.stringify(inputs(metric, true)),
+          ],
+        );
+      await client.query("commit");
+    } finally {
+      client.release();
+    }
+    const { rows } = await admin.query<{ count: string }>(
+      "select count(*) from record where attach_metric=$1",
+      [metric],
+    );
+    expect(rows[0]?.count).toBe("3");
+    // A later backfill of the same period, a new transaction, is refused.
+    expect(
+      (
+        await refusal(
+          apply(
+            "create",
+            metric,
+            { period, narrow: { country: "FI" } },
+            inputs(metric, true),
+          ),
+        )
+      ).code,
+    ).toBe("records.period_closed_has_target");
+  });
+
+  it("lets only one of two concurrent backfills of the same period win", async () => {
+    const metric = metricOf("race");
+    const period = closedMonth(9);
+    const results = await Promise.all(
+      [0, 1].map(() =>
+        apply("create", metric, { period }, inputs(metric, true)).then(
+          () => "written",
+          (caught: unknown) => {
+            const error = caught as { code?: string; detail?: string };
+            expect(error.code).toBe(REFUSED);
+            return (JSON.parse(error.detail ?? "{}") as { code: string }).code;
+          },
+        ),
+      ),
+    );
+    expect(results.sort()).toEqual([
+      "records.period_closed_has_target",
+      "written",
+    ]);
   });
 
   it("leaves no setting behind: the next write in the same transaction is refused as before", async () => {

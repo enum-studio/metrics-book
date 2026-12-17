@@ -16,6 +16,7 @@ declare
   split_dimension text;
   holder_dimension text;
   holder_period text;
+  holder_ours boolean;
   allowed jsonb;
   backfilling boolean=coalesce(pg_catalog.current_setting('metrics_book.record_backfill',true),'')='on';
 begin
@@ -146,7 +147,7 @@ begin
         'rule','the last day of the '||new.attach_grain||' from '||new.attach_from||': '||((period_start+unit)::date-1));
     elsif new.attach_from<closed_before and not backfilling then
       problem=pg_catalog.jsonb_build_object('code','records.period_closed','field','attach_from','value',closed_before,
-        'rule','a period starting on or after '||closed_before||', the first day of the current month');
+        'rule','a period starting on or after '||closed_before||', the first day of the current month: a quarter or year that started earlier is closed too');
     elsif pg_catalog.current_setting('transaction_isolation')<>'read committed' then
       -- The lookup below must see every committed period, which a snapshot
       -- older than the lock hides. SERIALIZABLE does not fail an overlapping
@@ -207,12 +208,26 @@ begin
           problem=pg_catalog.jsonb_build_object('code','records.period_taken','field','attach_from','value',holder.id,
             'rule','one record per metric, period and split value: '||holder_period);
         end if;
-        -- A backfill fills a closed period that has no target. One that does
-        -- is a closed target, which no route changes.
-        if backfilling and new.attach_from<closed_before
-          and problem->>'code' in ('records.period_taken','records.period_overlaps') then
-          problem=pg_catalog.jsonb_build_object('code','records.period_closed_has_target','field','attach_from',
-            'value',holder.id,'rule','a closed period with no target to fill: '||holder_period);
+        -- A backfill fills a closed period that has no target at all. Any live
+        -- record of the metric in that period, a total or a split value, even
+        -- the same split dimension on another value, is a closed target, which
+        -- no route changes or adds to: it would move the plan mart's number for
+        -- a period that is closed. Records this same transaction wrote hold the
+        -- period only for the rest of one batch, so a whole set of split values
+        -- fills an empty period together. A row is ours when its writer is
+        -- still in progress and visible to us: only this transaction (or one of
+        -- its savepoints) writes rows nobody else can see. The caller cannot
+        -- forge that, unlike a setting or an audit row.
+        if backfilling and new.attach_from<closed_before then
+          select pg_catalog.pg_xact_status(
+              (((pg_catalog.pg_current_xact_id()::text::bigint>>32)<<32)|r.xmin::text::bigint)::text::xid8)='in progress'
+            into holder_ours from public.record r where r.id=holder.id;
+          if not coalesce(holder_ours,false) then
+            problem=pg_catalog.jsonb_build_object('code','records.period_closed_has_target','field','attach_from',
+              'value',holder.id,'rule','a closed period with no target to fill: a quarter or year that started '
+                ||'before this month is closed, and holds a target when any month in it does, so a backfill of '
+                ||'it is refused: '||holder_period);
+          end if;
         end if;
         exit when problem is not null;
       end loop;
@@ -242,7 +257,7 @@ begin
         'value',new.record_id,'rule','a closed period with no target to fill: record '||new.record_id||' holds it'));
     elsif not backfilling then
       perform public.record_refuse(pg_catalog.jsonb_build_object('code','records.period_closed','field','attach_from',
-        'value',closed_before,'rule','a period starting on or after '||closed_before||', the first day of the current month'));
+        'value',closed_before,'rule','a period starting on or after '||closed_before||', the first day of the current month: a quarter or year that started earlier is closed too'));
     end if;
   end if;
   -- A hide copies fields its type may since have outgrown; it adds no value to check.
@@ -382,6 +397,7 @@ begin
   insert into public.record_version(record_id,version,fields,hidden,author)
   values(existing.id,next_version,fields,operation='hide',principal_id);
   perform pg_catalog.set_config('metrics_book.record_backfill','off',true);
-  return pg_catalog.jsonb_build_object('id',existing.id,'version',next_version);
+  return pg_catalog.jsonb_build_object('id',existing.id,'version',next_version)
+    ||case when backfill then pg_catalog.jsonb_build_object('backfill',true) else '{}'::jsonb end;
 end $$;
 revoke all on function public.record_apply_unchecked(text,text,text[],text,text,text,text,uuid,text,text,text,uuid,jsonb,jsonb,jsonb) from public;

@@ -115,6 +115,11 @@ describe("with the backfill flag", () => {
     );
     expect(answer.counts).toMatchObject({ new: 2, total: 2 });
     expect(await fixture.count()).toBe(before + 2);
+    // Postgres marks the item it wrote as a backfill, and only that one.
+    expect(answer.changes?.map((change) => change.backfill)).toEqual([
+      true,
+      undefined,
+    ]);
   });
 
   it("shows a viewer no such action and writes nothing", async () => {

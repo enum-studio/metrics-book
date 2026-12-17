@@ -5050,6 +5050,7 @@ export interface operations {
               attach_metric: string;
               /** Format: date */
               attach_to: string;
+              backfill?: boolean;
               /** @enum {string} */
               change: "new" | "changed" | "unchanged";
               id: string;
@@ -5103,6 +5104,7 @@ export interface operations {
               attach_metric: string;
               /** Format: date */
               attach_to: string;
+              backfill?: boolean;
               /** @enum {string} */
               change: "new" | "changed" | "unchanged";
               id: string;
