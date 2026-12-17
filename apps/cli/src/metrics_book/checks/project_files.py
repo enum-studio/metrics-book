@@ -141,12 +141,21 @@ def pipeline_settings_findings(home: Path) -> list[dict[str, object]]:
     return []
 
 
+def _unborn(home: Path) -> bool:
+    """Whether HEAD names a branch with no commit yet. Any other trouble with
+    HEAD, or with git itself, is left to the next git command, which refuses."""
+    try:
+        branch = git(home, "symbolic-ref", "--quiet", "HEAD").decode().strip()
+    except RefusalError:
+        return False  # a detached HEAD, which names a commit
+    refs = git(home, "for-each-ref", "--format=%(refname)", branch).decode().split()
+    return branch not in refs
+
+
 def record_publish_findings(home: Path) -> list[dict[str, object]]:
     if not any((parent / ".git").exists() for parent in (home, *home.parents)):
         return []
-    try:
-        git(home, "rev-parse", "--verify", "--quiet", "HEAD^{commit}")
-    except RefusalError:
+    if _unborn(home):
         # No commit yet, as mb init leaves a project when Git has no identity
         # to commit as: nothing was ever published.
         return []

@@ -27,6 +27,16 @@ def git_common_directory(root: Path) -> Path:
 NAMED_BASE = "refs/worktree/changes-base"
 
 
+def unborn(git: Callable[..., str]) -> bool:
+    """Whether HEAD names a branch with no commit yet. Any other trouble with
+    HEAD is left to the next git command, which fails on it."""
+    try:
+        branch = git("symbolic-ref", "--quiet", "HEAD").strip()
+    except ChangesError:
+        return False  # a detached HEAD, which names a commit
+    return branch not in git("for-each-ref", "--format=%(refname)", branch).split()
+
+
 def change_base(git: Callable[..., str]) -> str:
     """The commit a change is measured from, by running `git` in the checkout.
 
@@ -48,9 +58,7 @@ def change_base(git: Callable[..., str]) -> str:
     """
     if git("for-each-ref", "--format=%(refname)", NAMED_BASE).strip():
         return git("rev-parse", "--verify", f"{NAMED_BASE}^{{commit}}").strip()
-    try:
-        git("rev-parse", "--verify", "--quiet", "HEAD^{commit}")
-    except ChangesError:
+    if unborn(git):
         return git("hash-object", "-t", "tree", "/dev/null").strip()
     on_main = (
         not git("branch", "--show-current").strip()

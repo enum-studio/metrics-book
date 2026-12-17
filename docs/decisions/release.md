@@ -2,8 +2,13 @@
 
 These are the Phase 10 release decisions. The release workflow and packaging are implemented; the first public release has not shipped.
 
-Before tagging the merge commit, run `uv run python apps/cli/scripts/release.py verify <version>`.
-It runs `uv run --frozen mb check --all --json`, then `uv run --frozen pytest stack/e2e -q -n 4 --dist loadgroup`, stopping at a failure.
+Before tagging the merge commit, three things pass on that commit:
+
+1. `uv run python apps/cli/scripts/release.py verify <version>`, which checks that every version source names the version.
+2. `release_dry_run.py --version <version>`, which builds the release (A light dry run, below).
+3. The targeted VM runs, through `stack/dev/test-vm.sh proof`: every `*_security_test` file of the areas the release changed since the previous tag (`git diff --name-only v<previous>..HEAD`), with pytest or Vitest as the file is, and `stack/runner/tests/jobs/incremental_chain_security_test.py` (The incremental sequence before each release, below).
+
+No full suite runs at a release. `release.py verify --heavy` runs one when a maintainer asks for it: `uv run --frozen mb check --all --json`, then `uv run --frozen pytest stack/e2e -q -n 4 --dist loadgroup`, stopping at a failure.
 Both use `release_proof_environment()` with `MB_TEST_ROTATION=all`,
 `MB_WARNING_SWEEP=full` and `MB_E2E_UPGRADES=full`. Runner, CLI, monitoring,
 stack, api, web and e2e suites inherit that environment. JSON reports
@@ -14,19 +19,19 @@ E2e runs outside `mb check` because the full release proof can exceed its delibe
 
 ## A light dry run
 
-**`release_dry_run.py` builds and checks the release and runs no test suite.** It proves the registry, the builder, both images with their attestations and signatures, the wheel and sdist with `mb check` in a new project, both npm packages and the docs archive. Its `--heavy` flag first runs `verify_heavy_proofs`, as `release.py verify` does. On 17 December 2026 the 0.5.19 dry run spent over 40 minutes in `mb check --all` and the end-to-end suite before building anything, and Martin ruled full suites out of a release: a release gets the targeted VM runs this file names, and the build-only dry run took under 8 minutes on the test VM.
+**`release_dry_run.py` builds and checks the release and runs no test suite.** It proves the registry, the builder, both images with their attestations and signatures, the wheel and sdist with `mb check` in a new project, both npm packages and the docs archive. Its `--heavy` flag first runs `verify_heavy_proofs`, as `release.py verify --heavy` does. On 17 December 2026 the 0.5.19 dry run spent over 40 minutes in `mb check --all` and the end-to-end suite before building anything, and Martin ruled full suites out of a release: a release gets the targeted VM runs named at the top of this file, and the build-only dry run took under 8 minutes on the test VM.
 
 Stops being right when a full suite runs before every tag.
 
 ## The incremental sequence before each release
 
-**Run `uv run pytest stack/runner/tests/jobs/incremental_chain_security_test.py` on the test VM before each release, on the commit to be tagged.** It takes one project with incremental models through real chains, from a first build to a rebuild of everything, and after each one reads the mart as two people through the api, Cerbos and anfra. On 15 December 2026 a release passed every test and locked a live project's columns on the second run of its incremental models: only a person's query showed it, and no test made one after a second chain. `release.py verify` runs the file as it runs every security test; this names it for a release that gets a targeted VM run instead. Its short test, three chains, also runs in `mb check` for a change to the chain, transform, the lineage step or its rules, publish, the DuckDB warehouse or the dbt macros `mb init` writes (`INCREMENTAL_SOURCES` in `apps/cli/src/metrics_book/checks/light.py`).
+**Run `uv run pytest stack/runner/tests/jobs/incremental_chain_security_test.py` on the test VM before each release, on the commit to be tagged.** It takes one project with incremental models through real chains, from a first build to a rebuild of everything, and after each one reads the mart as two people through the api, Cerbos and anfra. On 15 December 2026 a release passed every test and locked a live project's columns on the second run of its incremental models: only a person's query showed it, and no test made one after a second chain. It is named because the release's changed areas may not include the chain, and `release.py verify --heavy`, which runs it with every security test, runs only on request. Its short test, three chains, also runs in `mb check` for a change to the chain, transform, the lineage step or its rules, publish, the DuckDB warehouse or the dbt macros `mb init` writes (`INCREMENTAL_SOURCES` in `apps/cli/src/metrics_book/checks/light.py`).
 
 Stops being right when a full suite runs before every tag.
 
 ## No merge queue
 
-**Pull requests merge after the light gate; the full suite does not run before each merge.** A merge queue that ran `mb check --all --e2e` on the test VM for every pull request was built and then removed on 7 December 2026: the time and upkeep of a VM run per merge cost more than fixing `main` when the full suite finds something. The full suite runs on the VM when a maintainer asks and before a release.
+**Pull requests merge after the light gate; the full suite does not run before each merge.** A merge queue that ran `mb check --all --e2e` on the test VM for every pull request was built and then removed on 7 December 2026: the time and upkeep of a VM run per merge cost more than fixing `main` when the full suite finds something. The full suite runs on the VM when a maintainer asks; a release gets the targeted VM runs named at the top of this file.
 
 Stops being right when a red `main` costs more than a VM run per merge.
 

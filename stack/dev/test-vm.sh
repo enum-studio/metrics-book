@@ -973,9 +973,18 @@ stop_run() {
   trap '' PIPE
   trap - INT TERM HUP
   if [ -n "$exec_pid" ]; then
+    # A stop right after the start can come before the command wrote its pid,
+    # or before docker exec started it at all: give it up to ten seconds.
+    local waited=0 stop_status=0
+    while [ ! -s "$pid_file" ] && kill -0 "$exec_pid" 2> /dev/null && [ "$waited" -lt 20 ]; do
+      sleep 0.5
+      waited=$((waited + 1))
+    done
     # Root, so it reaches processes a test started as another user.
     docker exec --user 0 "$container" "$tools/stack/dev/stop-run.sh" "$run_mark" "$pid_file" ||
-      say "some of the run's processes outlived SIGKILL; read docker exec $container ps -ef"
+      stop_status=$?
+    [ "$stop_status" -eq 0 ] ||
+      say "stop-run.sh failed (exit $stop_status); read docker exec $container ps -ef"
     wait "$exec_pid" || run_status=$?
     exec_pid=
   fi

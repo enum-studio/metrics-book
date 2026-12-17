@@ -187,8 +187,9 @@ def test_concurrent_proofs_receive_only_their_own_environment(
     assert json.loads(capsys.readouterr().out)["triggered"] == decisions
 
 
-def test_release_verify_always_invokes_the_heavy_proofs() -> None:
-    # The dry run runs them only under --heavy: test_release_dry_run.py.
+def test_release_verify_can_invoke_the_heavy_proofs() -> None:
+    # Both run them only under --heavy: test_release_script.py and
+    # test_release_dry_run.py.
     tree = ast.parse((ROOT / "apps/cli/scripts/release.py").read_text())
     function = next(
         node

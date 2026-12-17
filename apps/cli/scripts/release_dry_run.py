@@ -77,6 +77,7 @@ BUILDER_UNREACHABLE = "dry_run.builder_unreachable"
 COMMAND_FAILED = "dry_run.command_failed"
 CHECK_FAILED = "dry_run.check_failed"
 CLEANUP_FAILED = "dry_run.cleanup_failed"
+STOPPED = "dry_run.stopped"
 # What the pinned cosign v3 prints when the key does not match the signature.
 MISMATCH = "accepted signatures do not match threshold"
 
@@ -216,6 +217,8 @@ def start_builder(work: Path) -> None:
             ]
         )
     except DryRunError as error:
+        if error.result["code"] == STOPPED:
+            raise
         raise DryRunError(
             BUILDER_UNREACHABLE,
             "builder",
@@ -640,6 +643,20 @@ def dry_run(
     )
 
 
+def stop_on_signal(number: int, _: object) -> None:
+    """Ends the dry run with a refusal: its finally removes the registry and builder."""
+    # A second signal would cut that cleanup short.
+    for each in (signal.SIGINT, signal.SIGTERM):
+        signal.signal(each, signal.SIG_IGN)
+    raise DryRunError(
+        STOPPED,
+        "signal",
+        signal.Signals(number).name,
+        "The dry run was stopped before it finished.",
+        "Run the dry run again.",
+    )
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("--version", required=True)
@@ -652,8 +669,11 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument("--json", action="store_true")
     options = parser.parse_args(argv)
-    # A stopped dry run still removes its registry and builder (dry_run's finally).
-    signal.signal(signal.SIGTERM, signal.default_int_handler)
+    # A stopped dry run still removes its registry and builder and writes its report.
+    handlers = {
+        each: signal.signal(each, stop_on_signal)
+        for each in (signal.SIGINT, signal.SIGTERM)
+    }
     cleanup_failed: list[dict[str, Any]] = []
     try:
         result = dry_run(
@@ -665,6 +685,9 @@ def main(argv: list[str] | None = None) -> int:
         )
     except DryRunError as error:
         result = error.result
+    finally:
+        for each, handler in handlers.items():
+            signal.signal(each, handler)
     result["cleanup_failed"] = cleanup_failed
     if cleanup_failed and result["ok"]:
         result.update(

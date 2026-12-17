@@ -153,8 +153,8 @@ and `it.each(...)("%s", (_label, value) => ...)` so failures name the seed.
 Only selected cases are generated. Helpers print `MB_TEST_ROTATION_SEED`; pytest's `-s` shows collection output and `-v` shows case IDs.
 Sorted cases wrap from `(commit_count * window) % case_count` and cover all cases within `ceil(case_count / window)` commits.
 `MB_TEST_ROTATION_SEED=<count>` reproduces a slice.
-`MB_TEST_ROTATION=all` runs every rotated and reduced family. The local release gate,
-`uv run python apps/cli/scripts/release.py verify <version>`, sets it before
+`MB_TEST_ROTATION=all` runs every rotated and reduced family. The full release proof,
+`uv run python apps/cli/scripts/release.py verify <version> --heavy`, run only when a maintainer asks, sets it before
 `uv run --frozen mb check --all --json`, then
 `uv run --frozen pytest stack/e2e -q -n 4 --dist loadgroup`, stopping at a failure.
 Both steps inherit the release environment. E2e runs separately because the full release proof can exceed an ordinary check's 1,800 second deadline.

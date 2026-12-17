@@ -1,5 +1,7 @@
 import importlib.util
 import json
+import os
+import signal
 import sys
 import tarfile
 from pathlib import Path
@@ -73,6 +75,39 @@ def test_dry_run_runs_the_heavy_proofs_only_when_asked(
     # Building starts at once: the first command is the commit to label.
     assert error.value.result["value"] == ["git", "rev-parse", "HEAD"]
     assert proved == ([release_dry_run.ROOT] if heavy else [])
+
+
+def test_a_stopped_dry_run_cleans_up_and_reports(
+    tmp_path: Path, release_dry_run, monkeypatch: pytest.MonkeyPatch, capsys
+) -> None:
+    monkeypatch.setattr(release_dry_run, "STATE", tmp_path / "state")
+    monkeypatch.setattr(release_dry_run, "REPORT", tmp_path / "state/report.json")
+    monkeypatch.setattr(release_dry_run, "run", lambda argv, **_: "abc123\n")
+    monkeypatch.setattr(release_dry_run, "start_registry", lambda: None)
+    monkeypatch.setattr(release_dry_run, "start_builder", lambda work: None)
+
+    def stopped(*_: object) -> dict[str, object]:
+        os.kill(os.getpid(), signal.SIGTERM)
+        raise AssertionError("SIGTERM did not stop the dry run")
+
+    monkeypatch.setattr(release_dry_run, "build_image", stopped)
+    cleaned: list[tuple[bool, bool]] = []
+
+    def cleanup(registry: bool, builder: bool, paths: list[Path]) -> list[object]:
+        cleaned.append((registry, builder))
+        return []
+
+    monkeypatch.setattr(release_dry_run, "cleanup", cleanup)
+    before = signal.getsignal(signal.SIGTERM)
+
+    assert release_dry_run.main(["--version", "1.2.3", "--json"]) == 1
+
+    assert cleaned == [(True, True)]
+    report = json.loads((tmp_path / "state/report.json").read_text())
+    assert report["code"] == release_dry_run.STOPPED
+    assert report["value"] == "SIGTERM"
+    assert json.loads(capsys.readouterr().out)["code"] == release_dry_run.STOPPED
+    assert signal.getsignal(signal.SIGTERM) == before
 
 
 def test_npm_packages_pack_both_tarballs_at_the_release_version(

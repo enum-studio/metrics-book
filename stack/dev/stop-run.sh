@@ -7,24 +7,42 @@
 #   stop-run.sh MARK PID_FILE
 #
 # PID_FILE holds the pid of the run's first process. Its descendants are the
-# run, and so is any process whose environment carries MB_TEST_RUN=MARK, which
-# test-vm.sh sets on the run: a process whose parent died is reparented and
-# leaves the tree, as `mb check`'s children did when only the top process got
-# the signal, but it keeps the mark. Each gets SIGTERM once, so it can stop its
-# own children and stacks; whatever is left after the grace period
-# (MB_STOP_GRACE_SECONDS, 30 by default, longer than `mb check` gives its
-# checks) gets SIGKILL. Exits 0 once none is left, 1 if some outlive SIGKILL.
+# run while that process still carries MB_TEST_RUN=MARK, which test-vm.sh sets
+# on the run: checked on every pass, so a pid the kernel gave to another
+# process, another run's or a demo stack's, is never walked. Any process whose
+# own environment carries the mark is the run too: a process whose parent died
+# is reparented and leaves the tree, as `mb check`'s children did when only the
+# top process got the signal, but it keeps the mark.
+#
+# Each gets SIGTERM once, so it can stop its own children and stacks; whatever
+# is left after the grace period (MB_STOP_GRACE_SECONDS, 30 by default, longer
+# than `mb check` gives its checks) gets SIGKILL. Exits 0 once none is left, 1
+# if some outlive SIGKILL, 2 without a mark.
 set -u
 
 mark=$1
+if [ -z "$mark" ]; then
+  echo "stop-run: the run's mark is empty" >&2
+  exit 2
+fi
 root=$(cat "$2" 2> /dev/null) || root=
 grace=${MB_STOP_GRACE_SECONDS:-30}
+
+# Whether process $1's own environment carries the mark. /proc in the test
+# container; ps -E where there is none, as on macOS.
+marked() {
+  if [ -d /proc/self ]; then
+    grep -qsxzF "MB_TEST_RUN=$mark" "/proc/$1/environ"
+  else
+    ps -E -p "$1" -o command= 2> /dev/null | tr ' ' '\n' | grep -qxF "MB_TEST_RUN=$mark"
+  fi
+}
 
 # The run's live processes, one pid a line. Zombies are left out: they are
 # dead already, and only their parent can remove them.
 members() {
   {
-    if [ -n "$root" ]; then
+    if [ -n "$root" ] && marked "$root"; then
       ps -A -o pid= -o ppid= -o stat= | awk -v root="$root" '
         { parent[$1] = $2; zombie[$1] = ($3 ~ /^Z/) }
         END {
@@ -38,8 +56,11 @@ members() {
           for (p in found) if (!zombie[p]) print p
         }'
     fi
-    if [ -n "$mark" ] && [ -d /proc/self ]; then
+    if [ -d /proc/self ]; then
       grep -lsxzF "MB_TEST_RUN=$mark" /proc/[0-9]*/environ | cut -d/ -f3
+    else
+      ps -E -A -o pid= -o command= 2> /dev/null |
+        awk -v want="MB_TEST_RUN=$mark" '{ for (i = 2; i <= NF; i++) if ($i == want) { print $1; next } }'
     fi
   } | grep -vx "$$" | sort -nu
 }

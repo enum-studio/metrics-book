@@ -10,7 +10,8 @@ from pathlib import Path
 
 SCRIPT = Path(__file__).resolve().parents[4] / "stack/dev/stop-run.sh"
 # A run's processes: one that ignores SIGTERM, one in a session of its own and
-# one whose parent exited, which leaves the tree and keeps only the mark.
+# one whose parent exited, which leaves the tree and keeps only the mark. Beside
+# them, the next run's process and an unmarked one, which must both live on.
 RUN = """
 echo $$ > "$1/run.pid"
 (trap '' TERM; exec sleep 300) &
@@ -19,6 +20,12 @@ echo $! > "$1/stubborn.pid"
 echo $! > "$1/session.pid"
 (sleep 300 & echo $! > "$1/orphan.pid")
 wait
+"""
+NEIGHBOURS = """
+MB_TEST_RUN="$2-2" sleep 300 &
+echo $! > "$1/sibling.pid"
+env -u MB_TEST_RUN sleep 300 &
+echo $! > "$1/unmarked.pid"
 """
 
 
@@ -38,15 +45,21 @@ def test_a_stopped_run_loses_every_process_it_started(tmp_path: Path) -> None:
         ["bash", "-c", RUN, "run", str(tmp_path), sys.executable],
         env={**os.environ, "MB_TEST_RUN": mark},
     )
+    subprocess.run(
+        ["bash", "-c", NEIGHBOURS, "neighbours", str(tmp_path), mark],
+        env={k: v for k, v in os.environ.items() if k != "MB_TEST_RUN"},
+        check=True,
+    )
     names = ("run", "stubborn", "session", "orphan")
+    neighbours = ("sibling", "unmarked")
     pids: dict[str, int] = {}
     try:
         deadline = time.monotonic() + 20
-        while len(pids) < len(names):
+        while len(pids) < len(names) + len(neighbours):
             assert time.monotonic() < deadline, "the run never started"
             pids = {
                 name: int(text)
-                for name in names
+                for name in names + neighbours
                 if (text := _read(tmp_path / f"{name}.pid"))
             }
             time.sleep(0.05)
@@ -62,10 +75,8 @@ def test_a_stopped_run_loses_every_process_it_started(tmp_path: Path) -> None:
         run.wait(timeout=10)
 
         assert stopped.returncode == 0, stopped.stderr
-        # Once the run's first process is gone, the others have left its tree
-        # and only the mark finds them: in the test container's /proc.
-        found = names if Path("/proc/self").is_dir() else names[:1]
-        assert [name for name in found if alive(pids[name])] == []
+        assert [name for name in names if alive(pids[name])] == []
+        assert [name for name in neighbours if alive(pids[name])] == list(neighbours)
     finally:
         for pid in pids.values():
             if alive(pid):
@@ -83,6 +94,29 @@ def test_a_run_that_already_ended_stops_nothing(tmp_path: Path) -> None:
     )
 
     assert stopped.returncode == 0, stopped.stderr
+
+
+def test_a_pid_file_naming_an_unmarked_process_stops_nothing(tmp_path: Path) -> None:
+    # The kernel reuses pids: a stale pid file may name another run's process.
+    other = subprocess.Popen(
+        ["sleep", "300"],
+        env={k: v for k, v in os.environ.items() if k != "MB_TEST_RUN"},
+    )
+    try:
+        (tmp_path / "run.pid").write_text(f"{other.pid}\n")
+        stopped = subprocess.run(
+            [str(SCRIPT), f"proof-{uuid.uuid4().hex}", str(tmp_path / "run.pid")],
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=30,
+        )
+
+        assert stopped.returncode == 0, stopped.stderr
+        assert alive(other.pid)
+    finally:
+        other.kill()
+        other.wait()
 
 
 def _read(path: Path) -> str:

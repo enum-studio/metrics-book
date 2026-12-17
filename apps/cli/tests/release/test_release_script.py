@@ -209,7 +209,7 @@ def test_tag_version_mismatch(tmp_path, path):
 def test_verify_refuses_mismatched_version_before_proofs(tmp_path, capsys, path):
     root, runner = checkout(tmp_path), RecordingRunner()
     write(root, path, (root / path).read_text().replace("1.2.3", "1.2.2"))
-    assert release.main(["verify", "1.2.3"], root=root, run=runner) == 1
+    assert release.main(["verify", "1.2.3", "--heavy"], root=root, run=runner) == 1
     result = json.loads(capsys.readouterr().out)
     assert result["code"] == release.VERSION_MISMATCH
     assert result["field"] == path
@@ -251,6 +251,15 @@ def test_tag_rules(tmp_path, previous, old, ancestor, version, migration, code):
     assert all("pytest" not in argv for argv, _, _ in runner.calls)
 
 
+def test_verify_without_heavy_checks_versions_and_runs_no_suite(tmp_path, capsys):
+    runner = RecordingRunner()
+    checkout(tmp_path, "2.0.0")
+    assert release.main(["verify", "2.0.0"], root=tmp_path, run=runner) == 0
+    result = json.loads(capsys.readouterr().out)
+    assert result["command"] == "verify" and result["heavy_proofs"] is False
+    assert runner.calls == []
+
+
 @pytest.mark.parametrize("dry_run", [False, True])
 def test_verify_runs_heavy_proofs_locally(tmp_path, capsys, monkeypatch, dry_run):
     runner = RecordingRunner()
@@ -262,8 +271,9 @@ def test_verify_runs_heavy_proofs_locally(tmp_path, capsys, monkeypatch, dry_run
         release_dry_run.verify_heavy_proofs(tmp_path)
     else:
         checkout(tmp_path, "2.0.0")
-        assert release.main(["verify", "2.0.0"], root=tmp_path, run=runner) == 0
-        assert json.loads(capsys.readouterr().out)["command"] == "verify"
+        argv = ["verify", "2.0.0", "--heavy"]
+        assert release.main(argv, root=tmp_path, run=runner) == 0
+        assert json.loads(capsys.readouterr().out)["heavy_proofs"] is True
     ((argv, directory, environment), (e2e, _, e2e_environment)) = runner.calls
     assert argv[:4] == ["uv", "run", "--frozen", "mb"]
     assert argv[4:] == ["check", "--all", "--json"]
@@ -520,7 +530,8 @@ def test_streamed_proof_output_reaches_stderr_and_stdout_stays_json(
         ),
     )
     root = checkout(tmp_path, "2.0.0")
-    assert release.main(["verify", "2.0.0"], root=root, run=release.execute) == 0
+    argv = ["verify", "2.0.0", "--heavy"]
+    assert release.main(argv, root=root, run=release.execute) == 0
     captured = capfd.readouterr()
     assert json.loads(captured.out)["command"] == "verify"
     assert captured.err.count("pytest progress") == 2

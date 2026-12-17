@@ -57,11 +57,21 @@ case "$1" in
       *"mb dev clean"*) echo '{"ok": true}' ;;
       *"uv sync"*) ;;
       *memory.stat*) echo "${STUB_MEMORY_USED-}" ;;
-      *"stop-run.sh"*) kill "$(cat "$STUB_RUN_PID")" ;;
+      # Only a run that wrote its pid file is found.
+      *"stop-run.sh"*)
+        for last; do :; done
+        [ -s "$last" ] && kill "$(cat "$STUB_RUN_PID")" ;;
       *"bash -c"*)
         echo ran
         if [ -n "$STUB_SLEEP" ]; then
           echo $$ > "$STUB_RUN_PID"
+          previous=
+          for argument; do
+            [ "$previous" = run ] && pid_file=$argument
+            previous=$argument
+          done
+          sleep "${STUB_PID_DELAY:-0}"
+          echo $$ > "$pid_file"
           exec sleep "$STUB_SLEEP"
         fi
         exit "$STUB_STATUS" ;;
@@ -540,11 +550,20 @@ def test_a_run_clones_from_the_mirror_the_scripts_checkout_came_from(
     assert git(checkouts / sha, "rev-parse", "HEAD") == sha
 
 
+# A delay: the stop comes before the command wrote its pid file.
+@pytest.mark.parametrize("pid_delay", ["0", "1"])
 def test_a_run_stopped_with_no_terminal_still_stops_cleans_and_reports(
-    repo_root: Path, tmp_path: Path
+    repo_root: Path, tmp_path: Path, pid_delay: str
 ) -> None:
     result, checkouts, calls = run_vm(
-        repo_root, tmp_path, "proof", SHA, "--", "true", signal_after_start=True
+        repo_root,
+        tmp_path,
+        "proof",
+        SHA,
+        "--",
+        "true",
+        signal_after_start=True,
+        extra={"STUB_PID_DELAY": pid_delay},
     )
 
     assert result.returncode != 0
