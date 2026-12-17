@@ -12463,6 +12463,12 @@ target". Migration `0141_record_budget_backfill`.
   `0142_record_written_xact`; `api_rw` has no insert or update grant on a record
   table). A concurrent backfill waits on the metric's advisory lock until the
   first commits, then finds its record and is refused.
+  Residual: a restore (`pg_restore`) copies `written_xact` values into a
+  cluster whose transaction counter differs, so a restored row could one day
+  equal the id of a running backfill and count as its own. Nobody can steer
+  that: the id is the cluster's own counter, a restore runs before the stack
+  serves, and the row would have to sit in a closed period of the metric being
+  backfilled. It is accepted.
 - **One switch, one owner (rule 3).** The two record triggers skip the closed
   check only while the transaction-local setting `metrics_book.record_backfill`
   is `on`. `record_apply_unchecked`, a security definer function `api_rw` can
