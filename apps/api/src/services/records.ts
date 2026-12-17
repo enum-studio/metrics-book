@@ -1,3 +1,9 @@
+import {
+  createCipheriv,
+  createDecipheriv,
+  createHash,
+  randomBytes,
+} from "node:crypto";
 import type { Pool } from "pg";
 import type { AccessResource, Authorizer } from "../access/authorize.js";
 import {
@@ -77,6 +83,8 @@ export type RecordDeps = {
   maskingKey?: Buffer;
   /** The published policies of policy tags; the catalog's by default. */
   tagPolicies?: TagPolicies;
+  /** How many records a find checks per round and how many rounds it may take for a row-scoped reader. */
+  findScan?: { batch: number; rounds: number };
 };
 
 export type AttachmentQuery = {
@@ -91,6 +99,34 @@ export type AttachmentQuery = {
   status?: "open";
   limit?: number;
 };
+
+/** A page of a find: how many records it answers by default and at most. */
+export const FIND_PAGE_DEFAULT = 50;
+export const FIND_PAGE_MAX = 200;
+/** Where filters one find takes. */
+export const FIND_WHERE_MAX = 4;
+/** Records checked per round, and rounds, to fill a page for a row-scoped reader. */
+const FIND_SCAN_BATCH = 200;
+const FIND_SCAN_BATCHES = 5;
+/** Most metrics an attach type may hold for a find without `metric`. */
+const FIND_METRICS_MAX = 100;
+
+export type FindQuery = {
+  /** Field name to one declared option; every choice field named must hold it. */
+  where: Record<string, string>;
+  metric?: string;
+  from?: string;
+  to?: string;
+  key?: string;
+  pageSize: number;
+  /** The `next_cursor` of the page before, unchanged. */
+  cursor?: string;
+};
+
+const PLAIN_CURSOR =
+  /^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z)_([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/u;
+/** A key for sealed cursors when the service has no masking key: this process's own. */
+const processKey = randomBytes(32);
 
 /** The conventional attach type whose records are a metric's notes: trend markers, get_metric and values. */
 export const ANNOTATION_TYPE = "annotation";
@@ -116,7 +152,15 @@ const answerOf = (record: StoredRecord): RecordAnswer => ({
 });
 
 const refuse = (
-  code: "records.too_many_keys" | "records.metric_qualified",
+  code:
+    | "records.too_many_keys"
+    | "records.metric_qualified"
+    | "records.filter_form"
+    | "records.filter_not_choice"
+    | "records.filter_value"
+    | "records.find_period_type"
+    | "records.find_needs_metric"
+    | "records.cursor_invalid",
   field: string,
   value: string,
   rule: string,
@@ -266,6 +310,50 @@ export async function recordReadDecisions(
   };
 }
 
+/** Refuses a filter this type cannot answer, naming what it can. */
+function checkFind(type: CatalogRecordType, query: FindQuery) {
+  const entity = type.entity !== undefined;
+  const wrong = entity
+    ? (["metric", "from", "to"] as const).find((n) => query[n] !== undefined)
+    : query.key === undefined
+      ? undefined
+      : "key";
+  if (wrong !== undefined)
+    throw refuse(
+      "records.filter_form",
+      wrong,
+      String(query[wrong]),
+      entity
+        ? "An entity type is filtered by key, not by metric or dates."
+        : "An attach type is filtered by metric and dates, not by key.",
+      entity
+        ? "Drop metric, from and to, or send key."
+        : "Drop key, or send metric, from and to.",
+    );
+  const choices = type.fields.filter((each) => each.type === "choice");
+  for (const [name, value] of Object.entries(query.where)) {
+    const field = choices.find((each) => each.name === name);
+    if (field === undefined)
+      throw refuse(
+        "records.filter_not_choice",
+        `where.${name}`,
+        value,
+        "A list is filtered by the fields declared as choices.",
+        choices.length === 0
+          ? "This type has no choice field to filter by."
+          : `Filter by ${choices.map((each) => each.name).join(", ")}.`,
+      );
+    if (!(field.options ?? []).includes(value))
+      throw refuse(
+        "records.filter_value",
+        `where.${name}`,
+        value,
+        "A choice filter is one of the field's declared options.",
+        `Use ${(field.options ?? []).join(", ")}.`,
+      );
+  }
+}
+
 /**
  * Reads of records. A record is read when Cerbos allows `read` on its type and
  * the person may `query` every catalog dataset containing its entity model
@@ -284,7 +372,75 @@ export function createRecordService({
   audit,
   maskingKey,
   tagPolicies = catalogTagPolicies(pool),
+  findScan = { batch: FIND_SCAN_BATCH, rounds: FIND_SCAN_BATCHES },
 }: RecordDeps) {
+  const sealKey = createHash("sha256")
+    .update("records.find.cursor")
+    .update(maskingKey ?? processKey)
+    .digest();
+  /**
+   * Every cursor is sealed to the reader, the type and the filters and page
+   * size it was made for, so it can be neither read nor made by hand, and a
+   * position is only ever used as it was given: a reader cannot choose where a
+   * scan starts or ends, and so cannot find where records they may not see lie.
+   */
+  const scopeOf = (type: string, query: FindQuery) =>
+    createHash("sha256")
+      .update(
+        JSON.stringify([
+          type,
+          Object.entries(query.where).sort(([a], [b]) => a.localeCompare(b)),
+          query.metric ?? null,
+          query.from ?? null,
+          query.to ?? null,
+          query.key ?? null,
+          query.pageSize,
+        ]),
+      )
+      .digest("hex");
+  const aad = (principal: Principal, scope: string) =>
+    Buffer.from(`${principal.id}|${scope}`);
+  const sealCursor = (principal: Principal, scope: string, plain: string) => {
+    const iv = randomBytes(12);
+    const cipher = createCipheriv("aes-256-gcm", sealKey, iv, {
+      authTagLength: 16,
+    });
+    cipher.setAAD(aad(principal, scope));
+    const body = Buffer.concat([cipher.update(plain, "utf8"), cipher.final()]);
+    return `s1.${Buffer.concat([iv, cipher.getAuthTag(), body]).toString("base64url")}`;
+  };
+  const openCursor = (principal: Principal, scope: string, cursor: string) => {
+    let plain: string | null = null;
+    if (cursor.startsWith("s1.")) {
+      try {
+        const raw = Buffer.from(cursor.slice(3), "base64url");
+        const decipher = createDecipheriv(
+          "aes-256-gcm",
+          sealKey,
+          raw.subarray(0, 12),
+          { authTagLength: 16 },
+        );
+        decipher.setAAD(aad(principal, scope));
+        decipher.setAuthTag(raw.subarray(12, 28));
+        plain = Buffer.concat([
+          decipher.update(raw.subarray(28)),
+          decipher.final(),
+        ]).toString("utf8");
+      } catch {
+        plain = null;
+      }
+    }
+    const parsed = plain === null ? null : PLAIN_CURSOR.exec(plain);
+    if (parsed === null)
+      throw refuse(
+        "records.cursor_invalid",
+        "cursor",
+        cursor.slice(0, 40),
+        "A cursor is the next_cursor of the page before, with the same filters and page_size, read by the same caller.",
+        "Send next_cursor unchanged with the same filters, or start again without a cursor.",
+      );
+    return { at: parsed[1] ?? "", id: parsed[2] ?? "" };
+  };
   const byName = new Map(recordTypes.map((type) => [type.name, type]));
   const targetAccess = createTargetAccess({
     pool,
@@ -569,6 +725,216 @@ export function createRecordService({
           );
           return {
             answer: { records },
+            rows: records.length,
+            ...(masking && { masking }),
+          };
+        },
+        requestId,
+      ),
+
+    /**
+     * One page of the current, shown records of a type that fit the filters,
+     * most recently updated first. The read of the screens: Cerbos decides the
+     * type and every dataset (each metric of an attach type, which is listed
+     * across the metrics this reader may read), row rules cut entity keys and
+     * stored scopes, and narrow values come masked.
+     */
+    find: (
+      principal: Principal,
+      name: string,
+      query: FindQuery,
+      requestId?: string,
+    ) =>
+      auditedRead(
+        audit,
+        "record_read",
+        principal,
+        auditId(name),
+        async (keepMasking) => {
+          const declared = byName.get(name);
+          if (declared === undefined || principal.page_export)
+            throw notFound("record_type_not_found");
+          // Before any refusal that says what the type is: a reader who may not read it learns nothing.
+          const [typeAllowed] = await authorizer.authorize(
+            principal,
+            { record_type: ["read"] },
+            [recordTypeResource(declared)],
+          );
+          if (typeAllowed !== true) throw notFound("record_type_not_found");
+          if (holdsTargets(declared))
+            throw refuse(
+              "records.find_period_type",
+              "type",
+              name,
+              "A type whose records are targets is not listed.",
+              "Read targets through the budget routes, or by metric and period with GET /api/v1/records/{type}.",
+            );
+          refuseQualifiedMetric(query.metric ?? "");
+          let datasets: string[] = [];
+          let metrics: string[] | undefined;
+          let rules: (NarrowRowRule & { metric?: string })[] = [];
+          if (declared.entity !== undefined) {
+            datasets = await recordDatasets(pool, declared);
+            await decide(principal, declared, datasets);
+            // A list names keys the reader did not bring: a key a policy tag
+            // masks for them is not listed (a read by key shows only the key sent).
+            if (query.key === undefined && declared.key !== undefined) {
+              const dimension = declared.key;
+              const masking = await narrowMasking(
+                {
+                  db: pool,
+                  authorizer,
+                  policies: tagPolicies,
+                  key: maskingKey,
+                  record: keepMasking,
+                },
+                principal,
+                new Map([[dimension, [dimension]]]),
+              );
+              if (
+                masking !== null &&
+                masking.apply({ [dimension]: "" }).masked_fields.length > 0
+              )
+                throw new ServiceError(
+                  403,
+                  "masked_field_denied",
+                  `The key ${dimension} of this type carries a policy tag that is masked for you, so its keys are not listed.`,
+                  undefined,
+                  {
+                    field: "key",
+                    value: dimension,
+                    rule: "A list of records names their keys, and a masked key would be shown in the clear.",
+                    suggestion:
+                      "Send key with the value you already hold, or ask for the tag that unmasks the key.",
+                  },
+                );
+            }
+          } else {
+            const candidates =
+              query.metric === undefined
+                ? await store.attachedMetrics(name, FIND_METRICS_MAX)
+                : [query.metric];
+            if (candidates.length > FIND_METRICS_MAX)
+              throw refuse(
+                "records.find_needs_metric",
+                "metric",
+                "",
+                `At most ${String(FIND_METRICS_MAX)} metrics hold this type for a list across metrics.`,
+                "Send metric, with the bare metric name.",
+              );
+            const each = await Promise.all(
+              candidates.map(async (metric) => ({
+                metric,
+                datasets: await recordDatasets(pool, declared, { metric }),
+              })),
+            );
+            const { allowed } = await recordReadDecisions(
+              pool,
+              authorizer,
+              catalog,
+              principal,
+              each.map(({ datasets }) => ({ type: declared, datasets })),
+            );
+            const readable = each.filter((_, index) => allowed[index]);
+            // Metrics the reader may not read are absent, as on the screens.
+            if (readable.length === 0) {
+              checkFind(declared, query);
+              if (query.cursor !== undefined)
+                openCursor(principal, scopeOf(name, query), query.cursor);
+              return { answer: { records: [], next_cursor: null }, rows: 0 };
+            }
+            if (principal.observePreviewCatalog)
+              await principal.observePreviewCatalog([
+                `record:${name}`,
+                ...readable.flatMap(({ metric, datasets }) => [
+                  ...datasets.map((dataset) => `query:${dataset}`),
+                  `attachment:${metric}`,
+                ]),
+              ]);
+            metrics = readable.map(({ metric }) => metric);
+            rules = (
+              await Promise.all(
+                readable.map(async ({ metric, datasets }) =>
+                  (
+                    await recordNarrowRules(
+                      pool,
+                      catalog,
+                      principal,
+                      datasets,
+                      splitOf(declared, metric),
+                    )
+                  ).map((rule) => ({ ...rule, metric })),
+                ),
+              )
+            ).flat();
+          }
+          // After the decision: a refusal says nothing to a reader who may not read the type.
+          checkFind(declared, query);
+          const scoped =
+            declared.entity !== undefined && rowScoped(principal, datasets);
+          const batch = scoped ? findScan.batch : query.pageSize + 1;
+          const kept: (StoredRecord & { cursor: string })[] = [];
+          const scope = scopeOf(name, query);
+          let after =
+            query.cursor === undefined
+              ? undefined
+              : openCursor(principal, scope, query.cursor);
+          let next: string | null = null;
+          scan: for (
+            let round = 0;
+            round < (scoped ? findScan.rounds : 1);
+            round++
+          ) {
+            const rows = await store.findCurrent(name, {
+              where: query.where,
+              ...(metrics && { metrics }),
+              ...(query.key !== undefined && { key: query.key }),
+              ...(query.from !== undefined &&
+                query.to !== undefined && {
+                  range: { from: query.from, to: query.to },
+                }),
+              rules,
+              ...(after && { after }),
+              limit: batch,
+            });
+            const visible = scoped
+              ? new Set(
+                  await readableKeys(principal, datasets, declared, [
+                    ...new Set(rows.flatMap((row) => row.entity_key ?? [])),
+                  ]),
+                )
+              : null;
+            for (const row of rows) {
+              if (visible !== null && !visible.has(row.entity_key ?? ""))
+                continue;
+              if (kept.length === query.pageSize) {
+                // One more than a page: the reader reads on from the last kept.
+                const held = kept[query.pageSize - 1]?.cursor;
+                next =
+                  held === undefined
+                    ? null
+                    : sealCursor(principal, scope, held);
+                break scan;
+              }
+              kept.push(row);
+            }
+            const last = rows.at(-1);
+            if (rows.length < batch || last === undefined) break;
+            // The scan stopped before the store ran out: read on from here.
+            if (round === findScan.rounds - 1)
+              next = sealCursor(principal, scope, last.cursor);
+            const [at = "", id = ""] = last.cursor.split("_");
+            after = { at, id };
+          }
+          const page = kept;
+          const { records, masking } = await maskNarrows(
+            principal,
+            page.map(answerOf),
+            { rules, split: null },
+            keepMasking,
+          );
+          return {
+            answer: { records, next_cursor: next },
             rows: records.length,
             ...(masking && { masking }),
           };

@@ -104,7 +104,72 @@ def records_text(data: JsonValue) -> str:
             f"Key: {cell(row['key'])}\nAuthor: {literal(row['author'])}\n"
             f"Updated: {cell(row['updated_at'])}\nFields: {cell(row['fields'])}"
         )
-    return "\n\n".join(blocks)
+    text = "\n\n".join(blocks)
+    cursor = data.get("next_cursor")
+    if isinstance(cursor, str):
+        text += f"\n\nNext page: --cursor {cursor}"
+    return text
+
+
+def find_parameters(
+    key: list[str] | None,
+    metric: str | None,
+    from_date: str | None,
+    to_date: str | None,
+    where: list[str] | None,
+    page_size: int | None,
+    cursor: str | None,
+) -> dict[str, str | list[str]]:
+    """The filtered, paged read's query: choice filters, metric and dates or one key."""
+    if key and len(key) > 1:
+        raise refuse(
+            codes.USAGE,
+            "A filtered list takes one --key.",
+            field="key",
+            suggestion="Send one --key, or drop --where, --page-size and --cursor.",
+            exit_code=2,
+        )
+    if (from_date is None) != (to_date is None) or (
+        from_date is not None and metric is None
+    ):
+        raise refuse(
+            codes.USAGE,
+            "--from and --to go together, with --metric.",
+            field="from" if from_date is None else "to",
+            suggestion="Add --metric, --from and --to together, or drop them.",
+            exit_code=2,
+        )
+    parameters: dict[str, str | list[str]] = {}
+    for entry in where or []:
+        name, separator, value = entry.partition("=")
+        if not separator or not value or not re.fullmatch(r"[a-z][a-z0-9_]*", name):
+            raise refuse(
+                codes.USAGE,
+                "--where needs field=option.",
+                field="where",
+                suggestion="Use --where status=open, once per choice field.",
+                exit_code=2,
+            )
+        if f"where.{name}" in parameters:
+            raise refuse(
+                codes.USAGE,
+                "Each field can be filtered once.",
+                field="where",
+                suggestion=f"Send one --where for {name}.",
+                exit_code=2,
+            )
+        parameters[f"where.{name}"] = value
+    for name, chosen in (
+        ("key", key[0] if key else None),
+        ("metric", metric),
+        ("from", from_date),
+        ("to", to_date),
+        ("page_size", None if page_size is None else str(page_size)),
+        ("cursor", cursor),
+    ):
+        if chosen is not None:
+            parameters[name] = chosen
+    return parameters
 
 
 def list_parameters(
@@ -186,7 +251,17 @@ def list_parameters(
 @app.command("list")
 @refusing(
     "records list",
-    (*codes.REMOTE_CODES, *codes.SHARED, codes.RECORDS_METRIC_QUALIFIED),
+    (
+        *codes.REMOTE_CODES,
+        *codes.SHARED,
+        codes.RECORDS_METRIC_QUALIFIED,
+        codes.RECORDS_FILTER_FORM,
+        codes.RECORDS_FILTER_NOT_CHOICE,
+        codes.RECORDS_FILTER_VALUE,
+        codes.RECORDS_FIND_PERIOD_TYPE,
+        codes.RECORDS_FIND_NEEDS_METRIC,
+        codes.RECORDS_CURSOR_INVALID,
+    ),
 )
 def list_records(
     type: str,
@@ -215,6 +290,18 @@ def list_records(
             help="Also show records narrowed on a dimension not filtered here.",
         ),
     ] = False,
+    where: Annotated[
+        list[str] | None,
+        typer.Option(help="field=option, a choice field's declared option; up to 4."),
+    ] = None,
+    page_size: Annotated[
+        int | None,
+        typer.Option(help="Records per page, 1 to 200; 50 by default."),
+    ] = None,
+    cursor: Annotated[
+        str | None,
+        typer.Option(help="The next_cursor of the page before, to read on."),
+    ] = None,
     url: UrlOption = None,
     json_output: JsonOption = False,
 ) -> None:
@@ -226,18 +313,44 @@ def list_records(
     instead: --metric (the bare name, no dataset), --from and --to, with
     --narrow dimension=value to narrow and --include-narrower to also see
     records narrowed on other dimensions. --key and --metric are exclusive.
+    --where, --page-size or --cursor, or no --key and no --metric, lists by
+    filter instead, most recently updated first: --where status=open (a choice
+    field's declared option, at most 4), --metric with --from and --to for an
+    attach type (without --metric, across the metrics you may read), or one
+    --key for an entity type. Read on with --cursor from next_cursor until it is
+    null; a page can hold fewer than --page-size while it is set.
     Example: mb records list partner_note --key P-1042 --json
+    mb records list follow_up --where status=open --page-size 100 --json
     mb records list annotation --metric revenue --from 2026-01-01 --to 2026-12-31
 
     Refusal codes: remote.not_found for hidden or missing types; remote.* for
     deployment failures, including more than 200 keys; records.metric_qualified
-    for a dataset.metric name; auth.* for credentials; usage for invalid options.
+    for a dataset.metric name; records.filter_form, records.filter_not_choice,
+    records.filter_value, records.find_period_type, records.find_needs_metric and
+    records.cursor_invalid for a filtered list; auth.* for credentials; usage for
+    invalid options.
     """
-    parameters = list_parameters(
-        key, metric, from_date, to_date, narrow, include_narrower
+    find = (
+        bool(where)
+        or page_size is not None
+        or cursor is not None
+        or (not key and metric is None)
+    )
+    if find and (narrow or include_narrower):
+        raise refuse(
+            codes.USAGE,
+            "--narrow and --include-narrower do not combine with a filtered list.",
+            field="narrow",
+            suggestion="Drop them, or read by --metric, --from and --to alone.",
+            exit_code=2,
+        )
+    parameters = (
+        find_parameters(key, metric, from_date, to_date, where, page_size, cursor)
+        if find
+        else list_parameters(key, metric, from_date, to_date, narrow, include_narrower)
     )
     result: Result = execute_read(
-        "list_records",
+        "find_records" if find else "list_records",
         url=url,
         path_parameters={"type": type},
         parameters=parameters,

@@ -2011,3 +2011,561 @@ it("names a conflicting budget by id, grain and dates, never by any record's spl
     ).status,
   ).toBe(200);
 });
+
+const findAnswer = z.object({
+  records: z.array(
+    z.object({
+      id: z.string(),
+      key: z.string().nullable(),
+      fields: z.record(z.string(), z.unknown()),
+      narrow: z.record(z.string(), z.string()),
+    }),
+  ),
+  next_cursor: z.string().nullable(),
+});
+const findPath = (type: string, query: Record<string, string>) =>
+  `/records/${type}/find?${new URLSearchParams(query).toString()}`;
+
+it("finds records by choice filter in pages, newest update first, without hidden or foreign records", async () => {
+  const built = build([]);
+  const app = application(built.auth);
+  const cookie = await signIn(built, ["viewer"]);
+  const person = await addRecordWriter(migrator);
+  const author: Principal = {
+    kind: "person",
+    id: person.id,
+    roles: ["account_manager"],
+    attributes: {},
+    via: "browser",
+    client_id: null,
+    connection: { kind: "session", id: person.session },
+  };
+  const own = `F-${randomUUID()}`;
+  const made: string[] = [];
+  for (const [kind, text] of [
+    ["visit", "first"],
+    ["call", "second"],
+    ["visit", "third"],
+  ] as const)
+    made.push(
+      (
+        await store.createRecord(
+          author,
+          randomUUID(),
+          "partner_note",
+          { entity_key: own },
+          { text, kind },
+        )
+      ).id,
+    );
+  const hidden = await store.createRecord(
+    author,
+    randomUUID(),
+    "partner_note",
+    { entity_key: own },
+    { text: "secret", kind: "visit" },
+  );
+  await store.hideRecord(author, randomUUID(), "partner_note", hidden.id);
+  const read = async (query: Record<string, string>) => {
+    const answer = await body(
+      await get(app, findPath("partner_note", query), cookie),
+    );
+    const parsed = findAnswer.safeParse(answer);
+    if (!parsed.success) throw new Error(JSON.stringify(answer));
+    return parsed.data;
+  };
+  const first = await read({ key: own, "where.kind": "visit", page_size: "1" });
+  expect(first.records.map((each) => each.fields.text)).toEqual(["third"]);
+  expect(first.next_cursor).toMatch(/^s1\.[A-Za-z0-9_-]{100,200}$/);
+  const second = await read({
+    key: own,
+    "where.kind": "visit",
+    page_size: "1",
+    cursor: first.next_cursor ?? "",
+  });
+  expect(second.records.map((each) => each.fields.text)).toEqual(["first"]);
+  expect(second.next_cursor).toBeNull();
+  const calls = await read({ key: own, "where.kind": "call" });
+  expect(calls.records.map((each) => each.id)).toEqual([made[1]]);
+  const every = await read({ key: own });
+  expect(every.records).toHaveLength(3);
+  expect(JSON.stringify(every)).not.toContain("secret");
+  // A key of another entity is no part of this list.
+  expect(every.records.every((each) => each.key === own)).toBe(true);
+});
+
+it("finds an attach type by metric and period, and across the metrics the reader may read", async () => {
+  const built = build([]);
+  const app = application(built.auth);
+  const cookie = await signIn(built, ["viewer"]);
+  const inPeriod = findAnswer.parse(
+    await body(
+      await get(
+        app,
+        findPath("annotation", {
+          metric: "net_sales",
+          from: "2026-03-01",
+          to: "2026-03-31",
+        }),
+        cookie,
+      ),
+    ),
+  );
+  expect(inPeriod.records.map((each) => each.id)).toContain(annotationId);
+  expect(
+    inPeriod.records.find((each) => each.id === annotationId)?.narrow,
+  ).toEqual({
+    "orders.country": "DK",
+  });
+  const outside = findAnswer.parse(
+    await body(
+      await get(
+        app,
+        findPath("annotation", {
+          metric: "net_sales",
+          from: "2025-01-01",
+          to: "2025-01-31",
+        }),
+        cookie,
+      ),
+    ),
+  );
+  expect(outside.records.map((each) => each.id)).not.toContain(annotationId);
+  // Across every metric the reader may read, a page at a time: the shared
+  // database holds more notes than one page, so read on until the note shows.
+  const across: string[] = [];
+  let more: string | null = null;
+  do {
+    const page: z.infer<typeof findAnswer> = findAnswer.parse(
+      await body(
+        await get(
+          app,
+          findPath("annotation", {
+            page_size: "200",
+            ...(more !== null && { cursor: more }),
+          }),
+          cookie,
+        ),
+      ),
+    );
+    across.push(...page.records.map((each) => each.id));
+    more = page.next_cursor;
+  } while (more !== null && !across.includes(annotationId));
+  expect(across).toContain(annotationId);
+  // A dataset the reader may not query takes the metric with it.
+  const denied = application(built.auth, restrictedPartners);
+  const none = await stable(
+    await get(
+      denied,
+      findPath("annotation", {
+        metric: "net_sales",
+        from: "2026-03-01",
+        to: "2026-03-31",
+      }),
+      cookie,
+    ),
+  );
+  expect(none.status).toBe(200);
+  expect(none.body).toContain(annotationId);
+  const closed = await stable(
+    await get(
+      application(built.auth, {
+        names: () => ["partners", "orders"],
+        attributes: () =>
+          Promise.resolve(datasetAttributes(["domain:finance"])),
+      }),
+      findPath("annotation", {}),
+      cookie,
+    ),
+  );
+  // Metrics the reader may not read are absent, as on the screens: an empty page.
+  expect(closed.status).toBe(200);
+  expect(JSON.parse(closed.body)).toEqual({ records: [], next_cursor: null });
+});
+
+it("refuses a filter the type cannot answer with a code, the field, the rule and a suggestion, only after the decision", async () => {
+  const built = build([]);
+  const app = application(built.auth);
+  const cookie = await signIn(built, ["viewer"]);
+  const refused = async (type: string, query: Record<string, string>) => {
+    const response = await get(app, findPath(type, query), cookie);
+    return { status: response.status, body: await body(response) };
+  };
+  expect(await refused("partner_note", { "where.text": "x" })).toMatchObject({
+    status: 400,
+    body: {
+      error: "records.filter_not_choice",
+      field: "where.text",
+      suggestion: "Filter by kind.",
+    },
+  });
+  expect(await refused("partner_note", { "where.kind": "nope" })).toMatchObject(
+    {
+      status: 400,
+      body: {
+        error: "records.filter_value",
+        field: "where.kind",
+        value: "nope",
+        suggestion: "Use call, visit, contract.",
+      },
+    },
+  );
+  expect(
+    await refused("partner_note", {
+      metric: "net_sales",
+      from: "2026-03-01",
+      to: "2026-03-31",
+    }),
+  ).toMatchObject({ body: { error: "records.filter_form", field: "metric" } });
+  expect(await refused("annotation", { key: "a" })).toMatchObject({
+    body: { error: "records.filter_form", field: "key" },
+  });
+  expect(await refused("annotation", { "where.text": "x" })).toMatchObject({
+    body: { error: "records.filter_not_choice" },
+  });
+  expect(
+    await refused("annotation", { metric: "orders.net_sales" }),
+  ).toMatchObject({
+    body: { error: "records.metric_qualified" },
+  });
+  const malformed: Record<string, string>[] = [
+    { page_size: "0" },
+    { page_size: "201" },
+    { page_size: "1.5" },
+    { cursor: "x" },
+    { cursor: "2026-01-01T00:00:00Z_not-a-uuid" },
+    { from: "2026-03-01" },
+    { metric: "net_sales", from: "2026-03-02", to: "2026-03-01" },
+    { from: "2026-03-01", to: "2026-03-02" },
+    { "where.Kind": "call" },
+    { other: "x" },
+    { "narrow.x": "y" },
+    {
+      "where.a": "x",
+      "where.b": "x",
+      "where.c": "x",
+      "where.d": "x",
+      "where.e": "x",
+    },
+  ];
+  for (const bad of malformed)
+    expect(
+      (await refused("partner_note", bad)).status,
+      JSON.stringify(bad),
+    ).toBe(400);
+  // The suggestion about a type's choices is never given for a type the reader cannot read.
+  const denied = application(built.auth, restrictedPartners);
+  const missing = await stable(
+    await get(denied, findPath("no_such_type", { "where.text": "x" }), cookie),
+  );
+  expect(
+    await stable(
+      await get(
+        denied,
+        findPath("partner_note", { "where.text": "x" }),
+        cookie,
+      ),
+    ),
+  ).toEqual(missing);
+  expect(missing.body).not.toContain("kind");
+});
+
+it("answers 401 without a credential, 503 when the audit or Cerbos is down, and audits one read", async () => {
+  const built = build([]);
+  const cookie = await signIn(built, ["viewer"]);
+  expect(
+    (await get(application(build([]).auth), findPath("partner_note", {})))
+      .status,
+  ).toBe(401);
+  for (const app of [
+    application(built.auth, open, real, brokenAudit),
+    application(built.auth, open, down),
+  ]) {
+    const response = await get(app, findPath("partner_note", {}), cookie);
+    expect(response.status).toBe(503);
+    expect(await response.text()).not.toContain("called");
+  }
+  await migrator.query(
+    "delete from audit_event where resource_kind = 'record_read'",
+  );
+  expect(
+    (
+      await get(
+        application(built.auth),
+        findPath("partner_note", { key }),
+        cookie,
+      )
+    ).status,
+  ).toBe(200);
+  const { rows } = await migrator.query(
+    "select resource_id, decision, status from audit_event where resource_kind = 'record_read'",
+  );
+  expect(rows).toEqual([
+    { resource_id: "record:partner_note", decision: "allow", status: "ok" },
+  ]);
+});
+
+it("lists neither targets, a page export's reader nor an unknown type, and says nothing of a type the reader may not read", async () => {
+  const person = await addRecordWriter(migrator);
+  const principal: Principal = {
+    kind: "person",
+    id: person.id,
+    roles: ["viewer"],
+    attributes: {},
+    via: "browser",
+    client_id: null,
+  };
+  const budget = budgetType([{ metric: "net_sales", dataset: "orders" }]);
+  const decide = (allowed: boolean): Authorizer => ({
+    hasAdminPermission: () => Promise.resolve(allowed),
+    authorize: (_principal, _action, resources) =>
+      Promise.resolve(resources.map(() => allowed)),
+  });
+  const serve = (authorizer: Authorizer) =>
+    createRecordService({
+      store,
+      authorizer,
+      catalog: open,
+      recordTypes: [...RECORD_TYPES, budget],
+      pool,
+      audit,
+    });
+  const query = { where: {}, pageSize: 10 };
+  await expect(
+    serve(decide(true)).find(principal, "budget", query),
+  ).rejects.toMatchObject({ code: "records.find_period_type" });
+  // A reader who may not read the type gets what a missing type gets, whatever is wrong with the call.
+  for (const [type, asked] of [
+    ["budget", query],
+    ["annotation", { ...query, where: { text: "x" } }],
+    ["partner_note", { ...query, metric: "net_sales" }],
+  ] as const)
+    await expect(
+      serve(decide(false)).find(principal, type, asked),
+    ).rejects.toMatchObject({ code: "record_type_not_found" });
+  await expect(
+    serve(decide(true)).find(principal, "nothing", query),
+  ).rejects.toMatchObject({ code: "record_type_not_found" });
+  await expect(
+    serve(decide(true)).find(
+      {
+        ...principal,
+        page_export: {} as unknown as NonNullable<Principal["page_export"]>,
+      },
+      "partner_note",
+      query,
+    ),
+  ).rejects.toMatchObject({ code: "record_type_not_found" });
+});
+
+it("lists an entity type only for the keys its row rules let the reader see, across pages that hold fewer", async () => {
+  const person = await addRecordWriter(migrator);
+  const principal: Principal = {
+    kind: "person",
+    id: person.id,
+    roles: ["viewer"],
+    attributes: { business_units: ["north"] },
+    via: "browser",
+    client_id: null,
+  };
+  const catalog: DatasetCatalog = {
+    ...open,
+    semanticSourceDigest: "c".repeat(64),
+    rowRules: (dataset) =>
+      dataset === "partners"
+        ? [{ field: "partners.business_unit", attribute: "business_units" }]
+        : [],
+  };
+  onTestFinished(
+    await publishRecordRowPolicy(migrator, "partners", "c".repeat(64)),
+  );
+  const selected = "partners.partner_id";
+  const seen: string[][] = [];
+  const queries: Pick<QueryService, "queryDataset"> = {
+    queryDataset: (_actor, input) => {
+      const requested = input.input?.filters.find(
+        (filter) => "field" in filter && filter.field === selected,
+      );
+      const asked =
+        requested !== undefined && "values" in requested
+          ? requested.values.map(String)
+          : [];
+      seen.push(asked);
+      const records = asked.includes(key) ? [[key]] : [];
+      return Promise.resolve({
+        columns: [
+          {
+            name: "entity_key",
+            fieldName: selected,
+            label: selected,
+            adhoc: false,
+            isMeasure: false,
+          },
+        ],
+        result: { fields: ["entity_key"], records },
+        result_id: randomUUID(),
+        total_rows: records.length,
+        next_cursor: null,
+        request_id: randomUUID(),
+        sql_hash: "test",
+        link: null,
+        link_target: { kind: "dataset", key: { name: "sales" } },
+        warnings: [],
+        timings: { steps: [], end_ms: 0 },
+        has_more: false,
+      });
+    },
+  };
+  const service = createRecordService({
+    store,
+    authorizer: real,
+    catalog,
+    recordTypes: RECORD_TYPES,
+    pool,
+    queries,
+    audit,
+  });
+  const read = async (cursor?: string) =>
+    service.find(principal, "partner_note", {
+      where: {},
+      pageSize: 50,
+      ...(cursor !== undefined && { cursor }),
+    });
+  const collected: { key: string | null }[] = [];
+  let cursor: string | null = null;
+  for (let page = 0; page < 20; page++) {
+    const answer: Awaited<ReturnType<typeof read>> = await read(
+      cursor ?? undefined,
+    );
+    collected.push(...answer.records);
+    cursor = answer.next_cursor;
+    if (cursor === null) break;
+  }
+  expect(cursor).toBeNull();
+  expect(collected.length).toBeGreaterThan(0);
+  expect(collected.every((each) => each.key === key)).toBe(true);
+  // Only the keys of the stored records were asked about, never more than 200 at once.
+  expect(seen.every((keys) => keys.length <= 200)).toBe(true);
+  // A scan that stops on records the rules hide gives no position of theirs in the clear.
+  const capped = createRecordService({
+    store,
+    authorizer: real,
+    catalog,
+    recordTypes: RECORD_TYPES,
+    pool,
+    queries,
+    audit,
+    findScan: { batch: 2, rounds: 1 },
+  });
+  const stopped = await capped.find(principal, "partner_note", {
+    where: {},
+    pageSize: 5,
+  });
+  expect(stopped.next_cursor).toMatch(/^s1\.[A-Za-z0-9_-]{100,200}$/);
+  expect(stopped.next_cursor).not.toMatch(/\d{4}-\d{2}-\d{2}|[0-9a-f]{8}-/);
+  const sealed = stopped.next_cursor ?? "";
+  await expect(
+    capped.find(principal, "partner_note", {
+      where: {},
+      pageSize: 5,
+      cursor: sealed,
+    }),
+  ).resolves.toBeDefined();
+  // A sealed position belongs to the filters and page size it was made for.
+  const changes: {
+    where: Record<string, string>;
+    pageSize: number;
+    key?: string;
+  }[] = [
+    { where: { kind: "call" }, pageSize: 5 },
+    { where: {}, pageSize: 4 },
+    { where: {}, pageSize: 5, key },
+  ];
+  for (const changed of changes)
+    await expect(
+      capped.find(principal, "partner_note", { ...changed, cursor: sealed }),
+    ).rejects.toMatchObject({ code: "records.cursor_invalid" });
+  // Forged, altered or another reader's cursors are refused.
+  const other = await addRecordWriter(migrator);
+  for (const [who, text] of [
+    [principal, `${sealed.slice(0, -2)}AA`],
+    [principal, "s1.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"],
+    [{ ...principal, id: other.id }, sealed],
+    [principal, "2026-01-01T00:00:00.000000Z_not-a-uuid"],
+    // A well-formed position made by hand is no cursor: only sealed ones are read.
+    [principal, `2026-01-01T00:00:00.000000Z_${randomUUID()}`],
+  ] as const)
+    await expect(
+      capped.find(who, "partner_note", {
+        where: {},
+        pageSize: 5,
+        cursor: text,
+      }),
+    ).rejects.toMatchObject({ code: "records.cursor_invalid" });
+  // A reader with no query service cannot be cut by the rules, so is shown nothing.
+  const blind = createRecordService({
+    store,
+    authorizer: real,
+    catalog,
+    recordTypes: RECORD_TYPES,
+    pool,
+    audit,
+  });
+  await expect(
+    blind.find(principal, "partner_note", { where: {}, pageSize: 10 }),
+  ).rejects.toMatchObject({ code: "record_type_not_found" });
+});
+
+it("lists no entity keys a policy tag masks for the reader, and lists them for one who may read the tag", async () => {
+  const node = "dimension:partners.partner_id";
+  onTestFinished(async () => {
+    await migrator.query(
+      "delete from catalog_node where id = any($1::text[])",
+      [[node, "policy_tag:pii"]],
+    );
+  });
+  await migrator.query(
+    `insert into catalog_node (id, kind, layer, name, attrs, datasets)
+     values ($1, 'dimension', 'semantic', 'partner_id', '{"policy_tags":["pii"]}'::jsonb, array['partners'])
+     on conflict (id) do update set attrs = excluded.attrs`,
+    [node],
+  );
+  await piiPolicy("sha256");
+  const built = build([]);
+  const app = maskedApp(built, maskedService(RECORD_TYPES));
+  const viewer = await signIn(built, ["viewer"]);
+  const reader = await signIn(built, ["viewer", "pii_reader"]);
+  const masked = await get(app, "/records/partner_note/find", viewer);
+  expect(masked.status).toBe(403);
+  const refusal = z
+    .looseObject({
+      error: z.string(),
+      field: z.string(),
+      suggestion: z.string(),
+    })
+    .parse(await masked.json());
+  expect(refusal).toMatchObject({
+    error: "masked_field_denied",
+    field: "key",
+  });
+  expect(JSON.stringify(refusal)).not.toContain(key);
+  // A key the reader brings is the key they hold: nothing is revealed by listing it.
+  const held = await get(
+    app,
+    `/records/partner_note/find?key=${encodeURIComponent(key)}`,
+    viewer,
+  );
+  expect(held.status).toBe(200);
+  // A reader who may read the tag lists every key.
+  const clear = await get(
+    app,
+    "/records/partner_note/find?page_size=200",
+    reader,
+  );
+  expect(clear.status).toBe(200);
+  expect(
+    findAnswer
+      .parse(await clear.json())
+      .records.some((each) => each.key === key),
+  ).toBe(true);
+});

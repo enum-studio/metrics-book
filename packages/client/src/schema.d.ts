@@ -2409,6 +2409,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/records/{type}/find": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Find records of a type by filter
+     * @description One page of the shown records of a type, most recently updated first. Filter with where.<field>=<option> (a choice field's declared option, at most four), and for an attach type metric with from and to, or for an entity type key. Read on with cursor until next_cursor is null. The read of GET /records/{type}: the same decision, row rules and masking. A type whose records are targets is not listed.
+     */
+    get: operations["find_records"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v1/records/{type}/{id}/history": {
     parameters: {
       query?: never;
@@ -3994,6 +4014,12 @@ export interface components {
         | "records.replace_uncovered"
         | "records.too_many_keys"
         | "records.metric_qualified"
+        | "records.filter_form"
+        | "records.filter_not_choice"
+        | "records.filter_value"
+        | "records.find_period_type"
+        | "records.find_needs_metric"
+        | "records.cursor_invalid"
         | "records.split_binding_conflict"
         | "actions.batch_size"
         | "actions.batch_duplicate"
@@ -26701,6 +26727,166 @@ export interface operations {
         };
         content: {
           "application/json": {
+            records: {
+              attach_grain: string | null;
+              author: string;
+              created_at: string;
+              fields: {
+                [key: string]: components["schemas"]["__schema0"];
+              };
+              from: string | null;
+              hidden: boolean;
+              id: string;
+              key: string | null;
+              /** @description Narrow keys this caller sees masked, one entry per masked policy tag, with the mask applied; a deny or null key is left out of narrow. Absent when nothing is masked. A filter on a masked key is refused with masked_field_filter, or masked_field_denied for deny. */
+              masked_fields?: {
+                /** @description narrow.<key>, the masked narrow key. */
+                field: string;
+                /** @enum {string} */
+                mask:
+                  | "sha256"
+                  | "sha256_number"
+                  | "round"
+                  | "null"
+                  | "constant"
+                  | "deny"
+                  | "last4"
+                  | "year";
+                /** @description The dimension behind the key, as model.field. */
+                semantic_field?: string;
+                tag: string;
+              }[];
+              metric: string | null;
+              /** @description The dimension values the record is narrowed to, as the reader may see them: a value a policy tag masks for the reader is masked as a query shows it (a sha256 value reads h_ and 16 hex characters), and one whose mask is deny or null is left out. masked_fields lists each. */
+              narrow: {
+                [key: string]: string;
+              };
+              to: string | null;
+              updated_at: string;
+              version: number;
+            }[];
+          };
+        };
+      };
+      /** @description Invalid input. */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description A valid API credential is required. */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AuthRefusal"];
+        };
+      };
+      /** @description The caller is not allowed. */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthRefusal"]
+            | components["schemas"]["OriginRefusal"];
+        };
+      };
+      /** @description Missing or unavailable to this caller. */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description The request URL is too long. */
+      414: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["UriTooLongRefusal"];
+        };
+      };
+      /** @description The request limit was reached. */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthMessageRefusal"];
+        };
+      };
+      /** @description The request failed. */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthRefusal"];
+        };
+      };
+      /** @description A required service failed. */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description A required service is unavailable. */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthMessageRefusal"];
+        };
+      };
+    };
+  };
+  find_records: {
+    parameters: {
+      query?: {
+        metric?: string;
+        from?: string;
+        to?: string;
+        key?: string;
+        page_size?: string;
+        cursor?: string;
+      };
+      header?: never;
+      path: {
+        type: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The authorized result. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            /** @description Send as cursor to read the next page; null on the last page. A page can hold fewer than page_size records while it is set. */
+            next_cursor: string | null;
             records: {
               attach_grain: string | null;
               author: string;

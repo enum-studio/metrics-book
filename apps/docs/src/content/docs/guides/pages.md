@@ -603,4 +603,21 @@ for (const record of records) {
 if (!mb.actions.includes("add_product_note")) saveButton.remove();
 ```
 
+To list records you cannot name by key, such as every open follow-up or every note on a metric in a period, call `mb.recordList`. It answers one page and a cursor:
+
+```js
+let cursor;
+do {
+  const page = await mb.recordList("follow_up", { where: { status: "open" }, pageSize: 100, cursor });
+  for (const record of page.records) {
+    const line = document.createElement("li");
+    line.textContent = record.fields.text;
+    list.append(line);
+  }
+  cursor = page.next_cursor;
+} while (cursor);
+```
+
+Filters: `where`, a choice field's declared option (up to four fields); `metric` with `from` and `to` for a type attached to a metric (leave `metric` out to list across the metrics the person may read); `key` for one entity key; `pageSize` from 1 to 200 (50 by default); and `cursor`. Records come most recently updated first, as the person looking, with the same access check, masking and audit as `mb.records`. A page can hold fewer than `pageSize` while `next_cursor` is set, so read until it is null. A type attached to a metric period, such as a budget, is not listed. The same read is `mb records list follow_up --where status=open`.
+
 Write record text with `textContent`, because people typed it. A `custom` block takes `records:` too. A saved record changes a metric only after a chain run loads it.

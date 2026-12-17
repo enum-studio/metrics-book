@@ -69,7 +69,7 @@
             }
           },
           "records": {
-            "description": "The record types on an entity the report's script may read with mb.records(type, keys), as the person looking.",
+            "description": "The record types the report's script may read, as the person looking: an entity type by keys with mb.records(type, keys), and an entity or attach type by filter with mb.recordList(type, {where, metric, from, to, key, pageSize, cursor}). A period type holds targets and is not listed.",
             "type": "array",
             "uniqueItems": true,
             "minItems": 1,

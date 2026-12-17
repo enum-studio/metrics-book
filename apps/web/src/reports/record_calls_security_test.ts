@@ -13,6 +13,12 @@ const script = (who: string) => `
       say(name + ": " + answer.records.map((one) => one.fields.note).join());
     } catch (error) { say(name + ": " + error.message); }
   };
+  const list = async (name, type, filter) => {
+    try {
+      const answer = await mb.recordList(type, filter);
+      say(name + ": " + answer.records.map((one) => one.fields.note).join() + " next=" + answer.next_cursor);
+    } catch (error) { say(name + ": " + error.message); }
+  };
   say("actions: " + mb.actions.join() + " frozen " + Object.isFrozen(mb.actions));
   void (async () => {
     await read("declared", "product_note", ["P-1", 7]);
@@ -23,6 +29,15 @@ const script = (who: string) => `
     await read("too many", "product_note", Array.from({length: 201}, (_, at) => "K" + at));
     await read("not a key", "product_note", [{a: 1}]);
     await read("refused", "product_note", "DENY");
+    await list("list declared", "product_note", {where: {status: "open"}, pageSize: 5});
+    await list("list undeclared", "budget", {});
+    await list("list path", "../me", {});
+    await list("list unknown filter", "product_note", {sql: "x"});
+    await list("list page size", "product_note", {pageSize: 201});
+    await list("list many where", "product_note", {where: {a: "x", b: "x", c: "x", d: "x", e: "x"}});
+    await list("list bad where", "product_note", {where: {status: {a: 1}}});
+    await list("list bad field", "product_note", {where: {"Status;x": "open"}});
+    await list("list refused", "product_note", {key: "DENY"});
     say("end");
   })();
 `;
@@ -68,7 +83,10 @@ it("reads only the record types a script declares, through the records route, an
             );
           } else
             response.end(
-              JSON.stringify({ records: [{ fields: { note: "Seen" } }] }),
+              JSON.stringify({
+                records: [{ fields: { note: "Seen" } }],
+                next_cursor: null,
+              }),
             );
         } else if (url === "/record-calls-test") {
           response.setHeader("content-type", "text/html");
@@ -111,6 +129,15 @@ it("reads only the record types a script declares, through the records route, an
       `too many: ${bounds}`,
       `not a key: ${bounds}`,
       "refused: No such record type.",
+      "list declared: Seen next=null",
+      `list undeclared: ${undeclared}`,
+      `list path: ${undeclared}`,
+      "list unknown filter: List records with where, metric, from, to, key, pageSize and cursor",
+      "list page size: List 1 to 200 records a page",
+      "list many where: Filter by up to 4 choice fields",
+      "list bad where: Filter a choice field by one declared option",
+      "list bad field: Filter a choice field by one declared option",
+      "list refused: No such record type.",
       "end",
     ];
     expect(heard("app")).toEqual([
@@ -137,15 +164,30 @@ it("reads only the record types a script declares, through the records route, an
         "too many",
         "not a key",
         "refused",
+        "list declared",
+        "list undeclared",
+        "list path",
+        "list unknown filter",
+        "list page size",
+        "list many where",
+        "list bad where",
+        "list bad field",
+        "list refused",
       ].map((name) => `${name}: ${none}`),
       "end",
     ]);
     // Only the declared type's own route, from the app and from the block.
     const route = (keys: string[]) =>
       `GET /api/v1/records/product_note?keys_json=${encodeURIComponent(JSON.stringify(keys))}`;
+    const found = (query: string) =>
+      `GET /api/v1/records/product_note/find?${query}`;
     expect(asked.sort()).toEqual(
-      [["P-1", "7"], ["P-2"], ["DENY"]]
-        .flatMap((keys) => [route(keys), route(keys)])
+      [
+        ...[["P-1", "7"], ["P-2"], ["DENY"]].map(route),
+        found("where.status=open&page_size=5"),
+        found("key=DENY"),
+      ]
+        .flatMap((url) => [url, url])
         .sort(),
     );
   } finally {

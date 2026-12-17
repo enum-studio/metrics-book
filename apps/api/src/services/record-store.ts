@@ -1106,6 +1106,73 @@ export function createRecordStore(
     },
 
     /**
+     * One page of the current, shown records of a type, most recently updated
+     * first, after `after` (the `cursor` of the last record of the page before).
+     * `where` is exact choice values of fields; `metrics` the attached metrics
+     * to read, each with the row rules of its datasets; a page of `limit` rows.
+     */
+    async findCurrent(
+      type: string,
+      find: {
+        where: Record<string, string>;
+        metrics?: readonly string[];
+        key?: string;
+        range?: { from: string; to: string };
+        /** Per metric; a rule without a metric holds for every record. */
+        rules: readonly (NarrowRowRule & { metric?: string })[];
+        after?: { at: string; id: string };
+        limit: number;
+      },
+    ): Promise<(StoredRecord & { cursor: string })[]> {
+      const { rows } = await pool.query<StoredRecord & { cursor: string }>(
+        `select ${RECORD_COLUMNS},
+           to_char(v.at at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') || '_' || r.id as cursor
+         from record r
+         cross join lateral (select * from record_version where record_id=r.id order by version desc limit 1) v
+         where r.type=$1 and not v.hidden
+         and ($2::text[] is null or r.attach_metric=any($2::text[]))
+         and ($3::text is null or r.entity_key=$3)
+         and ($4::date is null or (r.attach_from <= $5::date and coalesce(r.attach_to, r.attach_from) >= $4::date))
+         and v.fields @> $6::jsonb
+         and not exists (
+           select from jsonb_to_recordset($7::jsonb) as rule(metric text, keys jsonb, "values" jsonb)
+           where (rule.metric is null or rule.metric=r.attach_metric)
+           and not exists (
+             select from jsonb_array_elements_text(rule.keys) as k(key)
+             where r.narrow ? k.key and rule."values" @> jsonb_build_array(r.narrow->k.key)
+           )
+         )
+         and ($8::timestamptz is null or (v.at, r.id) < ($8::timestamptz, $9::uuid))
+         order by v.at desc, r.id desc limit $10`,
+        [
+          type,
+          find.metrics === undefined ? null : [...find.metrics],
+          find.key ?? null,
+          find.range?.from ?? null,
+          find.range?.to ?? null,
+          JSON.stringify(find.where),
+          JSON.stringify(find.rules),
+          find.after?.at ?? null,
+          find.after?.id ?? null,
+          find.limit,
+        ],
+      );
+      return rows;
+    },
+
+    /** The distinct metrics the shown records of an attach type hold, at most `limit` and one more. */
+    async attachedMetrics(type: string, limit: number): Promise<string[]> {
+      const { rows } = await pool.query<{ metric: string }>(
+        `select distinct r.attach_metric as metric from record r
+         cross join lateral (select hidden from record_version where record_id=r.id order by version desc limit 1) v
+         where r.type=$1 and r.attach_metric is not null and not v.hidden
+         order by 1 limit $2`,
+        [type, limit + 1],
+      );
+      return rows.map((row) => row.metric);
+    },
+
+    /**
      * The current version of each record of an entity type whose key is not in
      * currentKeys, hidden ones included and marked. Never deletes: a record
      * keeps its history after its entity leaves the semantic layer.
