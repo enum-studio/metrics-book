@@ -672,7 +672,10 @@ export default function Table(props: BlockProps) {
       : ` · ${String(declared.length - away)} of ${String(declared.length)} columns`;
   const view = (whole: boolean) => (
     <div className="space-y-3">
-      <div className="flex flex-wrap items-center gap-3">
+      <div
+        data-table-toolbar={!whole || undefined}
+        className="flex flex-wrap items-center gap-3"
+      >
         {/* One segment is no choice. */}
         {choices.length > 1 && (
           <div className="edge-strip">

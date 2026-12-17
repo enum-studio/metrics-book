@@ -50,6 +50,16 @@ const html = `<!doctype html><html lang="en"><meta name="viewport" content="widt
       h("button", { type: "button", id: "sort", onClick: (event) => event.currentTarget.toggleAttribute("data-sorted") },
         h(Explained, { meaning: { name: "Net sales", text: "What customers paid after returns. ".repeat(3) } }, "Sales")),
       h("p", { id: "row" }, "A first row")),
+    h("div", { className: "block-host", style: { "--sheet-pad-x": "var(--space-4)" } },
+      h("button", { type: "button", className: "space-add", "aria-label": "Add table" }, "+"),
+      h("div", { "data-table-toolbar": true, className: "flex flex-wrap items-center gap-3" },
+        h("div", { className: "edge-strip" },
+          h("fieldset", { className: "mb-segmented flex-wrap", "aria-label": "Segments" },
+            ["All orders", "Fulfilled orders", "Partially fulfilled orders", "Unfulfilled orders"].map(label =>
+              h("button", { key: label, type: "button" }, label)))),
+        h("input", { type: "search", className: "field min-w-0", "aria-label": "Search rows" }),
+        h("div", { className: "ml-auto flex items-center gap-2" },
+          h("button", { className: "icon-button large-view-button", "aria-label": "View large" }, "↗")))),
     h("div", { className: "guide-reading" }, h("div", { className: "prose" },
       h("section", null, h("h2", null, "First")),
       h("section", { "data-guide": true }, h("div", { className: "hinted section-hinted" },
@@ -267,6 +277,32 @@ it.each([
   },
   60_000,
 );
+
+it("keeps scrollable table segments clear of Add to Your space on a phone", async () => {
+  const page = await open(375, true);
+  const strip = page.locator("[data-table-toolbar] > .edge-strip");
+  await strip.scrollIntoViewIfNeeded();
+  const segments = await strip.boundingBox();
+  const add = await page
+    .getByRole("button", { name: "Add table" })
+    .boundingBox();
+  const large = await page
+    .getByRole("button", { name: "View large" })
+    .boundingBox();
+  if (!segments || !add || !large) throw new Error("Missing table controls");
+  expect(add.width).toBeGreaterThanOrEqual(44);
+  expect(add.height).toBeGreaterThanOrEqual(44);
+  expect(segments.y).toBeLessThan(add.y + add.height);
+  expect(segments.y + segments.height).toBeGreaterThan(add.y);
+  expect(segments.x + segments.width).toBeLessThanOrEqual(add.x);
+  // Wrapping View large onto another line uses the same reserved space once.
+  expect(large.x + large.width).toBeCloseTo(segments.x + segments.width, 0);
+  await page.getByRole("button", { name: "Unfulfilled orders" }).tap();
+  expect(await strip.evaluate((element) => element.scrollLeft)).toBeGreaterThan(
+    0,
+  );
+  await page.context().close();
+}, 60_000);
 
 it("says what a heading means, moves nothing, and closes the moment the pointer goes down into the rows", async () => {
   const page = await open(1280);
