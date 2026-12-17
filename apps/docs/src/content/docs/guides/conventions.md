@@ -119,6 +119,7 @@ These ids are refused as settings, off entries or exceptions with `conventions.f
 | `tags.sensitivity` | Every `sensitivity:` tag is refused and a restricted domain closes a dataset: older policies closed on the tag and current ones ignore it. |
 | `tags.template` | Template removal depends on identifying copied definitions. |
 | `descriptions.lines` | English `Definition`, `When to use`, `Formula`, `Aliases`, `Not the same as`, `Values` are parsed. |
+| `descriptions.short_name` | `Short name` is the name pages show for a metric. |
 | `descriptions.aliases_phrase` | `Also called` is parsed for aliases. |
 | `semantic.serving_table` | `data_source_name: 'serve'` and `table_name: '"marts"."<mart>"'` are read by lineage and sync checks. |
 | `semantic.metric_tree` | `metric_tree.yml` keys and operators are parsed by the catalog. |

@@ -2780,8 +2780,10 @@ it("keeps every real template AQL identical for each single-dataset sales_viewer
     .map((node) => node.name);
   expect(datasets).toHaveLength(9);
   expect(datasets).toContain("ecommerce_exchange_rates");
-  expect(graph.nodes.filter((node) => node.kind === "metric")).toHaveLength(
-    116,
+  const metrics = graph.nodes.filter((node) => node.kind === "metric");
+  expect(metrics).toHaveLength(117);
+  expect(metrics.map((node) => node.id)).toContain(
+    "metric:ecommerce_operations.late_delivery_rate",
   );
   let compared = 0;
   for (const dataset of datasets) {

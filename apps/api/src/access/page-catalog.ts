@@ -455,19 +455,52 @@ export const recordType = z
   .refine(
     (value) => (value.edit === "owner") === (value.owners_from !== undefined),
   );
+const secretName = z.string().regex(/^CONNECTION__[A-Z0-9_]+$/);
+// How each secret is sent. Names only: the api holds no value and builds no
+// request. `mb check` says which combinations are sound.
+const connectionAuth = z.strictObject({
+  headers: z
+    .array(
+      z.strictObject({
+        name,
+        secret: secretName,
+        prefix: z.string().optional(),
+      }),
+    )
+    .optional(),
+  basic: z
+    .strictObject({ username: secretName, password: secretName.optional() })
+    .optional(),
+  url: secretName.optional(),
+  sign: z
+    .strictObject({
+      scheme: z.enum(["standard_webhooks", "hmac_sha256"]),
+      secret: secretName,
+      header: name.optional(),
+      prefix: z.string().optional(),
+      encoding: z.enum(["hex", "base64"]).optional(),
+    })
+    .optional(),
+});
 const connection = z.strictObject({
   name,
   kind: z.literal("http"),
   origin: z.url({ protocol: /^https$/ }),
-  secret_names: z
-    .array(z.string().regex(/^CONNECTION__[A-Z0-9_]+__(API_KEY|TOKEN)$/))
-    .min(1),
+  secret_names: z.array(secretName).min(1),
+  auth: connectionAuth.optional(),
+  headers: z.record(z.string(), z.string()).optional(),
   allow: z
     .array(
       z.strictObject({
         operation: name,
-        method: z.enum(["POST", "PUT", "PATCH"]),
-        path: name,
+        method: z.enum(["POST", "PUT", "PATCH", "DELETE"]),
+        // Absent where the secret URL is the path.
+        path: name.optional(),
+        // Written by mb build where `auth` or `headers` is declared.
+        digest: z
+          .string()
+          .regex(/^[a-f0-9]{64}$/)
+          .optional(),
       }),
     )
     .min(1),
@@ -586,6 +619,8 @@ const catalog = z
     shell,
     value_names: z.array(namedField).optional(),
     pages: z.array(page),
+    /** Compiled references for inferred figure labels, keyed by page path. */
+    figure_name_metrics: z.record(name, z.array(name)).optional(),
     actions: z.array(action),
     record_types: z.array(recordType),
     connections: z.array(connection),

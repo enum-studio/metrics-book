@@ -387,6 +387,12 @@
                   "description": "The name a team's home gives it.",
                   "type": ["string", "null"]
                 },
+                "invited": {
+                  "description": "How many open invitations would give it.",
+                  "maximum": 9007199254740991,
+                  "minimum": -9007199254740991,
+                  "type": "integer"
+                },
                 "ops_actions": {
                   "description": "Read runs and health, queue a run, roll back, discard deliveries.",
                   "items": {
@@ -401,6 +407,12 @@
                   },
                   "type": "array"
                 },
+                "people": {
+                  "description": "How many people hold it now, through any rule. Suspended people and open invitations do not count.",
+                  "maximum": 9007199254740991,
+                  "minimum": -9007199254740991,
+                  "type": "integer"
+                },
                 "policy_tags": {
                   "items": {
                     "type": "string"
@@ -408,7 +420,7 @@
                   "type": "array"
                 },
                 "record_types": {
-                  "description": "The record types it writes. One whose writers follow a metric's owner tag is listed for admin alone.",
+                  "description": "The record types it writes. One whose writers follow a metric's owner tag is listed for admin alone; target_folders says who else writes it.",
                   "items": {
                     "type": "string"
                   },
@@ -434,6 +446,39 @@
                 "role": {
                   "type": "string"
                 },
+                "scope": {
+                  "description": "The domain, policy tag or metric folder of a role that is one right with a scope, else null.",
+                  "type": ["string", "null"]
+                },
+                "secrets": {
+                  "description": "Opens the Secrets section, which shows no value. The policies decide again which names it lists there.",
+                  "type": "boolean"
+                },
+                "service_accounts": {
+                  "description": "How many service accounts declare it.",
+                  "maximum": 9007199254740991,
+                  "minimum": -9007199254740991,
+                  "type": "integer"
+                },
+                "source": {
+                  "description": "Where the name comes from: core (ships with the product), project (a team, or named by a page, report or action), restricted_data (one restricted domain), hidden_values (one policy tag), target_folder (one metric folder), or assignment (only someone's access names it).",
+                  "enum": [
+                    "core",
+                    "project",
+                    "restricted_data",
+                    "hidden_values",
+                    "target_folder",
+                    "assignment"
+                  ],
+                  "type": "string"
+                },
+                "target_folders": {
+                  "description": "The metric folders whose targets it sets, each with the folders below it, such as sales.orders. One metric in the folder stands for it. Empty for admin, who sets every target.",
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
                 "team": {
                   "description": "True for a role shell.yml declares as a team.",
                   "type": "boolean"
@@ -443,6 +488,8 @@
                 "role",
                 "team",
                 "heading",
+                "source",
+                "scope",
                 "admin_actions",
                 "ops_actions",
                 "datasets",
@@ -452,7 +499,12 @@
                 "reports",
                 "actions",
                 "record_types",
-                "policy_tags"
+                "target_folders",
+                "secrets",
+                "policy_tags",
+                "people",
+                "invited",
+                "service_accounts"
               ],
               "type": "object"
             },
@@ -2842,6 +2894,9 @@
                     "share": {
                       "type": ["number", "null"]
                     },
+                    "short_name": {
+                      "type": "string"
+                    },
                     "sign": {
                       "anyOf": [
                         {
@@ -2919,6 +2974,9 @@
             "required": ["from", "to", "comparison_from", "comparison_to"],
             "type": "object"
           },
+          "short_name": {
+            "type": "string"
+          },
           "truncated": {
             "type": "boolean"
           }
@@ -2979,6 +3037,9 @@
                     },
                     "reason": {
                       "type": ["string", "null"]
+                    },
+                    "short_name": {
+                      "type": "string"
                     },
                     "visible": {
                       "const": true,
@@ -3043,6 +3104,9 @@
           "sentence": {
             "type": ["string", "null"]
           },
+          "short_name": {
+            "type": "string"
+          },
           "terms": {
             "items": {
               "anyOf": [
@@ -3066,6 +3130,9 @@
                     },
                     "prior": {
                       "type": ["string", "null"]
+                    },
+                    "short_name": {
+                      "type": "string"
                     },
                     "visible": {
                       "const": true,
@@ -8755,7 +8822,7 @@
     },
     "/api/v1/admin/access/roles": {
       "get": {
-        "description": "Every role the project names or somebody holds, and what each opens by itself: the policies decide it as for a person who holds that role alone and no attribute. A role only a policy condition names is not listed, and giving it still works.",
+        "description": "Every role the project names or somebody holds, where its name comes from, how many hold it, and what each opens by itself: the policies decide it as for a person who holds that role alone and no attribute. A role only a policy condition names is not listed, and giving it still works.",
         "operationId": "list_access_roles",
         "responses": {
           "200": {
@@ -9976,6 +10043,557 @@
           }
         ],
         "summary": "Set a person's title",
+        "tags": ["Administration"]
+      }
+    },
+    "/api/v1/admin/people/{id}/access": {
+      "get": {
+        "description": "What the person's roles and attributes open together, as the policies decide it now, and what each role opens by itself. It also lists the policy tags whose values stay hidden from them and the rules that give the roles.",
+        "operationId": "get_person_access",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "assignments": {
+                      "description": "The rules that give the roles, each with its id and revision.",
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "attributes": {
+                            "additionalProperties": {
+                              "items": {
+                                "type": "string"
+                              },
+                              "type": "array"
+                            },
+                            "propertyNames": {
+                              "type": "string"
+                            },
+                            "type": "object"
+                          },
+                          "domain": {
+                            "type": ["string", "null"]
+                          },
+                          "email": {
+                            "type": ["string", "null"]
+                          },
+                          "id": {
+                            "format": "uuid",
+                            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                            "type": "string"
+                          },
+                          "idp_group": {
+                            "type": ["string", "null"]
+                          },
+                          "provider": {
+                            "type": "string"
+                          },
+                          "revision": {
+                            "type": "string"
+                          },
+                          "roles": {
+                            "items": {
+                              "type": "string"
+                            },
+                            "type": "array"
+                          }
+                        },
+                        "required": [
+                          "roles",
+                          "attributes",
+                          "id",
+                          "revision",
+                          "email",
+                          "domain",
+                          "idp_group",
+                          "provider"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "attributes": {
+                      "additionalProperties": {
+                        "items": {
+                          "type": "string"
+                        },
+                        "type": "array"
+                      },
+                      "description": "The person's attributes, by name. The policies and the row rules may read them; row_limits says where a row rule does.",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "type": "object"
+                    },
+                    "datasets": {
+                      "description": "How many datasets the project has.",
+                      "maximum": 9007199254740991,
+                      "minimum": -9007199254740991,
+                      "type": "integer"
+                    },
+                    "email": {
+                      "type": "string"
+                    },
+                    "hidden_policy_tags": {
+                      "description": "The policy tags whose real values stay hidden from them.",
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": "array"
+                    },
+                    "id": {
+                      "type": "string"
+                    },
+                    "restricted_datasets": {
+                      "description": "How many of them belong to a restricted domain.",
+                      "maximum": 9007199254740991,
+                      "minimum": -9007199254740991,
+                      "type": "integer"
+                    },
+                    "roles": {
+                      "description": "Each role the person holds and what it opens alone, so a right is given by the roles that list it.",
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "actions": {
+                            "items": {
+                              "type": "string"
+                            },
+                            "type": "array"
+                          },
+                          "admin_actions": {
+                            "description": "What it may do as an admin.",
+                            "items": {
+                              "enum": [
+                                "manage_access",
+                                "impersonate",
+                                "manage_credentials",
+                                "revoke_connection",
+                                "read_access",
+                                "read_audit",
+                                "test_alerts"
+                              ],
+                              "type": "string"
+                            },
+                            "type": "array"
+                          },
+                          "datasets": {
+                            "maximum": 9007199254740991,
+                            "minimum": -9007199254740991,
+                            "type": "integer"
+                          },
+                          "heading": {
+                            "description": "The name a team's home gives it.",
+                            "type": ["string", "null"]
+                          },
+                          "ops_actions": {
+                            "description": "Read runs and health, queue a run, roll back, discard deliveries.",
+                            "items": {
+                              "enum": ["read", "queue", "rollback", "discard"],
+                              "type": "string"
+                            },
+                            "type": "array"
+                          },
+                          "pages": {
+                            "items": {
+                              "type": "string"
+                            },
+                            "type": "array"
+                          },
+                          "policy_tags": {
+                            "items": {
+                              "type": "string"
+                            },
+                            "type": "array"
+                          },
+                          "record_types": {
+                            "description": "The record types it writes. One whose writers follow a metric's owner tag is listed for admin alone; target_folders says who else writes it.",
+                            "items": {
+                              "type": "string"
+                            },
+                            "type": "array"
+                          },
+                          "reports": {
+                            "items": {
+                              "type": "string"
+                            },
+                            "type": "array"
+                          },
+                          "restricted_datasets": {
+                            "maximum": 9007199254740991,
+                            "minimum": -9007199254740991,
+                            "type": "integer"
+                          },
+                          "restricted_domains": {
+                            "items": {
+                              "type": "string"
+                            },
+                            "type": "array"
+                          },
+                          "role": {
+                            "type": "string"
+                          },
+                          "scope": {
+                            "description": "The domain, policy tag or metric folder of a role that is one right with a scope, else null.",
+                            "type": ["string", "null"]
+                          },
+                          "secrets": {
+                            "description": "Opens the Secrets section, which shows no value. The policies decide again which names it lists there.",
+                            "type": "boolean"
+                          },
+                          "source": {
+                            "description": "Where the name comes from: core (ships with the product), project (a team, or named by a page, report or action), restricted_data (one restricted domain), hidden_values (one policy tag), target_folder (one metric folder), or assignment (only someone's access names it).",
+                            "enum": [
+                              "core",
+                              "project",
+                              "restricted_data",
+                              "hidden_values",
+                              "target_folder",
+                              "assignment"
+                            ],
+                            "type": "string"
+                          },
+                          "target_folders": {
+                            "description": "The metric folders whose targets it sets, each with the folders below it, such as sales.orders. One metric in the folder stands for it. Empty for admin, who sets every target.",
+                            "items": {
+                              "type": "string"
+                            },
+                            "type": "array"
+                          },
+                          "team": {
+                            "description": "True for a role shell.yml declares as a team.",
+                            "type": "boolean"
+                          }
+                        },
+                        "required": [
+                          "role",
+                          "team",
+                          "heading",
+                          "source",
+                          "scope",
+                          "admin_actions",
+                          "ops_actions",
+                          "datasets",
+                          "restricted_datasets",
+                          "restricted_domains",
+                          "pages",
+                          "reports",
+                          "actions",
+                          "record_types",
+                          "target_folders",
+                          "secrets",
+                          "policy_tags"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "row_limits": {
+                      "description": "Where the project's row rules limit the rows of a dataset they query: the attribute a rule reads, the person's values and the datasets. No value means no row of those datasets.",
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "attribute": {
+                            "type": "string"
+                          },
+                          "datasets": {
+                            "items": {
+                              "type": "string"
+                            },
+                            "type": "array"
+                          },
+                          "values": {
+                            "items": {
+                              "type": "string"
+                            },
+                            "type": "array"
+                          }
+                        },
+                        "required": ["attribute", "values", "datasets"],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "suspended": {
+                      "description": "True for a suspended person, whose rules give no role now.",
+                      "type": "boolean"
+                    },
+                    "title": {
+                      "type": ["string", "null"]
+                    },
+                    "together": {
+                      "additionalProperties": false,
+                      "description": "What the person can do now. A right no single role lists comes from several together.",
+                      "properties": {
+                        "actions": {
+                          "items": {
+                            "type": "string"
+                          },
+                          "type": "array"
+                        },
+                        "admin_actions": {
+                          "description": "What it may do as an admin.",
+                          "items": {
+                            "enum": [
+                              "manage_access",
+                              "impersonate",
+                              "manage_credentials",
+                              "revoke_connection",
+                              "read_access",
+                              "read_audit",
+                              "test_alerts"
+                            ],
+                            "type": "string"
+                          },
+                          "type": "array"
+                        },
+                        "datasets": {
+                          "maximum": 9007199254740991,
+                          "minimum": -9007199254740991,
+                          "type": "integer"
+                        },
+                        "ops_actions": {
+                          "description": "Read runs and health, queue a run, roll back, discard deliveries.",
+                          "items": {
+                            "enum": ["read", "queue", "rollback", "discard"],
+                            "type": "string"
+                          },
+                          "type": "array"
+                        },
+                        "pages": {
+                          "items": {
+                            "type": "string"
+                          },
+                          "type": "array"
+                        },
+                        "policy_tags": {
+                          "items": {
+                            "type": "string"
+                          },
+                          "type": "array"
+                        },
+                        "record_types": {
+                          "description": "The record types it writes. One whose writers follow a metric's owner tag is listed for admin alone; target_folders says who else writes it.",
+                          "items": {
+                            "type": "string"
+                          },
+                          "type": "array"
+                        },
+                        "reports": {
+                          "items": {
+                            "type": "string"
+                          },
+                          "type": "array"
+                        },
+                        "restricted_datasets": {
+                          "maximum": 9007199254740991,
+                          "minimum": -9007199254740991,
+                          "type": "integer"
+                        },
+                        "restricted_domains": {
+                          "items": {
+                            "type": "string"
+                          },
+                          "type": "array"
+                        },
+                        "secrets": {
+                          "description": "Opens the Secrets section, which shows no value. The policies decide again which names it lists there.",
+                          "type": "boolean"
+                        },
+                        "target_folders": {
+                          "description": "The metric folders whose targets it sets, each with the folders below it, such as sales.orders. One metric in the folder stands for it. Empty for admin, who sets every target.",
+                          "items": {
+                            "type": "string"
+                          },
+                          "type": "array"
+                        }
+                      },
+                      "required": [
+                        "admin_actions",
+                        "ops_actions",
+                        "datasets",
+                        "restricted_datasets",
+                        "restricted_domains",
+                        "pages",
+                        "reports",
+                        "actions",
+                        "record_types",
+                        "target_folders",
+                        "secrets",
+                        "policy_tags"
+                      ],
+                      "type": "object"
+                    },
+                    "truncated": {
+                      "description": "True when the person holds more roles than one answer lists.",
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "email",
+                    "title",
+                    "suspended",
+                    "roles",
+                    "together",
+                    "hidden_policy_tags",
+                    "row_limits",
+                    "datasets",
+                    "restricted_datasets",
+                    "truncated",
+                    "attributes",
+                    "assignments"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The authorized result."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "The request is invalid."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthRefusal"
+                }
+              }
+            },
+            "description": "A valid API credential is required."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Refusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AuthRefusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/OriginRefusal"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "The caller is not allowed."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "Missing or unavailable to this caller."
+          },
+          "414": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UriTooLongRefusal"
+                }
+              }
+            },
+            "description": "The request URL is too long."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Refusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AuthMessageRefusal"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "The request limit was reached."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Refusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AuthRefusal"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "The request failed."
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "A required service failed."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Refusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AuthMessageRefusal"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "A required service is unavailable."
+          }
+        },
+        "security": [
+          {
+            "cliToken": ["metrics:read"]
+          },
+          {
+            "sessionCookie": []
+          }
+        ],
+        "summary": "Show what one person can do, and which role gives it",
         "tags": ["Administration"]
       }
     },
@@ -20225,6 +20843,9 @@
                                   "type": ["string", "null"]
                                 },
                                 "name": {
+                                  "type": "string"
+                                },
+                                "short_name": {
                                   "type": "string"
                                 },
                                 "summary": {
@@ -50265,6 +50886,12 @@
                     },
                     "path": {
                       "type": "string"
+                    },
+                    "records": {
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": "array"
                     }
                   },
                   "required": ["path", "html", "brand"],

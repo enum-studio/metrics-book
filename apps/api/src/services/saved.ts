@@ -233,6 +233,7 @@ export type SpacePages = {
     requestId?: string,
     /** Refuses when a page's blocks cannot all be decided, for a block taken by its place. */
     exact?: boolean,
+    labels?: "display" | "authored",
   ) => Promise<
     readonly { path: string; title: string; sections: PageSections }[]
   >;
@@ -455,10 +456,9 @@ export function createSaved(deps: {
     const pages = deps.pages;
     if (rows.length === 0 || pages === undefined) return found;
     const visible = new Map(
-      (await pages.linkPages(principal, requestId)).map((page) => [
-        page.path,
-        page,
-      ]),
+      (await pages.linkPages(principal, requestId, false, "authored")).map(
+        (page) => [page.path, page],
+      ),
     );
     for (const row of rows) {
       const path = row.page_path ?? "";
@@ -971,9 +971,9 @@ export function createSaved(deps: {
           const pages = deps.pages;
           if (pages === undefined) throw notFound("saved.target_unavailable");
           const definition = pages.definition(input.page);
-          const page = (await pages.linkPages(principal, requestId, true)).find(
-            (one) => one.path === input.page,
-          );
+          const page = (
+            await pages.linkPages(principal, requestId, true, "authored")
+          ).find((one) => one.path === input.page);
           const block =
             page === undefined
               ? undefined

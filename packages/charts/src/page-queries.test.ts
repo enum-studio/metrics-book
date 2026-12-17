@@ -376,6 +376,9 @@ describe("pivot queries", () => {
 
   it("asks for cells alone without totals and plans only the first metric", () => {
     expect(pivotOf(inputs)?.heat).toBe(true);
+    // A metric's short name comes along as its label.
+    const ref = { metric: "net_sales", dataset: "shop", label: "Sales" };
+    expect(pivotOf({ ...inputs, metrics: [ref] })?.metrics).toEqual([ref]);
     expect(pivotOf({ ...inputs, heat: false })?.heat).toBe(false);
     expect(pivotParts({ totals: false })).toEqual(["cells"]);
     const planned = (withheld?: number[]) =>

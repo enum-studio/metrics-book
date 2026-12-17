@@ -422,6 +422,7 @@ OpenAPI file and the authorization matrix test.
 | `GET /api/v1/admin/people?limit=&cursor=` | people and refused sign-ins, matched rule indexes, roles, nullable `verified` evidence and last sign-in; default 50, maximum 200 | admin person, `read_audit` |
 | `POST /api/v1/admin/access-test` | address-only rule evidence for `{ "email": "..." }`, conditional requirements, `first_sign_in_requires`, definite roles and a verified-case summary; 20 tests per person per rolling minute | admin person, `read_audit` |
 | `GET /api/v1/admin/access/roles` | the roles the project names or somebody holds, and what each opens by itself: datasets, restricted domains, pages, reports, actions, record types, policy tags, operations and admin rights; which of them are teams; at most 100 | admin person, `read_access` |
+| `GET /api/v1/admin/people/{id}/access` | what one person can do now, what each of their roles opens alone, the policy tags hidden from them and the rules that give the roles | admin person, `read_access` |
 | `GET /api/v1/admin/service-accounts` | declarations, owners, roles, key ages, fingerprints and rotation deadlines | admin person, `read_audit` |
 | `GET /api/v1/admin/connections` | all grants, including nullable refresh-grant expiry | admin person, `revoke_connection` |
 | `GET /api/v1/admin/audit?via=` | audit events filtered by channel, in addition to the existing filters | admin person, `read_audit` |

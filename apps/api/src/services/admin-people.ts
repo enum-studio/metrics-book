@@ -15,7 +15,7 @@ import {
   createOwnActions,
   type AdminActions,
 } from "./admin-action.js";
-import type { AccessRoles } from "./access-roles.js";
+import { heldRightsShape, type AccessRolesReader } from "./access-roles.js";
 import { createConnections } from "./connections.js";
 import { notFound, ServiceError } from "./query.js";
 import type { Authorizer } from "../access/authorize.js";
@@ -123,6 +123,21 @@ export const peoplePage = z.object({
   ),
   next_cursor: z.string().nullable(),
 });
+export const personAccess = z.object({
+  id: z.string(),
+  email: z.string(),
+  title: z.string().nullable(),
+  suspended: z
+    .boolean()
+    .describe("True for a suspended person, whose rules give no role now."),
+  ...heldRightsShape.shape,
+  attributes: grantShape.shape.attributes.describe(
+    "The person's attributes, by name. The policies and the row rules may read them; row_limits says where a row rule does.",
+  ),
+  assignments: z
+    .array(assignmentEvidence)
+    .describe("The rules that give the roles, each with its id and revision."),
+});
 export const accessTestResult = z.object({
   first_sign_in_requires: z.array(z.literal("email_verified")),
   definite: z.boolean(),
@@ -161,6 +176,8 @@ export const serviceAccountsResult = z.object({
   ),
 });
 
+/** A user's id as the audit may hold it; any other text finds nobody. */
+const USER_ID = /^[A-Za-z0-9_-]{1,64}$/;
 /** Most people and service accounts one policy tag's answer lists, each. */
 export const TAG_READER_LIMIT = 200;
 /** Most different grants one answer asks Cerbos about, a few at a time. */
@@ -291,7 +308,7 @@ export function createAdminPeople(deps: {
   logger: Logger;
   audit: AuditLog;
   metricOwners: MetricOwners;
-  accessRoles: () => Promise<AccessRoles>;
+  accessRoles: AccessRolesReader;
 }) {
   const { pool, access, act } = deps;
   const rate = databaseRateLimitStorage(pool, deps.logger);
@@ -480,10 +497,72 @@ export function createAdminPeople(deps: {
               "Wait before reading the roles again.",
               counted.retryAfter ?? 1,
             );
-          return await deps.accessRoles();
+          return await deps.accessRoles.list();
         },
         // Like every other read of who has what, not the audit log's.
         { permission: "read_access" },
+      ),
+    /**
+     * What one person can do now and which of their roles gives it. The roles
+     * and attributes are what access_person gives their next request, and
+     * Cerbos decides the rest.
+     */
+    personAccess: (principal: Principal, requestId: string, id: string) =>
+      run(
+        principal,
+        requestId,
+        "get_person_access",
+        async () => {
+          const counted = await rate.consume(`person_access:${principal.id}`, {
+            window: 60,
+            max: 60,
+          });
+          if (!counted.allowed)
+            throw new ServiceError(
+              429,
+              "rate_limited",
+              "Wait before reading another person's access.",
+              counted.retryAfter ?? 1,
+            );
+          if (!USER_ID.test(id)) throw notFound("access.target_unavailable");
+          const { rows } = await pool.query<{
+            email: string;
+            title: string | null;
+            banned: boolean | null;
+            access: unknown;
+          }>(
+            `select u.email, t.title, u.banned, access_person(u.id) as access
+              from "user" u left join person_title t on t.email = access_fold(u.email)
+             where u.id = $1`,
+            [id],
+          );
+          const person = rows[0];
+          if (person === undefined) throw notFound("access.target_unavailable");
+          const { assignments, ...grant } = grantShape
+            .extend({ assignments: z.array(assignmentEvidence) })
+            .parse(person.access);
+          const held = deps.accessRoles.held({ id, ...grant });
+          if (held === null)
+            throw new ServiceError(
+              429,
+              "rate_limited",
+              "Ask about one person at a time.",
+              2,
+            );
+          return {
+            id,
+            email: person.email,
+            title: person.title,
+            suspended: person.banned === true,
+            ...(await held),
+            attributes: grant.attributes,
+            assignments,
+          };
+        },
+        {
+          permission: "read_access",
+          ...(USER_ID.test(id) && { detail: `person:${id}` }),
+        },
       ),
     accessTest: (principal: Principal, requestId: string, body: unknown) =>
       run(principal, requestId, "test_access", async () => {

@@ -15,6 +15,7 @@ import {
   figureMetric,
   partNames,
   qualifiedField,
+  tableDatesText,
   tableLabel,
   tableRecordKey,
   tableSortColumn,
@@ -148,9 +149,11 @@ export default function Table(props: BlockProps) {
   // name in words. Display only: sorting, CSV and the catalog keep the name.
   const heading = (column: (typeof declared)[number], index: number) =>
     column.label ?? label(sortName(column, index));
-  // What a limited column measures, for its heading's description.
+  // What a metric column under another name measures, for its heading's
+  // description: the metric's full name and, when it is limited, its filter.
   const about = (column: TableColumn) => {
-    if (column.where === undefined) return undefined;
+    if (column.kind !== "metric" || column.label === undefined)
+      return undefined;
     const metric = figureMetric(column.name);
     return figureAbout(
       descriptors?.[`${column.dataset ?? ""}.${metric}`]?.label ??
@@ -159,6 +162,11 @@ export default function Table(props: BlockProps) {
       nameOf,
     );
   };
+  // The box says the full name itself, so it adds only what limits the figure.
+  const limit = (column: TableColumn) =>
+    column.kind === "metric" && column.where !== undefined
+      ? about(column)
+      : undefined;
   // The box gives the governed name, never the page's own heading, and the
   // first column explains the field it shows.
   const meaningOf = (column: TableColumn, index: number) => {
@@ -560,7 +568,7 @@ export default function Table(props: BlockProps) {
           <svg
             data-bar
             role="img"
-            aria-label={`${column.where === undefined ? label(column.name) : heading(column, index)}: ${formatted}`}
+            aria-label={`${heading(column, index)}: ${formatted}`}
             className={barWidth}
           >
             <rect width="100%" height="100%" className="fill-(--mb-border)" />
@@ -605,6 +613,16 @@ export default function Table(props: BlockProps) {
   // with `totals: rows`, over the rows the table read, whatever the search.
   // Only a metric column has one; a text or date metric's is empty.
   const { totals, totalsOf, totalsMissing } = answer.data;
+  const datesText = tableDatesText(inputs);
+  const dates =
+    datesText === undefined ? undefined : (
+      <p
+        className="text-meta text-ink-secondary max-sm:order-last max-sm:w-full"
+        data-table-dates
+      >
+        {datesText}
+      </p>
+    );
   const missingTotalNote = totalsMissing !== undefined && (
     <p className="text-meta text-ink-secondary" data-table-total-missing>
       {totalsMissing}
@@ -722,6 +740,7 @@ export default function Table(props: BlockProps) {
       <>
         {print === null && missingTotalNote}
         {print === null && cappedNote}
+        {dates}
         {table}
         {print !== null && missingTotalNote}
         {print === null && loadingRecords && <Loading what="row records" />}
@@ -757,6 +776,7 @@ export default function Table(props: BlockProps) {
             ))}
           </fieldset>
         </div>
+        {dates}
         {inputs.search === true && (
           <input
             className="field min-w-0"
@@ -835,7 +855,7 @@ export default function Table(props: BlockProps) {
             return {
               label: heading(column, index),
               card: meaning && (
-                <Explained alone meaning={meaning} note={about(column)}>
+                <Explained alone meaning={meaning} note={limit(column)}>
                   {heading(column, index)}
                 </Explained>
               ),
@@ -869,7 +889,7 @@ export default function Table(props: BlockProps) {
                       });
                     }}
                   >
-                    <Explained meaning={meaning} note={about(column)}>
+                    <Explained meaning={meaning} note={limit(column)}>
                       {heading(column, index)}
                     </Explained>
                   </button>

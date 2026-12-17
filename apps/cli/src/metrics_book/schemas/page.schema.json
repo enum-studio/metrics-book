@@ -660,6 +660,10 @@
           "maximum": 200,
           "default": 50
         },
+        "period": {
+          "const": false,
+          "description": "The table is meant to list its rows of every date, so mb check does not warn that they ignore the page's period. Only where no metric of the main dataset dates the rows; a column of another dataset still follows the period."
+        },
         "totals": {
           "enum": [false, true, "rows"],
           "default": false,
@@ -1721,6 +1725,10 @@
           "description": "The drawing's height in pixels, on screen and in an export; on a page with layout: fill, only in an export. On a page whose title takes one line and that holds nothing else, 1008 fills one A4 page of the PDF.",
           "examples": [1008]
         },
+        "period": {
+          "const": false,
+          "description": "The script sets its own days, such as the next 30, so the page's period and comparison are not added to its queries. Every other filter still is."
+        },
         "link": {
           "type": "string",
           "minLength": 1,
@@ -1781,6 +1789,17 @@
           "items": {
             "type": "string",
             "minLength": 1
+          }
+        },
+        "records": {
+          "description": "The record types on an entity the script may read with mb.records(type, keys), as the person looking.",
+          "type": "array",
+          "uniqueItems": true,
+          "maxItems": 16,
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_]*$",
+            "patternErrorMessage": "a record type is named by its file in records/, like customer_note"
           }
         },
         "exports": {

@@ -71,7 +71,8 @@ CAPTURE_PAGE = """([titleAt, sectionsAt, blocksAt, anyBlock]) => {
             index, visible: visible(block),
             kind: block.getAttribute('data-block'), box: box(block),
             cells: cells(block), tiles: tiles(block),
-            title: text(block.querySelector('[data-kpi-title]')),
+            title: text(block.querySelector(
+              '[data-kpi-title], [data-table-dates]')),
             more_rows: Array.from(block.querySelectorAll('button'))
               .some(button => text(button) === 'Next' && !button.disabled),
             csv: block.querySelector('a[download]')?.getAttribute('href') ?? '',

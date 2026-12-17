@@ -170,12 +170,19 @@ def _block(
     slide: Slide, block: Block, box: tuple[float, float, float, float], look: Look
 ) -> None:
     x, y, width, height = box
+    if block.title and (block.cells or block.tiles):
+        # A row's own heading, or the dates a table covers, keeps a strip above it.
+        strip = min(0.3, height / 4)
+        _text(slide, block.title, (x, y, width, strip), look, 11)
+        y, height = y + strip, height - strip
     if block.kind == "table" and block.cells:
         if len(block.cells) > MAX_TABLE_ROWS:
             raise ValueError("too_large")
         columns = max(len(row) for row in block.cells)
         table = slide.shapes.add_table(
-            len(block.cells), columns, *(Inches(value) for value in box)
+            len(block.cells),
+            columns,
+            *(Inches(value) for value in (x, y, width, height)),
         ).table
         for row_index, row in enumerate(block.cells):
             for column_index, value in enumerate(row):
@@ -192,11 +199,6 @@ def _block(
         table.horz_banding = False
     elif block.kind == "kpi_tiles" and block.tiles:
         count = len(block.tiles)
-        if block.title:
-            # The row's own heading keeps a strip above its tiles.
-            strip = min(0.3, height / 4)
-            _text(slide, block.title, (x, y, width, strip), look, 11)
-            y, height = y + strip, height - strip
         for index, tile in enumerate(block.tiles):
             _text(
                 slide,
