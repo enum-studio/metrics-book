@@ -34,6 +34,7 @@ const NAMES = [
   "overlap",
   "split",
   "batch",
+  "batchset",
   "race",
   "reset",
   "audit",
@@ -46,6 +47,7 @@ const BUDGET = budgetType(
 BUDGET.split_by = {
   [metricOf("split")]: ["country"],
   [metricOf("batch")]: ["country"],
+  [metricOf("batchset")]: ["country"],
 };
 
 let writer: RecordWriter;
@@ -309,25 +311,116 @@ describe("backfill of a closed period with no target", () => {
     ).toBe("records.period_closed_has_target");
   });
 
-  it("lets only one of two concurrent backfills of the same period win", async () => {
+  it("fills an empty closed period through record_budget_set, where every write runs in a savepoint", async () => {
+    const metric = metricOf("batchset");
+    const period = closedMonth(10);
+    const client = await api.connect();
+    try {
+      await client.query("begin isolation level read committed");
+      for (const country of ["DK", "SE", "NO"])
+        await client.query(
+          `select record_budget_set('person',$1,'{finance_budget_owner}','browser',null,'session',$2,$3,'allow','create','budget',null,$4,$5,$6)`,
+          [
+            writer.id,
+            writer.session,
+            randomUUID(),
+            JSON.stringify({
+              attach_metric: metric,
+              attach_grain: period.grain,
+              attach_from: period.from,
+              attach_to: period.to,
+              narrow: { country },
+            }),
+            JSON.stringify({ value: "5" }),
+            JSON.stringify(inputs(metric, true)),
+          ],
+        );
+      await client.query("commit");
+    } finally {
+      client.release();
+    }
+    const { rows } = await admin.query<{ count: string }>(
+      "select count(*) from record where attach_metric=$1",
+      [metric],
+    );
+    expect(rows[0]?.count).toBe("3");
+    expect(
+      (
+        await refusal(
+          apply(
+            "create",
+            metric,
+            { period, narrow: { country: "FI" } },
+            inputs(metric, true),
+          ),
+        )
+      ).code,
+    ).toBe("records.period_closed_has_target");
+  });
+
+  it("makes a second backfill of the same period wait for the first, then refuses it", async () => {
     const metric = metricOf("race");
     const period = closedMonth(9);
-    const results = await Promise.all(
-      [0, 1].map(() =>
-        apply("create", metric, { period }, inputs(metric, true)).then(
-          () => "written",
-          (caught: unknown) => {
-            const error = caught as { code?: string; detail?: string };
-            expect(error.code).toBe(REFUSED);
-            return (JSON.parse(error.detail ?? "{}") as { code: string }).code;
-          },
-        ),
-      ),
+    const application = `backfill_race_${suffix}`;
+    const text = `select record_apply('person',$1,'{finance_budget_owner}','browser',null,'session',$2,$3,'allow','create','budget',null,$4,$5,$6)`;
+    const values = () => [
+      writer.id,
+      writer.session,
+      randomUUID(),
+      JSON.stringify({
+        attach_metric: metric,
+        attach_grain: period.grain,
+        attach_from: period.from,
+        attach_to: period.to,
+      }),
+      JSON.stringify({ value: 1 }),
+      JSON.stringify(inputs(metric, true)),
+    ];
+    const first = await api.connect();
+    const second = new pg.Client({
+      connectionString: roleUrl("api_rw"),
+      application_name: application,
+    });
+    await second.connect();
+    try {
+      await first.query("begin isolation level read committed");
+      await first.query(text, values());
+      // The first backfill is written but not committed. The second waits on
+      // the metric's lock; it does not read past it and write beside it.
+      const waiting = second.query(text, values()).then(
+        () => null,
+        (caught: unknown) => caught,
+      );
+      let blocked = false;
+      for (let attempt = 0; attempt < 100 && !blocked; attempt++) {
+        const { rows } = await admin.query<{ waiting: boolean }>(
+          `select exists(select from pg_stat_activity
+            where application_name=$1 and wait_event_type='Lock') as waiting`,
+          [application],
+        );
+        blocked = rows[0]?.waiting === true;
+        if (!blocked) await new Promise((resolve) => setTimeout(resolve, 50));
+      }
+      expect(blocked).toBe(true);
+      await first.query("commit");
+      const error = (await waiting) as {
+        code?: string;
+        detail?: string;
+      } | null;
+      expect(error?.code).toBe(REFUSED);
+      expect((JSON.parse(error?.detail ?? "{}") as { code: string }).code).toBe(
+        "records.period_closed_has_target",
+      );
+    } finally {
+      await first.query("rollback").catch(() => undefined);
+      first.release();
+      await second.end();
+    }
+    const { rows } = await admin.query<{ count: string }>(
+      "select count(*) from record where attach_metric=$1",
+      [metric],
     );
-    expect(results.sort()).toEqual([
-      "records.period_closed_has_target",
-      "written",
-    ]);
+    expect(rows[0]?.count).toBe("1");
   });
 
   it("leaves no setting behind: the next write in the same transaction is refused as before", async () => {

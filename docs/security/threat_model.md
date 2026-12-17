@@ -12458,9 +12458,17 @@ target". Migration `0141_record_budget_backfill`.
   `records.period_closed`. Records the same transaction wrote do not count, so
   one batch fills an empty period with a whole set of split values. The
   trigger tells them apart by the writer of the row, not by anything a caller
-  can set: a row is ours when its transaction is still in progress and the row
-  is visible to us. A record that a concurrent backfill is still writing is
-  invisible until it commits and is serialised by the metric's advisory lock.
+  can set: a row is ours when `record.written_xact`, a column only its default
+  fills with `pg_current_xact_id()`, names this transaction (migration
+  `0142_record_written_xact`; `api_rw` has no insert or update grant on a record
+  table). A concurrent backfill waits on the metric's advisory lock until the
+  first commits, then finds its record and is refused.
+  Residual: a restore (`pg_restore`) copies `written_xact` values into a
+  cluster whose transaction counter differs, so a restored row could one day
+  equal the id of a running backfill and count as its own. Nobody can steer
+  that: the id is the cluster's own counter, a restore runs before the stack
+  serves, and the row would have to sit in a closed period of the metric being
+  backfilled. It is accepted.
 - **One switch, one owner (rule 3).** The two record triggers skip the closed
   check only while the transaction-local setting `metrics_book.record_backfill`
   is `on`. `record_apply_unchecked`, a security definer function `api_rw` can
