@@ -40,6 +40,8 @@ EARLIER: frozenset[str] = frozenset(
         "2388d233646b36a1f6e51033ddc6c6d0591b1dba586a02e49c346f72097fe1cb",
         # 0.4.0, the status chip, on main between core 0.3.2 and the next release.
         "d04dc850eb1761174b7a13e888fb3a68e1f9f1443d2f03bb3f62a9575ef2c2e4",
+        # 0.5.0, before segmented controls drew their focus ring inside.
+        "14678a9f9b3f3865620030ec1b251715b01d6e7521dc7c30d4907e72fbf29657",
     }
 )
 # Copies of packages/kit, kept equal to it by apps/cli/scripts/sync_assets.py.

@@ -204,7 +204,7 @@
         }
       }
       /* look end */
-      /* kit 0.5.0: written by mb fmt from the core's kit; change the brand, not this block */
+      /* kit 0.5.1: written by mb fmt from the core's kit; change the brand, not this block */
       /* The design kit's thirteen components (docs/specs/2026-12-07-design-kit,
          K3), written only in --mb- tokens, at the app's sizes.
          A class says what an instance is (mb-button, primary, destructive); a
@@ -714,17 +714,23 @@
         font-weight: 600;
       }
 
+      .mb-button,
+      .mb-segmented > * {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        white-space: nowrap;
+        cursor: pointer;
+      }
+
       /* Button: an action. One primary per view, in the accent. A variant
          sets its ink and ground; hover and press mix the ink over the ground,
          on an enabled button only. */
       .mb-button {
         --_ink: var(--mb-ink);
         --_ground: var(--mb-surface);
-        display: inline-flex;
         height: 32px;
         flex-shrink: 0;
-        align-items: center;
-        justify-content: center;
         gap: calc(var(--mb-space-3) / 2);
         padding: 0 calc(var(--mb-density-pad) * 0.75);
         border: 1px solid
@@ -733,8 +739,6 @@
         background: var(--_ground);
         color: var(--_ink);
         font: 500 var(--mb-type-ui) / var(--mb-leading-ui) var(--mb-font-text);
-        white-space: nowrap;
-        cursor: pointer;
         transition: background-color var(--mb-duration-short) var(--mb-ease);
       }
 
@@ -793,17 +797,12 @@
       }
 
       .mb-segmented > * {
-        display: inline-flex;
         height: 28px;
-        align-items: center;
-        justify-content: center;
         padding: 0 calc(var(--mb-space-5) / 2);
         border: 0;
         border-radius: var(--mb-radius-pill);
         background: none;
         color: var(--mb-ink-secondary);
-        white-space: nowrap;
-        cursor: pointer;
       }
 
       .mb-segmented > :hover {
@@ -920,6 +919,11 @@
       :is(.mb-button, .mb-segmented > *, .mb-kpi a, .mb-table a):focus-visible {
         outline: var(--mb-focus-width) solid var(--mb-accent);
         outline-offset: var(--mb-focus-offset);
+      }
+
+      /* Keep the ring inside each button in the scrollable strip. */
+      .mb-segmented > :focus-visible {
+        --mb-focus-offset: calc(var(--mb-focus-width) * -1);
       }
 
       /* Empty: one sentence on what is missing and one action. Error: the
