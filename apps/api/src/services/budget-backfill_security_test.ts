@@ -117,11 +117,23 @@ describe("with the backfill flag", () => {
     expect(await fixture.count()).toBe(before + 2);
   });
 
-  it("refuses a viewer and writes nothing, with the denied decision audited as a backfill", async () => {
+  it("shows a viewer no such action and writes nothing", async () => {
+    const before = await fixture.count();
+    const error = await budgetRefusal(
+      run(as(["viewer"]), [closed("100", 8)], { backfill: true }),
+    );
+    expect(error.code).toBe("action_not_found");
+    expect(await fixture.count()).toBe(before);
+  });
+
+  it("refuses the owner of another team's metric, audits the denied backfill and writes nothing", async () => {
     const before = await fixture.count();
     const request = randomUUID();
     const error = await budgetRefusal(
-      run(as(["viewer"]), [closed("100", 8)], { backfill: true, request }),
+      run(as(["viewer", "marketing_budget_owner"]), [closed("100", 8)], {
+        backfill: true,
+        request,
+      }),
     );
     expect(error.code).toBe("forbidden");
     expect(await fixture.count()).toBe(before);
@@ -139,17 +151,6 @@ describe("with the backfill flag", () => {
         }) as unknown,
       }) as unknown,
     );
-  });
-
-  it("refuses the owner of another team's metric", async () => {
-    const before = await fixture.count();
-    const error = await budgetRefusal(
-      run(as(["viewer", "marketing_budget_owner"]), [closed("100", 8)], {
-        backfill: true,
-      }),
-    );
-    expect(error.code).toBe("forbidden");
-    expect(await fixture.count()).toBe(before);
   });
 
   it("refuses a service account, even with admin and budget-owner roles", async () => {

@@ -84,6 +84,7 @@ function readJson(path: string): unknown {
 // against a fresh database and its final catalog and hashes are checked below.
 const FUNCTION_ONLY_MIGRATIONS = new Set([
   32, 34, 36, 39, 50, 54, 56, 57, 60, 63, 89, 108, 109, 111, 115, 117, 118, 121,
+  141,
 ]);
 // A check added NOT VALID, by name: it holds for every new row and reads no old
 // one while it locks a large table. Each needs a reason in its migration. It

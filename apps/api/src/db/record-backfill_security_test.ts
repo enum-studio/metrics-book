@@ -294,6 +294,7 @@ describe("backfill of a closed period with no target", () => {
       await client.query(
         "select set_config('metrics_book.record_backfill','on',true)",
       );
+      await client.query("savepoint refused");
       expect(
         await refusal(
           client.query(
@@ -314,6 +315,7 @@ describe("backfill of a closed period with no target", () => {
           ),
         ),
       ).toEqual(CLOSED(monthStart(0)));
+      await client.query("rollback to savepoint refused");
       await expect(
         client.query(
           `insert into record(type,attach_metric,attach_from,attach_to,attach_grain,created_by,created_by_kind)
@@ -365,6 +367,9 @@ describe("backfill of a closed period that has a target", () => {
   it("refuses a closed period that overlaps a closed target at another grain", async () => {
     const metric = metricOf("overlap");
     const year = new Date().getUTCFullYear() - 2;
+    const februaryEnd = new Date(Date.UTC(year, 2, 0))
+      .toISOString()
+      .slice(0, 10);
     const held = await writtenBefore(metric, {
       grain: "quarter",
       from: `${String(year)}-01-01`,
@@ -379,7 +384,7 @@ describe("backfill of a closed period that has a target", () => {
             period: {
               grain: "month",
               from: `${String(year)}-02-01`,
-              to: `${String(year)}-02-28`,
+              to: februaryEnd,
             },
           },
           inputs(metric, true),
