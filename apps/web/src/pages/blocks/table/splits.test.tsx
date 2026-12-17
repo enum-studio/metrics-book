@@ -144,7 +144,11 @@ const settle = () =>
     for (let turn = 0; turn < 8; turn += 1)
       await new Promise((resolve) => setTimeout(resolve, 0));
   });
-const open = async (search = "", table: Record<string, unknown> = TABLE) => {
+const open = async (
+  search = "",
+  table: Record<string, unknown> = TABLE,
+  filters = PAGE.filters,
+) => {
   const metric = (label: string, format: string, direction: string) => ({
     label,
     format,
@@ -154,6 +158,7 @@ const open = async (search = "", table: Record<string, unknown> = TABLE) => {
   const opened = await openAt(`/pages/sales/overview${search}`, (client) => {
     client.setQueryData(pageQuery(PAGE.path).queryKey, {
       ...PAGE,
+      filters,
       metric_descriptors: {
         viewer: "person:viewer",
         items: {
@@ -288,6 +293,16 @@ it("clears this table's search and row sort on a saved split and restores the bo
   await settle();
   expect(rows()[0]?.[0]).toBe("Denmark");
   expect(router.state.location.search["table.0.0.search"]).toBe("den");
+});
+
+it("restores a saved grouping on a dashboard without any page filters", async () => {
+  const { router } = await open("", TABLE, []);
+  await press("Campaigns");
+  expect(router.state.location.search[KEY]).toBe("orders.campaign");
+  expect(headings()[0]).toBe("Campaign");
+  await press("Default");
+  expect(router.state.location.search[KEY]).toBeUndefined();
+  expect(headings()[0]).toBe("Country");
 });
 
 it("opens a shared address on its split, and on the first for one it does not offer", async () => {

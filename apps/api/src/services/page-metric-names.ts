@@ -1,4 +1,5 @@
 import { tableSplitsOf } from "@metrics-book/charts/page-filters";
+import { waterfallOf, waterfallRefs } from "@metrics-book/charts/waterfall";
 import { columnsOf, qualifiedField } from "@metrics-book/charts/page-queries";
 import { statementLines } from "@metrics-book/charts/profit-and-loss";
 import type { CatalogPage } from "../access/page-catalog.js";
@@ -37,6 +38,10 @@ export function descriptorMetricNames(sections: CatalogPage["sections"]) {
       block.notice?.metric === undefined ? [] : [block.notice.metric],
     (block: (typeof blocks)[number]) =>
       Array.isArray(block.table?.columns) ? block.table.columns : [],
+    (block: (typeof blocks)[number]) => {
+      const spec = block.waterfall && waterfallOf(block.waterfall);
+      return spec ? waterfallRefs(spec) : [];
+    },
     (block: (typeof blocks)[number]) => block.pivot?.metrics ?? [],
     (block: (typeof blocks)[number]) => block.map?.metrics ?? [],
     (block: (typeof blocks)[number]) =>
@@ -49,6 +54,22 @@ export function descriptorMetricNames(sections: CatalogPage["sections"]) {
     for (const block of blocks) if (full(pick(block))) return [...names];
   return [...names];
 }
+
+/**
+ * The sections with a header's metrics before them, for what is read of every
+ * metric a page names: its description and how fresh it is.
+ */
+export const withHeaderMetrics = (
+  sections: CatalogPage["sections"],
+  header: CatalogPage["header"],
+): CatalogPage["sections"] => {
+  const metrics = (header?.facts ?? []).flatMap((fact) =>
+    "metric" in fact ? [{ metric: fact.metric, dataset: fact.dataset }] : [],
+  );
+  return metrics.length === 0
+    ? sections
+    : [{ blocks: [{ kpi_tiles: { metrics } }] }, ...sections];
+};
 
 /** The names a page shows whose meaning it can explain. */
 export type PageNames = {

@@ -8,6 +8,7 @@ import {
   formatStatus,
   formatValue,
   isDecimal,
+  valueMatches,
 } from "@metrics-book/charts";
 import {
   figureMetric,
@@ -66,6 +67,7 @@ import {
   type TableRow,
   rowFilters,
 } from "./data";
+import { usePageNameOf } from "../../value-names";
 import { useMeanings } from "../../meanings";
 import { PreviewIdentity } from "../../preview-context";
 import { partSource, useBlockRead } from "../../page-read";
@@ -167,6 +169,8 @@ function SplitTable({
   const term = text(state[`${prefix}search`]);
   const segment = text(state[`${prefix}segment`]);
   const shownLabel = tableLabel(inputs);
+  const nameOf = usePageNameOf();
+  const fieldOf = (name: string) => qualifiedField(inputs.rows, name);
   // The first column shows the label when there is one, and sorts by it; a
   // declared sort on the rows key still orders by the key.
   const sortName = (column: (typeof declared)[number], index: number) =>
@@ -190,6 +194,7 @@ function SplitTable({
       descriptors?.[`${column.dataset ?? ""}.${metric}`]?.label ??
         readable(metric),
       column,
+      nameOf,
     );
   };
   // The box says the full name itself, so it adds only what limits the figure.
@@ -209,7 +214,7 @@ function SplitTable({
           readable(figureMetric(column.name)),
         )
       : column.kind === "dimension"
-        ? meanings.dimension(qualifiedField(inputs.rows, shown), label(shown))
+        ? meanings.dimension(fieldOf(shown), label(shown))
         : undefined;
   };
   // A column withheld from this reader has no value to sort by.
@@ -355,7 +360,7 @@ function SplitTable({
       Array.isArray(values)
         ? values.map((value: unknown) => ({
             value: `${dimension}:${text(value)}`,
-            title: sentence(text(value)),
+            title: nameOf(text(value), fieldOf(dimension)),
             matches: (row: TableRow) =>
               text(row[dimension]) !== "" &&
               text(row[dimension]) === text(value),
@@ -392,16 +397,18 @@ function SplitTable({
       answer.data !== undefined &&
       (rows.length === 0 || (declared.length > 1 && printed.length === 1)),
   );
-  const sought = term.toLowerCase();
+  const matches = (row: TableRow, column: string) =>
+    valueMatches(
+      term,
+      text(row[column]),
+      nameOf(text(row[column]), fieldOf(column)),
+    );
   const searched = rows.filter(
     (row) =>
       declared.some(
-        (column) =>
-          column.kind === "dimension" &&
-          text(row[column.name]).toLowerCase().includes(sought),
+        (column) => column.kind === "dimension" && matches(row, column.name),
       ) ||
-      (shownLabel !== undefined &&
-        text(row[shownLabel]).toLowerCase().includes(sought)),
+      (shownLabel !== undefined && matches(row, shownLabel)),
   );
   const selected = searched.filter(
     (row) =>
@@ -499,9 +506,16 @@ function SplitTable({
   if (error) return without(<BlockFailure error={error} />);
   if (!answer.data || !brand.data)
     return without(<Loading what="the table" />, held);
+  const datesText = tableDatesText(inputs);
   if (!rows.length)
     return print === null
-      ? without(<BlockEmpty filtered>No rows in this period.</BlockEmpty>)
+      ? without(
+          <BlockEmpty filtered>
+            {datesText === undefined
+              ? "No rows in this period."
+              : "No rows across all dates."}
+          </BlockEmpty>,
+        )
       : null;
   // A note or a long text wraps; everything else keeps one line.
   const long = (column: TableColumn) =>
@@ -592,7 +606,9 @@ function SplitTable({
     if (index === 0 && shownLabel !== undefined) {
       // The label reads in the first column; a row without one keeps its key.
       const name = text(row[shownLabel]);
-      return name === "" ? text(row[column.name]) : name;
+      return name === ""
+        ? nameOf(text(row[column.name]), fieldOf(column.name))
+        : nameOf(name, fieldOf(shownLabel));
     }
     const refused = withheld(column);
     if (refused !== undefined) {
@@ -627,9 +643,15 @@ function SplitTable({
       column.kind === "metric" && !asText
         ? formatValue(number, format, brand.data)
         : text(
-            formatResultCell(value, {
-              semantic_type: answer.data.types[column.name] ?? undefined,
-            }),
+            formatResultCell(
+              column.kind === "dimension" &&
+                (typeof value === "string" || typeof value === "boolean")
+                ? nameOf(String(value), fieldOf(column.name))
+                : value,
+              {
+                semantic_type: answer.data.types[column.name] ?? undefined,
+              },
+            ),
           );
     if (column.bar && !asText) {
       const maximum = Math.max(
@@ -678,7 +700,9 @@ function SplitTable({
       return text(value) === "" ? (
         ""
       ) : (
-        <span className="badge">{readable(text(value))}</span>
+        <span className="badge">
+          {nameOf(text(value), fieldOf(column.name))}
+        </span>
       );
     return column.kind === "metric" && !asText ? (
       <span className="block text-right tabular-nums">
@@ -686,6 +710,9 @@ function SplitTable({
           {number === null ? formatted : opens(row, column, index, formatted)}
         </StatusChip>
       </span>
+    ) : index === 0 && formatted === "" ? (
+      // A row is read by its first cell, and a phone's card has it as its title.
+      "No value"
     ) : (
       formatted
     );
@@ -694,7 +721,6 @@ function SplitTable({
   // with `totals: rows`, over the rows the table read, whatever the search.
   // Only a metric column has one; a text or date metric's is empty.
   const { totals, totalsOf, totalsMissing } = answer.data;
-  const datesText = tableDatesText(inputs);
   const dates =
     datesText === undefined ? undefined : (
       <p
@@ -858,25 +884,30 @@ function SplitTable({
           staticGrouped ? "hidden" : "flex flex-wrap items-center gap-3"
         }
       >
-        {splits.length > 0 ? (
-          buttons
-        ) : (
-          <div className="edge-strip">
-            <fieldset className="mb-segmented flex-wrap" aria-label="Segments">
-              {choices.map((entry) => (
-                <button
-                  key={entry.value}
-                  aria-current={segment === entry.value ? "page" : undefined}
-                  onClick={() => {
-                    set({ segment: entry.value, page: undefined });
-                  }}
+        {splits.length > 0
+          ? buttons
+          : choices.length > 1 && (
+              <div className="edge-strip">
+                <fieldset
+                  className="mb-segmented flex-wrap"
+                  aria-label="Segments"
                 >
-                  {entry.title} ({searched.filter(entry.matches).length})
-                </button>
-              ))}
-            </fieldset>
-          </div>
-        )}
+                  {choices.map((entry) => (
+                    <button
+                      key={entry.value}
+                      aria-current={
+                        segment === entry.value ? "page" : undefined
+                      }
+                      onClick={() => {
+                        set({ segment: entry.value, page: undefined });
+                      }}
+                    >
+                      {entry.title} ({searched.filter(entry.matches).length})
+                    </button>
+                  ))}
+                </fieldset>
+              </div>
+            )}
         {!staticGrouped && dates}
         {inputs.search === true && (
           <input

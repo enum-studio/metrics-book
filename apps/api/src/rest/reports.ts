@@ -66,6 +66,7 @@ export function reportRoutes(
         html: z.string(),
         brand: z.object({ locale: z.string(), currency: z.string() }),
         actions: z.array(reportAction).optional(),
+        records: z.array(z.string()).optional(),
         link: z.string().optional(),
         links: z.array(z.string()).optional(),
       }),

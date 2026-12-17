@@ -446,6 +446,33 @@ it("keeps a page's app layout, and knows no other", () => {
   ).toThrow();
 });
 
+it("keeps an entity page's header, and refuses one on any other page or of seven facts", () => {
+  const header = {
+    dataset: "sales",
+    status: "customers.stage",
+    facts: [
+      { dimension: "customers.country", label: "Country" },
+      { metric: "net_sales", dataset: "sales" },
+    ],
+  };
+  const load = (change: object, family: object = { parameter: "customer" }) =>
+    loadPages([
+      { ...familyPage(customer, family), header: { ...header, ...change } },
+    ]).pages[0]?.header;
+  expect(load({})).toEqual(header);
+  const facts = [
+    { metric: "net_sales", dataset: "sales", follows_period: false },
+  ];
+  expect(load({ facts })?.facts).toEqual(facts);
+  expect(() => load({}, {})).toThrow();
+  // Its fields go into a query, so only a field's name is one.
+  expect(() => load({ status: "customers.stage } }" })).toThrow();
+  expect(() =>
+    load({ facts: Array.from({ length: 7 }, () => header.facts[0]) }),
+  ).toThrow();
+  expect(() => load({ facts: [{ dimension: "customers.country" }] })).toThrow();
+});
+
 it("loads an entity page whose sub pages take its parameter", () => {
   const catalog = loadPages(
     [
@@ -731,7 +758,13 @@ it("loads a figure limited by where on tiles, trends and table columns, and refu
   const table = (column: object) => ({
     table: { rows: "shop.customer", columns: [column] },
   });
+  const balance = { dataset: "stock", metric: "units" };
+  const term = { dataset: "shop", metric: "sales", where };
+  const waterfall = (step: object) => ({
+    waterfall: { count: balance, steps: [step] },
+  });
   for (const block of [
+    waterfall({ label: "Retail", terms: [term] }),
     { kpi_tiles: { metrics: [figure] } },
     { trend: { metrics: [figure] } },
     table(figure),
@@ -743,6 +776,20 @@ it("loads a figure limited by where on tiles, trends and table columns, and refu
     where: [{ field, label: "Channel", values }],
   });
   for (const block of [
+    {
+      waterfall: {
+        count: balance,
+        datasets: ["extra"],
+        steps: [{ terms: [balance] }],
+      },
+    },
+    waterfall({ label: "Retail", terms: [term, { ...balance, metric: " " }] }),
+    waterfall({ terms: [term] }),
+    waterfall({ label: "Retail", terms: [{ ...term, where: [] }] }),
+    waterfall({
+      label: "Retail",
+      terms: [limitedTo(["web"], "channel) | x(")],
+    }),
     { kpi_tiles: { metrics: [unlabelled] } },
     { trend: { metrics: [unlabelled] } },
     table(unlabelled),

@@ -49,16 +49,18 @@ from metrics_book.project.pages import (
     HOME_METRICS,
     PERIODS,
     block_catalog,
+    entity_label,
     entity_parameter,
     load_shell,
     page_filters,
     page_parameter,
+    pages_of,
     parent_page,
 )
 from metrics_book.project.table_splits import split_tables, table_splits
 from metrics_book.project.ui import ui_problems
 from metrics_book.semantic_rules.aml import AmlBlock
-from metrics_book.semantic_rules.apps import ReportHead
+from metrics_book.semantic_rules.apps import ReportHead, entity_record_types
 from metrics_book.semantic_rules.guides import guide_problems
 from metrics_book.semantic_rules.rules import (
     Problem,
@@ -138,6 +140,50 @@ def datasets_holding(blocks: Sequence[AmlBlock], dimension: str) -> set[str]:
     }
 
 
+def header_dimensions(
+    header: Mapping[str, Any],
+) -> list[tuple[tuple[str | int, ...], str]]:
+    """The dimensions a page's `header` shows, each with its place in it."""
+    found: list[tuple[tuple[str | int, ...], str]] = []
+    if "status" in header:
+        found.append((("status",), header["status"]))
+    for at, fact in enumerate(header.get("facts", [])):
+        if isinstance(fact, str):
+            found.append((("facts", at), fact))
+        elif "dimension" in fact:
+            found.append((("facts", at, "dimension"), fact["dimension"]))
+    return found
+
+
+def header_datasets(
+    header: Mapping[str, Any], entity: str, blocks: Sequence[AmlBlock]
+) -> set[str]:
+    """The datasets that answer every dimension of a page's `header` for the
+    page's entity."""
+    holding = datasets_holding(blocks, entity)
+    for _, name in header_dimensions(header):
+        holding &= datasets_holding(blocks, name)
+    return holding
+
+
+def header_dataset(
+    header: Mapping[str, Any],
+    entity: str,
+    label: Mapping[str, Any] | None,
+    blocks: Sequence[AmlBlock],
+) -> str | None:
+    """The one dataset the header reads: the one it names, else the one whose
+    label names the entities, else the only one. None when that names none."""
+    holding = header_datasets(header, entity, blocks)
+    if "dataset" in header:
+        return header["dataset"] if header["dataset"] in holding else None
+    if label is not None and label["dataset"] in holding:
+        return str(label["dataset"])
+    if len(holding) == 1 or not header_dimensions(header):
+        return min(holding, default=None)
+    return None
+
+
 def table_metrics(
     inputs: Mapping[str, Any], metric_datasets: Mapping[str, Collection[str]]
 ) -> list[tuple[int, str, str]]:
@@ -198,8 +244,8 @@ def table_main(
     )
 
 
-# Blocks that show no figure of the page's period.
-PERIODLESS_BLOCKS = frozenset({"areas", "glossary", "naming", "prose", "records"})
+# These built-in renderers do not use the period. A custom drawing always gets it.
+PERIODLESS_BLOCKS = frozenset({"glossary", "naming", "prose", "records"})
 
 
 def table_column_periods(
@@ -289,6 +335,7 @@ def check_pages(
                     metric_datasets.setdefault(field.name, set()).add(block.name)
     dimensions = [f for b in blocks for f in b.fields if f.kind == "dimension"]
     qualified = {f"{f.owner}.{f.name}" for f in dimensions}
+    dimension_fields = {f"{f.owner}.{f.name}": f for f in dimensions}
     dimension_names = {f.name for f in dimensions}
     named_fields = {b.name: {f"{b.name}.{f.name}" for f in b.fields} for b in blocks}
     areas = area_names(root, blocks)
@@ -296,6 +343,7 @@ def check_pages(
         kind: {p.stem for p in definition_inputs(home, kind)}
         for kind in ("records", "actions", "alerts")
     }
+    entity_records = set(entity_record_types(home))
     tree_roots = set()
     edge_parents: dict[str, set[str]] = {"sum": set(), "product": set()}
     # Each sum edge's signed children, the first edge per parent, to prove a
@@ -631,6 +679,127 @@ def check_pages(
                 f"metrics.{dataset}.{bare}.breakdowns",
             )
 
+    def check_figure_label(
+        document: Document, at: tuple[str | int, ...], key: str, heading: str, noun: str
+    ) -> None:
+        if not isinstance(heading, str) or not heading.strip() or unsafe_text(heading):
+            refuse_at(
+                document,
+                (*at, key),
+                codes.PAGES_COLUMN_LABEL_EMPTY,
+                heading,
+                f"A {noun} label needs 1 to 60 characters, "
+                "with no control or invisible characters",
+                "Write the heading, or remove label to keep the governed name",
+            )
+        elif len(heading) > COLUMN_LABEL_MAX:
+            refuse_at(
+                document,
+                (*at, key),
+                codes.PAGES_COLUMN_LABEL_LONG,
+                f"{len(heading)} characters",
+                f"A {noun} label needs 1 to 60 characters",
+                heading[:COLUMN_LABEL_MAX].rstrip(),
+            )
+
+    def check_figure_where(
+        document: Document,
+        at: tuple[str | int, ...],
+        entry: dict[str, Any],
+        dataset: str,
+        bare: str,
+        noun: str,
+        split: str | None = None,
+    ) -> frozenset[tuple[str, frozenset[str]]]:
+        values = planner_facts().values
+        metric = entry["metric"]
+        parts: set[tuple[str, frozenset[str]]] = set()
+        for name, given in entry["where"].items():
+            place = (*at, "where", name)
+            field = breakdown_field(values, dataset, bare, name)
+            kept = where_values(given)
+            # 3 and 3.0 are one number, and true is none.
+            same = (float(v) if type(v) is int else v for v in kept)
+            parts.add((field or name, frozenset(map(json.dumps, same))))
+            if field is None:
+                offered: Any = resolve(values, dataset, f"{dataset}.{bare}").values
+                choices = ", ".join(sorted(offered["breakdowns"]))
+                refuse_at(
+                    document,
+                    place,
+                    codes.PAGES_BREAKDOWN_NOT_OFFERED,
+                    f"{metric} where {name}",
+                    f"A {noun} is limited by a breakdown its metric offers in "
+                    "semantic/metric_values.yml, which proves the field splits it",
+                    (f"Use one of {choices}; or add " if choices else "Add ")
+                    + f"{name} under datasets.{dataset}.breakdowns and to "
+                    f"metrics.{dataset}.{bare}.breakdowns",
+                )
+                continue
+            if (
+                split not in (None, "none")
+                and breakdown_field(values, dataset, bare, split) == field
+            ):
+                refuse_at(
+                    document,
+                    place,
+                    codes.PAGES_WHERE_IS_BREAKDOWN,
+                    name,
+                    "A tile unfolds by another field than the one it is limited by",
+                    "Set breakdown: none on this tile, or break it down by "
+                    "another field",
+                )
+            # A field no model declares is refused in metric_values.yml.
+            if field not in dimension_fields:
+                continue
+            kind = dimension_fields[field].type
+            if kind not in WHERE_FIX:
+                refuse_at(
+                    document,
+                    place,
+                    codes.PAGES_WHERE_VALUE,
+                    name,
+                    "A where takes a text, number or true or false field; "
+                    f"{field} is {kind or 'of no known type'}",
+                    "Use the page's period, a trend's window or a filter for "
+                    "dates, or another breakdown",
+                )
+                continue
+            for n, value in enumerate(kept):
+                if not _fits(value, kind):
+                    refuse_at(
+                        document,
+                        (*place, n) if isinstance(given, list) else place,
+                        codes.PAGES_WHERE_VALUE,
+                        value,
+                        f"{field} is a {kind} field, and a where gives values "
+                        "of its type, with no control or invisible characters",
+                        WHERE_FIX[kind],
+                    )
+            if kind == "number" and len(kept) > 1:
+                below = [value for value in kept if _fits(value, kind) and value < 0]
+                if below:
+                    refuse_at(
+                        document,
+                        place,
+                        codes.PAGES_WHERE_VALUE,
+                        below[0],
+                        "A where takes a number below zero only on its own: anfra "
+                        "does not read one in a list",
+                        f"Keep {below[0]} alone, or leave it out of the list",
+                    )
+            if kind == "truefalse" and len(kept) > 1:
+                refuse_at(
+                    document,
+                    place,
+                    codes.PAGES_WHERE_VALUE,
+                    "true, false",
+                    "A where on a true or false field keeps one of them: both "
+                    "together limit nothing",
+                    f"Keep true or false, or remove {name}",
+                )
+        return frozenset(parts)
+
     def check_figures(
         document: Document,
         where: tuple[str | int, ...],
@@ -640,11 +809,9 @@ def check_pages(
         """Each entry's own label, and what limits it: breakdowns its metric
         offers in metric_values.yml, whose check proves that each one splits
         it. A field that does not reach a metric leaves its number whole."""
-        values = planner_facts().values
         key = "columns" if block == "table" else "metrics"
         noun = {"kpi_tiles": "tile", "trend": "line", "table": "column"}[block]
         entries = inputs.get(key, [])
-        fields = {f"{f.owner}.{f.name}": f for f in dimensions}
         # A name several datasets declare keeps every label it has.
         labels: dict[str, set[str]] = {}
         for each in (f for b in blocks for f in b.fields):
@@ -672,30 +839,7 @@ def check_pages(
                 continue
             at = (*where, key, k)
             if "label" in entry:
-                heading = entry["label"]
-                if (
-                    not isinstance(heading, str)
-                    or not heading.strip()
-                    or unsafe_text(heading)
-                ):
-                    refuse_at(
-                        document,
-                        (*at, "label"),
-                        codes.PAGES_COLUMN_LABEL_EMPTY,
-                        heading,
-                        f"A {noun} label needs 1 to 60 characters, "
-                        "with no control or invisible characters",
-                        "Write the heading, or remove label to keep the governed name",
-                    )
-                elif len(heading) > COLUMN_LABEL_MAX:
-                    refuse_at(
-                        document,
-                        (*at, "label"),
-                        codes.PAGES_COLUMN_LABEL_LONG,
-                        f"{len(heading)} characters",
-                        f"A {noun} label needs 1 to 60 characters",
-                        heading[:COLUMN_LABEL_MAX].rstrip(),
-                    )
+                check_figure_label(document, at, "label", entry["label"], noun)
             if "where" not in entry:
                 continue
             metric = entry["metric"]
@@ -722,95 +866,8 @@ def check_pages(
             # A bare name in several datasets is refused when the page is built.
             dataset = dataset or min(holders)
             split = entry.get("breakdown", inputs.get("breakdown"))
-            parts: set[tuple[str, frozenset[str]]] = set()
-            for name, given in entry["where"].items():
-                place = (*at, "where", name)
-                field = breakdown_field(values, dataset, bare, name)
-                kept = where_values(given)
-                # 3 and 3.0 are one number, and true is none.
-                same = (float(v) if type(v) is int else v for v in kept)
-                parts.add((field or name, frozenset(map(json.dumps, same))))
-                if field is None:
-                    offered: Any = resolve(values, dataset, f"{dataset}.{bare}").values
-                    choices = ", ".join(sorted(offered["breakdowns"]))
-                    refuse_at(
-                        document,
-                        place,
-                        codes.PAGES_BREAKDOWN_NOT_OFFERED,
-                        f"{metric} where {name}",
-                        f"A {noun} is limited by a breakdown its metric offers in "
-                        "semantic/metric_values.yml, which proves the field splits it",
-                        (f"Use one of {choices}; or add " if choices else "Add ")
-                        + f"{name} under datasets.{dataset}.breakdowns and to "
-                        f"metrics.{dataset}.{bare}.breakdowns",
-                    )
-                    continue
-                if (
-                    block == "kpi_tiles"
-                    and split not in (None, "none")
-                    and breakdown_field(values, dataset, bare, split) == field
-                ):
-                    refuse_at(
-                        document,
-                        place,
-                        codes.PAGES_WHERE_IS_BREAKDOWN,
-                        name,
-                        "A tile unfolds by another field than the one it is limited by",
-                        "Set breakdown: none on this tile, or break it down by "
-                        "another field",
-                    )
-                # A field no model declares is refused in metric_values.yml.
-                if field not in fields:
-                    continue
-                kind = fields[field].type
-                if kind not in WHERE_FIX:
-                    refuse_at(
-                        document,
-                        place,
-                        codes.PAGES_WHERE_VALUE,
-                        name,
-                        "A where takes a text, number or true or false field; "
-                        f"{field} is {kind or 'of no known type'}",
-                        "Use the page's period, a trend's window or a filter for "
-                        "dates, or another breakdown",
-                    )
-                    continue
-                for n, value in enumerate(kept):
-                    if not _fits(value, kind):
-                        refuse_at(
-                            document,
-                            (*place, n) if isinstance(given, list) else place,
-                            codes.PAGES_WHERE_VALUE,
-                            value,
-                            f"{field} is a {kind} field, and a where gives values "
-                            "of its type, with no control or invisible characters",
-                            WHERE_FIX[kind],
-                        )
-                if kind == "number" and len(kept) > 1:
-                    below = [
-                        value for value in kept if _fits(value, kind) and value < 0
-                    ]
-                    if below:
-                        refuse_at(
-                            document,
-                            place,
-                            codes.PAGES_WHERE_VALUE,
-                            below[0],
-                            "A where takes a number below zero only on its own: anfra "
-                            "does not read one in a list",
-                            f"Keep {below[0]} alone, or leave it out of the list",
-                        )
-                if kind == "truefalse" and len(kept) > 1:
-                    refuse_at(
-                        document,
-                        place,
-                        codes.PAGES_WHERE_VALUE,
-                        "true, false",
-                        "A where on a true or false field keeps one of them: both "
-                        "together limit nothing",
-                        f"Keep true or false, or remove {name}",
-                    )
-            figure = (f"{dataset}.{bare}", frozenset(parts))
+            parts = check_figure_where(document, at, entry, dataset, bare, noun, split)
+            figure = (f"{dataset}.{bare}", parts)
             if block == "table" and figure in seen:
                 refuse_at(
                     document,
@@ -1107,6 +1164,144 @@ def check_pages(
                     "A linked entity parameter must match table rows",
                     nearest[0] if nearest else "Choose a page with the rows parameter",
                 )
+
+    def check_waterfall(
+        document: Document, at: tuple[str | int, ...], inputs: dict[str, Any]
+    ) -> None:
+        facts = planner_facts()
+        metric_fields = {
+            MetricRef(b.name, f.name): f
+            for b in blocks
+            if b.kind == "dataset"
+            for f in b.fields
+            if f.kind == "metric"
+        }
+
+        def dated(
+            name: str, place: tuple[str | int, ...], balance: bool = False
+        ) -> MetricRef | None:
+            ref = facts.ref(name)
+            if ref is None:
+                choices = sorted(f"{r.dataset}.{r.metric}" for r in metric_fields)
+                nearest = get_close_matches(name, choices, n=1, cutoff=0)
+                refuse_at(
+                    document,
+                    place,
+                    codes.PAGES_UNKNOWN_METRIC,
+                    name,
+                    "Each waterfall input names a metric in one dataset",
+                    f"Name the dataset and metric, such as {nearest[0]}"
+                    if nearest
+                    else "Declare a dated metric for this input",
+                )
+                return None
+            if facts.date(ref) is None:
+                refuse_at(
+                    document,
+                    place,
+                    codes.PAGES_WATERFALL_DATE,
+                    name,
+                    "Every waterfall input needs a date",
+                    f"Set date for {ref.dataset}.{ref.metric} "
+                    "in semantic/metric_values.yml",
+                )
+            if balance and "rollup:sum" in metric_fields[ref].tags:
+                refuse_at(
+                    document,
+                    place,
+                    codes.PAGES_WATERFALL_BALANCE,
+                    name,
+                    "A waterfall balance is measured on one day",
+                    "Use a balance metric without the rollup:sum tag",
+                )
+            return ref
+
+        for key in ("count", "start"):
+            if key in inputs:
+                dated(inputs[key], (*at, key), balance=True)
+        for key in ("rest", "label"):
+            if key in inputs:
+                check_figure_label(document, at, key, inputs[key], "waterfall")
+
+        seen = set()
+        labels = {"opening balance", "closing balance"}
+        rest = inputs.get("rest", "Other").strip().casefold()
+        if rest in labels:
+            refuse_at(
+                document,
+                (*at, "rest"),
+                codes.PAGES_FIGURE_LABEL,
+                inputs["rest"],
+                "The residual has its own row label",
+                "Use a label other than Opening balance or Closing balance",
+            )
+        labels.add(rest)
+        for k, raw in enumerate(inputs["steps"]):
+            place = (*at, "steps", k)
+            step = raw if isinstance(raw, dict) else {"metric": raw}
+            label = step.get("label")
+            if label is not None:
+                check_figure_label(document, place, "label", label, "step")
+            if label is None and ("sum" in step or "where" in step):
+                refuse_at(
+                    document,
+                    place,
+                    codes.PAGES_FIGURE_LABEL,
+                    None,
+                    "A sum or filtered waterfall step needs a label",
+                    "Name the movement with label",
+                )
+            terms = []
+            whole_names: set[str] = set()
+            for j, term in enumerate(step.get("sum", [raw])):
+                entry = term if isinstance(term, dict) else {"metric": term}
+                path = (*place, "sum", j) if "sum" in step else place
+                ref = dated(
+                    entry["metric"],
+                    (*path, "metric") if isinstance(term, dict) else path,
+                )
+                if ref is None:
+                    continue
+                parts = (
+                    check_figure_where(
+                        document, path, entry, ref.dataset, ref.metric, "step"
+                    )
+                    if "where" in entry
+                    else frozenset()
+                )
+                terms.append((ref, parts))
+                whole_names.update(
+                    (ref.metric.casefold(), name_in_words(ref.metric).casefold())
+                )
+                governed = metric_fields[ref].label or name_in_words(ref.metric)
+                whole_names.add(governed.strip().casefold())
+                if "where" not in step and "sum" not in step and label is None:
+                    label = governed
+            signature = frozenset(terms)
+            if signature and (signature in seen or len(signature) != len(terms)):
+                refuse_at(
+                    document,
+                    place,
+                    codes.PAGES_FIGURE_REPEATED,
+                    label,
+                    "Each waterfall movement and each term in a sum appears once",
+                    "Remove the repeated movement or change its filter",
+                )
+            seen.add(signature)
+            if label:
+                display = label.strip().casefold()
+                if display in labels or (
+                    ("where" in step or "sum" in step) and display in whole_names
+                ):
+                    refuse_at(
+                        document,
+                        place,
+                        codes.PAGES_FIGURE_LABEL,
+                        label,
+                        "Each waterfall row needs a distinct label",
+                        "Use a distinct label for this movement",
+                    )
+                labels.add(display)
 
     def check_pivot(
         document: Document, where: Sequence[str | int], inputs: dict[str, Any]
@@ -1405,6 +1600,151 @@ def check_pages(
                 inputs["width"],
                 "A block that fills the window is as wide as the window",
                 "Remove width",
+            )
+
+    def label_of(name: str) -> dict[str, Any] | None:
+        """What names the entities of the page, as the build reads it."""
+        read = pages_of(
+            {
+                d.path.relative_to(home / "pages").with_suffix("").as_posix(): d.value
+                for d in documents
+                if d is not shell
+            }
+        )
+        return entity_label(next(page for page in read if page.path == name), read)
+
+    def top_metrics(
+        document: Document, parameter: str | None
+    ) -> Sequence[object] | None:
+        """The metrics the top of an entity page reads: those of its header, its
+        parent's for a tab, none where it reads the entity's name alone. None
+        when it reads nothing there."""
+        if parameter is None or document.value.get("kind") == "guide":
+            return None
+        name = document.path.relative_to(home / "pages").with_suffix("").as_posix()
+        head = home / "pages" / f"{parent_page(name, pages) or name}.yml"
+        header = next(
+            (d.value.get("header") for d in documents if d.path == head), None
+        )
+        if header is not None:
+            return [
+                fact
+                for fact in header.get("facts", [])
+                if isinstance(fact, dict) and "metric" in fact
+            ]
+        label = label_of(name)
+        return [] if label and datasets_holding(blocks, label["dimension"]) else None
+
+    def check_header(document: Document, parameter: str | None) -> None:
+        """An entity page's header names what one dataset answers for its entity
+        (docs/decisions/pages.md, The top of a page is short)."""
+        header = document.value.get("header")
+        if header is None:
+            return
+
+        def refuse_here(
+            where: tuple[str | int, ...], value: object, rule: str, suggestion: str
+        ) -> None:
+            refuse_at(
+                document,
+                ("header", *where),
+                codes.PAGES_HEADER,
+                value,
+                rule,
+                suggestion,
+            )
+
+        name = document.path.relative_to(home / "pages").with_suffix("").as_posix()
+        parent = parent_page(name, pages)
+        if parameter is None:
+            refuse_here(
+                (),
+                ", ".join(header),
+                "A header shows one entity, so it stands on an entity page",
+                "Remove header, or name the file after the entity's key: [order].yml",
+            )
+            return
+        if parent is not None:
+            refuse_here(
+                (),
+                ", ".join(header),
+                "A tab shows the header of the page it belongs to",
+                f"Move header to pages/{parent}.yml",
+            )
+            return
+        if document.value.get("kind") == "guide":
+            refuse_here(
+                (),
+                ", ".join(header),
+                "A guide opens with its title and its words, and draws no header",
+                "Remove header, or remove kind: guide",
+            )
+            return
+        named = header_dimensions(header)
+        known = True
+        for where, value in named:
+            if value not in qualified:
+                known = False
+            reference(
+                document,
+                ("header", *where),
+                value,
+                qualified,
+                codes.PAGES_UNKNOWN_DIMENSION,
+            )
+        entity = next(
+            (f"{f.owner}.{f.name}" for f in dimensions if f.name == parameter), None
+        )
+        if entity is None:
+            return
+        holding = datasets_holding(blocks, entity)
+        for at, fact in enumerate(header.get("facts", [])):
+            if isinstance(fact, str) or "metric" not in fact:
+                continue
+            owner, _, metric = fact["metric"].rpartition(".")
+            place = ("facts", at, "metric")
+            reference(
+                document,
+                ("header", *place),
+                metric,
+                metrics,
+                codes.PAGES_UNKNOWN_METRIC,
+            )
+            datasets = metric_datasets.get(metric, set())
+            if datasets and not (({owner} if owner else datasets) & datasets & holding):
+                refuse_here(
+                    place,
+                    fact["metric"],
+                    f"A header's metric is read for one {parameter}, so its "
+                    f"dataset must hold {entity}",
+                    "Use a metric of " + " or ".join(sorted(holding)),
+                )
+        if not known:
+            return
+        answering = header_datasets(header, entity, blocks)
+        if not answering:
+            refuse_here(
+                (),
+                ", ".join(value for _, value in named),
+                f"One dataset must hold {entity} and every dimension of the header",
+                "Keep the dimensions of one dataset that holds "
+                f"{entity}: " + ", ".join(sorted(holding)),
+            )
+        elif "dataset" in header:
+            reference(
+                document,
+                ("header", "dataset"),
+                header["dataset"],
+                answering,
+                codes.BLOCKS_UNKNOWN_DATASET,
+                "The header's dataset must hold the entity and every dimension",
+            )
+        elif header_dataset(header, entity, label_of(name), blocks) is None:
+            refuse_here(
+                ("dataset",),
+                None,
+                "Several datasets hold the header's dimensions, so it names one",
+                "Set dataset to " + " or ".join(sorted(answering)),
             )
 
     def check_subpages(document: Document) -> None:
@@ -1758,6 +2098,7 @@ def check_pages(
             )
         check_subpages(document)
         check_fill_layout(document)
+        check_header(document, parameter)
         listed = document.value.get("filters", [])
         shown, _ = page_filters(document.value, filter_dimensions)
         for i, entry in enumerate(listed):
@@ -1828,6 +2169,7 @@ def check_pages(
                 document,
                 parameter is not None,
                 planner_facts(),
+                top_metrics(document, parameter),
             )
         )
         if "hint" in document.value:
@@ -1942,6 +2284,8 @@ def check_pages(
                     "area": (areas, codes.PAGES_UNKNOWN_AREA),
                     "areas": (areas, codes.PAGES_UNKNOWN_AREA),
                     "actions": (files["actions"], codes.PAGES_UNKNOWN_ACTION),
+                    # A custom block reads records by an entity's keys.
+                    "records": (entity_records, codes.PAGES_UNKNOWN_RECORD_TYPE),
                 }
                 for key, (choices, code) in references.items():
                     if key not in inputs:
@@ -1989,6 +2333,10 @@ def check_pages(
                             code,
                             "Equation metrics must be roots of a metric_tree.yml"
                             if equation
+                            # A type on a metric exists and is still not one.
+                            else "A block reads record types of the project "
+                            "on an entity"
+                            if key == "records"
                             else "Names must exist in the project",
                         )
                 if name == "prose":
@@ -2091,6 +2439,8 @@ def check_pages(
                     check_breakdowns(document, where, inputs)
                 if name in ("kpi_tiles", "trend", "table"):
                     check_figures(document, where, name, inputs)
+                if name == "waterfall":
+                    check_waterfall(document, where, inputs)
                 if name == "map":
                     check_map(document, where, inputs)
                 if name == "pivot":
@@ -2223,7 +2573,10 @@ class PlannerFacts:
 
 
 def plan_problems(
-    document: Document, entity: bool, facts: PlannerFacts
+    document: Document,
+    entity: bool,
+    facts: PlannerFacts,
+    header: Sequence[object] | None,
 ) -> list[Problem]:
     """page.too_many_queries when the queries the API's read is sure to plan
     pass its bound (`metrics_book.page_plan`)."""
@@ -2236,6 +2589,7 @@ def plan_problems(
         compare=facts.compare,
         period=facts.period,
         entity=entity,
+        header=header,
     )
     if len(planned) <= MAX_PAGE_QUERIES:
         return []

@@ -1,3 +1,4 @@
+import { withHeaderMetrics } from "./page-metric-names.js";
 import type { CatalogPage, PageCatalog } from "../access/page-catalog.js";
 import { pageResourceOf } from "../access/page-catalog.js";
 import type { Authorizer } from "../access/authorize.js";
@@ -6,7 +7,7 @@ import { areaShown, inArea } from "./area-rule.js";
 import { catalogTag } from "./catalog-tree.js";
 import type { ModelTestsAnswer } from "./model-tests.js";
 import { wholeFigures } from "./page-figures.js";
-import { visibleHint, visibleSections } from "./pages.js";
+import { visibleHint, visibleHeader, visibleSections } from "./pages.js";
 import type { DatasetCatalog } from "./query.js";
 import { authorizeInChunks, visibleDatasets } from "./visibility.js";
 
@@ -157,6 +158,12 @@ function namesOf(page: NamingPage): PageNames {
   return { full, bare, datasets };
 }
 
+/** A page with its header's metrics among its blocks', which name them alike. */
+const withHeader = (page: CatalogPage, header: CatalogPage["header"]) => ({
+  ...page,
+  sections: withHeaderMetrics(page.sections, header),
+});
+
 export type MetricRef = { dataset: string; metric: string };
 
 const namesAny = (names: PageNames, metrics: readonly MetricRef[]) =>
@@ -203,7 +210,9 @@ export async function pagesNaming(
     ),
   );
   const candidates = deps.pages.pages.filter(
-    (page) => inShell.has(page.path) && namesAny(namesOf(page), metrics),
+    (page) =>
+      inShell.has(page.path) &&
+      namesAny(namesOf(withHeader(page, page.header)), metrics),
   );
   if (candidates.length === 0) return [];
   // A block the page service would drop for this reader names nothing here.
@@ -212,9 +221,14 @@ export async function pagesNaming(
     visibleDatasets(deps.authorizer, deps.catalog, principal, "query"),
   ]);
   const shown = new Set(describable);
+  const asked = new Set(queryable);
   const sections = wholeFigures(
     candidates.map((page) =>
-      visibleSections(page.sections, shown, new Set(queryable)),
+      visibleSections(
+        withHeader(page, visibleHeader(page.header, shown, asked)).sections,
+        shown,
+        asked,
+      ),
     ),
   );
   const named = candidates.filter((page, index) =>

@@ -255,19 +255,27 @@ export const figureMetric = (figure: string): string =>
   figure.split(FIGURE_WHERE, 1)[0] ?? figure;
 
 /**
- * A figure's filter in words, such as "Only where Referral is true", or null
- * for a whole metric.
+ * A figure's filter in words, such as "filtered to Referral: Yes", or null for
+ * a whole metric. `nameOf` writes a text or true/false value as its reader sees it.
  */
-export function figureFilter({ where }: Pick<Figure, "where">): string | null {
+export function figureFilter(
+  { where }: Pick<Figure, "where">,
+  nameOf: (value: string, field: string) => string = (value) => value,
+): string | null {
   if (where === undefined) return null;
-  const listed = (values: readonly (string | number | boolean)[]) => {
-    const words = values.map(String);
+  const listed = (
+    field: string,
+    values: readonly (string | number | boolean)[],
+  ) => {
+    const words = values.map((value) =>
+      typeof value === "number" ? String(value) : nameOf(String(value), field),
+    );
     return words.length === 1
       ? (words[0] ?? "")
       : `${words.slice(0, -1).join(", ")} or ${words.at(-1) ?? ""}`;
   };
-  return `Only where ${where
-    .map(({ label, values }) => `${label} is ${listed(values)}`)
+  return `filtered to ${where
+    .map(({ field, label, values }) => `${label}: ${listed(field, values)}`)
     .join(" and ")}`;
 }
 
@@ -374,6 +382,8 @@ export const partNames = {
   /** The comparison period's Total of them. */
   tableTotalCompared: (dataset: string) => `table_total_comparison:${dataset}`,
   statement: "statement",
+  /** The dimensions an entity page's header shows of the open entity. */
+  entity: "entity",
   /** A map block's metric at `index` in its list: `map:0:current`, `map:0:comparison`. */
   map: (index: number) => `map:${String(index)}`,
   /** One part of a pivot's metric, by the metric's place in the pivot's list. */
@@ -386,6 +396,84 @@ export const partNames = {
   /** One period of a metric's part. */
   period: (prefix: string, period: PartPeriod) => `${prefix}:${period}`,
 } as const;
+
+/** The page read's name for an entity page's header, beside the blocks' `<section>.<block>`. */
+export const HEADER_BLOCK = "header";
+
+/** One fact of an entity page's header: a dimension of the entity, or a metric read for it. */
+export type HeaderFact =
+  | { dimension: string; label?: string }
+  | {
+      metric: string;
+      dataset: string;
+      label?: string;
+      follows_period?: boolean;
+    };
+
+/** An entity page's `header`: one dimension drawn as a chip, and the facts beside it. */
+export type PageHeader = {
+  /** The dataset that holds every dimension below; `mb build` names it. */
+  dataset: string;
+  status?: string;
+  facts: HeaderFact[];
+};
+
+/**
+ * What an entity page reads for its top: its header, else only the open
+ * entity's name, where a label names the entities. Undefined on any other page,
+ * and on a guide, which opens with its own title and words.
+ */
+export const headerOf = (page: {
+  kind?: string;
+  header?: PageHeader;
+  parameter?: { choices?: { dataset: string; label: string | null } } | null;
+}): PageHeader | undefined => {
+  if (page.parameter == null || page.kind === "guide") return undefined;
+  const { choices } = page.parameter;
+  return (
+    page.header ??
+    (choices === undefined || choices.label === null
+      ? undefined
+      : { dataset: choices.dataset, facts: [] })
+  );
+};
+
+/** The dimensions a header reads, each once: its status, then its facts'. */
+export const headerDimensions = (header: PageHeader): string[] => [
+  ...new Set([
+    ...(header.status === undefined ? [] : [header.status]),
+    ...header.facts.flatMap((fact) =>
+      "dimension" in fact ? [fact.dimension] : [],
+    ),
+  ]),
+];
+
+/** What names the open entity in the header's own query: the picker's label, where the header's dataset holds it. */
+export const headerLabel = (
+  header: PageHeader,
+  parameter: { choices?: { dataset: string; label: string | null } },
+): string | null =>
+  parameter.choices?.dataset === header.dataset
+    ? parameter.choices.label
+    : null;
+
+/**
+ * The header's dimensions of the open entity, `value_0` onwards in the order of
+ * `headerDimensions`, with its name. It states no period: a fact of the entity
+ * is true on a day it sold nothing. More than one row says that some field has
+ * more than one value for it, and enough of them are read to see which.
+ */
+export const headerQuery = (
+  key: string,
+  label: string | null,
+  dimensions: readonly string[],
+) => ({
+  aql: `explore { dimensions { entity_key: ${key}${label === null ? "" : `, entity_name: ${label}`}${dimensions
+    .map((dimension, index) => `, value_${String(index)}: ${dimension}`)
+    .join("")} } }`,
+  limit: 100,
+  page_size: 100,
+});
 
 /** A block a project's script draws (`draw:`) instead of the built-in drawing. */
 export const drawnByScript = (inputs: Readonly<Record<string, unknown>>) =>
@@ -1037,26 +1125,55 @@ export const tableDatesText = (
       ? "Rows from all dates"
       : undefined;
 
-/**
- * The dates a heading names where nothing on the page follows the period, so
- * one that named a period would be untrue: `mb build` then leaves the filter
- * out. Only its script knows the days a drawing sets. Undefined on a page
- * that follows the period.
- */
-export const pageDates = (page: {
-  filter_definitions?: readonly { kind: string }[] | undefined;
-  sections: readonly {
-    blocks: readonly Readonly<Record<string, unknown>>[];
-  }[];
-}): string | undefined => {
-  if (page.filter_definitions?.some(({ kind }) => kind === "period") === true)
+// These built-in blocks show no figure of the selected period. A script
+// drawing any of them still receives the period, as it does for a table.
+const UNDATED_BLOCKS = new Set(["glossary", "naming", "prose", "records"]);
+
+function blockDates(block: Readonly<Record<string, unknown>>) {
+  const entry = Object.entries(block)[0];
+  if (entry === undefined) return undefined;
+  const [kind, inputs] = entry;
+  if (isRecord(inputs)) {
+    if (
+      kind === "custom" &&
+      (inputs.period === false || inputs.dates === "own")
+    )
+      return "drawing";
+    if (drawnByScript(inputs)) return "period";
+    if (kind === "table" && inputs.dates === "all") return "all";
+  }
+  return UNDATED_BLOCKS.has(kind) ? undefined : "period";
+}
+
+/** The date line for the blocks in this output. Undefined uses the page's
+ * period and comparison; an empty list omits the line. */
+export const pageDates = (
+  shown: readonly Readonly<Record<string, unknown>>[],
+  page?: {
+    header?: PageHeader | undefined;
+    filters: readonly string[];
+    filter_definitions?: readonly { kind: string; name: string }[] | undefined;
+  },
+): readonly string[] | undefined => {
+  // An excluded block can keep the selector visible for another format.
+  // Only older catalogs need the selector as a fallback for a header metric.
+  if (
+    page?.header?.facts.some(
+      (fact) =>
+        "metric" in fact &&
+        (fact.follows_period ??
+          page.filter_definitions?.some(
+            ({ kind, name }) =>
+              kind === "period" && page.filters.includes(name),
+          )),
+    )
+  )
     return undefined;
-  const blocks = page.sections.flatMap((section) => section.blocks);
-  if (blocks.some(({ custom }) => isRecord(custom) && custom.dates === "own"))
-    return "Dates shown in the drawing";
-  return blocks.some(({ table }) => isRecord(table) && table.dates === "all")
-    ? "All dates"
-    : undefined;
+  const dates = new Set(shown.map(blockDates));
+  if (dates.has("period")) return undefined;
+  if (dates.has("drawing")) return ["Dates shown in the drawing"];
+  if (dates.has("all")) return ["All dates"];
+  return [];
 };
 
 export type TableField = {

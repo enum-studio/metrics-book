@@ -14,12 +14,14 @@ from metrics_book.conventions.model import DEFAULTS
 from metrics_book.output import codes
 from metrics_book.output.refusal import Refusal, RefusalError
 from metrics_book.project import ProjectError, parse_yaml
+from metrics_book.project.connection_operations import operation_digest
 from metrics_book.project.goals import GoalNode, load_goal_plans
 from metrics_book.project.inputs import definition_inputs, require_project_files
 from metrics_book.project.metric_values import (
     breakdown_field,
     expected_range,
     finest_grain,
+    metric_date,
     read_metric_values,
 )
 from metrics_book.project.owner_policies import owner_roles
@@ -39,6 +41,7 @@ from metrics_book.semantic_rules.pages import (
     PERIODLESS_BLOCKS,
     check_pages,
     datasets_holding,
+    header_dataset,
     map_datasets,
     name_in_words,
     read_block_script,
@@ -58,6 +61,23 @@ from metrics_book.semantic_rules.writes import target_metrics
 EXPORTS = ["present", "markdown", "pdf", "pptx"]
 # How long a browser tab shows an answer again without asking (shell.yml cache).
 FRESH_SECONDS = 300
+
+
+def bound_connection(document: dict[str, Any]) -> dict[str, Any]:
+    """A connection with each operation's digest, where the API cannot make it.
+
+    The API computes the one-credential form's itself. For `auth` or `headers`
+    the runner's function is the only one, so the two cannot disagree.
+    """
+    if "auth" not in document and "headers" not in document:
+        return document
+    return {
+        **document,
+        "allow": [
+            {**entry, "digest": operation_digest(document, entry)}
+            for entry in document["allow"]
+        ],
+    }
 
 
 def place_maps(sections: Any, blocks: Sequence[AmlBlock]) -> Any:
@@ -95,6 +115,7 @@ def page_catalog_json(project_root: Path) -> str:
         p
         for p in check_pages(semantic, blocks, conventions=conventions)
         if p.code.startswith("blocks.")
+        or (p.code == codes.PAGES_UNKNOWN_METRIC and ".waterfall." in p.field)
         or p.code
         in (
             codes.PAGES_TABLE_CHANGE,
@@ -105,9 +126,12 @@ def page_catalog_json(project_root: Path) -> str:
             codes.PAGES_WHERE_VALUE,
             codes.PAGES_WHERE_IS_BREAKDOWN,
             codes.PAGES_FIGURE_REPEATED,
+            codes.PAGES_WATERFALL_DATE,
+            codes.PAGES_WATERFALL_BALANCE,
             codes.PAGES_FIGURE_LABEL,
             codes.PAGES_COLUMN_LABEL_EMPTY,
             codes.PAGES_COLUMN_LABEL_LONG,
+            codes.PAGES_HEADER,
             codes.PAGES_HINT_TOO_LONG,
             codes.PAGES_HINT_NEEDS_TITLE,
             codes.PAGES_MAP_DATASET,
@@ -244,6 +268,43 @@ def page_catalog_json(project_root: Path) -> str:
         order = values.get("value_order", {}).get(field, [])
         return {**named, "breakdown": {"by": field, "order": order}}
 
+    def waterfall_step(raw: Any) -> dict[str, Any]:
+        step = raw if isinstance(raw, dict) else {"metric": raw}
+        terms = []
+        for term in step.get("sum", [step]):
+            entry = term if isinstance(term, dict) else {"metric": term}
+            named = metric(entry["metric"])
+            terms.append({**named, **limits(entry, named)})
+        return {
+            "terms": terms,
+            **{key: step[key] for key in ("label", "sign", "better") if key in step},
+        }
+
+    def header(
+        value: dict[str, Any], entity: str, label: dict[str, Any] | None
+    ) -> dict[str, Any]:
+        """An entity page's header with the dataset that answers it, and each
+        dimension's label as its field states it."""
+        dataset = header_dataset(value, entity, label, blocks)
+        if dataset is None:
+            raise ProjectError(
+                "header: one dataset must hold the entity and every dimension; "
+                "set header.dataset"
+            )
+        facts = []
+        for fact in value.get("facts", []):
+            named = {"dimension": fact} if isinstance(fact, str) else fact
+            if "metric" in named:
+                facts.append({**named, **metric(named["metric"])})
+            else:
+                name = named["dimension"]
+                facts.append({"label": field_labels[name], **named})
+        return {
+            "dataset": dataset,
+            **({"status": value["status"]} if "status" in value else {}),
+            "facts": facts,
+        }
+
     def hint_of(value: dict[str, Any]) -> dict[str, Any]:
         """A hint, and the metrics it links: the api leaves the hint out for a
         reader who may not see one of them, and keeps what it explains."""
@@ -272,6 +333,18 @@ def page_catalog_json(project_root: Path) -> str:
                 resolved[key] = metric(item)
             elif key == "metrics" and isinstance(item, list):
                 resolved[key] = [tile(entry, value) for entry in item]
+            elif key == "waterfall" and isinstance(item, dict) and "steps" in item:
+                resolved[key] = {
+                    **resolve(
+                        {
+                            k: v
+                            for k, v in item.items()
+                            if k not in ("steps", "count", "start")
+                        }
+                    ),
+                    **{k: metric(item[k]) for k in ("count", "start") if k in item},
+                    "steps": [waterfall_step(step) for step in item["steps"]],
+                }
             elif key == "trend" and isinstance(item, dict):
                 resolved[key] = resolve(item)
                 refs = resolved[key].get("metrics", [])
@@ -419,7 +492,7 @@ def page_catalog_json(project_root: Path) -> str:
                     # A limited first metric may disappear for a reader. Keep
                     # declared controls until the API knows which metric leads.
                     follows.append(
-                        any(dated for _, _, dated in periods) or "draw" in table
+                        any(dated for _, _, dated in periods) or script is not None
                     )
                     splits = table_splits(table)
                     for split, own in zip_longest(splits, split_tables(table)):
@@ -435,8 +508,7 @@ def page_catalog_json(project_root: Path) -> str:
                         # the reader's choice puts another in its place.
                         first = {k: v for k, v in splits[0].items() if k != "button"}
                         block["table"] = {**table, **first, "splits": splits}
-                elif PERIODLESS_BLOCKS.isdisjoint(block):
-                    # A script may set its own days; any other block follows.
+                elif script is not None or PERIODLESS_BLOCKS.isdisjoint(block):
                     follows.append(inputs.get("period") is not False)
                 if "statement" in block and "label" in inputs:
                     owner = inputs["label"].split(".")[0]
@@ -458,6 +530,29 @@ def page_catalog_json(project_root: Path) -> str:
                             + ", ".join(sorted(candidates))
                         )
                     inputs["dataset"] = next(iter(candidates))
+        label = entity_label(page, project_pages)
+        if label is not None:
+            labelled = label["dimension"].split(".", 1)[0]
+            label["datasets"] = sorted(
+                b.name
+                for b in blocks
+                if b.kind == "dataset" and (b.name == labelled or labelled in b.models)
+            )
+        # A tab shows the header of the page it belongs to.
+        head = next(
+            (each for each in project_pages if each.path == page.parent), page
+        ).document.get("header")
+        resolved_header = (
+            header(head, dimension, label)
+            if head is not None and dimension is not None and page.kind != "guide"
+            else None
+        )
+        if resolved_header is not None:
+            for fact in resolved_header["facts"]:
+                if "metric" in fact:
+                    date = metric_date(values, fact["dataset"], fact["metric"])
+                    fact["follows_period"] = date is not None
+                    follows.append(date is not None)
         # A filter that would change nothing on the page is not offered.
         if follows and not any(follows):
             filters = [name for name in filters if name not in dating]
@@ -478,14 +573,6 @@ def page_catalog_json(project_root: Path) -> str:
             }
             for name, option in options.items()
         }
-        label = entity_label(page, project_pages)
-        if label is not None:
-            labelled = label["dimension"].split(".", 1)[0]
-            label["datasets"] = sorted(
-                b.name
-                for b in blocks
-                if b.kind == "dataset" and (b.name == labelled or labelled in b.models)
-            )
         pages.append(
             {
                 "path": page.path,
@@ -510,6 +597,7 @@ def page_catalog_json(project_root: Path) -> str:
                     else {}
                 ),
                 **({"entity_label": label} if label is not None else {}),
+                **({"header": resolved_header} if resolved_header is not None else {}),
                 "filters": filters,
                 **({"filter_options": filter_options} if filter_options else {}),
                 "exports": exports,
@@ -532,7 +620,9 @@ def page_catalog_json(project_root: Path) -> str:
         )
         if needed_names:
             figure_name_metrics[page.path] = sorted(needed_names)
+    value_names = named_fields(values, blocks)
     catalog: dict[str, Any] = {
+        **({"value_names": value_names} if value_names else {}),
         **({"figure_name_metrics": figure_name_metrics} if figure_name_metrics else {}),
         "shell": {
             **resolve(shell),
@@ -552,7 +642,12 @@ def page_catalog_json(project_root: Path) -> str:
         "alerts": "alert_rules",
     }
     for definition in load_writes(project_root):
-        compiled = {"name": definition.name, **resolve(definition.document)}
+        document = definition.document
+        if definition.folder == "connections":
+            # Kept as written: a header's name is not a page's `metric` key.
+            compiled = {"name": definition.name, **bound_connection(document)}
+        else:
+            compiled = {"name": definition.name, **resolve(document)}
         if (
             definition.folder == "records"
             and compiled["edit"] == "owner"
@@ -648,6 +743,35 @@ def page_catalog_json(project_root: Path) -> str:
     if goals:
         catalog["goals"] = goals
     return json.dumps(catalog, ensure_ascii=True, separators=(",", ":"))
+
+
+def named_fields(
+    values: dict[str, Any], blocks: Sequence[AmlBlock]
+) -> list[dict[str, Any]]:
+    """The dimensions whose values do not just read as a code in title case:
+    those metric_values.yml names, and primary keys, whose values may be ids,
+    shown as they are stored. A key called `_id`, `_key`, `_sk` or `_sku` is left
+    out: the reader's side knows it by its name. Each with the datasets that hold
+    it, so the api can keep the names from a reader who may not see every
+    value."""
+    own = values.get("value_names", {})
+    fields = {
+        f"{block.name}.{field.name}": field
+        for block in blocks
+        for field in block.fields
+        if field.kind == "dimension" and field.type in ("text", "truefalse")
+    }
+    return [
+        {
+            "field": name,
+            "datasets": sorted(datasets_holding(blocks, name)),
+            **({"key": True} if field.primary_key else {}),
+            **({"names": own[name]} if name in own else {}),
+        }
+        for name, field in sorted(fields.items())
+        if name in own
+        or (field.primary_key and not name.endswith(("_id", "_key", "_sk", "_sku")))
+    ]
 
 
 def add_owner_roles(

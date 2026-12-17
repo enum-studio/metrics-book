@@ -1,7 +1,7 @@
 // @vitest-environment-options {"url":"http://127.0.0.1:9/"}
 // Nothing answers on port 9, so a query a test forgot to seed fails on every
 // machine, not only where no local server happens to listen.
-import { DEFAULT_NUMBER_BRAND } from "@metrics-book/charts";
+import { DEFAULT_NUMBER_BRAND, valueName } from "@metrics-book/charts";
 import { brandQuery, parseBrand } from "../../shell/brand";
 import { meQuery } from "../../shell/theme";
 import { DEFAULT_LOOK } from "../../shell/brand-look.fixture";
@@ -72,6 +72,7 @@ it("shows the delivered brand's currency in the headline", () => {
       share
       member={undefined}
       select={() => {}}
+      memberName={(member) => valueName(member, "orders.channel")}
       breakdown={{
         field: "channel",
         members: ["direct"],
@@ -189,6 +190,7 @@ it("uses the stable colour list in the table and hides disabled comparisons and 
       share
       member={undefined}
       select={() => {}}
+      memberName={(member) => valueName(member, "orders.channel")}
     />,
   );
   expect(html).toContain("member-2");
@@ -204,6 +206,7 @@ it("uses the stable colour list in the table and hides disabled comparisons and 
       share
       member={undefined}
       select={() => {}}
+      memberName={(member) => valueName(member, "orders.channel")}
     />,
   );
   expect(empty).not.toContain("100.0%");

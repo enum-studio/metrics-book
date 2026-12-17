@@ -2,7 +2,7 @@
 
 import json
 import re
-from collections.abc import Collection, Iterable
+from collections.abc import Collection, Iterable, Mapping
 from dataclasses import dataclass
 from functools import cache
 from importlib import resources
@@ -108,6 +108,11 @@ def load_pages(root: Path) -> tuple[Page, ...]:
         validate(relative, document, "page")
         name = path.relative_to(root / "pages").with_suffix("").as_posix()
         documents[name] = document
+    return pages_of(documents)
+
+
+def pages_of(documents: Mapping[str, dict[str, Any]]) -> tuple[Page, ...]:
+    """The pages of these documents, each under its path below pages/."""
     return tuple(
         Page(
             name,

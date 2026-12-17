@@ -23,6 +23,7 @@ import type { Authorizer } from "../access/authorize.js";
 import type { Principal } from "../access/principal.js";
 import type { AuditLog } from "../audit/audit-log.js";
 import { pageExportPeriods } from "./page-export-periods.js";
+import { withHeaderMetrics } from "./page-metric-names.js";
 import { recordDatasets } from "./records.js";
 import {
   blockInView,
@@ -543,11 +544,12 @@ export function createPageExports(deps: {
             values: [input.parameter ?? answer.parameter.value],
           });
         const datasets = [
-          ...new Set(
-            answer.sections.flatMap((section) =>
+          ...new Set([
+            ...pageDatasets(answer.header),
+            ...answer.sections.flatMap((section) =>
               section.blocks.flatMap(readDatasets),
             ),
-          ),
+          ]),
         ];
         const queryDatasets = datasets.filter((dataset) =>
           allowed.has(dataset),
@@ -680,12 +682,17 @@ export function createPageExports(deps: {
           ...(await pageExportPeriods(
             principal,
             deps.metricCatalog,
-            answer.sections,
+            withHeaderMetrics(answer.sections, answer.header),
             [
               applied.range,
               ...(applied.comparison ? [applied.comparison] : []),
             ],
             trendReads,
+            {
+              range: applied.range,
+              comparison: applied.comparison,
+              today: referenceDate,
+            },
           )),
         );
         const metricCatalog = deps.metricCatalog;
@@ -729,13 +736,11 @@ export function createPageExports(deps: {
           catalog_datasets: catalogDatasets,
           reference_date: referenceDate,
         });
-        // What visibleDatasets answers the renderer under this export.
+        // Match the page's projection. A source pinned for records alone
+        // cannot supply another split or change the renderer's choice key.
         const rendered = {
           described: new Set(catalogDatasets),
-          queried: new Set([
-            ...queryDatasets,
-            ...[...recordSources.values()].flat(),
-          ]),
+          queried: new Set(queryDatasets),
         };
         const filters = renderedBlockChoices(
           sections,

@@ -11,12 +11,17 @@ import { mountReport, type Datasets } from "../../../reports/host";
 import { brandQuery } from "../../../shell/brand";
 import { Loading } from "../../../shell/states";
 import { BlockFailure } from "../state";
-import { usePageMetricDescriptors, usePageViewer } from "../../viewer";
+import {
+  usePageMetricDescriptors,
+  usePageViewer,
+  type PageViewer,
+} from "../../viewer";
 import { scopedInput, type BlockProps } from "../types";
 import { PreviewFrame, PreviewIdentity } from "../../preview-context";
 import { blockPlugin, scriptInputs } from "./bridge";
 import { PageDefinition } from "../../definition-context";
 import { useBlockRead } from "../../page-read";
+import { usePageValueNames } from "../../value-names";
 import { customDataQuery } from "./data";
 import { frameHead, NO_LOOK, parseLook, type FrameLook } from "./look";
 
@@ -38,6 +43,23 @@ const frameHeight = (height: unknown) =>
 
 const NO_FONTS: OwnFonts = {};
 const NO_ACTIONS: never[] = [];
+const NO_RECORDS: string[] = [];
+
+/** The record types a custom block's page file declares. */
+const recordTypesOf = (inputs: BlockProps["inputs"]): string[] =>
+  Array.isArray(inputs.records)
+    ? inputs.records.filter((type): type is string => typeof type === "string")
+    : NO_RECORDS;
+
+/**
+ * Only a person on their own screen reads records from a block: a stored preview
+ * and an export name their viewer `preview:`, and draw without them.
+ */
+export const recordsFor = (
+  viewer: PageViewer | null | undefined,
+  declared: readonly string[],
+): readonly string[] =>
+  viewer?.startsWith("person:") === true ? declared : NO_RECORDS;
 
 export function CustomFrame({
   script,
@@ -48,12 +70,15 @@ export function CustomFrame({
   look = NO_LOOK,
   fonts = NO_FONTS,
   dateConditions,
+  records = NO_RECORDS,
   ...props
 }: BlockProps & {
   script: string;
   data: unknown;
   datasets: Datasets;
   actions: readonly string[];
+  /** The record types the script may read, for a signed-in person. */
+  records?: readonly string[];
   brand: NumberBrand;
   look?: FrameLook;
   /** The look's own font files, read for the frame. */
@@ -79,9 +104,14 @@ export function CustomFrame({
     }),
     [props.filters, props.parameter, props.width, props.inputs, framePath],
   );
+  const names = usePageValueNames();
   const open = useOpenPage();
-  const { confirm, dialog } = useActionConfirm(
-    useContext(PageDefinition)?.actions ?? NO_ACTIONS,
+  const readable = useContext(PageDefinition)?.actions;
+  const { confirm, dialog } = useActionConfirm(readable ?? NO_ACTIONS);
+  // The page's answer holds only the actions this reader may run.
+  const offered = useMemo(
+    () => actions.filter((name) => readable?.some((one) => one.name === name)),
+    [actions, readable],
   );
   const scheme = useRef(props.theme);
   scheme.current = props.theme;
@@ -120,6 +150,7 @@ export function CustomFrame({
             Object.keys(datasets),
             open,
             confirm,
+            { records, offered },
           ),
         ],
         queryInput: (dataset) => ({
@@ -140,6 +171,8 @@ export function CustomFrame({
           frame.current?.toggleAttribute("data-loading", state === "pending");
         },
       },
+      undefined,
+      names,
     );
     // Named for a screen reader without `title`, which a browser also shows as
     // a tooltip over whatever the frame is under.
@@ -164,6 +197,9 @@ export function CustomFrame({
     dateConditions,
     open,
     confirm,
+    names,
+    records,
+    offered,
   ]);
   useEffect(() => {
     mounted.current?.setTheme(props.theme);
@@ -209,6 +245,10 @@ export default function CustomBlock(props: BlockProps) {
     ownFontsQuery(look instanceof Error ? "" : frameHead(look)),
   );
   const block = props.inputs.block;
+  const declaredRecords = useMemo(
+    () => recordTypesOf(props.inputs),
+    [props.inputs],
+  );
   const alerts = block === "alerts";
   const records = block === "records";
   // A pivot and a statement read like the metric blocks: from the page
@@ -225,6 +265,7 @@ export default function CustomBlock(props: BlockProps) {
       records ||
       metrics ||
       block === "table" ||
+      declaredRecords.length > 0 ||
       (props.actions?.length ?? 0) > 0,
   );
   const signedIn = viewer != null && viewer !== "anonymous";
@@ -278,7 +319,8 @@ export default function CustomBlock(props: BlockProps) {
       brand={brand}
       look={look}
       fonts={fonts.data}
-      actions={signedIn ? (props.actions ?? []) : []}
+      actions={signedIn ? (props.actions ?? NO_ACTIONS) : NO_ACTIONS}
+      records={recordsFor(viewer, declaredRecords)}
     />
   );
 }

@@ -1,5 +1,6 @@
 import type { Principal } from "../access/principal.js";
 import type { QueryTransforms } from "../semantic/query-input.js";
+import { periodScalarAql } from "./page-plan.js";
 import { ServiceError } from "./service-error.js";
 
 type ExportScope = NonNullable<Principal["page_export"]>;
@@ -36,6 +37,29 @@ export function outsideExport(dataset: string, rule: string): ServiceError {
   );
 }
 
+type WaterfallQuery = { aql: string; metrics: readonly string[] };
+
+/** Rebuild the whole query from a single grant's approved measure expressions,
+ * date field and range. A withheld measure can be omitted from the query. */
+export function waterfallCondition(
+  scope: ExportScope,
+  dataset: string,
+  { aql, metrics }: WaterfallQuery,
+): string | undefined {
+  if (!metrics.length || new Set(metrics).size !== metrics.length)
+    return undefined;
+  for (const entry of scope.conditions) {
+    if (entry.dataset !== dataset) continue;
+    for (const grant of entry.waterfall ?? []) {
+      if (!metrics.every((metric) => grant.metrics.includes(metric))) continue;
+      const { date, range } = grant;
+      if (periodScalarAql(metrics, date, range) === aql)
+        return `(${date} >= @${range.start} and ${date} <= @${range.end})`;
+    }
+  }
+  return undefined;
+}
+
 /**
  * The export's pinned conditions for a dataset added to a query's input: a
  * page export principal reads only the periods its page shows, where the export
@@ -48,6 +72,7 @@ export function withPinnedPeriods(
   scope: ExportScope,
   dataset: string,
   input: QueryTransforms | undefined,
+  waterfall?: WaterfallQuery,
 ): QueryTransforms {
   const transforms = input ?? {
     filters: [],
@@ -56,15 +81,21 @@ export function withPinnedPeriods(
     dateDrills: [],
   };
   const carried = new Set(transforms.conditions.map(({ expr }) => expr));
+  const exact =
+    waterfall === undefined
+      ? undefined
+      : waterfallCondition(scope, dataset, waterfall);
+  const periods =
+    exact === undefined
+      ? scope.conditions
+          .filter((entry) => entry.dataset === dataset)
+          .map((entry) => entry.condition)
+      : [exact];
   return {
     ...transforms,
     conditions: [
       ...transforms.conditions,
-      ...scope.conditions
-        .filter(
-          (entry) => entry.dataset === dataset && !carried.has(entry.condition),
-        )
-        .map((entry) => ({ expr: entry.condition })),
+      ...periods.filter((expr) => !carried.has(expr)).map((expr) => ({ expr })),
     ],
   };
 }
@@ -78,8 +109,9 @@ export function exportScopedInput(
   principal: Principal,
   dataset: string,
   input: QueryTransforms | undefined,
+  waterfall?: WaterfallQuery,
 ): QueryTransforms | undefined {
   const scope = principal.page_export;
   if (scope === undefined) return input;
-  return withPinnedPeriods(scope, dataset, input);
+  return withPinnedPeriods(scope, dataset, input, waterfall);
 }

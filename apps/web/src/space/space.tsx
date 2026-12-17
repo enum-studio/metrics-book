@@ -37,6 +37,7 @@ import { readable } from "../shell/text";
 import { filterWords } from "./add-block";
 import { KINDS, foldersIn, itemsIn } from "./order";
 import { SPACE_TITLE } from "./title";
+import { useFilterNameOf } from "../pages/value-names";
 import "./space.css";
 
 type Notice = (message: string, undo?: () => Promise<unknown>) => void;
@@ -598,6 +599,7 @@ function SpaceBlock({
   );
   // Added before the page came to need a filter, the block has no value for it.
   const [open] = openFilters(page.data?.filter_definitions ?? [], own);
+  const nameOf = useFilterNameOf();
   const places = useMemo(() => [block.place], [block.place]);
   const read = pageReadQuery(
     block.page,
@@ -635,7 +637,7 @@ function SpaceBlock({
           <span className="sv-sub-line">
             {page.data?.title ?? block.page}
             {" · "}
-            {filterWords(own) || "The page's filters"}
+            {filterWords(own, nameOf) || "The page's filters"}
           </span>
         </span>
         <ItemMenu item={item} {...menu} />

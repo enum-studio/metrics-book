@@ -25,13 +25,16 @@ import { ownFontsQuery, withOwnFonts } from "./fonts";
 import { useActionConfirm, useOpenPage } from "./action-confirm";
 import { appPlugin } from "./calls";
 import { mountReport, type Datasets } from "./host";
+import { shellQuery } from "../pages/data";
+import { useValueNames } from "../pages/value-names";
 import { usePageViewer } from "../pages/viewer";
 import "../pages/fill-page.css";
 import "./reports.css";
 
-/** What the app's `_meta.yaml` entry lets its script run and open. */
-type Calls = Pick<Definition, "actions" | "link" | "links">;
+/** What the app's `_meta.yaml` entry lets its script run, read and open. */
+type Calls = Pick<Definition, "actions" | "records" | "link" | "links">;
 const NO_ACTIONS: NonNullable<Calls["actions"]> = [];
+const NO_RECORDS: string[] = [];
 
 export function ReportFrame({
   html,
@@ -50,17 +53,23 @@ export function ReportFrame({
   const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState<Error>();
   const theme = useShownTheme();
+  const names = useValueNames();
+  // The frame runs its queries when it mounts: once, with the names in.
+  const { isPending: unnamed } = useQuery(shellQuery);
   const mounted = useRef<ReturnType<typeof mountReport>>(undefined);
   const declared = calls.actions ?? NO_ACTIONS;
+  const types = calls.records ?? NO_RECORDS;
   const { link, links } = calls;
-  // Only a signed-in person saves; wait to know who reads before drawing.
-  const viewer = usePageViewer(declared.length > 0);
+  // Only a signed-in person saves or reads records; wait to know who reads
+  // before drawing.
+  const viewer = usePageViewer(declared.length > 0 || types.length > 0);
   const signedIn = viewer != null && viewer !== "anonymous";
   const actions = useMemo(
     () => (signedIn ? declared.map(({ name }) => name) : []),
     [declared, signedIn],
   );
-  const waiting = viewer === undefined;
+  const records = signedIn ? types : NO_RECORDS;
+  const waiting = unnamed || viewer === undefined;
   const open = useOpenPage();
   const { confirm, dialog } = useActionConfirm(declared);
   useEffect(() => {
@@ -79,7 +88,8 @@ export function ReportFrame({
       false,
       brand,
       undefined,
-      appPlugin({ actions, link, links, open, confirm }),
+      appPlugin({ actions, records, link, links, open, confirm }),
+      names,
     );
     return () => {
       mounted.current?.unmount();
@@ -93,10 +103,12 @@ export function ReportFrame({
     title,
     brand,
     actions,
+    records,
     link,
     links,
     open,
     confirm,
+    names,
   ]);
   useEffect(() => {
     mounted.current?.setTheme(theme);

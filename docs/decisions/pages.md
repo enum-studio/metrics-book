@@ -957,6 +957,31 @@ or month, the steps an author opens a page on.
 This stops being right if pages get trends of hours, or of a fiscal calendar:
 then a step needs more than a name.
 
+## A stored value is named where it is drawn, never before
+
+**A code such as `gift_card` reads "Gift Card", and true reads "Yes", in the last step of every screen,
+export and message, through one helper, `valueName` in `packages/charts`;
+everything before it holds the stored value.** A pivot's columns, a breakdown's
+parts and a map's categories are also what their cells are looked up, sorted and
+coloured by, and an address or a filter must find the rows. `value_names` in
+`semantic/metric_values.yml` names a value the rule gets wrong. The names travel
+with the shell and the page, per reader: only for a field some dataset without
+row rules holds and the reader may query, as `value_order` does, and never for a
+field with a policy tag (`mb check`). A primary key's value that holds a digit,
+and any value of a field named as an id, stay as stored, because people copy
+them.
+
+A figure limited by `where` says its filter behind the tile's (?), since a line
+on the tile made every limited tile taller than the ones beside it. Paper and
+exports have no (?), so there the tile keeps the line.
+
+Alert messages are written by the runner, so the rule is also in
+`metrics_book.project.value_names`; one file of cases,
+`packages/charts/src/value-name-cases.json`, tests both.
+
+Stops being right when a project needs names in more than one language, or more
+of them than a page should carry.
+
 ## One block can fill the window
 
 `layout: fill` at the top of a page file lets one data app, a `custom` block, or
@@ -1009,6 +1034,50 @@ window can take the same one.
 
 This stops being right when a page needs two apps side by side, or an app must
 share the window with the stack's own blocks.
+
+## The top of a page is short
+
+A reader opens a page for its numbers. The title, the subtitle, the saved views,
+the tabs and the filters once took a line each, and an entity page then spent a
+table on one row. The first number of one product stood 557 px down the page at
+1280 px wide; it now stands at 73.
+
+- **A line shows only when it has something on it.** The saved views stand at the
+  end of the filter bar, and only for a reader who has one. Save view shows once
+  a filter is changed. A table offers its segments only when there are two.
+- **The subtitle opens from the (?) beside the title.** The same box says what the
+  page is for, and the subtitle is its first sentence. A PDF, a slide, Present
+  and a preview have nothing to open, so there it keeps its line.
+- **Tabs stand above the filters.** One line for both saves 41 px on a wide window
+  and nothing from 768 px down, and it needs a second line again with a few more
+  tabs or filters, so the filters would move from page to page.
+- **An entity page is titled with the entity's name.** The page's name stands above
+  it and leads to the page whose block links to this one, if the reader may open
+  that page.
+- **`header:` names the facts, and the stack draws them.** One status and up to six
+  facts, so it stays a line and not a second page. It is a setting of the page and
+  not a block: a block could stand anywhere, and the tabs would each repeat it. A
+  tab shows the header of its page and has none of its own.
+- **The dimensions are one query on one dataset,** with the entity's name in it where
+  the dataset holds it. `mb check` finds the dataset, and refuses a field it does
+  not hold. The query states neither a period nor the page's filters: an order's
+  status is true on a day nothing was sold. A metric is read for the page's period
+  and filters, as its tile is.
+- **An export keeps its own bounds, also for the header.** Each of its queries carries
+  the export's filters, and its periods on every dataset the page reads a metric of
+  (`docs/security/threat_model.md`, page exports). For an entity with no row
+  inside them a file leaves the facts out, and never writes "None". The file is
+  titled with the key when none of its own datasets hold the name.
+- **Access is the block's.** A reader who may not query the header's dataset gets
+  no header, a metric of another dataset is left out alone, a metric withheld
+  from them says so in its place, and a masked field shows masked. Markdown,
+  `get_page` and exports read the same queries.
+- **A `statement` is left out on the screen where the top already says it.** It
+  stays where a project draws it with a script, and in a PDF, where it names the
+  entity and its dates.
+
+This stops being right when an entity needs more than one status, or a picture
+of its own.
 
 ## A table's rows may be a choice, and its columns may show their change
 

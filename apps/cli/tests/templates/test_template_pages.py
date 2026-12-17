@@ -111,8 +111,9 @@ def test_product_detail_identifies_the_product_and_list_shows_its_latest_note(
     }
     assert {"record": "product_note", "show": "latest"} in table["columns"]
     detail = yaml.safe_load((pages / "[product].yml").read_text())
-    identity = detail["sections"][0]["blocks"][0]["table"]
-    assert identity["rows"] == table["rows"]
-    assert {"dimension": "product_title"} in identity["columns"]
-    assert {"dimension": "product_category"} in identity["columns"]
-    assert identity["actions"] == ["add_product_note"]
+    # The product is named by its title, and its line says what it is.
+    assert "dim_products_base__products.brand" in detail["header"]["facts"]
+    # The notes offer the action that adds one, so no table has to.
+    assert {"records": {"type": "product_note", "history": True}} in [
+        block for section in detail["sections"] for block in section["blocks"]
+    ]

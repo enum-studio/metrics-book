@@ -74,6 +74,7 @@ _ALLOWED = {
     "sync_run",
     "sync_discard",
     "list_people",
+    "get_person_access",
     "access_test",
     "list_access_assignments",
     "list_access_invitations",

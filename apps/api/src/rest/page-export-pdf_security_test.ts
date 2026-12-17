@@ -2174,6 +2174,14 @@ it("bounds record history to its declared type and entity and rechecks record ac
     { blocks: [{ records: { type: type.name, history: true } }] },
   ];
   pages.record_types = [type];
+  const oldNames = pages.value_names;
+  pages.value_names = [
+    {
+      field: "orders.channel",
+      datasets: ["ecommerce_sales"],
+      names: { web: "Online" },
+    },
+  ];
   const allowed = startCerbosPolicy({
     "dataset.yaml": `
     - actions: [describe, query]
@@ -2199,6 +2207,17 @@ it("bounds record history to its declared type and entity and rechecks record ac
     );
     const render = createPageExportRender(fixture.built.auth);
     const { access_token } = await render.exchange(await claim(export_id));
+    const path = "/api/v1/pages/sales/overview";
+    const reader = await from(app, path, { headers: { cookie } });
+    expect(await reader.json()).toHaveProperty(
+      ["value_names", "orders.channel", "names", "web"],
+      "Online",
+    );
+    const print = await from(app, path, {
+      headers: { authorization: `Bearer ${access_token}` },
+    });
+    expect(print.status).toBe(200);
+    expect(await print.json()).not.toHaveProperty("value_names");
     const probe = new Hono();
     probe.get("*", async (c) =>
       c.json(await render.authenticate(c, access_token)),
@@ -2291,6 +2310,7 @@ it("bounds record history to its declared type and entity and rechecks record ac
     allowed.close();
     page.sections = sections;
     pages.record_types = original;
+    pages.value_names = oldNames;
   }
 });
 

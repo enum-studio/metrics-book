@@ -1,3 +1,4 @@
+import { valueMatches } from "@metrics-book/charts";
 import {
   ArrowDownWideNarrow,
   ArrowLeft,
@@ -40,11 +41,11 @@ import {
   topPoints,
   type Bounds,
   type MapPoint,
+  shownCategory,
 } from "../../../charts/map-layout";
 import { Hint } from "../../../shell/hint";
 import type { Meaning } from "../../../shell/explained";
 import { Loading } from "../../../shell/states";
-import { readable } from "../../../shell/text";
 import { Presenting } from "../../preview-context";
 import { MetricSelect } from "../metric-select";
 import { Photo, type Photos } from "./photo";
@@ -329,7 +330,7 @@ export function City({
     return points.filter(
       (point) =>
         (wanted.length === 0 || wanted.includes(point.category ?? "")) &&
-        (words === "" || point.label.toLowerCase().includes(words)) &&
+        (words === "" || valueMatches(words, point.key, point.label)) &&
         ranges.every(({ values, capped: cut, range: [low, high] }) => {
           const value = values.get(pointId(point));
           if (value === undefined && cut) return low === null;
@@ -470,7 +471,7 @@ export function City({
                 >
                   <CategoryIcon category={name} size={15} />
                 </span>
-                {readable(name)}
+                {shownCategory(name, points)}
                 {on && <X size={14} aria-hidden="true" />}
               </button>
             );
@@ -792,7 +793,7 @@ export function City({
                       </span>
                       {point.category !== null && (
                         <span className="city-card-kind">
-                          {readable(point.category)}
+                          {point.categoryName ?? point.category}
                         </span>
                       )}
                     </span>

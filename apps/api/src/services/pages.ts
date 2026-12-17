@@ -1,3 +1,4 @@
+import type { ValueNames } from "@metrics-book/charts";
 import {
   segmentKey,
   tableSplitKeys,
@@ -42,6 +43,7 @@ import {
   describedDimensionNames,
   descriptorMetricNames,
   type PageNames,
+  withHeaderMetrics,
 } from "./page-metric-names.js";
 import {
   readableFigures,
@@ -50,10 +52,13 @@ import {
 } from "./page-figures.js";
 import { createPlacementReader } from "./query-masking.js";
 import { withParameter } from "./page-export-scope.js";
+import { readableValueNames } from "./value-names.js";
 import { ServiceError } from "./service-error.js";
 import {
   authorizeEach,
   authorizeInChunks,
+  offeredActions,
+  queryableEntities,
   visibleDatasets,
 } from "./visibility.js";
 
@@ -154,8 +159,12 @@ export type PageAnswer = Omit<
   };
   descriptions?: PageDescriptions & { viewer: string };
   filter_definitions?: PageFilterDefinition[];
+  /** What a person reads for the stored values of text dimensions. */
+  value_names?: ValueNames;
   areas?: PageCatalog["areas"];
   data_freshness?: PageDataFreshness;
+  /** The page that lists this entity page's entities, where the reader may open it. */
+  list?: { path: string; title: string };
   parameter:
     | (EntityParameter & {
         /** The open entity's key; `[name]` at the page's own path, with none chosen. */
@@ -309,6 +318,26 @@ export function blockInView(
   return { ...shown, table: { ...shown.table, split_key: stable } };
 }
 
+/**
+ * An entity page's header as this reader may have it: none when they may not
+ * query the dataset its dimensions are read from, as a block over it is left
+ * out, and without a metric of a dataset they may not.
+ */
+export const visibleHeader = (
+  header: CatalogPage["header"],
+  datasets: ReadonlySet<string>,
+  queryable: ReadonlySet<string>,
+): CatalogPage["header"] => {
+  const reads = (name: string) => datasets.has(name) && queryable.has(name);
+  if (header === undefined || !reads(header.dataset)) return undefined;
+  return {
+    ...header,
+    facts: header.facts.filter(
+      (fact) => "dimension" in fact || reads(fact.dataset),
+    ),
+  };
+};
+
 /** The sections without the blocks the reader may not see, and without a section that empties. */
 const sectionsInView = (
   sections: CatalogPage["sections"],
@@ -352,17 +381,27 @@ export const visibleSections = (
 
 /** Match the catalog's period rule after a reader loses dated columns.
  * Keep controls when another visible block or grouping still uses them. */
-function allDates(sections: CatalogPage["sections"]) {
+function allDates(
+  sections: CatalogPage["sections"],
+  header: CatalogPage["header"],
+) {
   let own = false;
+  for (const fact of header?.facts ?? []) {
+    if (!("metric" in fact)) continue;
+    // Keep an older catalog's controls if it has no per-fact dates.
+    if (fact.follows_period !== false) return false;
+    own = true;
+  }
   for (const { blocks } of sections)
     for (const block of blocks)
       for (const [kind, inputs] of Object.entries(block)) {
-        if (["areas", "glossary", "naming", "prose", "records"].includes(kind))
+        const drawn = inputs.draw !== undefined || inputs.code !== undefined;
+        if (!drawn && ["glossary", "naming", "prose", "records"].includes(kind))
           continue;
         if (
           kind === "table"
             ? inputs.dates !== "all" ||
-              inputs.draw !== undefined ||
+              drawn ||
               tableSplitsOf(inputs).some(({ dates }) => dates !== "all")
             : inputs.period !== false
         )
@@ -492,6 +531,28 @@ export function createPageService({
       if (!groupOf.has(path)) groupOf.set(path, group.name);
     }
   const resourcesOf = pageResourcesOf(pages);
+  // The pages that list an entity page's entities: a block there links to it.
+  // One beside it comes first, then the catalog's own order.
+  const listsOf = new Map<string, CatalogPage[]>();
+  for (const page of pages.pages)
+    if (page.parameter === null)
+      for (const link of new Set(
+        page.sections.flatMap(({ blocks }) =>
+          blocks.flatMap((block) =>
+            Object.values(block).flatMap(({ link }) =>
+              typeof link === "string" ? [link] : [],
+            ),
+          ),
+        ),
+      ))
+        listsOf.set(link, [...(listsOf.get(link) ?? []), page]);
+  const folder = (path: string) => path.slice(0, path.lastIndexOf("/") + 1);
+  for (const [link, listed] of listsOf)
+    listed.sort(
+      (one, other) =>
+        Number(folder(other.path) === folder(link)) -
+        Number(folder(one.path) === folder(link)),
+    );
   // Tags are read across datasets here, so one kept catalog is enough.
   const placements = createPlacementReader(pool, 1);
 
@@ -551,6 +612,18 @@ export function createPageService({
         tab,
       })),
     };
+  }
+
+  /** The page that lists an entity page's entities, the first this reader may open. */
+  async function listOf(principal: Principal, page: CatalogPage) {
+    const listed =
+      page.parameter === null
+        ? []
+        : (listsOf.get(page.parent ?? page.path) ?? []);
+    if (listed.length === 0) return undefined;
+    const decisions = await decide(principal, listed);
+    const found = listed.find((_, index) => decisions[index]);
+    return found && { path: found.path, title: found.title };
   }
 
   /** The exact page, then the entity page whose other segments match, with the value its parameter takes. */
@@ -681,9 +754,11 @@ export function createPageService({
   }
 
   /**
-   * The dataset whose label names the entities, else another that holds them,
-   * whichever the reader may query. The label is named only with a dataset
-   * that holds it, so it never names a field of one the reader may not query.
+   * The dataset the page's header reads where it holds the label, so one query
+   * names the entity and reads its facts, else the dataset whose label names
+   * the entities, else another that holds them, whichever the reader may query.
+   * The label is named only with a dataset that holds it, so it never names a
+   * field of one the reader may not query.
    */
   function entityParameter(
     page: CatalogPage,
@@ -693,7 +768,9 @@ export function createPageService({
     const { dimension = null, dataset: named = null } = page.entity_label ?? {};
     const labelled = page.entity_label?.datasets ?? [];
     const holding = page.entity_datasets ?? [];
+    const headed = page.header?.dataset;
     const dataset = [
+      ...(headed !== undefined && labelled.includes(headed) ? [headed] : []),
       ...(named === null ? [] : [named]),
       ...holding.filter((name) => labelled.includes(name)),
       ...holding,
@@ -977,6 +1054,21 @@ export function createPageService({
           const guides = guidesOf(visible, groups);
           const guide_jobs = guideJobsOf(guides);
           const { filters, exports, csv } = pages.shell;
+          const value_names =
+            pages.value_names === undefined
+              ? {}
+              : readableValueNames(
+                  pages,
+                  catalog,
+                  new Set(
+                    await visibleDatasets(
+                      authorizer,
+                      catalog,
+                      principal,
+                      "query",
+                    ),
+                  ),
+                );
           const ui = catalogUi(pages);
           // A key number shows only where the catalog tree shows its metric:
           // the same described datasets, so the shell names no hidden one.
@@ -1005,6 +1097,7 @@ export function createPageService({
               guides,
               guide_jobs,
               filters,
+              ...(Object.keys(value_names).length > 0 && { value_names }),
               ...home,
               exports,
               csv,
@@ -1054,6 +1147,7 @@ export function createPageService({
                 ),
             ) ||
             pages.actions.length > 0 ||
+            pages.value_names !== undefined ||
             pages.record_types.some((type) => type.entity !== undefined);
           const entities = new Set([
             ...pages.actions.map((action) => action.entity),
@@ -1128,6 +1222,7 @@ export function createPageService({
               memberships,
             ],
             family,
+            list,
             queriedForPage,
             onScreen,
           ] = inOrder(
@@ -1136,6 +1231,12 @@ export function createPageService({
                 inOrder(outcomes),
               ),
               familyOf(principal, page, value),
+              // The way back is the screen's: a plan, a print and a preview have none.
+              mode === "display" &&
+              pins === undefined &&
+              !principal.observePreviewCatalog
+                ? listOf(principal, page)
+                : undefined,
               hasCustom && !queriesAnyway
                 ? visibleDatasets(authorizer, catalog, principal, "query")
                 : undefined,
@@ -1149,16 +1250,16 @@ export function createPageService({
           );
           const queried = queriedAnyway ?? queriedForPage;
           const datasets = new Set(described);
-          const queryable = queried === undefined ? datasets : new Set(queried);
-          const visibleEntities = new Set(
-            memberships
-              .filter(
-                ({ datasets }) =>
-                  datasets.length > 0 &&
-                  datasets.every((name) => queryable.has(name)),
-              )
-              .map(({ entity }) => entity),
-          );
+          const allowed = queried === undefined ? datasets : new Set(queried);
+          const visibleEntities = queryableEntities(memberships, allowed);
+          // A record source permits reading notes. Only a query grant may also
+          // supply a grouping, a header, filter choices or stored value names.
+          const queryable =
+            pins === undefined
+              ? allowed
+              : new Set(
+                  pins.query_datasets.filter((name) => allowed.has(name)),
+                );
           // The hidden figures leave their blocks before the export's pins are
           // applied: the export pinned no dataset for them, and the pins drop a
           // whole block for one dataset they lack. So a print keeps the blocks,
@@ -1177,7 +1278,8 @@ export function createPageService({
             [sectionsInView(page.sections, seen, askable)],
           );
           const projected = visibleSections(figures, datasets, queryable);
-          const ownDates = allDates(projected);
+          const header = visibleHeader(page.header, datasets, queryable);
+          const ownDates = allDates(projected, header);
           const visible = ownDates
             ? projected.map((section) => ({
                 ...section,
@@ -1198,6 +1300,7 @@ export function createPageService({
                   ),
               )
             : page.filters;
+          const measured = withHeaderMetrics(visible, header);
           const needsAreas = visible.some((section) =>
             section.blocks.some((block) =>
               ["areas", "metrics", "metric_list"].some((name) => name in block),
@@ -1213,12 +1316,12 @@ export function createPageService({
             !principal.impersonation;
           const nativeMetrics =
             displayMetadata && principal.kind !== "service_account"
-              ? descriptorMetricNames(visible)
+              ? descriptorMetricNames(measured)
               : [];
           // Only the metrics of sections this principal may see: the
           // freshness of a hidden block's metric is never asked for.
           const freshnessMetrics = displayMetadata
-            ? pageMetricNames(visible)
+            ? pageMetricNames(measured)
             : [];
           const shownNames: PageNames = {
             metrics: nativeMetrics,
@@ -1259,7 +1362,9 @@ export function createPageService({
             ),
           );
           const entity = entityParameter(page, queryable);
+          const value_names = readableValueNames(pages, catalog, queryable);
           const answer: PageAnswer = {
+            ...(Object.keys(value_names).length > 0 && { value_names }),
             ...(freshness !== undefined && { data_freshness: freshness }),
             ...(descriptors !== undefined && {
               metric_descriptors: {
@@ -1273,9 +1378,10 @@ export function createPageService({
             ...(principal.page_export && {
               reference_date: principal.page_export.reference_date,
             }),
-            actions: pages.actions.filter(
-              (action, index) =>
-                actionDecisions[index] && visibleEntities.has(action.entity),
+            actions: offeredActions(
+              pages.actions,
+              actionDecisions,
+              visibleEntities,
             ),
             record_types: pages.record_types
               .filter(
@@ -1322,6 +1428,8 @@ export function createPageService({
             path: page.path,
             title: page.title,
             family,
+            ...(list !== undefined && { list }),
+            ...(header !== undefined && { header }),
             subtitle: page.subtitle,
             ...visibleHint(page, datasets),
             // Who may open the page sees what it is for; a print and a

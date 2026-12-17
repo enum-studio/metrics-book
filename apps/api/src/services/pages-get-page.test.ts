@@ -55,6 +55,14 @@ const product = {
   ...overview,
   path: "products/[product]",
   title: "Product",
+  header: {
+    dataset: "sales",
+    status: "products.stage",
+    facts: [
+      { dimension: "products.brand", label: "Brand" },
+      { dataset: "profit", metric: "margin" },
+    ],
+  },
   parameter: "product",
   dimension: "products.product",
   entity_datasets: ["profit", "sales"],
@@ -119,7 +127,15 @@ function service(
   /** The datasets a row rule protects; given, the pool takes snapshots too. */
   ruled?: ReadonlySet<string>,
   figureNameMetrics?: Record<string, string[]>,
-  filters: string[] = [],
+  {
+    filters = [],
+    header,
+    valueNames,
+  }: {
+    filters?: string[];
+    header?: object;
+    valueNames?: PageCatalog["value_names"];
+  } = {},
 ) {
   const warned: string[] = [];
   let turn = 0;
@@ -166,7 +182,9 @@ function service(
     },
     pages: [
       { ...overview, sections, filters },
-      product,
+      header === undefined
+        ? product
+        : { ...product, sections, filters, header },
       store,
       usage,
       { ...customers, sections: customerSections },
@@ -174,6 +192,7 @@ function service(
     actions,
     record_types: [],
     figure_name_metrics: figureNameMetrics,
+    value_names: valueNames,
     goals: [],
   } as unknown as PageCatalog;
   const pageService = createPageService({
@@ -390,7 +409,7 @@ it.each(["display", "plan"] as const)(
         undefined,
         undefined,
         undefined,
-        filters,
+        { filters },
       ).pageService.getPage(person, "overview", undefined, mode);
     const limited = await read(true);
     expect(limited.filters).toEqual(["market"]);
@@ -409,9 +428,13 @@ it.each(["display", "plan"] as const)(
     expect(drawing.sections[0]?.blocks).toEqual([
       { custom: { period: false, dates: "own" } },
     ]);
-    expect(
-      (await read(true, [{ trend: { metrics: [columns[0]] } }])).filters,
-    ).toEqual(filters);
+    for (const other of [
+      { trend: { metrics: [columns[0]] } },
+      { areas: {} },
+      { prose: { draw: "note" } },
+    ])
+      expect((await read(true, [other])).filters).toEqual(filters);
+    expect((await read(true, [{ prose: {} }])).filters).toEqual(["market"]);
   },
 );
 
@@ -437,7 +460,7 @@ it("keeps declared controls when a dated metric becomes the first visible one", 
       undefined,
       new Set(["sales"]),
       undefined,
-      filters,
+      { filters },
     ).pageService.getPage(person, "overview");
   };
   const filters = ["dates", "against"];
@@ -633,6 +656,165 @@ it("names where an entity page's entities are read: the label's dataset, else an
   });
   // Nothing to choose from where no dataset that holds them is the reader's.
   expect(await answer(["sales", "profit"])).toEqual(parameter);
+});
+
+it("keeps a record-only dataset out of a print's groupings and value names", async () => {
+  const first = { dataset: "sales", rows: "products.brand" };
+  const selected = { dataset: "profit", rows: "products.category" };
+  const table = { ...first, splits: [first, selected] };
+  const names = { gift: "Gifts" };
+  const { pageService } = service(
+    new Set(),
+    new Set(),
+    [],
+    [{ blocks: [{ table }] }],
+    [],
+    undefined,
+    undefined,
+    undefined,
+    {
+      valueNames: [first, selected].map(({ dataset, rows }) => ({
+        field: rows,
+        datasets: [dataset],
+        names,
+      })),
+    },
+  );
+  const print = await pageService.getPage(
+    {
+      ...person,
+      page_export: {
+        id: "print",
+        reference_date: "2026-12-16",
+        format: "pdf",
+        catalog_datasets: ["profit", "sales"],
+        query_datasets: ["profit"],
+        record_sources: { order_note: ["sales"] },
+        row_scopes: {},
+        alert_sources: {},
+        alert_rules: [],
+        conditions: [],
+        filters: [],
+      },
+    },
+    "overview",
+  );
+  expect(print.value_names).toEqual({ [selected.rows]: { names } });
+  expect(print.sections[0]?.blocks[0]?.table).toEqual({
+    ...selected,
+    splits: [selected],
+    split_key: "table.print.0.0.by",
+  });
+});
+
+it("names an export's entity from the export's own datasets, not those its notes are from", async () => {
+  const answer = async (datasets: string[]) =>
+    (
+      await service().pageService.getPage(
+        {
+          ...person,
+          page_export: {
+            id: "00000000-0000-4000-8000-000000000001",
+            reference_date: "2026-12-16",
+            catalog_datasets: ["profit", "sales"],
+            query_datasets: datasets,
+            row_scopes: {},
+            alert_sources: {},
+            record_sources: { order_note: ["sales"] },
+            alert_rules: [],
+            conditions: [],
+            filters: [],
+            format: "pdf",
+          },
+        },
+        "products/SKU-1",
+      )
+    ).parameter?.choices;
+  expect(await answer(["profit", "sales"])).toEqual({
+    dataset: "sales",
+    label: "products.title",
+  });
+  expect(await answer(["profit"])).toEqual({ dataset: "profit", label: null });
+  expect(await answer([])).toBeUndefined();
+});
+
+it.each(["display", "plan"] as const)(
+  "keeps controls for a visible dated header over an all-date table in %s",
+  async (mode) => {
+    const filters = ["dates", "against"];
+    const read = (dated: boolean, deny = false) => {
+      const table = { rows: "products.id", dataset: "sales", dates: "all" };
+      const header = {
+        ...product.header,
+        facts: [
+          { dimension: "products.brand", label: "Brand" },
+          { dataset: "profit", metric: "margin", follows_period: dated },
+        ],
+      };
+      return service(
+        new Set(deny ? ["query profit"] : []),
+        new Set(),
+        [],
+        [{ blocks: [{ table }] }],
+        [],
+        undefined,
+        undefined,
+        undefined,
+        { filters, header },
+      ).pageService.getPage(person, "products/SKU-1", undefined, mode);
+    };
+    expect((await read(true)).filters).toEqual(filters);
+    expect((await read(false)).filters).toEqual([]);
+    const restricted = await read(true, true);
+    expect(restricted.filters).toEqual([]);
+    expect(restricted.header?.facts).toEqual([product.header.facts[0]]);
+  },
+);
+
+it("says of an entity only what its reader may query", async () => {
+  const header = async (refused: string[]) =>
+    (
+      await service(new Set(refused)).pageService.getPage(
+        person,
+        "products/SKU-1",
+      )
+    ).header;
+  expect(await header([])).toEqual(product.header);
+  // The metric's dataset is not theirs: the fact goes, the line stays.
+  for (const refused of ["profit", "query profit"])
+    expect(await header([refused])).toEqual({
+      ...product.header,
+      facts: [{ dimension: "products.brand", label: "Brand" }],
+    });
+  // The line's own dataset is not theirs: neither its fields nor its words.
+  for (const refused of ["sales", "query sales"])
+    expect(await header([refused])).toBeUndefined();
+});
+
+it("names the page that lists an entity page's entities, where its reader may open it", async () => {
+  const listing = [
+    { blocks: [{ table: { metrics: [], link: "products/[product]" } }] },
+  ];
+  const list = async (refused: string[], session: object = {}) =>
+    (
+      await service(
+        new Set(refused),
+        new Set(),
+        [],
+        listing,
+        listing,
+      ).pageService.getPage({ ...person, ...session }, "products/SKU-1")
+    ).list;
+  expect(await list([])).toEqual({ path: "overview", title: "Overview" });
+  expect(await list(["page:overview"])).toEqual({
+    path: "customers",
+    title: "Overview",
+  });
+  expect(await list(["page:overview", "page:customers"])).toBeUndefined();
+  // A picture has nothing to press.
+  expect(
+    await list([], { observePreviewCatalog: () => Promise.resolve() }),
+  ).toBeUndefined();
 });
 
 it("asks whether the reader may query an entity page's datasets in the page's one check", async () => {

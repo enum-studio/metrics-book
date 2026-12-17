@@ -10,7 +10,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { api, ApiError, read } from "../api/client";
 import type { paths } from "../api/schema";
 import { Popover } from "../shell/popover";
-import { choiceWords, readable, sentence } from "../shell/text";
+import { choiceWords, sentence } from "../shell/text";
 import { meQuery } from "../shell/theme";
 import { useViewing } from "../shell/viewing";
 import { columnsOf, tableSortColumn } from "@metrics-book/charts/page-queries";
@@ -23,6 +23,7 @@ import {
   withTableSplit,
 } from "./filters";
 import type { Page } from "./data";
+import { useFilterNameOf } from "./value-names";
 import "./views.css";
 
 const route = getRouteApi("/shell/wide/pages/$");
@@ -98,6 +99,7 @@ function suggestName(
   values: FilterValues,
   filters: readonly string[],
   drawn: Choices,
+  nameOf: (value: string, filter: string) => string,
 ): string {
   const parts = filters.flatMap((name) => {
     const value = values[name];
@@ -105,7 +107,7 @@ function suggestName(
     if (value === "") return [`All ${sentence(name).toLowerCase()} values`];
     if (!Array.isArray(value)) return [sentence(value)];
     return value.length <= 2
-      ? [value.map(readable).join(" and ")]
+      ? [value.map((each) => nameOf(each, name)).join(" and ")]
       : [`${String(value.length)} ${sentence(name).toLowerCase()} values`];
   });
   const words = new Set(Object.values(drawn).map(choiceWords));
@@ -128,13 +130,16 @@ function refusalText(error: unknown, fallback: string): string {
 
 /** How long a deleted view can be brought back. */
 const UNDO_MS = 6000;
+/** Where focus goes when no tab is left to hold it; no view has this id. */
+const UNDO = "undo";
 
 /**
- * The page's tabs above its filter bar: the page with no saved filters, then
- * the person's own views of it. A tab applies its view's declared filters on
+ * The person's own views of the page, at the end of its filters: the page with
+ * no saved filters, then each view. Someone with none sees only Save view, and
+ * that once a filter is changed. A tab applies its view's declared filters on
  * this same route; the stored page path and any undeclared key are ignored.
  * Saving and deleting show only once the api has listed the person's views,
- * so a demo visitor, an impersonation or a service account sees the first tab alone.
+ * so a demo visitor, an impersonation or a service account sees neither.
  */
 export function ViewTabs({
   path,
@@ -222,6 +227,7 @@ function TabRow({
   failed?: boolean;
   retry?: () => void;
 }) {
+  const nameOf = useFilterNameOf();
   const client = useQueryClient();
   const search = route.useSearch();
   const navigate = route.useNavigate();
@@ -280,7 +286,9 @@ function TabRow({
   useEffect(() => {
     if (focus === null) return;
     const target = row.current?.querySelector<HTMLElement>(
-      `[data-view="${CSS.escape(focus)}"]`,
+      focus === UNDO
+        ? ".views-undo button"
+        : `[data-view="${CSS.escape(focus)}"]`,
     );
     if (target === null || target === undefined) return;
     target.focus();
@@ -332,7 +340,8 @@ function TabRow({
           ? data
           : { views: data.views.filter((each) => each.id !== view.id) },
       );
-      setFocus("");
+      // With the last view gone its row is too, so focus goes to Undo.
+      setFocus(views.some((each) => each.id !== view.id) ? "" : UNDO);
       setUndoable(view);
     },
     onSettled: () => client.invalidateQueries({ queryKey: key }),
@@ -376,62 +385,80 @@ function TabRow({
     if (undoable === null) setHolding(false);
   }, [undoable]);
 
+  const savable = editable && matched === undefined;
+  // Nothing to choose, save, undo or say: no empty place in the bar.
+  if (
+    tabs.length === 0 &&
+    !savable &&
+    !failed &&
+    undoable === null &&
+    remove.error === null
+  )
+    return null;
   return (
-    <div className="views-bar" data-views>
-      <div ref={row} className="views" role="group" aria-label="Saved views">
-        <button
-          type="button"
-          className="view-tab"
-          data-view=""
-          aria-pressed={active === ""}
-          onClick={() => {
-            apply({});
-          }}
-        >
-          Default
-        </button>
-        {tabs.map((tab) => (
-          <span key={tab.id} className="view-group">
-            <button
-              type="button"
-              className="view-tab"
-              data-view={tab.id}
-              aria-pressed={active === tab.id}
-              title={tab.name}
-              onClick={() => {
-                apply(tab.values);
-              }}
-            >
-              {tab.name}
-            </button>
-            {editable && (
+    <div ref={row} className="views-bar" data-views>
+      <div className="views-line">
+        {(tabs.length > 0 || failed) && (
+          <div className="views" role="group" aria-label="Saved views">
+            {tabs.length > 0 && (
               <button
                 type="button"
-                className="view-del"
-                aria-label={`Delete the view ${tab.name}`}
-                title="Delete view"
-                disabled={remove.isPending}
+                className="view-tab"
+                data-view=""
+                aria-pressed={active === ""}
                 onClick={() => {
-                  const view = views.find((each) => each.id === tab.id);
-                  if (view !== undefined) remove.mutate(view);
+                  apply({});
                 }}
               >
-                <X size={14} aria-hidden="true" />
+                Default
               </button>
             )}
-          </span>
-        ))}
-        {failed && (
-          <span className="views-failed" role="status">
-            Your saved views could not load.
-            <button type="button" className="view-link" onClick={retry}>
-              Retry
-            </button>
-          </span>
+            {tabs.map((tab) => (
+              <span key={tab.id} className="view-group">
+                <button
+                  type="button"
+                  className="view-tab"
+                  data-view={tab.id}
+                  aria-pressed={active === tab.id}
+                  title={tab.name}
+                  onClick={() => {
+                    apply(tab.values);
+                  }}
+                >
+                  <span className="view-name">{tab.name}</span>
+                </button>
+                {editable && (
+                  <button
+                    type="button"
+                    className="view-del"
+                    aria-label={`Delete the view ${tab.name}`}
+                    title="Delete view"
+                    disabled={remove.isPending}
+                    onClick={() => {
+                      const view = views.find((each) => each.id === tab.id);
+                      if (view !== undefined) remove.mutate(view);
+                    }}
+                  >
+                    <X size={14} aria-hidden="true" />
+                  </button>
+                )}
+              </span>
+            ))}
+            {failed && (
+              <span className="views-failed" role="status">
+                Your saved views could not load.
+                <button type="button" className="view-link" onClick={retry}>
+                  Retry
+                </button>
+              </span>
+            )}
+          </div>
         )}
-        {editable && matched === undefined && (
+        {savable && (
           <>
-            <span className="view-sep" aria-hidden="true" />
+            {tabs.length > 0 && (
+              <span className="view-sep" aria-hidden="true" />
+            )}
             <button
               ref={saveButton}
               type="button"
@@ -487,7 +514,7 @@ function TabRow({
       </div>
       <Popover
         anchor={saveButton}
-        open={saving && editable && matched === undefined}
+        open={saving && savable}
         title="Save this view"
         onClose={() => {
           setSaving(false);
@@ -496,7 +523,7 @@ function TabRow({
         <SaveForm
           path={path}
           values={current}
-          suggested={suggestName(current, filters, choices)}
+          suggested={suggestName(current, filters, choices, nameOf)}
           close={() => {
             setSaving(false);
           }}

@@ -10,9 +10,16 @@ import {
   trailingSigns,
   type FormatStatus,
 } from "./number-format.js";
+import { ACRONYM_WORDS } from "./acronyms.js";
 import { dateTimeFormat, numberFormat } from "./intl.js";
 
 export { dateTimeFormat, numberFormat } from "./intl.js";
+export {
+  valueMatches,
+  valueName,
+  valueNamerSource,
+  type ValueNames,
+} from "./value-names.js";
 export {
   FORMAT_STATUSES,
   formatProblem,
@@ -441,8 +448,7 @@ export const formatIsTextOnly = (
   return sectionFor(parsed, Number(value))?.section.text ?? false;
 };
 
-const ACRONYMS =
-  /\b(?:abc|api|aov|cac|cli|cogs|cpc|cpm|csv|ctr|eur|gbp|id|ip|kpi|ltv|mcp|mer|rfm|roas|sk|sku|url|usd|utm|vat)\b/gu;
+const ACRONYMS = new RegExp(`\\b(?:${ACRONYM_WORDS})\\b`, "gu");
 
 /** A name from a file or a table in words: no underscores, acronyms in capitals. */
 export const spelled = (name: string) =>
@@ -455,10 +461,6 @@ export const sentence = (name: string) => {
   const spaced = spelled(name);
   return spaced.charAt(0).toUpperCase() + spaced.slice(1);
 };
-
-/** A warehouse code such as no_tracked_visit in words; a value with capitals or spaces is already for people. */
-export const memberLabel = (member: string) =>
-  /^[a-z0-9_]+$/.test(member) ? sentence(member) : member;
 
 const DATE_PARTS = {
   day: { day: "numeric", month: "short" },
@@ -603,6 +605,8 @@ export function valuesOption(
     /** The look's tooltip; raised on the roles when left out. */
     tooltip?: TooltipLook;
     brand: NumberBrand;
+    /** A member as a person reads it (`valueName`); as it is stored by default. */
+    memberName?: (member: string) => string;
   },
 ): EChartsOption {
   const [current, comparison] = answer.series;
@@ -612,7 +616,7 @@ export function valuesOption(
   const lines =
     opts.breakdownLines && answer.breakdown !== null
       ? members.map((series) => ({
-          label: memberLabel(series.name),
+          label: opts.memberName?.(series.name) ?? series.name,
           series,
           // The list is never cycled: past its end a member takes the quiet axis colour.
           colour:

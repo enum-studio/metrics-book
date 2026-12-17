@@ -41,6 +41,8 @@ from metrics_book.remote.query_results import csv_destination, existing_output
 app = typer.Typer(
     help=(
         "Create and list project page definitions.\n\n"
+        "A waterfall follows a dated count through signed steps. See its schema and "
+        "example with mb blocks list --json.\n\n"
         "Guides are pages with kind: guide. Their blocks: prose (markdown with "
         "[[metric]] links), equation (a tree root's sum), bridge (a metric with "
         "sum edges in metric_tree.yml, as signed lines with shares), drivers (a "
