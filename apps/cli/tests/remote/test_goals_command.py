@@ -224,9 +224,9 @@ def test_goals_show_reads_an_answer_from_an_api_that_sends_no_gap() -> None:
         absolute = CliRunner().invoke(
             app, ["goals", "show", "--url", origin, "--gap", "absolute"]
         )
-    assert shown.exit_code == 0, shown.stdout
+    assert shown.exit_code == 0, (shown.output, repr(shown.exception))
     assert "pace 0.9007" in shown.stdout
-    assert absolute.exit_code == 0, absolute.stdout
+    assert absolute.exit_code == 0, (absolute.output, repr(absolute.exception))
     assert "gap" in absolute.stdout and "Traceback" not in absolute.stdout
 
 
