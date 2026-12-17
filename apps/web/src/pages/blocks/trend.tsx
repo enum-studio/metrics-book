@@ -71,6 +71,12 @@ import { BlockToolsHint } from "../hint";
 import { LargeBlock, LargeViewButton, useLargeView } from "./large-view";
 import { MetricSelect } from "./metric-select";
 import { BlockEmpty, BlockFailure } from "./state";
+import {
+  NoteSheet,
+  useNoteWriter,
+  type NoteSheetState,
+  type NoteWriter,
+} from "./trend-note-sheet";
 import { RowsNumber } from "../../rows/number";
 import { pageTarget, useRowsOpener, type RowsTarget } from "../../rows/open";
 import { metricRefs, type BlockProps, type Parameter } from "./types";
@@ -235,9 +241,12 @@ export function TrendTable({
   );
 }
 
+/** What a note says and where it applies; who wrote it does not draw it. */
+type NoteBody = Pick<Annotation, "id" | "date" | "to" | "narrow" | "text">;
+
 /** A note's text with the dimensions it is limited to, such as "Price change (market: AE)". */
 export function noteText(
-  annotation: Annotation,
+  annotation: NoteBody,
   valueName: NameOf = (value) => value,
 ): string {
   const narrowed = Object.entries(annotation.narrow).map(
@@ -256,7 +265,7 @@ export function noteText(
  */
 export function markersOn(
   categories: readonly string[],
-  annotations: readonly Annotation[],
+  annotations: readonly NoteBody[],
   valueName?: NameOf,
 ): Marker[] {
   const first = categories[0];
@@ -273,23 +282,73 @@ export function markersOn(
   });
 }
 
-const noteDate = (annotation: Annotation) =>
+const noteDate = (annotation: NoteBody) =>
   annotation.to === null || annotation.to === annotation.date
     ? calendarDate(annotation.date, "day")
     : `${calendarDate(annotation.date, "day")} to ${calendarDate(annotation.to, "day")}`;
 
+/** What the reader may do to the notes of this trend; the sheet that does it is the trend's. */
+export type NoteTools = {
+  writer: NoteWriter;
+  open: (state: NoteSheetState) => void;
+};
+
 /** The notes as a short visible list, so a reader, a screen reader and a page find reach their text. */
-export function TrendNotes({ notes }: { notes: readonly Annotation[] }) {
+export function TrendNotes({
+  notes,
+  tools,
+}: {
+  notes: readonly Annotation[];
+  /** Only a reader who may run the project's annotation action has these. */
+  tools?: NoteTools;
+}) {
   const valueName = usePageNameOf();
-  if (notes.length === 0) return null;
+  if (notes.length === 0 && tools === undefined) return null;
+  const first = tools?.writer.actions[0];
   return (
     <section data-trend-notes aria-label="Notes" className="min-w-0">
-      <h4 className="text-meta font-medium text-ink-secondary">Notes</h4>
+      <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
+        <h4 className="text-meta font-medium text-ink-secondary">Notes</h4>
+        {tools?.writer.actions.map((action) => (
+          <button
+            key={action.name}
+            type="button"
+            data-add-note
+            className="mb-button"
+            onClick={() => {
+              tools.open({ kind: "add", action });
+            }}
+          >
+            {tools.writer.actions.length > 1
+              ? `Add note · ${action.label}`
+              : "Add note"}
+          </button>
+        ))}
+      </div>
       <ul className="mt-1 flex min-w-0 flex-col gap-1 text-meta text-ink">
         {notes.map((note) => (
           <li key={note.id} className="min-w-0 break-words">
             <span className="text-ink-secondary">{noteDate(note)}:</span>{" "}
             {noteText(note, valueName)}
+            {tools !== undefined &&
+              first !== undefined &&
+              note.author === tools.writer.me && (
+                <span className="mt-1 flex gap-2 sm:ml-2 sm:mt-0 sm:inline-flex">
+                  {(["edit", "hide"] as const).map((kind) => (
+                    <button
+                      key={kind}
+                      type="button"
+                      className="mb-button"
+                      data-note-action={kind}
+                      onClick={() => {
+                        tools.open({ kind, action: first, note });
+                      }}
+                    >
+                      {kind === "edit" ? "Edit" : "Hide"}
+                    </button>
+                  ))}
+                </span>
+              )}
           </li>
         ))}
       </ul>
@@ -360,6 +419,17 @@ function TrendLine({
     enabled: viewer != null,
   });
   const visibleNotes = viewer == null ? undefined : notes.data;
+  const writer = useNoteWriter(metric, annotate ? (viewer ?? null) : null);
+  const [sheet, setSheet] = useState<NoteSheetState | null>(null);
+  const noteTools =
+    writer === null
+      ? undefined
+      : {
+          writer,
+          open: (state: NoteSheetState) => {
+            setSheet(state);
+          },
+        };
   const { start, end } = ranges.range;
   const seriesScope = useMemo<SeriesScope>(
     () => ({ grain, range: { start, end } }),
@@ -487,7 +557,7 @@ function TrendLine({
             }
           />
         )}
-        <TrendNotes notes={shownNotes} />
+        <TrendNotes notes={shownNotes} tools={noteTools} />
         {viewer != null && notes.error !== null && (
           <p role="status" className="text-meta text-ink-secondary">
             Annotations could not be loaded.
@@ -497,13 +567,31 @@ function TrendLine({
     );
   };
   return (
-    <LargeBlock
-      large={large}
-      title={data?.label ?? readable(metric.metric)}
-      tools={tools}
-    >
-      {figure}
-    </LargeBlock>
+    <>
+      <LargeBlock
+        large={large}
+        title={data?.label ?? readable(metric.metric)}
+        tools={tools}
+      >
+        {figure}
+      </LargeBlock>
+      {sheet !== null && writer !== null && (
+        <NoteSheet
+          // A sheet belongs to the notes it was opened on.
+          key={`${sheet.kind}:${"note" in sheet ? sheet.note.id : sheet.action.name}`}
+          state={sheet}
+          writer={writer}
+          metric={metric}
+          label={data?.label ?? readable(metric.metric)}
+          range={ranges.range}
+          filters={filters}
+          parameter={parameter}
+          close={() => {
+            setSheet(null);
+          }}
+        />
+      )}
+    </>
   );
 }
 

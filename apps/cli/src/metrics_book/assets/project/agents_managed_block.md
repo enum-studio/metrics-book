@@ -71,7 +71,11 @@ publish: false
 ```
 
 The web reads a trend's notes only from an attach record type named exactly
-`annotation`.
+`annotation`. On a `trend` block, a reader who may run an action targeting
+`annotation` gets Add note, and Edit and Hide on their own notes. It runs that
+same action through the API, so Cerbos decides and the audit records it as for
+`mb actions run`. A reader without the action sees no button. Nothing writes
+notes outside it, and no script is needed.
 
 Add an action in `actions/<name>.yml`. Its fields must fit the target record
 fields. For example, `actions/log_customer_note.yml` writes that note:
