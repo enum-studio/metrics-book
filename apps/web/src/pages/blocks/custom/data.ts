@@ -401,15 +401,24 @@ export const customDataQuery = (
                   return trend;
                 return {
                   ...trend,
-                  annotations: await client.query(
-                    trendNotesQuery(
-                      ref,
-                      props.filters,
-                      props.parameter,
-                      viewer,
-                      ranges.range,
-                    ),
-                  ),
+                  // A script reads the note as it was always given: who wrote it and what else it holds stay with the page.
+                  annotations: (
+                    await client.query(
+                      trendNotesQuery(
+                        ref,
+                        props.filters,
+                        props.parameter,
+                        viewer,
+                        ranges.range,
+                      ),
+                    )
+                  ).map(({ id, date, to, narrow, text }) => ({
+                    id,
+                    date,
+                    to,
+                    narrow,
+                    text,
+                  })),
                 };
               }),
             ),

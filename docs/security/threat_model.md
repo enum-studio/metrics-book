@@ -1170,6 +1170,17 @@ file and grants no read or write operation.
   person's session, so Cerbos decides the type and every dataset of its entity,
   row rules and masking apply and `record_read` is audited, as for the screens.
   No click is asked, as a query asks none, and each call writes its audit row.
+  `mb.recordList(type, filter)` lists by filter instead, for records the script
+  cannot name by key: the host refuses an undeclared type, an unknown filter
+  name and a page size over 200, and calls `GET /api/v1/records/{type}/find`.
+  The api filters only on declared choice fields, so no free text is searched,
+  decides the type and each metric's datasets as for a key read, cuts entity
+  keys with row rules, refuses an entity list whose key a policy tag masks for
+  the reader, masks narrow values, leaves a period type (targets), a
+  page export out, seals every cursor (AES-GCM, bound to the reader, type,
+  filters and page size, so no position is chosen by hand), answers a reader who may
+  not read the type like a missing type before any filter refusal, and audits
+  the rows returned in one `record_read`.
   A reader who is not a signed-in person, a preview and an export are given no
   types (`reports/record_calls_security_test.ts`). `mb.actions` names the
   declared actions the reader may run: for an app the api filters them by the

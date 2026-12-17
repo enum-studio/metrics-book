@@ -192,13 +192,19 @@ it("does not reuse an annotation cache when drawing the public trend", async () 
       narrow: {},
     },
   ];
+  // What the page keeps beside a note stays out of a script's data.
+  const keptNotes = signedInNotes.map((note) => ({
+    ...note,
+    author: "person-1",
+    fields: { text: note.text },
+  }));
   const chart = {
     ...props,
     inputs: { block: "trend", metrics: [metric], grain: "day", compare: false },
   };
   client.setQueryData(
     annotationsQuery(metric, props.filters, props.parameter).queryKey,
-    signedInNotes,
+    keptNotes,
   );
   for (const [preview, viewer] of [
     [undefined, "person:viewer"],
@@ -213,7 +219,7 @@ it("does not reuse an annotation cache when drawing the public trend", async () 
     );
     client.setQueryData(
       trendNotesQuery(metric, props.filters, props.parameter, viewer).queryKey,
-      signedInNotes,
+      keptNotes,
     );
     expect(await client.query(customDataQuery(chart, preview, viewer))).toEqual(
       {

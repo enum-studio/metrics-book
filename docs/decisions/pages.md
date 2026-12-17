@@ -1149,3 +1149,11 @@ shows, empty and marked, because the reader may open the dataset.
 
 This stops being right if a column's absence itself must be explained to the
 reader.
+
+## A trend writes a note through the declared action, as the screen's own button
+
+A reader used to need the CLI or a script to explain a dip. A `trend` block now shows Add note to a reader whose page answer offers an action that targets the `annotation` record type, and Edit and Hide beside the notes that reader wrote. The button sends the request `mb actions run` sends, to the same route. Cerbos decides it, the transactional audit records it and Postgres refuses what the record type forbids, so the screen adds no write path and holds no second rule. The page answer already limits `actions` to those the reader may run, so the screen's only question is whether one exists. A note's `narrow` comes from the page's filters: one chosen value of a dimension the type narrows by, which the reader may untick. The alternative, a project script with `mb.action`, stays for a page that wants its own form.
+
+This stops being right if a record type's `edit` rule must show on the screen before a write: the page answer does not carry it, so Edit and Hide show on the reader's own notes and the database refuses the rest.
+
+Edit and Hide key on the note's latest version author, the only author the records answer carries. Postgres checks the creator (`created_by`) for `edit: own`, so a note another person last changed can lose its controls for its creator, and a person who last changed another's note sees them: the database refuses the write. This stops being right when the records answer carries the creator.

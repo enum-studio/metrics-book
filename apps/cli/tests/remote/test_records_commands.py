@@ -67,7 +67,9 @@ def test_records_commands_show_their_usage() -> None:
     for command in (["list", "--help"], ["history", "--help"]):
         result = runner.invoke(app, ["records", *command])
         assert result.exit_code == 0, result.output
-    refused = runner.invoke(app, ["records", "list", "partner_note", "--json"])
+    refused = runner.invoke(
+        app, ["records", "list", "partner_note", "--narrow", "a=b", "--json"]
+    )
     assert refused.exit_code == 2
     assert json.loads(refused.stdout)["refusals"][0]["code"] == "usage"
 
@@ -204,3 +206,82 @@ def test_records_orphans_runs_through_the_real_parser(
     answer = json.loads(result.stdout)
     assert answer["command"] == "records orphans"
     assert answer["data"]["types"]["customer_note"] == {"count": 1}
+
+
+def run_find(
+    monkeypatch: pytest.MonkeyPatch, *arguments: str
+) -> tuple[int, dict[str, object], str, str]:
+    seen: dict[str, object] = {}
+    operations: list[str] = []
+
+    def read(operation: str, **options: object) -> Result:
+        operations.append(operation)
+        seen.update(options)
+        return Result(
+            details={"data": {"records": [NOTE], "next_cursor": "2026-12-01_x"}}
+        )
+
+    monkeypatch.setattr(records, "execute_read", read)
+    result = CliRunner().invoke(app, ["records", "list", "follow_up", *arguments])
+    return result.exit_code, seen, result.stdout, ",".join(operations)
+
+
+def test_records_list_filters_and_pages_through_the_find_route(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    code, seen, out, operation = run_find(
+        monkeypatch,
+        *("--where", "status=open", "--where", "kind=gap", "--page-size", "50"),
+        *("--metric", "revenue", "--from", "2026-01-01", "--to", "2026-12-31"),
+        *(
+            "--cursor",
+            "2026-12-01T00:00:00.000000Z_6f1c2d3e-0000-4000-8000-000000000000",
+        ),
+    )
+    assert code == 0, out
+    assert operation == "find_records"
+    assert seen["path_parameters"] == {"type": "follow_up"}
+    assert seen["parameters"] == {
+        "where.status": "open",
+        "where.kind": "gap",
+        "metric": "revenue",
+        "from": "2026-01-01",
+        "to": "2026-12-31",
+        "page_size": "50",
+        "cursor": "2026-12-01T00:00:00.000000Z_6f1c2d3e-0000-4000-8000-000000000000",
+    }
+    assert "Next page: --cursor 2026-12-01_x" in out
+
+
+def test_records_list_without_keys_or_metric_lists_the_whole_type(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    code, seen, out, operation = run_find(monkeypatch)
+    assert (code, operation, seen["parameters"]) == (0, "find_records", {}), out
+    code, seen, out, operation = run_find(monkeypatch, "--key", "P-1")
+    assert operation == "list_records", out
+
+
+def test_records_list_refuses_malformed_filters(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    for arguments in (
+        ["--where", "status"],
+        ["--where", "Status=open"],
+        ["--where", "status=open", "--where", "status=done"],
+        ["--where", "status=open", "--key", "a", "--key", "b"],
+        ["--where", "status=open", "--from", "2026-01-01"],
+        ["--where", "status=open", "--narrow", "c=d"],
+    ):
+        code, _, out, _ = run_find(monkeypatch, *arguments, "--json")
+        assert code == 2, arguments
+        assert json.loads(out)["refusals"][0]["code"] == "usage"
+
+
+def test_find_records_accepts_where_keys_only_in_their_shape() -> None:
+    contracts.validate_request(
+        "find_records", parameters={"where.status": "open", "page_size": "5"}
+    )
+    for bad in ("where.", "where.Status", "where.a-b", "other"):
+        with pytest.raises(RefusalError):
+            contracts.validate_request("find_records", parameters={bad: "x"})
