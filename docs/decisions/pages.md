@@ -974,9 +974,10 @@ table on one row. The first number of one product stood 557 px down the page at
 - **The subtitle opens from the (?) beside the title.** The same box says what the
   page is for, and the subtitle is its first sentence. A PDF, a slide, Present
   and a preview have nothing to open, so there it keeps its line.
-- **Tabs stand above the filters.** One line for both saves 41 px on a wide window
-  and nothing from 768 px down, and it needs a second line again with a few more
-  tabs or filters, so the filters would move from page to page.
+- **Dashboard filters stand above the title.** The period and comparison come
+  first. A wide screen shows the comparison dates in the chip. Its menu gives
+  the same dates on a phone. Family tabs follow the title. A block that fills
+  the window keeps its compact toolbar.
 - **An entity page is titled with the entity's name.** The page's name stands above
   it and leads to the page whose block links to this one, if the reader may open
   that page.

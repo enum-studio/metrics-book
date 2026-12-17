@@ -332,6 +332,7 @@ export default function PageScreen() {
   const bar = (
     <FilterBar
       compact={format === undefined}
+      aboveHeading={live && page.data.layout !== "fill"}
       filters={declared}
       page={page.data}
       values={values}

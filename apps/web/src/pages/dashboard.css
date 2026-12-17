@@ -3,28 +3,41 @@
 }
 
 .page-sheet:has([data-dashboard-heading]) {
-  padding: var(--space-4) clamp(var(--space-4), 3vw, var(--space-8))
-    var(--space-8);
+  --sheet-pad-x: clamp(var(--space-4), 3vw, var(--space-8));
+  padding: var(--space-4) var(--sheet-pad-x) var(--space-8);
   border-radius: var(--radius-none);
   background: var(--mb-page);
   box-shadow: var(--shadow-none);
 }
 
-[data-dashboard-heading]
-  ~ .page-controls
-  > [data-filter-sentinel]
-  + .page-filters {
-  border-block-end: 0;
-  margin-block-end: var(--space-3);
-  padding-block: var(--space-1);
+.page-sheet:has([data-dashboard-filters]) {
+  padding-block-start: 0;
 }
 
-/* The bar takes the page's ground. `:where` keeps this at one class, so
-   once the bar sticks under `material: glass`, material.css's glass ground
-   (html:root, 0,3,1) wins over it, as that file intends. */
-:where([data-dashboard-heading] ~ .page-controls > [data-filter-sentinel])
-  + .page-filters {
-  background: var(--mb-page);
+.filter-dates {
+  display: none;
+}
+
+@media (min-width: 1280px) {
+  .filter-dates {
+    display: inline;
+    padding-inline-start: var(--space-2);
+    border-inline-start: 1px solid var(--mb-border);
+    color: var(--mb-ink-secondary);
+    font-size: var(--type-meta);
+  }
+}
+
+@media (min-width: 640px) {
+  .page-filters[data-dashboard-filters] {
+    margin-inline: calc(var(--sheet-pad-x) * -1);
+    padding-inline: var(--sheet-pad-x);
+    margin-block-end: var(--space-4);
+  }
+
+  [data-dashboard-filters] > .filter-clear {
+    margin-inline-start: auto;
+  }
 }
 
 /* The section's blocks, not the section, are the tiles' size container: size
@@ -260,13 +273,6 @@
   box-shadow: var(--shadow);
 }
 
-[data-dashboard-heading]
-  ~ .page-controls
-  > [data-filter-sentinel]
-  + .page-filters[data-stuck] {
-  border-block-end: 1px solid var(--mb-border);
-}
-
 /* The filters and the saved views sit in one sideways strip on a
    phone (.edge-strip); wider, the wrapper steps aside so the bar sticks to
    the page, not to it. */
@@ -291,13 +297,21 @@
     display: none;
   }
 
-  .page-controls > .page-filters,
-  [data-dashboard-heading]
-    ~ .page-controls
-    > [data-filter-sentinel]
-    + .page-filters {
+  .page-controls > .page-filters {
     margin-block: 0;
     padding-block: 0;
+  }
+
+  /* The strip paints to both edges, including when the controls fit. */
+  .page-controls:has(> [data-dashboard-filters]) {
+    margin-block: 0 var(--space-3);
+    padding-block: var(--space-2);
+    border-block-end: 1px solid var(--mb-border);
+    background: var(--mb-surface);
+  }
+
+  .page-controls > [data-dashboard-filters] {
+    border-block-end: 0;
   }
 }
 
