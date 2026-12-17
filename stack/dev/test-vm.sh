@@ -12,7 +12,9 @@
 #                                             mb check --all --e2e --json
 #   stack/dev/test-vm.sh release [--exclusive] SHA
 #                                             the same, with the checks and tests
-#                                             a full run leaves to the release
+#                                             a full run leaves out; only when a
+#                                             maintainer asks, as a tag needs only
+#                                             what AGENTS.md's rule 6 lists
 #   stack/dev/test-vm.sh clean [OPTIONS]      mb dev clean, e.g. --dry-run --json
 #   stack/dev/test-vm.sh pause [--wait] [REASON]
 #                                             hold new runs; --wait for the running ones

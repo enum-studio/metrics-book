@@ -260,8 +260,10 @@ A full run of one commit:
 /srv/checkouts/main/stack/dev/test-vm.sh full $SHA
 ```
 
-A full run leaves some checks and tests to the release: `left_out_by_design` in
-`mb check --all --e2e --dry-run --json` lists them. Run all of them before a tag:
+A full run leaves some checks and tests out by design: `left_out_by_design` in
+`mb check --all --e2e --dry-run --json` lists them. `release` runs all of them,
+only when a maintainer asks; a tag needs what `AGENTS.md`'s Through Git rule 6
+lists, not this run:
 
 ```bash
 /srv/checkouts/main/stack/dev/test-vm.sh release $SHA

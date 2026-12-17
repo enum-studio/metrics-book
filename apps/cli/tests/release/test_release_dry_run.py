@@ -2,6 +2,7 @@ import importlib.util
 import json
 import os
 import signal
+import subprocess
 import sys
 import tarfile
 from pathlib import Path
@@ -75,6 +76,56 @@ def test_dry_run_runs_the_heavy_proofs_only_when_asked(
     # Building starts at once: the first command is the commit to label.
     assert error.value.result["value"] == ["git", "rev-parse", "HEAD"]
     assert proved == ([release_dry_run.ROOT] if heavy else [])
+
+
+REFUSED = "Error: PUBLIC_BASE_URL is not set\n    at required (config.js:331:11)\n"
+
+
+@pytest.mark.parametrize(
+    "exit_code,output,passes",
+    [
+        (1, REFUSED, True),
+        (
+            1,
+            "Error [ERR_PACKAGE_PATH_NOT_EXPORTED]: Package subpath './waterfall'",
+            False,
+        ),
+        (1, "Error [ERR_MODULE_NOT_FOUND]: Cannot find package 'pg'", False),
+        (1, "SyntaxError: Unexpected token 'export'", False),
+        (1, REFUSED + "Error [ERR_MODULE_NOT_FOUND]: Cannot find module", False),
+        # Matched on the error, never the exit code: neither silence nor 0 passes.
+        (0, "", False),
+        (1, "Error: something else\n", False),
+    ],
+)
+def test_the_api_image_must_load_its_code_before_it_refuses_its_settings(
+    release_dry_run, monkeypatch: pytest.MonkeyPatch, exit_code, output, passes
+) -> None:
+    calls: list[list[str]] = []
+
+    def docker(argv: list[str], **_: object) -> subprocess.CompletedProcess[str]:
+        calls.append(argv)
+        started = argv[:2] == ["docker", "run"]
+        return subprocess.CompletedProcess(
+            argv, exit_code if started else 0, "", output if started else ""
+        )
+
+    monkeypatch.setattr(release_dry_run.subprocess, "run", docker)
+    built = {"repository": "127.0.0.1:5000/metrics-book-api", "digest": "sha256:ab"}
+
+    if passes:
+        found = release_dry_run.check_api_start(built, "linux/amd64")
+        assert found["refused_with"] == "Error: PUBLIC_BASE_URL is not set"
+    else:
+        with pytest.raises(release_dry_run.DryRunError) as error:
+            release_dry_run.check_api_start(built, "linux/amd64")
+        assert error.value.result["code"] == release_dry_run.API_START
+    started, removed = calls
+    assert (
+        "--network=none" in started and "-e" not in started and "--env" not in started
+    )
+    assert started[-3:] == ["node", f"{built['repository']}@sha256:ab", "dist/main.js"]
+    assert removed == ["docker", "image", "rm", f"{built['repository']}@sha256:ab"]
 
 
 def test_a_stopped_dry_run_cleans_up_and_reports(

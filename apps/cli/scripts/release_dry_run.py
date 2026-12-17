@@ -3,9 +3,11 @@
 Why the release is built this way: docs/decisions/release.md. The images are
 built with the workflow's Dockerfiles, context and arguments and pushed to a
 registry on 127.0.0.1 only, signed with a throwaway key, and checked for an SBOM
-and every requested platform. The wheel and the sdist are installed in throwaway
-venvs, both npm packages are packed and their tarballs' files, version and
-manifest checked, and the docs archive is made. Nothing leaves this machine.
+and every requested platform. The native api image is started with no network
+and no environment, and must load all its code before it refuses its settings.
+The wheel and the sdist are installed in throwaway venvs, both npm packages are
+packed and their tarballs' files, version and manifest checked, and the docs
+archive is made. Nothing leaves this machine.
 
 It builds and checks the release and runs no test suite: `--heavy` first runs
 `release.py verify`'s full proofs, `mb check --all` and the end-to-end suite,
@@ -23,6 +25,7 @@ import argparse
 import json
 import os
 import platform
+import re
 import shutil
 import signal
 import subprocess
@@ -78,6 +81,14 @@ COMMAND_FAILED = "dry_run.command_failed"
 CHECK_FAILED = "dry_run.check_failed"
 CLEANUP_FAILED = "dry_run.cleanup_failed"
 STOPPED = "dry_run.stopped"
+API_START = "dry_run.api_image_start"
+API_START_NAME = "mb_p10_05_api_start"
+# What node prints when an image cannot load its own code, as 0.5.19's api
+# could not (#751). Any of them fails the check, whatever else is printed.
+LOAD_ERRORS = ("ERR_MODULE_NOT_FOUND", "ERR_PACKAGE_PATH_NOT_EXPORTED", "SyntaxError")
+# With no environment the api stops at its first required setting (config.ts):
+# reaching that error means every module it imports at start has loaded.
+CONFIG_ERROR = re.compile(r"\bError: [A-Z][A-Z0-9_]* is not set\b")
 # What the pinned cosign v3 prints when the key does not match the signature.
 MISMATCH = "accepted signatures do not match threshold"
 
@@ -288,6 +299,46 @@ def build_image(
         platforms=platforms,
         bytes=registry_bytes(repository, manifest["digest"]),
     )
+
+
+def check_api_start(built: dict[str, Any], native: str) -> dict[str, Any]:
+    """Start the native api image with no network and no environment.
+
+    It passes when the api gets as far as refusing its missing settings, and
+    fails on any error node gives for code it cannot load.
+    """
+    reference = f"{built['repository']}@{built['digest']}"
+    argv = [
+        *("docker", "run", "--rm", "--name", API_START_NAME, "--network=none"),
+        *("--platform", native, "--entrypoint", "node", reference, "dist/main.js"),
+    ]
+    try:
+        done = subprocess.run(
+            argv, check=False, capture_output=True, text=True, timeout=300
+        )
+        output, exit_code = done.stdout + done.stderr, done.returncode
+    except subprocess.TimeoutExpired:
+        subprocess.run(
+            ["docker", "rm", "-f", API_START_NAME], check=False, capture_output=True
+        )
+        output, exit_code = "", None
+    finally:
+        subprocess.run(
+            ["docker", "image", "rm", reference], check=False, capture_output=True
+        )
+    failed = [error for error in LOAD_ERRORS if error in output]
+    refused = CONFIG_ERROR.search(output)
+    if failed or refused is None:
+        raise DryRunError(
+            API_START,
+            "api_image",
+            dict(exit_code=exit_code, load_errors=failed, output=output[-800:]),
+            "The api image must load all its code and stop only at its missing "
+            "settings when it starts with no environment.",
+            "Fix the import the output names, often a file or an exports entry "
+            "apps/api/Dockerfile leaves out, then run the dry run again.",
+        )
+    return dict(platform=native, refused_with=refused.group(0))
 
 
 def check_attestations(built: dict[str, Any], version: str) -> dict[str, Any]:
@@ -599,6 +650,9 @@ def dry_run(
             with step(steps, f"build_{name}") as values:
                 built.append(build_image(name, version, platforms, commit, work))
                 values.update(built[-1])
+        with step(steps, "api_start") as values:
+            api = next(item for item in built if item["image"] == "api")
+            values.update(check_api_start(api, native))
         with step(steps, "attestations") as values:
             values["images"] = [check_attestations(item, version) for item in built]
         with step(steps, "signatures") as values:
@@ -617,6 +671,9 @@ def dry_run(
             with step(steps, "keep_images") as values:
                 values["tags"] = keep_locally(built, version, native)
     finally:
+        # A second Ctrl-C or TERM must not cut the cleanup short.
+        for each in (signal.SIGINT, signal.SIGTERM):
+            signal.signal(each, signal.SIG_IGN)
         cleanup_failed.extend(
             cleanup(registry, builder, [keys] + ([] if keep else [work]))
         )

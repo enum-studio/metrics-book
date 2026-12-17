@@ -407,7 +407,8 @@ it. Tell a maintainer, who decides whether the history must be rewritten.
    `.github/workflows/release.yml` runs the release check set, then builds
    and publishes the images, the wheel and the docs; why it is built that way: `docs/decisions/release.md`.
    An agent pushes the tag only when a maintainer asks for that release,
-   on a commit where `release.py verify <version>`, the release dry run and
+   on a commit where `release.py verify <version>`, the release dry run
+   (with its start of the api image, `dry_run.api_image_start`) and
    `release.py check-tag v<version>` pass, and where the targeted VM runs
    passed: the security tests of the areas the release changed, plus
    `incremental_chain_security_test.py`. No full suite runs at a release;

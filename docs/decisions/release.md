@@ -5,7 +5,7 @@ These are the Phase 10 release decisions. The release workflow and packaging are
 Before tagging the merge commit, three things pass on that commit:
 
 1. `uv run python apps/cli/scripts/release.py verify <version>`, which checks that every version source names the version.
-2. `release_dry_run.py --version <version>`, which builds the release (A light dry run, below).
+2. `release_dry_run.py --version <version>`, which builds the release and starts its api image (A light dry run, below).
 3. The targeted VM runs, through `stack/dev/test-vm.sh proof`: every `*_security_test` file of the areas the release changed since the previous tag (`git diff --name-only v<previous>..HEAD`), with pytest or Vitest as the file is, and `stack/runner/tests/jobs/incremental_chain_security_test.py` (The incremental sequence before each release, below).
 
 No full suite runs at a release. `release.py verify --heavy` runs one when a maintainer asks for it: `uv run --frozen mb check --all --json`, then `uv run --frozen pytest stack/e2e -q -n 4 --dist loadgroup`, stopping at a failure.
@@ -19,7 +19,9 @@ E2e runs outside `mb check` because the full release proof can exceed its delibe
 
 ## A light dry run
 
-**`release_dry_run.py` builds and checks the release and runs no test suite.** It proves the registry, the builder, both images with their attestations and signatures, the wheel and sdist with `mb check` in a new project, both npm packages and the docs archive. Its `--heavy` flag first runs `verify_heavy_proofs`, as `release.py verify --heavy` does. On 17 December 2026 the 0.5.19 dry run spent over 40 minutes in `mb check --all` and the end-to-end suite before building anything, and Martin ruled full suites out of a release: a release gets the targeted VM runs named at the top of this file, and the build-only dry run took under 8 minutes on the test VM.
+**`release_dry_run.py` builds and checks the release and runs no test suite.** It proves the registry, the builder, both images with their attestations and signatures, that the api image starts, the wheel and sdist with `mb check` in a new project, both npm packages and the docs archive. Its `--heavy` flag first runs `verify_heavy_proofs`, as `release.py verify --heavy` does. On 17 December 2026 the 0.5.19 dry run spent over 40 minutes in `mb check --all` and the end-to-end suite before building anything, and Martin ruled full suites out of a release: a release gets the targeted VM runs named at the top of this file, and the build-only dry run took under 8 minutes on the test VM.
+
+**The dry run starts the native api image with no network and no environment.** It runs `node dist/main.js` and passes only when the api gets as far as refusing its first missing setting (`Error: <NAME> is not set`), and fails with `dry_run.api_image_start` on `ERR_MODULE_NOT_FOUND`, `ERR_PACKAGE_PATH_NOT_EXPORTED` or `SyntaxError`, matched on the output rather than the exit code. 0.5.19 shipped an api image that crashed at its first import (#751): no step a tag required started the image. The check proves what the api imports at start; a module it loads later, on a request, is not covered.
 
 Stops being right when a full suite runs before every tag.
 

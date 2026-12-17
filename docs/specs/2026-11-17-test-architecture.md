@@ -151,9 +151,9 @@ An untriggered module is omitted from the invocation.
 Reason: these proofs compare pinned inputs; with no input changed, a rerun cannot find anything new.
 It stops being right if a trigger list misses an input; revisit the list whenever a proof gains an input.
 
-Release verification sets `MB_WARNING_SWEEP=full`, `MB_E2E_UPGRADES=full` and `MB_TEST_ROTATION=all` through `release_proof_environment()`.
-`release.py` runs `mb check --all --json`, then `pytest stack/e2e -q -n 4 --dist loadgroup`, stopping at a failure.
-`release_dry_run.py` uses the same heavy-proof verification.
+The full release proof sets `MB_WARNING_SWEEP=full`, `MB_E2E_UPGRADES=full` and `MB_TEST_ROTATION=all` through `release_proof_environment()`.
+`release.py verify --heavy` runs `mb check --all --json`, then `pytest stack/e2e -q -n 4 --dist loadgroup`, stopping at a failure; `release_dry_run.py --heavy` runs the same proofs before it builds.
+Both run only when a maintainer asks. A tag needs what `AGENTS.md`'s Through Git rule 6 lists, which is no full suite (`docs/decisions/release.md`).
 The separate release commands do not prove the ordinary full-run target has been met.
 
 **B. Postgres runs what passes through warehouse code.**

@@ -27,12 +27,13 @@ def git_common_directory(root: Path) -> Path:
 NAMED_BASE = "refs/worktree/changes-base"
 
 
-def unborn(git: Callable[..., str]) -> bool:
-    """Whether HEAD names a branch with no commit yet. Any other trouble with
-    HEAD is left to the next git command, which fails on it."""
+def unborn(git: Callable[..., str], failure: type[Exception] = ChangesError) -> bool:
+    """Whether HEAD names a branch with no commit yet, by running `git`, which
+    raises `failure` when a command fails. Any other trouble with HEAD, or with
+    git itself, is left to the next git command, which fails on it."""
     try:
         branch = git("symbolic-ref", "--quiet", "HEAD").strip()
-    except ChangesError:
+    except failure:
         return False  # a detached HEAD, which names a commit
     return branch not in git("for-each-ref", "--format=%(refname)", branch).split()
 
