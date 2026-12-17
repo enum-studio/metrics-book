@@ -446,7 +446,12 @@ it.each([
     { country: ["DK"] },
   );
   expect(text).toContain(expected);
-  expect(text).toContain("2026-10-01 to 2026-10-31");
+  if (["records", "prose", "naming", "glossary"].includes(kind)) {
+    expect(text).not.toMatch(/Period:|Compare:|2026-10-01 to 2026-10-31/u);
+    expect(text).toContain("country: DK. partner: P-1.");
+  } else {
+    expect(text).toContain("Period: 2026-10-01 to 2026-10-31.");
+  }
   if (
     ["kpi_tiles", "trend", "table", "notice", "equation", "bridge"].includes(
       kind,
