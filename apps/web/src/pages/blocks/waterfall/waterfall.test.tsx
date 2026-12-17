@@ -1,6 +1,7 @@
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, expect, it } from "vitest";
+import { PreviewIdentity, type PreviewViewer } from "../../preview-context";
 import { WaterfallFigure } from "./figure";
 import type { WaterfallRow } from "@metrics-book/charts/waterfall";
 
@@ -54,24 +55,26 @@ const rows: WaterfallRow[] = [
   },
 ];
 
-function draw(data = rows, compare = true) {
+function draw(data = rows, compare = true, preview?: PreviewViewer) {
   root = createRoot(document.body.appendChild(document.createElement("div")));
   act(() =>
     root?.render(
-      <WaterfallFigure
-        rows={data}
-        label="units in stock"
-        openingDate="2026-02-28"
-        scale="zoomed"
-        ranges={{
-          range: { start: "2026-03-01", end: "2026-03-31" },
-          comparison: compare
-            ? { start: "2025-03-01", end: "2025-03-31" }
-            : null,
-        }}
-        formats={data.map(() => "#,##0")}
-        brand={{ locale: "en-GB", currency: "EUR" }}
-      />,
+      <PreviewIdentity value={preview}>
+        <WaterfallFigure
+          rows={data}
+          label="units in stock"
+          openingDate="2026-02-28"
+          scale="zoomed"
+          ranges={{
+            range: { start: "2026-03-01", end: "2026-03-31" },
+            comparison: compare
+              ? { start: "2025-03-01", end: "2025-03-31" }
+              : null,
+          }}
+          formats={data.map(() => "#,##0")}
+          brand={{ locale: "en-GB", currency: "EUR" }}
+        />
+      </PreviewIdentity>,
     ),
   );
 }
@@ -102,6 +105,19 @@ it("changes the scale, links keyboard focus to the bars and uses the signed loss
   expect(zero?.getAttribute("aria-pressed")).toBe("true");
   expect(document.body.textContent).not.toContain("Axis starts at ");
 });
+
+it.each(["person", "service_account"] as const)(
+  "keeps the chart and its baseline without a scale switch in a %s preview",
+  (viewer) => {
+    draw(rows, true, viewer);
+    expect(document.querySelector('[aria-label="Chart scale"]')).toBeNull();
+    expect(document.querySelectorAll("[data-bar]")).toHaveLength(rows.length);
+    expect(document.body.textContent).toContain("Axis starts at ");
+    expect(
+      document.querySelector("tbody tr:last-child")?.textContent,
+    ).toContain("3,200");
+  },
+);
 
 it("keeps readable rows when a part is withheld and drops the plot and comparison columns", () => {
   draw(

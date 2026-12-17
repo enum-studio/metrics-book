@@ -114,3 +114,37 @@ it.each([1920, 1280, 768, 375])(
   },
   60_000,
 );
+
+it("stacks the plot above the table on A4 paper without interactive controls", async () => {
+  if (!browser || !vite) throw new Error("Browser setup incomplete");
+  const page = await browser.newPage({
+    viewport: { width: 673, height: 1000 },
+  });
+  try {
+    await page.emulateMedia({ media: "print" });
+    await page.goto(vite.origin + "/waterfall-test#pdf");
+    const plot = page.getByRole("group", { name: "Waterfall chart" });
+    await plot.waitFor({ timeout: 15_000 });
+    await page.evaluate(() => document.fonts.ready.then(() => undefined));
+    const chart = await plot.boundingBox();
+    const table = await page.locator("table").boundingBox();
+    if (!chart || !table) throw new Error("Missing waterfall or table");
+    expect(chart.y + chart.height).toBeLessThanOrEqual(table.y);
+    expect(await plot.locator("[data-bar]").count()).toBe(10);
+    expect(await page.locator("tbody tr").count()).toBe(10);
+    expect(await page.locator(".mb-waterfall-baseline").isVisible()).toBe(true);
+    expect(await page.locator('[aria-label="Chart scale"]').count()).toBe(0);
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth),
+    ).toBeLessThanOrEqual(673);
+    const dir = process.env["MB_SHOTS_DIR"];
+    if (dir) {
+      await mkdir(dir, { recursive: true });
+      await page
+        .locator("figure")
+        .screenshot({ path: join(dir, "waterfall-a4.png") });
+    }
+  } finally {
+    await page.close();
+  }
+}, 60_000);

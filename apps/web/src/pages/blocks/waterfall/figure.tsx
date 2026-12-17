@@ -12,9 +12,10 @@ import {
   type WaterfallRow,
   type WaterfallSpec,
 } from "@metrics-book/charts/waterfall";
-import { useId, useState } from "react";
+import { useContext, useId, useState } from "react";
 import { WaterfallChart } from "../../../charts/waterfall";
 import type { Range } from "../../filters";
+import { PreviewIdentity } from "../../preview-context";
 import "./waterfall.css";
 
 const balance = (row: WaterfallRow) =>
@@ -70,6 +71,7 @@ export function WaterfallFigure({
   brand: NumberBrand;
 }) {
   const id = useId();
+  const interactive = useContext(PreviewIdentity) === undefined;
   const [selected, setScale] = useState(scale);
   const [hover, setHover] = useState<number | null>(null);
   const [focus, setFocus] = useState<number | null>(null);
@@ -147,7 +149,7 @@ export function WaterfallFigure({
                 )}
             </div>
           </div>
-          {zoomed && zoomed.baseline !== 0 && (
+          {interactive && zoomed && zoomed.baseline !== 0 && (
             <div className="mb-segmented" role="group" aria-label="Chart scale">
               {(["zoomed", "zero"] as const).map((mode) => (
                 <button

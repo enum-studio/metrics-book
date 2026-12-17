@@ -191,6 +191,15 @@
     gap: var(--mb-space-4);
   }
 }
+/* On paper the plot fits above the table, even when they cannot sit side by side. */
+@container waterfall (35rem < width < 56rem) {
+  [data-pdf] .mb-waterfall-chart {
+    display: block;
+  }
+  [data-pdf] .mb-waterfall-layout {
+    gap: var(--mb-space-4);
+  }
+}
 @container waterfall (max-width: 35rem) {
   .mb-waterfall > .mb-card {
     padding: var(--mb-space-3);

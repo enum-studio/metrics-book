@@ -41,12 +41,22 @@ const filters = {
   range: { start: "2026-03-01", end: "2026-03-31" },
   comparison: { start: "2025-03-01", end: "2025-03-31" },
 };
-const viewer = "preview:person";
+const pdf = location.hash === "#pdf";
+const viewer = pdf ? "preview:person" : "person:viewer";
 const read = pageReadQuery("inventory/stock", {}, null, viewer);
 const client = new QueryClient({
   defaultOptions: { queries: { staleTime: Infinity, retry: false } },
 });
 client.setQueryDefaults(meQuery.queryKey, meQuery);
+client.setQueryData(meQuery.queryKey, {
+  kind: "person",
+  id: "viewer",
+  name: "Viewer",
+  email: "viewer@example.com",
+  may_admin: false,
+  access_version: "v1",
+  theme: "light",
+});
 client.setQueryData(brandQuery.queryKey, sampleBrand());
 for (const [name, label] of [["units_in_stock", "Units in stock"], ...steps]) {
   client.setQueryData([...metricQuery(`inventory.${name}`).queryKey, viewer], {
@@ -89,10 +99,13 @@ const root = document.getElementById("root");
 if (root)
   createRoot(root).render(
     <QueryClientProvider client={client}>
-      <PreviewIdentity value="person">
+      <PreviewIdentity value={pdf ? "person" : undefined}>
         <PageReadContext value={read}>
           <BlockIdContext value="0.0">
-            <main className="mx-auto max-w-6xl p-4">
+            <main
+              data-pdf={pdf ? "" : undefined}
+              className="mx-auto max-w-6xl p-4"
+            >
               <Waterfall
                 inputs={inputs}
                 filters={filters}
