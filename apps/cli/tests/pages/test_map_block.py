@@ -203,6 +203,25 @@ def test_map_places_pass_and_reach_the_catalog_and_the_job(page_project: Path) -
     )
 
 
+def test_a_map_with_places_may_open_on_every_point(page_project: Path) -> None:
+    write_map(page_project, {**MAP, "places": [LISBON], "opens": "everywhere"})
+    assert findings(page_project) == []
+    catalog = json.loads(page_catalog_json(page_project))
+    page = next(p for p in catalog["pages"] if p["path"] == "partners/overview")
+    assert page["sections"][0]["blocks"][0]["map"]["opens"] == "everywhere"
+
+
+@pytest.mark.parametrize(
+    "inputs", [{"opens": "everywhere"}, {"places": [LISBON], "opens": "Lisbon"}]
+)
+def test_opens_takes_everywhere_and_needs_places(
+    page_project: Path, inputs: dict[str, object]
+) -> None:
+    write_map(page_project, {**MAP, **inputs})
+    with pytest.raises(ProjectError, match=r"opens|places"):
+        page_catalog_json(page_project)
+
+
 @pytest.mark.parametrize(
     ("second", "field", "value", "suggestion"),
     [

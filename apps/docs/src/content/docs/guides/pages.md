@@ -377,7 +377,7 @@ List the places the map is about in `places`, and the map shows their streets, w
         bounds: {west: -8.70, south: 41.12, east: -8.55, north: 41.19}
 ```
 
-The map opens on the first place, and a picker flies to the others. When the page's filters leave the open place empty, the map moves to where the points are. The chosen place is kept in the page's address, and a PDF or PowerPoint opens on it.
+The map opens on the first place, and a picker flies to the others. Set `opens: everywhere` to open on every point instead, such as when the page asks where something goes wrong; streets still show once the reader picks a place. When the page's filters leave the open place empty, the map moves to where the points are. The chosen place is kept in the page's address, and a PDF or PowerPoint opens on it.
 
 The heatmap goes from yellow through orange to red. Red is the busiest area of the whole map at the zoom you are at, also when that area is off the screen, and every other area is coloured against it. An area grows warmer with the values in it and with how many points stand close together. A point weighs the square root of its value, so one very large point does not hide the rest. Under a metric without numbers the heat stays faint.
 
