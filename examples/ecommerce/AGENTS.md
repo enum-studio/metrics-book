@@ -1125,7 +1125,11 @@ To show one value of a field, limit the figure, never add a metric for it:
 three breakdowns the metric offers in `semantic/metric_values.yml` (all must
 hold), each with one value or a list of up to 20 (any of them): true or false,
 text or a number, as the field is, never a date. `label` is required with it,
-1 to 60 characters, and may rename a tile or trend line without it. The filter
+1 to 60 characters, and may rename a tile or trend line without it. To shorten
+a metric's name everywhere, do not repeat `label` on each page: add one
+`**Short name:** Visits` line to the metric's description, above `**Also
+called:**`. Tiles, chart labels, table headings and exports then show it, with the
+full name on hover; a page's own `label` still wins. The filter
 covers the figure's comparison, sparkline, breakdown, Total row, CSV and
 exports, shows in words on the page and in `get_page`, and costs no query beside
 the whole metric, except for an unfolded breakdown. A table's `sort` names such a column by its label. `mb check`
