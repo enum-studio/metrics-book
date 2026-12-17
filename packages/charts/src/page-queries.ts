@@ -966,6 +966,42 @@ export async function tableDatasetOrder(
   return [...datasets];
 }
 
+/**
+ * What a table says of the dates it covers, where the page lists a period the
+ * rows do not follow: `mb build` writes `dates` on it. The screen, the Markdown
+ * and the PDF print the same words, since a reader there cannot tell otherwise.
+ */
+export const tableDatesText = (
+  inputs: Readonly<Record<string, unknown>>,
+): string | undefined =>
+  inputs.dates === "all"
+    ? "All dates"
+    : inputs.dates === "rows"
+      ? "Rows from all dates"
+      : undefined;
+
+/**
+ * The dates a heading names where nothing on the page follows the period, so
+ * one that named a period would be untrue: `mb build` then leaves the filter
+ * out. Only its script knows the days a drawing sets. Undefined on a page
+ * that follows the period.
+ */
+export const pageDates = (page: {
+  filter_definitions?: readonly { kind: string }[] | undefined;
+  sections: readonly {
+    blocks: readonly Readonly<Record<string, unknown>>[];
+  }[];
+}): string | undefined => {
+  if (page.filter_definitions?.some(({ kind }) => kind === "period") === true)
+    return undefined;
+  const blocks = page.sections.flatMap((section) => section.blocks);
+  if (blocks.some(({ custom }) => isRecord(custom) && custom.dates === "own"))
+    return "Dates shown in the drawing";
+  return blocks.some(({ table }) => isRecord(table) && table.dates === "all")
+    ? "All dates"
+    : undefined;
+};
+
 export type TableField = {
   name: string;
   alias: string;

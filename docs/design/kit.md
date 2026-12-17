@@ -51,11 +51,15 @@ What an agent reads: `mb help kit` and the skill `design-with-the-kit`.
   `kit.compose.glow` (more than one `mb-glow` in a report, or across the
   blocks a page draws, each counted every time it is drawn) and
   `kit.compose.primary` (more than one `mb-button primary`) in one report or
-  block. From project format 2 every finding refuses, `kit.file.encoding`
-  (a file the kit cannot read) included, except `kit.variant.stale`, which
-  warns; `mb upgrade` rewrites an exact type-size or space literal to its
-  token and lists the rest, and every file that is not UTF-8. `mb kit check` runs them alone over the whole project, and
-  `mb check` runs them on the changed reports, blocks and pages. `kit/properties.json` is the one list of
+  block. `mb kit check` checks the whole project. Every finding refuses
+  except `kit.variant.stale`, which warns. `mb check` checks the changed
+  reports, blocks and pages. Weights of 400, 500 and 600 pass. Other CSS
+  weights from 400 to 700, such as 650, and `bold` warn, as do chart text attributes,
+  stretched chart text, and findings that depend on a script-written
+  stylesheet. Warnings alone leave the exit at 0. Existing refusals such
+  as literal padding and `kit.file.encoding` still exit 1. `mb upgrade`
+  rewrites an exact type-size or space literal to its token and lists the
+  rest and every file that is not UTF-8. `kit/properties.json` is the one list of
   properties each literal check reads; `apps/web/src/look_tokens.test.ts`
   reads it too and holds the SPA to the codes under `spa` (radius, shadow
   and font today), so a code joins the SPA's rule as the SPA moves onto

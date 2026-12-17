@@ -42,7 +42,10 @@ const uniqueRanges = (ranges: readonly Range[]) => [
 /**
  * Pin temporal scope from authorized metadata, including SDK-only custom blocks.
  * Every dataset gets the page's `ranges`; a trend's own ranges widen only the
- * datasets of the metrics it draws.
+ * datasets of the metrics it draws. A custom block with `period: false` sets
+ * its own days, so its datasets are pinned to no dates: the dataset, the page's
+ * other filters, row rules and masks bound the export there as they do a
+ * dataset with no date.
  */
 export async function pageExportPeriods(
   principal: Principal,
@@ -72,12 +75,12 @@ export async function pageExportPeriods(
   };
   for (const ref of metricRefs(sections))
     remember(ref.dataset, await dateOf(ref.dataset, ref.metric));
-  const customDatasets = new Set(
-    sections.flatMap((section) =>
-      section.blocks.flatMap((block) => block.custom?.datasets ?? []),
-    ),
-  );
-  for (const dataset of customDatasets) {
+  const customDatasets = new Set<string>();
+  const ownDays = new Set<string>();
+  for (const { custom } of sections.flatMap(({ blocks }) => blocks))
+    for (const dataset of custom?.datasets ?? [])
+      (custom?.period === false ? ownDays : customDatasets).add(dataset);
+  for (const dataset of new Set([...customDatasets, ...ownDays])) {
     const definition = await catalog.getDataset(principal, { name: dataset });
     const refuse = (reason: string) =>
       new ServiceError(400, "metric_values.not_offered", reason, undefined, {
@@ -89,12 +92,14 @@ export async function pageExportPeriods(
       });
     if (definition.truncated)
       throw refuse("The custom dataset's metadata is truncated.");
+    if (!customDatasets.has(dataset)) continue;
     for (const metric of definition.metrics)
       remember(dataset, await dateOf(dataset, metric.name));
     if ((dates.get(dataset)?.size ?? 0) > 1)
       throw refuse("The custom dataset has conflicting date dimensions.");
   }
   return [...dates].flatMap(([dataset, dimensions]) => {
+    if (ownDays.has(dataset)) return [];
     const pinned = uniqueRanges([
       ...ranges,
       ...trends.flatMap((trend) =>

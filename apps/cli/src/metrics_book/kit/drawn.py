@@ -6,6 +6,7 @@ read, and neither is text on a canvas; the render checks cover both.
 """
 
 import re
+from collections import Counter
 from collections.abc import Iterator
 
 from metrics_book.kit.css import SCRIPT, Declaration, line_of
@@ -23,18 +24,30 @@ IN_TAG = re.compile(rf"\s({PROPERTY})\s*=\s*(\"[^\"]*\"|'[^']*')")
 # Both results of `wide ? 12 : 11`.
 BRANCH = re.compile(rf"[?:]\s*({LITERAL})")
 
-FIXED = r"\s*-?[\d.]+[\s,]+-?[\d.]+[\s,]+([\d.]+)[\s,]+[\d.]+\s*"
+NUMBER = r"(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?"
+SEPARATOR = r"(?:\s*,\s*|\s+)"
+FIXED = (
+    rf"\s*(?P<box>[+-]?{NUMBER}{SEPARATOR}[+-]?{NUMBER}{SEPARATOR}"
+    rf"(?P<width>\+?{NUMBER}){SEPARATOR}\+?{NUMBER})\s*"
+)
 VIEW_BOX = re.compile(rf"(?:\bviewBox|[\"']viewBox[\"'])\s*:\s*([\"'`]){FIXED}\1")
 SET_VIEW_BOX = re.compile(
     rf"([\w$.]+)\.setAttribute\(\s*[\"']viewBox[\"']\s*,\s*([\"'`]){FIXED}\2"
 )
-SVG = re.compile(r"<svg\b([^<>]*)>(.*?)</svg>", re.DOTALL | re.IGNORECASE)
+SVG = re.compile(
+    r"<svg\b([^<>]*)(?<!/)>((?:(?!<svg\b).)*?)</svg\s*>", re.DOTALL | re.IGNORECASE
+)
 MARKUP_VIEW_BOX = re.compile(rf"\sviewBox\s*=\s*([\"']){FIXED}\1", re.IGNORECASE)
 PERCENT_KEY = re.compile(r"(?:\bwidth|[\"']width[\"'])\s*:\s*([\"'`])[\d.]+%\1")
 PERCENT_ATTRIBUTE = re.compile(r"\swidth\s*=\s*([\"']?)[\d.]+%\1", re.IGNORECASE)
 PERCENT_STYLE = re.compile(r"(?<![\w-])width\s*:\s*[\d.]+%")
 CLASS = re.compile(r"\bclass(?:[\"']?\s*:|\s*=)\s*([\"'`])([^\"'`]*)\1")
-DRAWS_TEXT = re.compile(r"[\"'`]text[\"'`]|<text\b")
+ASSIGNED_SVG = re.compile(r"([\w$.]+)\s*=\s*[\w$.]+\(\s*[\"'`]svg[\"'`]\s*,\s*\{")
+ASSIGNMENT = re.compile(r"([\w$.]+)\s*=(?!=|>)")
+APPEND_TEXT = re.compile(
+    r"([\w$.]+)\s*\.\s*(?:append|appendChild)\s*\(\s*"
+    r"[\w$.]+\(\s*[\"'`]text[\"'`]\s*[,)]"
+)
 # A drawing this narrow or narrower is an icon or a mark, not a chart
 # (kit.render.chart_label counts a chart from 120 px wide too).
 ICON = 120
@@ -86,7 +99,7 @@ def stretched(text: str, rules: list[Declaration]) -> list[Declaration]:
         attributes = svg.group(1)
         if (
             box
-            and _chart(box.group(2))
+            and _chart(box.group("width"))
             and re.search(r"<text\b", svg.group(2))
             and (
                 PERCENT_ATTRIBUTE.search(attributes)
@@ -95,16 +108,29 @@ def stretched(text: str, rules: list[Declaration]) -> list[Declaration]:
             )
         ):
             found.append(_box(text, svg.start(), box, "<svg>"))
-    if not DRAWS_TEXT.search(text):
+    # A name reused for another element cannot identify which one drew the text.
+    assignments = Counter(ASSIGNMENT.findall(text))
+    labelled = {name for name in APPEND_TEXT.findall(text) if assignments[name] <= 1}
+    if not labelled:
         return found
-    for box in VIEW_BOX.finditer(text):
-        around = _object(text, box.start())
-        if _chart(box.group(2)) and (
-            PERCENT_KEY.search(around) or _ruled(around, wide)
+    for svg in ASSIGNED_SVG.finditer(text):
+        if svg.group(1) not in labelled:
+            continue
+        start = svg.end() - 1
+        around = _object(text, start)
+        box = VIEW_BOX.search(around)
+        if (
+            box
+            and _chart(box.group("width"))
+            and (PERCENT_KEY.search(around) or _ruled(around, wide))
         ):
-            found.append(_box(text, box.start(), box, SCRIPT))
+            found.append(_box(text, start + box.start(), box, SCRIPT))
     for box in SET_VIEW_BOX.finditer(text):
-        if _chart(box.group(3)) and _widened(text, box.group(1)):
+        if (
+            box.group(1) in labelled
+            and _chart(box.group("width"))
+            and _widened(text, box.group(1))
+        ):
             found.append(_box(text, box.start(), box, SCRIPT))
     return found
 
@@ -114,10 +140,7 @@ def _chart(width: str) -> bool:
 
 
 def _box(text: str, offset: int, box: re.Match[str], selector: str) -> Declaration:
-    value = re.search(r"-?[\d.]+(?:[\s,]+-?[\d.]+){3}", box.group())
-    return Declaration(
-        "viewBox", value.group() if value else "", line_of(text, offset), selector
-    )
+    return Declaration("viewBox", box.group("box"), line_of(text, offset), selector)
 
 
 def _ruled(attributes: str, wide: set[str]) -> bool:
@@ -146,24 +169,14 @@ def _widened(text: str, element: str) -> bool:
     )
 
 
-def _object(text: str, at: int) -> str:
-    """The object literal around at, from its brace to the one that closes it."""
-    start, depth = at, 0
-    while start > 0:
-        start -= 1
-        if text[start] == "}":
-            depth += 1
-        elif text[start] == "{":
-            if depth == 0:
-                break
-            depth -= 1
-    end, depth = at, 0
-    while end < len(text):
+def _object(text: str, start: int) -> str:
+    """The SVG attribute object starting at the opening brace."""
+    depth = 1
+    for end in range(start + 1, len(text)):
         if text[end] == "{":
             depth += 1
         elif text[end] == "}":
-            if depth == 0:
-                break
             depth -= 1
-        end += 1
-    return text[start : end + 1]
+            if depth == 0:
+                return text[start : end + 1]
+    return ""

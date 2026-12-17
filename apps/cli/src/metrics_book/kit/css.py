@@ -65,7 +65,7 @@ def own_text(text: str) -> str:
     return "".join("\n" if n in inside else line for n, line in enumerate(lines))
 
 
-def declarations(text: str) -> list[Declaration]:
+def declarations(text: str, *, script_sheets: bool = True) -> list[Declaration]:
     """Every declaration in text, a report's HTML or a block's script, in order."""
     text = own_text(text)
     found: list[Declaration] = []
@@ -85,11 +85,12 @@ def declarations(text: str) -> list[Declaration]:
     for pattern in (CSS_TEXT, SET_ATTRIBUTE):
         for match in pattern.finditer(script):
             found += _list(text, match.start(2), match.group(2), SCRIPT)
-    for match in SHEET.finditer(script):
-        sheet = WORKED_OUT.sub(lambda m: BLANK * len(m.group()), match.group(2))
-        if RULE.search(sheet):
-            begin, end = match.span(2)
-            found += _rules(text[:begin] + sheet + text[end:], begin, end)
+    if script_sheets:
+        for match in SHEET.finditer(script):
+            sheet = WORKED_OUT.sub(lambda m: BLANK * len(m.group()), match.group(2))
+            if RULE.search(sheet):
+                begin, end = match.span(2)
+                found += _rules(text[:begin] + sheet + text[end:], begin, end)
     for match in SET_PROPERTY.finditer(script):
         found += _one(text, match.start(), match.group(1), match.group(3))
     for match in ASSIGNED.finditer(script):

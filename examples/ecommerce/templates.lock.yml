@@ -13,7 +13,7 @@ templates:
       actions/save_reorder_decision.yml: 915df22992910a8afde74c36373f4f1b9ecabc0252aaf1d2910c6eb5c9c91d7d
       actions/set_budget.yml: 3361fada3f0e8252480de169bc8ae803af818b978cca0aed82a4b2bb7d5c5e37
       alerts/net_sales_down.yml: db0d5250fc885f05b5b67f41e70f48c9f99ed6445bd3e213781e5cc0427e93f6
-      blocks/reorder_planner.js: 53e722a2ae41b2f312c779b8f331a64b9fa30cf65528082237a6cf701da15676
+      blocks/reorder_planner.js: 9256a9b80ab75025fcd82cbea6ce94d4eafb640e6c4b93076a62b555cfe9402a
       blocks/step_chart.js: f8fdacf3103b9f244392b37b2fb47697139bbec560633eaa6a7a0e13e27bdcb6
       goals/2026.yml: 149e4a1a726c31f342c4fa3e17e83cc5ad0f084a8d8207a18c24ad5124ee2b79
       goals/2026/marketing.yml: 3f2396a9725c5f4acc769f955734bef7791418d2f95c1c1a7477265c56c41681
@@ -37,7 +37,7 @@ templates:
       pages/products/inventory.yml: e01eea9f9685c17631db4bd81ba7fc323545265c0acc34c30923ec3561811e6f
       pages/products/merchandising.yml: c4af39a479b519bc3cca1cf40cb2ad8231fd4ac8906286ae8488c9c3c85c64e4
       pages/products/overview.yml: afee240c9cee8e372e0376d1fa86c290e17bb861bad5dde86b10601bc07c1d41
-      pages/products/reorder.yml: 7287db343fb5865e56370b69d27303fcf32423ff41775fd83d8ecb7745b5b046
+      pages/products/reorder.yml: 8a9f5600746a930e43db650be40c9f033633d348f0c5db4aabd4972eeac70e7a
       pipelines/sample_ecommerce/README.md: 4a5d6b68345804fb2e8ed50bf53dea3b4b438346471fc7464b40ddef337a0933
       pipelines/sample_ecommerce/__init__.py: f862f42b3bc9bea2b9ea94f6f06941177598bebe1ae6bb10f2b82acfc27e4785
       pipelines/sample_ecommerce/after_sale.py: a4f33d59a66744dbbe5cf7e34cead5df5e2f14ac17bdfae29e14fcbe332a236a

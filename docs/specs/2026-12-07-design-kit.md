@@ -484,6 +484,13 @@ the same rule. A refusal's `field` is the file, the line and the selector.
 The page schema already bounds what it can: a block's width is `full`,
 `half` or `third`, and one KPI block names at most eight metrics.
 
+The explicit `mb kit check` refuses the chart and type findings in the
+table. For compatibility, `mb check` warns on other CSS weights from 400
+to 700 (such as 650) and `bold`, size, weight and face attributes
+on chart text, stretched chart text, and findings from script-written
+stylesheets. Each warning carries the same code and suggestion. Warnings
+alone exit 0. Existing refusals, including a CSS weight of 300, exit 1.
+
 **2. The render: `mb kit preview <page or report>`, on the local stack.** It
 runs the dev stack's build chain for the project as it is on disk, the way
 `mb dev run chain --wait` does. Then it requests a `kit_preview` job through

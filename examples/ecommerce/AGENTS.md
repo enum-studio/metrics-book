@@ -1154,6 +1154,12 @@ the rows, a filter the page shows or the entity parameter
 (`pages.table_dataset`, naming the metric, dataset and field), `totals` with
 `segments` (`pages.table_totals`), a label outside the rows' model
 (`pages.unknown_dimension`) and a sort naming no column (`pages.table_sort`).
+The rows follow the page's period through the first metric of the main dataset.
+Without one that has a date in `semantic/metric_values.yml`, the table lists rows
+of every date, the page, `get_page` and the exports say so on it (`All dates`),
+and `mb check` warns with `pages.table_period`, naming a metric to add. Write
+`period: false` on a table meant to list every date. A page where nothing follows
+the period offers no period or comparison filter.
 
 A `map` block places one point per value of `points` (a dimension such as
 `stores.location_id`) at its `latitude` and `longitude`, two dimensions of the
@@ -1168,7 +1174,8 @@ the points; `mb check` refuses a map no one dataset answers
 demo shows at most 2,000 points. Without `places` the basemap is Natural Earth's countries at 1:50m,
 with no street-level detail. `places` gives streets: 1 to 30 entries such as
 `{name: Lisbon, bounds: {west: -9.25, south: 38.68, east: -9.08, north: 38.80}}`, each side 0.01 to 5
-degrees (`pages.map_places`). The map opens on the first. `layout: fill` on a page whose one block is a map with
+degrees (`pages.map_places`). The map opens on the first, or on every point
+with `opens: everywhere`. `layout: fill` on a page whose one block is a map with
 `places` gives it the whole window; its list has the search, filters and CSV, so no table is needed. The `map_tiles` job fetches the tiles from
 OpenStreetMap data after the deploy and the stack serves them, so a page loads nothing from another site.
 Every signed-in reader can read the bounds and district names of all listed places, so list no secret location.
@@ -1285,6 +1292,10 @@ more than one kind of page, list the others in `links:` and call
 `mb.open(key, "people/[member]")` with the page written exactly as
 declared; any other page is refused. `mb check` refuses a link or a link in
 `links` that is not an entity page of the project (`pages.unknown_page`).
+Every query of a `custom` block is narrowed to the page's period and comparison.
+When the script sets its own days, such as the next 30, write `period: false` on
+the block, or rows outside the period are missing without a word. The page's
+other filters still apply. Have the drawing say which days it covers.
 Draw many `custom` blocks with one script instead of a copy per page: give each
 block `settings: {rows: dim_stores.region, metric: number_of_orders, floor: 30}`
 and read them in the script as `Anfra.block.inputs.settings`. A value is text, a

@@ -432,6 +432,11 @@ CSV exports. It reads the configured date from authorized dataset and metric
 metadata, and appends the union of the current and comparison periods.
 Truncated metadata or conflicting date settings refuse the drawing; a dataset
 without a configured date remains nontemporal.
+With `period: false` the script sets its own days and the host adds none: a list
+of the next 30 days came back empty under a period that ends today, and said
+there was nothing. An export then pins no dates for the block's datasets, for
+the whole page, since pins are per dataset; the datasets, the page's other
+filters, row rules and masks still bound it.
 An optional `actions` list declares actions alongside table actions on the page.
 Its `height` is the project's number in pixels, 320 without one. The frame never
 asks for its own height: an untrusted drawing that could resize itself could push
@@ -496,6 +501,14 @@ refuses a dataset that does not hold the rows, a shown filter's field or the
 entity parameter (`pages.table_dataset`), because its numbers would ignore that
 filter. It writes the main dataset into the catalog, and the API refuses a
 catalog of several datasets that names none.
+Each dataset's query is dated by its first metric there, so a table without a
+dated metric of its main dataset lists rows of every date whatever the Period
+filter says. `mb build` works this out once, marks the table (`dates: all`, or
+`rows` when another dataset's column still follows the period) and takes the
+period and comparison out of a page where no block follows them, so the screen
+and every export print one answer. `mb check` warns (`pages.table_period`) and
+never dates the rows itself: a list of customers would silently shrink to the
+ones of the period.
 A renderer refuses to join rather than show a number twice: when a key repeats,
 when a mask gives rows one key, or when a cut answer lacks a row's key.
 This stops being right when the semantic layer answers metrics of several
@@ -939,6 +952,11 @@ window can take the same one.
 - **A family mixes freely.** Each page says its own layout, so a tab may open an
   app beside ordinary reports, and the tabs stand in the bar. An entity page's
   own switch stands beside its title, as on any page.
+- **An HTML app takes this shape without saying so.** It is one file that lays
+  out its whole screen, so there is nothing to choose between. Its bar holds the
+  title and the alert button; the description, audience, owner, source file and
+  metrics that stood above the frame open from the (?). The report's catalog
+  entry keeps its own header and tabs: it is about the file, not the app.
 - **The page does not scroll; the block does.** It is as tall as the space left,
   so a panel inside it gets that whole height, and it scrolls what is longer.
   Until a needed filter is chosen, its choices stand in the same space. Under

@@ -18,7 +18,7 @@ mb kit components --json   # the same, with the variant this project chose
 mb brand show --json       # tokens: every --mb- token and its value, per mode
 mb fmt                     # writes the palette, font, look and kit blocks
 mb kit check --json        # every literal and misused colour, with the token to use
-mb check                   # runs the same checks; a stale look or kit block only warns
+mb check                   # checks changed files and warns on the newer kit rules
 mb brand preview --png .metrics_book/state/brand --json   # files and swatches
 mb kit preview <page or report> --json   # the render: shots and measurements
 mb kit preview --specimen --json         # every component and the sign-in page
@@ -41,7 +41,7 @@ lock leaves all three blocks out.
 Say which layers you ran when you report the work.
 
 1. **Files**: `mb kit check` and `mb check`, no Docker. Literals,
-   misused colours and compositions refuse (below).
+   misused colours and compositions are checked below.
 2. **The render**: `mb kit preview <page or report> --json`, on the local
    dev stack. It starts nothing: without a running stack it refuses
    `kit.preview.no_stack`; run `mb dev up --json` first. It runs the build
@@ -243,9 +243,12 @@ a stylesheet a script writes (`style.textContent`, `sheet.replaceSync`), and
 the size, weight and face a script or a tag sets on a chart's text
 (`{ "font-size": 12 }`, `setAttribute("font-size", 12)`,
 `<text font-size="12">`).
-It skips the blocks `mb fmt` writes. `mb check` runs the same checks on
-the files you changed. Each finding refuses, and both exit 1, except
-`kit.variant.stale`, which warns. `mb upgrade` to project format 2 rewrites
+It skips the blocks `mb fmt` writes. `mb kit check` refuses the findings
+below except `kit.variant.stale`, which warns. `mb check` checks changed
+files and also warns on other weights in the 400 to 700 range (such as
+450 and 700) or `bold`. It warns on chart text attributes, stretched chart text, and findings
+that depend on a stylesheet written in script. Both commands exit 0 for
+warnings alone and 1 if any finding refuses. `mb upgrade` to project format 2 rewrites
 a `font-size` or space literal that is exactly a type or space token, such
 as `13px` to `var(--mb-type-ui)` (`rem` and `em` count at 16 px), and lists
 every kit refusal it leaves and every file that is not UTF-8 for you to fix.

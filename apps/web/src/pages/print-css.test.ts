@@ -42,15 +42,25 @@ it("prints no control of any block: tabs, pickers, buttons, downloads", () => {
     expect(selectors).toContain(each);
 });
 
+it("uses the sheet surface for the paper background of every PDF", () => {
+  for (const element of ["html", "body"]) {
+    expect(rule(`${element}:has([data-pdf])`)).toContain(
+      "background: var(--mb-surface)",
+    );
+  }
+});
+
 it("keeps a heading with the block under it, and a block that cannot split whole", () => {
-  expect(rule("[data-print] .mb-section-title")).toContain(
+  expect(exact("[data-pdf] [data-screen-only]")).toContain("display: none");
+  expect(rule("[data-pdf] :is(.mb-section-title, .section-hinted)")).toContain(
     "break-after: avoid",
   );
-  expect(exact("[data-print] .report-section-blocks")).toContain(
+  expect(exact("[data-pdf] .report-section-blocks")).toContain(
     "break-before: avoid",
   );
   // Only a table splits, between rows; a chart, map or grid moves whole.
   expect(
-    rule("[data-print] .report-section-blocks > :not(:has(.print-table))"),
+    rule("[data-pdf] .report-section-blocks > :not(:has(.print-table))"),
   ).toContain("break-inside: avoid");
+  expect(exact(".print-table thead")).toContain("break-after: avoid");
 });

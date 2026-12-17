@@ -9,7 +9,7 @@ import {
   type ReactNode,
 } from "react";
 import { ChevronDown } from "lucide-react";
-import { tilesBreakDown } from "@metrics-book/charts/page-queries";
+import { pageDates, tilesBreakDown } from "@metrics-book/charts/page-queries";
 import {
   exportSections,
   placedSections,
@@ -36,6 +36,7 @@ import { PageDefinition } from "./definition-context";
 import { PreviewIdentity } from "./preview-context";
 import {
   PrintMode,
+  PdfLayout,
   printsAsDocument,
   usePrintMode,
   usePrintState,
@@ -396,7 +397,9 @@ export function PageContent(props: ComponentProps<typeof PageBody>) {
   const state = usePrintState(printsAsDocument(props.page, props.exportFormat));
   return (
     <PrintMode value={state}>
-      <PageBody {...props} />
+      <PdfLayout value={props.exportFormat === "pdf"}>
+        <PageBody {...props} />
+      </PdfLayout>
     </PrintMode>
   );
 }
@@ -538,6 +541,7 @@ function PageBody({
   // The block fills the window on the live page alone: an export, Present and a
   // preview have no window to fill, and draw it at its own height.
   const fill = dashboard && page.layout === "fill";
+  const dates = pageDates(page);
   const title = guide ? (
     <>
       {eyebrow !== undefined && (
@@ -596,6 +600,7 @@ function PageBody({
       >
         <div
           className={guide ? "guide-reading" : "contents"}
+          data-pdf={exportFormat === "pdf" ? "" : undefined}
           data-print={print === null ? undefined : ""}
         >
           {guide && <OnThisPage entries={contents} folded={false} />}
@@ -604,10 +609,14 @@ function PageBody({
           >
             <span hidden data-export-filters>
               {[
-                `${sentence(filters.period)}: ${filters.range.start} to ${filters.range.end}`,
-                filters.comparison === null
-                  ? "No comparison"
-                  : `${sentence(filters.compare)}: ${filters.comparison.start} to ${filters.comparison.end}`,
+                ...(dates !== undefined
+                  ? [dates]
+                  : [
+                      `${sentence(filters.period)}: ${filters.range.start} to ${filters.range.end}`,
+                      filters.comparison === null
+                        ? "No comparison"
+                        : `${sentence(filters.compare)}: ${filters.comparison.start} to ${filters.comparison.end}`,
+                    ]),
                 ...Object.entries(filters.dimensions)
                   .filter(([, values]) => values.length > 0)
                   .map(

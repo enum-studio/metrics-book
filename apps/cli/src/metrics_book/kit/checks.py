@@ -2,15 +2,15 @@
 literal a report or a custom block writes where a kit token belongs, and every
 palette role used outside the properties its row of K1 allows.
 
-Each finding refuses, so mb check exits 1. A file that is not UTF-8 refuses too:
-the kit cannot read it, so none of its other checks reach it. Its field is the
-file, the line and the selector, and its suggestion names the nearest token.
+The project check warns on findings added since its format was released. The
+explicit kit check refuses them. A file that is not UTF-8 refuses on both paths.
 """
 
 import json
 import re
 from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass
+from functools import partial
 from pathlib import Path
 
 from metrics_book.brand import Settings
@@ -184,7 +184,11 @@ class Term:
 
 
 def check_file(
-    path: Path, name: str, settings: Settings | None = None
+    path: Path,
+    name: str,
+    settings: Settings | None = None,
+    *,
+    project_check: bool = False,
 ) -> list[Finding]:
     """The kit's findings in one report or block; name is how the field names it.
     With the project's brand settings, a report's kit variants are held to its look
@@ -195,7 +199,7 @@ def check_file(
         return [not_utf8(name)]
     if path.suffix == ".yml":
         return check_page(text, name, _block_reader(path))
-    found = check_text(text, name)
+    found = check_text(text, name, project_check=project_check)
     found += check_script(text, name, report=path.suffix == ".html")
     if settings is not None and path.suffix == ".html":
         found += check_variants(text, name, settings)
@@ -248,8 +252,22 @@ def _block_reader(page: Path) -> Callable[[str], str | None]:
     return read
 
 
-def check_text(text: str, name: str) -> list[Finding]:
-    found = declarations(text)
+def check_text(text: str, name: str, *, project_check: bool = False) -> list[Finding]:
+    hits = _hits(text, project_rules=False)
+    refused = set(hits)
+    if project_check:
+        # A script-written sheet can change what an ordinary rule resolves to
+        # (a custom property, a focus ring or a timeline). Preserve every refusal
+        # the project format produced before those sheets were read.
+        established = _hits(text, project_rules=True)
+        hits.extend(hit for hit in established if hit not in refused)
+        refused = set(established)
+    hits.sort(key=lambda hit: hit.declaration.line)
+    return [hit.finding(name, warning=hit not in refused) for hit in hits]
+
+
+def _hits(text: str, *, project_rules: bool) -> list["_Hit"]:
+    found = declarations(text, script_sheets=not project_rules)
     own: dict[str, list[str]] = {}
     for declaration in found:
         if declaration.property.startswith(
@@ -278,20 +296,21 @@ def check_text(text: str, name: str) -> list[Finding]:
         _radius_check,
         _shadow,
         _font,
-        _weight,
+        partial(_weight, project_rules=project_rules),
         motion,
         _role,
     ]
     hits = [hit for d in found for check in checks for hit in check(d, own)]
     hits += _focus(found)
+    if project_rules:
+        return hits
     mine = own_text(text)
     drawn = text_attributes(mine)
     hits += [
         hit for d in drawn for check in (_size, _font, _weight) for hit in check(d, own)
     ]
     hits += [_stretch(d) for d in stretched(mine, found)]
-    hits.sort(key=lambda hit: hit.declaration.line)
-    return [hit.finding(name) for hit in hits]
+    return hits
 
 
 @dataclass(frozen=True)
@@ -303,10 +322,12 @@ class _Hit:
     suggestion: str | None
     what: str
 
-    def finding(self, name: str) -> Finding:
+    def finding(self, name: str, *, warning: bool) -> Finding:
         where = f"{name}:{self.declaration.line} {self.declaration.selector}"
         refusal = Refusal(self.code, where, self.value, self.rule, self.suggestion)
-        return Finding(self.what, refusal, file=name, line=self.declaration.line)
+        return Finding(
+            self.what, refusal, file=name, line=self.declaration.line, warning=warning
+        )
 
 
 def _unquoted(value: str) -> Iterator[tuple[int, str]]:
@@ -610,7 +631,9 @@ def _font(d: Declaration, own: Mapping[str, list[str]]) -> Iterator[_Hit]:
     )
 
 
-def _weight(d: Declaration, own: Mapping[str, list[str]]) -> Iterator[_Hit]:
+def _weight(
+    d: Declaration, own: Mapping[str, list[str]], *, project_rules: bool = False
+) -> Iterator[_Hit]:
     if d.property not in LITERAL[codes.KIT_LITERAL_WEIGHT]:
         return
     for term in _resolved(_part(d, codes.KIT_LITERAL_WEIGHT), own):
@@ -619,6 +642,10 @@ def _weight(d: Declaration, own: Mapping[str, list[str]]) -> Iterator[_Hit]:
             continue
         number = float(text) if NUMBER.fullmatch(text) else None
         if number in WEIGHTS:
+            continue
+        if project_rules and (
+            text == "bold" or (number is not None and 400 <= number <= 700)
+        ):
             continue
         if number is None:
             nearest = {"lighter": WEIGHTS[0]}.get(text, WEIGHTS[-1])

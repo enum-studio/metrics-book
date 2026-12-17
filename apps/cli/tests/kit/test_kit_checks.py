@@ -290,6 +290,53 @@ def test_mb_check_runs_the_kit_on_reports_and_blocks(acme: Path) -> None:
     assert not is_kit_input(acme / "pages/bar.js")
 
 
+def test_project_check_warns_on_new_kit_rules_and_kit_check_refuses(
+    acme: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    path = Path("semantic/apps/sales/flash.html")
+    text = (
+        report("font-weight: 450;")
+        + "<style>.y {font: bold var(--mb-type-ui) var(--mb-font-text)}</style>\n"
+        + '<svg viewBox="0 0 760 280" width="100%"><text font-size="12">A</text>'
+        + "</svg>\n"
+        + "<script>sheet.replaceSync('.item {padding: 8px}');\n"
+        + "label.setAttribute('font-weight', 300);</script>"
+    )
+    path.write_text(text)
+    assert main(["--json", str(path)]) == 0
+    findings, rest = split_findings(capsys.readouterr().out)
+    assert rest == ""
+    assert all(f["severity"] == "warning" for f in findings)
+    assert {(f["code"], f["value"]) for f in findings} == {
+        ("kit.literal.weight", "450"),
+        ("kit.literal.weight", "bold"),
+        ("kit.chart.stretched", "0 0 760 280"),
+        ("kit.literal.size", "12"),
+        ("kit.literal.space", "8px"),
+        ("kit.literal.weight", "300"),
+    }
+
+    strict = CliRunner().invoke(app, ["kit", "check", "--json"])
+    assert strict.exit_code == 1, strict.output
+    result = json.loads(strict.stdout)
+    assert result["warnings"] == []
+    fields = ("field", "code", "value", "suggestion")
+    assert [tuple(f[k] for k in fields) for f in findings] == [
+        tuple(r[k] for k in fields)
+        for r in result["refusals"]
+        if r["field"].startswith(f"{path}:")
+    ]
+
+    path.write_text(text + report("font-weight: 300; padding: 8px;"))
+    assert main(["--json", str(path)]) == 1
+    mixed, _ = split_findings(capsys.readouterr().out)
+    assert tuple(f for f in mixed if f.get("severity") == "warning") == findings
+    assert [(f["code"], f["value"]) for f in mixed if "severity" not in f] == [
+        ("kit.literal.weight", "300"),
+        ("kit.literal.space", "8px"),
+    ]
+
+
 def test_mb_kit_check_refuses_every_literal_and_exits_1(acme: Path) -> None:
     result = CliRunner().invoke(app, ["kit", "check", "--json"])
 
@@ -772,6 +819,39 @@ STRETCHED = "kit.chart.stretched"
         ),
         ('<svg viewBox="0 0 760 280" width="760"><text>A</text></svg>', False),
         ('<svg viewBox="0 0 760 280" width="100%"><path d="M0 0" /></svg>', False),
+        (
+            'const spark = node("svg", { viewBox: "0 0 760 280", width: "100%" });'
+            'input.type = "text";',
+            False,
+        ),
+        (
+            'const spark = node("svg", { width: "100%" });'
+            'spark.setAttribute("viewBox", "0 0 760 280");'
+            'other.append(node("text", {}, name));',
+            False,
+        ),
+        (
+            '<svg viewBox="0 0 1..5 280" width="100%"><text>A</text></svg>',
+            False,
+        ),
+        (
+            '<svg viewBox="0 0 760 280" width="100%"/><svg><text>A</text></svg>',
+            False,
+        ),
+        (
+            'let plot = node("svg", { viewBox: "0 0 760 280", width: "100%" });'
+            'plot = node("svg", {}); plot.append(node("text", {}, name));',
+            False,
+        ),
+        (
+            '<svg viewBox="-.5,+2 7.6e2 280" width="100%"><text>A</text></svg>',
+            True,
+        ),
+        (
+            'const plot = node("svg", { viewBox: "0 0 760 2..5", width: "100%" });'
+            'plot.append(node("text", {}, name));',
+            False,
+        ),
         (
             'node("svg", { viewBox: "0 0 24 24", width: "100%" });'
             'node("text", {}, name);',

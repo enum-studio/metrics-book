@@ -660,6 +660,10 @@
           "maximum": 200,
           "default": 50
         },
+        "period": {
+          "const": false,
+          "description": "The table is meant to list its rows of every date, so mb check does not warn that they ignore the page's period. Only where no metric of the main dataset dates the rows; a column of another dataset still follows the period."
+        },
         "totals": {
           "enum": [false, true, "rows"],
           "default": false,
@@ -1254,7 +1258,7 @@
           },
           "minItems": 1,
           "maxItems": 30,
-          "description": "The places this map shows in street detail, each name once; the map opens on the first. The map_tiles job fetches their OpenStreetMap tiles and the app serves them.",
+          "description": "The places this map shows in street detail, each name once; the map opens on the first unless opens says everywhere. The map_tiles job fetches their OpenStreetMap tiles and the app serves them.",
           "examples": [
             [
               {
@@ -1278,6 +1282,10 @@
             ]
           ]
         },
+        "opens": {
+          "enum": ["everywhere"],
+          "description": "Open a map with places on all its points instead of the first place. The reader still picks a place."
+        },
         "link": {
           "type": "string",
           "minLength": 1,
@@ -1293,6 +1301,7 @@
         }
       },
       "required": ["points", "latitude", "longitude", "metrics"],
+      "dependentRequired": { "opens": ["places"] },
       "description": "Points on a world basemap, sized and coloured by a governed metric under the page filters, with the points in view listed beside it. The basemap is Natural Earth's countries at 1:50m, bundled with the app: no street-level detail.",
       "examples": [
         {
@@ -1715,6 +1724,10 @@
           "default": 320,
           "description": "The drawing's height in pixels, on screen and in an export; on a page with layout: fill, only in an export. On a page whose title takes one line and that holds nothing else, 1008 fills one A4 page of the PDF.",
           "examples": [1008]
+        },
+        "period": {
+          "const": false,
+          "description": "The script sets its own days, such as the next 30, so the page's period and comparison are not added to its queries. Every other filter still is."
         },
         "link": {
           "type": "string",

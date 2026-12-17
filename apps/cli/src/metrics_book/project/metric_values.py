@@ -84,6 +84,13 @@ def breakdown_field(
     return field if "." in field else f"{dataset}.{field}"
 
 
+def metric_date(document: dict[str, Any], dataset: str, metric: str) -> str | None:
+    """The date field a metric's period narrows; None when it has none."""
+    offered: Any = resolve(document, dataset, f"{dataset}.{metric}").values
+    date: str | None = offered["date"]
+    return date
+
+
 def finest_grain(
     document: dict[str, Any], metrics: Iterable[tuple[str, str]]
 ) -> str | None:
