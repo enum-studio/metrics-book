@@ -980,26 +980,36 @@ export const tableDatesText = (
       ? "Rows from all dates"
       : undefined;
 
-/**
- * The dates a heading names where nothing on the page follows the period, so
- * one that named a period would be untrue: `mb build` then leaves the filter
- * out. Only its script knows the days a drawing sets. Undefined on a page
- * that follows the period.
- */
-export const pageDates = (page: {
-  filter_definitions?: readonly { kind: string }[] | undefined;
-  sections: readonly {
-    blocks: readonly Readonly<Record<string, unknown>>[];
-  }[];
-}): string | undefined => {
-  if (page.filter_definitions?.some(({ kind }) => kind === "period") === true)
-    return undefined;
-  const blocks = page.sections.flatMap((section) => section.blocks);
-  if (blocks.some(({ custom }) => isRecord(custom) && custom.dates === "own"))
-    return "Dates shown in the drawing";
-  return blocks.some(({ table }) => isRecord(table) && table.dates === "all")
-    ? "All dates"
-    : undefined;
+// These built-in blocks show no figure of the selected period. A script
+// drawing any of them still receives the period, as it does for a table.
+const UNDATED_BLOCKS = new Set(["glossary", "naming", "prose", "records"]);
+
+function blockDates(block: Readonly<Record<string, unknown>>) {
+  const entry = Object.entries(block)[0];
+  if (entry === undefined) return undefined;
+  const [kind, inputs] = entry;
+  if (isRecord(inputs)) {
+    if (
+      kind === "custom" &&
+      (inputs.period === false || inputs.dates === "own")
+    )
+      return "drawing";
+    if (drawnByScript(inputs)) return "period";
+    if (kind === "table" && inputs.dates === "all") return "all";
+  }
+  return UNDATED_BLOCKS.has(kind) ? undefined : "period";
+}
+
+/** The date line for the blocks in this output. Undefined uses the page's
+ * period and comparison; an empty list omits the line. */
+export const pageDates = (
+  shown: readonly Readonly<Record<string, unknown>>[],
+): readonly string[] | undefined => {
+  const dates = new Set(shown.map(blockDates));
+  if (dates.has("period")) return undefined;
+  if (dates.has("drawing")) return ["Dates shown in the drawing"];
+  if (dates.has("all")) return ["All dates"];
+  return [];
 };
 
 export type TableField = {

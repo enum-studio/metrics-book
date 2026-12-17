@@ -85,6 +85,7 @@ def page_catalog_json(project_root: Path) -> str:
         p
         for p in check_pages(semantic, blocks)
         if p.code.startswith("blocks.")
+        or (p.code == codes.PAGES_UNKNOWN_METRIC and ".waterfall." in p.field)
         or p.code
         in (
             codes.PAGES_TABLE_DATASET,
@@ -93,6 +94,8 @@ def page_catalog_json(project_root: Path) -> str:
             codes.PAGES_WHERE_VALUE,
             codes.PAGES_WHERE_IS_BREAKDOWN,
             codes.PAGES_FIGURE_REPEATED,
+            codes.PAGES_WATERFALL_DATE,
+            codes.PAGES_WATERFALL_BALANCE,
             codes.PAGES_FIGURE_LABEL,
             codes.PAGES_COLUMN_LABEL_EMPTY,
             codes.PAGES_COLUMN_LABEL_LONG,
@@ -203,6 +206,18 @@ def page_catalog_json(project_root: Path) -> str:
         order = values.get("value_order", {}).get(field, [])
         return {**named, "breakdown": {"by": field, "order": order}}
 
+    def waterfall_step(raw: Any) -> dict[str, Any]:
+        step = raw if isinstance(raw, dict) else {"metric": raw}
+        terms = []
+        for term in step.get("sum", [step]):
+            entry = term if isinstance(term, dict) else {"metric": term}
+            named = metric(entry["metric"])
+            terms.append({**named, **limits(entry, named)})
+        return {
+            "terms": terms,
+            **{key: step[key] for key in ("label", "sign", "better") if key in step},
+        }
+
     def hint_of(value: dict[str, Any]) -> dict[str, Any]:
         """A hint, and the metrics it links: the api leaves the hint out for a
         reader who may not see one of them, and keeps what it explains."""
@@ -231,6 +246,18 @@ def page_catalog_json(project_root: Path) -> str:
                 resolved[key] = metric(item)
             elif key == "metrics" and isinstance(item, list):
                 resolved[key] = [tile(entry, value) for entry in item]
+            elif key == "waterfall" and isinstance(item, dict) and "steps" in item:
+                resolved[key] = {
+                    **resolve(
+                        {
+                            k: v
+                            for k, v in item.items()
+                            if k not in ("steps", "count", "start")
+                        }
+                    ),
+                    **{k: metric(item[k]) for k in ("count", "start") if k in item},
+                    "steps": [waterfall_step(step) for step in item["steps"]],
+                }
             elif key == "trend" and isinstance(item, dict):
                 resolved[key] = resolve(item)
                 refs = resolved[key].get("metrics", [])
@@ -372,10 +399,8 @@ def page_catalog_json(project_root: Path) -> str:
                     dates = table_dates(table, table.get("dataset"), metrics, values)
                     if dates is not None and period_listed:
                         table["dates"] = dates
-                    # A script that draws the table is handed the period too.
-                    follows.append(dates != "all" or "draw" in table)
-                elif PERIODLESS_BLOCKS.isdisjoint(block):
-                    # A script may set its own days; any other block follows.
+                    follows.append(dates != "all" or script is not None)
+                elif script is not None or PERIODLESS_BLOCKS.isdisjoint(block):
                     follows.append(inputs.get("period") is not False)
                 if "statement" in block and "label" in inputs:
                     owner = inputs["label"].split(".")[0]

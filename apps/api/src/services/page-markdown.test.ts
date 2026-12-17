@@ -1350,9 +1350,28 @@ it("writes All dates on a table the period leaves alone, and names no period whe
     filters: ["period"],
     filter_definitions: [{ name: "period", kind: "period" }],
   };
-  const beside = await markdown(principal, offered);
+  const dated = { kpi_tiles: { metrics: [ref] } };
+  const datedInPdf = {
+    kpi_tiles: { ...dated.kpi_tiles, exports: ["pdf" as const] },
+  };
+  const beside = await markdown(principal, {
+    ...offered,
+    sections: [...offered.sections, { blocks: [dated] }],
+  });
   expect(beside).toContain("Period: ");
   expect(beside).toContain("All dates. First ");
+  const tableFromMixed = await markdown(principal, {
+    ...offered,
+    sections: [...offered.sections, { blocks: [datedInPdf] }],
+  });
+  expect(tableFromMixed).toContain("\n\nAll dates. partner");
+  const own = { custom: { script: "ahead", datasets: [], period: false } };
+  const drawingFromMixed = await markdown(principal, {
+    ...offered,
+    sections: [{ blocks: [datedInPdf, own] }],
+  });
+  expect(drawingFromMixed).toContain("\n\nDates shown in the drawing. partner");
+  expect(drawingFromMixed).not.toMatch(/Period:|Compare:/u);
   const dropped = { ...offered, filters: [], filter_definitions: [] };
   const alone = await markdown(principal, dropped, { period: "last_7_days" });
   expect(alone).toContain("All dates. First ");
@@ -1363,6 +1382,30 @@ it("writes All dates on a table the period leaves alone, and names no period whe
   expect(
     await markdown(principal, { ...dropped, sections: [{ blocks: [drawn] }] }),
   ).toContain("\n\nDates shown in the drawing. partner");
+  const drawingElsewhere = {
+    blocks: [{ custom: { ...drawn.custom, exports: ["pdf" as const] } }],
+  };
+  const tableOnly = await markdown(principal, {
+    ...dropped,
+    sections: [drawingElsewhere, ...dropped.sections],
+  });
+  expect(tableOnly).toContain("\n\nAll dates. partner");
+  expect(tableOnly).not.toContain("Custom block: custom");
+  const both = await markdown(principal, {
+    ...dropped,
+    sections: [...dropped.sections, { blocks: [drawn] }],
+  });
+  expect(both).toContain("\n\nDates shown in the drawing. partner");
+  const proseOnly = await markdown(principal, {
+    ...dropped,
+    sections: [
+      drawingElsewhere,
+      { blocks: [{ prose: { text: "Exported notes" } }] },
+    ],
+  });
+  expect(proseOnly).toContain("\n\npartner: P-1.");
+  expect(proseOnly).toContain("Exported notes");
+  expect(proseOnly).not.toMatch(/Dates shown in the drawing|Period:|Compare:/u);
   expect(await markdown(principal, withDates(offered, "rows"))).toContain(
     "Rows from all dates. First ",
   );
@@ -3129,3 +3172,105 @@ describe("a figure limited by where", () => {
     expect(text).toContain("| d1 | 10 | 4 |");
   });
 });
+
+it.each(["masked", "refused"])(
+  "omits the waterfall residual when a scalar is %s",
+  async (condition) => {
+    const { dependencies } = reader();
+    const base = dependencies.queries.queryDataset;
+    const markdown = createPageMarkdown({
+      ...dependencies,
+      queries: {
+        ...dependencies.queries,
+        queryDataset: async (...args) => {
+          const answer = await base(...args);
+          if (!args[1].aql.includes("units_sold")) return answer;
+          if (condition === "refused")
+            throw new ServiceError(403, "forbidden", "Withheld");
+          return {
+            ...answer,
+            masked_fields: [{ field: "value", tag: "sensitive", mask: "null" }],
+          };
+        },
+      },
+    });
+    const text = await markdown(principal, {
+      ...page,
+      sections: [
+        {
+          blocks: [
+            {
+              waterfall: {
+                count: ref,
+                compare: false,
+                rest: "Unexplained balance",
+                steps: [
+                  {
+                    terms: [{ dataset: "sales", metric: "units_sold" }],
+                    label: "Sold",
+                    sign: -1,
+                  },
+                ],
+              },
+            },
+          ],
+        },
+      ],
+    });
+    expect(text).toContain("| Sold |");
+    expect(text).not.toContain("Unexplained balance");
+    expect(text).not.toContain("-123");
+    expect(text).not.toContain("| Change |");
+  },
+);
+
+it.each(["dashboard", "guide"] as const)(
+  "writes signed waterfall movements for both page periods on a %s",
+  async (kind) => {
+    const { markdown, reads, dependencies } = reader();
+    dependencies.catalog.getMetric = (_as, { name }) =>
+      Promise.resolve({
+        ...detail,
+        name: name.split(".").at(-1) ?? name,
+        format: name.endsWith("units_sold") ? "0.00" : "0",
+      });
+    const text = await markdown(
+      principal,
+      {
+        ...page,
+        kind,
+        sections: [
+          {
+            blocks: [
+              {
+                waterfall: {
+                  count: ref,
+                  label: "Stock",
+                  steps: [
+                    {
+                      terms: [{ dataset: "sales", metric: "units_sold" }],
+                      label: "Sold",
+                      sign: -1,
+                    },
+                  ],
+                },
+              },
+            ],
+          },
+        ],
+      },
+      { country: ["DK"] },
+      "P-2",
+    );
+    expect(text).toContain("| Sold | -123.45 | -123.45 | 0.0% |");
+    expect(text).toContain("2026-09-01 to 2026-09-30");
+    expect(text).toContain("sales.units_sold");
+    expect(reads).toHaveLength(6);
+    for (const { input } of reads)
+      expect(input.input?.filters).toContainEqual({
+        field: "partners.partner_id",
+        operator: "is",
+        values: ["P-2"],
+      });
+  },
+);

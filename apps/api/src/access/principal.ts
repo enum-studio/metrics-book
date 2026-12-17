@@ -53,7 +53,16 @@ export type Principal = {
     reference_date: string;
     /** The export's format; its page read plans only the blocks the format draws. */
     format: string;
-    conditions: { dataset: string; condition: string }[];
+    conditions: {
+      dataset: string;
+      condition: string;
+      /** Only the page planner may use the exact period of one of these waterfall queries. */
+      waterfall?: {
+        date: string;
+        range: { start: string; end: string };
+        metrics: string[];
+      }[];
+    }[];
     /**
      * The dimension and entity filters each query of the export's page read
      * must carry; the renderer's credential always sets them.

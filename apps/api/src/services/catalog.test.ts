@@ -468,6 +468,58 @@ describe("getDataset", () => {
     ]);
   });
 
+  it("summarizes only the date dimensions of visible metrics and fields", async () => {
+    const reader = caller();
+    const catalog = serviceFor(fixture.sales);
+    const read = () => catalog.getDataset(reader, { name: fixture.sales });
+    const setDate = (id: string, field: string) =>
+      fixture.db.query(
+        "update catalog_node set attrs = attrs || $2::jsonb where id = $1",
+        [
+          id,
+          {
+            values: {
+              date: field,
+              periods: [],
+              period: "all",
+              compare: "none",
+              grain: "day",
+              breakdown: "none",
+              breakdowns: {},
+            },
+          },
+        ],
+      );
+    const date = fixture.id.channel.slice("dimension:".length);
+    const privateField = fixture.id.restrictedKey.slice("dimension:".length);
+    await setDate(fixture.id.netSales, date);
+    await setDate(fixture.id.projectRevenue, date);
+    await setDate(fixture.id.margin, privateField);
+    expect((await read()).period_dimensions).toEqual([date]);
+    expect(
+      (await catalog.getMetric(reader, { name: fixture.id.netSales })).values
+        ?.date,
+    ).toBe(date);
+    await setDate(fixture.id.projectRevenue, privateField);
+    expect(await read()).not.toHaveProperty("period_dimensions");
+    await fixture.db.query(
+      "update catalog_node set attrs = attrs || $2::jsonb where id = $1",
+      [fixture.id.projectRevenue, { hidden: true }],
+    );
+    expect((await read()).period_dimensions).toEqual([date]);
+
+    // The date field itself is still visible. Its model is not.
+    await fixture.db.query(
+      "update catalog_node set attrs = attrs || $2::jsonb where id = $1",
+      [fixture.id.salesModel, { hidden: true }],
+    );
+    const hidden = await read();
+    expect(hidden.metrics.map((metric) => metric.id)).toContain(
+      fixture.id.netSales,
+    );
+    expect(hidden).not.toHaveProperty("period_dimensions");
+  });
+
   it("leaves a hidden model and its label out of the dataset", async () => {
     await fixture.db.query(
       `update catalog_node set attrs = attrs || '{"hidden": true}'::jsonb, label = $2 where id = $1`,
@@ -765,6 +817,7 @@ describe("getDataset", () => {
       });
       expect(answer.relationships).toHaveLength(200);
       expect(answer.truncated).toBe(true);
+      expect(answer).not.toHaveProperty("period_dimensions");
     });
   });
 

@@ -11423,11 +11423,20 @@ custom datasets derive that date from authorized catalog metadata; truncated
 metadata or conflicting date settings refuse the export. The allowed range
 includes both current and comparison periods, and datasets without a
 configured date remain nontemporal. A custom block whose reviewed page file
-says `period: false` sets its own days, so the export pins no dates for that
-block's datasets, on the whole page: pins are per dataset. Such a render can
-read every date of those datasets, as the requester can from the screen; the
-dataset list, the required filters, row rules and masks are unchanged, and no
-request or script can set it. A trend block with its own `window`, or a
+says `period: false` sets its own days. The export then pins no dates for
+that block's datasets anywhere on the page, even if a waterfall or another
+block uses one of them. The render can read every date in those datasets,
+as the requester can on screen. The dataset list, required filters, row
+rules and masks still apply. No request or script can set this option.
+
+On a dataset with date pins, the waterfall's opening balance can use the
+preceding day. If measures use different date fields, each waterfall query
+can use just its measure's date and range. The export records the eligible
+measure expressions with their figure filters, grouped by block, dataset,
+date and range. The server rebuilds the exact AQL for the visible measures
+from one grant. Only the server's page read can use these grants. Its dataset, AQL, page and entity filters must match
+and every part must come from the waterfall. Direct queries and other blocks
+retain every date pin for their dataset. A trend block with its own `window`, or a
 month trend, reads its own range and a comparison (a year earlier for a
 month trend or `prior_year`), both computed by `trendRanges` from the page's
 reviewed definition and filters; a malformed window falls back to the page

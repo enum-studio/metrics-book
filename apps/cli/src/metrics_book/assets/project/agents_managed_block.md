@@ -1188,6 +1188,30 @@ hold both dimensions and every metric; set `dataset:` when several do, or
 `mb check` refuses with `pages.pivot_dataset` and names them. `heat` (default
 true) colours numbers, `totals: true` adds row, column and grand totals, each
 its own query. It shows 30 columns and 200 rows, sorted by label when every row was read; past 200 rows the browser reads the first 200 in the warehouse's row order, says so, and counts columns in full only with `totals: true`. The CSV has every cell up to the first 50,000. A pivot sorts by its dimensions, so one whose rows or columns carry a tag masked for the reader never renders for them: the browser shows the refusal and the export leaves the block out.
+A `waterfall` block follows a balance through a period. For example:
+
+```yaml
+- waterfall:
+    count: closing_stock
+    label: Units in stock
+    steps:
+      - units_received
+      - {metric: units_sold, sign: -1, label: Sold}
+      - label: Other shipments
+        sign: -1
+        sum: [{metric: units_shipped, where: {channel: wholesale}}, units_donated]
+    rest: Other
+```
+
+The opening is the count on the preceding day. Set `start` to use a balance
+on the first day instead. Both balances need dated metrics without `rollup:sum`.
+List one to eight signed steps. Each uses a dated metric or a sum of two to four
+terms. A sum or filtered step needs a label. `better` takes `up`, `down` or
+`neither`. Set `compare: false` to omit comparison, or `completed_days: true`
+to exclude unfinished days from both periods. `empty_start: zero` treats an
+observed empty opening as zero. The chart opens zoomed. Set `scale: zero`
+to show the full balances. The table and chart use the page's filters.
+
 A `profit_and_loss` block is a statement: `lines:` lists metrics top to bottom, each a name or
 `{metric, label, sign, total, base, lines}`. `sign: -1` takes a line off, such as a cost, and it
 shows as a negative amount so every column adds down. `total: true` marks a subtotal of the lines

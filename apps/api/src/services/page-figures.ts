@@ -1,3 +1,4 @@
+import { waterfallOf, waterfallRefs } from "@metrics-book/charts/waterfall";
 import { columnsOf, tableSortColumn } from "@metrics-book/charts/page-queries";
 import type { Authorizer } from "../access/authorize.js";
 import type { CatalogPage } from "../access/page-catalog.js";
@@ -41,10 +42,16 @@ const metricOf = (entry: unknown): string => {
   return `${dataset}.${metric}`;
 };
 
-const entriesOf = (inputs: Inputs): unknown[] => [
-  ...(inputs.metrics ?? []),
-  ...(Array.isArray(inputs.columns) ? inputs.columns : []),
-];
+const entriesOf = (kind: string, inputs: Inputs): unknown[] => {
+  if (kind === "waterfall") {
+    const spec = waterfallOf(inputs);
+    return spec === null ? [] : waterfallRefs(spec);
+  }
+  return [
+    ...(inputs.metrics ?? []),
+    ...(Array.isArray(inputs.columns) ? inputs.columns : []),
+  ];
+};
 
 /**
  * One block's inputs without its hidden figures. A table sorted by one opens
@@ -145,16 +152,24 @@ export async function readableFigures(
     }));
   },
 ): Promise<{ pages: readonly Sections[]; masking?: MaskingAudit }> {
-  const limited = pages.flatMap((sections) =>
+  const figures = pages.flatMap((sections) =>
     sections.flatMap(({ blocks }) =>
       blocks.flatMap((block) =>
-        Object.values(block).flatMap((inputs) =>
-          entriesOf(inputs).filter((entry) => fieldsOf(entry).length > 0),
-        ),
+        Object.entries(block).map(([kind, inputs]) => ({
+          kind,
+          entries: entriesOf(kind, inputs),
+        })),
       ),
     ),
   );
-  if (limited.length === 0) return { pages };
+  const invalid = figures.some(
+    ({ kind, entries }) => kind === "waterfall" && !entries.length,
+  );
+  const limited = figures.flatMap(({ entries }) =>
+    entries.filter((entry) => fieldsOf(entry).length > 0),
+  );
+  if (limited.length === 0)
+    return { pages: invalid ? wholeFigures(pages) : pages };
   const fields = [...new Set(limited.flatMap(fieldsOf))];
   const { tags, ruled } = await read(
     fields,
@@ -192,7 +207,8 @@ export async function readableFigures(
     ),
   );
   const masking = tags === null ? {} : { masking: maskingAudit(decision) };
-  if (hidden.size === 0 && ruled.size === 0) return { pages, ...masking };
+  if (!invalid && hidden.size === 0 && ruled.size === 0)
+    return { pages, ...masking };
   const shown = (entry: unknown) => {
     const by = fieldsOf(entry);
     return (
@@ -222,9 +238,16 @@ const readableSections = (
   sections.flatMap((section) => {
     const blocks = section.blocks.flatMap((block) => {
       if (
-        Object.values(block).every((inputs) => entriesOf(inputs).every(shown))
+        Object.entries(block).every(([kind, inputs]) => {
+          const entries = entriesOf(kind, inputs);
+          return (
+            (kind !== "waterfall" || entries.length > 0) && entries.every(shown)
+          );
+        })
       )
         return [block];
+      // Dropping just the hidden term would reveal its contribution in the residual.
+      if (block.waterfall) return [];
       const kept = Object.fromEntries(
         Object.entries(block).map(([kind, inputs]) => [
           kind,

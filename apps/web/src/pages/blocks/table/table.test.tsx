@@ -871,6 +871,22 @@ it("draws two columns of one metric apart, and sorts by the limited one's label"
   expect(cells()[1]).toEqual(["Cedar", "30", "9"]);
 });
 
+it("describes the date scope of empty rows", async () => {
+  await showTables(
+    [{ ...PLAIN, dates: "all" }, { ...PLAIN, dates: "rows" }, PLAIN],
+    () => answerOf([]),
+  );
+  expect(
+    [...document.querySelectorAll("[data-empty-state]")].map(
+      (state) => state.textContent,
+    ),
+  ).toEqual([
+    expect.stringContaining("No rows across all dates."),
+    expect.stringContaining("No rows across all dates."),
+    expect.stringContaining("No rows in this period."),
+  ]);
+});
+
 it("says which dates a table covers, and opens on a period its page no longer offers", async () => {
   // mb build marks the table and takes the period out of the page's filters.
   for (const [dates, words] of [

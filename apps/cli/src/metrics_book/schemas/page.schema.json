@@ -185,6 +185,9 @@
                 "equation": {
                   "$ref": "#/$defs/equation"
                 },
+                "waterfall": {
+                  "$ref": "#/$defs/waterfall"
+                },
                 "bridge": {
                   "$ref": "#/$defs/bridge"
                 },
@@ -857,6 +860,154 @@
       "examples": [
         {
           "metric": "number_of_partners"
+        }
+      ]
+    },
+    "waterfall": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "hint": {
+          "$ref": "#/properties/hint"
+        },
+        "width": {
+          "enum": ["full", "half", "third"],
+          "default": "full"
+        },
+        "count": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The balance on the closing day and, by default, the day before the period."
+        },
+        "start": {
+          "type": "string",
+          "minLength": 1,
+          "description": "An alternative opening balance on the first day of the period."
+        },
+        "label": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "steps": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 8,
+          "items": {
+            "oneOf": [
+              {
+                "type": "string",
+                "minLength": 1
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "metric": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "where": {
+                    "$ref": "#/$defs/kpi_tiles/properties/metrics/items/oneOf/1/properties/where"
+                  },
+                  "sum": {
+                    "type": "array",
+                    "minItems": 2,
+                    "maxItems": 4,
+                    "items": {
+                      "oneOf": [
+                        {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "properties": {
+                            "metric": {
+                              "type": "string",
+                              "minLength": 1
+                            },
+                            "where": {
+                              "$ref": "#/$defs/kpi_tiles/properties/metrics/items/oneOf/1/properties/where"
+                            }
+                          },
+                          "required": ["metric"]
+                        }
+                      ]
+                    }
+                  },
+                  "label": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 60
+                  },
+                  "sign": {
+                    "enum": [1, -1]
+                  },
+                  "better": {
+                    "enum": ["up", "down", "neither"]
+                  }
+                },
+                "oneOf": [
+                  {
+                    "required": ["metric"],
+                    "not": {
+                      "required": ["sum"]
+                    }
+                  },
+                  {
+                    "required": ["sum"],
+                    "not": {
+                      "anyOf": [
+                        {
+                          "required": ["metric"]
+                        },
+                        {
+                          "required": ["where"]
+                        }
+                      ]
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        "rest": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "scale": {
+          "enum": ["zoomed", "zero"],
+          "default": "zoomed"
+        },
+        "compare": {
+          "type": "boolean"
+        },
+        "completed_days": {
+          "type": "boolean"
+        },
+        "empty_start": {
+          "const": "zero"
+        },
+        "exports": {
+          "$ref": "#/properties/exports"
+        }
+      },
+      "required": ["count", "steps"],
+      "description": "Follow a dated balance from opening to closing through signed movements. Label any filtered step or sum of two to four terms. The residual reconciles the movements to the closing balance.",
+      "examples": [
+        {
+          "count": "closing_stock",
+          "steps": [
+            "units_received",
+            {
+              "metric": "units_sold",
+              "sign": -1
+            }
+          ]
         }
       ]
     },

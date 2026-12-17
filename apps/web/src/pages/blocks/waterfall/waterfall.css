@@ -1,0 +1,204 @@
+.mb-waterfall {
+  container: waterfall / inline-size;
+  min-width: 0;
+  margin: 0;
+  font: 400 var(--mb-type-ui) / var(--mb-leading-ui) var(--mb-font-text);
+  color: var(--mb-ink);
+  font-variant-numeric: tabular-nums;
+}
+.mb-waterfall > .mb-card {
+  padding: var(--mb-space-5);
+}
+.mb-waterfall-caption,
+.mb-waterfall-facts {
+  display: flex;
+  align-items: center;
+  gap: var(--mb-space-3);
+}
+.mb-waterfall-caption {
+  justify-content: space-between;
+}
+.mb-waterfall-caption h3 {
+  margin: 0;
+  font: 600 var(--mb-type-title) / var(--mb-leading-title)
+    var(--mb-font-display);
+  overflow-wrap: anywhere;
+}
+.mb-waterfall-facts {
+  flex-wrap: wrap;
+  margin-top: var(--mb-space-1);
+  color: var(--mb-ink-secondary);
+}
+.mb-waterfall [data-tone="better"] {
+  color: var(--mb-better);
+}
+.mb-waterfall [data-tone="worse"] {
+  color: var(--mb-worse);
+}
+.mb-waterfall-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: center;
+  margin-top: var(--mb-space-4);
+}
+.mb-waterfall-chart,
+.mb-waterfall .mb-segmented {
+  display: none;
+}
+.mb-waterfall table {
+  border-collapse: collapse;
+  width: 100%;
+}
+.mb-waterfall :is(th, td) {
+  text-align: end;
+  padding: var(--mb-space-1);
+  overflow-wrap: anywhere;
+}
+.mb-waterfall th {
+  font-weight: 400;
+}
+.mb-waterfall th:first-child {
+  min-width: 10ch;
+  text-align: start;
+  padding-inline-start: 0;
+}
+.mb-waterfall :is(th, td):last-child {
+  min-width: 7ch;
+  padding-inline-end: 0;
+}
+.mb-waterfall thead th {
+  color: var(--mb-ink-secondary);
+  font-size: var(--mb-type-meta);
+}
+.mb-waterfall tbody tr {
+  border-top: 1px solid var(--mb-border);
+}
+.mb-waterfall [data-total] > :is(th, td) {
+  font-weight: 600;
+}
+.mb-waterfall tr[data-active] {
+  background-color: var(--mb-sunken);
+}
+/* A ring around the whole column crosses the baseline and nearby labels. */
+.mb-waterfall-slot:focus-visible {
+  outline: none;
+}
+.mb-waterfall tr:focus-visible,
+.mb-waterfall-slot:focus-visible .mb-waterfall-amount {
+  outline: var(--mb-focus-width) solid var(--mb-accent);
+}
+.mb-waterfall-chart {
+  position: relative;
+  --waterfall-height: calc(var(--mb-space-8) * 7);
+}
+.mb-waterfall-bars {
+  display: flex;
+  padding-top: var(--mb-leading-ui);
+}
+.mb-waterfall-slot {
+  container: waterfall-slot / inline-size;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: var(--waterfall-height);
+  grid-auto-rows: 1fr;
+  flex: 1 1 0;
+  min-width: 0;
+  text-align: center;
+  font-size: var(--mb-type-meta);
+  line-height: var(--mb-leading-meta);
+}
+.mb-waterfall-slot svg {
+  display: block;
+  height: var(--waterfall-height);
+  overflow: visible;
+}
+.mb-waterfall-slot line {
+  stroke: var(--mb-chart-axis);
+}
+.mb-waterfall-slot rect {
+  fill: var(--mb-ink-secondary);
+  x: max(20%, calc(50% - var(--mb-space-7)));
+  width: min(60%, calc(var(--mb-space-7) * 2));
+}
+.mb-waterfall-slot[data-total] rect {
+  fill: var(--mb-accent);
+}
+.mb-waterfall-slot[data-tone="better"] rect {
+  fill: var(--mb-better);
+}
+.mb-waterfall-slot[data-tone="worse"] rect {
+  fill: var(--mb-worse);
+}
+.mb-waterfall-slot[data-active] rect {
+  fill: var(--mb-ink);
+}
+.mb-waterfall-slot foreignObject {
+  overflow: visible;
+  transform: translateY(-100%);
+  transform-box: fill-box;
+}
+.mb-waterfall-amount {
+  display: block;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--mb-ink);
+  font-weight: 600;
+}
+.mb-waterfall-label {
+  display: block;
+  margin: var(--mb-space-2) 0 0;
+  overflow-wrap: anywhere;
+  color: var(--mb-ink-secondary);
+}
+/* Narrow bars share two label rows. Reserve both rows even when the
+   longest label belongs to the first row, so wrapped lines stay apart. */
+@container waterfall-slot (width < 4rem) {
+  .mb-waterfall-slot:not([data-total]) .mb-waterfall-label {
+    margin-inline: -40%;
+  }
+  .mb-waterfall-slot:nth-child(odd)::after {
+    content: "";
+  }
+  .mb-waterfall-slot:nth-child(even) .mb-waterfall-label {
+    grid-row: 3;
+  }
+}
+.mb-waterfall-baseline {
+  position: absolute;
+  inset-inline: 18%;
+  top: calc(
+    var(--mb-leading-ui) + var(--waterfall-height) - var(--mb-leading-meta) -
+      var(--mb-space-1)
+  );
+  margin: 0;
+  color: var(--mb-ink-secondary);
+  font-size: var(--mb-type-meta);
+  line-height: var(--mb-leading-meta);
+  text-align: center;
+  pointer-events: none;
+}
+@container waterfall (min-width: 56rem) {
+  .mb-waterfall-chart {
+    display: block;
+  }
+  .mb-waterfall .mb-segmented {
+    display: inline-flex;
+    flex: none;
+  }
+  .mb-waterfall-layout:has(.mb-waterfall-chart) {
+    grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr);
+    gap: var(--mb-space-4);
+  }
+}
+@container waterfall (max-width: 35rem) {
+  .mb-waterfall > .mb-card {
+    padding: var(--mb-space-3);
+  }
+  .mb-waterfall-caption h3 {
+    font-size: var(--mb-type-heading);
+  }
+  .mb-waterfall :is(th, td) {
+    font-size: var(--mb-type-meta);
+  }
+}

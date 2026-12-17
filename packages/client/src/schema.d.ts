@@ -12427,6 +12427,7 @@ export interface operations {
               summary: string;
             }[];
             name: string;
+            period_dimensions?: string[];
             relationships: {
               active: boolean;
               /** @enum {string} */

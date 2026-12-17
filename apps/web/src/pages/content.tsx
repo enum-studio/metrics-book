@@ -538,7 +538,9 @@ function PageBody({
   // The block fills the window on the live page alone: an export, Present and a
   // preview have no window to fill, and draw it at its own height.
   const fill = dashboard && page.layout === "fill";
-  const dates = pageDates(page);
+  const dates = pageDates(
+    sections.flatMap(({ blocks }) => blocks.map(({ block }) => block)),
+  );
   const title = guide ? (
     <>
       {eyebrow !== undefined && (
@@ -605,14 +607,12 @@ function PageBody({
           >
             <span hidden data-export-filters>
               {[
-                ...(dates !== undefined
-                  ? [dates]
-                  : [
-                      `${sentence(filters.period)}: ${filters.range.start} to ${filters.range.end}`,
-                      filters.comparison === null
-                        ? "No comparison"
-                        : `${sentence(filters.compare)}: ${filters.comparison.start} to ${filters.comparison.end}`,
-                    ]),
+                ...(dates ?? [
+                  `${sentence(filters.period)}: ${filters.range.start} to ${filters.range.end}`,
+                  filters.comparison === null
+                    ? "No comparison"
+                    : `${sentence(filters.compare)}: ${filters.comparison.start} to ${filters.comparison.end}`,
+                ]),
                 ...Object.entries(filters.dimensions)
                   .filter(([, values]) => values.length > 0)
                   .map(

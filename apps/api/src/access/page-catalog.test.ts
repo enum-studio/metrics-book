@@ -731,7 +731,13 @@ it("loads a figure limited by where on tiles, trends and table columns, and refu
   const table = (column: object) => ({
     table: { rows: "shop.customer", columns: [column] },
   });
+  const balance = { dataset: "stock", metric: "units" };
+  const term = { dataset: "shop", metric: "sales", where };
+  const waterfall = (step: object) => ({
+    waterfall: { count: balance, steps: [step] },
+  });
   for (const block of [
+    waterfall({ label: "Retail", terms: [term] }),
     { kpi_tiles: { metrics: [figure] } },
     { trend: { metrics: [figure] } },
     table(figure),
@@ -743,6 +749,20 @@ it("loads a figure limited by where on tiles, trends and table columns, and refu
     where: [{ field, label: "Channel", values }],
   });
   for (const block of [
+    {
+      waterfall: {
+        count: balance,
+        datasets: ["extra"],
+        steps: [{ terms: [balance] }],
+      },
+    },
+    waterfall({ label: "Retail", terms: [term, { ...balance, metric: " " }] }),
+    waterfall({ terms: [term] }),
+    waterfall({ label: "Retail", terms: [{ ...term, where: [] }] }),
+    waterfall({
+      label: "Retail",
+      terms: [limitedTo(["web"], "channel) | x(")],
+    }),
     { kpi_tiles: { metrics: [unlabelled] } },
     { trend: { metrics: [unlabelled] } },
     table(unlabelled),

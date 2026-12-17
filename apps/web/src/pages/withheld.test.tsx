@@ -15,6 +15,7 @@ import { brandQuery, parseBrand } from "../shell/brand";
 import { DEFAULT_LOOK } from "../shell/brand-look.fixture";
 import { customDataQuery } from "./blocks/custom/data";
 import Pivot from "./blocks/pivot";
+import { pageBlocks } from "./blocks/registry";
 import { statementQuery } from "./blocks/profit-and-loss/data";
 import { tableCsv, tableQuery } from "./blocks/table/data";
 import { pageFilters } from "./filters";
@@ -558,3 +559,43 @@ it.each([
     expect(statementValues(data.lines, raw)).toEqual([8, null, 8]);
   },
 );
+
+it("keeps a masked waterfall scalar out of the residual and plot", async () => {
+  const Waterfall = pageBlocks(() => null).waterfall;
+  expect(Waterfall).toBeDefined();
+  if (!Waterfall) throw new Error("The waterfall block must be registered.");
+  const { client } = landed([
+    { part: "waterfall:current:opening", answer: answer(["value"], [["120"]]) },
+    { part: "waterfall:current:closing", answer: answer(["value"], [["150"]]) },
+    {
+      part: "waterfall:current:0:0",
+      answer: {
+        ...answer(["value"], [[null]]),
+        masked_fields: [{ field: "value", mask: "null", tag: "restricted" }],
+      },
+    },
+  ]);
+  await draw(
+    client,
+    <Waterfall
+      inputs={{
+        count: ref("stock"),
+        label: "units in stock",
+        compare: false,
+        steps: [{ terms: [ref("received")], label: "Received" }],
+      }}
+      filters={FILTERS}
+      parameter={null}
+      width="full"
+      theme="light"
+    />,
+  );
+  const table = document.querySelector("table");
+  expect(table?.textContent).toContain("Not available");
+  expect(table?.textContent).not.toContain("Other");
+  expect(table?.querySelector("tbody tr:last-child")?.textContent).toContain(
+    "150",
+  );
+  expect(document.querySelector("[data-bar]")).toBeNull();
+  expect(sent).toEqual([]);
+});

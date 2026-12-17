@@ -22,6 +22,10 @@
     "./profit-and-loss": {
       "types": "./src/profit-and-loss.ts",
       "default": "./src/profit-and-loss.ts"
+    },
+    "./waterfall": {
+      "types": "./src/waterfall.ts",
+      "default": "./src/waterfall.ts"
     }
   },
   "scripts": {

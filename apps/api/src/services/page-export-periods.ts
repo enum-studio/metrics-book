@@ -1,3 +1,9 @@
+import { figureAql } from "@metrics-book/charts/page-queries";
+import {
+  waterfallOf,
+  waterfallRanges,
+  waterfallRequests,
+} from "@metrics-book/charts/waterfall";
 import type { Range } from "@metrics-book/charts/page-filters";
 import type { Principal } from "../access/principal.js";
 import type { PageAnswer } from "./pages.js";
@@ -53,6 +59,7 @@ export async function pageExportPeriods(
   sections: PageAnswer["sections"],
   ranges: readonly Range[],
   trends: readonly TrendPeriods[],
+  pagePeriod?: { range: Range; comparison: Range | null; today: string },
 ) {
   const dates = new Map<string, Set<string>>();
   const details = new Map<string, Promise<string | null>>();
@@ -98,6 +105,60 @@ export async function pageExportPeriods(
     if ((dates.get(dataset)?.size ?? 0) > 1)
       throw refuse("The custom dataset has conflicting date dimensions.");
   }
+  // The planner needs an exact grant if a waterfall goes outside the page
+  // or another date field would also constrain its rows. A grant is scoped
+  // to this dataset, query (including figure filters), field and range.
+  const waterfallGrants = new Map<
+    string,
+    { date: string; range: Range; metrics: string[] }[]
+  >();
+  if (pagePeriod) {
+    for (const { blocks } of sections) {
+      for (const { waterfall } of blocks) {
+        if (!waterfall) continue;
+        const spec = waterfallOf(waterfall);
+        const periods =
+          spec && waterfallRanges(spec, pagePeriod, pagePeriod.today);
+        if (!spec || !periods) continue;
+        const groups = new Map<
+          string,
+          { dataset: string; date: string; range: Range; metrics: Set<string> }
+        >();
+        for (const { ref, range } of waterfallRequests(spec, periods)) {
+          if (ownDays.has(ref.dataset)) continue;
+          if (
+            dates.get(ref.dataset)?.size === 1 &&
+            ranges.some(
+              (page) => page.start <= range.start && range.end <= page.end,
+            )
+          )
+            continue;
+          const date = await dateOf(ref.dataset, ref.metric);
+          if (!date) continue;
+          const key = JSON.stringify([
+            ref.dataset,
+            date,
+            range.start,
+            range.end,
+          ]);
+          const group = groups.get(key) ?? {
+            dataset: ref.dataset,
+            date,
+            range,
+            metrics: new Set<string>(),
+          };
+          group.metrics.add(figureAql(ref));
+          groups.set(key, group);
+        }
+        for (const { dataset, date, range, metrics } of groups.values()) {
+          const key = JSON.stringify([dataset, date]);
+          const grants = waterfallGrants.get(key) ?? [];
+          grants.push({ date, range, metrics: [...metrics] });
+          waterfallGrants.set(key, grants);
+        }
+      }
+    }
+  }
   return [...dates].flatMap(([dataset, dimensions]) => {
     if (ownDays.has(dataset)) return [];
     const pinned = uniqueRanges([
@@ -108,14 +169,18 @@ export async function pageExportPeriods(
           : [],
       ),
     ]);
-    return [...dimensions].map((date) => ({
-      dataset,
-      condition: pinned
-        .map(
-          (range) =>
-            `(${date} >= @${range.start} and ${date} <= @${range.end})`,
-        )
-        .join(" or "),
-    }));
+    return [...dimensions].map((date) => {
+      const extra = waterfallGrants.get(JSON.stringify([dataset, date]));
+      return {
+        dataset,
+        condition: pinned
+          .map(
+            (range) =>
+              `(${date} >= @${range.start} and ${date} <= @${range.end})`,
+          )
+          .join(" or "),
+        ...(extra && { waterfall: extra }),
+      };
+    });
   });
 }
