@@ -102,30 +102,27 @@ ${filler("Filler A", 30)}${trend("Trend one")}${filler("Filler B", 12)}${pivot("
               label: Net sales
 `,
     );
-    // An ordinary dashboard has no statement block. Make enough rows to
-    // continue beyond a page, where the reader still needs the column labels.
+    // A dimension-only table reads the sample orders regardless of today's
+    // date. The introductory text leaves the table to span several sheets.
     writeFileSync(
       join(folder, "pages/dashboard_print_probe.yml"),
       `page: Dashboard print probe
-filters:
-  - period
 exports:
   - pdf
 sections:
-${filler("Dashboard introduction", 100)}${trend("Daily trend")}  - title: Orders in this period
+${filler("Dashboard introduction", 100)}${filler("Order history", 65)}  - title: Order details
     blocks:
       - table:
+          dataset: ecommerce_sales
           rows: fct_orders_base__orders.order
-          label: fct_orders_base__orders.order_number
-          sort: fct_orders_base__orders.order_created_date
+          sort: fct_orders_base__orders.order
           direction: asc
           page_size: 120
+          search: true
           csv: true
           columns:
             - dimension: order_created_date
               label: Ordered on
-            - metric: total_net_sales_excl_vat
-              label: Net sales
 `,
     );
     // A statement without a label prints the key its page was opened for.

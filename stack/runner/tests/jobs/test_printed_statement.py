@@ -49,13 +49,7 @@ CONTROLS = [
 ]
 
 
-def export_pdf(
-    preview_stack,
-    monkeypatch,
-    image_render_child,
-    page: str,
-    filters: dict[str, str] | None = None,
-) -> bytes:
+def export_pdf(preview_stack, monkeypatch, image_render_child, page: str) -> bytes:
     import httpx
     import psycopg
 
@@ -85,7 +79,7 @@ def export_pdf(
         assert signed.status_code == 200, signed.text
         queued = person.post(
             f"/api/v1/pages/{quote(page)}/export",
-            json={"format": "pdf", "filters": filters or {}},
+            json={"format": "pdf", "filters": {}},
         )
         assert queued.status_code == 202, queued.text
         export_id = str(queued.json()["export_id"])
@@ -139,35 +133,35 @@ def test_a_dashboard_pdf_keeps_the_table_with_its_heading_and_omits_csv(
     preview_stack, monkeypatch, image_render_child, tmp_path
 ) -> None:
     pdf = export_pdf(
-        preview_stack,
-        monkeypatch,
-        image_render_child,
-        "dashboard_print_probe",
-        {"period": "2026-09"},
+        preview_stack, monkeypatch, image_render_child, "dashboard_print_probe"
     )
     (tmp_path / "dashboard.pdf").write_bytes(pdf)
     pages = [squash("".join(runs)) for runs in pdf_text(pdf)]
     all_text = "".join(pages)
-    title = "Ordersinthisperiod"
-    header = "Orderedon"
     assert "Dashboardprintprobe" in all_text
-    assert "Dailytrend" in all_text
-    assert "DownloadCSV" not in all_text
-    assert "Searchrows" not in all_text
-    assert "All(" not in all_text
-    assert "↓" not in all_text
+    assert "Dashboardintroduction" in all_text
+    assert "Orderhistory" in all_text
+    for control in [*CONTROLS, "All (", "↓", "↑"]:
+        assert squash(control) not in all_text, control
+
+    title = "Orderdetails"
+    header = "OrderOrderedon"
+    # The sample shop gives each order a seven-digit key. Read its date too,
+    # so a key alone at a page break cannot pass for a complete row.
+    row = re.compile(r"ord_(\d{7})\d{4}-\d{2}-\d{2}")
     headed = next(page for page in pages if title in page)
     assert header in headed.split(title, 1)[1]
-    assert re.search(r"2026-09-\d{2}", headed.split(header, 1)[1])
-    assert sum(header in page for page in pages) >= 2
-    assert (
-        sum(
-            len(re.findall(r"2026-09-\d{2}", page.split(header, 1)[1]))
-            for page in pages
-            if header in page
-        )
-        == 120
-    )
+    assert row.search(headed.split(header, 1)[1])
+    table_pages = [page for page in pages if "ord_" in page or header in page]
+    assert len(table_pages) >= 2
+    orders = []
+    for page in table_pages:
+        assert page.count(header) == 1
+        rows = row.findall(page.split(header, 1)[1])
+        assert len(rows) == page.count("ord_") > 0
+        orders.extend(rows)
+    assert len(orders) == 120
+    assert orders == sorted(set(orders))
 
 
 def test_an_entity_prints_under_a_key_that_holds_a_slash_and_a_percent_sign(
