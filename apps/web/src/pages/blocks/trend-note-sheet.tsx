@@ -1,10 +1,9 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { api, read } from "../../api/client";
-import { accountQueryReference } from "../../api/account-reference";
+import { viewingQueryReference } from "../../api/account-reference";
 import { Labelled, Modal } from "../../admin/modal";
 import { INPUT } from "../../admin/ui";
-import { useViewing } from "../../shell/viewing";
 import { usePageNameOf } from "../value-names";
 import type { MetricRef, Page } from "../data";
 import type { PageFilters } from "../filters";
@@ -46,12 +45,11 @@ export function useNoteWriter(
   viewer: PageViewer | null,
 ): NoteWriter | null {
   const page = usePageDefinition();
-  const me = useQuery({ ...accountQueryReference, enabled: false }).data;
-  const viewing = useViewing().data;
+  // Only observed: the app shell asks, and the page preview bundle must not.
+  const viewing = useQuery({ ...viewingQueryReference, enabled: false }).data;
   // Only the signed-in person's own page: not a preview, an export or a view as someone else.
   if (viewer === null || !viewer.startsWith("person:") || viewing != null)
     return null;
-  if (me?.kind !== "person") return null;
   const type = page?.record_types?.find(
     (each) => each.name === ANNOTATION_TYPE,
   );
@@ -71,7 +69,7 @@ export function useNoteWriter(
     actions,
     date: type.attach.date,
     narrowBy: type.attach.narrow_by,
-    me: me.id,
+    me: viewer.slice("person:".length),
   };
 }
 
