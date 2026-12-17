@@ -1176,8 +1176,8 @@ file and grants no read or write operation.
   The api filters only on declared choice fields, so no free text is searched,
   decides the type and each metric's datasets as for a key read, cuts entity
   keys with row rules, masks narrow values, leaves a period type (targets), a
-  page export out, seals the cursor of a scan that stopped on a record the row
-  rules hide (AES-GCM, bound to the reader and type), answers a reader who may
+  page export out, seals every cursor (AES-GCM, bound to the reader, type,
+  filters and page size, so no position is chosen by hand), answers a reader who may
   not read the type like a missing type before any filter refusal, and audits
   the rows returned in one `record_read`.
   A reader who is not a signed-in person, a preview and an export are given no

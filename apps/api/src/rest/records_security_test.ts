@@ -2072,7 +2072,7 @@ it("finds records by choice filter in pages, newest update first, without hidden
     );
   const first = await read({ key: own, "where.kind": "visit", page_size: "1" });
   expect(first.records.map((each) => each.fields.text)).toEqual(["third"]);
-  expect(first.next_cursor).toMatch(/^\d{4}-\d\d-\d\dT[\d:.]+Z_[0-9a-f-]{36}$/);
+  expect(first.next_cursor).toMatch(/^s1\.[A-Za-z0-9_-]{100,200}$/);
   const second = await read({
     key: own,
     "where.kind": "visit",
@@ -2396,22 +2396,17 @@ it("lists an entity type only for the keys its row rules let the reader see, acr
     queries,
     audit,
   });
-  const read = async (after?: { at: string; id: string }) =>
+  const read = async (cursor?: string) =>
     service.find(principal, "partner_note", {
       where: {},
       pageSize: 50,
-      ...(after && { after }),
+      ...(cursor !== undefined && { cursor }),
     });
   const collected: { key: string | null }[] = [];
   let cursor: string | null = null;
   for (let page = 0; page < 20; page++) {
     const answer: Awaited<ReturnType<typeof read>> = await read(
-      cursor === null
-        ? undefined
-        : {
-            at: cursor.split("_")[0] ?? "",
-            id: cursor.split("_")[1] ?? "",
-          },
+      cursor ?? undefined,
     );
     collected.push(...answer.records);
     cursor = answer.next_cursor;
@@ -2437,7 +2432,7 @@ it("lists an entity type only for the keys its row rules let the reader see, acr
     where: {},
     pageSize: 5,
   });
-  expect(stopped.next_cursor).toMatch(/^s1\.[A-Za-z0-9_-]{40,200}$/);
+  expect(stopped.next_cursor).toMatch(/^s1\.[A-Za-z0-9_-]{100,200}$/);
   expect(stopped.next_cursor).not.toMatch(/\d{4}-\d{2}-\d{2}|[0-9a-f]{8}-/);
   const sealed = stopped.next_cursor ?? "";
   await expect(
@@ -2447,6 +2442,20 @@ it("lists an entity type only for the keys its row rules let the reader see, acr
       cursor: sealed,
     }),
   ).resolves.toBeDefined();
+  // A sealed position belongs to the filters and page size it was made for.
+  const changes: {
+    where: Record<string, string>;
+    pageSize: number;
+    key?: string;
+  }[] = [
+    { where: { kind: "call" }, pageSize: 5 },
+    { where: {}, pageSize: 4 },
+    { where: {}, pageSize: 5, key },
+  ];
+  for (const changed of changes)
+    await expect(
+      capped.find(principal, "partner_note", { ...changed, cursor: sealed }),
+    ).rejects.toMatchObject({ code: "records.cursor_invalid" });
   // Forged, altered or another reader's cursors are refused.
   const other = await addRecordWriter(migrator);
   for (const [who, text] of [
@@ -2454,6 +2463,8 @@ it("lists an entity type only for the keys its row rules let the reader see, acr
     [principal, "s1.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"],
     [{ ...principal, id: other.id }, sealed],
     [principal, "2026-01-01T00:00:00.000000Z_not-a-uuid"],
+    // A well-formed position made by hand is no cursor: only sealed ones are read.
+    [principal, `2026-01-01T00:00:00.000000Z_${randomUUID()}`],
   ] as const)
     await expect(
       capped.find(who, "partner_note", {

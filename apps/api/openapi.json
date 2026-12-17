@@ -50135,7 +50135,7 @@
             "name": "cursor",
             "schema": {
               "maxLength": 80,
-              "pattern": "^(?:[0-9TZ:.-]{27}_[0-9a-f-]{36}|s1\\.[A-Za-z0-9_-]{40,200})$",
+              "pattern": "^s1\\.[A-Za-z0-9_-]{100,200}$",
               "type": "string"
             }
           }

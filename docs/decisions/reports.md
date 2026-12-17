@@ -697,12 +697,13 @@ route as the person. The type must be on the app's `records:` list, as for
 
 **The order and the limits.** Most recently updated first, then by id, so a page
 is stable while nothing changes. `page_size` is 1 to 200, default 50. The cursor
-is the position after the last record of the page, `next_cursor` is null on the
-last page, and a cursor from one filter used with another only starts at that
-position. Where row rules hide records, a scan that stops on one gives its
-position sealed to that reader and type (AES-GCM under the masking key), so a
-hidden record's time and id are never in the clear and a cursor made by hand or
-by another reader is `records.cursor_invalid`. A record edited between two pages can move to the front and be read
+is the position after the last record of the page, and `next_cursor` is null on
+the last page. Every cursor is sealed (AES-GCM under the masking key) to the
+reader, the type, the filters and the page size it was made for, so it is read
+as it was given and no other way: a cursor made by hand, altered, used by
+another reader or with other filters is `records.cursor_invalid`. A reader
+cannot choose where a scan starts, so cannot bisect where records they may not
+see lie; a hidden record's time and id are never given. A record edited between two pages can move to the front and be read
 again; a script that must see each record once reads until `next_cursor` is
 null and keeps the ids.
 

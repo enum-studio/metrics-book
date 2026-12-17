@@ -73,7 +73,7 @@ const readQuery = z
       ),
     "Use keys, or metric, from, to, include_narrower and narrow.<dimension>.",
   );
-const CURSOR = /^(?:[0-9TZ:.-]{27}_[0-9a-f-]{36}|s1\.[A-Za-z0-9_-]{40,200})$/u;
+const CURSOR = /^s1\.[A-Za-z0-9_-]{100,200}$/u;
 const FIND_NAMED = ["metric", "from", "to", "key", "page_size", "cursor"];
 /** where.<field>=<option> filters, metric with from and to, key, page_size and cursor. */
 const findQuery = z

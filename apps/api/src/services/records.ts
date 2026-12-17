@@ -379,18 +379,37 @@ export function createRecordService({
     .update(maskingKey ?? processKey)
     .digest();
   /**
-   * A position the reader may not see is never given out in the clear: a
-   * scan that stopped on a record the row rules hide returns it sealed to this
-   * reader and type, so it cannot be read, forged or replayed by another.
+   * Every cursor is sealed to the reader, the type and the filters and page
+   * size it was made for, so it can be neither read nor made by hand, and a
+   * position is only ever used as it was given: a reader cannot choose where a
+   * scan starts or ends, and so cannot find where records they may not see lie.
    */
-  const sealCursor = (principal: Principal, type: string, plain: string) => {
+  const scopeOf = (type: string, query: FindQuery) =>
+    createHash("sha256")
+      .update(
+        JSON.stringify([
+          type,
+          Object.entries(query.where).sort(([a], [b]) => a.localeCompare(b)),
+          query.metric ?? null,
+          query.from ?? null,
+          query.to ?? null,
+          query.key ?? null,
+          query.pageSize,
+        ]),
+      )
+      .digest("hex");
+  const aad = (principal: Principal, scope: string) =>
+    Buffer.from(`${principal.id}|${scope}`);
+  const sealCursor = (principal: Principal, scope: string, plain: string) => {
     const iv = randomBytes(12);
-    const cipher = createCipheriv("aes-256-gcm", sealKey, iv);
-    cipher.setAAD(Buffer.from(`${principal.id}|${type}`));
+    const cipher = createCipheriv("aes-256-gcm", sealKey, iv, {
+      authTagLength: 16,
+    });
+    cipher.setAAD(aad(principal, scope));
     const body = Buffer.concat([cipher.update(plain, "utf8"), cipher.final()]);
     return `s1.${Buffer.concat([iv, cipher.getAuthTag(), body]).toString("base64url")}`;
   };
-  const openCursor = (principal: Principal, type: string, cursor: string) => {
+  const openCursor = (principal: Principal, scope: string, cursor: string) => {
     let plain: string | null = null;
     if (cursor.startsWith("s1.")) {
       try {
@@ -399,8 +418,9 @@ export function createRecordService({
           "aes-256-gcm",
           sealKey,
           raw.subarray(0, 12),
+          { authTagLength: 16 },
         );
-        decipher.setAAD(Buffer.from(`${principal.id}|${type}`));
+        decipher.setAAD(aad(principal, scope));
         decipher.setAuthTag(raw.subarray(12, 28));
         plain = Buffer.concat([
           decipher.update(raw.subarray(28)),
@@ -409,15 +429,15 @@ export function createRecordService({
       } catch {
         plain = null;
       }
-    } else plain = cursor;
+    }
     const parsed = plain === null ? null : PLAIN_CURSOR.exec(plain);
     if (parsed === null)
       throw refuse(
         "records.cursor_invalid",
         "cursor",
         cursor.slice(0, 40),
-        "A cursor is the next_cursor of the page before, read by the same caller.",
-        "Send next_cursor unchanged, or start again without a cursor.",
+        "A cursor is the next_cursor of the page before, with the same filters and page_size, read by the same caller.",
+        "Send next_cursor unchanged with the same filters, or start again without a cursor.",
       );
     return { at: parsed[1] ?? "", id: parsed[2] ?? "" };
   };
@@ -784,8 +804,12 @@ export function createRecordService({
             );
             const readable = each.filter((_, index) => allowed[index]);
             // Metrics the reader may not read are absent, as on the screens.
-            if (readable.length === 0)
+            if (readable.length === 0) {
+              checkFind(declared, query);
+              if (query.cursor !== undefined)
+                openCursor(principal, scopeOf(name, query), query.cursor);
               return { answer: { records: [], next_cursor: null }, rows: 0 };
+            }
             if (principal.observePreviewCatalog)
               await principal.observePreviewCatalog([
                 `record:${name}`,
@@ -817,10 +841,11 @@ export function createRecordService({
             declared.entity !== undefined && rowScoped(principal, datasets);
           const batch = scoped ? findScan.batch : query.pageSize + 1;
           const kept: (StoredRecord & { cursor: string })[] = [];
+          const scope = scopeOf(name, query);
           let after =
             query.cursor === undefined
               ? undefined
-              : openCursor(principal, name, query.cursor);
+              : openCursor(principal, scope, query.cursor);
           let next: string | null = null;
           scan: for (
             let round = 0;
@@ -851,7 +876,11 @@ export function createRecordService({
                 continue;
               if (kept.length === query.pageSize) {
                 // One more than a page: the reader reads on from the last kept.
-                next = kept[query.pageSize - 1]?.cursor ?? null;
+                const held = kept[query.pageSize - 1]?.cursor;
+                next =
+                  held === undefined
+                    ? null
+                    : sealCursor(principal, scope, held);
                 break scan;
               }
               kept.push(row);
@@ -860,7 +889,7 @@ export function createRecordService({
             if (rows.length < batch || last === undefined) break;
             // The scan stopped before the store ran out: read on from here.
             if (round === findScan.rounds - 1)
-              next = sealCursor(principal, name, last.cursor);
+              next = sealCursor(principal, scope, last.cursor);
             const [at = "", id = ""] = last.cursor.split("_");
             after = { at, id };
           }
