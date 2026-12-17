@@ -2155,7 +2155,15 @@ it("finds an attach type by metric and period, and across the metrics the reader
   // A dataset the reader may not query takes the metric with it.
   const denied = application(built.auth, restrictedPartners);
   const none = await stable(
-    await get(denied, findPath("annotation", {}), cookie),
+    await get(
+      denied,
+      findPath("annotation", {
+        metric: "net_sales",
+        from: "2026-03-01",
+        to: "2026-03-31",
+      }),
+      cookie,
+    ),
   );
   expect(none.status).toBe(200);
   expect(none.body).toContain(annotationId);
