@@ -252,6 +252,7 @@ and add a line under Changes. Do not delete the row.
 | `policy_tags.target_untagged` | current |
 | `policy_tags.undeclared` | current |
 | `policy_tags.upstream_untagged` | current |
+| `policy_tags.value_names_tagged` | current |
 | `policy_tags.value_order_tagged` | current |
 | `records.drop_required` | current |
 | `records.key_not_unique` | current |
@@ -498,9 +499,11 @@ and add a line under Changes. Do not delete the row.
 | `pages.subpage_nested` | current |
 | `pages.subpage_orphan` | current |
 | `pages.subpage_unlisted` | current |
+| `pages.table_change` | current |
 | `pages.table_dataset` | current |
 | `pages.table_period` | current |
 | `pages.table_sort` | current |
+| `pages.table_splits` | current |
 | `pages.table_totals` | current |
 | `pages.unknown_icon` | current |
 | `pages.block_export_off` | current |
@@ -523,6 +526,8 @@ and add a line under Changes. Do not delete the row.
 | `pages.unknown_metric` | current |
 | `pages.unknown_page` | current |
 | `pages.unknown_record_type` | current |
+| `pages.waterfall_balance` | current |
+| `pages.waterfall_date` | current |
 | `pages.where_is_breakdown` | current |
 | `pages.where_value` | current |
 | `palette.categorical.chroma` | current |
@@ -803,6 +808,7 @@ and add a line under Changes. Do not delete the row.
 | `brand.media_metadata` | current |
 | `pages.filter_conflict` | current |
 | `pages.filter_repeated` | current |
+| `pages.header` | current |
 | `saved.target_unavailable` | current |
 | `saved.folder_unavailable` | current |
 | `saved.folder_limit` | current |
@@ -946,6 +952,11 @@ metrics share. A metric whose value the tag leaves open, such as a total under
 for that metric's targets, with the tag. It puts today's SQL of the plan mart in
 an `int_` model, with the tests on its targets, and selects the mart from it, so
 `mb check` can trace the new column.
+
+`policy_tags.value_names_tagged`: field
+`semantic/metric_values.yml:value_names.<dimension>`, value the dimension. The
+names list values a policy tag masks, and they reach readers of a page as
+written. The suggestion is to remove them.
 
 `policy_tags.value_order_tagged`: field
 `semantic/metric_values.yml:value_order.<dimension>`, value the dimension. The
@@ -1118,6 +1129,16 @@ owner and decides access; a label never does (`docs/decisions/access.md`).
 
 ## Changes
 
+- 2026-12-16: `pages.table_splits` added. `mb check` refuses a table whose
+  `rows` are a list when it names a dimension or a button twice, when it has a
+  `label`, `link`, `segments`, `actions` or `draw` of its own, or when a column
+  is not a metric: each would belong to one of the dimensions.
+- 2026-12-16: `pages.table_change` added. `mb check` refuses `change` on a
+  metric without a date or on a table a script draws, and `change_min` without
+  `change: percent`.
+- 2026-12-16: `pages.header` added. A page's `header` stands on an entity page, not
+  on a tab of one, and names only fields and metrics that its dataset can answer
+  for the page's entity.
 - 2026-12-16: `pages.table_period` added, a warning from `mb check` for a table
   on a page with a period filter whose rows do not follow it: no metric of its
   main dataset dates them. It names a metric to add. It refuses `period: false`
@@ -1125,6 +1146,9 @@ owner and decides access; a label never does (`docs/decisions/access.md`).
 - 2026-12-16: `pages.fill_layout` added. A page with `layout: fill` fills the window
   with one `custom` block, or one `map` with `places` or `draw`, so it holds no other block or section, no section
   title, no hint but the page's own, and no `width`.
+- 2026-12-16: `policy_tags.value_names_tagged` added. `mb check` refuses
+  `value_names` in `semantic/metric_values.yml` over a dimension carrying a
+  policy tag, since the names are sent with the page unmasked.
 - 2026-12-16: `semantic.name_shared` added. `mb check` refuses an **Also called**
   name that two visible metrics share, or that is another visible metric's label
   or key, and the same for the **Aliases** of two visible fields. The finding

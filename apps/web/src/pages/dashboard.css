@@ -3,31 +3,11 @@
 }
 
 .page-sheet:has([data-dashboard-heading]) {
-  padding: var(--space-6) clamp(var(--space-4), 3vw, var(--space-8))
+  padding: var(--space-4) clamp(var(--space-4), 3vw, var(--space-8))
     var(--space-8);
   border-radius: var(--radius-none);
   background: var(--mb-page);
   box-shadow: var(--shadow-none);
-}
-
-[data-dashboard-heading] {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: center;
-  margin-block-end: var(--space-4);
-}
-
-/* On a phone the actions take the title's room and break it mid-word
-   ("Managem/ent"), so they move below it. */
-@media (max-width: 40rem) {
-  [data-dashboard-heading] {
-    grid-template-columns: minmax(0, 1fr);
-    row-gap: var(--space-2);
-  }
-}
-
-[data-dashboard-heading] .page-note {
-  margin-block-start: var(--space-1);
 }
 
 [data-dashboard-heading]
@@ -35,8 +15,8 @@
   > [data-filter-sentinel]
   + .page-filters {
   border-block-end: 0;
-  margin-block-end: var(--density-gap);
-  padding-block: 0 var(--space-2);
+  margin-block-end: var(--space-3);
+  padding-block: var(--space-1);
 }
 
 /* The bar takes the page's ground. `:where` keeps this at one class, so
@@ -287,7 +267,7 @@
   border-block-end: 1px solid var(--mb-border);
 }
 
-/* The saved views and the filter bar sit in one sideways strip on a
+/* The filters and the saved views sit in one sideways strip on a
    phone (.edge-strip); wider, the wrapper steps aside so the bar sticks to
    the page, not to it. */
 @media (min-width: 640px) {
@@ -297,8 +277,18 @@
 }
 
 @media (max-width: 639px) {
+  /* Nothing sticks in the strip, so the mark takes no place (and no gap). */
+  .page-controls > [data-filter-sentinel] {
+    position: absolute;
+  }
+
   .page-controls {
-    margin-block-end: calc(var(--density-gap) - var(--space-1));
+    margin-block-end: var(--space-2);
+  }
+
+  /* "Last 30 days" says it is the period; its button's name still does too. */
+  .page-controls .chip-k[data-said] {
+    display: none;
   }
 
   .page-controls > .page-filters,
@@ -321,11 +311,6 @@
   display: none;
   font-weight: 650;
   white-space: nowrap;
-}
-
-/* The title's switcher names the entity; the bar does once that scrolled away. */
-.page-filters:not([data-stuck]) .filter-bar-entity {
-  display: none;
 }
 
 @media (min-width: 1024px) {

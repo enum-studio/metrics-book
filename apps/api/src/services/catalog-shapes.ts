@@ -525,6 +525,8 @@ export const datasetAnswer = z.object({
     }),
   ),
   metrics: z.array(anchor.extend({ not_the_same_as: notTheSameAs })),
+  /** Distinct dates from the complete visible metric list. Omitted when a detail read is needed. */
+  period_dimensions: z.array(valuesField).optional(),
   marts: z.array(z.object({ id: z.string(), name: z.string(), freshness })),
   data_freshness: dataFreshness.optional(),
   /** True when a list was cut at its limit. */

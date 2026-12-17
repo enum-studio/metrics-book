@@ -593,6 +593,173 @@ export const offeredTrendGrains = (
   );
 };
 
+/** One of the dimensions a table's rows can be split by: the fields its own table would have. */
+export type TableSplit = {
+  /** `model.field`, which also names the split in an address. */
+  rows: string;
+  /** The button's text when the page gives one. */
+  button?: string;
+  label?: string;
+  link?: string;
+  dataset?: string;
+  dates?: "all" | "rows";
+};
+
+/** The splits a table offers as buttons, the one it opens on first; none for a table of one dimension. */
+export const tableSplitsOf = (
+  inputs: Readonly<Record<string, unknown>> | undefined,
+): readonly TableSplit[] =>
+  Array.isArray(inputs?.splits) ? (inputs.splits as TableSplit[]) : [];
+
+/** The split a value names, alone or as a list of one; undefined when the table has none by that name. */
+const splitOf = (
+  inputs: Readonly<Record<string, unknown>>,
+  chosen: unknown,
+): TableSplit | undefined => {
+  const one: unknown =
+    Array.isArray(chosen) && chosen.length === 1 ? chosen[0] : chosen;
+  return tableSplitsOf(inputs).find(({ rows }) => rows === one);
+};
+
+/**
+ * A table's inputs at the split a reader chose: its rows, label, link,
+ * dataset and date notice belong to the split. A value
+ * the table does not offer leaves it at its first split, which is how its
+ * inputs arrive.
+ */
+export function withTableSplit<T extends Readonly<Record<string, unknown>>>(
+  inputs: T,
+  chosen: unknown,
+): T {
+  const split = splitOf(inputs, chosen);
+  if (split === undefined || split.rows === inputs.rows) return inputs;
+  const { rows, label, link, dataset, dates } = split;
+  const own = Object.fromEntries(
+    Object.entries({ rows, label, link, dataset, dates }).filter(
+      ([, value]) => value !== undefined,
+    ),
+  );
+  const table = Object.fromEntries(
+    Object.entries(inputs).filter(
+      ([key]) => !["rows", "label", "link", "dataset", "dates"].includes(key),
+    ),
+  );
+  return { ...table, ...own } as unknown as T;
+}
+
+/**
+ * The filter key that holds a reader's split for each table that offers
+ * several, by its block's place, as `trendGrainKeys` names a trend's step. A
+ * key names a table by its first split, `table.orders.country.by`; tables that
+ * open on the same one are numbered in page order.
+ */
+export function tableSplitKeys(
+  sections: TrendSections,
+): Record<string, string> {
+  const seen = new Map<string, number>();
+  const keys: Record<string, string> = {};
+  for (const [section, { blocks }] of sections.entries())
+    for (const [block, { table }] of blocks.entries()) {
+      const inputs = table as Readonly<Record<string, unknown>> | undefined;
+      const [first] = tableSplitsOf(inputs);
+      if (first === undefined) continue;
+      const count = (seen.get(first.rows) ?? 0) + 1;
+      seen.set(first.rows, count);
+      keys[`${String(section)}.${String(block)}`] =
+        typeof inputs?.split_key === "string"
+          ? inputs.split_key
+          : `table.${first.rows}${count === 1 ? "" : `.${String(count)}`}.by`;
+    }
+  return keys;
+}
+export const isTableSplitKey = (key: string) => /^table\..+\.by$/u.test(key);
+
+/** Every table's split an address, a saved view or a kept block holds; any other key is left out. */
+const tableSplits = (
+  search: Readonly<Record<string, unknown>>,
+): Record<string, string> =>
+  Object.fromEntries(
+    Object.entries(search).flatMap(([key, value]) => {
+      const one: unknown =
+        Array.isArray(value) && value.length === 1 ? value[0] : value;
+      return isTableSplitKey(key) &&
+        typeof one === "string" &&
+        /^[a-z][a-z0-9_]*(?:\.[a-z][a-z0-9_]*)?$/u.test(one)
+        ? [[key, one] as const]
+        : [];
+    }),
+  );
+
+/**
+ * What a reader chose on the page's own blocks, beside its filters: a trend's
+ * step (`trend.net_sales.grain`) and a table's split
+ * (`table.orders.country.by`). Both stand in the page's address, a saved view
+ * and the `filters` of a read or an export, under a key that names the block.
+ */
+export const blockChoiceKeys = (
+  sections: TrendSections,
+): Record<string, string> => ({
+  ...trendGrainKeys(sections),
+  ...tableSplitKeys(sections),
+});
+export const isBlockChoiceKey = (key: string) =>
+  isTrendGrainKey(key) || isTableSplitKey(key);
+export const blockChoices = (
+  search: Readonly<Record<string, unknown>>,
+): Record<string, string> => ({
+  ...trendGrains(search),
+  ...tableSplits(search),
+});
+
+/** A page's sections with each block as `search` asks for it. */
+export const withBlockChoices = <
+  Block extends Readonly<Record<string, unknown>>,
+  Section extends { blocks: Block[] },
+>(
+  sections: readonly Section[],
+  search: FilterSearch,
+): Section[] => {
+  const keys = tableSplitKeys(sections);
+  return withTrendGrains(sections, search).map((section, at) => ({
+    ...section,
+    blocks: section.blocks.map((block, index) => {
+      const key = keys[`${String(at)}.${String(index)}`];
+      const chosen = key === undefined ? undefined : search[key];
+      return chosen === undefined
+        ? block
+        : {
+            ...block,
+            table: withTableSplit(
+              block.table as Readonly<Record<string, unknown>>,
+              chosen,
+            ),
+          };
+    }),
+  }));
+};
+
+/** The choices in `search` that the page's blocks offer: what an export takes. */
+export const offeredBlockChoices = (
+  sections: TrendSections,
+  search: Readonly<Record<string, unknown>>,
+  page: TrendPage,
+): Record<string, string> => {
+  const chosen = tableSplits(search);
+  return {
+    ...offeredTrendGrains(sections, search, page),
+    ...Object.fromEntries(
+      Object.entries(tableSplitKeys(sections)).flatMap(([place, key]) => {
+        const [section = -1, block = -1] = place.split(".").map(Number);
+        const table = sections[section]?.blocks[block]?.table as Readonly<
+          Record<string, unknown>
+        >;
+        const split = splitOf(table, chosen[key]);
+        return split === undefined ? [] : [[key, split.rows] as const];
+      }),
+    ),
+  };
+};
+
 /**
  * The one place a trend's ranges are decided (docs/specs/2026-12-07-trend-window.md),
  * so the page read's planner, the Markdown export and the browser ask the

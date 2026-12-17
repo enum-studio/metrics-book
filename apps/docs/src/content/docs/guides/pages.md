@@ -79,6 +79,16 @@ Sections and blocks appear in file order. A section has a `blocks` list and can 
     fct_orders_base__orders.channel: [web, app, store]
   ```
 
+- A text value stored as a code shows as a name wherever a person reads it: `gift_card` reads Gift Card and `pay_per_use` reads Pay per Use, in tables, pivots, charts, filters, messages and exports. Sorting, colours, addresses, filters, queries and CSV files keep the stored value, and searching a list finds both. A value that is not a lower case code stays as it is, and so do an id, a masked value, a number and a date. True and false read Yes and No. To give a value any other name, up to 40 characters, add `value_names` to `semantic/metric_values.yml`. `mb check` refuses a field that does not exist or is neither text nor true/false, one name for two values of a field, and a field with a policy tag. Where a dataset has row rules its names are not sent, since they would list values a reader may not see, so the codes there read in title case. Everyone else who may query the field gets the whole list, also a value with no rows yet, so do not name a product or a campaign there before it is public.
+
+  ```yaml
+  # semantic/metric_values.yml
+  value_names:
+    dim_products_base__products.product_category:
+      gift_card: Gifts & Cards
+      tv: TV
+  ```
+
 - To show one value of a field, limit the figure with `where`. A tile, a trend line or a table column takes it, so nobody adds a metric per value. Name a breakdown the metric offers in `semantic/metric_values.yml`, the same names `breakdown` takes, with one value or a list of up to 20 that means any of them. One to three names in a `where` must all hold. Write `true` or `false`, text or a number, as the field is; a date field is refused. `label` is required with `where`, because the number must never read as the whole metric, and it can rename a tile or a trend line on its own.
 
   ```yaml
@@ -97,11 +107,33 @@ Sections and blocks appear in file order. A section has a `blocks` list and can 
       sort: Web orders
   ```
 
-  The filter covers everything the figure shows: its value, comparison, sparkline and breakdown, a trend's earlier line, a table's Total row, the CSV and every export. A limited figure beside the whole metric runs in the same query; only its breakdown, once unfolded, is a query of its own. A line on the tile, a line above the trend and the column's description name the governed metric and the filter, such as "Number of orders. Only where Channel is web.", and so do the Markdown export and `get_page`. A tile still links to the metric's own page. In the CSV the column is named after the metric and its filter, such as `number_of_orders_channel_web`. A table's `sort` names a limited column by its label.
+  The filter covers everything the figure shows: its value, comparison, sparkline and breakdown, a trend's earlier line, a table's Total row, the CSV and every export. A limited figure beside the whole metric runs in the same query; only its breakdown, once unfolded, is a query of its own. The (?) on the tile, a line above the trend and the column's description name the governed metric and the filter, such as "Number of orders, filtered to Channel: Web." A print or an export has no (?), so the tile says it there. So do the Markdown export and `get_page`. A tile still links to the metric's own page. In the CSV the column is named after the metric and its filter, such as `number_of_orders_channel_web`. A table's `sort` names a limited column by its label.
 
   `mb check` refuses a name the metric does not offer (`pages.breakdown_not_offered`), a value that does not fit the field (`pages.where_value`), a tile that unfolds by the field it is limited by (`pages.where_is_breakdown`), a missing label or one that reads as another figure (`pages.figure_label`), and the same figure twice in a table (`pages.figure_repeated`). A reader who sees the field masked, or who reads the dataset under a row rule, gets the page without the figure: neither its label, its values nor the whole metric in its place.
 
   Upgrade before you use `where`. A browser tab opened before the upgrade does not know it and can show the whole metric's number in a limited table column. Add `where` in a later deploy, after open tabs were reloaded.
+
+- Use a `waterfall` to show how a balance changed. For example, start with stock on hand, add deliveries and subtract shipments.
+
+  ```yaml
+  - waterfall:
+      count: closing_stock
+      label: Units in stock
+      steps:
+        - units_received
+        - {metric: units_sold, sign: -1, label: Sold}
+        - label: Other shipments
+          sign: -1
+          sum:
+            - {metric: units_shipped, where: {channel: wholesale}}
+            - units_donated
+  ```
+
+  The opening balance is the count on the day before the period. Set `start` to use a different metric on the first day. The closing balance is the count on the last day. Both need a dated balance metric. An additive metric cannot serve as a balance. Use `empty_start: zero` only when an empty opening means zero.
+
+  List one to eight steps. A step can sum two to four metrics. Give each sum or filtered step a label. Use `sign: -1` for a decrease. Set `better` to `up`, `down` or `neither` to colour the comparison. A difference left after all steps appears as Other. Set `rest` to rename it. An unavailable input leaves the corresponding difference unknown.
+
+  Zoomed labels where the scale starts. Choose From zero to see the full bars, or set `scale: zero` to start there. A narrow screen keeps the table. Set `compare: false` to hide the comparison or `completed_days: true` to leave unfinished days out of both periods.
 
 - For a profit and loss statement, use `profit_and_loss`. `lines` lists metrics from the top line down. A line is a metric name, or a metric with a `label`, `sign: -1` for an amount taken off such as a cost, `total: true` for a subtotal of the lines above it, and `base: true` for the line every share is a share of, such as net sales. `lines` under a line nests lines that fold, up to three deep and 40 lines in all; a group with only a `label` shows the sum of its lines. Amounts taken off show as negative, so each column adds down to the bottom line, the last total. The statement has a column per month of the period (`grain: week` for weeks), the period's total, each line's share of the base line and its change on the comparison period, green when it helps the bottom line and red when it hurts it. In a narrow block or on a phone the months give way and the total, share and change stay. Subtotals show bold over a rule and the bottom line alone on a light tint, so colour means only better or worse. A line with `ratio: true` shows a rate your semantic layer already defines, such as gross margin rate, in its own format, with its change in points; it adds to nothing, so it is never a total or the base. A `section` line opens a part of the statement with a bold heading; `section: ""` draws a plain gap. Rates and sections stand only at the top level. Where `metric_tree.yml` makes a total or a group a sum of other metrics, `mb check` proves the lines add up to it and names the tree's terms when they do not.
 
@@ -152,8 +184,8 @@ Sections and blocks appear in file order. A section has a `blocks` list and can 
   To keep paragraphs off every Page that is not a guide, set `pages: {prose_blocks: guides_only}` in `conventions.yml`. `mb check` then refuses a `prose` block there and suggests a `hint:`.
 
 - For a guide, set `kind: guide` and combine `prose`, `areas`, `metrics`, `metric_card`, `metric_list`, `equation`, `naming` or `glossary`. The default kind is `dashboard`, the file's word for a data app.
-- For entity details, use `statement` to show a display label and `records` to show attached notes and their history.
-- For a custom chart, add `draw: step_chart` to a supported built-in block and create `blocks/step_chart.js`. The script draws the data supplied by that block. For SDK queries, use a `custom` block with `script` and an explicit `datasets` list. The frame receives `Anfra.theme` from the query engine's SDK, and `Anfra.block` and `mb` from Metrics Book. `mb.action(name, body)` runs an action, `mb.records(type, keys)` reads a type the block lists under `records:`, and `mb.open(key)` opens a Page; `Anfra.block.action` and `Anfra.block.open` still work and do the same. The host checks reads and only bridges actions declared on that Page.
+- For entity details, say who or what it is in the Page's `header:`, and use `records` to show attached notes and their history. Use `statement` on a Page people export as a PDF.
+- For a custom chart, add `draw: step_chart` to a supported built-in block and create `blocks/step_chart.js`. The script draws the data supplied by that block. For SDK queries, use a `custom` block with `script` and an explicit `datasets` list. The frame receives `Anfra.theme` from the query engine's SDK, and `Anfra.block` and `mb` from Metrics Book. `mb.action(name, body)` runs an action, `mb.records(type, keys)` reads a type the block lists under `records:`, and `mb.open(key)` opens a Page; `Anfra.block.action` and `Anfra.block.open` still work and do the same. `mb.valueName(value, "orders.channel")` gives the name Pages show for a stored value, for a label in your own drawing; keep the stored value in queries, filters and `mb.open`. The host checks reads and only bridges actions declared on that Page.
 - To let a `custom` block open an entity Page, such as a row's full profile, give it `link: stores/[store]`. When a person clicks, the script calls `mb.open(key)`, and the app opens that Page for the key at its own address, with the current filters, so the address can be copied and Back returns. The script chooses the key and never the Page or an address. To open more than one kind of Page, list the others in `links:` and call `mb.open(key, "people/[member]")`, the Page written exactly as declared; any other Page is refused. A `table` or `map` with a `link` and `draw` has the same call.
 - Every query a `custom` block sends is narrowed to the Page's period and comparison. When the script sets its own days, such as deliveries due in the next 30 days, write `period: false` on the block. The period is then left off its queries, and the Page's other filters still apply. Let the drawing say which days it covers. When nothing else on the Page follows the period, the Page leaves out the period and comparison filters.
 - To draw several `custom` blocks with one script, give each block its own `settings`: up to 16 plain values the script reads as data in `Anfra.block.inputs.settings`. A value is text, a number, true or false, or a list of up to 12 of them. Text written as a model or dataset, a dot and a name must name a field or metric it has, or `mb check` refuses it with `blocks.unknown_field`. Everyone who may see the block can read its settings, so write no secret there. A dataset the script queries still goes in `datasets`. A program that reads the Page from the API gets the settings as a list of `name` and `value`.
@@ -256,6 +288,27 @@ Groups without `teams` appear under every team selection. The team switcher filt
 
 Name the icon in front of a page with `icon`, as in `{page: sales/overview, icon: circle-dollar-sign, badge: number_of_orders}`. The value is a [lucide](https://lucide.dev/icons) icon name in kebab-case. The sidebar and the home draw only the curated set in `apps/cli/src/metrics_book/assets/shell_icons.json`, and `mb check` refuses another name with `pages.unknown_icon` and the nearest allowed names. A page without `icon` keeps the icon guessed from its path. Sub pages and guides keep theirs. A badge whose number cannot be read shows a small dash, and the page still opens.
 
+An entity page is titled with the entity's own name. The Page's name stands above it, small, and opens the Page that lists the entities. Add a `header:` to say more about the entity on one line under its name, instead of a table with one row:
+
+```yaml
+page: Order details
+header:
+  status: orders.fulfillment_status        # drawn as a chip beside the name
+  facts:                                   # one to six, in this order
+    - orders.sales_channel
+    - {dimension: orders.order_created_date, label: Ordered}
+    - {dimension: orders.order_total_incl_vat, label: Total incl VAT}
+```
+
+- A dimension shows the entity's own value, whatever the period and filters. A metric, written `{metric: total_net_sales_excl_vat, label: Net sales}`, shows its value for the Page's period and filters.
+- Something that happens once, such as an order, takes its amount from a dimension. A metric there says "No value" when the order falls outside the period.
+- `label` is at most 24 characters. Without one, the field's own label stands there.
+- The tabs of an entity page show its header, so write it once, on the Page the tabs belong to.
+- Metrics Book finds the dataset that holds the dimensions. Name it with `dataset:` when several do.
+- A field with a policy tag shows masked to a reader who may not see it. A reader who may not query the dataset gets no line.
+- The Markdown export, `get_page` and the PDF show the same line. `mb check` refuses a field or metric the dataset cannot answer for this entity with `pages.header`.
+- On the screen a `statement` block is left out where the top of the Page already says what it would. The PDF keeps it.
+
 An entity page, such as `pages/products/[product].yml`, sits in a group like any page. Quote its path, because of the brackets:
 
 ```yaml
@@ -330,7 +383,7 @@ A table shows one row per entity, with metric columns from more than one dataset
 - `mb check` warns with `pages.table_period` about such a table on a Page that lists a period filter, and names a metric to add. If the table is meant to list every date, write `period: false` on it.
 - When nothing on a Page follows the period, the Page leaves out the period and comparison filters. A saved view or a link that still carries a period opens the Page as usual.
 - Each other dataset is one more query toward the Page's limit of 40. A table one dataset answers runs one query, as before.
-- A reader who may not open one of the datasets does not see the table or its metric names.
+- A reader who may not open one of the other datasets sees the table without its columns, and nothing says they were there: not the screen, the CSV, an export or `get_page`. Without the dataset that decides the rows there is no table.
 - A dimension column must have one value per row. When it splits a row into several, the table says so instead of repeating the other dataset's number. It does the same when the row key is masked to a value that rows share, such as `last4`.
 
 `totals: true` adds a Total row. Each total is the metric over every row, read by a query of its own and never added up from the rows, so a rate or a count of distinct customers is right. Each dataset with a metric column is one more query. Search does not change the total, and a text or date metric has none. The total covers everything the filters select in the metric's own dataset, so it can include values of rows the main dataset does not have. A table refuses to join when another dataset has more rows than a table reads (50,000, or 2,000 on a public demo) and a row finds no match, since a number could be missing without a word. `mb check` refuses `totals` together with `segments` (`pages.table_totals`): a segment narrows the rows in the browser, and the total would still cover all of them.
@@ -340,6 +393,45 @@ A table shows one row per entity, with metric columns from more than one dataset
 When a policy tag denies a reader every aggregate of a column's metric, the table keeps its other columns and shows that column with empty, marked cells. The same holds for the Page's other blocks: only the withheld tile, trend tab or statement line is not visible, a pivot opens on its next metric, and a street map leaves the metric out of its picker and filters.
 
 The CSV, the Markdown export, `get_page`, PDF and PowerPoint hold the joined columns and the Total row. The Page's CSV is one file, written from the rows on the screen. Markdown links the stored CSV of each dataset instead, since the server stores one result per query.
+
+## Switch a table between groups
+
+Give `rows` a list and one table answers by channel, by country and by customer type. The reader switches with buttons above it, and the metric columns stay the same:
+
+```yaml
+- table:
+    rows:
+      - dimension: fct_orders_base__orders.channel
+        button: Channel
+      - dimension: fct_orders_base__orders.shipping_country_code
+        button: Country
+        link: "countries/[country]"
+      - dimension: fct_orders_base__orders.customer_type
+        button: New or returning
+    columns:
+      - metric: total_net_sales_excl_vat
+        change: percent
+        change_min: 1000
+      - metric: number_of_orders
+        change: number
+      - average_order_value_excl_vat
+    sort: total_net_sales_excl_vat.change
+    totals: true
+```
+
+- The list holds 2 to 6 dimensions, and the table opens on the first. Each may set its own `label` and `link`. `button` names it on its button, and left out the dimension's own name does. An entry may also be the dimension alone, such as `- fct_orders_base__orders.channel`.
+- Only the chosen group is read. Pressing a button reads that table again and nothing else on the Page.
+- The choice stands in the address as `table.<first dimension>.by=<dimension>`, so a shared link, a saved view, the CSV, an export and `get_page` all follow it. A second table that opens on the same dimension is `table.<first dimension>.2.by`.
+- Every dataset in the table must hold every dimension on offer. Otherwise `mb check` refuses with `pages.table_dataset`. A reader who may not open the dataset that decides a group's rows does not get its button.
+- Such a table has metric columns only, and no `segments` or `actions` (`pages.table_splits`).
+
+The largest group wins every ranking by size. `change` on a metric column adds its change beside it, against the comparison the reader picked, and works in a table with one `rows` too:
+
+- `change: percent` shows how far it moved in percent, and `change: number` by how much. A rate moves in percentage points either way. The colour follows the metric's `direction:` tag.
+- `change_min` goes with `percent`. A group whose comparison number is below it shows no percent and sorts last, so 2 orders growing to 6 do not top the list.
+- `sort: <metric>.change` opens the table on the biggest change. Readers can sort by any heading, the change too.
+- A group with nothing this period but something in the comparison period still has its row, since a group that fell to nothing is what the column is for.
+- Without a comparison period the change columns are not there. Each dataset with a change is one more query, and one more again with `totals`.
 
 ## Show places on a map
 
@@ -425,7 +517,7 @@ Anyone who can sign in, and any visitor where you allow anonymous access, can re
 
 ## Let a reader act on a row
 
-In the ecommerce project, open **Orders** under **Operational**. Its table in `pages/operations/orders.yml` has `link: operations/[order]` and lists `add_order_note` under `actions`. The row opens `pages/operations/[order].yml` using the stable order key. The detail Page's `statement` shows the human-readable order number and its `records` block displays note history.
+In the ecommerce project, open **Orders** under **Operational**. Its table in `pages/operations/orders.yml` has `link: operations/[order]` and lists `add_order_note` under `actions`. The row opens `pages/operations/[order].yml` using the stable order key. The detail Page's title is the human-readable order number, the line under it comes from `header:`, and its `records` block displays note history.
 
 To build a similar flow, put the record type and its stable key in `records/TYPE.yml`. Declare the form fields, role list and record target in `actions/NAME.yml`. Set `confirm: true` to ask for confirmation when the reader submits the form, or when a script runs the action with `mb.action`. It defaults to false. Reference that action by file stem in the Page. The caller needs the action's role and the required entity data and record access. The ecommerce action is available to `admin` and `sales_viewer` with the required access. Open a sample order and use the last segment of its Page URL, decoded as needed, in place of `ORDER_KEY` below.
 

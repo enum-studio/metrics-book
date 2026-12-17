@@ -485,6 +485,45 @@ def test_page_targets_leave_out_the_cores_own_guides() -> None:
     assert [target["path"] for target in targets] == ["overview", "guides/our-way"]
 
 
+def test_page_targets_name_the_datasets_the_top_of_an_entity_page_reads() -> None:
+    from metrics_book_runner.jobs.report_previews import page_targets, read_datasets
+
+    page = {
+        "path": "products/[product]",
+        "parameter": "product",
+        "dimension": "products.product_id",
+        "audience": "everyone",
+        "sections": [{"blocks": [{"table": {"dataset": "stock"}}]}],
+        "entity_datasets": ["returns"],
+    }
+    header = {
+        "dataset": "catalogue",
+        "facts": [
+            {"dimension": "products.brand"},
+            {"metric": "net_sales", "dataset": "sales"},
+        ],
+    }
+    bare, headed = page_targets(
+        {"pages": [page, {**page, "header": header}], "alert_rules": []}, ["viewer"]
+    )
+    # The blocks' own stay apart: a page is opened for an entity they hold.
+    assert bare["datasets"] == headed["datasets"] == ["stock"]
+    assert bare["top_datasets"] == ["returns"]
+    assert headed["top_datasets"] == ["catalogue", "returns", "sales"]
+    # What both a stored preview and `mb kit preview` let the render read.
+    assert read_datasets(bare) == ["stock", "returns"]
+
+
+def test_only_a_withheld_header_metric_leaves_the_render_standing() -> None:
+    from metrics_book_runner.jobs.report_previews import part_failure
+
+    error = {"status": 403, "code": "masked_field_use"}
+    assert part_failure({"block": "header", "error": error, "withheld": True}) is None
+    assert part_failure({"block": "header", "error": error}) == error
+    assert part_failure({"block": "0.0", "error": error, "withheld": True}) == error
+    assert part_failure({"block": "0.0", "answer": {}}) is None
+
+
 def test_page_targets_keep_all_pages_and_only_the_accounts_roles() -> None:
     from metrics_book_runner.jobs.report_previews import entity_path, page_targets
 

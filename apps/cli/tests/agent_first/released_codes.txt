@@ -387,6 +387,7 @@ pages.figure_repeated
 pages.fill_layout
 pages.filter_conflict
 pages.filter_repeated
+pages.header
 pages.hint_needs_title
 pages.hint_too_long
 pages.link_parameter
@@ -408,9 +409,11 @@ pages.subpage_missing
 pages.subpage_nested
 pages.subpage_orphan
 pages.subpage_unlisted
+pages.table_change
 pages.table_dataset
 pages.table_period
 pages.table_sort
+pages.table_splits
 pages.table_totals
 pages.unknown_action
 pages.unknown_alert_rule
@@ -422,6 +425,8 @@ pages.unknown_icon
 pages.unknown_metric
 pages.unknown_page
 pages.unknown_record_type
+pages.waterfall_balance
+pages.waterfall_date
 pages.where_is_breakdown
 pages.where_value
 palette.categorical.chroma
@@ -483,6 +488,7 @@ policy_tags.split_by_tagged
 policy_tags.target_untagged
 policy_tags.undeclared
 policy_tags.upstream_untagged
+policy_tags.value_names_tagged
 policy_tags.value_order_tagged
 project.assignments_retired
 project.definition_file

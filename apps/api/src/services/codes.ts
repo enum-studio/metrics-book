@@ -342,6 +342,7 @@ export const SERVICE_CODES = [
   "pages.export_not_yet",
   "pages.filter_needed",
   "pages.grain_not_offered",
+  "pages.split_not_offered",
   "policy_tags.lineage_untagged",
   "private_key_refused",
   "query_sql_too_large",

@@ -21,6 +21,10 @@ export const readable = (name: string): string => {
   return [sentence(first), ...rest.map(spelled)].join(": ");
 };
 
+/** What a reader chose on a block, as its name follows "by": a step (week), or a split's field (orders.sales_channel is "sales channel"). */
+export const choiceWords = (choice: string): string =>
+  spelled(choice.split(".").at(-1) ?? choice);
+
 type NamedMetric = { label: string | null; short_name?: string };
 
 /** A metric on a tile, a chart or a heading: its short name, else its full one. */

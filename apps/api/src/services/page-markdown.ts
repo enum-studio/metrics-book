@@ -1,15 +1,39 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import { randomUUID } from "node:crypto";
-import type { NumberBrand } from "@metrics-book/charts";
+import {
+  percentFormat,
+  valueName,
+  type NumberBrand,
+} from "@metrics-book/charts";
+import {
+  waterfallOf,
+  waterfallRanges,
+  waterfallRequests,
+  waterfallRows,
+  waterfallValue,
+  waterfallFormats,
+  waterfallChange,
+} from "@metrics-book/charts/waterfall";
 import {
   guideRanges,
   pageFilters,
   rangeFilter,
+  tableSplitKeys,
+  tableSplitsOf,
   trendComparisonName,
   trendGrain,
   trendRanges,
   type FilterSearch,
+  type Range,
 } from "@metrics-book/charts/page-filters";
-import { mapDataset, mapQuery } from "@metrics-book/charts/page-queries";
+import {
+  HEADER_BLOCK,
+  headerDimensions,
+  headerLabel,
+  headerQuery,
+  mapDataset,
+  mapQuery,
+} from "@metrics-book/charts/page-queries";
 import {
   columnsOf,
   figureAql,
@@ -36,27 +60,32 @@ import {
   statementValues,
 } from "@metrics-book/charts/profit-and-loss";
 import {
-  compareTableKeys,
   joinTableRows,
-  refuseSharedKeyMask,
+  orderTableRows,
+  checkTableJoinKeys,
+  unappliedTableSplit,
   pageDates,
   tableColumnsQuery,
+  tableComparison,
   tableDataset,
   passOverHidden,
   tableDatasetOrder,
   tableDatesText,
   TableJoinError,
   tableLabel,
+  tableRowUnion,
   tableParts,
   tableQuery,
   tableRecordKey,
-  tableSortKey,
   tableRowsFilter,
   tableRowsRefused,
   tableTotal,
+  tableTotalChanges,
   tableTotalLabel,
   tableTotalQuery,
   tableTotals as totalsOver,
+  withTableChanges,
+  type TableColumn,
   type TablePart,
 } from "@metrics-book/charts/page-queries";
 import {
@@ -89,6 +118,8 @@ import type { Ui } from "./ui.js";
 import type { GuideJob, GuideSection, PageAnswer } from "./pages.js";
 import type { QueryAnswer, QueryService } from "./query.js";
 import { ALERTS_PART } from "./alert-names.js";
+import { pageExportPeriods } from "./page-export-periods.js";
+import { withHeaderMetrics } from "./page-metric-names.js";
 import type { PageRead } from "./page-read.js";
 import type { Logger } from "../log.js";
 import { unstoredQuery } from "./query-unstored.js";
@@ -117,6 +148,11 @@ const cell = (value: unknown): string => {
     .replaceAll("|", "\\|")
     .replaceAll(/[\r\n]+/g, " ");
 };
+// Warehouse text in a heading or fact must never introduce Markdown or HTML.
+const headerValue = (value: unknown) =>
+  typeof value === "string"
+    ? value.replaceAll(/[\r\n]+/g, " ").replaceAll(/[\\`*_~[\]<>|&]/gu, "\\$&")
+    : cell(value);
 const recordKey = (value: unknown): string | null => {
   if (value === null || value === undefined) return null;
   if (
@@ -306,14 +342,22 @@ const hintText = (hint: string) =>
     .map((line) => `> ${line}`.trimEnd())
     .join("\n");
 export function renderPageMarkdown(
-  page: Pick<PageAnswer, "title" | "subtitle"> & { hint?: string },
+  page: Pick<PageAnswer, "title" | "subtitle"> & {
+    hint?: string;
+    /** An entity page's header, on one line under the title as on the screen. */
+    facts?: string;
+  },
   filters: string,
   sections: { title?: string; hint?: string; blocks: string[] }[],
   metrics: Map<string, Definition>,
+  stored: ReadonlyMap<string, ReadonlyMap<string, string>> = new Map(),
 ) {
+  const byText = ([left]: [string, unknown], [right]: [string, unknown]) =>
+    left.localeCompare(right);
   return (
     [
       `# ${page.title}`,
+      page.facts ?? "",
       page.subtitle,
       page.hint ?? "",
       filters,
@@ -329,6 +373,24 @@ export function renderPageMarkdown(
               .map(
                 ([name, metric]) =>
                   `- ${metric.key} (\`${name}\`): ${metric.definition ?? ""}`,
+              )
+              .join("\n"),
+          ]
+        : []),
+      ...(stored.size
+        ? [
+            "## Stored values",
+            "This page shows names. A filter or a query takes the stored value.",
+            [...stored]
+              .sort(byText)
+              .map(
+                ([field, values]) =>
+                  `- \`${field}\`: ${[...values]
+                    .sort(byText)
+                    .map(
+                      ([value, name]) => `${cell(name)} is \`${cell(value)}\``,
+                    )
+                    .join(", ")}`,
               )
               .join("\n"),
           ]
@@ -425,11 +487,15 @@ const refs = (value: unknown): FigureRef[] => {
     : Object.values(entry).flatMap(refs);
 };
 /** A figure as Markdown names it: the metric, after the page's own label and with its filter in words. */
-const figureName = (ref: FigureRef, metric = ref.metric) => {
-  const filter = figureFilter(ref);
+const figureText = (
+  ref: FigureRef,
+  nameOf: (value: string, field: string) => string,
+  metric = ref.metric,
+) => {
+  const filter = figureFilter(ref, nameOf);
   return ref.label === undefined
     ? metric
-    : `${ref.label} (${metric}${filter === null ? "" : `, ${filter.replace(/^O/u, "o")}`})`;
+    : `${ref.label} (${metric}${filter === null ? "" : `, ${filter}`})`;
 };
 
 /**
@@ -511,6 +577,9 @@ function lanes(size: number) {
 /** How many of a map's points its Markdown lists: the top ones by its first metric. */
 const MAP_MARKDOWN_POINTS = 50;
 
+/** The stored value behind each name, by field. */
+type StoredNames = Map<string, Map<string, string>>;
+
 /** The page's readers all keep the caller's principal, including record and alert reads. */
 export function createPageMarkdown(deps: Deps) {
   return async function pageMarkdown(
@@ -521,6 +590,25 @@ export function createPageMarkdown(deps: Deps) {
     context?: { requestId: string; responseSignal?: AbortSignal },
   ) {
     const anonymous = principal.kind === "anonymous";
+    // The stored value behind each name this page wrote, by field: what an
+    // agent filters by.
+    const stored: StoredNames = new Map();
+    // A block's own until it is kept, as its definitions are: a refused block
+    // says only that it is missing.
+    const blockNames = new AsyncLocalStorage<StoredNames>();
+    function shownAs<T>(value: T, field: string): T | string {
+      if (typeof value !== "string" && typeof value !== "boolean") return value;
+      const held = String(value);
+      const name = valueName(held, field, page.value_names);
+      if (name !== held) {
+        const into = blockNames.getStore() ?? stored;
+        const values = into.get(field) ?? new Map<string, string>();
+        into.set(field, values.set(held, name));
+      }
+      return name;
+    }
+    const figureName = (ref: FigureRef, metric?: string) =>
+      figureText(ref, shownAs, metric);
     const deadline = anonymous
       ? AbortSignal.any([
           AbortSignal.timeout(ANONYMOUS_PAGE_DEADLINE_MS),
@@ -650,6 +738,9 @@ export function createPageMarkdown(deps: Deps) {
             // a table, map or pivot: every other answer is read once and not
             // stored, as Markdown's own queries are.
             figuresOnly: true,
+            // The screen reads entity details outside the selected period.
+            // Markdown reads them separately under the export's bounds.
+            skipHeader: true,
             // Only the alerts blocks Markdown writes.
             alerts: (block) => {
               const [section, index] = block.split(".").map(Number);
@@ -661,6 +752,7 @@ export function createPageMarkdown(deps: Deps) {
               );
             },
             stores: ({ block }) => {
+              if (block === HEADER_BLOCK) return false;
               const [section, index] = block.split(".").map(Number);
               const entry = page.sections[section ?? -1]?.blocks[index ?? -1];
               if (entry === undefined) return true;
@@ -867,6 +959,92 @@ export function createPageMarkdown(deps: Deps) {
         null
       );
     }
+    async function waterfallTable(inputs: CatalogBlock[string]) {
+      const spec = waterfallOf(inputs);
+      if (!spec) return "";
+      // The balance follows the page filters in the planner, including on
+      // a guide whose other, undated figures use the fixed guide window.
+      const ranges = waterfallRanges(spec, barred, today);
+      if (!ranges) return "No completed days.";
+      const requests = waterfallRequests(spec, ranges);
+      const numbers = new Map(
+        await mapReads(requests, async ({ ref, part, range }) => {
+          const detail = await metric(ref);
+          const date = detail.values?.date;
+          if (!date) return [part, undefined] as const;
+          const answer = await query({
+            dataset: ref.dataset,
+            aql: scalarAql(figureAql(ref), date, range),
+            input,
+          }).catch((error: unknown) => {
+            // Keep the other authorized rows. A failed audit, limit or
+            // outage still ends the export, as for the other blocks.
+            if (!anonymous && (locked(error) || refusal(error))) return null;
+            throw error;
+          });
+          if (answer === null) return [part, undefined] as const;
+          const { fields, records } = answer.result;
+          const at = fields.indexOf("value");
+          if (
+            at < 0 ||
+            records.length > 1 ||
+            answer.has_more ||
+            answer.masked_fields?.length
+          )
+            return [part, undefined] as const;
+          const raw = records[0]?.[at];
+          if (records.length === 0 || raw === null)
+            return [part, null] as const;
+          return [part, waterfallValue(raw)] as const;
+        }),
+      );
+      const descriptor = (ref: { dataset: string; metric: string }) =>
+        details.get(`${ref.dataset}.${ref.metric}`);
+      const rows = waterfallRows(
+        spec,
+        ranges,
+        (part) => numbers.get(part),
+        (ref) => descriptor(ref)?.label ?? ref.metric,
+      );
+      const formats = waterfallFormats(
+        spec,
+        rows,
+        (ref) => descriptor(ref)?.format ?? null,
+      );
+      const over = (range: typeof applied.range) =>
+        `${range.start} to ${range.end}`;
+      const comparison = ranges.comparison;
+      const table = markdownTable(
+        [
+          "Movement",
+          over(ranges.range),
+          ...(comparison ? [over(comparison), "Change"] : []),
+        ],
+        rows.map((row, index) => [
+          row.label,
+          pivotText(row.current, formats[index] ?? null, deps.brand),
+          ...(comparison
+            ? [
+                pivotText(row.comparison, formats[index] ?? null, deps.brand),
+                pivotText(
+                  waterfallChange(row.current, row.comparison),
+                  "0.0%",
+                  deps.brand,
+                ),
+              ]
+            : []),
+        ]),
+      );
+      const title =
+        typeof inputs.title === "string" ? inputs.title : spec.label;
+      return [
+        ...(title ? [`### ${cell(title)}`] : []),
+        table,
+        ...(rows.some((row) => row.withheld)
+          ? ["Some values are unavailable."]
+          : []),
+      ].join("\n\n");
+    }
     /** The bridge and drivers read through this page's own reserved, deadlined readers. */
     const explainReaders: ExplainReaders = {
       edges: (ref) =>
@@ -917,8 +1095,12 @@ export function createPageMarkdown(deps: Deps) {
         fields.longitude,
         fields.value,
       ];
+      const field = inputs.label ?? inputs.points;
+      const label = typeof field === "string" ? field : "";
       const rows = answer.result.records.map((row) =>
-        columns.map((name) => row[at(name)]),
+        columns.map((name, index) =>
+          index === 0 ? shownAs(row[at(name)], label) : row[at(name)],
+        ),
       );
       // The query stops one point past its cap, so a total above the cap is
       // only a lower bound.
@@ -1210,7 +1392,7 @@ export function createPageMarkdown(deps: Deps) {
                 markdownTable(
                   [heading, ...tiles.map((tile) => nameOf(tile))],
                   rows.map((row) => [
-                    breakdownLabel(at(row, "category")),
+                    breakdownLabel(shownAs(at(row, "category"), group.by)),
                     ...tiles.map(({ index, metric: name }) =>
                       pivotText(
                         at(row, `value_${String(index)}`),
@@ -1233,6 +1415,14 @@ export function createPageMarkdown(deps: Deps) {
         return table;
       });
     }
+    /** The filter that picks each table's split, by the table's inputs. */
+    const splitKeys = new Map<object, string>(
+      Object.entries(tableSplitKeys(page.sections)).flatMap(([place, key]) => {
+        const [section = -1, block = -1] = place.split(".").map(Number);
+        const table = page.sections[section]?.blocks[block]?.table;
+        return table === undefined ? [] : [[table, key] as const];
+      }),
+    );
     /**
      * Every row of a table whose metric columns come from several datasets,
      * through the queries the screen sends, joined on the row key. Each is
@@ -1252,6 +1442,8 @@ export function createPageMarkdown(deps: Deps) {
         range: applied.range,
       };
       const [{ dataset }, ...rest] = parts;
+      const dateOf = (name: string) =>
+        dates[parts.findIndex((part) => part.dataset === name)] ?? null;
       const built = tableQuery(inputs, schema, {
         ...options,
         date: dates[0] ?? null,
@@ -1286,7 +1478,7 @@ export function createPageMarkdown(deps: Deps) {
           add(next.result);
           cursor = next.next_cursor;
         }
-        return { answer, rows };
+        return { answer, rows, fields };
       };
       const { aql, key, limit, page_size } = built;
       const fields = [...built.aliases, ...built.measures];
@@ -1297,26 +1489,90 @@ export function createPageMarkdown(deps: Deps) {
           date: dates[index + 1] ?? null,
         }),
       }));
-      const [main, ...others] = await mapReads(
-        [{ dataset, aql, limit, page_size, fields }, ...queries],
+      const before = applied.comparison;
+      const changing =
+        before === null
+          ? []
+          : tableComparison(
+              inputs,
+              dataset,
+              key,
+              (name) => dateOf(name) !== null,
+            ).map(({ dataset, metrics, changing, beside }) => ({
+              metrics,
+              changing,
+              query: {
+                dataset,
+                ...tableColumnsQuery(key, metrics, {
+                  anonymous,
+                  date: dateOf(dataset),
+                  range: before,
+                  beside,
+                }),
+              },
+            }));
+      const [main, ...beside] = await mapReads(
+        [
+          { dataset, aql, limit, page_size, fields },
+          ...queries,
+          ...changing.map((each) => each.query),
+        ],
         readAll,
       );
       if (main === undefined) throw new Error("The table's rows are missing.");
+      const others = beside.slice(0, queries.length);
+      const compared = changing.map(({ metrics, changing, query }, index) => {
+        const rows = beside[queries.length + index]?.rows ?? [];
+        return {
+          dataset: query.dataset,
+          metrics,
+          changing,
+          rows,
+          cut: rows.length >= query.limit,
+        };
+      });
       const keyAlias = fields.find(({ name }) => name === key)?.alias ?? "";
-      if (rest.length > 0)
-        refuseSharedKeyMask(main.answer.masked_fields, keyAlias);
-      if (anonymous && main.rows.length >= limit) main.rows.length = limit - 1;
+      const answers = [main, ...beside];
+      for (const { answer } of answers) {
+        const problem = unappliedTableSplit(inputs, answer.warnings);
+        if (problem !== undefined) throw new TableJoinError(problem);
+      }
+      checkTableJoinKeys(key, answers);
+      const { rows: found, capped } = tableRowUnion(
+        inputs,
+        key,
+        main.rows,
+        compared.find((each) => each.dataset === dataset),
+        limit,
+        anonymous,
+      );
       // A table of one dataset, read whole for a Total of its rows, joins nothing.
-      const rows =
+      const joined =
         rest.length === 0
-          ? main.rows
+          ? found
           : joinTableRows(
               key,
-              main.rows,
+              found,
               rest.map((part, index) => ({
                 ...part,
                 rows: others[index]?.rows ?? [],
                 limit,
+              })),
+            );
+      const factsOf = await changeFacts(inputs, dataset, before !== null);
+      const rows =
+        before === null
+          ? joined
+          : withTableChanges(
+              columnsOf(inputs),
+              key,
+              dataset,
+              joined,
+              compared,
+              factsOf,
+              rest.map((part, index) => ({
+                ...part,
+                rows: others[index]?.rows ?? [],
               })),
             );
       const csv = [main, ...others].flatMap(({ answer }, index) =>
@@ -1332,7 +1588,39 @@ export function createPageMarkdown(deps: Deps) {
       const keyType = main.answer.columns.find(
         ({ name }) => name === keyAlias,
       )?.semantic_type;
-      return { key, rows, csv, masked: keyMasked, type: keyType ?? null };
+      return {
+        key,
+        rows,
+        csv,
+        capped,
+        masked: keyMasked,
+        type: keyType ?? null,
+        compared,
+        factsOf,
+      };
+    }
+    /** What each changing column's metric is, for its change (`tableChange`). */
+    async function changeFacts(
+      inputs: CatalogBlock[string],
+      main: string,
+      comparing: boolean,
+    ) {
+      const facts = new Map(
+        await mapReads(
+          columnsOf(inputs, comparing).flatMap(({ change }) =>
+            change === undefined ? [] : [change.of],
+          ),
+          async ({ name, dataset = main }) => {
+            const { tags, format } = await metric({
+              dataset,
+              metric: figureMetric(name),
+            });
+            return [name, { tags, format }] as const;
+          },
+        ),
+      );
+      return ({ name }: TableColumn) =>
+        facts.get(name) ?? { tags: [], format: null };
     }
     /** The date field a table's query on one dataset filters: its first metric's. */
     async function tableDate({ dataset, metrics: [first] }: TablePart) {
@@ -1349,6 +1637,7 @@ export function createPageMarkdown(deps: Deps) {
      */
     async function tableTotals(
       parts: readonly TablePart[],
+      range: Range,
       narrow?: (typeof input)["filters"][number],
     ) {
       const narrowed =
@@ -1360,7 +1649,7 @@ export function createPageMarkdown(deps: Deps) {
         async (part) => {
           const { aql, fields } = tableTotalQuery(part.metrics, {
             date: await tableDate(part),
-            range: applied.range,
+            range,
           });
           const { result } = await query({
             dataset: part.dataset,
@@ -1408,6 +1697,8 @@ export function createPageMarkdown(deps: Deps) {
         if (typeof inputs.title === "string")
           text = `### ${cell(inputs.title)}\n\n${text}`;
         text = [text, ...parts].join("\n\n");
+      } else if (kind === "waterfall") {
+        text = await waterfallTable(inputs);
       } else if (kind === "notice" && named[0]) {
         const current = await value(named[0], applied.range);
         if (current !== null && Number(current) !== 0)
@@ -1513,7 +1804,15 @@ export function createPageMarkdown(deps: Deps) {
           const over = totalsOver(inputs);
           // A Total of the shown rows needs every row's key, so such a table
           // reads its rows whole, as a table of several datasets does.
-          const joins = parts.length > 1 || over === "rows";
+          // So does one that shows a change, which is placed on its row by key.
+          const shownColumns = columnsOf(inputs, applied.comparison !== null);
+          const changing = shownColumns.flatMap(({ name, change }) =>
+            change === undefined ? [] : [{ name, of: change.of }],
+          );
+          const grouped =
+            tableSplitsOf(inputs).length > 0 ||
+            columnsOf(inputs).some((column) => column.change !== undefined);
+          const joins = grouped || parts.length > 1 || over === "rows";
           const detail =
             first && !joins
               ? await metric({ dataset, metric: first.metric })
@@ -1523,7 +1822,7 @@ export function createPageMarkdown(deps: Deps) {
             field.includes(".") || !model ? field : `${model.name}.${field}`;
           type Column =
             | {
-                kind: "dimension" | "metric";
+                kind: "dimension" | "metric" | "change";
                 name: string;
                 /** Display labels do not change the measure used for sorting. */
                 heading?: string;
@@ -1547,33 +1846,52 @@ export function createPageMarkdown(deps: Deps) {
                 typeof column === "string" ||
                 !("record" in column),
             )
-            .map((column, index): Column => {
+            .flatMap((column, index): Column[] => {
               const alias = `column_${String(index)}`;
               if (typeof column === "string" || "dimension" in column) {
                 const field =
                   typeof column === "string" ? column : column.dimension;
-                return {
-                  kind: "dimension",
-                  name: field,
-                  alias,
-                  expression: qualify(field),
-                };
+                return [
+                  {
+                    kind: "dimension",
+                    name: field,
+                    alias,
+                    expression: qualify(field),
+                  },
+                ];
               }
-              if ("metric" in column)
-                return {
+              if ("metric" in column) {
+                const name = figureAql(column);
+                const shown: Column = {
                   kind: "metric",
-                  name: figureAql(column),
+                  name,
                   heading: figureName(column),
                   limited: column.where !== undefined,
                   alias,
-                  expression: figureAql(column),
+                  expression: name,
                 };
-              return {
-                kind: "record",
-                name: `record:${column.record}${column.show === "count" ? "_count" : ""}`,
-                type: column.record,
-                show: column.show,
-              };
+                const change = changing.find((each) => each.of.name === name);
+                return change === undefined
+                  ? [shown]
+                  : [
+                      shown,
+                      {
+                        kind: "change",
+                        name: change.name,
+                        heading: `${shown.heading ?? name} change`,
+                        alias: "",
+                        expression: "",
+                      },
+                    ];
+              }
+              return [
+                {
+                  kind: "record",
+                  name: `record:${column.record}${column.show === "count" ? "_count" : ""}`,
+                  type: column.record,
+                  show: column.show,
+                },
+              ];
             });
           const recordColumns = columns.filter(
             (column) => column.kind === "record",
@@ -1600,9 +1918,16 @@ export function createPageMarkdown(deps: Deps) {
               : [],
           );
           // The rows open in the table's declared order, as on the screen.
-          const sort =
-            tableSortColumn(columnsOf(inputs), inputs.sort)?.name ??
-            inputs.sort;
+          const declaredSort = tableSortColumn(shownColumns, inputs.sort)?.name;
+          const fallback =
+            grouped &&
+            declaredSort === undefined &&
+            (inputs.sort === undefined || inputs.sort !== label);
+          const sort = fallback
+            ? (shownColumns.find((column) => column.kind === "metric")?.name ??
+              inputs.rows)
+            : (declaredSort ?? inputs.sort);
+          const sortsChange = changing.some(({ name }) => name === sort);
           const sortAlias =
             label !== undefined && sort === label
               ? "row_label"
@@ -1626,9 +1951,10 @@ export function createPageMarkdown(deps: Deps) {
             measures.unshift(...measures.splice(at, 1));
           }
           const direction =
-            inputs.direction === "asc" || inputs.direction === "desc"
+            !fallback &&
+            (inputs.direction === "asc" || inputs.direction === "desc")
               ? inputs.direction
-              : sortMetric
+              : fallback || sortMetric || sortsChange
                 ? "desc"
                 : "asc";
           const sorts =
@@ -1636,9 +1962,22 @@ export function createPageMarkdown(deps: Deps) {
               ? ""
               : ` sorts { ${sortAlias} ${direction} }`;
           const linked = !anonymous && page.csv && inputs.csv !== false;
+          /** A change in words a reader cannot mistake for the metric's own value. */
+          const saidChange = (name: string, value: unknown) => {
+            if (typeof value !== "number") return "";
+            const change = shownColumns.find(
+              (column) => column.name === name,
+            )?.change;
+            if (change === undefined || joined === null) return "";
+            return percentFormat(joined.factsOf(change.of).format)
+              ? `${String(value * 100)} pp`
+              : change.as === "percent"
+                ? `${String(value * 100)}%`
+                : value;
+          };
           const size =
             typeof inputs.page_size === "number" ? inputs.page_size : 50;
-          let joined;
+          let joined: Awaited<ReturnType<typeof joinedRows>> | null = null;
           try {
             joined = joins
               ? await joinedRows(inputs, schema, parts, linked)
@@ -1670,6 +2009,11 @@ export function createPageMarkdown(deps: Deps) {
           let total = 0;
           let csv = "";
           if (answer !== null) {
+            const problem = unappliedTableSplit(inputs, answer.warnings);
+            if (problem !== undefined) {
+              text = problem;
+              break;
+            }
             const { fields, records } = answer.result;
             shown = records.map((row) => ({
               key: recordKey(row[fields.indexOf("record_key")]),
@@ -1684,19 +2028,11 @@ export function createPageMarkdown(deps: Deps) {
             const ordered =
               typeof sort !== "string"
                 ? rows
-                : rows
-                    .map((row) => ({
-                      row,
-                      by: tableSortKey(row[sort]),
-                      tie: tableSortKey(row[key]),
-                    }))
-                    .sort(
-                      (left, right) =>
-                        (direction === "desc" ? -1 : 1) *
-                          compareTableKeys(left.by, right.by) ||
-                        compareTableKeys(left.tie, right.tie),
-                    )
-                    .map(({ row }) => row);
+                : orderTableRows(rows, (row) => row[sort], {
+                    key,
+                    descending: direction === "desc",
+                    emptyLast: sortsChange,
+                  });
             shown = ordered.slice(0, size).map((row) => ({
               key: recordKey(row[key]),
               label: label === undefined ? null : row[label],
@@ -1727,7 +2063,11 @@ export function createPageMarkdown(deps: Deps) {
           const rows = shown.map(({ key, label, value }) =>
             columns.map((column, index) => {
               if (index === 0 && typeof label === "string" && label !== "")
-                return label;
+                return shownAs(label, qualify(tableLabel(inputs) ?? ""));
+              if (column.kind === "dimension")
+                return shownAs(value(column), column.expression);
+              if (column.kind === "change")
+                return saidChange(column.name, value(column));
               if (column.kind !== "record") return value(column);
               const joined = (records.get(column.type) ?? [])
                 .filter((record) => key !== null && record.key === key)
@@ -1772,10 +2112,45 @@ export function createPageMarkdown(deps: Deps) {
               ? narrowing.missing
               : undefined;
           let totals: Map<string, unknown> | undefined;
-          if (over === "all") totals = await tableTotals(parts);
+          /** The Total of both periods, and each change between them. */
+          const totalled = async (
+            narrow?: (typeof input)["filters"][number],
+          ) => {
+            const before = applied.comparison;
+            const compared =
+              before === null || joined === null
+                ? []
+                : joined.compared.map(({ dataset, changing }) => ({
+                    dataset,
+                    metrics: changing,
+                  }));
+            const [now, then] = await mapReads(
+              [
+                { parts, range: applied.range },
+                ...(before === null || compared.length === 0
+                  ? []
+                  : [{ parts: compared, range: before }]),
+              ],
+              ({ parts, range }) => tableTotals(parts, range, narrow),
+            );
+            return new Map<string, unknown>([
+              ...(now ?? []),
+              ...Object.entries(
+                then === undefined || joined === null
+                  ? {}
+                  : tableTotalChanges(
+                      shownColumns,
+                      Object.fromEntries(now ?? []),
+                      Object.fromEntries(then),
+                      joined.factsOf,
+                    ),
+              ),
+            ]);
+          };
+          if (over === "all") totals = await totalled();
           else if (rowsFilter !== undefined)
             try {
-              totals = await tableTotals(parts, rowsFilter);
+              totals = await totalled(rowsFilter);
             } catch (error) {
               // The rows stand without their total, which says why. A failed
               // audit, a limit or an unavailable service still ends the block.
@@ -1794,12 +2169,24 @@ export function createPageMarkdown(deps: Deps) {
                   ? tableTotalLabel(over === "rows" ? total : undefined)
                   : column.kind === "metric"
                     ? answered.get(column.name)
-                    : "",
+                    : column.kind === "change"
+                      ? saidChange(column.name, answered.get(column.name))
+                      : "",
               ),
             )}`;
           }
+          const others = tableSplitsOf(inputs).filter(
+            ({ rows }) => rows !== inputs.rows,
+          );
+          const splitKey = splitKeys.get(inputs);
+          if (others.length > 0 && splitKey !== undefined)
+            text += `\n\nSplit by \`${inputs.rows}\`. Read it by another with the filter \`${splitKey}\`: ${others.map(({ rows }) => `\`${rows}\``).join(", ")}.`;
+          if (changing.length > 0)
+            text += `\n\nChanges are on ${applied.comparison?.start ?? ""} to ${applied.comparison?.end ?? ""}.`;
           const dates = tableDatesText(inputs);
           text += `\n\n${dates === undefined ? "" : `${dates}. `}First ${String(shown.length)} of ${String(total)} rows.${shown.length < total ? (totals === undefined ? "" : over === "all" ? " The total covers every row." : ` The total covers all ${String(total)} rows.`) : ""}${totalMissing === undefined ? "" : ` ${totalMissing}`}${csv}`;
+          if (joined?.capped)
+            text += " This demo table is limited to 2,000 groups.";
           break;
         }
       } else if (kind === "profit_and_loss") {
@@ -1883,7 +2270,7 @@ export function createPageMarkdown(deps: Deps) {
               }
             : null;
           const body = shownRows.map((row) => [
-            row,
+            shownAs(row, pivot.rows),
             ...shownColumns.map((column) =>
               write(values.get(`${row}\u0000${column}`)),
             ),
@@ -1892,7 +2279,7 @@ export function createPageMarkdown(deps: Deps) {
           const grid = `### ${cell(figureName(ref))}\n\n${markdownTable(
             [
               pivotHeading(pivot.rows),
-              ...shownColumns,
+              ...shownColumns.map((column) => shownAs(column, pivot.columns)),
               ...(totals === null ? [] : ["Total"]),
             ],
             totals === null
@@ -1971,7 +2358,8 @@ export function createPageMarkdown(deps: Deps) {
             answer.result.records[0]?.[
               answer.result.fields.indexOf("entity_name")
             ];
-          if (typeof label === "string" && label !== "") title = label;
+          if (typeof label === "string" && label !== "")
+            title = shownAs(label, inputs.label);
         }
         text = `### ${cell(title)}\n\nPeriod: ${applied.range.start} to ${applied.range.end}.`;
       } else if (kind === "records") {
@@ -2188,11 +2576,16 @@ export function createPageMarkdown(deps: Deps) {
     /** One block read to its text and the metrics it names, or left out. */
     type Rendered = {
       text: string;
+      block?: CatalogBlock;
       definitions: {
         ref: { dataset: string; metric: string };
         detail: MetricAnswer;
       }[];
+      names?: StoredNames;
     } | null;
+    /** A refusal of one thing the page reads, which leaves the rest standing. */
+    const notShown = (error: unknown) =>
+      locked(error) || refusedBlock(error) || (!anonymous && refusal(error));
     async function readBlock(block: CatalogBlock): Promise<Rendered> {
       reserve();
       const entry = Object.entries(block)[0];
@@ -2202,15 +2595,20 @@ export function createPageMarkdown(deps: Deps) {
       if (anonymous && (kind === "alerts" || kind === "records")) return null;
       const named = refs(inputs);
       try {
-        const drawn = await renderBlock(kind, inputs, named);
+        const names: StoredNames = new Map();
+        const drawn = await blockNames.run(names, () =>
+          renderBlock(kind, inputs, named),
+        );
         if (drawn === null) return null;
-        const rendered = await defined(drawn, named);
+        const rendered = { ...(await defined(drawn, named)), names };
         // A block that shows nothing now has nothing to explain. A refused
         // hint leaves the block's numbers standing.
         const hint = drawn === "" ? null : await readHint(inputs.hint);
         return hint === null
-          ? rendered
+          ? { ...rendered, block }
           : {
+              ...rendered,
+              block,
               text: `${hint.text}\n\n${rendered.text}`,
               definitions: [...hint.definitions, ...rendered.definitions],
             };
@@ -2267,6 +2665,7 @@ export function createPageMarkdown(deps: Deps) {
       keep(await readHint(hint), kept);
       return kept[0];
     }
+    const shown: CatalogBlock[] = [];
     /** Definitions join only after the whole block succeeds. A refused block says only that it is missing. */
     function keep(rendered: Rendered, blocks: string[]) {
       if (rendered === null) return;
@@ -2285,9 +2684,111 @@ export function createPageMarkdown(deps: Deps) {
         if (rendered.text) {
           countBytes(rendered.text);
           blocks.push(rendered.text);
+          for (const [field, values] of rendered.names ?? [])
+            stored.set(
+              field,
+              new Map([...(stored.get(field) ?? []), ...values]),
+            );
+          if (rendered.block !== undefined) shown.push(rendered.block);
         }
       } catch (error) {
         if (refusedBlock(error)) return;
+        throw error;
+      }
+    }
+    /**
+     * An entity page's header as the screen draws it: the entity's name, and
+     * its facts in one line, limited to the export's filters and periods. What is
+     * refused is left out or said of one fact alone, as a block's refusal is,
+     * and the page keeps its own title.
+     */
+    async function headerText(): Promise<{ name?: string; facts?: string }> {
+      const { header } = page;
+      if (header === undefined || !entity) return {};
+      const dimensions = headerDimensions(header);
+      const label = headerLabel(header, entity);
+      try {
+        const pins = await pageExportPeriods(
+          principal,
+          {
+            getMetric: (_as, { name }) => {
+              const split = name.indexOf(".");
+              return metric({
+                dataset: name.slice(0, split),
+                metric: name.slice(split + 1),
+              });
+            },
+            getDataset: (as, request) =>
+              read(() => deps.catalog.getDataset(as, request)),
+          },
+          withHeaderMetrics(page.sections, header),
+          [applied.range, ...(applied.comparison ? [applied.comparison] : [])],
+          [],
+        );
+        const answer = await query({
+          dataset: header.dataset,
+          ...headerQuery(entity.dimension, label, dimensions),
+          input: {
+            ...input,
+            conditions: [
+              ...input.conditions,
+              ...pins
+                .filter(({ dataset }) => dataset === header.dataset)
+                .map(({ condition }) => ({ expr: condition })),
+            ],
+          },
+        });
+        const { fields, records } = answer.result;
+        const shown = (alias: string) => {
+          const values = new Set(
+            records.map((row) => headerValue(row[fields.indexOf(alias)])),
+          );
+          const tag = answer.masked_fields?.find(
+            ({ field }) => field === alias,
+          )?.tag;
+          const [first = ""] = values;
+          const value = values.size > 1 ? "several" : first || "none";
+          return tag === undefined
+            ? value
+            : `${value} (masked for you by the policy tag ${headerValue(tag)})`;
+        };
+        // No row says nothing of the entity: the reader may not see it.
+        const said = (dimension: string, words: string) =>
+          records.length === 0
+            ? ""
+            : `${words}: ${shown(`value_${String(dimensions.indexOf(dimension))}`)}.`;
+        const measured = async (fact: { metric: string; dataset: string }) => {
+          try {
+            return headerValue(await value(fact, applied.range));
+          } catch (error) {
+            if (refusedBlock(error)) return "not visible to you";
+            if (notShown(error)) return "not available right now";
+            throw error;
+          }
+        };
+        const words = await mapReads(header.facts, async (fact) =>
+          "dimension" in fact
+            ? said(fact.dimension, headerValue(fact.label))
+            : `${headerValue(fact.label ?? fact.metric)}: ${await measured(fact)}.`,
+        );
+        if (header.status !== undefined)
+          words.unshift(said(header.status, "Status"));
+        // A title names one entity: a masked name, or two of them, is none.
+        const names = new Set(
+          label === null ||
+            answer.masked_fields?.some(({ field }) => field === "entity_name")
+            ? []
+            : records.map((row) =>
+                headerValue(row[fields.indexOf("entity_name")]),
+              ),
+        );
+        const [name = ""] = names.size === 1 ? names : [];
+        return {
+          ...(name !== "" && { name }),
+          facts: words.filter((each) => each !== "").join(" "),
+        };
+      } catch (error) {
+        if (notShown(error)) return {};
         throw error;
       }
     }
@@ -2308,9 +2809,14 @@ export function createPageMarkdown(deps: Deps) {
             ),
           ),
         );
+    const top = await headerText().then(
+      (text) => ({ text }),
+      (error: unknown) => ({ error }),
+    );
     if (settled !== null) await Promise.all(settled.flat());
     // Every block has its answers: what the read still runs, nothing reads.
     shared?.stop();
+    if ("error" in top) throw top.error;
     const pageHint = await keptHint(page.hint);
     const sections = [];
     for (const [at, section] of page.sections.entries()) {
@@ -2331,25 +2837,37 @@ export function createPageMarkdown(deps: Deps) {
           blocks,
         });
     }
-    const dates = pageDates(page);
+    const dates = pageDates(shown, top.text.facts ? page : undefined);
     const words = [
-      ...(dates !== undefined
-        ? [`${dates}.`]
-        : [
-            `Period: ${applied.range.start} to ${applied.range.end}.`,
-            `Compare: ${applied.compare.replaceAll("_", " ")}.`,
-          ]),
+      ...(dates?.map((line) => `${line}.`) ?? [
+        `Period: ${applied.range.start} to ${applied.range.end}.`,
+        `Compare: ${applied.compare.replaceAll("_", " ")}.`,
+      ]),
       ...(applied.currency ? [`Currency: ${applied.currency}.`] : []),
       ...Object.entries(applied.dimensions)
         .filter(([, values]) => values.length)
-        .map(([name, values]) => `${name}: ${values.join(", ")}.`),
+        .map(([name, values]) => {
+          const field = page.filter_definitions?.find(
+            (entry) => entry.name === name,
+          )?.dimension;
+          return `${name}: ${values.map((value) => (field === undefined ? value : shownAs(value, field))).join(", ")}.`;
+        }),
       ...(entity ? [`${entity.name}: ${parameter ?? entity.value}.`] : []),
     ].join(" ");
     const markdown = renderPageMarkdown(
-      { title: page.title, subtitle: page.subtitle, hint: pageHint },
+      {
+        title:
+          top.text.name === undefined
+            ? page.title
+            : `${page.title}: ${top.text.name}`,
+        ...(top.text.facts !== undefined && { facts: top.text.facts }),
+        subtitle: page.subtitle,
+        hint: pageHint,
+      },
       words,
       sections,
       metrics,
+      stored,
     );
     if (anonymous) {
       const length = Buffer.byteLength(markdown);

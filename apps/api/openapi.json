@@ -2296,6 +2296,9 @@
                 "dimension": {
                   "type": "string"
                 },
+                "field": {
+                  "type": "string"
+                },
                 "metric": {
                   "type": "string"
                 },
@@ -4901,6 +4904,7 @@
               "pages.export_not_yet",
               "pages.filter_needed",
               "pages.grain_not_offered",
+              "pages.split_not_offered",
               "policy_tags.lineage_untagged",
               "private_key_refused",
               "query_sql_too_large",
@@ -22730,6 +22734,13 @@
                     },
                     "name": {
                       "type": "string"
+                    },
+                    "period_dimensions": {
+                      "items": {
+                        "pattern": "^[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)?$",
+                        "type": "string"
+                      },
+                      "type": "array"
                     },
                     "relationships": {
                       "items": {
@@ -43547,6 +43558,58 @@
                       },
                       "type": "array"
                     },
+                    "header": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "dataset": {
+                          "type": "string"
+                        },
+                        "facts": {
+                          "items": {
+                            "anyOf": [
+                              {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "dimension": {
+                                    "type": "string"
+                                  },
+                                  "label": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": ["dimension"],
+                                "type": "object"
+                              },
+                              {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "dataset": {
+                                    "type": "string"
+                                  },
+                                  "follows_period": {
+                                    "type": "boolean"
+                                  },
+                                  "label": {
+                                    "type": "string"
+                                  },
+                                  "metric": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": ["metric", "dataset"],
+                                "type": "object"
+                              }
+                            ]
+                          },
+                          "type": "array"
+                        },
+                        "status": {
+                          "type": "string"
+                        }
+                      },
+                      "required": ["dataset", "facts"],
+                      "type": "object"
+                    },
                     "hint": {
                       "type": "string"
                     },
@@ -43563,6 +43626,19 @@
                     "layout": {
                       "const": "fill",
                       "type": "string"
+                    },
+                    "list": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "path": {
+                          "type": "string"
+                        },
+                        "title": {
+                          "type": "string"
+                        }
+                      },
+                      "required": ["path", "title"],
+                      "type": "object"
                     },
                     "metric_descriptors": {
                       "additionalProperties": false,
@@ -43839,6 +43915,31 @@
                     },
                     "title": {
                       "type": "string"
+                    },
+                    "value_names": {
+                      "additionalProperties": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "key": {
+                            "const": true,
+                            "type": "boolean"
+                          },
+                          "names": {
+                            "additionalProperties": {
+                              "type": "string"
+                            },
+                            "propertyNames": {
+                              "type": "string"
+                            },
+                            "type": "object"
+                          }
+                        },
+                        "type": "object"
+                      },
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "type": "object"
                     }
                   },
                   "required": [
@@ -52281,6 +52382,31 @@
                         }
                       },
                       "required": ["enabled", "sections", "links"],
+                      "type": "object"
+                    },
+                    "value_names": {
+                      "additionalProperties": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "key": {
+                            "const": true,
+                            "type": "boolean"
+                          },
+                          "names": {
+                            "additionalProperties": {
+                              "type": "string"
+                            },
+                            "propertyNames": {
+                              "type": "string"
+                            },
+                            "type": "object"
+                          }
+                        },
+                        "type": "object"
+                      },
+                      "propertyNames": {
+                        "type": "string"
+                      },
                       "type": "object"
                     }
                   },

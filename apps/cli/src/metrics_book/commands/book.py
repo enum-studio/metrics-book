@@ -8,6 +8,7 @@ import typer
 from metrics_book.commands import JsonOption, project_unusable
 from metrics_book.output import codes
 from metrics_book.output.result import Result, emit, refusing
+from metrics_book.page_plan import waterfall_terms
 from metrics_book.project import ProjectError, find_root, parse_yaml
 from metrics_book.project.pages import load_pages, load_shell
 from metrics_book.semantic_rules.aml import AmlField, read_repo
@@ -45,6 +46,9 @@ def named_metrics(value: object) -> set[str]:
             elif key in ("metrics", "columns") and isinstance(item, list):
                 found |= {name for name in item if isinstance(name, str)}
                 found |= named_metrics(item)
+            elif key == "waterfall" and isinstance(item, dict):
+                for term in waterfall_terms(item):
+                    found.add(term["metric"] if isinstance(term, dict) else term)
             elif key == "settings":
                 continue
             else:

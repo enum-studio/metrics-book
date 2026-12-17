@@ -7,24 +7,23 @@ when someone reads the page. This module follows the same rules over the
 page file, so `mb check` refuses the page before it is deployed.
 
 It counts what it can be sure of, never more: each tile and notice number
-merges with others of its dataset and date field as the planner merges them
-(by first screen or not), each trend metric is one query (its comparison
-window merges into it when no bucket holds dates of both, or every bucket
-that does lies wholly inside both), a sparkline is one query and its
-previous sparkline a second unless the page's default comparison is a prior
-year less than a year back (a week bucket never holds dates of both then),
-each statement label is its own query, a table is one query per dataset it
-reads and one more per dataset its Total row covers (a Total of the shown
-rows, `totals: rows`, needs their keys, so the browser reads it after the
-read and the read plans none of it), a
-profit and loss statement's line totals merge like tile numbers and its
-columns are one query per dataset and date field, and guide figures are left
-out. A dataset with row rules merges only within one period on the server,
-a trend's comparison that shares part of a bucket with its period is its
-own query,
-and a year to date read in the last days of a year keeps its sparkline
-windows apart, so a page can need more queries than counted here;
-`mb pages plan` against a running stack gives the exact plan.
+merges with others of its dataset and date field as the planner merges them (by
+first screen or not), each trend metric is one query (its comparison window
+merges into it when no bucket holds dates of both, or every bucket that does
+lies wholly inside both), a sparkline is one query and its previous sparkline a
+second unless the page's default comparison is a prior year less than a year
+back (a week bucket never holds dates of both then), an entity page's top reads
+the entity in one query and its header's metrics as tile numbers of the first
+block, each statement label is its own query, a table is one query per dataset
+it reads and one more per dataset its Total row covers (a Total of the shown
+rows, `totals: rows`, needs their keys, so the browser reads it after the read
+and the read plans none of it), a profit and loss statement's line totals merge
+like tile numbers and its columns are one query per dataset and date field, and
+guide figures are left out. A dataset with row rules merges only within one
+period on the server, a trend's comparison that shares part of a bucket with
+its period is its own query, and a year to date read in the last days of a year
+keeps its sparkline windows apart, so a page can need more queries than counted
+here; `mb pages plan` against a running stack gives the exact plan.
 `apps/api/src/services/page-plan-cases.json` holds the cases both sides must
 count alike.
 """
@@ -32,6 +31,8 @@ count alike.
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
+
+from metrics_book.project.table_splits import split_tables
 
 MAX_PAGE_QUERIES = 40
 FIRST_SCREEN_BLOCKS = 4
@@ -63,6 +64,7 @@ def plan_page(
     compare: str,
     period: str,
     entity: bool,
+    header: Sequence[object] | None = None,
 ) -> list[PlannedQuery]:
     """The page's planned queries, top of the page first.
 
@@ -70,7 +72,8 @@ def plan_page(
     values date field (None when it has none), `table_planned` whether the
     read plans a table (a dataset holds its rows and no record key changes
     its query), `compare` and `period` the shell's default comparison and
-    period, and `entity` whether the page is for one entity.
+    period, `entity` whether the page is for one entity, and `header` the
+    metrics its top shows, None when it reads nothing there.
     """
     sparklines = sparkline_queries(compare, period)
     own: list[PlannedQuery] = []
@@ -85,6 +88,13 @@ def plan_page(
         return [each for each in found if each is not None]
 
     priority = 0
+    if header is not None:
+        priority = 1
+        own.append(PlannedQuery(0, ("header",)))
+        for metric in refs(list(header)):
+            field = date(metric)
+            if field is not None:
+                scalar(metric, field, 0, "header")
     for i, section in enumerate(sections):
         for j, entry in enumerate(section.get("blocks", [])):
             block = f"{i}.{j}"
@@ -114,6 +124,14 @@ def plan_page(
                     field = None if noticed is None else date(noticed)
                     if noticed is not None and field is not None:
                         scalar(noticed, field, at, block)
+                elif kind == "waterfall":
+                    for term in waterfall_terms(inputs):
+                        waterfall_metric = ref(term)
+                        if (
+                            waterfall_metric is not None
+                            and (field := date(waterfall_metric)) is not None
+                        ):
+                            scalar(waterfall_metric, field, at, block)
                 elif kind == "profit_and_loss":
                     columns: set[tuple[str, str]] = set()
                     for metric in statement_refs(inputs.get("lines"), ref):
@@ -123,10 +141,13 @@ def plan_page(
                         scalar(metric, field, at, block)
                         columns.add((metric.dataset, field))
                     own.extend(PlannedQuery(at, (block,)) for _ in columns)
-                elif kind == "table" and table_planned(inputs):
+                elif kind == "table" and table_planned(split_tables(inputs)[0]):
+                    # A read asks for the split its table opens on alone.
                     own.extend(
                         PlannedQuery(at, (block,))
-                        for _ in range(table_queries(inputs, ref))
+                        for _ in range(
+                            table_queries(inputs, ref, comparing=compare != "none")
+                        )
                     )
                 elif kind == "statement" and entity and "label" in inputs:
                     own.append(PlannedQuery(at, (block,)))
@@ -153,19 +174,52 @@ def sparkline_queries(compare: str, period: str) -> int:
 
 
 def table_queries(
-    inputs: Mapping[str, Any], ref: Callable[[object], MetricRef | None]
+    inputs: Mapping[str, Any],
+    ref: Callable[[object], MetricRef | None],
+    *,
+    comparing: bool = False,
 ) -> int:
     """One query per dataset a table reads, its main one included, and with
-    `totals: true` one more per dataset that answers a metric column. A Total
-    of the shown rows (`totals: rows`) is read after the rows, outside the
-    page read, so it adds none here."""
+    `totals: true` one more per dataset that answers a metric column. A dataset
+    with a column that shows its change reads the comparison period too, rows
+    and Total. A Total of the shown rows (`totals: rows`) is read after the
+    rows, outside the page read, so it adds none here."""
     columns = inputs.get("columns")
     found = [ref(each) for each in columns] if isinstance(columns, list) else []
     answering = {metric.dataset for metric in found if metric is not None}
     named = inputs.get("dataset")
     reading = answering | ({named} if isinstance(named, str) else set())
-    totals = len(answering) if inputs.get("totals") is True else 0
-    return max(1, len(reading)) + totals
+    changing = {
+        metric.dataset
+        for each in (columns if comparing and isinstance(columns, list) else [])
+        if isinstance(each, Mapping) and "change" in each
+        for metric in [ref(each)]
+        if metric is not None
+    }
+    totals = len(answering) + len(changing) if inputs.get("totals") is True else 0
+    # The dataset that decides the rows says which groups the comparison had.
+    main = (
+        named
+        if isinstance(named, str)
+        else next((metric.dataset for metric in found if metric is not None), None)
+    )
+    compared = changing | ({main} & answering if changing else set())
+    return max(1, len(reading)) + len(compared) + totals
+
+
+def waterfall_terms(inputs: Mapping[str, Any]) -> list[Any]:
+    """The opening, closing and movement inputs, before or after catalog resolution."""
+    terms = [inputs["count"]]
+    if "start" in inputs:
+        terms.append(inputs["start"])
+    for step in inputs["steps"]:
+        if isinstance(step, dict) and "terms" in step:
+            terms.extend(step["terms"])
+        elif isinstance(step, dict) and "sum" in step:
+            terms.extend(step["sum"])
+        else:
+            terms.append(step)
+    return terms
 
 
 def statement_refs(

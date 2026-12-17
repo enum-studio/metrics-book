@@ -3340,6 +3340,7 @@ export interface components {
       splits: {
         budgeted: boolean;
         dimension: string;
+        field?: string;
         metric: string;
         rows: {
           full_target: string | null;
@@ -4145,6 +4146,7 @@ export interface components {
         | "pages.export_not_yet"
         | "pages.filter_needed"
         | "pages.grain_not_offered"
+        | "pages.split_not_offered"
         | "policy_tags.lineage_untagged"
         | "private_key_refused"
         | "query_sql_too_large"
@@ -12700,6 +12702,7 @@ export interface operations {
               summary: string;
             }[];
             name: string;
+            period_dimensions?: string[];
             relationships: {
               active: boolean;
               /** @enum {string} */
@@ -23494,12 +23497,32 @@ export interface operations {
               show?: "always";
             }[];
             filters: string[];
+            header?: {
+              dataset: string;
+              facts: (
+                | {
+                    dimension: string;
+                    label?: string;
+                  }
+                | {
+                    dataset: string;
+                    follows_period?: boolean;
+                    label?: string;
+                    metric: string;
+                  }
+              )[];
+              status?: string;
+            };
             hint?: string;
             /** @enum {string} */
             kind: "dashboard" | "guide";
             labels?: string[];
             /** @constant */
             layout?: "fill";
+            list?: {
+              path: string;
+              title: string;
+            };
             metric_descriptors?: {
               items: {
                 [key: string]: {
@@ -23565,6 +23588,15 @@ export interface operations {
             }[];
             subtitle: string;
             title: string;
+            value_names?: {
+              [key: string]: {
+                /** @constant */
+                key?: true;
+                names?: {
+                  [key: string]: string;
+                };
+              };
+            };
           };
         };
       };
@@ -28065,6 +28097,15 @@ export interface operations {
                   | "settings"
                   | "admin"
                 )[];
+              };
+            };
+            value_names?: {
+              [key: string]: {
+                /** @constant */
+                key?: true;
+                names?: {
+                  [key: string]: string;
+                };
               };
             };
           };

@@ -1,4 +1,5 @@
 import { queryOptions, useQuery } from "@tanstack/react-query";
+import { valueName, type ValueNames } from "@metrics-book/charts";
 import { entitiesAql } from "@metrics-book/charts/page-queries";
 import { runQuery, type Page } from "./data";
 import { entityPagePath, keySegment, type QueryInput } from "./filters";
@@ -7,6 +8,10 @@ import { entityPagePath, keySegment, type QueryInput } from "./filters";
 export type EntityParameter = NonNullable<Page["parameter"]>;
 /** One entity: the stable key its address carries, and the name people read. */
 export type Entity = { key: string; name: string };
+
+/** The field an entity's name is a value of. */
+export const entityNameField = ({ dimension, choices }: EntityParameter) =>
+  choices?.label ?? dimension;
 
 /** An entity page, or one of its tabs, at the entity with this key. */
 export const withEntity = (path: string, name: string, key: string) =>
@@ -107,12 +112,20 @@ export const entityQuery = (parameter: EntityParameter, key: string) =>
     { field: parameter.dimension, operator: "is", values: [key] },
   ]);
 
+/** The field an entity's shown text is read from: its key's, where it has no name or a masked one. */
+export const shownField = (
+  parameter: EntityParameter,
+  { key, name }: { key: string; name: string },
+): string => (name === key ? parameter.dimension : entityNameField(parameter));
+
 /**
  * The open entity's name, from what this tab has read; undefined until it has,
  * and the key where it has no name to show. The switcher asks for it.
  */
 export function useEntityName(
   parameter: Page["parameter"],
+  /** The page's own names: a print and a preview read no shell. */
+  names: ValueNames,
 ): string | undefined {
   const { data, isPending } = useQuery({
     ...entityQuery(
@@ -122,5 +135,12 @@ export function useEntityName(
     enabled: false,
   });
   if (parameter?.choices !== undefined && isPending) return undefined;
-  return data?.entities[0]?.name ?? parameter?.value ?? "";
+  const name = data?.entities[0]?.name ?? parameter?.value ?? "";
+  return parameter == null
+    ? name
+    : valueName(
+        name,
+        shownField(parameter, { key: parameter.value, name }),
+        names,
+      );
 }
