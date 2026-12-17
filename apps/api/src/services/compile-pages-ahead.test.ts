@@ -134,6 +134,8 @@ describe("the compile ahead", () => {
           getMetric: () =>
             Promise.resolve({ values: { date: "orders.ordered_at" } }),
           pageMetricDescriptors: () => Promise.resolve({}),
+          pageDescriptions: () =>
+            Promise.resolve({ metrics: {}, dimensions: {} }),
           catalogTree: () => Promise.reject(new Error("not read here")),
           tableSchema: () => Promise.reject(new Error("not read here")),
         }),
@@ -219,6 +221,8 @@ describe("the compile ahead", () => {
                   },
                 }),
           pageMetricDescriptors: () => Promise.resolve({}),
+          pageDescriptions: () =>
+            Promise.resolve({ metrics: {}, dimensions: {} }),
           catalogTree: () => Promise.reject(new Error("not read here")),
           tableSchema: () => Promise.reject(new Error("not read here")),
         }),

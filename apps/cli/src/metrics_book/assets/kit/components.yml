@@ -10,7 +10,7 @@
 # better or worse, on a change; data-status, better, warning or worse, on a
 # status; data-label, the column's name, on a table cell).
 # A look setting a token carries reaches the component by itself.
-version: 0.5.0
+version: 0.5.1
 components:
   - name: pane
     title: Pane

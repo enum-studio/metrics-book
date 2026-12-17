@@ -1,4 +1,5 @@
 import { useMemo } from "react";
+import { Explained, type Meaning } from "../../../shell/explained";
 import { numeric, type MapPoint } from "../../../charts/map-layout";
 
 /** The lowest and highest value a place may have; null where the reader set no limit. */
@@ -11,6 +12,7 @@ export type Limit = readonly [number | null, number | null];
  */
 export function Range({
   name,
+  meaning,
   values,
   failed,
   text,
@@ -18,6 +20,7 @@ export function Range({
   onChoose,
 }: {
   name: string;
+  meaning?: Meaning;
   values: ReadonlyMap<string, MapPoint["value"]> | undefined;
   /** The metric could not be read, so it leaves nothing out. */
   failed: boolean;
@@ -67,7 +70,11 @@ export function Range({
   );
   return (
     <div className="city-limit" data-on={chosen ? "" : undefined}>
-      <span>{name}</span>
+      <span>
+        <Explained alone meaning={meaning}>
+          {name}
+        </Explained>
+      </span>
       <output>
         {failed
           ? "Did not load"

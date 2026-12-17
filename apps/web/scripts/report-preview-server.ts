@@ -102,6 +102,29 @@ ${filler("Filler A", 30)}${trend("Trend one")}${filler("Filler B", 12)}${pivot("
               label: Net sales
 `,
     );
+    // A dimension-only table reads the sample orders regardless of today's
+    // date. The introductory text leaves the table to span several sheets.
+    writeFileSync(
+      join(folder, "pages/dashboard_print_probe.yml"),
+      `page: Dashboard print probe
+exports:
+  - pdf
+sections:
+${filler("Dashboard introduction", 100)}${filler("Order history", 65)}  - title: Order details
+    blocks:
+      - table:
+          dataset: ecommerce_sales
+          rows: fct_orders_base__orders.order
+          sort: fct_orders_base__orders.order
+          direction: asc
+          page_size: 120
+          search: true
+          csv: true
+          columns:
+            - dimension: order_created_date
+              label: Ordered on
+`,
+    );
     // A statement without a label prints the key its page was opened for.
     mkdirSync(join(folder, "pages/key_probe"), { recursive: true });
     writeFileSync(

@@ -24,7 +24,11 @@ vi.mock("../api/client", async (importOriginal) => {
     ...original,
     api: original.createApi({
       baseUrl: "http://api.test",
-      fetch: (request) => fetch(request),
+      // The goals name metrics; the catalog's list explains them.
+      fetch: (request) =>
+        request.url.endsWith("/api/v1/catalog/tree")
+          ? Promise.resolve(Response.json({ domains: [] }))
+          : fetch(request),
     }),
   };
 });

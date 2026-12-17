@@ -13,6 +13,7 @@ import {
   compareTableKeys,
   figureMetric,
   partNames,
+  qualifiedField,
   tableLabel,
   tableRecordKey,
   tableSortColumn,
@@ -26,6 +27,7 @@ import {
 import { brandQuery } from "../../../shell/brand";
 import { MASKED_VALUE, maskedValueTitle } from "../../../shell/policy-tags";
 import { DataRow, DataTable, type Column } from "../../../shell/data-table";
+import { Explained } from "../../../shell/explained";
 import { LINK_CARD_TARGET } from "../../../shell/link-card";
 import { Loading } from "../../../shell/states";
 import { StatusChip } from "../../../shell/status-chip";
@@ -59,10 +61,12 @@ import {
   type TableRow,
   rowFilters,
 } from "./data";
+import { useMeanings } from "../../meanings";
 import { partSource, useBlockRead } from "../../page-read";
 import {
   isEmptyValue,
   isZero,
+  usePdfLayout,
   usePrintMode,
   useReportEmpty,
 } from "../../print-mode";
@@ -89,10 +93,12 @@ export default function Table(props: BlockProps) {
   const page = usePageDefinition();
   const viewer = usePageViewer(true);
   const descriptors = usePageMetricDescriptors(viewer);
+  const meanings = useMeanings(viewer);
   const privateViewer =
     viewer == null || viewer === "anonymous" ? null : viewer;
   // A page drawn as a printed document: the table prints as a table, whole and in order.
   const print = usePrintMode();
+  const pdf = usePdfLayout();
   const person = useQuery({ ...accountQueryReference, enabled: false });
   const brand = useQuery(brandQuery);
   const declared = columnsOf(inputs).filter(
@@ -147,6 +153,21 @@ export default function Table(props: BlockProps) {
         readable(metric),
       column,
     );
+  };
+  // The box gives the governed name, never the page's own heading, and the
+  // first column explains the field it shows.
+  const meaningOf = (column: TableColumn, index: number) => {
+    const shown =
+      index === 0 && shownLabel !== undefined ? shownLabel : column.name;
+    return column.kind === "metric"
+      ? meanings.metric(
+          column.dataset,
+          figureMetric(column.name),
+          readable(figureMetric(column.name)),
+        )
+      : column.kind === "dimension"
+        ? meanings.dimension(qualifiedField(inputs.rows, shown), label(shown))
+        : undefined;
   };
   // A column withheld from this reader has no value to sort by.
   const withheld = (column: TableColumn | undefined) =>
@@ -301,7 +322,11 @@ export default function Table(props: BlockProps) {
   const size = typeof inputs.page_size === "number" ? inputs.page_size : 50;
   const last = Math.max(0, Math.ceil(sorted.length / size) - 1);
   const current = Math.min(pageNumber, last);
-  const pageRows = sorted.slice(current * size, (current + 1) * size);
+  const rowCount =
+    selected.length === 1 ? "1 row" : `${String(selected.length)} rows`;
+  const pageCount = `Page ${String(current + 1)} of ${String(last + 1)} · ${rowCount}`;
+  const offset = current * size;
+  const pageRows = sorted.slice(offset, offset + size);
   const keys = (
     sort.startsWith("record:") || print !== null ? selected : pageRows
   ).map((row) => text(row[key]));
@@ -348,7 +373,7 @@ export default function Table(props: BlockProps) {
     print !== null
       ? byRecord
       : sort.startsWith("record:")
-        ? byRecord.slice(current * size, (current + 1) * size)
+        ? byRecord.slice(offset, offset + size)
         : pageRows;
   const actions =
     privateViewer === null
@@ -560,6 +585,18 @@ export default function Table(props: BlockProps) {
   // with `totals: rows`, over the rows the table read, whatever the search.
   // Only a metric column has one; a text or date metric's is empty.
   const { totals, totalsOf, totalsMissing } = answer.data;
+  const missingTotalNote = totalsMissing !== undefined && (
+    <p className="text-meta text-ink-secondary" data-table-total-missing>
+      {totalsMissing}
+    </p>
+  );
+  const cappedNote = answer.data.capped && (
+    <p className="text-meta text-ink-secondary" data-table-capped>
+      The public demo shows {ANONYMOUS_TABLE_ROWS.toLocaleString()} of these
+      rows, and counts and search cover only those. Narrow the period or a
+      filter to see the rest.
+    </p>
+  );
   const total = (column: TableColumn, index: number) => {
     if (index === 0) return tableTotalLabel(totalsOf);
     const value = column.kind === "metric" ? totals?.[column.name] : null;
@@ -585,9 +622,26 @@ export default function Table(props: BlockProps) {
       <span className="block text-right tabular-nums">{formatted}</span>
     );
   };
-  if (print !== null) {
-    // Left out of the page once its section is; its rows are not drawn.
-    if (declared.length > 1 && printed.length === 1) return null;
+  const rowPage = (row: TableRow) =>
+    typeof inputs.link === "string"
+      ? linkedPage(inputs.link, text(row[key]))
+      : null;
+  const rowLink = (path: string, value: ReactNode, card = false) => (
+    <Link
+      className={card ? `link ${LINK_CARD_TARGET}` : "link"}
+      to="/pages/$"
+      params={{ _splat: path }}
+      search={(previous) => otherPageSearch(previous)}
+    >
+      {value}
+    </Link>
+  );
+  const loadingRecords = records.some((record) => record.isLoading);
+  if (print !== null || pdf) {
+    // A statement can omit a section with no values. An ordinary PDF keeps
+    // the same columns, rows and record reads as its interactive table.
+    if (print !== null && declared.length > 1 && printed.length === 1)
+      return null;
     // A date reads on one line: a break at its hyphens would split it.
     const kept = (column: TableColumn) =>
       column.bar
@@ -615,15 +669,23 @@ export default function Table(props: BlockProps) {
           </tr>
         </thead>
         <tbody>
-          {shown.map((row) => (
-            <tr key={text(row[key])}>
-              {printed.map((column) => (
-                <td key={column.name} className={kept(column)}>
-                  {cell(row, column, declared.indexOf(column))}
-                </td>
-              ))}
-            </tr>
-          ))}
+          {shown.map((row) => {
+            const path = print === null ? rowPage(row) : null;
+            return (
+              <tr key={text(row[key])}>
+                {printed.map((column, index) => {
+                  const value = cell(row, column, declared.indexOf(column));
+                  return (
+                    <td key={column.name} className={kept(column)}>
+                      {index === 0 && path !== null
+                        ? rowLink(path, value)
+                        : value}
+                    </td>
+                  );
+                })}
+              </tr>
+            );
+          })}
           {totals !== undefined && (
             <tr data-table-total className="font-semibold">
               {printed.map((column) => (
@@ -636,14 +698,20 @@ export default function Table(props: BlockProps) {
         </tbody>
       </table>
     );
-    return totalsMissing === undefined ? (
-      table
-    ) : (
+    return (
       <>
+        {print === null && missingTotalNote}
+        {print === null && cappedNote}
         {table}
-        <p className="text-meta text-ink-secondary" data-table-total-missing>
-          {totalsMissing}
-        </p>
+        {print !== null && missingTotalNote}
+        {print === null && loadingRecords && <Loading what="row records" />}
+        {print === null && (
+          <p className="text-meta text-ink-muted tabular-nums">
+            {last === 0
+              ? rowCount
+              : `Rows ${String(offset + 1)}–${String(offset + shown.length)} of ${String(selected.length)}`}
+          </p>
+        )}
       </>
     );
   }
@@ -697,18 +765,8 @@ export default function Table(props: BlockProps) {
           </div>
         )}
       </div>
-      {totalsMissing !== undefined && (
-        <p className="text-meta text-ink-secondary" data-table-total-missing>
-          {totalsMissing}
-        </p>
-      )}
-      {answer.data.capped && (
-        <p className="text-meta text-ink-secondary" data-table-capped>
-          The public demo shows {ANONYMOUS_TABLE_ROWS.toLocaleString()} of these
-          rows, and counts and search cover only those. Narrow the period or a
-          filter to see the rest.
-        </p>
-      )}
+      {missingTotalNote}
+      {cappedNote}
       {/* A table sorts by its headings, which a phone's cards hide. */}
       {!whole && (
         <label className="flex min-w-0 items-center gap-2 whitespace-nowrap sm:hidden">
@@ -750,8 +808,17 @@ export default function Table(props: BlockProps) {
         head={[
           ...declared.map((column, index): Column => {
             const name = sortName(column, index);
+            const meaning =
+              withheld(column) === undefined
+                ? meaningOf(column, index)
+                : undefined;
             return {
               label: heading(column, index),
+              card: meaning && (
+                <Explained alone meaning={meaning} note={about(column)}>
+                  {heading(column, index)}
+                </Explained>
+              ),
               className: column.bar
                 ? "whitespace-nowrap"
                 : column.kind === "metric" || column.show === "count"
@@ -772,7 +839,7 @@ export default function Table(props: BlockProps) {
                   </span>
                 ) : (
                   <button
-                    title={about(column)}
+                    title={meaning === undefined ? about(column) : undefined}
                     onClick={() => {
                       set({
                         sort: name,
@@ -782,7 +849,9 @@ export default function Table(props: BlockProps) {
                       });
                     }}
                   >
-                    {heading(column, index)}
+                    <Explained meaning={meaning} note={about(column)}>
+                      {heading(column, index)}
+                    </Explained>
                   </button>
                 ),
             };
@@ -791,27 +860,15 @@ export default function Table(props: BlockProps) {
         ]}
       >
         {shown.map((row) => {
-          const page =
-            typeof inputs.link === "string"
-              ? linkedPage(inputs.link, text(row[key]))
-              : null;
+          const page = rowPage(row);
           return (
             <DataRow
               key={text(row[key])}
               linked={page !== null}
               cells={declared.map((column, index) =>
-                index === 0 && page !== null ? (
-                  <Link
-                    className={`link ${LINK_CARD_TARGET}`}
-                    to="/pages/$"
-                    params={{ _splat: page }}
-                    search={(previous) => otherPageSearch(previous)}
-                  >
-                    {cell(row, column, index)}
-                  </Link>
-                ) : (
-                  cell(row, column, index)
-                ),
+                index === 0 && page !== null
+                  ? rowLink(page, cell(row, column, index), true)
+                  : cell(row, column, index),
               )}
               actions={
                 actions.length ? (
@@ -846,13 +903,11 @@ export default function Table(props: BlockProps) {
           />
         )}
       </DataTable>
-      {records.some((record) => record.isLoading) && (
-        <Loading what="row records" />
-      )}
+      {loadingRecords && <Loading what="row records" />}
       {/* One page needs no pager, only its count. */}
       {last === 0 ? (
         <p className="text-meta text-ink-muted tabular-nums">
-          {selected.length === 1 ? "1 row" : `${String(selected.length)} rows`}
+          {rowCount}
           {whole ? "" : columns}
         </p>
       ) : (
@@ -873,7 +928,7 @@ export default function Table(props: BlockProps) {
             </button>
           ))}
           <span className="ml-1 text-meta text-ink-muted tabular-nums">
-            Page {current + 1} of {last + 1} · {selected.length} rows
+            {pageCount}
             {whole ? "" : columns}
           </span>
         </div>

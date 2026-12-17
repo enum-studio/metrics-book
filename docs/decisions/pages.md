@@ -754,6 +754,32 @@ existing pages use `prose` freely and a project chooses its own house style.
 This stops being right if readers print pages as their main way of reading them,
 or if an export can carry notes of its own, such as a slide's speaker notes.
 
+## A name on a page says what it means
+
+A reader who points at a metric's or a dimension's name sees its governed name
+and one sentence (`apps/web/src/shell/explained.tsx`). The sentence is the
+catalog's, so a page never writes it again.
+
+- The page answer carries the sentences in `descriptions`, at most 64 metrics
+  and 64 dimensions, so pointing reads nothing. They follow the catalog's own
+  visibility and redaction for this reader and name that reader in `viewer`; a
+  name the reader may not see is left out as one that does not exist is.
+- A metric's own page gets the same for the fields it may be split by
+  (`split_by_descriptions`). The goals page and the guide blocks use the
+  catalog list the app already holds.
+- In a heading that sorts or a link, the click stays the control's. A name with
+  nothing else to do is a button of its own.
+- Nothing marks a name until the pointer is on it, then its colour changes: a
+  line under every heading of a page is noise. A brand may still ask for a line
+  under its tiles' names (`components.kpi_tiles.label`).
+- Opened by pointing, the text closes the moment the pointer leaves the name
+  and lets the pointer through, since it covers a table's first rows. A click,
+  a key or a held finger keeps it open.
+- A chart's legend is a drawing, so its names explain nothing.
+
+Stops being right when a page needs more than one sentence about a name: then
+it links to the metric's page instead.
+
 ## A number withheld from the reader
 
 A policy tag with `aggregates: deny` refuses every aggregate over its column
@@ -889,21 +915,24 @@ then a step needs more than a name.
 
 ## One block can fill the window
 
-`layout: fill` at the top of a page file lets one data app, a `custom` block,
-fill the window. The menu stays. One slim bar holds the title, the tabs, the
+`layout: fill` at the top of a page file lets one data app, a `custom` block, or
+one street map fill the window. The menu stays. One slim bar holds the title, the tabs, the
 filters and the page's buttons, and the block takes everything under it, from
 edge to edge. An app with a list, a search and profiles of its own is cramped as
 a box on a page, where the page scrolls around the app's own scroll. The option
 names the page's shape, not the block, so another kind of block that needs the
-window, such as a street map, can take the same one.
+window can take the same one.
 
 - **Such a page holds one section with one block, and nothing else.**
   `pages.fill_layout` refuses a second section or block, a kind of block that is
   not drawn from edge to edge, `kind: guide`, a section title, a hint on the
   section or the block, and a `width` other than full. Each of those needs a
-  place the window no longer has. A hint goes on the page. Only `custom` is
-  allowed so far: a kind joins the list with the work that draws it at this
-  size, and allowing one later breaks nothing.
+  place the window no longer has. A hint goes on the page. Only `custom` and
+  `map` are allowed so far: a kind joins the list with the work that draws it at
+  this size, and allowing one later breaks nothing.
+- **A map needs `places`,** or a script of its own in `draw`. Places give it streets and a list over them with a
+  search, filters and a CSV, so the page needs no table. The plain world map
+  has its choices and its list beside it, and would leave the window empty.
 - **`height` is the block's height where there is no window to fill:** a PDF, a
   PowerPoint, a preview, Present and a block added to a person's space. On the
   screen it counts for nothing. The exports are those of any page.
