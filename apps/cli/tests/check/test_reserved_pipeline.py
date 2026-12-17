@@ -88,3 +88,10 @@ def test_record_retirement_checks_a_nested_project(repository: Repository) -> No
     repository.commit()
     (finding,) = project_files.record_publish_findings(repository.root / "nested")
     assert finding["value"] == "raw_records.customer_note"
+
+
+def test_record_retirement_passes_before_the_first_commit(tmp_path: Path) -> None:
+    repository = Repository(tmp_path)
+    repository.write("records/customer_note.yml", "publish: true\n")
+
+    assert project_files.record_publish_findings(tmp_path) == []

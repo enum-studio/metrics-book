@@ -144,6 +144,12 @@ def pipeline_settings_findings(home: Path) -> list[dict[str, object]]:
 def record_publish_findings(home: Path) -> list[dict[str, object]]:
     if not any((parent / ".git").exists() for parent in (home, *home.parents)):
         return []
+    try:
+        git(home, "rev-parse", "--verify", "--quiet", "HEAD^{commit}")
+    except RefusalError:
+        # No commit yet, as mb init leaves a project when Git has no identity
+        # to commit as: nothing was ever published.
+        return []
     prefix = git(home, "rev-parse", "--show-prefix").decode().strip()
     folder = prefix + "records/"
     published: set[str] = set()
