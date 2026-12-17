@@ -42,6 +42,7 @@
 .city-map {
   position: relative;
   height: 26rem;
+  container: city-map / size;
 }
 .city:is([data-layout="beside"], [data-sheet]) .city-map {
   position: absolute;
@@ -211,13 +212,43 @@
 .city[data-layout="stacked"] .city-views {
   bottom: calc(var(--foot) + 118px);
 }
-/* Two fingers zoom where half a short block has no room for the buttons. */
-@media (pointer: coarse) and (max-height: 760px) {
+/* Half a low map has no room over the sheet for every button. Two fingers or
+   a wheel zoom as well, and the views fit in a row. */
+@media (pointer: coarse) {
+  @container city-map (max-height: 620px) {
+    .city[data-sheet] .city-zoom {
+      display: none;
+    }
+    .city[data-sheet] .city-views {
+      bottom: calc(var(--foot) + 28px);
+    }
+  }
+}
+@media (pointer: fine) {
+  @container city-map (max-height: 620px) {
+    .city[data-sheet] .city-views {
+      flex-direction: row;
+    }
+    .city[data-sheet] .city-views button + button {
+      border-top: 0;
+      border-inline-start: 1px solid var(--mb-border);
+    }
+  }
+}
+@container city-map (max-height: 440px) {
   .city[data-sheet] .city-zoom {
     display: none;
   }
   .city[data-sheet] .city-views {
+    flex-direction: row;
     bottom: calc(var(--foot) + 28px);
+  }
+  .city[data-sheet] .city-views button + button {
+    border-top: 0;
+    border-inline-start: 1px solid var(--mb-border);
+  }
+  .city[data-sheet] .city-missing {
+    right: 144px;
   }
 }
 

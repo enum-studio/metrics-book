@@ -24,7 +24,10 @@ import {
   streamedQueryResponse,
   withQueryResponse,
 } from "../http/query-response.js";
-import { pageMetricDescriptor } from "../services/catalog-shapes.js";
+import {
+  pageDescriptions,
+  pageMetricDescriptor,
+} from "../services/catalog-shapes.js";
 import { ServiceError } from "../services/service-error.js";
 import { pageDataFreshness } from "../services/page-freshness.js";
 import { uiSchema } from "../services/ui.js";
@@ -163,6 +166,13 @@ const pageAnswer = z.object({
       items: z.record(z.string(), pageMetricDescriptor),
     })
     .optional(),
+  /**
+   * What the metrics (`dataset.metric`) and dimensions (`model.field`) the
+   * page shows by name mean, a sentence each, as the catalog shows them to
+   * this viewer. One the viewer may not see, or that has no description, is
+   * left out.
+   */
+  descriptions: pageDescriptions.extend({ viewer: z.string() }).optional(),
   actions: z.array(action).optional(),
   record_types: z
     .array(
@@ -215,7 +225,9 @@ const pageAnswer = z.object({
   /** Computed by mb build for a guide. */
   reading_minutes: z.number().optional(),
   /**
-   * The page's filters, each as the page offers it. `show: always` keeps a
+   * The page's filters and the shell's calendar definitions, in shell order.
+   * Only names in `filters` accept reader input. A hidden period or comparison
+   * supplies its default when there is no visible one. `show: always` keeps a
    * dimension on the bar with no value. `needed` is one the page reads nothing
    * without: pass one value, or one or more for `several`; query its
    * `dimension` on `choices.dataset` for the values.

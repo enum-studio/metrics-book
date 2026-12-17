@@ -138,6 +138,7 @@ Sections and blocks appear in file order. A section has a `blocks` list and can 
   ```
 
 - A reader can open the rows behind a number on a Page: with the small rows button on a tile, or with a click on a point of a trend or a number in a table or pivot. A table row that links to an entity Page keeps its link. The panel shows the same filters and period, a count and a CSV download, and says so when the rows do not add up to the number. It needs no setup. Its columns are the row's key, its date, the value, what the row belongs to, then the fields the model shows, in the order its file lists them. Put the fields that matter most first: the panel shows the first eight and the CSV all of them. A model needs one `primary_key: true` dimension for its rows to be listed.
+- A metric or dimension explains itself. Its name in a table or pivot heading, a profit and loss line, a tile, a trend's buttons or a map's metric menu opens a small box with the governed name and one sentence: the first sentence of the metric's Definition, or the dimension's description. It opens on hover and on keyboard focus. On a phone a tap opens it where the name does nothing else, holding a heading or a button opens it, and a name that links, such as a tile's or a profit and loss line's, opens the metric's page. Nothing marks the name: it changes colour while the pointer is on it. A name without a description opens nothing. Write the description once in the semantic layer, never on the Page. A reader gets it only for what their catalog shows them.
 - To explain a number, write a `hint:` on the Page (on a report with `about:` it opens in the panel at the title), on a section with a title, or on a `kpi_tiles`, `trend`, `table`, `pivot`, `map`, `profit_and_loss` or `custom` block. The reader sees a small (?) beside the title, and the text opens on hover, focus or a tap. It takes the same Markdown as `prose`, with `[[metric]]` and term links, and at most 400 characters. An agent reads every hint: `get_page` and the Markdown export print it as a quote under what it explains. A PDF, a PowerPoint, a preview and Present leave it out, since nobody can open it there. A reader who may not see a metric the hint links gets the Page without that hint.
 
   ```yaml
@@ -381,6 +382,26 @@ The map opens on the first place, and a picker flies to the others. When the pag
 The heatmap goes from yellow through orange to red. Red is the busiest area of the whole map at the zoom you are at, also when that area is off the screen, and every other area is coloured against it. An area grows warmer with the values in it and with how many points stand close together. A point weighs the square root of its value, so one very large point does not hide the rest. Under a metric without numbers the heat stays faint.
 
 Beside the map, or in a sheet over it on a phone, a list shows the points in the area on screen and changes as the reader pans and zooms. On a phone, a finger on the list or an open point first raises the sheet, and then scrolls what it holds. The reader can search it by name, choose a category, sort it by any of the block's metrics, and set a lowest and highest value for each. Opening a point shows its numbers and, with `link`, the linked page's own blocks in the same panel. The button in its top right corner opens the map in full screen; the same button or Escape brings the page back. A browser without WebGL 2 shows the plain map instead.
+
+To make the whole Page a map, set `layout: fill` on it and give it the map as its one block:
+
+```yaml
+page: Store map
+layout: fill
+filters: [period, {name: country, show: always}]
+sections:
+  - blocks:
+      - map:
+          points: stores.location_id
+          latitude: stores.latitude
+          longitude: stores.longitude
+          metrics: [number_of_store_visits]
+          places:
+            - name: Lisbon
+              bounds: {west: -9.25, south: 38.68, east: -9.08, north: 38.80}
+```
+
+The map then fills the window beside the menu, under one slim bar with the title, the filters and the Page's buttons. Its list already has a search, the filters by value and the CSV, so such a Page rarely needs a table. `mb check` refuses a map with neither `places` nor a `draw` script, and anything beside the map, with `pages.fill_layout`. A PDF, a PowerPoint and Present draw the map as on any Page.
 
 Set `image` to show a small photo of each point in the list:
 
