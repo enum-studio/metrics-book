@@ -393,7 +393,10 @@ const page = z
           .array(
             z.union([
               z.strictObject({ dimension: fieldName, label: name }),
-              metric.extend({ label: name.optional() }),
+              metric.extend({
+                label: name.optional(),
+                follows_period: z.boolean().optional(),
+              }),
             ]),
           )
           .max(6),

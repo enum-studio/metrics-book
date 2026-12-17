@@ -388,7 +388,12 @@ export const HEADER_BLOCK = "header";
 /** One fact of an entity page's header: a dimension of the entity, or a metric read for it. */
 export type HeaderFact =
   | { dimension: string; label?: string }
-  | { metric: string; dataset: string; label?: string };
+  | {
+      metric: string;
+      dataset: string;
+      label?: string;
+      follows_period?: boolean;
+    };
 
 /** An entity page's `header`: one dimension drawn as a chip, and the facts beside it. */
 export type PageHeader = {
@@ -1085,12 +1090,17 @@ export const pageDates = (
     filter_definitions?: readonly { kind: string; name: string }[] | undefined;
   },
 ): readonly string[] | undefined => {
-  // A dated header fact can be the only figure following the period. The
-  // shell also sends calendar defaults for selectors the page does not offer.
+  // An excluded block can keep the selector visible for another format.
+  // Only older catalogs need the selector as a fallback for a header metric.
   if (
-    page?.header?.facts.some((fact) => "metric" in fact) &&
-    page.filter_definitions?.some(
-      ({ kind, name }) => kind === "period" && page.filters.includes(name),
+    page?.header?.facts.some(
+      (fact) =>
+        "metric" in fact &&
+        (fact.follows_period ??
+          page.filter_definitions?.some(
+            ({ kind, name }) =>
+              kind === "period" && page.filters.includes(name),
+          )),
     )
   )
     return undefined;

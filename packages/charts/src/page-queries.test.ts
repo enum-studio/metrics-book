@@ -89,6 +89,16 @@ describe("page block queries", () => {
       },
     };
     expect(pageDates([table], page)).toBeUndefined();
+    const header = (follows_period: boolean) => ({
+      dataset: "shop",
+      facts: [{ dataset: "shop", metric: "sales", follows_period }],
+    });
+    expect(pageDates([table], { ...page, header: header(false) })).toEqual([
+      "All dates",
+    ]);
+    expect(
+      pageDates([table], { ...page, header: header(true), filters: [] }),
+    ).toBeUndefined();
     expect(pageDates([table], { ...page, filters: [] })).toEqual(["All dates"]);
     expect(
       pageDates([table], {

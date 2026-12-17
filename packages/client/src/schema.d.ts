@@ -23504,6 +23504,7 @@ export interface operations {
                   }
                 | {
                     dataset: string;
+                    follows_period?: boolean;
                     label?: string;
                     metric: string;
                   }

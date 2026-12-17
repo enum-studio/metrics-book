@@ -272,7 +272,10 @@ const pageAnswer = z.object({
       facts: z.array(
         z.union([
           z.object({ dimension: z.string(), label: z.string().optional() }),
-          metric.extend({ label: z.string().optional() }),
+          metric.extend({
+            label: z.string().optional(),
+            follows_period: z.boolean().optional(),
+          }),
         ]),
       ),
     })

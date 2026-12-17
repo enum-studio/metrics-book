@@ -460,6 +460,10 @@ it("keeps an entity page's header, and refuses one on any other page or of seven
       { ...familyPage(customer, family), header: { ...header, ...change } },
     ]).pages[0]?.header;
   expect(load({})).toEqual(header);
+  const facts = [
+    { metric: "net_sales", dataset: "sales", follows_period: false },
+  ];
+  expect(load({ facts })?.facts).toEqual(facts);
   expect(() => load({}, {})).toThrow();
   // Its fields go into a query, so only a field's name is one.
   expect(() => load({ status: "customers.stage } }" })).toThrow();

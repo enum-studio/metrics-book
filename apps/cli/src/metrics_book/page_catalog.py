@@ -523,11 +523,11 @@ def page_catalog_json(project_root: Path) -> str:
             else None
         )
         if resolved_header is not None:
-            follows.extend(
-                metric_date(values, fact["dataset"], fact["metric"]) is not None
-                for fact in resolved_header["facts"]
-                if "metric" in fact
-            )
+            for fact in resolved_header["facts"]:
+                if "metric" in fact:
+                    date = metric_date(values, fact["dataset"], fact["metric"])
+                    fact["follows_period"] = date is not None
+                    follows.append(date is not None)
         # A filter that would change nothing on the page is not offered.
         if follows and not any(follows):
             filters = [name for name in filters if name not in dating]
