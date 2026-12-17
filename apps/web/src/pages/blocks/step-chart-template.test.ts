@@ -37,7 +37,7 @@ afterEach(() => {
   }
 });
 
-function draw(current: number, previous: number) {
+function draw(current: number, previous: number, keep?: number[]) {
   vi.stubGlobal(
     "ResizeObserver",
     class {
@@ -51,7 +51,9 @@ function draw(current: number, previous: number) {
           label: "Net sales",
           format: "#,##0",
           current: months("2026-01-01", current),
-          previous: months("2025-01-01", previous),
+          previous: months("2025-01-01", previous).filter(
+            (_, index) => !keep || keep.includes(index),
+          ),
         },
       ],
       filters: {
@@ -115,4 +117,33 @@ it("sizes the drawing to the plot the caption leaves, so it never scales", () =>
   expect(document.querySelector("svg")?.getAttribute("viewBox")).toBe(
     "0 0 375 272",
   );
+});
+
+it("keeps the comparison visible when the selected period has no rows", () => {
+  width = 375;
+  expect(draw(0, 12).length).toBeGreaterThan(1);
+  expect(document.querySelector("figcaption")?.textContent).toMatch(
+    /no value/u,
+  );
+  expect(document.querySelectorAll("svg circle")).toHaveLength(12);
+});
+
+it("puts the legend on two lines in a narrow plot", () => {
+  width = 240;
+  draw(12, 12);
+  const items = [...document.querySelectorAll("g.mb-chart-label text")];
+  expect(items).toHaveLength(2);
+  expect(items[0]?.getAttribute("x")).toBe(items[1]?.getAttribute("x"));
+  expect(items[0]?.getAttribute("y")).not.toBe(items[1]?.getAttribute("y"));
+});
+
+it("keeps sparse comparison dates apart and inside the plot", () => {
+  width = 375;
+  const labels = draw(0, 12, [0, 1, 11]);
+  expect(labels).toHaveLength(2);
+  expect(labels[0]?.to).toBeLessThan(labels[1]?.from ?? 0);
+  document.body.replaceChildren();
+  const december = draw(0, 12, [11]);
+  expect(december).toHaveLength(1);
+  expect(december[0]?.to).toBeLessThanOrEqual(width);
 });

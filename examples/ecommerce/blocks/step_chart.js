@@ -216,7 +216,9 @@ function draw() {
   const left = 62;
   const right = width - 16;
   const top = 24;
-  const bottom = height - (comparison ? 64 : 39);
+  const stacked = comparison && width < 340;
+  const legendHeight = stacked ? 43 : 25;
+  const bottom = height - 39 - (comparison ? legendHeight : 0);
   const offsets = [...current, ...previous].map((point) => point.offset);
   const first = Math.min(0, ...offsets);
   const last = Math.max(first, ...offsets);
@@ -247,36 +249,30 @@ function draw() {
       ),
     );
   }
-  // Thin the dates by the room each label needs, so no two ever touch at any
-  // width: a label's width at 12 px with a gap, measured on the drawn
-  // spacing (a longer comparison period squeezes the current one), and the
-  // last date, drawn from its right end, keeps a label and a half clear.
-  const dates = current.map((point) => shortDate.format(point.date));
+  // Missing dates leave uneven gaps. Check the drawn positions, reserving
+  // room for the last label even when there is just one late observation.
+  const timeline = current.length ? current : previous;
+  const dates = timeline.map((point) => shortDate.format(point.date));
   const slot = Math.max(...dates.map((date) => date.length)) * 7.5 + 12;
-  const end = x(current.at(-1).offset);
-  const spacing =
-    current.length > 1
-      ? (end - x(current[0].offset)) / (current.length - 1)
-      : 0;
-  const step = spacing > 0 ? Math.max(1, Math.ceil(slot / spacing)) : 1;
-  current.forEach((point, index) => {
-    if (
-      index !== current.length - 1 &&
-      (index % step !== 0 || end - x(point.offset) < slot * 1.5)
-    )
-      return;
+  const end = x(timeline.at(-1).offset);
+  let next = 0;
+  timeline.forEach((point, index) => {
+    const position = x(point.offset);
+    const final = index === timeline.length - 1;
+    if (!final && (position < next || end - position < slot * 1.5)) return;
+    const alignEnd = final && (index > 0 || position + slot / 2 > width);
     labels.append(
       node(
         "text",
         {
-          x: x(point.offset),
+          x: position,
           y: bottom + 20,
-          "text-anchor":
-            index === current.length - 1 && index !== 0 ? "end" : "middle",
+          "text-anchor": alignEnd ? "end" : "middle",
         },
-        shortDate.format(point.date),
+        dates[index],
       ),
     );
+    next = position + slot;
   });
   plot.append(labels);
   if (comparison)
@@ -284,22 +280,30 @@ function draw() {
   plot.append(line(current, "Current period", { x, y }, numbers));
   if (comparison) {
     const legend = node("g", {
-      transform: `translate(${left} ${height - 15})`,
+      transform: `translate(${left} ${height - (stacked ? 33 : 15)})`,
       class: "mb-chart-label",
     });
     [
-      { title: "Current period", x: 0, color: accent },
-      { title: comparisonLabel, x: 120, color: muted, dash: "5 4" },
-    ].forEach(({ title, x, color, dash }) => {
+      { title: "Current period", x: 0, y: 0, color: accent },
+      {
+        title: comparisonLabel,
+        x: stacked ? 0 : 120,
+        y: stacked ? 18 : 0,
+        color: muted,
+        dash: "5 4",
+      },
+    ].forEach(({ title, x, y, color, dash }) => {
       legend.append(
         node("line", {
           x1: x,
           x2: x + 16,
+          y1: y,
+          y2: y,
           stroke: color,
           "stroke-width": 2,
           ...(dash ? { "stroke-dasharray": dash } : {}),
         }),
-        node("text", { x: x + 21, dy: ".35em" }, title),
+        node("text", { x: x + 21, y, dy: ".35em" }, title),
       );
     });
     plot.append(legend);
