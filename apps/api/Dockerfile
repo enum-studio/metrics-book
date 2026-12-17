@@ -76,6 +76,11 @@ COPY packages/charts/ packages/charts/
 COPY apps/api/ apps/api/
 COPY stack/runner/src/metrics_book_runner/warehouses/resource_metadata.json stack/runner/src/metrics_book_runner/warehouses/
 RUN pnpm --filter @metrics-book/charts build
+# The runtime manifest names every subpath the repository's manifest exports, as
+# compiled JavaScript, and the build stops when one was not compiled: a subpath
+# left out here crash-loops the api at its first import.
+# hadolint ignore=DL3059
+RUN node -e 'const fs=require("node:fs");const d="packages/charts";const m=JSON.parse(fs.readFileSync(d+"/package.json","utf8"));const e={};for(const[k,v]of Object.entries(m.exports)){const js=(typeof v==="string"?v:v.default).replace(/^\.\/src\//,"./dist/").replace(/\.ts$/,".js");if(!fs.existsSync(d+"/"+js.slice(2))){console.error("charts: "+k+" has no "+js);process.exit(1)}e[k]=js}fs.writeFileSync(d+"/dist/package.runtime.json",JSON.stringify({name:m.name,type:"module",exports:e}))'
 # Its own layer, so a charts rebuild does not rerun on an api change.
 # hadolint ignore=DL3059
 RUN pnpm --filter @metrics-book/api build
@@ -141,9 +146,7 @@ COPY --from=docs /repo/apps/docs/dist docs
 # TypeScript for the tools that read that, and here the build is all there is.
 # Both launchers run plain `node dist/main.js`, so no flag has to pick it.
 COPY --from=build /repo/packages/charts/dist packages/charts/dist
-COPY <<EOF packages/charts/package.json
-{ "name": "@metrics-book/charts", "type": "module", "exports": { ".": "./dist/index.js", "./page-filters": "./dist/page-filters.js", "./page-queries": "./dist/page-queries.js", "./profit-and-loss": "./dist/profit-and-loss.js" } }
-EOF
+COPY --from=build /repo/packages/charts/dist/package.runtime.json packages/charts/package.json
 
 COPY apps/api/package.json apps/api/
 # Next to dist, as in the checkout: src/db/migrate.ts finds them at ../../drizzle.
