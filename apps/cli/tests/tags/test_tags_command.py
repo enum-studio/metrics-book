@@ -1,5 +1,6 @@
 """mb tags: list, show, apply and candidates on a copy of the example project."""
 
+import hashlib
 import json
 import shutil
 from pathlib import Path
@@ -30,6 +31,52 @@ def project(repo_root: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) ->
     )
     monkeypatch.chdir(root)
     return root
+
+
+# Every test copies the same example project, and `mb tags` compiles it with dbt
+# before it traces a column, which took 50 s a call on a busy test VM. A worker
+# compiles each distinct project once and gives a copy its manifest with the
+# copy's own path. The key is every project file but the ones dbt never reads.
+COMPILED: dict[str, tuple[str, str, list[str]]] = {}
+NOT_READ_BY_DBT = {".metrics_book", "target", "dbt_packages", "logs"}
+
+
+def dbt_inputs(root: Path) -> str:
+    digest = hashlib.sha256()
+    for path in sorted(root.rglob("*")):
+        relative = path.relative_to(root)
+        if (
+            relative.parts[0] == "access"
+            or NOT_READ_BY_DBT.intersection(relative.parts)
+            or not path.is_file()
+        ):
+            continue
+        digest.update(f"{relative}\0{len(path.read_bytes())}\0".encode())
+        digest.update(path.read_bytes())
+    return digest.hexdigest()
+
+
+@pytest.fixture(autouse=True)
+def compile_once(monkeypatch: pytest.MonkeyPatch) -> None:
+    compile_project = policy_tags._Compiled.manifest
+
+    def manifest(compiled: policy_tags._Compiled) -> dict[str, Any]:
+        if compiled._manifest is None:
+            root = str(compiled.root.resolve())
+            key = dbt_inputs(compiled.root)
+            if key in COMPILED:
+                first, text, unread = COMPILED[key]
+                compiled._manifest = json.loads(
+                    text.replace(json.dumps(first)[1:-1], json.dumps(root)[1:-1])
+                )
+                compiled.unread = list(unread)
+            else:
+                document = compile_project(compiled)
+                COMPILED[key] = (root, json.dumps(document), list(compiled.unread))
+        assert compiled._manifest is not None
+        return compiled._manifest
+
+    monkeypatch.setattr(policy_tags._Compiled, "manifest", manifest)
 
 
 def add_tag(project: Path, name: str, mask: str, aggregates: str) -> None:
