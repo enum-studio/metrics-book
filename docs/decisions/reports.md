@@ -718,17 +718,24 @@ A reader who may not read the type gets what a missing type gets, before any
 refusal that would say what the type is. A list never says how many records it left out.
 When row rules cut an entity type, the api checks at most 1,000 records for one
 page, and a page can hold fewer than `page_size` with `next_cursor` set: keep
-reading until it is null. That a cursor is set at all says only that 1,000 or
-more records of the type match the filters. More than 100 metrics hold the type and no `metric`
-given is `records.find_needs_metric`.
+reading until it is null. A cursor set after such a scan says only how many
+thousands of records the reader's filters match, hidden ones included: that
+coarse count is accepted. More than 100 metrics hold the type and no `metric`
+given is `records.find_needs_metric`; the 100 counts metrics the reader may not
+read too, one bit and no name, which is accepted. An entity type whose key
+dimension carries a policy tag masked for the reader is not listed without `key`
+(`masked_field_denied`, field `key`): a list names keys the reader did not bring.
+With `key` the reader holds the key already.
 
 **What it does not do.** A period type, whose records are targets, is not listed
 (`records.find_period_type`): a target follows its metric's value, and budgets
 have their own reads. A page export lists nothing, and a report preview's app has no record calls. A record
 type the app did not declare is refused by the host before any request.
 
-**What this adds to the risk.** Nothing a key read lacks: the same text, the
-same decision, and the same rule to write it with `textContent`. The list lets a
+**What this adds to the risk.** Nothing a key read lacks, apart from the keys
+themselves, which a key read takes from the caller and a list gives: a masked
+key is therefore refused. The same text, the same decision, and the same rule to
+write it with `textContent`. The list lets a
 script read more records per call, up to 200 a page, so the audit row counts what
 was returned.
 

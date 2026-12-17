@@ -776,6 +776,39 @@ export function createRecordService({
           if (declared.entity !== undefined) {
             datasets = await recordDatasets(pool, declared);
             await decide(principal, declared, datasets);
+            // A list names keys the reader did not bring: a key a policy tag
+            // masks for them is not listed (a read by key shows only the key sent).
+            if (query.key === undefined && declared.key !== undefined) {
+              const dimension = declared.key;
+              const masking = await narrowMasking(
+                {
+                  db: pool,
+                  authorizer,
+                  policies: tagPolicies,
+                  key: maskingKey,
+                  record: keepMasking,
+                },
+                principal,
+                new Map([[dimension, [dimension]]]),
+              );
+              if (
+                masking !== null &&
+                masking.apply({ [dimension]: "" }).masked_fields.length > 0
+              )
+                throw new ServiceError(
+                  403,
+                  "masked_field_denied",
+                  `The key ${dimension} of this type carries a policy tag that is masked for you, so its keys are not listed.`,
+                  undefined,
+                  {
+                    field: "key",
+                    value: dimension,
+                    rule: "A list of records names their keys, and a masked key would be shown in the clear.",
+                    suggestion:
+                      "Send key with the value you already hold, or ask for the tag that unmasks the key.",
+                  },
+                );
+            }
           } else {
             const candidates =
               query.metric === undefined

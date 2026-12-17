@@ -1175,7 +1175,8 @@ file and grants no read or write operation.
   name and a page size over 200, and calls `GET /api/v1/records/{type}/find`.
   The api filters only on declared choice fields, so no free text is searched,
   decides the type and each metric's datasets as for a key read, cuts entity
-  keys with row rules, masks narrow values, leaves a period type (targets), a
+  keys with row rules, refuses an entity list whose key a policy tag masks for
+  the reader, masks narrow values, leaves a period type (targets), a
   page export out, seals every cursor (AES-GCM, bound to the reader, type,
   filters and page size, so no position is chosen by hand), answers a reader who may
   not read the type like a missing type before any filter refusal, and audits

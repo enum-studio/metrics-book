@@ -2515,3 +2515,57 @@ it("lists an entity type only for the keys its row rules let the reader see, acr
     blind.find(principal, "partner_note", { where: {}, pageSize: 10 }),
   ).rejects.toMatchObject({ code: "record_type_not_found" });
 });
+
+it("lists no entity keys a policy tag masks for the reader, and lists them for one who may read the tag", async () => {
+  const node = "dimension:partners.partner_id";
+  onTestFinished(async () => {
+    await migrator.query(
+      "delete from catalog_node where id = any($1::text[])",
+      [[node, "policy_tag:pii"]],
+    );
+  });
+  await migrator.query(
+    `insert into catalog_node (id, kind, layer, name, attrs, datasets)
+     values ($1, 'dimension', 'semantic', 'partner_id', '{"policy_tags":["pii"]}'::jsonb, array['partners'])
+     on conflict (id) do update set attrs = excluded.attrs`,
+    [node],
+  );
+  await piiPolicy("sha256");
+  const built = build([]);
+  const app = maskedApp(built, maskedService(RECORD_TYPES));
+  const viewer = await signIn(built, ["viewer"]);
+  const reader = await signIn(built, ["viewer", "pii_reader"]);
+  const masked = await get(app, "/records/partner_note/find", viewer);
+  expect(masked.status).toBe(403);
+  const refusal = z
+    .looseObject({
+      error: z.string(),
+      field: z.string(),
+      suggestion: z.string(),
+    })
+    .parse(await masked.json());
+  expect(refusal).toMatchObject({
+    error: "masked_field_denied",
+    field: "key",
+  });
+  expect(JSON.stringify(refusal)).not.toContain(key);
+  // A key the reader brings is the key they hold: nothing is revealed by listing it.
+  const held = await get(
+    app,
+    `/records/partner_note/find?key=${encodeURIComponent(key)}`,
+    viewer,
+  );
+  expect(held.status).toBe(200);
+  // A reader who may read the tag lists every key.
+  const clear = await get(
+    app,
+    "/records/partner_note/find?page_size=200",
+    reader,
+  );
+  expect(clear.status).toBe(200);
+  expect(
+    findAnswer
+      .parse(await clear.json())
+      .records.some((each) => each.key === key),
+  ).toBe(true);
+});
