@@ -423,7 +423,13 @@ file and grants no read or write operation.
   Otherwise its name and teams would reach a person outside the team. A hidden page answers `page_not_found` with the bytes of a page that
   does not exist; an entity page is reached by value (`customers/C-1042`
   resolves to `customers/[customer]`) and the value is never checked against
-  the warehouse here. The page answer omits `audience`. Every read is written
+  the warehouse here. The page answer omits `audience`. A table's columns from
+  a dataset the person may not read are cut from the answer before the plan,
+  the read, the exports and MCP `get_page` see it, with the sort that names
+  one, and a split whose dataset they may not read is cut from its list
+  (`tableInView`, `apps/api/src/services/table-in-view_security_test.ts`).
+  Nothing says a column is missing. A table whose rows that dataset decides
+  goes as a whole. Every read is written
   to `audit_event` as a `page` view, the same way a report read is; a
   nonexistent path is audited as a digest of the text sent, never the text.
   A path that names no page is still decided by one Cerbos call, so Cerbos
@@ -11469,12 +11475,21 @@ metadata or conflicting date settings refuse the export. The allowed range
 includes both current and comparison periods, and datasets without a
 configured date remain nontemporal, as do those the page reads no metric of,
 such as a header or a table of dimensions alone. A custom block whose
-reviewed page file says `period: false` sets its own days, so the export
-pins no dates for that block's datasets, on the whole page: pins are per
-dataset. Such a render can read every date of those datasets, as the
-requester can from the screen. The dataset list, the required filters, row
-rules and masks are unchanged, and no request or script can set it. A
-trend block with its own `window`, or a
+reviewed page file says `period: false` sets its own days. The export then
+pins no dates for that block's datasets anywhere on the page, even if a
+waterfall or another block uses one of them. The render can read every date
+in those datasets, as the requester can on screen. The dataset list, required filters, row
+rules and masks still apply. No request or script can set this option.
+
+On a dataset with date pins, the waterfall's opening balance can use the
+preceding day. If measures use different date fields, each waterfall query
+can use just its measure's date and range. The export records the eligible
+measure expressions with their figure filters, grouped by block, dataset,
+date and range. The server rebuilds the exact AQL for the visible measures
+from one grant. Only the server's page read can use these grants. Its dataset,
+AQL, page and entity filters must match and every part must come from the
+waterfall. Direct queries and other blocks retain every date pin for their
+dataset. A trend block with its own `window`, or a
 month trend, reads its own range and a comparison (a year earlier for a
 month trend or `prior_year`), both computed by `trendRanges` from the page's
 reviewed definition and filters; a malformed window falls back to the page
@@ -11505,9 +11520,16 @@ it cannot update result metadata or supply the database-owned creation clock.
 The bearer may read only results from that export, owned by its requester, in
 its declared datasets. It cannot read another result belonging to the same
 person or mint CSV credentials. Blocks omitted from the requested format add
-no datasets to the render grant. The per-metric owner read is bound to those
-datasets; profile reads and owner writes remain unavailable to the render
-bearer. Record reads are restricted to the page's types and entity key.
+no datasets to the render grant. For a table with a choice of row dimensions,
+only the selected dimension and the visible columns contribute query datasets.
+An unselected dimension grants no read of its own. Another included block can
+still require that dataset. A dataset pinned solely for record reads contributes
+no groupings, header facts, filter choices or stored value names. The API rejects
+a choice outside the reader's visible list and pins the selection under the key the renderer sees. Matching
+groups across datasets or periods requires unmasked keys or the same stable
+hash in every answer. A constant or partial mask cannot identify a group.
+The per-metric owner read is bound to the granted datasets. The renderer
+cannot read profiles or write owners. Record reads are restricted to the page's types and entity key.
 History routes also require a declared history block and a record of that
 exact entity. Downloads recheck those record-type permissions as well as their
 datasets. The bearer cannot reach normal screens, auth, MCP, writes, downloads

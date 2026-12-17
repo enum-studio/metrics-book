@@ -15,6 +15,7 @@ import {
   type Bounds,
   type Cluster,
   type HeatCell,
+  shownCategory,
   type MapPoint,
 } from "./map-layout";
 import { useChartTheme, type ChartTheme } from "./theme";
@@ -94,7 +95,9 @@ const tooltipText = (
   [
     plain(point.label),
     plain(`${metric}: ${format(point.value)}`),
-    ...(point.category === null ? [] : [plain(point.category)]),
+    ...(point.category === null
+      ? []
+      : [plain(point.categoryName ?? point.category)]),
   ].join("\n");
 
 const clusterText = (
@@ -425,7 +428,9 @@ function Legend({
             className="size-2.5 shrink-0 rounded-full"
             style={{ background: fill }}
           />
-          <span className="truncate">{name === "" ? "No category" : name}</span>
+          <span className="truncate">
+            {name === "" ? "No category" : shownCategory(name, points)}
+          </span>
         </li>
       ))}
     </ul>

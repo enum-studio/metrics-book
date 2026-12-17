@@ -312,12 +312,12 @@ it("shows a dimension's values as words, keeping the raw value as the filter val
     seedCountries(["no_tracked_visit", "web"]),
   );
   const open = chip("country").querySelector<HTMLButtonElement>(".dim-open");
-  expect(open?.querySelector(".chip-v")?.textContent).toBe("No tracked visit");
+  expect(open?.querySelector(".chip-v")?.textContent).toBe("No Tracked Visit");
   expect(open?.getAttribute("title")).toBe("no_tracked_visit");
   act(() => {
     open?.click();
   });
-  const option = row("No tracked visit");
+  const option = row("No Tracked Visit");
   expect(option.getAttribute("title")).toBe("no_tracked_visit");
   expect(option.querySelector("input")?.checked).toBe(true);
   await act(async () => {

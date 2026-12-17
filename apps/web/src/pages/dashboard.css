@@ -34,6 +34,11 @@
     padding-inline: var(--sheet-pad-x);
     margin-block-end: var(--space-4);
   }
+
+  /* A saved grouping can be the only control above the heading. */
+  .page-controls:has(> [data-views]) + [data-dashboard-heading] {
+    margin-block-start: var(--space-4);
+  }
 }
 
 /* The section's blocks, not the section, are the tiles' size container: size

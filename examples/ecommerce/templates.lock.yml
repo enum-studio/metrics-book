@@ -13,8 +13,8 @@ templates:
       actions/save_reorder_decision.yml: 915df22992910a8afde74c36373f4f1b9ecabc0252aaf1d2910c6eb5c9c91d7d
       actions/set_budget.yml: 3361fada3f0e8252480de169bc8ae803af818b978cca0aed82a4b2bb7d5c5e37
       alerts/net_sales_down.yml: db0d5250fc885f05b5b67f41e70f48c9f99ed6445bd3e213781e5cc0427e93f6
-      blocks/reorder_planner.js: 72d65ffdb0d27036585bd36be969acf5f3887bc0e38fc253c94025be3a03f67d
-      blocks/step_chart.js: df86af957ac381750ab87af588963c98ac2043ac5c78a4af05edd0e5422543c6
+      blocks/reorder_planner.js: 9256a9b80ab75025fcd82cbea6ce94d4eafb640e6c4b93076a62b555cfe9402a
+      blocks/step_chart.js: f8fdacf3103b9f244392b37b2fb47697139bbec560633eaa6a7a0e13e27bdcb6
       goals/2026.yml: 149e4a1a726c31f342c4fa3e17e83cc5ad0f084a8d8207a18c24ad5124ee2b79
       goals/2026/marketing.yml: 3f2396a9725c5f4acc769f955734bef7791418d2f95c1c1a7477265c56c41681
       pages/guides/how-the-shop-makes-money.yml: d905ce5cb9c7fbffd882647a19190928469388245f3d9373ae965e65edac4751
@@ -22,7 +22,7 @@ templates:
       pages/guides/reading-a-metric-name.yml: 27738cc5c7d8b9d5adf5ffc917155857c20f30a141f98b8913d614df97802b9f
       pages/management/acquisition.yml: 2fe1e7ae4296b0700d4be812660d7676151772b9fb5d152dcff24393eb3c9668
       pages/management/funnel.yml: ebd85c818468f3c46ab177f07a50e975199b5b05def085236fb20bfacd2633db
-      pages/management/overview.yml: 7c622a370c4bad19ddbfdcd91b165b374f5516422addf8eb019961691ab3183b
+      pages/management/overview.yml: c37ff131ca41b258c916c1282fbb9e303d079af5af965c714b595d3c15f38f52
       pages/management/profit.yml: 44008da85026faeca2a4ff907e94b8ab80bf74d46a2fc041f0767baa72182c66
       pages/management/profit/by-market.yml: 4f10c9bfb0d3b313d68b226351f15b0764881b3e73e2b360f7316b1488dde7b2
       pages/management/retention.yml: c2aaeba279b22d8b8bc7573fa404bf1eb9c79a422099b2021cf92ccc89bedd3b

@@ -126,8 +126,8 @@ def test_the_catalog_takes_a_figures_field_and_label_from_the_project(
         },
     )
     assert table["table"]["columns"] == [
-        {"metric": ORDERS, "dataset": "shop"},
-        {**figure, "bar": True},
+        {"metric": ORDERS, "dataset": "shop", "follows_period": True},
+        {**figure, "bar": True, "follows_period": True},
     ]
 
 

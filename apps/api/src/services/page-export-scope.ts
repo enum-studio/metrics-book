@@ -61,7 +61,19 @@ export function permitsAttachment(
 export const exportFilters = z.array(
   z.union([
     exportCatalogScope,
-    z.object({ dataset: z.string(), condition: z.string() }),
+    z.object({
+      dataset: z.string(),
+      condition: z.string(),
+      waterfall: z
+        .array(
+          z.object({
+            date: z.string(),
+            range: z.object({ start: z.string(), end: z.string() }),
+            metrics: z.array(z.string()),
+          }),
+        )
+        .optional(),
+    }),
     z.object({ alert_rules: z.array(z.string()) }),
     z.object({
       record_type: z.string(),

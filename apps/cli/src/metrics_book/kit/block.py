@@ -42,6 +42,8 @@ EARLIER: frozenset[str] = frozenset(
         "d04dc850eb1761174b7a13e888fb3a68e1f9f1443d2f03bb3f62a9575ef2c2e4",
         # 0.5.0, before segmented controls drew their focus ring inside.
         "14678a9f9b3f3865620030ec1b251715b01d6e7521dc7c30d4907e72fbf29657",
+        # 0.5.1, before the chart text classes.
+        "080ad7540d39e60980d676e6ba2d1df14509198fa3b224bd2864b0cb0a92ec2c",
     }
 )
 # Copies of packages/kit, kept equal to it by apps/cli/scripts/sync_assets.py.

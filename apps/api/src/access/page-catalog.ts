@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { waterfallOf } from "@metrics-book/charts/waterfall";
 import { aqlLiteral } from "@metrics-book/charts/page-queries";
 import type { AccessResource } from "./authorize.js";
 import { LABEL_NAME } from "./labels.js";
@@ -226,6 +227,20 @@ const inputs = z
         }),
       )
       .optional(),
+    /** The dimensions a table's buttons split it by; its own rows are the first. */
+    splits: z
+      .array(
+        z.strictObject({
+          rows: name,
+          button: heading.optional(),
+          label: name.optional(),
+          link: z.string().optional(),
+          dataset: name.optional(),
+          dates: z.enum(["all", "rows"]).optional(),
+        }),
+      )
+      .min(2)
+      .optional(),
     /** A table's columns, or a pivot's one column dimension. */
     columns: z
       .union([
@@ -234,9 +249,12 @@ const inputs = z
             name,
             metric.extend({
               bar: z.boolean().optional(),
+              follows_period: z.literal(true).optional(),
               label: heading.optional(),
               where: where.optional(),
               hide_when_all_zero: z.boolean().optional(),
+              change: z.enum(["percent", "number"]).optional(),
+              change_min: z.number().positive().optional(),
             }),
             z.strictObject({ dimension: name, label: heading.optional() }),
             z.strictObject({ record: name, show: z.enum(["latest", "count"]) }),
@@ -247,6 +265,47 @@ const inputs = z
       .optional(),
   })
   .catchall(z.json());
+// A waterfall reconciles all of its terms. Reject a malformed filter before
+// the block is sent to any reader, including the export renderer.
+const waterfall = z
+  .strictObject({
+    ...hint,
+    width: z.enum(["full", "half", "third"]).optional(),
+    exports: exportsSchema.optional(),
+    count: metric,
+    start: metric.optional(),
+    steps: z
+      .array(
+        z
+          .strictObject({
+            terms: z
+              .array(metric.extend({ where: where.optional() }))
+              .min(1)
+              .max(4),
+            label: heading.optional(),
+            sign: z.union([z.literal(1), z.literal(-1)]).optional(),
+            better: z.enum(["up", "down", "neither"]).optional(),
+          })
+          .refine(
+            (step) =>
+              step.label !== undefined ||
+              (step.terms.length === 1 && step.terms[0]?.where === undefined),
+            "A sum or filtered step needs a label.",
+          ),
+      )
+      .min(1)
+      .max(8),
+    label: heading.optional(),
+    rest: heading.optional(),
+    scale: z.enum(["zero", "zoomed"]).optional(),
+    empty_start: z.literal("zero").optional(),
+    compare: z.boolean().optional(),
+    completed_days: z.boolean().optional(),
+  })
+  .refine(
+    (inputs) => waterfallOf(inputs) !== null,
+    "Invalid waterfall inputs.",
+  );
 const block = z
   .record(name, inputs)
   .refine((value) => Object.keys(value).length === 1)
@@ -269,6 +328,16 @@ const block = z
                 : "Only kpi_tiles, trend and table limit a metric with where.",
             });
         }
+    if (value.waterfall) {
+      const parsed = waterfall.safeParse(value.waterfall);
+      if (!parsed.success)
+        for (const issue of parsed.error.issues)
+          context.addIssue({
+            code: "custom",
+            path: ["waterfall", ...issue.path],
+            message: issue.message,
+          });
+    }
     const table = value.table;
     if (!table) return;
     // mb build names the dataset that decides the rows. Without it, columns of
@@ -341,7 +410,10 @@ const page = z
           .array(
             z.union([
               z.strictObject({ dimension: fieldName, label: name }),
-              metric.extend({ label: name.optional() }),
+              metric.extend({
+                label: name.optional(),
+                follows_period: z.boolean().optional(),
+              }),
             ]),
           )
           .max(6),
@@ -632,9 +704,17 @@ export const catalogArea = z.object({
   metrics: z.array(metric).optional(),
   reading_minutes: readingMinutes.optional(),
 });
+/** A text dimension whose values metric_values.yml names, or a primary key, with the datasets that hold it. */
+const namedField = z.strictObject({
+  field: name,
+  datasets: z.array(name),
+  key: z.literal(true).optional(),
+  names: z.record(z.string(), z.string()).optional(),
+});
 const catalog = z
   .strictObject({
     shell,
+    value_names: z.array(namedField).optional(),
     pages: z.array(page),
     /** Compiled references for inferred figure labels, keyed by page path. */
     figure_name_metrics: z.record(name, z.array(name)).optional(),

@@ -55,3 +55,62 @@ it("carries the api's refusal across the frame bridge with its own message", asy
     message: "The query engine is busy. Retry in a few seconds.",
   });
 });
+
+const pagedRequest = (pagination: { page: number; pageSize: number }) => ({
+  dataset: "ecommerce_sales",
+  aql: "explore { measures { total_net_sales_excl_vat } }",
+  input: {
+    filters: [],
+    conditions: [],
+    sorts: [],
+    dateDrills: [],
+    pagination,
+  },
+});
+const emptyAnswer = {
+  columns: [],
+  result: { records: [] },
+  next_cursor: null,
+  result_id: "r1",
+};
+
+it("sends a page size as limit and never the SDK's pagination key", async () => {
+  const post = vi.spyOn(api, "POST").mockResolvedValue({
+    data: emptyAnswer,
+    error: undefined,
+    response: new Response("{}", { status: 200 }),
+  });
+  await createBackend().submitQuery(
+    pagedRequest({ page: 1, pageSize: 2 }),
+    new AbortController().signal,
+  );
+  const body = (
+    post.mock.calls[0]?.[1] as unknown as { body: Record<string, unknown> }
+  ).body;
+  expect(body.limit).toBe(2);
+  expect(body.input).not.toHaveProperty("pagination");
+});
+
+it("refuses a page past the first and caps the limit", async () => {
+  const post = vi.spyOn(api, "POST").mockResolvedValue({
+    data: emptyAnswer,
+    error: undefined,
+    response: new Response("{}", { status: 200 }),
+  });
+  const failure: unknown = await createBackend()
+    .submitQuery(
+      pagedRequest({ page: 2, pageSize: 2 }),
+      new AbortController().signal,
+    )
+    .catch((error: unknown) => error);
+  expect((failure as Error).message).toContain("Paging past the first page");
+  expect(post).not.toHaveBeenCalled();
+  await createBackend().submitQuery(
+    pagedRequest({ page: 1, pageSize: 1_000_000 }),
+    new AbortController().signal,
+  );
+  expect(
+    (post.mock.calls[0]?.[1] as unknown as { body: { limit: number } }).body
+      .limit,
+  ).toBe(50_000);
+});

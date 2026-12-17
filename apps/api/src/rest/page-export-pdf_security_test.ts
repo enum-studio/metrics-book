@@ -1,6 +1,6 @@
 import { DEFAULT_UI } from "../services/ui.js";
 import type { DatasetCatalog } from "../services/query.js";
-import { afterAll, beforeAll, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, expect, it, onTestFinished, vi } from "vitest";
 import { z } from "zod";
 import { createHash, randomUUID } from "node:crypto";
 import { ANONYMOUS_LIMITS } from "../config.js";
@@ -39,7 +39,7 @@ import { createRateLimiter } from "../services/rate-limit.js";
 import type { Principal } from "../access/principal.js";
 import { createQueryResultStore } from "../services/query-results-store.js";
 import { createPageExportRender } from "../auth/page-export-render.js";
-import { createPageRead } from "../services/page-read.js";
+import { createPageRead, pagePlanAnswer } from "../services/page-read.js";
 import type { QueryService } from "../services/query.js";
 
 let fixture: Awaited<ReturnType<typeof alertFixture>>;
@@ -1454,6 +1454,121 @@ it("masks a note's tagged narrow for a reader without the tag on the page, the R
   }
 });
 
+it.each([
+  [false, false],
+  [true, false],
+  [false, true],
+])(
+  "pins only the split read by the renderer (second %s, other block %s)",
+  async (second, otherBlock) => {
+    const session = await signIn(fixture.built, ["viewer", "finance_viewer"]);
+    const first = {
+      rows: "fct_orders_base__orders.channel",
+      dataset: RULE.metric.dataset,
+    };
+    const alternate = {
+      rows: "fct_orders_base__orders.shipping_country_code",
+      dataset: PROFIT.dataset,
+    };
+    const selected = second ? alternate : first;
+    const other = second ? first : alternate;
+    await migrator.query(
+      `insert into catalog_node(id, kind, layer, name, datasets)
+       select 'dimension:' || field, 'dimension', 'semantic', field, array[dataset]
+       from unnest($1::text[], $2::text[]) as listed(field, dataset)`,
+      [
+        [first.rows, alternate.rows],
+        [first.dataset, alternate.dataset],
+      ],
+    );
+    onTestFinished(async () => {
+      await migrator.query(
+        "delete from catalog_node where id = any($1::text[])",
+        [[`dimension:${first.rows}`, `dimension:${alternate.rows}`]],
+      );
+    });
+    await withBlocks(
+      [
+        { table: { ...first, splits: [first, alternate] } },
+        ...(otherBlock ? [{ kpi_tiles: { metrics: [PROFIT] } }] : []),
+      ],
+      "month_to_date",
+      async () => {
+        const app = application(undefined, { now: NOW });
+        const { export_id } = await queue(
+          "pdf",
+          app,
+          { [`table.${first.rows}.by`]: [selected.rows] },
+          session,
+        );
+        const { rows } = await pool.query<{
+          required_filters: unknown;
+          filters: unknown;
+        }>("select required_filters, filters from page_export where id=$1", [
+          export_id,
+        ]);
+        const scope = z
+          .array(z.record(z.string(), z.unknown()))
+          .parse(rows[0]?.required_filters)
+          .find((entry) => "query_datasets" in entry);
+        expect(scope?.query_datasets).toEqual(
+          otherBlock
+            ? expect.arrayContaining([first.dataset, alternate.dataset])
+            : [selected.dataset],
+        );
+        const render = createPageExportRender(fixture.built.auth);
+        const { access_token } = await render.exchange(await claim(export_id));
+        const headers = {
+          authorization: `Bearer ${access_token}`,
+          "content-type": "application/json",
+        };
+        const plan = await from(app, "/api/v1/pages/sales/overview/read", {
+          method: "POST",
+          headers,
+          body: JSON.stringify({ filters: rows[0]?.filters, plan: true }),
+        });
+        expect(plan.status).toBe(200);
+        const planned = pagePlanAnswer.parse(await plan.json());
+        expect(planned.refused).toEqual([]);
+        const table = planned.queries.filter((query) =>
+          query.parts.some(
+            ({ block, part }) => block === "0.0" && part === "table",
+          ),
+        );
+        expect(table).toHaveLength(1);
+        expect(table[0]?.dataset).toBe(selected.dataset);
+        expect(table[0]?.aql).toContain(
+          `dimensions { ${selected.rows.slice(selected.rows.lastIndexOf(".") + 1)}: ${selected.rows} }`,
+        );
+        if (!otherBlock) {
+          expect(planned.queries.map(({ dataset }) => dataset)).not.toContain(
+            other.dataset,
+          );
+          const request = (split: typeof first) => ({
+            method: "POST",
+            headers,
+            body: JSON.stringify({
+              dataset: split.dataset,
+              aql: `explore { dimensions { group_value: ${split.rows} } }`,
+            }),
+          });
+          const probe = new Hono();
+          probe.post("/api/v1/query", async (c) => {
+            await render.authenticate(c, access_token);
+            return c.body(null, 204);
+          });
+          expect(
+            (await probe.request("/api/v1/query", request(selected))).status,
+          ).toBe(204);
+          const refused = await from(app, "/api/v1/query", request(other));
+          expect(refused.status).toBe(401);
+          expect(await refused.json()).toEqual({ error: "unauthorized" });
+        }
+      },
+    );
+  },
+);
+
 it("widens only the windowed trend's own dataset's pinned dates", async () => {
   const session = await signIn(fixture.built, ["viewer", "finance_viewer"]);
   const profit = {
@@ -2059,6 +2174,14 @@ it("bounds record history to its declared type and entity and rechecks record ac
     { blocks: [{ records: { type: type.name, history: true } }] },
   ];
   pages.record_types = [type];
+  const oldNames = pages.value_names;
+  pages.value_names = [
+    {
+      field: "orders.channel",
+      datasets: ["ecommerce_sales"],
+      names: { web: "Online" },
+    },
+  ];
   const allowed = startCerbosPolicy({
     "dataset.yaml": `
     - actions: [describe, query]
@@ -2084,6 +2207,17 @@ it("bounds record history to its declared type and entity and rechecks record ac
     );
     const render = createPageExportRender(fixture.built.auth);
     const { access_token } = await render.exchange(await claim(export_id));
+    const path = "/api/v1/pages/sales/overview";
+    const reader = await from(app, path, { headers: { cookie } });
+    expect(await reader.json()).toHaveProperty(
+      ["value_names", "orders.channel", "names", "web"],
+      "Online",
+    );
+    const print = await from(app, path, {
+      headers: { authorization: `Bearer ${access_token}` },
+    });
+    expect(print.status).toBe(200);
+    expect(await print.json()).not.toHaveProperty("value_names");
     const probe = new Hono();
     probe.get("*", async (c) =>
       c.json(await render.authenticate(c, access_token)),
@@ -2176,6 +2310,7 @@ it("bounds record history to its declared type and entity and rechecks record ac
     allowed.close();
     page.sections = sections;
     pages.record_types = original;
+    pages.value_names = oldNames;
   }
 });
 

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  pageDates,
   pageReadRequest,
   ANONYMOUS_PIVOT_CELLS,
   PIVOT_MAX_CELLS,
@@ -77,6 +78,52 @@ const DATE = "dim_ecommerce_high_level__dates.calendar_date";
 const RANGE = { start: "2026-10-01", end: "2026-10-31" };
 
 describe("page block queries", () => {
+  it("counts a header metric with a visible period, never just a dimension or a hidden default", () => {
+    const table = { table: { dates: "all" } };
+    const page = {
+      filters: ["window"],
+      filter_definitions: [{ name: "window", kind: "period" }],
+      header: {
+        dataset: "shop",
+        facts: [{ dataset: "shop", metric: "sales" }],
+      },
+    };
+    expect(pageDates([table], page)).toBeUndefined();
+    const header = (follows_period: boolean) => ({
+      dataset: "shop",
+      facts: [{ dataset: "shop", metric: "sales", follows_period }],
+    });
+    expect(pageDates([table], { ...page, header: header(false) })).toEqual([
+      "All dates",
+    ]);
+    expect(
+      pageDates([table], { ...page, header: header(true), filters: [] }),
+    ).toBeUndefined();
+    expect(pageDates([table], { ...page, filters: [] })).toEqual(["All dates"]);
+    expect(
+      pageDates([table], {
+        ...page,
+        header: { dataset: "shop", facts: [{ dimension: "shop.name" }] },
+      }),
+    ).toEqual(["All dates"]);
+  });
+
+  it("keeps the period beside an own-days drawing when another shown block follows it", () => {
+    const drawing = { custom: { period: false } };
+    for (const dated of [
+      { areas: {} },
+      { prose: { draw: "days" } },
+      { table: { dates: "all", draw: "days" } },
+      { table: { dates: "rows", period: false } },
+      { custom: { script: "current" } },
+    ]) {
+      expect(pageDates([drawing, dated])).toBeUndefined();
+    }
+    expect(pageDates([drawing, { prose: { text: "Notes" } }])).toEqual([
+      "Dates shown in the drawing",
+    ]);
+  });
+
   it("builds a tile's, notice's and guide figure's scalar as the web did", () => {
     expect(scalarAql("total_net_sales_excl_vat", DATE, RANGE)).toBe(
       "explore { measures { value: total_net_sales_excl_vat } filters { dim_ecommerce_high_level__dates.calendar_date >= @2026-10-01, dim_ecommerce_high_level__dates.calendar_date <= @2026-10-31 } }",
@@ -1126,10 +1173,10 @@ describe("a figure limited by where", () => {
     );
     expect(figureMetric(figureAql(both))).toBe("visits");
     expect(figureFilter(both)).toBe(
-      "Only where Coverage is no_terms and Active is true",
+      "filtered to Coverage: no_terms and Active: true",
     );
     expect(figureFilter({ where: limited(["a", "b", "c"]) })).toBe(
-      "Only where Coverage is a, b or c",
+      "filtered to Coverage: a, b or c",
     );
   });
 

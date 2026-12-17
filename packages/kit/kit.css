@@ -707,6 +707,34 @@
   text-transform: var(--mb-label-case);
 }
 
+/* Chart text: the words and numbers drawn on an SVG chart, so no chart
+   picks its own size or weight: the chart's one headline, the value on a
+   mark, the name under it, and the axis. */
+.mb-chart-headline {
+  fill: var(--mb-ink);
+  font: 600 var(--mb-type-body) / var(--mb-leading-body)
+    var(--mb-font-text);
+}
+
+.mb-chart-value,
+.mb-chart-axis {
+  fill: var(--mb-chart-text);
+  font: 400 var(--mb-type-meta) / var(--mb-leading-meta)
+    var(--mb-font-numbers);
+  font-variant-numeric: tabular-nums;
+}
+
+.mb-chart-value {
+  fill: var(--mb-ink);
+  font-weight: 600;
+}
+
+.mb-chart-label {
+  fill: var(--mb-chart-text);
+  font: 400 var(--mb-type-meta) / var(--mb-leading-meta)
+    var(--mb-font-text);
+}
+
 /* Focus: one ring in the accent, on keyboard focus only; every browser
    the kit draws in rings only on keyboard focus by itself. */
 :is(.mb-button, .mb-segmented > *, .mb-kpi a, .mb-table a):focus-visible {

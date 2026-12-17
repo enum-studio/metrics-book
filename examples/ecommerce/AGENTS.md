@@ -1115,7 +1115,13 @@ may name its own: `{metric: number_of_orders, breakdown: category}`, or `none`
 to stay as it is. Set the
 order and colours of a field's values once, for every page, in the same file:
 `value_order: {dim_products.category: [shoes, bags]}`, never over a field with a
-policy tag (`policy_tags.value_order_tagged`). `title` puts a small
+policy tag (`policy_tags.value_order_tagged`). A stored code reads as a name
+everywhere a person sees it, `gift_card` as Gift Card and true or false as Yes
+or No; a query, a filter, an
+address and a CSV keep the stored value. Name a value yourself in the same file:
+`value_names: {dim_products.category: {gift_card: Gifts & Cards, tv: TV}}`, one
+name per value of a text or true/false field without a policy tag. `get_page` shows names and
+ends with "Stored values", the codes to filter by. `title` puts a small
 heading above the block's tiles. The tile picks the form: shares of one bar for
 counts and amounts that add up, a meter for rates, dots for the rest.
 `get_page` gives each breakdown as a table.
@@ -1164,6 +1170,24 @@ the rows, a filter the page shows or the entity parameter
 (`pages.table_dataset`, naming the metric, dataset and field), `totals` with
 `segments` (`pages.table_totals`), a label outside the rows' model
 (`pages.unknown_dimension`) and a sort naming no column (`pages.table_sort`).
+A reader who may not open one of the other datasets gets the table without its
+columns and without a word about them, so one table serves both.
+
+Build one table, not one page per group: `rows` also takes a list of 2 to 6, each
+a dimension name or `{dimension: orders.country, button: Country, label:
+orders.country_name, link: "countries/[country]"}`. The table opens on the first
+and the reader switches with buttons; only the chosen one is read. Its columns
+are metrics only, with no `segments` or `actions` (`pages.table_splits`). Pass a
+choice as `--filter table.orders.country.by=orders.campaign`, which names the
+table by its first split, also on `mb pages plan` and in `get_page`'s `filters`.
+Another table opening on the same split is `table.orders.country.2.by`. A split
+the table does not offer gets `pages.split_not_offered` with the ones that work.
+`change: percent` or `change: number` on a metric column, also with one `rows`,
+adds its change on the comparison period, and `sort: net_sales.change` opens on
+the biggest one: the largest group always leads on size alone. `change_min: 1000`
+with `percent` shows no percent for a group whose comparison is below it. A rate
+moves in points. A group with nothing left this period keeps its row.
+
 The rows follow the page's period through the first metric of the main dataset.
 Without one that has a date in `semantic/metric_values.yml`, the table lists rows
 of every date, the page, `get_page` and the exports say so on it (`All dates`),
@@ -1201,6 +1225,30 @@ hold both dimensions and every metric; set `dataset:` when several do, or
 `mb check` refuses with `pages.pivot_dataset` and names them. `heat` (default
 true) colours numbers, `totals: true` adds row, column and grand totals, each
 its own query. It shows 30 columns and 200 rows, sorted by label when every row was read; past 200 rows the browser reads the first 200 in the warehouse's row order, says so, and counts columns in full only with `totals: true`. The CSV has every cell up to the first 50,000. A pivot sorts by its dimensions, so one whose rows or columns carry a tag masked for the reader never renders for them: the browser shows the refusal and the export leaves the block out.
+A `waterfall` block follows a balance through a period. For example:
+
+```yaml
+- waterfall:
+    count: closing_stock
+    label: Units in stock
+    steps:
+      - units_received
+      - {metric: units_sold, sign: -1, label: Sold}
+      - label: Other shipments
+        sign: -1
+        sum: [{metric: units_shipped, where: {channel: wholesale}}, units_donated]
+    rest: Other
+```
+
+The opening is the count on the preceding day. Set `start` to use a balance
+on the first day instead. Both balances need dated metrics without `rollup:sum`.
+List one to eight signed steps. Each uses a dated metric or a sum of two to four
+terms. A sum or filtered step needs a label. `better` takes `up`, `down` or
+`neither`. Set `compare: false` to omit comparison, or `completed_days: true`
+to exclude unfinished days from both periods. `empty_start: zero` treats an
+observed empty opening as zero. The chart opens zoomed. Set `scale: zero`
+to show the full balances. The table and chart use the page's filters.
+
 A `profit_and_loss` block is a statement: `lines:` lists metrics top to bottom, each a name or
 `{metric, label, sign, total, base, lines}`. `sign: -1` takes a line off, such as a cost, and it
 shows as a negative amount so every column adds down. `total: true` marks a subtotal of the lines
@@ -1281,7 +1329,8 @@ credentials. `Anfra.block` carries data, filters, the parameter and width;
 crosses the host bridge for actions declared on that page, and `mb.actions`
 names the ones the person may run. `mb.records(type, keys)` reads the current
 records of a type on an entity that the block lists under `records:`, for up to
-200 keys, as the person looking. For a `trend`,
+200 keys, as the person looking. `mb.valueName(value, "orders.channel")` gives
+the name pages show for a stored value; query and filter by the stored one. For a `trend`,
 `Anfra.block.data[i].annotations` holds that trend's notes: id, date (the first
 day), to (the last, or null for one day), text and narrow.
 Keep only used, regular JavaScript files under `blocks/`, each at most 256 KiB.

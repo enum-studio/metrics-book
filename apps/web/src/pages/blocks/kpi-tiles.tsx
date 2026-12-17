@@ -38,6 +38,7 @@ import { calendarDate } from "../../shell/dates";
 import { brandQuery, type Brand } from "../../shell/brand";
 import { Explained } from "../../shell/explained";
 import { isLocked, Loading } from "../../shell/states";
+import { Hint } from "../../shell/hint";
 import { readable } from "../../shell/text";
 import {
   HEADLINE_STATUS,
@@ -47,6 +48,7 @@ import {
   statusChange,
 } from "../../shell/status-chip";
 import type { MetricRef } from "../data";
+import { usePageNameOf } from "../value-names";
 import type { PageFilters } from "../filters";
 import { Hinted, HintsDrawn } from "../hint";
 import { useMeanings } from "../meanings";
@@ -66,6 +68,7 @@ import {
   tileQuery,
   type Point,
   type TileSummary,
+  figureAbout,
 } from "./data";
 import {
   BreakdownToggle,
@@ -267,6 +270,7 @@ function TileView({
   brand: TileBrand;
   unfold: Unfold;
 }) {
+  const nameOf = usePageNameOf();
   const key = morphKey(metric.dataset, metric.metric);
   // Nobody points at a week of an export or a preview.
   const previewed = useContext(PreviewIdentity) !== undefined;
@@ -351,7 +355,9 @@ function TileView({
         <Loading what="the metric" />
       </div>
     );
-  const { label, about, format, direction } = data;
+  const { label, governed, format, direction } = data;
+  const about =
+    governed === undefined ? undefined : figureAbout(governed, metric, nameOf);
   const previousSpark = weekly?.data ?? data.previousSpark ?? [];
   const atPoint = at === null ? undefined : spark[at];
   const lastPoint = spark.at(-1);
@@ -379,8 +385,9 @@ function TileView({
         : null;
   const changed = value !== null && comparison !== null;
   const reading = { format, direction, compare: filters.compare, brand };
-  // A limited figure says so on the tile: its label alone could read as the
-  // whole metric. A renamed one names its metric with the change's sentence.
+  // A limited figure says so behind its (?), and on the tile where nobody can
+  // open one: its label alone could read as the whole metric. A renamed one
+  // names its metric with the change's sentence.
   const limited = metric.where !== undefined;
   // Pointing at a name with a meaning opens the metric's name itself.
   const renamed = limited || meaning !== undefined ? undefined : about;
@@ -486,6 +493,7 @@ function TileView({
         {limited && about !== undefined && (
           <span
             data-figure-about
+            data-behind-hint={drawn ? "" : undefined}
             className="text-meta text-ink-secondary wrap-anywhere"
           >
             {about}
@@ -515,6 +523,13 @@ function TileView({
         <SeeRowsButton
           target={pageTarget(metric, { label, filters, parameter })}
         />
+      )}
+      {limited && about !== undefined && drawn && (
+        <div className="tile-hint">
+          <Hint about={label} description={about}>
+            {about}
+          </Hint>
+        </div>
       )}
       {breakdown !== undefined && (
         <TileBreakdown

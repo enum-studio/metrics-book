@@ -482,7 +482,7 @@ it.each([
     const facts = page.locator("[data-page-facts]");
     await facts.getByText("48,200").waitFor();
     expect(await page.locator("[data-page-status]").textContent()).toBe(
-      "Autumn winter",
+      "Autumn Winter",
     );
     expect(await facts.locator("[data-masked-value]").count()).toBe(1);
     const top = await page.locator("#main").evaluate((main) => {

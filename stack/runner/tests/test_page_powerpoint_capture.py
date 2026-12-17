@@ -1,9 +1,12 @@
+from datetime import date
 from io import BytesIO
 
 import pytest
 from PIL import Image
 from playwright.sync_api import sync_playwright
+from pptx import Presentation
 
+from metrics_book_runner.page_powerpoint import powerpoint
 from metrics_book_runner.page_powerpoint_capture import Look, Tile, capture_page
 
 
@@ -98,3 +101,25 @@ def test_capture_reads_visible_blocks_native_cells_and_2x_images() -> None:
             assert capture_page(page).sections == ()
         finally:
             browser.close()
+
+
+def test_a_value_s_own_name_reaches_the_deck_as_written() -> None:
+    """`value_names` takes any text: an ampersand must not read `&amp;`."""
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch()
+        try:
+            page = browser.new_page(device_scale_factor=2)
+            page.set_content("""<main><div><div><header><div><h1>Sales</h1></div>
+                <span hidden data-export-filters>Category: Gifts &amp; Cards</span>
+                </header><div class="block-stack"><section><h2>Sales</h2><div>
+                <div data-block="table"><table><thead><tr><th>Category</th>
+                <th>Orders</th></tr></thead><tbody><tr><td>Gifts &amp; Cards</td>
+                <td>12</td></tr></tbody></table></div></div></section></div></div>
+                </div></main>""")
+            deck = powerpoint(capture_page(page), {}, exported_on=date(2026, 12, 16))
+        finally:
+            browser.close()
+    title, sales = Presentation(BytesIO(deck)).slides
+    assert "Category: Gifts & Cards" in title.shapes[2].text
+    table = next(shape.table for shape in sales.shapes if shape.has_table)
+    assert table.cell(1, 0).text == "Gifts & Cards"

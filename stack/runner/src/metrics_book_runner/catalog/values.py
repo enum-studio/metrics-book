@@ -35,7 +35,8 @@ def read_values(folder: Path, blocks: tuple[AmlBlock, ...]) -> Values:
     if not isinstance(document, dict):
         document, warnings = {}, warnings + 1
     warnings += len(
-        document.keys() - {"defaults", "datasets", "metrics", "value_order"}
+        document.keys()
+        - {"defaults", "datasets", "metrics", "value_names", "value_order"}
     )
     validator = Draft202012Validator(json.loads(SCHEMA.read_text()))
     levels: dict[str, dict[str, Any]] = {}

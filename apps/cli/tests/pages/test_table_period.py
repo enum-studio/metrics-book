@@ -124,6 +124,7 @@ def test_the_page_offers_the_period_only_where_a_block_follows_it(
     tile = {"kpi_tiles": {"metrics": ["number_of_partners"]}}
     for others, marks in (
         ((tile,), ["all"]),
+        (({"areas": {}},), ["all"]),
         (({"table": DATED},), ["all", None]),
         (({"table": HALF},), ["all", "rows"]),
     ):
@@ -149,3 +150,24 @@ def test_a_drawing_with_its_own_days_leaves_the_period_to_the_other_blocks(
         page = built(dated_project)
         assert page["filters"] == ["period", "compare"]
         assert "dates" not in page["sections"][0]["blocks"][0]["custom"]
+
+
+@pytest.mark.parametrize(
+    ("name", "inputs"),
+    [
+        ("prose", {"text": "A paragraph."}),
+        ("glossary", {}),
+        ("naming", {}),
+        ("records", {"type": "partner_note"}),
+    ],
+)
+def test_drawn_blocks_keep_the_period_that_the_script_receives(
+    dated_project: Path, name: str, inputs: dict[str, str]
+) -> None:
+    write(dated_project, {"table": NO_METRIC}, {name: inputs})
+    assert built(dated_project)["filters"] == []
+
+    (dated_project / "blocks").mkdir(exist_ok=True)
+    (dated_project / "blocks/own.js").write_text("Anfra.block;\n")
+    write(dated_project, {"table": NO_METRIC}, {name: {**inputs, "draw": "own"}})
+    assert built(dated_project)["filters"] == ["period", "compare"]

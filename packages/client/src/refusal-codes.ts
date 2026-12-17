@@ -193,6 +193,7 @@ export const REFUSAL_CODES: readonly components["schemas"]["Refusal"]["error"][]
     "pages.export_not_yet",
     "pages.filter_needed",
     "pages.grain_not_offered",
+    "pages.split_not_offered",
     "policy_tags.lineage_untagged",
     "private_key_refused",
     "query_sql_too_large",

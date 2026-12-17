@@ -25,6 +25,8 @@ import { ownFontsQuery, withOwnFonts } from "./fonts";
 import { useActionConfirm, useOpenPage } from "./action-confirm";
 import { appPlugin } from "./calls";
 import { mountReport, type Datasets } from "./host";
+import { shellQuery } from "../pages/data";
+import { useValueNames } from "../pages/value-names";
 import { usePageViewer } from "../pages/viewer";
 import "../pages/fill-page.css";
 import "./reports.css";
@@ -51,6 +53,9 @@ export function ReportFrame({
   const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState<Error>();
   const theme = useShownTheme();
+  const names = useValueNames();
+  // The frame runs its queries when it mounts: once, with the names in.
+  const { isPending: unnamed } = useQuery(shellQuery);
   const mounted = useRef<ReturnType<typeof mountReport>>(undefined);
   const declared = calls.actions ?? NO_ACTIONS;
   const types = calls.records ?? NO_RECORDS;
@@ -64,7 +69,7 @@ export function ReportFrame({
     [declared, signedIn],
   );
   const records = signedIn ? types : NO_RECORDS;
-  const waiting = viewer === undefined;
+  const waiting = unnamed || viewer === undefined;
   const open = useOpenPage();
   const { confirm, dialog } = useActionConfirm(declared);
   useEffect(() => {
@@ -84,6 +89,7 @@ export function ReportFrame({
       brand,
       undefined,
       appPlugin({ actions, records, link, links, open, confirm }),
+      names,
     );
     return () => {
       mounted.current?.unmount();
@@ -102,6 +108,7 @@ export function ReportFrame({
     links,
     open,
     confirm,
+    names,
   ]);
   useEffect(() => {
     mounted.current?.setTheme(theme);

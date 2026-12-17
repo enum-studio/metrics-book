@@ -348,7 +348,8 @@ it("gives an entity page its entity for a title, with the page above it", async 
     seedPage(withSections([{ blocks: [] }], PARTNER)),
   );
   const title = document.querySelector("h1");
-  expect([title?.textContent, title?.title]).toEqual(["acme", "acme"]);
+  // Without a name to read, the key reads as a value name; its title keeps it.
+  expect([title?.textContent, title?.title]).toEqual(["Acme", "acme"]);
   expect(document.querySelector(".page-crumb")?.textContent).toBe(PAGE.title);
   expect(
     document

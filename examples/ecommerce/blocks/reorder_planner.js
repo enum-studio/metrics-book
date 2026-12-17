@@ -31,7 +31,7 @@ style.textContent = `
   .sum strong { font-weight: 600 }
   .list { flex: 1 1 0; min-height: 0; overflow-y: auto }
   .list thead th { position: sticky; top: 0; z-index: 1 }
-  .open { all: unset; cursor: pointer; font-weight: 600; color: var(--mb-ink); text-decoration: underline; text-decoration-color: var(--mb-border); text-underline-offset: 3px }
+  .open { all: unset; cursor: pointer; font-weight: 600; color: var(--mb-ink); text-decoration: underline; text-decoration-color: var(--mb-ink-muted); text-underline-offset: 3px }
   .open:hover { text-decoration-color: currentColor }
   .open:focus-visible { outline: var(--mb-focus-width) solid var(--mb-accent); outline-offset: var(--mb-focus-offset) }
   .under { display: block; color: var(--mb-ink-muted); font-size: var(--mb-type-meta); line-height: var(--mb-leading-meta) }

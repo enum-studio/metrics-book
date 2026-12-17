@@ -446,7 +446,12 @@ it.each([
     { country: ["DK"] },
   );
   expect(text).toContain(expected);
-  expect(text).toContain("2026-10-01 to 2026-10-31");
+  if (["records", "prose", "naming", "glossary"].includes(kind)) {
+    expect(text).not.toMatch(/Period:|Compare:|2026-10-01 to 2026-10-31/u);
+    expect(text).toContain("country: DK. partner: P-1.");
+  } else {
+    expect(text).toContain("Period: 2026-10-01 to 2026-10-31.");
+  }
   if (
     ["kpi_tiles", "trend", "table", "notice", "equation", "bridge"].includes(
       kind,
@@ -908,6 +913,7 @@ it("writes an entity page's header as the screen shows it, masked where it is ma
   expect(text).toContain(
     "# Sales: Acme Ltd\n\nStatus: active. Contact: ab12 (masked for you by the policy tag pii). Net sales: 123.4500.\n\nDaily",
   );
+  expect(text).toContain("Period: 2026-10-01 to 2026-10-31.");
   // The exported dimensions and measures carry the same selection.
   expect(reads[0]?.input).toMatchObject({
     dataset: "sales",
@@ -988,7 +994,9 @@ it("writes an entity page's header as the screen shows it, masked where it is ma
     ...entity,
   });
   expect(await refusing("metric")).toContain("Net sales: not visible to you.");
-  expect(await refusing("header")).toContain("# Sales\n\nDaily");
+  const noHeader = await refusing("header");
+  expect(noHeader).toContain("# Sales\n\nDaily");
+  expect(noHeader).not.toContain("Period:");
 });
 
 it("shows no ambiguous statement label instead of choosing another entity's name", async () => {
@@ -1477,9 +1485,28 @@ it("writes All dates on a table the period leaves alone, and names no period whe
     filters: ["period"],
     filter_definitions: [{ name: "period", kind: "period" }],
   };
-  const beside = await markdown(principal, offered);
+  const dated = { kpi_tiles: { metrics: [ref] } };
+  const datedInPdf = {
+    kpi_tiles: { ...dated.kpi_tiles, exports: ["pdf" as const] },
+  };
+  const beside = await markdown(principal, {
+    ...offered,
+    sections: [...offered.sections, { blocks: [dated] }],
+  });
   expect(beside).toContain("Period: ");
   expect(beside).toContain("All dates. First ");
+  const tableFromMixed = await markdown(principal, {
+    ...offered,
+    sections: [...offered.sections, { blocks: [datedInPdf] }],
+  });
+  expect(tableFromMixed).toContain("\n\nAll dates. partner");
+  const own = { custom: { script: "ahead", datasets: [], period: false } };
+  const drawingFromMixed = await markdown(principal, {
+    ...offered,
+    sections: [{ blocks: [datedInPdf, own] }],
+  });
+  expect(drawingFromMixed).toContain("\n\nDates shown in the drawing. partner");
+  expect(drawingFromMixed).not.toMatch(/Period:|Compare:/u);
   const dropped = { ...offered, filters: [], filter_definitions: [] };
   const alone = await markdown(principal, dropped, { period: "last_7_days" });
   expect(alone).toContain("All dates. First ");
@@ -1490,6 +1517,30 @@ it("writes All dates on a table the period leaves alone, and names no period whe
   expect(
     await markdown(principal, { ...dropped, sections: [{ blocks: [drawn] }] }),
   ).toContain("\n\nDates shown in the drawing. partner");
+  const drawingElsewhere = {
+    blocks: [{ custom: { ...drawn.custom, exports: ["pdf" as const] } }],
+  };
+  const tableOnly = await markdown(principal, {
+    ...dropped,
+    sections: [drawingElsewhere, ...dropped.sections],
+  });
+  expect(tableOnly).toContain("\n\nAll dates. partner");
+  expect(tableOnly).not.toContain("Custom block: custom");
+  const both = await markdown(principal, {
+    ...dropped,
+    sections: [...dropped.sections, { blocks: [drawn] }],
+  });
+  expect(both).toContain("\n\nDates shown in the drawing. partner");
+  const proseOnly = await markdown(principal, {
+    ...dropped,
+    sections: [
+      drawingElsewhere,
+      { blocks: [{ prose: { text: "Exported notes" } }] },
+    ],
+  });
+  expect(proseOnly).toContain("\n\npartner: P-1.");
+  expect(proseOnly).toContain("Exported notes");
+  expect(proseOnly).not.toMatch(/Dates shown in the drawing|Period:|Compare:/u);
   expect(await markdown(principal, withDates(offered, "rows"))).toContain(
     "Rows from all dates. First ",
   );
@@ -1573,6 +1624,90 @@ describe("a table of several datasets", () => {
     },
   } satisfies Record<string, { rows: Rows; total: string }>;
 
+  it("shows observed comparison-only groups and the anonymous cap in Markdown", async () => {
+    const { markdown, dependencies } = reader();
+    const ask = dependencies.queries.queryDataset;
+    const records: Rows = Array.from({ length: 2001 }, (_, i) => [
+      String(i),
+      "50",
+    ]);
+    let reads = 0;
+    dependencies.queries.queryDataset = async (as, input) => {
+      const answer = await ask(as, input);
+      const rows = ++reads === 1 ? [] : records;
+      return {
+        ...answer,
+        total_rows: rows.length,
+        result: { fields: ["date", "net_sales"], records: rows },
+      };
+    };
+    dependencies.catalog.getMetric = () =>
+      Promise.resolve({
+        ...detail,
+        tags: ["unit:count", "rollup:sum"],
+      });
+    const text = await markdown(
+      { ...principal, kind: "anonymous", id: "anonymous" },
+      joinedPage({
+        columns: [{ metric: "net_sales", dataset: "sales", change: "number" }],
+        totals: false,
+        page_size: 1,
+      }),
+    );
+    expect(reads).toBe(2);
+    expect(text).toMatch(/\| \d+ \| 0 \| -50 \|/);
+    expect(text).toContain(
+      "First 1 of 2000 rows. This demo table is limited to 2,000 groups.",
+    );
+  });
+
+  it("caps a single selectable split without a comparison before sorting its groups", async () => {
+    const { markdown, reads } = joinedReader({
+      sales: {
+        rows: Array.from({ length: 2001 }, (_, i) => [String(i), String(i)]),
+        total: "0",
+      },
+    });
+    const text = await markdown(
+      { ...principal, kind: "anonymous", id: "anonymous" },
+      joinedPage({
+        splits: [{ rows: ID }, { rows: "orders.country" }],
+        columns: [{ metric: "net_sales", dataset: "sales", change: "number" }],
+        totals: false,
+        page_size: 1,
+        sort: "net_sales.change",
+        direction: "asc",
+      }),
+      { compare: "none" },
+    );
+    expect(reads[0]?.input.limit).toBe(2001);
+    expect(text).toContain("| 1999 | 1999 |");
+    expect(text).toContain(
+      "First 1 of 2000 rows. This demo table is limited to 2,000 groups.",
+    );
+  });
+
+  it("sorts comparison groups by the first metric before selecting the Markdown page", async () => {
+    const { markdown } = joinedReader({
+      sales: {
+        rows: [
+          ["d1", "3"],
+          ["d2", "7"],
+        ],
+        total: "10",
+      },
+    });
+    const text = await markdown(
+      principal,
+      joinedPage({
+        columns: [{ metric: "net_sales", dataset: "sales", change: "number" }],
+        totals: false,
+        page_size: 1,
+      }),
+    );
+    expect(text).toContain("| D2 | 7 | 0 |");
+  });
+
   it("joins every row on the key, sorts by a joined column and totals each metric by its own query", async () => {
     const { markdown, reads } = joinedReader(answers);
     const text = await markdown(
@@ -1583,9 +1718,9 @@ describe("a table of several datasets", () => {
       [
         "| orders.date | net_sales | cost |",
         "| --- | --- | --- |",
-        "| d1 | 10 | 1000 |",
-        "| d3 | 8 | 300 |",
-        "| d2 | 9 |  |",
+        "| D1 | 10 | 1000 |",
+        "| D3 | 8 | 300 |",
+        "| D2 | 9 |  |",
         "| Total | 27 | 1305 |",
         "",
         "First 3 of 3 rows. CSV of each dataset: sales /api/v1/query-results/sales.csv, profit /api/v1/query-results/profit.csv",
@@ -1610,7 +1745,7 @@ describe("a table of several datasets", () => {
       joinedPage({ sort: "net_sales", page_size: 1 }),
     );
     expect(text).toContain(
-      "| d1 | 10 | 1000 |\n| Total | 27 | 1305 |\n\nFirst 1 of 3 rows. The total covers every row.",
+      "| D1 | 10 | 1000 |\n| Total | 27 | 1305 |\n\nFirst 1 of 3 rows. The total covers every row.",
     );
   });
 
@@ -1621,7 +1756,7 @@ describe("a table of several datasets", () => {
       joinedPage({ sort: "net_sales", page_size: 1, totals: "rows" }),
     );
     expect(text).toContain(
-      "| d1 | 10 | 1000 |\n| Total of 3 rows | 27 | 1305 |\n\nFirst 1 of 3 rows. The total covers all 3 rows.",
+      "| D1 | 10 | 1000 |\n| Total of 3 rows | 27 | 1305 |\n\nFirst 1 of 3 rows. The total covers all 3 rows.",
     );
     const sent = reads.filter(({ input }) => input.aql !== "");
     expect(
@@ -1655,7 +1790,7 @@ describe("a table of several datasets", () => {
       });
     const { markdown, reads } = joinedReader(answers);
     expect(await markdown(principal, one({}))).toContain(
-      "| d3 | 8 |\n| Total of 3 rows | 27 |\n\nFirst 3 of 3 rows.",
+      "| D3 | 8 |\n| Total of 3 rows | 27 |\n\nFirst 3 of 3 rows.",
     );
     expect(reads.filter(({ input }) => input.aql !== "")).toHaveLength(2);
     const masked = joinedReader(answers);
@@ -1697,7 +1832,7 @@ describe("a table of several datasets", () => {
     expect(unproved).not.toContain("The plan was refused.");
     for (const status of [400, 403] as const) {
       const text = await refusing(status);
-      expect(text).toContain("| d1 | 10 | 1000 |");
+      expect(text).toContain("| D1 | 10 | 1000 |");
       expect(text).not.toContain("| Total");
       expect(text).toContain("No total of these rows: The plan was refused.");
     }
@@ -1719,6 +1854,23 @@ describe("a table of several datasets", () => {
     await expect(
       both.markdown(principal, joinedPage({ totals: "rows" })),
     ).rejects.toMatchObject({ status: 503 });
+  });
+
+  it("refuses when only the secondary dataset masks the shared key", async () => {
+    const { markdown, dependencies } = joinedReader(answers);
+    const ask = dependencies.queries.queryDataset;
+    dependencies.queries.queryDataset = async (as, input) => {
+      const answer = await ask(as, input);
+      return input.dataset === "profit"
+        ? {
+            ...answer,
+            masked_fields: [{ field: "date", mask: "null", tag: "private" }],
+          }
+        : answer;
+    };
+    const text = await markdown(principal, joinedPage({}));
+    expect(text).toContain("row key is masked");
+    expect(text).not.toContain("query-results");
   });
 
   it("says why it cannot join instead of showing a number twice", async () => {
@@ -3174,7 +3326,7 @@ describe("a figure limited by where", () => {
     where: [{ field: "orders.channel", label: "Channel", values: ["web"] }],
   };
   const measure = "net_sales | where(orders.channel == 'web')";
-  const named = "Web sales (net_sales, only where Channel is web)";
+  const named = "Web sales (net_sales, filtered to Channel: Web)";
   const write = async (
     block: PageAnswer["sections"][number]["blocks"][number],
     records: QueryAnswer["result"],
@@ -3225,7 +3377,7 @@ describe("a figure limited by where", () => {
       { fields: ["bucket", "value"], records: [["2026-10", "1.5"]] },
     );
     expect(text).toContain(
-      "### Web sales (sales.net_sales, only where Channel is web) (Current)",
+      "### Web sales (sales.net_sales, filtered to Channel: Web) (Current)",
     );
     expect(text).toContain("| period | Web sales |");
     expect(asked).toHaveLength(1);
@@ -3280,6 +3432,182 @@ describe("a figure limited by where", () => {
     );
     expect(asked[0]).toContain("sorts { column_2 desc }");
     expect(text).toContain(`| orders.date | net_sales | ${named} |`);
-    expect(text).toContain("| d1 | 10 | 4 |");
+    expect(text).toContain("| D1 | 10 | 4 |");
   });
 });
+
+it("writes a value's name in a pivot, and the stored value once for an agent's filter", async () => {
+  const { markdown, dependencies } = reader();
+  dependencies.queries.queryDataset = () =>
+    cutAnswer(
+      ["country", "category", "net_sales"],
+      [
+        ["DK", "gift_card", "4"],
+        ["DK", "running_shoes", "2"],
+      ],
+      2,
+    );
+  const text = await markdown(principal, {
+    ...page,
+    value_names: {
+      "products.category": { names: { gift_card: "Gifts & Cards" } },
+    },
+    sections: [
+      {
+        blocks: [
+          {
+            pivot: {
+              rows: "countries.country",
+              columns: "products.category",
+              metrics: [ref],
+            },
+          },
+        ],
+      },
+    ],
+  });
+  expect(text).toContain(
+    "| Country | Gifts & Cards | Running Shoes |\n| --- | --- | --- |\n| DK | 4.00 | 2.00 |",
+  );
+  expect(text).toContain(
+    "- `products.category`: Gifts & Cards is `gift_card`, Running Shoes is `running_shoes`",
+  );
+  expect(text).not.toContain("`countries.country`");
+});
+
+it("lists no stored value of a block that was refused", async () => {
+  const { markdown, dependencies } = reader();
+  dependencies.queries.queryDataset = () =>
+    Promise.reject(notFound("dataset_not_found"));
+  const text = await markdown(principal, {
+    ...page,
+    sections: [
+      {
+        blocks: [
+          {
+            trend: {
+              metrics: [
+                {
+                  ...ref,
+                  label: "Web sales",
+                  where: [
+                    {
+                      field: "orders.channel",
+                      label: "Channel",
+                      values: ["paid_search"],
+                    },
+                  ],
+                },
+              ],
+              compare: false,
+            },
+          },
+        ],
+      },
+    ],
+  });
+  expect(text).not.toContain("paid_search");
+  expect(text).not.toContain("Stored values");
+});
+
+it.each(["masked", "refused"])(
+  "omits the waterfall residual when a scalar is %s",
+  async (condition) => {
+    const { dependencies } = reader();
+    const base = dependencies.queries.queryDataset;
+    const markdown = createPageMarkdown({
+      ...dependencies,
+      queries: {
+        ...dependencies.queries,
+        queryDataset: async (...args) => {
+          const answer = await base(...args);
+          if (!args[1].aql.includes("units_sold")) return answer;
+          if (condition === "refused")
+            throw new ServiceError(403, "forbidden", "Withheld");
+          return {
+            ...answer,
+            masked_fields: [{ field: "value", tag: "sensitive", mask: "null" }],
+          };
+        },
+      },
+    });
+    const text = await markdown(principal, {
+      ...page,
+      sections: [
+        {
+          blocks: [
+            {
+              waterfall: {
+                count: ref,
+                compare: false,
+                rest: "Unexplained balance",
+                steps: [
+                  {
+                    terms: [{ dataset: "sales", metric: "units_sold" }],
+                    label: "Sold",
+                    sign: -1,
+                  },
+                ],
+              },
+            },
+          ],
+        },
+      ],
+    });
+    expect(text).toContain("| Sold |");
+    expect(text).not.toContain("Unexplained balance");
+    expect(text).not.toContain("-123");
+    expect(text).not.toContain("| Change |");
+  },
+);
+
+it.each(["dashboard", "guide"] as const)(
+  "writes signed waterfall movements for both page periods on a %s",
+  async (kind) => {
+    const { markdown, reads, dependencies } = reader();
+    dependencies.catalog.getMetric = (_as, { name }) =>
+      Promise.resolve({
+        ...detail,
+        name: name.split(".").at(-1) ?? name,
+        format: name.endsWith("units_sold") ? "0.00" : "0",
+      });
+    const text = await markdown(
+      principal,
+      {
+        ...page,
+        kind,
+        sections: [
+          {
+            blocks: [
+              {
+                waterfall: {
+                  count: ref,
+                  label: "Stock",
+                  steps: [
+                    {
+                      terms: [{ dataset: "sales", metric: "units_sold" }],
+                      label: "Sold",
+                      sign: -1,
+                    },
+                  ],
+                },
+              },
+            ],
+          },
+        ],
+      },
+      { country: ["DK"] },
+      "P-2",
+    );
+    expect(text).toContain("| Sold | -123.45 | -123.45 | 0.0% |");
+    expect(text).toContain("2026-09-01 to 2026-09-30");
+    expect(text).toContain("sales.units_sold");
+    expect(reads).toHaveLength(6);
+    for (const { input } of reads)
+      expect(input.input?.filters).toContainEqual({
+        field: "partners.partner_id",
+        operator: "is",
+        values: ["P-2"],
+      });
+  },
+);

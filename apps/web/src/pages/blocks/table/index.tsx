@@ -2,23 +2,24 @@ import { DownloadCsv, DownloadText } from "../download-csv";
 import { Select } from "../../../shell/page";
 import { useQueries, useQuery } from "@tanstack/react-query";
 import { Link, useLocation, useNavigate } from "@tanstack/react-router";
-import { useState, type ReactNode } from "react";
+import { useContext, useRef, useState, type ReactNode } from "react";
 import {
   formatResultCell,
   formatStatus,
   formatValue,
   isDecimal,
+  valueMatches,
 } from "@metrics-book/charts";
 import {
-  compareTableKeys,
   figureMetric,
+  orderTableRows,
   partNames,
   qualifiedField,
   tableDatesText,
   tableLabel,
+  TableJoinError,
   tableRecordKey,
   tableSortColumn,
-  tableSortKey,
   tableSortName,
   tableText as text,
   tableTotalLabel,
@@ -39,7 +40,8 @@ import {
   type RowsFilter,
   type RowsTarget,
 } from "../../../rows/open";
-import { figureAbout } from "../data";
+import { directionOfTags, figureAbout } from "../data";
+import { ChosenRead } from "../chosen-read";
 import { accountQueryReference } from "../../../api/account-reference";
 import { otherPageSearch, pagesSearch } from "../../../url-state";
 import { linkedPage } from "../../entity";
@@ -47,6 +49,9 @@ import { BlockToolsHint } from "../../hint";
 import { LargeBlock, LargeViewButton, useLargeView } from "../large-view";
 import { BlockEmpty, BlockFailure } from "../state";
 import { inputsOf, type BlockProps } from "../types";
+import { useChosenRead, useTableSplit } from "../../block-choices";
+import { withTableSplit } from "../../filters";
+import { against, Change } from "./change";
 import { ActionDrawer } from "../records/action-drawer";
 import {
   type Action,
@@ -62,7 +67,9 @@ import {
   type TableRow,
   rowFilters,
 } from "./data";
+import { usePageNameOf } from "../../value-names";
 import { useMeanings } from "../../meanings";
+import { PreviewIdentity } from "../../preview-context";
 import { partSource, useBlockRead } from "../../page-read";
 import {
   isEmptyValue,
@@ -89,7 +96,32 @@ const withheldTitle = (error: PartRefusal | undefined) =>
     : maskedValueTitle([{ tag: String(error.value), mask: "deny" }]);
 /** The longest text a cell holds on one line where the block is narrow, in characters. */
 const SHORT_TEXT = 40;
-export default function Table(props: BlockProps) {
+/**
+ * A table at the split its reader chose. The page's own read holds the split
+ * that stood when it started; one chosen later is read by the table alone.
+ */
+export default function Table(given: BlockProps) {
+  const split = useTableSplit(given.inputs, given.place);
+  const read = useChosenRead(split.at, text(split.inputs.rows), (asked) =>
+    text(withTableSplit(given.inputs, asked).rows),
+  );
+  return (
+    <ChosenRead {...read}>
+      <SplitTable
+        {...given}
+        inputs={split.inputs}
+        splits={split.splits}
+        choose={split.choose}
+      />
+    </ChosenRead>
+  );
+}
+
+function SplitTable({
+  splits,
+  choose,
+  ...props
+}: BlockProps & Pick<ReturnType<typeof useTableSplit>, "splits" | "choose">) {
   const { inputs, filters, parameter, place } = props;
   const page = usePageDefinition();
   const viewer = usePageViewer(true);
@@ -99,10 +131,12 @@ export default function Table(props: BlockProps) {
     viewer == null || viewer === "anonymous" ? null : viewer;
   // A page drawn as a printed document: the table prints as a table, whole and in order.
   const print = usePrintMode();
+  const preview = useContext(PreviewIdentity);
+  const staticGrouped = preview !== undefined && splits.length > 0;
   const pdf = usePdfLayout();
   const person = useQuery({ ...accountQueryReference, enabled: false });
   const brand = useQuery(brandQuery);
-  const declared = columnsOf(inputs).filter(
+  const declared = columnsOf(inputs, filters.comparison !== null).filter(
     (column) => privateViewer !== null || column.kind !== "record",
   );
   const recordKey = tableRecordKey(
@@ -135,6 +169,8 @@ export default function Table(props: BlockProps) {
   const term = text(state[`${prefix}search`]);
   const segment = text(state[`${prefix}segment`]);
   const shownLabel = tableLabel(inputs);
+  const nameOf = usePageNameOf();
+  const fieldOf = (name: string) => qualifiedField(inputs.rows, name);
   // The first column shows the label when there is one, and sorts by it; a
   // declared sort on the rows key still orders by the key.
   const sortName = (column: (typeof declared)[number], index: number) =>
@@ -143,11 +179,14 @@ export default function Table(props: BlockProps) {
       : tableSortName(column);
   // A column's heading: the page's own words when it gives them, else the
   // name in words. Display only: sorting, CSV and the catalog keep the name.
-  const heading = (column: (typeof declared)[number], index: number) =>
-    column.label ?? label(sortName(column, index));
-  // What a metric column under another name measures, for its heading's
-  // description: the metric's full name and, when it is limited, its filter.
+  const heading = (column: (typeof declared)[number], index: number): string =>
+    column.change !== undefined
+      ? `${heading(column.change.of, index)} ${against(filters.compare)}`
+      : (column.label ?? label(sortName(column, index)));
+  // Explain the change threshold or the metric behind a display label.
   const about = (column: TableColumn) => {
+    if (column.change?.min !== undefined)
+      return `A percentage shows where the comparison period has at least ${column.change.min.toLocaleString()}.`;
     if (column.kind !== "metric" || column.label === undefined)
       return undefined;
     const metric = figureMetric(column.name);
@@ -155,6 +194,7 @@ export default function Table(props: BlockProps) {
       descriptors?.[`${column.dataset ?? ""}.${metric}`]?.label ??
         readable(metric),
       column,
+      nameOf,
     );
   };
   // The box says the full name itself, so it adds only what limits the figure.
@@ -174,27 +214,25 @@ export default function Table(props: BlockProps) {
           readable(figureMetric(column.name)),
         )
       : column.kind === "dimension"
-        ? meanings.dimension(qualifiedField(inputs.rows, shown), label(shown))
+        ? meanings.dimension(fieldOf(shown), label(shown))
         : undefined;
   };
   // A column withheld from this reader has no value to sort by.
-  const withheld = (column: TableColumn | undefined) =>
-    answer.data?.withheld?.find(
+  const withheld = (column: TableColumn | undefined) => {
+    const metric = column?.change?.of ?? column;
+    return answer.data?.withheld?.find(
       ({ dataset, name }) =>
-        name === column?.name &&
-        (column.dataset ?? answer.data.dataset) === dataset,
+        name === metric?.name &&
+        (metric.dataset ?? answer.data.dataset) === dataset,
     )?.error;
+  };
   const orderable = declared.filter((column) => withheld(column) === undefined);
   const sortable = declared.flatMap((column, index) =>
     withheld(column) !== undefined ? [] : [sortName(column, index)],
   );
   const requested = text(state[`${prefix}sort`]);
-  const sortsWithheld =
-    withheld(tableSortColumn(declared, requested)) !== undefined;
   const requestedSort =
-    sortsWithheld || (privateViewer === null && requested.startsWith("record:"))
-      ? ""
-      : requested;
+    sortable.includes(requested) || requested === inputs.rows ? requested : "";
   const firstMetric = orderable.find((column) => column.kind === "metric");
   const declaredSort =
     typeof inputs.sort === "string" &&
@@ -211,8 +249,10 @@ export default function Table(props: BlockProps) {
       : undefined) ||
     text(inputs.rows);
   const sortColumn = tableSortColumn(declared, sort);
-  const sortsMetric = sortColumn?.kind === "metric";
+  const sortsMetric =
+    sortColumn?.kind === "metric" || sortColumn?.kind === "change";
   const descending =
+    (requested === "" || requestedSort !== "") &&
     state[`${prefix}direction`] !== undefined
       ? state[`${prefix}direction`] === "desc"
       : requestedSort !== ""
@@ -239,6 +279,66 @@ export default function Table(props: BlockProps) {
       resetScroll: false,
     });
   };
+  // A table keeps its height while another split loads, so the page under the
+  // reader does not jump.
+  const box = useRef<HTMLDivElement>(null);
+  const [held, setHeld] = useState<number>();
+  const buttons =
+    splits.length > 1 && choose !== undefined ? (
+      <div className="edge-strip">
+        <div
+          role="group"
+          aria-label="Show by"
+          data-table-splits
+          className="mb-segmented"
+        >
+          {splits.map(({ rows, button }) => {
+            const name = button ?? label(rows);
+            return (
+              <button
+                key={rows}
+                type="button"
+                aria-pressed={rows === inputs.rows}
+                onClick={() => {
+                  if (rows === inputs.rows) return;
+                  setHeld(box.current?.offsetHeight);
+                  // A search and a page are of these rows, and so is a sort by
+                  // the column that names them; one by a number carries over.
+                  choose(rows, [
+                    `${prefix}search`,
+                    `${prefix}segment`,
+                    `${prefix}page`,
+                    ...(sortColumn === undefined ||
+                    sortColumn.kind === "dimension"
+                      ? [`${prefix}sort`, `${prefix}direction`]
+                      : []),
+                  ]);
+                }}
+              >
+                <Explained meaning={meanings.dimension(rows, name)}>
+                  {name}
+                </Explained>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+    ) : null;
+  /** The table's place while it has no rows to show, its buttons in reach. */
+  const without = (state: ReactNode, height?: number) => (
+    <LargeBlock {...frame}>
+      {() =>
+        buttons === null ? (
+          state
+        ) : (
+          <div className="space-y-3" style={{ minHeight: height }}>
+            {buttons}
+            {state}
+          </div>
+        )
+      }
+    </LargeBlock>
+  );
   const large = useLargeView();
   const [away, setAway] = useState(0);
   const [action, setAction] = useState<{
@@ -260,7 +360,7 @@ export default function Table(props: BlockProps) {
       Array.isArray(values)
         ? values.map((value: unknown) => ({
             value: `${dimension}:${text(value)}`,
-            title: sentence(text(value)),
+            title: nameOf(text(value), fieldOf(dimension)),
             matches: (row: TableRow) =>
               text(row[dimension]) !== "" &&
               text(row[dimension]) === text(value),
@@ -297,34 +397,29 @@ export default function Table(props: BlockProps) {
       answer.data !== undefined &&
       (rows.length === 0 || (declared.length > 1 && printed.length === 1)),
   );
-  const sought = term.toLowerCase();
+  const matches = (row: TableRow, column: string) =>
+    valueMatches(
+      term,
+      text(row[column]),
+      nameOf(text(row[column]), fieldOf(column)),
+    );
   const searched = rows.filter(
     (row) =>
       declared.some(
-        (column) =>
-          column.kind === "dimension" &&
-          text(row[column.name]).toLowerCase().includes(sought),
+        (column) => column.kind === "dimension" && matches(row, column.name),
       ) ||
-      (shownLabel !== undefined &&
-        text(row[shownLabel]).toLowerCase().includes(sought)),
+      (shownLabel !== undefined && matches(row, shownLabel)),
   );
   const selected = searched.filter(
     (row) =>
       choices.find((choice) => choice.value === segment)?.matches(row) ?? true,
   );
   const ordered = (list: TableRow[], value: (row: TableRow) => unknown) =>
-    list
-      .map((row) => ({
-        row,
-        by: tableSortKey(value(row)),
-        tie: tableSortKey(row[key]),
-      }))
-      .sort(
-        (left, right) =>
-          (descending ? -1 : 1) * compareTableKeys(left.by, right.by) ||
-          compareTableKeys(left.tie, right.tie),
-      )
-      .map((entry) => entry.row);
+    orderTableRows(list, value, {
+      key,
+      descending,
+      emptyLast: sortColumn?.kind === "change",
+    });
   const key = answer.data?.key ?? text(inputs.rows);
   const sorted = ordered(selected, (row) => row[sortColumn?.name ?? sort]);
   const size = typeof inputs.page_size === "number" ? inputs.page_size : 50;
@@ -402,20 +497,26 @@ export default function Table(props: BlockProps) {
     large,
     title: section ?? page?.title ?? label(text(inputs.rows)),
   };
-  if (error)
-    return (
-      <LargeBlock {...frame}>{() => <BlockFailure error={error} />}</LargeBlock>
+  if (error instanceof TableJoinError)
+    return without(
+      <p role="alert" data-refusal className="text-ink-secondary">
+        {error.message}
+      </p>,
     );
+  if (error) return without(<BlockFailure error={error} />);
   if (!answer.data || !brand.data)
-    return (
-      <LargeBlock {...frame}>{() => <Loading what="the table" />}</LargeBlock>
-    );
+    return without(<Loading what="the table" />, held);
+  const datesText = tableDatesText(inputs);
   if (!rows.length)
-    return print === null ? (
-      <LargeBlock {...frame}>
-        {() => <BlockEmpty filtered>No rows in this period.</BlockEmpty>}
-      </LargeBlock>
-    ) : null;
+    return print === null
+      ? without(
+          <BlockEmpty filtered>
+            {datesText === undefined
+              ? "No rows in this period."
+              : "No rows across all dates."}
+          </BlockEmpty>,
+        )
+      : null;
   // A note or a long text wraps; everything else keeps one line.
   const long = (column: TableColumn) =>
     column.kind === "record"
@@ -484,6 +585,19 @@ export default function Table(props: BlockProps) {
       {shown}
     </RowsNumber>
   );
+  const changed = (column: TableColumn, value: unknown) => {
+    if (column.change === undefined) return "";
+    const { of, as } = column.change;
+    return (
+      <Change
+        change={typeof value === "number" ? value : null}
+        as={as}
+        format={answer.data.formats[of.name] ?? null}
+        direction={directionOfTags(answer.data.tags?.[of.name])}
+        brand={brand.data}
+      />
+    );
+  };
   const cell = (
     row: TableRow,
     column: (typeof declared)[number],
@@ -492,7 +606,9 @@ export default function Table(props: BlockProps) {
     if (index === 0 && shownLabel !== undefined) {
       // The label reads in the first column; a row without one keeps its key.
       const name = text(row[shownLabel]);
-      return name === "" ? text(row[column.name]) : name;
+      return name === ""
+        ? nameOf(text(row[column.name]), fieldOf(column.name))
+        : nameOf(name, fieldOf(shownLabel));
     }
     const refused = withheld(column);
     if (refused !== undefined) {
@@ -510,6 +626,7 @@ export default function Table(props: BlockProps) {
         </span>
       );
     }
+    if (column.change !== undefined) return changed(column, row[column.name]);
     const value =
       column.kind === "record"
         ? recordValues.get(`${column.name}:${text(row[key])}`)
@@ -526,9 +643,15 @@ export default function Table(props: BlockProps) {
       column.kind === "metric" && !asText
         ? formatValue(number, format, brand.data)
         : text(
-            formatResultCell(value, {
-              semantic_type: answer.data.types[column.name] ?? undefined,
-            }),
+            formatResultCell(
+              column.kind === "dimension" &&
+                (typeof value === "string" || typeof value === "boolean")
+                ? nameOf(String(value), fieldOf(column.name))
+                : value,
+              {
+                semantic_type: answer.data.types[column.name] ?? undefined,
+              },
+            ),
           );
     if (column.bar && !asText) {
       const maximum = Math.max(
@@ -577,7 +700,9 @@ export default function Table(props: BlockProps) {
       return text(value) === "" ? (
         ""
       ) : (
-        <span className="badge">{readable(text(value))}</span>
+        <span className="badge">
+          {nameOf(text(value), fieldOf(column.name))}
+        </span>
       );
     return column.kind === "metric" && !asText ? (
       <span className="block text-right tabular-nums">
@@ -585,6 +710,9 @@ export default function Table(props: BlockProps) {
           {number === null ? formatted : opens(row, column, index, formatted)}
         </StatusChip>
       </span>
+    ) : index === 0 && formatted === "" ? (
+      // A row is read by its first cell, and a phone's card has it as its title.
+      "No value"
     ) : (
       formatted
     );
@@ -593,7 +721,6 @@ export default function Table(props: BlockProps) {
   // with `totals: rows`, over the rows the table read, whatever the search.
   // Only a metric column has one; a text or date metric's is empty.
   const { totals, totalsOf, totalsMissing } = answer.data;
-  const datesText = tableDatesText(inputs);
   const dates =
     datesText === undefined ? undefined : (
       <p
@@ -617,6 +744,10 @@ export default function Table(props: BlockProps) {
   );
   const total = (column: TableColumn, index: number) => {
     if (index === 0) return tableTotalLabel(totalsOf);
+    if (column.change !== undefined)
+      return totals === undefined || withheld(column) !== undefined
+        ? ""
+        : changed(column, totals[column.name]);
     const value = column.kind === "metric" ? totals?.[column.name] : null;
     if (!numeric(value)) return "";
     const format = answer.data.formats[column.name] ?? null;
@@ -664,7 +795,9 @@ export default function Table(props: BlockProps) {
     const kept = (column: TableColumn) =>
       column.bar
         ? "print-nowrap"
-        : column.kind === "metric" || column.show === "count"
+        : column.kind === "metric" ||
+            column.kind === "change" ||
+            column.show === "count"
           ? "print-num"
           : column.kind === "dimension" &&
               shown.length > 0 &&
@@ -676,7 +809,12 @@ export default function Table(props: BlockProps) {
             ? "print-nowrap"
             : undefined;
     const table = (
-      <table className="print-table" aria-label="Rows">
+      <table
+        className={
+          staticGrouped ? "print-table print:break-inside-avoid" : "print-table"
+        }
+        aria-label="Rows"
+      >
         <thead>
           <tr>
             {printed.map((column) => (
@@ -739,27 +877,38 @@ export default function Table(props: BlockProps) {
       ? ""
       : ` · ${String(declared.length - away)} of ${String(declared.length)} columns`;
   const view = (whole: boolean) => (
-    <div className="space-y-3">
-      <div className="flex flex-wrap items-center gap-3">
-        {/* One segment is no choice. */}
-        {choices.length > 1 && (
-          <div className="edge-strip">
-            <fieldset className="mb-segmented flex-wrap" aria-label="Segments">
-              {choices.map((entry) => (
-                <button
-                  key={entry.value}
-                  aria-current={segment === entry.value ? "page" : undefined}
-                  onClick={() => {
-                    set({ segment: entry.value, page: undefined });
-                  }}
+    <div className="space-y-3" ref={whole ? undefined : box}>
+      {/* Slide notes read the CSV link even when the controls are hidden. */}
+      <div
+        className={
+          staticGrouped ? "hidden" : "flex flex-wrap items-center gap-3"
+        }
+      >
+        {splits.length > 0
+          ? buttons
+          : choices.length > 1 && (
+              <div className="edge-strip">
+                <fieldset
+                  className="mb-segmented flex-wrap"
+                  aria-label="Segments"
                 >
-                  {entry.title} ({searched.filter(entry.matches).length})
-                </button>
-              ))}
-            </fieldset>
-          </div>
-        )}
-        {dates}
+                  {choices.map((entry) => (
+                    <button
+                      key={entry.value}
+                      aria-current={
+                        segment === entry.value ? "page" : undefined
+                      }
+                      onClick={() => {
+                        set({ segment: entry.value, page: undefined });
+                      }}
+                    >
+                      {entry.title} ({searched.filter(entry.matches).length})
+                    </button>
+                  ))}
+                </fieldset>
+              </div>
+            )}
+        {!staticGrouped && dates}
         {inputs.search === true && (
           <input
             className="field min-w-0"
@@ -788,10 +937,11 @@ export default function Table(props: BlockProps) {
           </div>
         )}
       </div>
+      {staticGrouped && dates}
       {missingTotalNote}
       {cappedNote}
       {/* A table sorts by its headings, which a phone's cards hide. */}
-      {!whole && (
+      {!whole && !staticGrouped && (
         <label className="flex min-w-0 items-center gap-2 whitespace-nowrap sm:hidden">
           Sort by
           <Select
@@ -844,7 +994,9 @@ export default function Table(props: BlockProps) {
               ),
               className: column.bar
                 ? "whitespace-nowrap"
-                : column.kind === "metric" || column.show === "count"
+                : column.kind === "metric" ||
+                    column.kind === "change" ||
+                    column.show === "count"
                   ? "mb-table-num"
                   : index > 0 && long(column)
                     ? "data-long"

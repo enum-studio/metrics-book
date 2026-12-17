@@ -886,6 +886,28 @@ def test_an_order_over_a_tagged_dimension_is_refused(tmp_path: Path) -> None:
     assert codes.POLICY_TAGS_VALUE_ORDER_TAGGED in result.stdout
 
 
+def test_names_over_a_tagged_dimension_are_refused(tmp_path: Path) -> None:
+    root = budget_project(tmp_path)
+    with (root / "semantic/metric_values.yml").open("a") as values:
+        values.write(
+            "value_order:\n"
+            "  fct_notes.channel: [web]\n"
+            "value_names:\n"
+            "  fct_notes.channel: {web: Webshop}\n"
+            "  fct_notes.customer_email: {ada@example.com: Ada}\n"
+        )
+
+    found = by_code(root)
+    (refusal,) = found[codes.POLICY_TAGS_VALUE_NAMES_TAGGED]
+
+    assert codes.POLICY_TAGS_VALUE_ORDER_TAGGED not in found
+    assert refusal["field"] == (
+        "semantic/metric_values.yml:value_names.fct_notes.customer_email"
+    )
+    assert refusal.get("severity") != "warning"
+    assert "ada@example.com" not in str(refusal)
+
+
 def test_an_order_over_a_dataset_s_own_tagged_dimension_is_refused(
     tmp_path: Path,
 ) -> None:

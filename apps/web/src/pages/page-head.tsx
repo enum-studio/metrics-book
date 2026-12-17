@@ -1,4 +1,4 @@
-import { formatResultCell, formatValue } from "@metrics-book/charts";
+import { formatResultCell, formatValue, valueName } from "@metrics-book/charts";
 import {
   HEADER_BLOCK,
   headerDimensions,
@@ -289,6 +289,7 @@ function HeadWithFacts({
   ...props
 }: HeadProps & { header: PageHeader }) {
   const { page, filters, exported } = props;
+  const names = page.value_names ?? {};
   const block = useBlockRead();
   const parameter = page.parameter ?? { name: "", dimension: "", value: "" };
   const query = entityFactsQuery(
@@ -313,7 +314,10 @@ function HeadWithFacts({
     if (cell === undefined) return <Waiting />;
     return (
       <Masked cell={cell}>
-        {written(cell) || (cell.masked.length > 0 ? undefined : "None")}
+        {(cell.masked.length > 0
+          ? written(cell)
+          : valueName(written(cell), fact.dimension, names)) ||
+          (cell.masked.length > 0 ? undefined : "None")}
       </Masked>
     );
   };
@@ -333,7 +337,10 @@ function HeadWithFacts({
             title={sentence(header.status?.split(".").at(-1) ?? "")}
           >
             <Masked cell={status}>
-              {readable(written(status)) || undefined}
+              {(status.masked.length > 0
+                ? readable(written(status))
+                : valueName(written(status), header.status ?? "", names)) ||
+                undefined}
             </Masked>
           </span>
         ) : undefined
@@ -379,7 +386,7 @@ function Head({
   status,
   facts,
 }: HeadProps & { name?: string; status?: ReactNode; facts: ReactNode }) {
-  const known = useEntityName(page.parameter);
+  const known = useEntityName(page.parameter, page.value_names ?? {});
   const key = page.parameter?.value ?? "";
   const title = name ?? known;
   // Where the tabs say which one is open, the line above the name is the page
@@ -425,7 +432,12 @@ function Head({
             data-waiting={live && title === undefined ? "" : undefined}
             title={key}
           >
-            {title ?? key}
+            {title ??
+              valueName(
+                key,
+                page.parameter?.dimension ?? "",
+                page.value_names ?? {},
+              )}
           </h1>
           {entity}
         </PageTitle>
