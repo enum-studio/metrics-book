@@ -1,5 +1,6 @@
 import { segmentKey } from "@metrics-book/charts/page-filters";
 import type { Pool } from "pg";
+import type { z } from "zod";
 import type { AccessResource, Authorizer } from "../access/authorize.js";
 import {
   actionResource,
@@ -14,7 +15,8 @@ import { ownAbout, questionsOf } from "./page-about.js";
 import type { Principal } from "../access/principal.js";
 import type { AuditLog } from "../audit/audit-log.js";
 import type { Logger } from "../log.js";
-import type { CatalogService } from "./catalog.js";
+import { type CatalogService, pageFigureNames } from "./catalog.js";
+import { readSnapshot } from "./read-snapshot.js";
 import type {
   PageDescriptions,
   PageMetricDescriptor,
@@ -30,6 +32,7 @@ import {
   describedDimensionNames,
   descriptorMetricNames,
   type PageNames,
+  withHeaderMetrics,
 } from "./page-metric-names.js";
 import { readableFigures, wholeFigures } from "./page-figures.js";
 import { createPlacementReader } from "./query-masking.js";
@@ -38,6 +41,8 @@ import { ServiceError } from "./service-error.js";
 import {
   authorizeEach,
   authorizeInChunks,
+  offeredActions,
+  queryableEntities,
   visibleDatasets,
 } from "./visibility.js";
 
@@ -140,6 +145,8 @@ export type PageAnswer = Omit<
   filter_definitions?: PageFilterDefinition[];
   areas?: PageCatalog["areas"];
   data_freshness?: PageDataFreshness;
+  /** The page that lists this entity page's entities, where the reader may open it. */
+  list?: { path: string; title: string };
   parameter:
     | (EntityParameter & {
         /** The open entity's key; `[name]` at the page's own path, with none chosen. */
@@ -213,6 +220,26 @@ export const blockVisible = (
       ),
   );
 
+/**
+ * An entity page's header as this reader may have it: none when they may not
+ * query the dataset its dimensions are read from, as a block over it is left
+ * out, and without a metric of a dataset they may not.
+ */
+export const visibleHeader = (
+  header: CatalogPage["header"],
+  datasets: ReadonlySet<string>,
+  queryable: ReadonlySet<string>,
+): CatalogPage["header"] => {
+  const reads = (name: string) => datasets.has(name) && queryable.has(name);
+  if (header === undefined || !reads(header.dataset)) return undefined;
+  return {
+    ...header,
+    facts: header.facts.filter(
+      (fact) => "dimension" in fact || reads(fact.dataset),
+    ),
+  };
+};
+
 /** The sections without the blocks the reader may not see, and without a section that empties. */
 const sectionsInView = (
   sections: CatalogPage["sections"],
@@ -273,6 +300,66 @@ function pageMetricNames(sections: CatalogPage["sections"]) {
   return [...names];
 }
 
+/** Apply governed names to the figures a page draws, preserving page-authored headings. */
+function namedFigures(
+  sections: CatalogPage["sections"],
+  labels: ReadonlyMap<string, string>,
+): CatalogPage["sections"] {
+  if (labels.size === 0) return sections;
+  const labelOf = (ref: unknown) => {
+    if (
+      !ref ||
+      typeof ref !== "object" ||
+      !("metric" in ref) ||
+      typeof ref.metric !== "string" ||
+      !("dataset" in ref) ||
+      typeof ref.dataset !== "string"
+    )
+      return undefined;
+    return labels.get(`${ref.dataset}.${ref.metric}`);
+  };
+  const named = <T extends { label?: string }>(entry: T) => {
+    const label = entry.label === undefined ? labelOf(entry) : undefined;
+    return label === undefined ? entry : { ...entry, label };
+  };
+  type Json = z.core.util.JSONType;
+  const line = (entry: Json): Json => {
+    if (typeof entry !== "object" || entry === null || Array.isArray(entry))
+      return entry;
+    const label = entry.label === undefined ? labelOf(entry.metric) : undefined;
+    return {
+      ...entry,
+      ...(label !== undefined && { label }),
+      ...(Array.isArray(entry.lines) && { lines: entry.lines.map(line) }),
+    };
+  };
+  return sections.map((section) => ({
+    ...section,
+    blocks: section.blocks.map((block) =>
+      Object.fromEntries(
+        Object.entries(block).map(([kind, inputs]) => [
+          kind,
+          {
+            ...inputs,
+            ...(inputs.text === undefined &&
+              inputs.metrics !== undefined && {
+                metrics: inputs.metrics.map(named),
+              }),
+            ...(Array.isArray(inputs.columns) && {
+              columns: inputs.columns.map((ref) =>
+                typeof ref === "object" && "metric" in ref ? named(ref) : ref,
+              ),
+            }),
+            ...(Array.isArray(inputs.lines) && {
+              lines: inputs.lines.map(line),
+            }),
+          },
+        ]),
+      ),
+    ),
+  }));
+}
+
 export function createPageService({
   pages,
   pool,
@@ -283,6 +370,25 @@ export function createPageService({
   logger,
 }: PageDeps) {
   const byPath = new Map(pages.pages.map((page) => [page.path, page]));
+  const nameMetrics = new Map(Object.entries(pages.figure_name_metrics ?? {}));
+  // One scoped catalog read for all the pages in a link listing. A page
+  // without inferred names opens without a catalog read.
+  const figureNames = (paths: string[], datasets: ReadonlySet<string>) => {
+    const names = new Set(paths.flatMap((path) => nameMetrics.get(path) ?? []));
+    const requested = [...names].filter((name) =>
+      datasets.has(name.slice(0, name.indexOf("."))),
+    );
+    return requested.length === 0
+      ? Promise.resolve(new Map<string, string>())
+      : readSnapshot(pool, (db) =>
+          pageFigureNames(db, [...datasets], requested),
+        ).catch((error: unknown) => {
+          if (error instanceof ServiceError && error.status !== 503)
+            throw error;
+          logger?.warn("inferred figure labels unavailable");
+          return new Map<string, string>();
+        });
+  };
   const groupOf = new Map<string, string>();
   for (const group of pages.shell.groups)
     for (const entry of group.pages) {
@@ -291,6 +397,28 @@ export function createPageService({
       if (!groupOf.has(path)) groupOf.set(path, group.name);
     }
   const resourcesOf = pageResourcesOf(pages);
+  // The pages that list an entity page's entities: a block there links to it.
+  // One beside it comes first, then the catalog's own order.
+  const listsOf = new Map<string, CatalogPage[]>();
+  for (const page of pages.pages)
+    if (page.parameter === null)
+      for (const link of new Set(
+        page.sections.flatMap(({ blocks }) =>
+          blocks.flatMap((block) =>
+            Object.values(block).flatMap(({ link }) =>
+              typeof link === "string" ? [link] : [],
+            ),
+          ),
+        ),
+      ))
+        listsOf.set(link, [...(listsOf.get(link) ?? []), page]);
+  const folder = (path: string) => path.slice(0, path.lastIndexOf("/") + 1);
+  for (const [link, listed] of listsOf)
+    listed.sort(
+      (one, other) =>
+        Number(folder(other.path) === folder(link)) -
+        Number(folder(one.path) === folder(link)),
+    );
   // Tags are read across datasets here, so one kept catalog is enough.
   const placements = createPlacementReader(pool, 1);
 
@@ -350,6 +478,18 @@ export function createPageService({
         tab,
       })),
     };
+  }
+
+  /** The page that lists an entity page's entities, the first this reader may open. */
+  async function listOf(principal: Principal, page: CatalogPage) {
+    const listed =
+      page.parameter === null
+        ? []
+        : (listsOf.get(page.parent ?? page.path) ?? []);
+    if (listed.length === 0) return undefined;
+    const decisions = await decide(principal, listed);
+    const found = listed.find((_, index) => decisions[index]);
+    return found && { path: found.path, title: found.title };
   }
 
   /** The exact page, then the entity page whose other segments match, with the value its parameter takes. */
@@ -480,9 +620,11 @@ export function createPageService({
   }
 
   /**
-   * The dataset whose label names the entities, else another that holds them,
-   * whichever the reader may query. The label is named only with a dataset
-   * that holds it, so it never names a field of one the reader may not query.
+   * The dataset the page's header reads where it holds the label, so one query
+   * names the entity and reads its facts, else the dataset whose label names
+   * the entities, else another that holds them, whichever the reader may query.
+   * The label is named only with a dataset that holds it, so it never names a
+   * field of one the reader may not query.
    */
   function entityParameter(
     page: CatalogPage,
@@ -492,7 +634,9 @@ export function createPageService({
     const { dimension = null, dataset: named = null } = page.entity_label ?? {};
     const labelled = page.entity_label?.datasets ?? [];
     const holding = page.entity_datasets ?? [];
+    const headed = page.header?.dataset;
     const dataset = [
+      ...(headed !== undefined && labelled.includes(headed) ? [headed] : []),
       ...(named === null ? [] : [named]),
       ...holding.filter((name) => labelled.includes(name)),
       ...holding,
@@ -589,9 +733,15 @@ export function createPageService({
      * The pages the person may open, with the blocks they see. When what they
      * may have of the limited figures cannot be read, those are left out so
      * every other link still answers; `exact` refuses instead, for a caller
-     * that takes a block by its place.
+     * that takes a block by its place. Saved blocks use the authored labels
+     * because their stored keys identify the visible block as written.
      */
-    linkPages: (principal: Principal, requestId?: string, exact = false) =>
+    linkPages: (
+      principal: Principal,
+      requestId?: string,
+      exact = false,
+      labels: "display" | "authored" = "display",
+    ) =>
       auditedRead(
         audit,
         "page",
@@ -627,11 +777,18 @@ export function createPageService({
             });
             return { pages: wholeFigures(readable), masking: undefined };
           });
+          const names =
+            labels === "display"
+              ? await figureNames(
+                  visible.map(({ path }) => path),
+                  allowed,
+                )
+              : new Map<string, string>();
           return {
             answer: visible.map(({ path, title }, index) => ({
               path,
               title,
-              sections: shown[index] ?? [],
+              sections: namedFigures(shown[index] ?? [], names),
             })),
             rows: visible.length,
             ...(masking && { masking }),
@@ -909,6 +1066,7 @@ export function createPageService({
               memberships,
             ],
             family,
+            list,
             queriedForPage,
             onScreen,
           ] = inOrder(
@@ -917,6 +1075,12 @@ export function createPageService({
                 inOrder(outcomes),
               ),
               familyOf(principal, page, value),
+              // The way back is the screen's: a plan, a print and a preview have none.
+              mode === "display" &&
+              pins === undefined &&
+              !principal.observePreviewCatalog
+                ? listOf(principal, page)
+                : undefined,
               hasCustom && !queriesAnyway
                 ? visibleDatasets(authorizer, catalog, principal, "query")
                 : undefined,
@@ -931,15 +1095,7 @@ export function createPageService({
           const queried = queriedAnyway ?? queriedForPage;
           const datasets = new Set(described);
           const queryable = queried === undefined ? datasets : new Set(queried);
-          const visibleEntities = new Set(
-            memberships
-              .filter(
-                ({ datasets }) =>
-                  datasets.length > 0 &&
-                  datasets.every((name) => queryable.has(name)),
-              )
-              .map(({ entity }) => entity),
-          );
+          const visibleEntities = queryableEntities(memberships, queryable);
           // The hidden figures leave their blocks before the export's pins are
           // applied: the export pinned no dataset for them, and the pins drop a
           // whole block for one dataset they lack. So a print keeps the blocks,
@@ -957,8 +1113,10 @@ export function createPageService({
             principal,
             [sectionsInView(page.sections, seen, askable)],
           );
-          const sections = visibleSections(figures, datasets, queryable);
-          const needsAreas = sections.some((section) =>
+          const visible = visibleSections(figures, datasets, queryable);
+          const header = visibleHeader(page.header, datasets, queryable);
+          const measured = withHeaderMetrics(visible, header);
+          const needsAreas = visible.some((section) =>
             section.blocks.some((block) =>
               ["areas", "metrics", "metric_list"].some((name) => name in block),
             ),
@@ -973,27 +1131,26 @@ export function createPageService({
             !principal.impersonation;
           const nativeMetrics =
             displayMetadata && principal.kind !== "service_account"
-              ? descriptorMetricNames(sections)
+              ? descriptorMetricNames(measured)
               : [];
           // Only the metrics of sections this principal may see: the
           // freshness of a hidden block's metric is never asked for.
           const freshnessMetrics = displayMetadata
-            ? pageMetricNames(sections)
+            ? pageMetricNames(measured)
             : [];
           const shownNames: PageNames = {
             metrics: nativeMetrics,
             dimensions:
               displayMetadata && principal.kind !== "service_account"
-                ? describedDimensionNames(sections)
+                ? describedDimensionNames(visible)
                 : [],
           };
           const viewer =
             principal.kind === "anonymous"
               ? "anonymous"
               : `person:${principal.id}`;
-          // Four catalog reads of the sections this principal sees, none
-          // needing another's answer, asked at once.
-          const [tree, descriptors, descriptions, freshness] = inOrder(
+          // Independent catalog reads for the visible sections.
+          const [tree, descriptors, descriptions, freshness, labels] = inOrder(
             await Promise.allSettled([
               needsAreas ? catalogService.catalogTree(principal) : null,
               nativeMetrics.length === 0
@@ -1008,8 +1165,10 @@ export function createPageService({
               freshnessMetrics.length === 0
                 ? undefined
                 : catalogService.pageDataFreshness(principal, freshnessMetrics),
+              figureNames([page.path], datasets),
             ]),
           );
+          const sections = namedFigures(visible, labels);
           const visibleMetrics = new Set(
             tree?.domains.flatMap((domain) =>
               domain.metrics.map(
@@ -1017,7 +1176,14 @@ export function createPageService({
               ),
             ),
           );
-          const entity = entityParameter(page, queryable);
+          // An export asks only its own datasets, not those its notes are from.
+          const printed = principal.page_export?.query_datasets;
+          const entity = entityParameter(
+            page,
+            printed === undefined
+              ? queryable
+              : new Set(printed.filter((name) => queryable.has(name))),
+          );
           const answer: PageAnswer = {
             ...(freshness !== undefined && { data_freshness: freshness }),
             ...(descriptors !== undefined && {
@@ -1032,9 +1198,10 @@ export function createPageService({
             ...(principal.page_export && {
               reference_date: principal.page_export.reference_date,
             }),
-            actions: pages.actions.filter(
-              (action, index) =>
-                actionDecisions[index] && visibleEntities.has(action.entity),
+            actions: offeredActions(
+              pages.actions,
+              actionDecisions,
+              visibleEntities,
             ),
             record_types: pages.record_types
               .filter(
@@ -1081,6 +1248,8 @@ export function createPageService({
             path: page.path,
             title: page.title,
             family,
+            ...(list !== undefined && { list }),
+            ...(header !== undefined && { header }),
             subtitle: page.subtitle,
             ...visibleHint(page, datasets),
             // Who may open the page sees what it is for; a print and a

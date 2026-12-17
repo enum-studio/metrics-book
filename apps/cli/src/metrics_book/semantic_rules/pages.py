@@ -49,15 +49,17 @@ from metrics_book.project.pages import (
     HOME_METRICS,
     PERIODS,
     block_catalog,
+    entity_label,
     entity_parameter,
     load_shell,
     page_filters,
     page_parameter,
+    pages_of,
     parent_page,
 )
 from metrics_book.project.ui import ui_problems
 from metrics_book.semantic_rules.aml import AmlBlock
-from metrics_book.semantic_rules.apps import ReportHead
+from metrics_book.semantic_rules.apps import ReportHead, entity_record_types
 from metrics_book.semantic_rules.guides import guide_problems
 from metrics_book.semantic_rules.rules import (
     Problem,
@@ -65,6 +67,7 @@ from metrics_book.semantic_rules.rules import (
     markdown_safety_sentences,
     markdown_tokens,
     metric_links,
+    metric_short_name,
 )
 from metrics_book.semantic_rules.terms import Document, invalid_yaml, read_document
 from metrics_book.templates.library import MANIFEST
@@ -133,6 +136,50 @@ def datasets_holding(blocks: Sequence[AmlBlock], dimension: str) -> set[str]:
         for b in blocks
         if b.kind == "dataset" and (owner in b.models or b.name == owner)
     }
+
+
+def header_dimensions(
+    header: Mapping[str, Any],
+) -> list[tuple[tuple[str | int, ...], str]]:
+    """The dimensions a page's `header` shows, each with its place in it."""
+    found: list[tuple[tuple[str | int, ...], str]] = []
+    if "status" in header:
+        found.append((("status",), header["status"]))
+    for at, fact in enumerate(header.get("facts", [])):
+        if isinstance(fact, str):
+            found.append((("facts", at), fact))
+        elif "dimension" in fact:
+            found.append((("facts", at, "dimension"), fact["dimension"]))
+    return found
+
+
+def header_datasets(
+    header: Mapping[str, Any], entity: str, blocks: Sequence[AmlBlock]
+) -> set[str]:
+    """The datasets that answer every dimension of a page's `header` for the
+    page's entity."""
+    holding = datasets_holding(blocks, entity)
+    for _, name in header_dimensions(header):
+        holding &= datasets_holding(blocks, name)
+    return holding
+
+
+def header_dataset(
+    header: Mapping[str, Any],
+    entity: str,
+    label: Mapping[str, Any] | None,
+    blocks: Sequence[AmlBlock],
+) -> str | None:
+    """The one dataset the header reads: the one it names, else the one whose
+    label names the entities, else the only one. None when that names none."""
+    holding = header_datasets(header, entity, blocks)
+    if "dataset" in header:
+        return header["dataset"] if header["dataset"] in holding else None
+    if label is not None and label["dataset"] in holding:
+        return str(label["dataset"])
+    if len(holding) == 1 or not header_dimensions(header):
+        return min(holding, default=None)
+    return None
 
 
 def table_metrics(
@@ -292,6 +339,7 @@ def check_pages(
         kind: {p.stem for p in definition_inputs(home, kind)}
         for kind in ("records", "actions", "alerts")
     }
+    entity_records = set(entity_record_types(home))
     tree_roots = set()
     edge_parents: dict[str, set[str]] = {"sum": set(), "product": set()}
     # Each sum edge's signed children, the first edge per parent, to prove a
@@ -762,8 +810,13 @@ def check_pages(
         entries = inputs.get(key, [])
         # A name several datasets declare keeps every label it has.
         labels: dict[str, set[str]] = {}
-        for each in (f for b in blocks for f in b.fields if f.label):
-            labels.setdefault(each.name, set()).add(str(each.label))
+        for each in (f for b in blocks for f in b.fields):
+            short = each.kind == "metric" and metric_short_name(
+                each.description or "", conventions.metric_labels
+            )
+            labels.setdefault(each.name, set()).update(
+                str(said) for said in (each.label, short) if said
+            )
 
         def names(entry: Any) -> set[str]:
             """What a reader and a sort call an entry, compared without case."""
@@ -1281,6 +1334,151 @@ def check_pages(
                 "Remove width",
             )
 
+    def label_of(name: str) -> dict[str, Any] | None:
+        """What names the entities of the page, as the build reads it."""
+        read = pages_of(
+            {
+                d.path.relative_to(home / "pages").with_suffix("").as_posix(): d.value
+                for d in documents
+                if d is not shell
+            }
+        )
+        return entity_label(next(page for page in read if page.path == name), read)
+
+    def top_metrics(
+        document: Document, parameter: str | None
+    ) -> Sequence[object] | None:
+        """The metrics the top of an entity page reads: those of its header, its
+        parent's for a tab, none where it reads the entity's name alone. None
+        when it reads nothing there."""
+        if parameter is None or document.value.get("kind") == "guide":
+            return None
+        name = document.path.relative_to(home / "pages").with_suffix("").as_posix()
+        head = home / "pages" / f"{parent_page(name, pages) or name}.yml"
+        header = next(
+            (d.value.get("header") for d in documents if d.path == head), None
+        )
+        if header is not None:
+            return [
+                fact
+                for fact in header.get("facts", [])
+                if isinstance(fact, dict) and "metric" in fact
+            ]
+        label = label_of(name)
+        return [] if label and datasets_holding(blocks, label["dimension"]) else None
+
+    def check_header(document: Document, parameter: str | None) -> None:
+        """An entity page's header names what one dataset answers for its entity
+        (docs/decisions/pages.md, The top of a page is short)."""
+        header = document.value.get("header")
+        if header is None:
+            return
+
+        def refuse_here(
+            where: tuple[str | int, ...], value: object, rule: str, suggestion: str
+        ) -> None:
+            refuse_at(
+                document,
+                ("header", *where),
+                codes.PAGES_HEADER,
+                value,
+                rule,
+                suggestion,
+            )
+
+        name = document.path.relative_to(home / "pages").with_suffix("").as_posix()
+        parent = parent_page(name, pages)
+        if parameter is None:
+            refuse_here(
+                (),
+                ", ".join(header),
+                "A header shows one entity, so it stands on an entity page",
+                "Remove header, or name the file after the entity's key: [order].yml",
+            )
+            return
+        if parent is not None:
+            refuse_here(
+                (),
+                ", ".join(header),
+                "A tab shows the header of the page it belongs to",
+                f"Move header to pages/{parent}.yml",
+            )
+            return
+        if document.value.get("kind") == "guide":
+            refuse_here(
+                (),
+                ", ".join(header),
+                "A guide opens with its title and its words, and draws no header",
+                "Remove header, or remove kind: guide",
+            )
+            return
+        named = header_dimensions(header)
+        known = True
+        for where, value in named:
+            if value not in qualified:
+                known = False
+            reference(
+                document,
+                ("header", *where),
+                value,
+                qualified,
+                codes.PAGES_UNKNOWN_DIMENSION,
+            )
+        entity = next(
+            (f"{f.owner}.{f.name}" for f in dimensions if f.name == parameter), None
+        )
+        if entity is None:
+            return
+        holding = datasets_holding(blocks, entity)
+        for at, fact in enumerate(header.get("facts", [])):
+            if isinstance(fact, str) or "metric" not in fact:
+                continue
+            owner, _, metric = fact["metric"].rpartition(".")
+            place = ("facts", at, "metric")
+            reference(
+                document,
+                ("header", *place),
+                metric,
+                metrics,
+                codes.PAGES_UNKNOWN_METRIC,
+            )
+            datasets = metric_datasets.get(metric, set())
+            if datasets and not (({owner} if owner else datasets) & datasets & holding):
+                refuse_here(
+                    place,
+                    fact["metric"],
+                    f"A header's metric is read for one {parameter}, so its "
+                    f"dataset must hold {entity}",
+                    "Use a metric of " + " or ".join(sorted(holding)),
+                )
+        if not known:
+            return
+        answering = header_datasets(header, entity, blocks)
+        if not answering:
+            refuse_here(
+                (),
+                ", ".join(value for _, value in named),
+                f"One dataset must hold {entity} and every dimension of the header",
+                "Keep the dimensions of one dataset that holds "
+                f"{entity}: " + ", ".join(sorted(holding)),
+            )
+        elif "dataset" in header:
+            reference(
+                document,
+                ("header", "dataset"),
+                header["dataset"],
+                answering,
+                codes.BLOCKS_UNKNOWN_DATASET,
+                "The header's dataset must hold the entity and every dimension",
+            )
+        elif header_dataset(header, entity, label_of(name), blocks) is None:
+            refuse_here(
+                ("dataset",),
+                None,
+                "Several datasets hold the header's dimensions, so it names one",
+                "Set dataset to " + " or ".join(sorted(answering)),
+            )
+
     def check_subpages(document: Document) -> None:
         """P1: a page's sub pages are the files in the folder named after it,
         listed in its subpages, one level deep. A sub page of an entity page is
@@ -1632,6 +1830,7 @@ def check_pages(
             )
         check_subpages(document)
         check_fill_layout(document)
+        check_header(document, parameter)
         listed = document.value.get("filters", [])
         shown, _ = page_filters(document.value, filter_dimensions)
         for i, entry in enumerate(listed):
@@ -1702,6 +1901,7 @@ def check_pages(
                 document,
                 parameter is not None,
                 planner_facts(),
+                top_metrics(document, parameter),
             )
         )
         if "hint" in document.value:
@@ -1816,6 +2016,8 @@ def check_pages(
                     "area": (areas, codes.PAGES_UNKNOWN_AREA),
                     "areas": (areas, codes.PAGES_UNKNOWN_AREA),
                     "actions": (files["actions"], codes.PAGES_UNKNOWN_ACTION),
+                    # A custom block reads records by an entity's keys.
+                    "records": (entity_records, codes.PAGES_UNKNOWN_RECORD_TYPE),
                 }
                 for key, (choices, code) in references.items():
                     if key not in inputs:
@@ -1863,6 +2065,10 @@ def check_pages(
                             code,
                             "Equation metrics must be roots of a metric_tree.yml"
                             if equation
+                            # A type on a metric exists and is still not one.
+                            else "A block reads record types of the project "
+                            "on an entity"
+                            if key == "records"
                             else "Names must exist in the project",
                         )
                 if name == "prose":
@@ -2194,7 +2400,10 @@ class PlannerFacts:
 
 
 def plan_problems(
-    document: Document, entity: bool, facts: PlannerFacts
+    document: Document,
+    entity: bool,
+    facts: PlannerFacts,
+    header: Sequence[object] | None,
 ) -> list[Problem]:
     """page.too_many_queries when the queries the API's read is sure to plan
     pass its bound (`metrics_book.page_plan`)."""
@@ -2207,6 +2416,7 @@ def plan_problems(
         compare=facts.compare,
         period=facts.period,
         entity=entity,
+        header=header,
     )
     if len(planned) <= MAX_PAGE_QUERIES:
         return []

@@ -210,7 +210,7 @@ export interface paths {
     };
     /**
      * List the roles access can be given with
-     * @description Every role the project names or somebody holds, and what each opens by itself: the policies decide it as for a person who holds that role alone and no attribute. A role only a policy condition names is not listed, and giving it still works.
+     * @description Every role the project names or somebody holds, where its name comes from, how many hold it, and what each opens by itself: the policies decide it as for a person who holds that role alone and no attribute. A role only a policy condition names is not listed, and giving it still works.
      */
     get: operations["list_access_roles"];
     put?: never;
@@ -299,6 +299,26 @@ export interface paths {
     get?: never;
     /** Set a person's title */
     put: operations["set_person_title"];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/admin/people/{id}/access": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Show what one person can do, and which role gives it
+     * @description What the person's roles and attributes open together, as the policies decide it now, and what each role opens by itself. It also lists the policy tags whose values stay hidden from them and the rules that give the roles.
+     */
+    get: operations["get_person_access"];
+    put?: never;
     post?: never;
     delete?: never;
     options?: never;
@@ -2839,16 +2859,39 @@ export interface components {
         datasets: number;
         /** @description The name a team's home gives it. */
         heading: string | null;
+        /** @description How many open invitations would give it. */
+        invited: number;
         /** @description Read runs and health, queue a run, roll back, discard deliveries. */
         ops_actions: ("read" | "queue" | "rollback" | "discard")[];
         pages: string[];
+        /** @description How many people hold it now, through any rule. Suspended people and open invitations do not count. */
+        people: number;
         policy_tags: string[];
-        /** @description The record types it writes. One whose writers follow a metric's owner tag is listed for admin alone. */
+        /** @description The record types it writes. One whose writers follow a metric's owner tag is listed for admin alone; target_folders says who else writes it. */
         record_types: string[];
         reports: string[];
         restricted_datasets: number;
         restricted_domains: string[];
         role: string;
+        /** @description The domain, policy tag or metric folder of a role that is one right with a scope, else null. */
+        scope: string | null;
+        /** @description Opens the Secrets section, which shows no value. The policies decide again which names it lists there. */
+        secrets: boolean;
+        /** @description How many service accounts declare it. */
+        service_accounts: number;
+        /**
+         * @description Where the name comes from: core (ships with the product), project (a team, or named by a page, report or action), restricted_data (one restricted domain), hidden_values (one policy tag), target_folder (one metric folder), or assignment (only someone's access names it).
+         * @enum {string}
+         */
+        source:
+          | "core"
+          | "project"
+          | "restricted_data"
+          | "hidden_values"
+          | "target_folder"
+          | "assignment";
+        /** @description The metric folders whose targets it sets, each with the folders below it, such as sales.orders. One metric in the folder stands for it. Empty for admin, who sets every target. */
+        target_folders: string[];
         /** @description True for a role shell.yml declares as a team. */
         team: boolean;
       }[];
@@ -3455,6 +3498,7 @@ export interface components {
             label: string | null;
             metric: string;
             share: number | null;
+            short_name?: string;
             sign: (1 | -1) | null;
             value: string | null;
             /** @constant */
@@ -3472,6 +3516,7 @@ export interface components {
         from: string;
         to: string;
       };
+      short_name?: string;
       truncated: boolean;
     };
     MetricDrivers: {
@@ -3487,6 +3532,7 @@ export interface components {
             metric: string;
             prior: string | null;
             reason: string | null;
+            short_name?: string;
             /** @constant */
             visible: true;
           }
@@ -3505,6 +3551,7 @@ export interface components {
       };
       prior: string | null;
       sentence: string | null;
+      short_name?: string;
       terms: (
         | {
             current: string | null;
@@ -3513,6 +3560,7 @@ export interface components {
             metric: string;
             points: number | null;
             prior: string | null;
+            short_name?: string;
             /** @constant */
             visible: true;
           }
@@ -6472,6 +6520,230 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["BodyTooLargeRefusal"];
+        };
+      };
+      /** @description The request URL is too long. */
+      414: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["UriTooLongRefusal"];
+        };
+      };
+      /** @description The request limit was reached. */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthMessageRefusal"];
+        };
+      };
+      /** @description The request failed. */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthRefusal"];
+        };
+      };
+      /** @description A required service failed. */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description A required service is unavailable. */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthMessageRefusal"];
+        };
+      };
+    };
+  };
+  get_person_access: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The authorized result. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            /** @description The rules that give the roles, each with its id and revision. */
+            assignments: {
+              attributes: {
+                [key: string]: string[];
+              };
+              domain: string | null;
+              email: string | null;
+              /** Format: uuid */
+              id: string;
+              idp_group: string | null;
+              provider: string;
+              revision: string;
+              roles: string[];
+            }[];
+            /** @description The person's attributes, by name. The policies and the row rules may read them; row_limits says where a row rule does. */
+            attributes: {
+              [key: string]: string[];
+            };
+            /** @description How many datasets the project has. */
+            datasets: number;
+            email: string;
+            /** @description The policy tags whose real values stay hidden from them. */
+            hidden_policy_tags: string[];
+            id: string;
+            /** @description How many of them belong to a restricted domain. */
+            restricted_datasets: number;
+            /** @description Each role the person holds and what it opens alone, so a right is given by the roles that list it. */
+            roles: {
+              actions: string[];
+              /** @description What it may do as an admin. */
+              admin_actions: (
+                | "manage_access"
+                | "impersonate"
+                | "manage_credentials"
+                | "revoke_connection"
+                | "read_access"
+                | "read_audit"
+                | "test_alerts"
+              )[];
+              datasets: number;
+              /** @description The name a team's home gives it. */
+              heading: string | null;
+              /** @description Read runs and health, queue a run, roll back, discard deliveries. */
+              ops_actions: ("read" | "queue" | "rollback" | "discard")[];
+              pages: string[];
+              policy_tags: string[];
+              /** @description The record types it writes. One whose writers follow a metric's owner tag is listed for admin alone; target_folders says who else writes it. */
+              record_types: string[];
+              reports: string[];
+              restricted_datasets: number;
+              restricted_domains: string[];
+              role: string;
+              /** @description The domain, policy tag or metric folder of a role that is one right with a scope, else null. */
+              scope: string | null;
+              /** @description Opens the Secrets section, which shows no value. The policies decide again which names it lists there. */
+              secrets: boolean;
+              /**
+               * @description Where the name comes from: core (ships with the product), project (a team, or named by a page, report or action), restricted_data (one restricted domain), hidden_values (one policy tag), target_folder (one metric folder), or assignment (only someone's access names it).
+               * @enum {string}
+               */
+              source:
+                | "core"
+                | "project"
+                | "restricted_data"
+                | "hidden_values"
+                | "target_folder"
+                | "assignment";
+              /** @description The metric folders whose targets it sets, each with the folders below it, such as sales.orders. One metric in the folder stands for it. Empty for admin, who sets every target. */
+              target_folders: string[];
+              /** @description True for a role shell.yml declares as a team. */
+              team: boolean;
+            }[];
+            /** @description Where the project's row rules limit the rows of a dataset they query: the attribute a rule reads, the person's values and the datasets. No value means no row of those datasets. */
+            row_limits: {
+              attribute: string;
+              datasets: string[];
+              values: string[];
+            }[];
+            /** @description True for a suspended person, whose rules give no role now. */
+            suspended: boolean;
+            title: string | null;
+            /** @description What the person can do now. A right no single role lists comes from several together. */
+            together: {
+              actions: string[];
+              /** @description What it may do as an admin. */
+              admin_actions: (
+                | "manage_access"
+                | "impersonate"
+                | "manage_credentials"
+                | "revoke_connection"
+                | "read_access"
+                | "read_audit"
+                | "test_alerts"
+              )[];
+              datasets: number;
+              /** @description Read runs and health, queue a run, roll back, discard deliveries. */
+              ops_actions: ("read" | "queue" | "rollback" | "discard")[];
+              pages: string[];
+              policy_tags: string[];
+              /** @description The record types it writes. One whose writers follow a metric's owner tag is listed for admin alone; target_folders says who else writes it. */
+              record_types: string[];
+              reports: string[];
+              restricted_datasets: number;
+              restricted_domains: string[];
+              /** @description Opens the Secrets section, which shows no value. The policies decide again which names it lists there. */
+              secrets: boolean;
+              /** @description The metric folders whose targets it sets, each with the folders below it, such as sales.orders. One metric in the folder stands for it. Empty for admin, who sets every target. */
+              target_folders: string[];
+            };
+            /** @description True when the person holds more roles than one answer lists. */
+            truncated: boolean;
+          };
+        };
+      };
+      /** @description The request is invalid. */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description A valid API credential is required. */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AuthRefusal"];
+        };
+      };
+      /** @description The caller is not allowed. */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthRefusal"]
+            | components["schemas"]["OriginRefusal"];
+        };
+      };
+      /** @description Missing or unavailable to this caller. */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
         };
       };
       /** @description The request URL is too long. */
@@ -11496,6 +11768,7 @@ export interface operations {
                 format?: string | null;
                 label: string | null;
                 name: string;
+                short_name?: string;
                 summary?: string | null;
                 tags?: string[];
                 tier: string | null;
@@ -23222,12 +23495,31 @@ export interface operations {
               show?: "always";
             }[];
             filters: string[];
+            header?: {
+              dataset: string;
+              facts: (
+                | {
+                    dimension: string;
+                    label?: string;
+                  }
+                | {
+                    dataset: string;
+                    label?: string;
+                    metric: string;
+                  }
+              )[];
+              status?: string;
+            };
             hint?: string;
             /** @enum {string} */
             kind: "dashboard" | "guide";
             labels?: string[];
             /** @constant */
             layout?: "fill";
+            list?: {
+              path: string;
+              title: string;
+            };
             metric_descriptors?: {
               items: {
                 [key: string]: {
@@ -26985,6 +27277,7 @@ export interface operations {
             link?: string;
             links?: string[];
             path: string;
+            records?: string[];
           };
         };
       };

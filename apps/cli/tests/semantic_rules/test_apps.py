@@ -544,9 +544,32 @@ def test_a_report_declares_only_the_projects_actions_and_entity_pages() -> None:
     assert found[1].suggestion == "stores/[store]"
 
 
+def test_a_report_reads_only_record_types_on_an_entity() -> None:
+    write_files(
+        Path("."),
+        {
+            "records/note.yml": "entity: dim.id\n",
+            "records/budget.yml": "attach: {metrics: any, date: period}\n",
+        },
+    )
+    write_files(APPS, listed(app(extra="    records: [note]\n")))
+    assert check_apps(SEMANTIC, read_repo(SEMANTIC)) == []
+
+    # A type on a metric has no entity keys to read it by.
+    write_files(APPS, listed(app(extra="    records: [budget, notes]\n")))
+    found = check_apps(SEMANTIC, read_repo(SEMANTIC))
+    assert [(problem.code, problem.value) for problem in found] == [
+        ("report.unknown_record_type", "budget"),
+        ("report.unknown_record_type", "notes"),
+    ]
+    assert found[1].suggestion == "note"
+
+
 @pytest.mark.parametrize(
     "extra",
     [
+        "    records: note\n",
+        "    records: []\n",
         "    actions: log_note\n",
         "    actions: []\n",
         '    actions: ["../x"]\n',

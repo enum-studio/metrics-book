@@ -413,6 +413,36 @@ not retried, because a timeout cannot prove the provider did not accept them.
 One daily digest contains a bounded summary and directs remaining items to the
 inbox. Disabling a channel cancels pending delivery. This choice stops being
 right when delivery guarantees require provider-backed idempotency or receipts.
+## A metric's short name is written once, in its description
+
+16 December 2026. A governed label says exactly what a number is, and on a tile
+that is often too long. A page could already rename a figure with `label:`, but
+then each page picks its own word and two pages call one number two things.
+
+So a metric has at most one short name: the `**Short name:**` line of its AML
+description, beside the definition and the other names. Where a page gives a
+figure no label, `mb build` records its metric reference. The API resolves
+that reference when serving the page. Blocks, Markdown and exports receive the
+short name as the figure's label only when the reader can see the metric and
+every reference in the name. Otherwise the figure uses its usual metric name.
+A label written on the page takes precedence. The home's key numbers, bridges
+and drivers read the same governed short name from the catalog.
+
+- It is display text. Queries, sorts, addresses and CSV headings keep the key.
+- `mb check` refuses one over 30 characters, or one that is any other name of
+  another metric. It compares them without case, spaces or a last s, because
+  "Visit" and "Visits" on two tiles read as one number. Metric keys must be
+  unique across the project. Hidden metrics also reserve their short names
+  because a page can show them.
+- The catalog lists it first among the metric's other names, so search and MCP
+  find the metric by the word people see. A withheld alias contributes to neither
+  exact lookup nor search ranking for that reader.
+- The lists, pickers and pages of the catalog, alerts and goals keep the full
+  name: there a reader chooses between metrics or reads what one means.
+
+This stops being right when people without access to git need to choose the
+name. It would then need a stored choice and an audit, as team curation has.
+
 ## Custom drawing keeps the declared data
 
 Add `draw: step_chart` to any built-in block for level 2. Custom drawing
@@ -978,3 +1008,47 @@ window can take the same one.
 
 This stops being right when a page needs two apps side by side, or an app must
 share the window with the stack's own blocks.
+
+## The top of a page is short
+
+A reader opens a page for its numbers. The title, the subtitle, the saved views,
+the tabs and the filters once took a line each, and an entity page then spent a
+table on one row. The first number of one product stood 557 px down the page at
+1280 px wide; it now stands at 73.
+
+- **A line shows only when it has something on it.** The saved views stand at the
+  end of the filter bar, and only for a reader who has one. Save view shows once
+  a filter is changed. A table offers its segments only when there are two.
+- **The subtitle opens from the (?) beside the title.** The same box says what the
+  page is for, and the subtitle is its first sentence. A PDF, a slide, Present
+  and a preview have nothing to open, so there it keeps its line.
+- **Tabs stand above the filters.** One line for both saves 41 px on a wide window
+  and nothing from 768 px down, and it needs a second line again with a few more
+  tabs or filters, so the filters would move from page to page.
+- **An entity page is titled with the entity's name.** The page's name stands above
+  it and leads to the page whose block links to this one, if the reader may open
+  that page.
+- **`header:` names the facts, and the stack draws them.** One status and up to six
+  facts, so it stays a line and not a second page. It is a setting of the page and
+  not a block: a block could stand anywhere, and the tabs would each repeat it. A
+  tab shows the header of its page and has none of its own.
+- **The dimensions are one query on one dataset,** with the entity's name in it where
+  the dataset holds it. `mb check` finds the dataset, and refuses a field it does
+  not hold. The query states neither a period nor the page's filters: an order's
+  status is true on a day nothing was sold. A metric is read for the page's period
+  and filters, as its tile is.
+- **An export keeps its own bounds, also for the header.** Each of its queries carries
+  the export's filters, and its periods on every dataset the page reads a metric of
+  (`docs/security/threat_model.md`, page exports). For an entity with no row
+  inside them a file leaves the facts out, and never writes "None". The file is
+  titled with the key when none of its own datasets hold the name.
+- **Access is the block's.** A reader who may not query the header's dataset gets
+  no header, a metric of another dataset is left out alone, a metric withheld
+  from them says so in its place, and a masked field shows masked. Markdown,
+  `get_page` and exports read the same queries.
+- **A `statement` is left out on the screen where the top already says it.** It
+  stays where a project draws it with a script, and in a PDF, where it names the
+  entity and its dates.
+
+This stops being right when an entity needs more than one status, or a picture
+of its own.

@@ -609,3 +609,62 @@ This stops being right when an app must save on its own, such as an autosave
 or a timer; that needs its own grant and its own decision, not a weaker click
 rule. It also stops being right when a confirmation has to bind the API, for
 example for a write that must never happen without a person seeing it.
+
+## Reading records and knowing what may be run
+
+**A script may read the record types its declaration names, through `mb.records`,
+and sees in `mb.actions` the declared actions its reader may run.** Written
+before the code.
+
+```yaml
+apps:
+  product-desk.html:
+    audience: [viewer]
+    owner: sales@example.com
+    actions: [add_product_note]
+    records: [product_note]
+```
+
+A `custom` block takes the same `records:` list. `mb check` refuses a name that
+is not a record type on an entity of the project (`report.unknown_record_type`,
+`pages.unknown_record_type`). A type attached to a metric has no entity keys to
+read it by and is refused too.
+
+**The read is the screens' read.** `mb.records(type, keys)` takes one key or up
+to 200. The host refuses an undeclared type and calls
+`GET /api/v1/records/{type}` with the person's session, the route a `records`
+block reads. Cerbos decides `read` on the type and `query` on every dataset
+holding its entity, row rules cut the keys, masked values come masked and
+`record_read` is audited. A second route made for apps would have been a second
+place to get each of those right. It needs no click, as a query needs none. It
+answers each record's current version; history stays on the screens.
+
+The declaration bounds what a script can ask for, not what the person may read:
+that is Cerbos, as above. A visitor who is not signed in, a report preview and
+an export read no records.
+
+**`mb.actions` is a list, not a permission.** The definition answer already
+passes through Cerbos, so it now holds only the declared actions that the reader
+may `run` and whose entity's datasets they may all query, which is what the
+screens ask before offering an action. A script uses it to leave out a button.
+The actions route still decides every save, for the record it names, so a save
+in the list can be refused.
+
+**Numbers after a save need no new call.** A saved record reaches the warehouse
+only when a chain run loads it (`publish: true`), so a query right after a save
+answers as before. An app shows what it saved by reading it back with
+`mb.records`; the SDK's own `app.refresh()` reruns its queries.
+
+**What this adds to the risk.** Record fields are text that anyone the writing
+action's roles allow can type, and no review of code covers them. A script that
+writes them into `innerHTML` runs that writer's markup in the frame as the person
+looking: it can read what the script can, send it out through the channels a
+report frame already leaves open, and act on the reader's next click. The frame
+holds no credential and every save keeps its click and confirm rules, and trend
+notes and warehouse text reach scripts already, but `mb.records` makes free text
+an ordinary input. The controls are review of the file and writing record text
+with `textContent`, which the docs and the examples say.
+
+This stops being right when an app needs records it cannot name by key, such as
+"every open follow-up". That is a list with filters and its own limits, which the
+records route does not answer today.

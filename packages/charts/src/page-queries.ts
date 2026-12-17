@@ -367,6 +367,8 @@ export const partNames = {
    */
   tableRowsTotal: (dataset: string) => `table_rows_total:${dataset}`,
   statement: "statement",
+  /** The dimensions an entity page's header shows of the open entity. */
+  entity: "entity",
   /** A map block's metric at `index` in its list: `map:0:current`, `map:0:comparison`. */
   map: (index: number) => `map:${String(index)}`,
   /** One part of a pivot's metric, by the metric's place in the pivot's list. */
@@ -379,6 +381,79 @@ export const partNames = {
   /** One period of a metric's part. */
   period: (prefix: string, period: PartPeriod) => `${prefix}:${period}`,
 } as const;
+
+/** The page read's name for an entity page's header, beside the blocks' `<section>.<block>`. */
+export const HEADER_BLOCK = "header";
+
+/** One fact of an entity page's header: a dimension of the entity, or a metric read for it. */
+export type HeaderFact =
+  | { dimension: string; label?: string }
+  | { metric: string; dataset: string; label?: string };
+
+/** An entity page's `header`: one dimension drawn as a chip, and the facts beside it. */
+export type PageHeader = {
+  /** The dataset that holds every dimension below; `mb build` names it. */
+  dataset: string;
+  status?: string;
+  facts: HeaderFact[];
+};
+
+/**
+ * What an entity page reads for its top: its header, else only the open
+ * entity's name, where a label names the entities. Undefined on any other page,
+ * and on a guide, which opens with its own title and words.
+ */
+export const headerOf = (page: {
+  kind?: string;
+  header?: PageHeader;
+  parameter?: { choices?: { dataset: string; label: string | null } } | null;
+}): PageHeader | undefined => {
+  if (page.parameter == null || page.kind === "guide") return undefined;
+  const { choices } = page.parameter;
+  return (
+    page.header ??
+    (choices === undefined || choices.label === null
+      ? undefined
+      : { dataset: choices.dataset, facts: [] })
+  );
+};
+
+/** The dimensions a header reads, each once: its status, then its facts'. */
+export const headerDimensions = (header: PageHeader): string[] => [
+  ...new Set([
+    ...(header.status === undefined ? [] : [header.status]),
+    ...header.facts.flatMap((fact) =>
+      "dimension" in fact ? [fact.dimension] : [],
+    ),
+  ]),
+];
+
+/** What names the open entity in the header's own query: the picker's label, where the header's dataset holds it. */
+export const headerLabel = (
+  header: PageHeader,
+  parameter: { choices?: { dataset: string; label: string | null } },
+): string | null =>
+  parameter.choices?.dataset === header.dataset
+    ? parameter.choices.label
+    : null;
+
+/**
+ * The header's dimensions of the open entity, `value_0` onwards in the order of
+ * `headerDimensions`, with its name. It states no period: a fact of the entity
+ * is true on a day it sold nothing. More than one row says that some field has
+ * more than one value for it, and enough of them are read to see which.
+ */
+export const headerQuery = (
+  key: string,
+  label: string | null,
+  dimensions: readonly string[],
+) => ({
+  aql: `explore { dimensions { entity_key: ${key}${label === null ? "" : `, entity_name: ${label}`}${dimensions
+    .map((dimension, index) => `, value_${String(index)}: ${dimension}`)
+    .join("")} } }`,
+  limit: 100,
+  page_size: 100,
+});
 
 /** A block a project's script draws (`draw:`) instead of the built-in drawing. */
 export const drawnByScript = (inputs: Readonly<Record<string, unknown>>) =>
@@ -1004,7 +1079,21 @@ function blockDates(block: Readonly<Record<string, unknown>>) {
  * period and comparison; an empty list omits the line. */
 export const pageDates = (
   shown: readonly Readonly<Record<string, unknown>>[],
+  page?: {
+    header?: PageHeader | undefined;
+    filters: readonly string[];
+    filter_definitions?: readonly { kind: string; name: string }[] | undefined;
+  },
 ): readonly string[] | undefined => {
+  // A dated header fact can be the only figure following the period. The
+  // shell also sends calendar defaults for selectors the page does not offer.
+  if (
+    page?.header?.facts.some((fact) => "metric" in fact) &&
+    page.filter_definitions?.some(
+      ({ kind, name }) => kind === "period" && page.filters.includes(name),
+    )
+  )
+    return undefined;
   const dates = new Set(shown.map(blockDates));
   if (dates.has("period")) return undefined;
   if (dates.has("drawing")) return ["Dates shown in the drawing"];
@@ -1580,7 +1669,8 @@ export const pivotShown = <R, C>(
 export type Pivot = {
   rows: string;
   columns: string;
-  metrics: { metric: string; dataset: string }[];
+  /** Each with its short name, when the metric has one. */
+  metrics: { metric: string; dataset: string; label?: string }[];
   /** The block's own `dataset`, which the page catalog sets when one dataset answers it. */
   dataset: string | null;
   totals: boolean;
@@ -1608,7 +1698,13 @@ export function pivotOf(
     return typeof ref.metric === "string" &&
       typeof ref.dataset === "string" &&
       PIVOT_NAME.test(ref.metric)
-      ? [{ metric: ref.metric, dataset: ref.dataset }]
+      ? [
+          {
+            metric: ref.metric,
+            dataset: ref.dataset,
+            ...(typeof ref.label === "string" && { label: ref.label }),
+          },
+        ]
       : [];
   });
   if (metrics.length === 0 || metrics.length !== listed.length) return null;

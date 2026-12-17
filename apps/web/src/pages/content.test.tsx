@@ -102,3 +102,26 @@ it("names a drawing's own days when only the PDF includes the dated KPI", async 
   expect(dates).toMatch(/^Dates shown in the drawing\b/u);
   expect(dates).not.toMatch(/\d{4}-\d{2}-\d{2}/u);
 });
+
+it("keeps a header metric's period on a slide of all-date rows", async () => {
+  await openAt("/pages/sales/overview?export=pptx", (client) => {
+    client.setQueryData(pageQuery(PAGE.path).queryKey, {
+      ...PAGE,
+      parameter: { name: "partner", dimension: "partners.id", value: "P-1" },
+      header: {
+        dataset: "shop",
+        facts: [{ dataset: "shop", metric: "sales" }],
+      },
+      filter_definitions: [{ name: "period", kind: "period" }],
+      exports: ["pptx"],
+      sections: [
+        {
+          blocks: [{ table: { rows: "shop.name", columns: [], dates: "all" } }],
+        },
+      ],
+    });
+  });
+  const dates = document.querySelector("[data-export-filters]")?.textContent;
+  expect(dates).toMatch(/\d{4}-\d{2}-\d{2} to \d{4}-\d{2}-\d{2}/u);
+  expect(dates).not.toContain("All dates");
+});

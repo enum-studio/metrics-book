@@ -259,14 +259,19 @@ it("neither reads nor writes the shared state for an export or Present", async (
   expect(readShared("viewer")).toEqual({ country: ["DK"] });
 });
 
-it("shows the family's title, the page's own lede and a tab per page", async () => {
+it("shows the family's title, the page's own lede behind its (?) and a tab per page", async () => {
   await openAt("/pages/management/profit/by-market", seedFamily);
   await settle();
   const main = document.querySelector("main");
   expect(main?.querySelector("h1")?.textContent).toBe("Profit");
-  expect(main?.querySelector(".page-note")?.textContent).toBe(
-    "Profit per market.",
-  );
+  expect(main?.querySelector(".page-note")).toBeNull();
+  await act(async () => {
+    main?.querySelector<HTMLElement>(".page-title-line [data-hint]")?.click();
+    await Promise.resolve();
+  });
+  await expect
+    .poll(() => document.querySelector("[data-hint-text]")?.textContent)
+    .toContain("Profit per market.");
   const tabs = main?.querySelector("nav[aria-label='Pages in Profit']");
   expect(
     [...(tabs?.querySelectorAll("a") ?? [])].map((tab) => [

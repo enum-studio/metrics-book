@@ -490,6 +490,7 @@ describe("the cases mb check counts alike", () => {
     /** true compares with a prior year, a text names the comparison. */
     compare: boolean | "prior_period";
     entity: boolean;
+    header?: PageReadContext["header"];
     sections: PageReadContext["sections"];
     queries: number;
     move?: string[];
@@ -525,6 +526,7 @@ describe("the cases mb check counts alike", () => {
         parameter: page.entity
           ? { dimension: "orders.id", value: "o-1" }
           : null,
+        ...(page.header !== undefined && { header: page.header }),
         anonymous: true,
       };
       const { asks } = await pageAsks(context, {

@@ -25,7 +25,10 @@ import type { CatalogTreeWithDates } from "./catalog-tree.js";
 import { sqlKept } from "./compiled-sql.js";
 import { refuseOpenFilters } from "./needed-filters.js";
 import { refuseTrendGrains } from "./trend-grains.js";
-import { descriptorMetricNames } from "./page-metric-names.js";
+import {
+  descriptorMetricNames,
+  withHeaderMetrics,
+} from "./page-metric-names.js";
 import {
   pageAsks,
   partRefusal,
@@ -310,7 +313,9 @@ type Deps = {
         PageAnswer,
         "sections" | "filter_definitions" | "filters" | "parameter" | "areas"
       > &
-        Partial<Pick<PageAnswer, "record_types" | "exports">>
+        Partial<
+          Pick<PageAnswer, "record_types" | "exports" | "header" | "kind">
+        >
     >;
   };
   catalog: { forPrincipal(principal: Principal): PageReadCatalog };
@@ -360,6 +365,8 @@ function datedSql(
 export type PageReadOptions = {
   /** Plans no spark series: a reader that writes figures draws none. */
   figuresOnly?: boolean;
+  /** Markdown reads the header separately with its export conditions. */
+  skipHeader?: boolean;
   /**
    * Which parts keep a stored result, for a reader that links to some.
    * A query none of whose parts is kept is answered without storing it.
@@ -422,7 +429,11 @@ export function createPageRead(deps: Deps) {
     // Which metrics no aggregate of may reach this reader: the read leaves
     // them out of its queries. The plan prover still checks every query.
     const withholding = deps.queries.metricWithholding?.(principal);
-    const lookups = catalogLookups(principal, sections, withholding);
+    const lookups = catalogLookups(
+      principal,
+      withHeaderMetrics(sections, page.header),
+      withholding,
+    );
     const {
       asks: found,
       refused,
@@ -439,8 +450,15 @@ export function createPageRead(deps: Deps) {
             : {
                 dimension: entity.dimension,
                 value: input.parameter ?? entity.value,
+                ...(entity.choices !== undefined && {
+                  choices: entity.choices,
+                }),
               },
+        ...(page.kind !== undefined && { kind: page.kind }),
+        ...(page.header !== undefined && { header: page.header }),
+        skipHeader: options.skipHeader === true,
         anonymous: principal.kind === "anonymous",
+        exported: principal.page_export !== undefined,
         areas: page.areas,
         recordTypes: page.record_types,
         closedTrends: options.closedTrends === true,

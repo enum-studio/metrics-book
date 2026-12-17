@@ -86,7 +86,10 @@ confirm: false
 ```
 
 `connections/<name>.yml` declares an HTTPS origin, allowed HTTP operations
-and secret names declared in `secrets.yml`, with `used_by: [jobs]`.
+and secret names declared in `secrets.yml`, with `used_by: [jobs]`. `auth`
+says how they are sent: named headers, Basic, a secret webhook URL or a
+body signature. `headers` are public and may hold `{send_id}`. A path may
+hold `{entity_key}`, and an action that sends a `DELETE` sets `confirm: true`.
 `alerts/<name>.yml` declares a metric threshold or period change and optional
 follow-up records. Run `mb check` after editing any of these files.
 Definitions change in git. These declarations do not execute writes.
@@ -442,10 +445,12 @@ For reports:
   An optional `og:image` meta tag must name an absolute HTTPS URL.
 - A report is an anfra Data App. `mb help reports` covers its file, the
   palette, the checks and how to add an interaction.
-- A report saves or opens an entity page as a `custom` block does, with
-  `mb.action` and `mb.open`, and only what `actions`, `link` and `links` in its
-  `_meta.yaml` entry declare. A script's save asks the person to confirm every
-  hide and every action with `confirm: true`, in a report and in a block.
+- A report saves, reads back and opens an entity page as a `custom` block does,
+  with `mb.action`, `mb.records` and `mb.open`, and only what `actions`,
+  `records`, `link` and `links` in its `_meta.yaml` entry declare. `mb.actions`
+  names the actions the person may run. A script's save asks the person to
+  confirm every hide and every action with `confirm: true`, in a report and in a
+  block. Write record text with `textContent`: people typed it.
 - For what a reader can do (pick dates, filter, drill, compare, save a view),
   start from [anfra's interaction gallery](https://anfra.ai/interaction-patterns/interaction-gallery.html),
   by Holistics. It publishes no licence: link to it, and commit the report
@@ -733,9 +738,10 @@ piping deliberately to a trusted stdin consumer. Agents never inspect it.
 People's assignments belong in the database. Policies and service-account
 declarations stay in git. Read people with `mb access people list --json`,
 assignments with `mb access assignments list --json`, invitations with
-`mb access invitations list --json`, the roles and what each opens with
-`mb access roles --json`, and conditional matches with
-`mb access test --email ADDRESS --json`.
+`mb access invitations list --json`, the roles, what each opens and how many
+hold it with `mb access roles --json`, what one person can do and which role
+gives it with `mb access people explain ADDRESS --json`, and conditional
+matches with `mb access test --email ADDRESS --json`.
 Agents do not run access-changing commands unless a person tells them to.
 Writes require that person's explicit one-hour `access:write` device grant:
 `mb login --scopes access:write --url <origin>`. A read login cannot change
@@ -1117,7 +1123,11 @@ To show one value of a field, limit the figure, never add a metric for it:
 three breakdowns the metric offers in `semantic/metric_values.yml` (all must
 hold), each with one value or a list of up to 20 (any of them): true or false,
 text or a number, as the field is, never a date. `label` is required with it,
-1 to 60 characters, and may rename a tile or trend line without it. The filter
+1 to 60 characters, and may rename a tile or trend line without it. To shorten
+a metric's name everywhere, do not repeat `label` on each page: add one
+`**Short name:** Visits` line to the metric's description, above `**Also
+called:**`. Tiles, chart labels, table headings and exports then show it, with the
+full name on hover; a page's own `label` still wins. The filter
 covers the figure's comparison, sparkline, breakdown, Total row, CSV and
 exports, shows in words on the page and in `get_page`, and costs no query beside
 the whole metric, except for an unfolded breakdown. A table's `sort` names such a column by its label. `mb check`
@@ -1290,7 +1300,10 @@ Add `draw: step_chart` to `kpi_tiles`, `trend`, `notice` or `alerts` to draw its
 for SDK queries on named datasets. Scripts run in the report frame without
 credentials. `Anfra.block` carries data, filters, the parameter and width;
 `Anfra.theme` carries the scheme and CSS tokens. `mb.action(name, body)`
-crosses the host bridge for actions declared on that page. For a `trend`,
+crosses the host bridge for actions declared on that page, and `mb.actions`
+names the ones the person may run. `mb.records(type, keys)` reads the current
+records of a type on an entity that the block lists under `records:`, for up to
+200 keys, as the person looking. For a `trend`,
 `Anfra.block.data[i].annotations` holds that trend's notes: id, date (the first
 day), to (the last, or null for one day), text and narrow.
 Keep only used, regular JavaScript files under `blocks/`, each at most 256 KiB.
@@ -1307,6 +1320,12 @@ script sets `html, body {height: 100%}` and scrolls inside, with no border aroun
 the whole. `height` then counts only in a PDF, a PowerPoint, a preview, Present
 and a person's space. `mb check` refuses anything beside that block
 (`pages.fill_layout`).
+Say who or what an entity page shows in `header:`, not in a table with one row:
+`header: {status: orders.status, facts: [orders.channel, {metric: net_sales,
+label: Net sales}]}`. The entity's name is the title; the status is a chip and the
+facts, at most six, stand on one line under it. Write it on the page, not on its
+tabs, which show it too. A dimension must be one the dataset can answer for that
+entity (`pages.header`).
 Give a `custom` block `link: stores/[store]` to let it open that entity page:
 from a click, `mb.open(key)` opens the page for the key at its own
 address with the page's filters. The block names only the key. To open

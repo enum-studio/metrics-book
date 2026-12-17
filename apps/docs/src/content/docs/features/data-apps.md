@@ -22,7 +22,7 @@ A page writes those three down in its `about`: the question, the decision and th
 
 A page is a YAML file in `pages/`, made of built-in blocks and custom blocks in JavaScript. A custom block can work like a small tool, such as a planner whose numbers move as you change an input. It saves through [actions you declare](/docs/guides/pages/#let-a-reader-act-on-a-row).
 
-An HTML app is one HTML file in `semantic/apps/`. It lays out the whole screen. It [saves and opens what it declares](/docs/guides/pages/#save-and-open-from-an-html-app), with the same access check and audit as a page.
+An HTML app is one HTML file in `semantic/apps/`. It lays out the whole screen. It [saves, reads back and opens what it declares](/docs/guides/pages/#save-and-open-from-an-html-app), with the same access check and audit as a page.
 
 Start with a page. Choose an HTML app when the layout is the point, such as a work queue with one record beside it. An HTML app exports to no PDF or PowerPoint.
 

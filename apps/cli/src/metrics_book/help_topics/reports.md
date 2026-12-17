@@ -47,14 +47,20 @@ decides each one before it reaches anfra.
 - Opening a report never grants data. Every query passes the same dataset
   check as any other query, so a viewer sees only what their roles may query.
 
-## Save and open
+## Save, read back and open
 
-An HTML app, a `custom` block and a `draw:` script have two functions of
-Metrics Book's own. `Anfra` is the SDK's name; `mb` is ours.
+An HTML app, a `custom` block and a `draw:` script have functions of Metrics
+Book's own. `Anfra` is the SDK's name; `mb` is ours.
 
 - `mb.action("add_note", {entity_key, fields})` runs a declared action as the
   person looking, from their click. `{record_id, fields}` edits a record and
   `{record_id, hide: true}` hides one.
+- `mb.actions` names the declared actions the person looking may run. Leave out
+  the button of one that is not in it.
+- `await mb.records("product_note", keys)` answers `{records}`: the current
+  records of a type declared in `records`, for one key or up to 200, newest
+  first. Each has `id`, `key`, `fields`, `author`, `version` and `updated_at`.
+  A `draw:` script has no `records` of its own to declare.
 - `mb.open(key)` opens the entity page declared in `link`, and
   `mb.open(key, "people/[member]")` one listed in `links`, from a click.
 
@@ -73,12 +79,19 @@ apps:
     audience: [viewer]
     owner: sales@example.com
     actions: [add_product_note]
+    records: [product_note]
     link: "products/[product]"
 ```
 
 `links:` lists up to eight more entity pages. `mb check` refuses an action the
-project does not declare (`report.unknown_action`) and a page that is not an
-entity page (`report.unknown_page`).
+project does not declare (`report.unknown_action`), a record type that is not
+on an entity (`report.unknown_record_type`) and a page that is not an entity
+page (`report.unknown_page`).
+
+- Someone who may not read the type gets an error from `mb.records`: catch it.
+  Someone who is not signed in reads no records, and neither does a preview.
+- Record text is what people typed. Write it with `textContent`, never with
+  `innerHTML`.
 
 - Before it saves, the app shows the person a confirm dialog for every hide,
   every action that calls a connection and every action with `confirm: true`.
@@ -89,11 +102,12 @@ entity page (`report.unknown_page`).
   brought the person there.
 - A person's roles still decide each save, and each one is audited. Someone who
   is not signed in saves nothing, and neither does a report preview.
-- A save does not refresh the app's numbers. Show what was saved yourself, and
-  catch the error a refused save throws.
+- Read what was saved back with `mb.records`. Numbers change only after a chain
+  run loads the record; `app.refresh()` reruns the queries. Catch the error a
+  refused save throws.
 
-In a block, `Anfra.block.action` and `Anfra.block.open` are the same two
-functions and keep working.
+In a block, `Anfra.block.action`, `Anfra.block.open` and `Anfra.block.actions`
+are the same and keep working.
 
 ## Notes on a trend in a custom draw
 

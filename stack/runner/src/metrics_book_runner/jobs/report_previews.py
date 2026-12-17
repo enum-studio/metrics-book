@@ -671,6 +671,7 @@ def page_targets(
             **page,
             "kind": "page",
             "datasets": sorted(datasets(page["sections"]) | reads(page["sections"])),
+            "top_datasets": sorted(top_datasets(page)),
             # The filters the page reads nothing without, but for one with a
             # default, which the page opens on as a reader's does.
             "needed_filters": [
@@ -707,6 +708,35 @@ def page_targets(
         for page in catalog["pages"]
         if page["path"] not in core
     ]
+
+
+def part_failure(line: dict[str, Any]) -> dict[str, Any] | None:
+    """The error of a page read's line that fails the render. A metric the page's
+    header names but the reader may not see is none: its fact says so."""
+    error = line.get("error")
+    if not isinstance(error, dict):
+        return None
+    if line.get("block") == "header" and line.get("withheld") is True:
+        return None
+    return error
+
+
+def top_datasets(page: dict[str, Any]) -> set[str]:
+    """The datasets the top of an entity page may read beside its blocks' own:
+    its header's, and those that hold the entity and so may name it. The api
+    requires a picture's reader to query each (services/report-previews.ts)."""
+    header = page.get("header")
+    return set(page.get("entity_datasets", [])) | (
+        set()
+        if header is None
+        else {header["dataset"]}
+        | {fact["dataset"] for fact in header["facts"] if "metric" in fact}
+    )
+
+
+def read_datasets(target: dict[str, Any]) -> list[str]:
+    """Every dataset a render of the page may read: its blocks' and its top's."""
+    return [*target.get("datasets", []), *target.get("top_datasets", [])]
 
 
 def admits(page: dict[str, Any], role: str) -> bool:
@@ -1495,11 +1525,11 @@ class BrowserRequests:
                     continue
                 # A part's refusal keeps its own cause, as a block's own
                 # query's failed answer does.
-                error = each.get("error")
-                if isinstance(error, dict) and self.last_failure is None:
-                    status = error.get("status")
+                refusal = part_failure(each)
+                if refusal is not None and self.last_failure is None:
+                    status = refusal.get("status")
                     status = status if type(status) is int else 0
-                    code = error.get("code")
+                    code = refusal.get("code")
                     code = code if isinstance(code, str) else None
                     self.fail(
                         query_failure_code(status, code),
@@ -2464,7 +2494,7 @@ def run(context: JobContext) -> None:
                                         "path": sample[0],
                                         "filters": sample[1],
                                         "theme": mode,
-                                        "datasets": later["datasets"],
+                                        "datasets": read_datasets(later),
                                         "kind": later.get("kind", "report"),
                                         "alert_rules": later_rules,
                                         "public": public,

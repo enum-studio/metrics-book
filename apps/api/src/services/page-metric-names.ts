@@ -54,6 +54,22 @@ export function descriptorMetricNames(sections: CatalogPage["sections"]) {
   return [...names];
 }
 
+/**
+ * The sections with a header's metrics before them, for what is read of every
+ * metric a page names: its description and how fresh it is.
+ */
+export const withHeaderMetrics = (
+  sections: CatalogPage["sections"],
+  header: CatalogPage["header"],
+): CatalogPage["sections"] => {
+  const metrics = (header?.facts ?? []).flatMap((fact) =>
+    "metric" in fact ? [{ metric: fact.metric, dataset: fact.dataset }] : [],
+  );
+  return metrics.length === 0
+    ? sections
+    : [{ blocks: [{ kpi_tiles: { metrics } }] }, ...sections];
+};
+
 /** The names a page shows whose meaning it can explain. */
 export type PageNames = {
   /** `dataset.metric` */

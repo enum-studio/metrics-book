@@ -851,6 +851,245 @@
       ],
       "queries": 41,
       "move": ["0.40"]
+    },
+    {
+      "name": "an entity page's header reads the entity once, and its metrics with the first tiles",
+      "compare": false,
+      "entity": true,
+      "header": {
+        "dataset": "sales",
+        "status": "orders.channel",
+        "facts": [
+          { "dimension": "orders.customer" },
+          { "metric": "net_sales", "dataset": "sales" },
+          { "metric": "cost", "dataset": "profit" },
+          { "metric": "units", "dataset": "stock" }
+        ]
+      },
+      "sections": [
+        {
+          "blocks": [
+            {
+              "kpi_tiles": {
+                "metrics": [{ "metric": "orders", "dataset": "sales" }]
+              }
+            }
+          ]
+        }
+      ],
+      "queries": 3
+    },
+    {
+      "name": "a header takes the page over the bound",
+      "compare": false,
+      "entity": true,
+      "header": {
+        "dataset": "sales",
+        "facts": [{ "metric": "net_sales", "dataset": "sales" }]
+      },
+      "sections": [
+        {
+          "blocks": [
+            {
+              "trend": {
+                "metrics": [{ "metric": "net_sales", "dataset": "sales" }]
+              }
+            },
+            {
+              "trend": {
+                "metrics": [{ "metric": "net_sales", "dataset": "sales" }]
+              }
+            },
+            {
+              "trend": {
+                "metrics": [{ "metric": "net_sales", "dataset": "sales" }]
+              }
+            },
+            {
+              "trend": {
+                "metrics": [{ "metric": "net_sales", "dataset": "sales" }]
+              }
+            },
+            {
+              "trend": {
+                "metrics": [{ "metric": "net_sales", "dataset": "sales" }]
+              }
+            },
+            {
+              "trend": {
+                "metrics": [{ "metric": "net_sales", "dataset": "sales" }]
+              }
+            },
+            {
+              "trend": {
+                "metrics": [{ "metric": "net_sales", "dataset": "sales" }]
+              }
+            },
+            {
+              "trend": {
+                "metrics": [{ "metric": "net_sales", "dataset": "sales" }]
+              }
+            },
+            {
+              "trend": {
+                "metrics": [{ "metric": "net_sales", "dataset": "sales" }]
+              }
+            },
+            {
+              "trend": {
+                "metrics": [{ "metric": "net_sales", "dataset": "sales" }]
+              }
+            },
+            {
+              "trend": {
+                "metrics": [{ "metric": "net_sales", "dataset": "sales" }]
+              }
+            },
+            {
+              "trend": {
+                "metrics": [{ "metric": "net_sales", "dataset": "sales" }]
+              }
+            },
+            {
+              "trend": {
+                "metrics": [{ "metric": "net_sales", "dataset": "sales" }]
+              }
+            },
+            {
+              "trend": {
+                "metrics": [{ "metric": "net_sales", "dataset": "sales" }]
+              }
+            },
+            {
+              "trend": {
+                "metrics": [{ "metric": "net_sales", "dataset": "sales" }]
+              }
+            },
+            {
+              "trend": {
+                "metrics": [{ "metric": "net_sales", "dataset": "sales" }]
+              }
+            },
+            {
+              "trend": {
+                "metrics": [{ "metric": "net_sales", "dataset": "sales" }]
+              }
+            },
+            {
+              "trend": {
+                "metrics": [{ "metric": "net_sales", "dataset": "sales" }]
+              }
+            },
+            {
+              "trend": {
+                "metrics": [{ "metric": "net_sales", "dataset": "sales" }]
+              }
+            },
+            {
+              "trend": {
+                "metrics": [{ "metric": "net_sales", "dataset": "sales" }]
+              }
+            },
+            {
+              "trend": {
+                "metrics": [{ "metric": "net_sales", "dataset": "sales" }]
+              }
+            },
+            {
+              "trend": {
+                "metrics": [{ "metric": "net_sales", "dataset": "sales" }]
+              }
+            },
+            {
+              "trend": {
+                "metrics": [{ "metric": "net_sales", "dataset": "sales" }]
+              }
+            },
+            {
+              "trend": {
+                "metrics": [{ "metric": "net_sales", "dataset": "sales" }]
+              }
+            },
+            {
+              "trend": {
+                "metrics": [{ "metric": "net_sales", "dataset": "sales" }]
+              }
+            },
+            {
+              "trend": {
+                "metrics": [{ "metric": "net_sales", "dataset": "sales" }]
+              }
+            },
+            {
+              "trend": {
+                "metrics": [{ "metric": "net_sales", "dataset": "sales" }]
+              }
+            },
+            {
+              "trend": {
+                "metrics": [{ "metric": "net_sales", "dataset": "sales" }]
+              }
+            },
+            {
+              "trend": {
+                "metrics": [{ "metric": "net_sales", "dataset": "sales" }]
+              }
+            },
+            {
+              "trend": {
+                "metrics": [{ "metric": "net_sales", "dataset": "sales" }]
+              }
+            },
+            {
+              "trend": {
+                "metrics": [{ "metric": "net_sales", "dataset": "sales" }]
+              }
+            },
+            {
+              "trend": {
+                "metrics": [{ "metric": "net_sales", "dataset": "sales" }]
+              }
+            },
+            {
+              "trend": {
+                "metrics": [{ "metric": "net_sales", "dataset": "sales" }]
+              }
+            },
+            {
+              "trend": {
+                "metrics": [{ "metric": "net_sales", "dataset": "sales" }]
+              }
+            },
+            {
+              "trend": {
+                "metrics": [{ "metric": "net_sales", "dataset": "sales" }]
+              }
+            },
+            {
+              "trend": {
+                "metrics": [{ "metric": "net_sales", "dataset": "sales" }]
+              }
+            },
+            {
+              "trend": {
+                "metrics": [{ "metric": "net_sales", "dataset": "sales" }]
+              }
+            },
+            {
+              "trend": {
+                "metrics": [{ "metric": "net_sales", "dataset": "sales" }]
+              }
+            },
+            {
+              "trend": {
+                "metrics": [{ "metric": "net_sales", "dataset": "sales" }]
+              }
+            }
+          ]
+        }
+      ],
+      "queries": 41,
+      "move": ["0.38"]
     }
   ]
 }

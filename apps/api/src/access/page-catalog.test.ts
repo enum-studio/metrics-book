@@ -446,6 +446,29 @@ it("keeps a page's app layout, and knows no other", () => {
   ).toThrow();
 });
 
+it("keeps an entity page's header, and refuses one on any other page or of seven facts", () => {
+  const header = {
+    dataset: "sales",
+    status: "customers.stage",
+    facts: [
+      { dimension: "customers.country", label: "Country" },
+      { metric: "net_sales", dataset: "sales" },
+    ],
+  };
+  const load = (change: object, family: object = { parameter: "customer" }) =>
+    loadPages([
+      { ...familyPage(customer, family), header: { ...header, ...change } },
+    ]).pages[0]?.header;
+  expect(load({})).toEqual(header);
+  expect(() => load({}, {})).toThrow();
+  // Its fields go into a query, so only a field's name is one.
+  expect(() => load({ status: "customers.stage } }" })).toThrow();
+  expect(() =>
+    load({ facts: Array.from({ length: 7 }, () => header.facts[0]) }),
+  ).toThrow();
+  expect(() => load({ facts: [{ dimension: "customers.country" }] })).toThrow();
+});
+
 it("loads an entity page whose sub pages take its parameter", () => {
   const catalog = loadPages(
     [

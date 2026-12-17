@@ -11,6 +11,7 @@ from typing import Any
 
 from metrics_book.conventions.exceptions import Exceptions
 from metrics_book.conventions.model import DEFAULTS, Conventions
+from metrics_book.project.connection_operations import connection_problems
 from metrics_book.project.domain_exposure import POLICIES, POLICIES_SUGGESTION
 from metrics_book.project.metric_values import (
     expected_range,
@@ -665,27 +666,21 @@ def check_writes(
                 problem,
                 "https://crm.example.com",
             )
-        if len(doc["secret_names"]) != 1:
+        for unsound in connection_problems(d.name, doc):
             refuse(
                 d,
-                "secrets_invalid",
-                "secret_names",
-                len(doc["secret_names"]),
-                "An HTTP connection declares exactly one credential",
-                f"Keep CONNECTION__{d.name.upper()}__TOKEN or "
-                f"CONNECTION__{d.name.upper()}__API_KEY, not both.",
+                unsound.code,
+                unsound.field,
+                unsound.value,
+                unsound.rule,
+                unsound.suggestion,
             )
         for name in doc["secret_names"]:
-            if not connection_secret(d.name, name):
-                refuse(
-                    d,
-                    "secret_name_invalid",
-                    "secret_names",
-                    name,
-                    "Connection secret names match the upper-cased file stem",
-                    f"CONNECTION__{d.name.upper()}__TOKEN",
-                )
-            elif declared_secrets is not None and name not in declared_secrets:
+            if (
+                connection_secret(d.name, name)
+                and declared_secrets is not None
+                and name not in declared_secrets
+            ):
                 refuse(
                     d,
                     "secret_undeclared",
@@ -706,20 +701,6 @@ def check_writes(
                 "Operation names are unique in a connection",
                 f"Keep one operation named {name}.",
             )
-        for entry in doc["allow"]:
-            path = entry["path"]
-            if not re.fullmatch(
-                r"/(?:[A-Za-z0-9._~!$&'()*+,;=:@/-]|\{[a-z][a-z0-9_]*\})*", path
-            ) or any(token in path for token in ("..", "//")):
-                refuse(
-                    d,
-                    "path_invalid",
-                    f"allow.{entry['operation']}.path",
-                    path,
-                    "Paths start with / and have no query, traversal "
-                    "or ambiguous placeholders",
-                    "/tasks",
-                )
 
     for name, d in records.items():
         if d.document["edit"] != "owner":
@@ -892,10 +873,28 @@ def check_writes(
                 d, "target.operation", target["operation"], operations, "operation"
             ):
                 continue
-            action_fields = {f["name"] for f in doc["fields"]}
-            for name in re.findall(
-                r"\{([^{}]+)\}", operations[target["operation"]]["path"]
-            ):
+            operation = operations[target["operation"]]
+            if operation["method"] == "DELETE" and doc.get("confirm") is not True:
+                refuse(
+                    d,
+                    "confirm_required",
+                    "confirm",
+                    doc.get("confirm", False),
+                    "An action that deletes asks the person to confirm it",
+                    "confirm: true",
+                )
+            declared = {f["name"] for f in doc["fields"]}
+            if "entity_key" in declared:
+                refuse(
+                    d,
+                    "field_reserved",
+                    "fields.entity_key",
+                    "entity_key",
+                    "entity_key is the row's key, so no field takes that name",
+                    "Rename the field.",
+                )
+            action_fields = declared | {"entity_key"}
+            for name in re.findall(r"\{([^{}]+)\}", operation.get("path", "")):
                 if name not in action_fields:
                     refuse(
                         connection,

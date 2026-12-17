@@ -42,6 +42,10 @@ import {
   seriesAql,
   statementLabel,
   statementFacts,
+  headerDimensions,
+  headerLabel,
+  headerOf,
+  headerQuery,
   statementQuery,
   joinTableRows,
   refuseSharedKeyMask,
@@ -74,6 +78,26 @@ const DATE = "dim_ecommerce_high_level__dates.calendar_date";
 const RANGE = { start: "2026-10-01", end: "2026-10-31" };
 
 describe("page block queries", () => {
+  it("counts a header metric with a visible period, never just a dimension or a hidden default", () => {
+    const table = { table: { dates: "all" } };
+    const page = {
+      filters: ["window"],
+      filter_definitions: [{ name: "window", kind: "period" }],
+      header: {
+        dataset: "shop",
+        facts: [{ dataset: "shop", metric: "sales" }],
+      },
+    };
+    expect(pageDates([table], page)).toBeUndefined();
+    expect(pageDates([table], { ...page, filters: [] })).toEqual(["All dates"]);
+    expect(
+      pageDates([table], {
+        ...page,
+        header: { dataset: "shop", facts: [{ dimension: "shop.name" }] },
+      }),
+    ).toEqual(["All dates"]);
+  });
+
   it("keeps the period beside an own-days drawing when another shown block follows it", () => {
     const drawing = { custom: { period: false } };
     for (const dated of [
@@ -120,6 +144,41 @@ describe("page block queries", () => {
     expect(statementLabel("orders.customer_name")).toBe(true);
     expect(statementLabel("orders.customer_name; drop")).toBe(false);
     expect(statementLabel(3)).toBe(false);
+  });
+
+  it("reads an entity page's header in one query: the name, the status, then each fact once", () => {
+    const choices = { dataset: "sales", label: "products.title" };
+    const header = {
+      dataset: "sales",
+      status: "products.stage",
+      facts: [
+        { dimension: "products.brand", label: "Brand" },
+        { metric: "net_sales", dataset: "sales" },
+        { dimension: "products.stage", label: "Stage" },
+      ],
+    };
+    const dimensions = headerDimensions(header);
+    expect(dimensions).toEqual(["products.stage", "products.brand"]);
+    expect(
+      headerQuery("products.id", headerLabel(header, { choices }), dimensions),
+    ).toEqual({
+      aql: "explore { dimensions { entity_key: products.id, entity_name: products.title, value_0: products.stage, value_1: products.brand } }",
+      limit: 100,
+      page_size: 100,
+    });
+    // A dataset that does not hold the label names no entity.
+    expect(
+      headerLabel({ ...header, dataset: "stock" }, { choices }),
+    ).toBeNull();
+    expect(headerOf({ header, parameter: { choices } })).toBe(header);
+    // Without a header the page still reads its title.
+    expect(headerOf({ parameter: { choices } })).toEqual({
+      dataset: "sales",
+      facts: [],
+    });
+    expect(headerOf({ kind: "guide", parameter: { choices } })).toBeUndefined();
+    expect(headerOf({ parameter: {} })).toBeUndefined();
+    expect(headerOf({ header, parameter: null })).toBeUndefined();
   });
 
   it("reads a statement's facts beside its label, as named dimensions", () => {
@@ -393,6 +452,9 @@ describe("pivot queries", () => {
 
   it("asks for cells alone without totals and plans only the first metric", () => {
     expect(pivotOf(inputs)?.heat).toBe(true);
+    // A metric's short name comes along as its label.
+    const ref = { metric: "net_sales", dataset: "shop", label: "Sales" };
+    expect(pivotOf({ ...inputs, metrics: [ref] })?.metrics).toEqual([ref]);
     expect(pivotOf({ ...inputs, heat: false })?.heat).toBe(false);
     expect(pivotParts({ totals: false })).toEqual(["cells"]);
     const planned = (withheld?: number[]) =>

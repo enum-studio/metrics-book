@@ -348,6 +348,8 @@ const block = z
       });
   });
 const audience = z.union([z.literal("everyone"), z.array(name).min(1)]);
+/** A dimension as a query writes it. */
+const fieldName = z.string().regex(/^[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*$/u);
 const page = z
   .strictObject({
     path: name.refine(validPagePath),
@@ -376,6 +378,25 @@ const page = z
         dimension: name,
         dataset: name.nullable(),
         datasets: z.array(name),
+      })
+      .optional(),
+    /**
+     * What an entity page says of the open entity under its name, a tab's read
+     * from the page it belongs to: the dataset mb build found to hold every
+     * dimension, the status drawn as a chip, and the facts beside it.
+     */
+    header: z
+      .strictObject({
+        dataset: name,
+        status: fieldName.optional(),
+        facts: z
+          .array(
+            z.union([
+              z.strictObject({ dimension: fieldName, label: name }),
+              metric.extend({ label: name.optional() }),
+            ]),
+          )
+          .max(6),
       })
       .optional(),
     filters: z.array(name),
@@ -431,7 +452,11 @@ const page = z
       }),
     ),
   })
-  .refine((value) => (value.parameter === null) === (value.dimension === null));
+  .refine((value) => (value.parameter === null) === (value.dimension === null))
+  .refine(
+    (value) => value.header === undefined || value.parameter !== null,
+    "Only an entity page has a header",
+  );
 const field = z
   .strictObject({
     name,
@@ -507,19 +532,52 @@ export const recordType = z
   .refine(
     (value) => (value.edit === "owner") === (value.owners_from !== undefined),
   );
+const secretName = z.string().regex(/^CONNECTION__[A-Z0-9_]+$/);
+// How each secret is sent. Names only: the api holds no value and builds no
+// request. `mb check` says which combinations are sound.
+const connectionAuth = z.strictObject({
+  headers: z
+    .array(
+      z.strictObject({
+        name,
+        secret: secretName,
+        prefix: z.string().optional(),
+      }),
+    )
+    .optional(),
+  basic: z
+    .strictObject({ username: secretName, password: secretName.optional() })
+    .optional(),
+  url: secretName.optional(),
+  sign: z
+    .strictObject({
+      scheme: z.enum(["standard_webhooks", "hmac_sha256"]),
+      secret: secretName,
+      header: name.optional(),
+      prefix: z.string().optional(),
+      encoding: z.enum(["hex", "base64"]).optional(),
+    })
+    .optional(),
+});
 const connection = z.strictObject({
   name,
   kind: z.literal("http"),
   origin: z.url({ protocol: /^https$/ }),
-  secret_names: z
-    .array(z.string().regex(/^CONNECTION__[A-Z0-9_]+__(API_KEY|TOKEN)$/))
-    .min(1),
+  secret_names: z.array(secretName).min(1),
+  auth: connectionAuth.optional(),
+  headers: z.record(z.string(), z.string()).optional(),
   allow: z
     .array(
       z.strictObject({
         operation: name,
-        method: z.enum(["POST", "PUT", "PATCH"]),
-        path: name,
+        method: z.enum(["POST", "PUT", "PATCH", "DELETE"]),
+        // Absent where the secret URL is the path.
+        path: name.optional(),
+        // Written by mb build where `auth` or `headers` is declared.
+        digest: z
+          .string()
+          .regex(/^[a-f0-9]{64}$/)
+          .optional(),
       }),
     )
     .min(1),
@@ -630,6 +688,8 @@ const catalog = z
   .strictObject({
     shell,
     pages: z.array(page),
+    /** Compiled references for inferred figure labels, keyed by page path. */
+    figure_name_metrics: z.record(name, z.array(name)).optional(),
     actions: z.array(action),
     record_types: z.array(recordType),
     connections: z.array(connection),

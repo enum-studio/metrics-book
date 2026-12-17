@@ -19,11 +19,13 @@ access.target_unavailable
 action_not_found
 actions.batch_duplicate
 actions.batch_size
+actions.confirm_required
 actions.connection_not_yet
 actions.entity_mismatch
 actions.field_duplicate
 actions.field_limits
 actions.field_required
+actions.field_reserved
 actions.field_unknown
 actions.field_wider
 actions.invalid
@@ -188,6 +190,8 @@ codeowners.pattern
 codeowners.size
 codeowners.syntax
 codeowners.unsafe
+connections.auth_invalid
+connections.header_invalid
 connections.invalid
 connections.kind_unsupported
 connections.operation_duplicate
@@ -382,6 +386,7 @@ pages.figure_repeated
 pages.fill_layout
 pages.filter_conflict
 pages.filter_repeated
+pages.header
 pages.hint_needs_title
 pages.hint_too_long
 pages.link_parameter
@@ -561,6 +566,7 @@ remote.url
 report.preview.attributes
 report.unknown_action
 report.unknown_page
+report.unknown_record_type
 repository.not_found
 rollback_before_upgrade
 run.failed
@@ -615,6 +621,7 @@ semantic.section_form
 semantic.section_generated
 semantic.section_link_unknown
 semantic.section_missing
+semantic.section_short_name
 semantic.sql_not_kept
 semantic.tag_count
 semantic.tag_value

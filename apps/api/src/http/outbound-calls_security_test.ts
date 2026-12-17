@@ -249,6 +249,17 @@ const FILE_IMPORTS = new Set(
     ["@metrics-book/charts/page-queries", "services/page-markdown.ts", "figureMetric"],
     ["@metrics-book/charts/page-queries", "services/page-markdown.ts", "figureOf"],
     ["@metrics-book/charts/page-queries", "services/page-markdown.ts", "tableSortColumn"],
+    // An entity page's header: which fields it reads, the label that names the
+    // entity, and their AQL text. HEADER_BLOCK is a constant.
+    ["@metrics-book/charts/page-queries", "services/page-asks.ts", "HEADER_BLOCK"],
+    ["@metrics-book/charts/page-queries", "services/page-asks.ts", "headerDimensions"],
+    ["@metrics-book/charts/page-queries", "services/page-asks.ts", "headerLabel"],
+    ["@metrics-book/charts/page-queries", "services/page-asks.ts", "headerOf"],
+    ["@metrics-book/charts/page-queries", "services/page-asks.ts", "headerQuery"],
+    ["@metrics-book/charts/page-queries", "services/page-markdown.ts", "HEADER_BLOCK"],
+    ["@metrics-book/charts/page-queries", "services/page-markdown.ts", "headerDimensions"],
+    ["@metrics-book/charts/page-queries", "services/page-markdown.ts", "headerLabel"],
+    ["@metrics-book/charts/page-queries", "services/page-markdown.ts", "headerQuery"],
     // Compares an entity page's value with its own placeholder.
     ["@metrics-book/charts/page-queries", "spa/page-inline.ts", "noEntity"],
     ["@metrics-book/charts/page-queries", "spa/page-inline.ts", "pageReadRequest"],

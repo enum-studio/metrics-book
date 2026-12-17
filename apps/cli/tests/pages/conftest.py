@@ -15,6 +15,7 @@ def page_project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
         "dimension joined_date { type: 'date' } "
         "dimension country { type: 'text' } "
         "dimension account_manager { type: 'text' } "
+        "dimension joined_date { type: 'date' } "
         "dimension latitude { type: 'number' } "
         "dimension longitude { type: 'number' } }\n"
         "Dataset sales { models: [partners] "
