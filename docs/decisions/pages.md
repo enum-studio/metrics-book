@@ -939,6 +939,11 @@ window can take the same one.
 - **A family mixes freely.** Each page says its own layout, so a tab may open an
   app beside ordinary reports, and the tabs stand in the bar. An entity page's
   own switch stands beside its title, as on any page.
+- **An HTML app takes this shape without saying so.** It is one file that lays
+  out its whole screen, so there is nothing to choose between. Its bar holds the
+  title and the alert button; the description, audience, owner, source file and
+  metrics that stood above the frame open from the (?). The report's catalog
+  entry keeps its own header and tabs: it is about the file, not the app.
 - **The page does not scroll; the block does.** It is as tall as the space left,
   so a panel inside it gets that whole height, and it scrolls what is longer.
   Until a needed filter is chosen, its choices stand in the same space. Under
