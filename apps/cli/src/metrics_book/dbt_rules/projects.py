@@ -8,7 +8,7 @@ from pathlib import Path
 
 import yaml
 
-from metrics_book.checks.planning import remembered
+from metrics_book.checks.planning import holds_entry, remembered
 from metrics_book.dbt_paths import check_dbt_paths
 from metrics_book.output import codes
 from metrics_book.output.refusal import Refusal, RefusalError
@@ -22,7 +22,7 @@ def _belongs_to_dbt(folder: Path) -> bool:
     """Whether folder is in a project's transform or among dbt's installed packages,
     where a .git is a package's own and starts no checkout."""
     return "dbt_packages" in folder.parts or any(
-        each.name == "transform" and os.path.lexists(each.parent / "stack.yml")
+        each.name == "transform" and holds_entry(each.parent, "stack.yml")
         for each in (folder, *folder.parents)
     )
 
@@ -37,11 +37,11 @@ def outermost_with(marker: str, path: Path) -> Path | None:
     """
     found = None
     for folder in (path, *path.parents):
-        if os.path.lexists(folder / marker):
+        if holds_entry(folder, marker):
             found = folder
         if (
             found
-            and os.path.lexists(folder / ".git")
+            and holds_entry(folder, ".git")
             and Path.cwd().is_relative_to(folder)
             and not _belongs_to_dbt(folder)
         ):

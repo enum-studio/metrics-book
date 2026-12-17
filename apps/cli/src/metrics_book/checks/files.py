@@ -4,10 +4,10 @@ Every path here is relative to the repository root, and the functions look at
 the current directory, which the commands set to that root before they ask.
 """
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from pathlib import Path
 
-from metrics_book.checks.planning import remembered
+from metrics_book.checks.planning import holds_file, remembered
 from metrics_book.dbt_packages import PACKAGE_FILES
 
 PYTHON_SUFFIXES = frozenset({".py", ".pyi"})
@@ -146,12 +146,19 @@ def is_test_fixture(path: Path) -> bool:
     )
 
 
+def within(path: Path, folders: Iterable[Path]) -> bool:
+    """Whether path is one of folders or below one: `Path.is_relative_to`,
+    compared part by part, which planning asks of every file."""
+    parts = path.parts
+    return any(parts[: len(each.parts)] == each.parts for each in folders)
+
+
 @remembered
 def project_root(path: Path) -> Path | None:
     if is_test_fixture(path):
         return None
     return next(
-        (home for home in (path, *path.parents) if (home / "stack.yml").is_file()),
+        (home for home in (path, *path.parents) if holds_file(home, "stack.yml")),
         None,
     )
 
@@ -166,6 +173,6 @@ def package_of(path: Path, marker: str, *, root_counts: bool = False) -> Path | 
     for parent in path.parents:
         if parent == Path(".") and not root_counts:
             return None
-        if (parent / marker).is_file():
+        if holds_file(parent, marker):
             return parent
     return None

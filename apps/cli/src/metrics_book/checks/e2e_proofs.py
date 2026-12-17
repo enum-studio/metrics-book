@@ -10,9 +10,11 @@ from pathlib import Path
 from typing import NotRequired, TypedDict
 
 from metrics_book.checks.containers import compose_cpus
+from metrics_book.checks.planning import planning
 from metrics_book.checks.registry import Invocation, suite_invocation
 
 
+@planning()
 def e2e_checks(
     root: Path, decisions: dict[str, "ProofDecision"], budget: int
 ) -> tuple[list[Invocation], dict[str, float]]:

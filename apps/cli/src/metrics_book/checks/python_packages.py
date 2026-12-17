@@ -14,6 +14,7 @@ from packaging.utils import canonicalize_name
 from packaging.version import InvalidVersion, Version
 
 from metrics_book.assets import ASSETS
+from metrics_book.checks.planning import holds_entry
 from metrics_book.checks.registry import Check, register
 from metrics_book.checks.tools import words
 
@@ -166,7 +167,8 @@ def project_of(path: Path) -> Path | None:
         (
             parent
             for parent in (path, *path.parents)
-            if (parent / LOCK).exists() or (parent / LOCK).is_symlink()
+            # Anything at LOCK, a link that points nowhere included.
+            if holds_entry(parent, LOCK)
         ),
         None,
     )

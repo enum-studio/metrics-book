@@ -5,6 +5,7 @@ is wrong with a report's colours, and writing the blocks in."""
 import re
 from pathlib import Path
 
+from metrics_book.checks.planning import holds_file
 from metrics_book.kit import block as kit_block
 from metrics_book.output import codes
 from metrics_book.output.refusal import Refusal
@@ -67,7 +68,7 @@ def project_of(path: Path) -> Path | None:
         return path.parent
     if path.suffix == ".yml" and path.parent.name == PALETTES_FOLDER:
         root = path.parent.parent
-        return root if (root / STACK_FILE).is_file() else None
+        return root if holds_file(root, STACK_FILE) else None
     semantic = semantic_root_of(path)
     in_apps = semantic is not None and path.is_relative_to(semantic / APPS_FOLDER)
     return (

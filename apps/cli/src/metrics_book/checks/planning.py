@@ -7,9 +7,11 @@ plan is made and asks the disk again for every plan after it, so a file a test
 or a command adds between plans is seen.
 """
 
+import os
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from functools import wraps
+from pathlib import Path
 
 _memos: list[dict[object, object]] = []
 # How many plans are being made, one inside another.
@@ -47,3 +49,21 @@ def planning() -> Iterator[None]:
         if not _open[0]:
             for memo in _memos:
                 memo.clear()
+
+
+@remembered
+def holds_file(folder: Path, name: str) -> bool:
+    """Whether folder/name is a file, or a link to one."""
+    return (folder / name).is_file()
+
+
+@remembered
+def holds_entry(folder: Path, name: str) -> bool:
+    """Whether anything is at folder/name, a broken link included."""
+    return os.path.lexists(folder / name)
+
+
+@remembered
+def holds_link(folder: Path, name: str) -> bool:
+    """Whether folder/name is a link, whatever it points to."""
+    return (folder / name).is_symlink()
