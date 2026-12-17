@@ -139,7 +139,11 @@ def report_catalog(
                     if "actions" in entry
                     else {}
                 ),
-                **{key: entry[key] for key in ("link", "links") if key in entry},
+                **{
+                    key: entry[key]
+                    for key in ("records", "link", "links")
+                    if key in entry
+                },
                 "folder": {
                     "path": folder_path,
                     "label": folder.get("name", path.parent.name),

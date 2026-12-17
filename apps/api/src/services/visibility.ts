@@ -165,3 +165,34 @@ export async function visibleCatalog(
     reports.visibleReportIds(principal),
   ]);
 }
+
+/**
+ * The declared actions a principal is offered, as every screen is: Cerbos
+ * allows `run` on the action, and they may `query` every dataset that holds its
+ * entity. `entities` are the entities that pass the second. Running one is
+ * decided again, on the record it names.
+ */
+export function offeredActions<T extends { entity: string }>(
+  actions: readonly T[],
+  decisions: readonly boolean[],
+  entities: ReadonlySet<string>,
+): T[] {
+  return actions.filter(
+    (action, index) => decisions[index] === true && entities.has(action.entity),
+  );
+}
+
+/** The entities whose every dataset is queryable; one in no dataset is not. */
+export function queryableEntities(
+  memberships: readonly { entity: string; datasets: readonly string[] }[],
+  queryable: ReadonlySet<string>,
+): Set<string> {
+  return new Set(
+    memberships
+      .filter(
+        ({ datasets }) =>
+          datasets.length > 0 && datasets.every((name) => queryable.has(name)),
+      )
+      .map(({ entity }) => entity),
+  );
+}

@@ -792,6 +792,7 @@ PYTHON_PACKAGES_LOCAL_VERSION: Final = "python_packages.local_version"
 REPORT_PREVIEW_ATTRIBUTES: Final = "report.preview.attributes"
 REPORT_UNKNOWN_ACTION: Final = "report.unknown_action"
 REPORT_UNKNOWN_PAGE: Final = "report.unknown_page"
+REPORT_UNKNOWN_RECORD_TYPE: Final = "report.unknown_record_type"
 
 MARTS_NOT_FOUND: Final = "marts.not_found"
 MARTS_OUT_NOT_EMPTY: Final = "marts.out_not_empty"

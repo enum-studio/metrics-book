@@ -421,6 +421,7 @@ function catalogServices(base: typeof services) {
     reports,
     projectRoot: config.projectRoot,
     ui,
+    actions: { declared: pages.actions, db: base.pool },
   });
   const modelTests = createModelTestsService({
     ...base,

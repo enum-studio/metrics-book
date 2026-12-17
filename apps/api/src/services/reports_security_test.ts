@@ -12,6 +12,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { join, resolve } from "node:path";
+import type { Pool } from "pg";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { parse } from "yaml";
 import { z } from "zod";
@@ -23,6 +24,7 @@ import {
   type AccessResource,
 } from "../access/authorize.js";
 import { loadDatasetCatalog } from "../access/catalog.js";
+import type { CatalogAction } from "../access/page-catalog.js";
 import type { Principal } from "../access/principal.js";
 import { loadReportCatalog, type Report } from "../access/report-catalog.js";
 import { createAuditLog } from "../audit/audit-log.js";
@@ -288,38 +290,111 @@ it("carries a report's explicit order to its authorized answer", async () => {
   expect(answer.order).toBe(42);
 });
 
-it("hands a report's declared actions to a signed-in reader alone", async () => {
+/** An action on an entity, as the page catalog holds it. */
+const catalogAction = (
+  name: string,
+  entity: string,
+  roles: string[],
+): CatalogAction => ({
+  name,
+  label: name,
+  entity,
+  fields: [{ name: "note", type: "text", max: 200 }],
+  target: { records: "product_note" },
+  roles,
+  confirm: true,
+});
+
+/** The sample report, declaring these actions and record types, over the catalog. */
+function declaring(actions: CatalogAction[], records: string[]) {
   const reports = new Map(loadReportCatalog(root));
   const first = reports.values().next().value;
   if (!first) throw new Error("No sample report");
   const declarations = {
-    actions: [{ name: "add_note", label: "Add note", confirm: true }],
+    actions: actions.map(({ name, label, confirm }) => ({
+      name,
+      label,
+      confirm: confirm === true,
+    })),
+    records,
     link: "products/[product]",
     links: ["stores/[store]"],
   };
   reports.set(first.path, { ...first, ...declarations });
-  const definitions = createReportService({
-    ui: DEFAULT_UI,
-    pool: api,
-    reports,
-    catalog: loadDatasetCatalog(root),
-    authorizer,
-    audit,
-    projectRoot: root,
-  });
-  expect(
-    await definitions.getDefinition(person(["viewer"]), first.path),
-  ).toMatchObject(declarations);
+  return {
+    path: first.path,
+    declarations,
+    deps: {
+      ui: DEFAULT_UI,
+      pool: api,
+      reports,
+      catalog: loadDatasetCatalog(root),
+      authorizer,
+      audit,
+      projectRoot: root,
+    },
+  };
+}
+
+it("hands a report's declared actions to a signed-in reader alone", async () => {
+  const declared = declaring(
+    [catalogAction("add_note", "partners.partner", ["viewer"])],
+    ["product_note"],
+  );
+  const definitions = createReportService(declared.deps);
   const anonymous = await definitions.getDefinition(
     person(["viewer"], "anonymous"),
-    first.path,
+    declared.path,
   );
-  // Nothing to run, so the screen has nothing to offer; pages still open.
+  // Nothing to run or read, so the screen has nothing to offer; pages still open.
   expect(anonymous).not.toHaveProperty("actions");
+  expect(anonymous).not.toHaveProperty("records");
   expect(anonymous).toMatchObject({
-    link: declarations.link,
-    links: declarations.links,
+    link: declared.declarations.link,
+    links: declared.declarations.links,
   });
+  // Without the project's actions to judge them by, none is offered.
+  const unjudged = await definitions.getDefinition(
+    person(["viewer"]),
+    declared.path,
+  );
+  expect(unjudged).toMatchObject({ actions: [], records: ["product_note"] });
+});
+
+it("offers a report's reader only the actions they may run", async () => {
+  const actions = [
+    catalogAction("add_note", "open.id", ["viewer"]),
+    catalogAction("for_sales", "open.id", ["sales_viewer"]),
+    catalogAction("partly_closed", "closed.id", ["viewer"]),
+    catalogAction("nowhere", "unknown.id", ["viewer"]),
+  ];
+  const declared = declaring(actions, ["product_note"]);
+  // The datasets that hold each action's entity, as the catalog answers them.
+  const held: Record<string, string[]> = {
+    "dimension:open.id": ["ecommerce_sales"],
+    "dimension:closed.id": ["ecommerce_sales", "not_a_dataset"],
+  };
+  const query = (_sql: string, [entity = ""]: string[]) =>
+    Promise.resolve({
+      rows: (held[entity] ?? []).map((dataset) => ({ dataset })),
+    });
+  const definitions = createReportService({
+    ...declared.deps,
+    actions: {
+      // One no report declares is never offered, whoever could run it.
+      declared: [...actions, catalogAction("other", "open.id", ["viewer"])],
+      db: { query: query as unknown as Pool["query"] },
+    },
+  });
+  const names = async (roles: string[]) =>
+    (
+      await definitions.getDefinition(person(roles), declared.path)
+    ).actions?.map(({ name }) => name);
+  expect(await names(["viewer"])).toEqual(["add_note"]);
+  expect(await names(["viewer", "sales_viewer"])).toEqual([
+    "add_note",
+    "for_sales",
+  ]);
 });
 
 it("links a report to our screen, the project's template or nothing", async () => {

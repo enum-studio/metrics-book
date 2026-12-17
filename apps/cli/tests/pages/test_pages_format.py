@@ -203,6 +203,25 @@ def test_page_references_use_only_selected_write_definitions(
     assert findings(page_project) == []
 
 
+def test_a_custom_block_reads_only_record_types_on_an_entity(
+    page_project: Path,
+) -> None:
+    (page_project / "blocks").mkdir(exist_ok=True)
+    (page_project / "blocks/step_chart.js").write_text(
+        "document.body.textContent = 'Chart';"
+    )
+    (page_project / "records/budget.yml").write_text(
+        "attach: {metrics: any, date: period}\n"
+    )
+    block = {"script": "step_chart", "datasets": ["sales"]}
+    write_page(page_project, [{"custom": {**block, "records": ["partner_note"]}}])
+    assert findings(page_project) == []
+    write_page(page_project, [{"custom": {**block, "records": ["budget"]}}])
+    assert [(problem.code, problem.value) for problem in findings(page_project)] == [
+        ("pages.unknown_record_type", "budget")
+    ]
+
+
 @pytest.mark.parametrize(
     ("block", "code", "suggestion"),
     [

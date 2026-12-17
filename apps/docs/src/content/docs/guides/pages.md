@@ -153,7 +153,7 @@ Sections and blocks appear in file order. A section has a `blocks` list and can 
 
 - For a guide, set `kind: guide` and combine `prose`, `areas`, `metrics`, `metric_card`, `metric_list`, `equation`, `naming` or `glossary`. The default kind is `dashboard`, the file's word for a data app.
 - For entity details, use `statement` to show a display label and `records` to show attached notes and their history.
-- For a custom chart, add `draw: step_chart` to a supported built-in block and create `blocks/step_chart.js`. The script draws the data supplied by that block. For SDK queries, use a `custom` block with `script` and an explicit `datasets` list. The frame receives `Anfra.theme` from the query engine's SDK, and `Anfra.block` and `mb` from Metrics Book. `mb.action(name, body)` runs an action and `mb.open(key)` opens a Page; `Anfra.block.action` and `Anfra.block.open` still work and do the same. The host checks reads and only bridges actions declared on that Page.
+- For a custom chart, add `draw: step_chart` to a supported built-in block and create `blocks/step_chart.js`. The script draws the data supplied by that block. For SDK queries, use a `custom` block with `script` and an explicit `datasets` list. The frame receives `Anfra.theme` from the query engine's SDK, and `Anfra.block` and `mb` from Metrics Book. `mb.action(name, body)` runs an action, `mb.records(type, keys)` reads a type the block lists under `records:`, and `mb.open(key)` opens a Page; `Anfra.block.action` and `Anfra.block.open` still work and do the same. The host checks reads and only bridges actions declared on that Page.
 - To let a `custom` block open an entity Page, such as a row's full profile, give it `link: stores/[store]`. When a person clicks, the script calls `mb.open(key)`, and the app opens that Page for the key at its own address, with the current filters, so the address can be copied and Back returns. The script chooses the key and never the Page or an address. To open more than one kind of Page, list the others in `links:` and call `mb.open(key, "people/[member]")`, the Page written exactly as declared; any other Page is refused. A `table` or `map` with a `link` and `draw` has the same call.
 - Every query a `custom` block sends is narrowed to the Page's period and comparison. When the script sets its own days, such as deliveries due in the next 30 days, write `period: false` on the block. The period is then left off its queries, and the Page's other filters still apply. Let the drawing say which days it covers. When nothing else on the Page follows the period, the Page leaves out the period and comparison filters.
 - To draw several `custom` blocks with one script, give each block its own `settings`: up to 16 plain values the script reads as data in `Anfra.block.inputs.settings`. A value is text, a number, true or false, or a list of up to 12 of them. Text written as a model or dataset, a dot and a name must name a field or metric it has, or `mb check` refuses it with `blocks.unknown_field`. Everyone who may see the block can read its settings, so write no secret there. A dataset the script queries still goes in `datasets`. A program that reads the Page from the API gets the settings as a list of `name` and `value`.
@@ -490,6 +490,7 @@ apps:
     audience: [viewer]
     owner: sales@example.com
     actions: [add_product_note]
+    records: [product_note]
     link: "products/[product]"
     links: ["stores/[store]"]
 ```
@@ -497,3 +498,17 @@ apps:
 The script calls `mb.action("add_product_note", {entity_key, fields})` and `mb.open(key)`, or `mb.open(key, "stores/[store]")`. These are the calls a `custom` block has on a Page. Both take a person's click. In both, the app asks the person to confirm every hide, every action that calls a connection and every action with `confirm: true`, then posts to the same action service as every other save: the person's roles decide it and it is audited. Someone who is not signed in saves nothing.
 
 A `<form>` does not submit inside the frame, so save from a button's click (`type="button"`). A refused save rejects with a message the app can show.
+
+The script can also read what was saved. `await mb.records("product_note", keys)` answers the current records of a type listed in `records:`, for one entity key or up to 200. It reads as the person looking, with the access check, masking and audit of the screens. `mb.actions` names the declared actions that person may run, so the app can leave out a button they cannot use.
+
+```js
+const { records } = await mb.records("product_note", [sku]);
+for (const record of records) {
+  const line = document.createElement("li");
+  line.textContent = record.fields.note;
+  list.append(line);
+}
+if (!mb.actions.includes("add_product_note")) saveButton.remove();
+```
+
+Write record text with `textContent`, because people typed it. A `custom` block takes `records:` too. A saved record changes a metric only after a chain run loads it.
