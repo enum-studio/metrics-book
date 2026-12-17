@@ -102,6 +102,32 @@ ${filler("Filler A", 30)}${trend("Trend one")}${filler("Filler B", 12)}${pivot("
               label: Net sales
 `,
     );
+    // An ordinary dashboard has no statement block. Make enough rows to
+    // continue beyond a page, where the reader still needs the column labels.
+    writeFileSync(
+      join(folder, "pages/dashboard_print_probe.yml"),
+      `page: Dashboard print probe
+filters:
+  - period
+exports:
+  - pdf
+sections:
+${filler("Dashboard introduction", 100)}${trend("Daily trend")}  - title: Orders in this period
+    blocks:
+      - table:
+          rows: fct_orders_base__orders.order
+          label: fct_orders_base__orders.order_number
+          sort: fct_orders_base__orders.order_created_date
+          direction: asc
+          page_size: 120
+          csv: true
+          columns:
+            - dimension: order_created_date
+              label: Ordered on
+            - metric: total_net_sales_excl_vat
+              label: Net sales
+`,
+    );
     // A statement without a label prints the key its page was opened for.
     mkdirSync(join(folder, "pages/key_probe"), { recursive: true });
     writeFileSync(

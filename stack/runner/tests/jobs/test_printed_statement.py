@@ -49,7 +49,13 @@ CONTROLS = [
 ]
 
 
-def export_pdf(preview_stack, monkeypatch, image_render_child, page: str) -> bytes:
+def export_pdf(
+    preview_stack,
+    monkeypatch,
+    image_render_child,
+    page: str,
+    filters: dict[str, str] | None = None,
+) -> bytes:
     import httpx
     import psycopg
 
@@ -79,7 +85,7 @@ def export_pdf(preview_stack, monkeypatch, image_render_child, page: str) -> byt
         assert signed.status_code == 200, signed.text
         queued = person.post(
             f"/api/v1/pages/{quote(page)}/export",
-            json={"format": "pdf", "filters": {}},
+            json={"format": "pdf", "filters": filters or {}},
         )
         assert queued.status_code == 202, queued.text
         export_id = str(queued.json()["export_id"])
@@ -127,6 +133,41 @@ def test_a_printed_statement_has_no_controls_and_no_heading_at_a_page_foot(
     assert any(page.startswith(title) for page in content[1:] for title in titles), [
         page[:40] for page in content
     ]
+
+
+def test_a_dashboard_pdf_keeps_the_table_with_its_heading_and_omits_csv(
+    preview_stack, monkeypatch, image_render_child, tmp_path
+) -> None:
+    pdf = export_pdf(
+        preview_stack,
+        monkeypatch,
+        image_render_child,
+        "dashboard_print_probe",
+        {"period": "2026-09"},
+    )
+    (tmp_path / "dashboard.pdf").write_bytes(pdf)
+    pages = [squash("".join(runs)) for runs in pdf_text(pdf)]
+    all_text = "".join(pages)
+    title = "Ordersinthisperiod"
+    header = "Orderedon"
+    assert "Dashboardprintprobe" in all_text
+    assert "Dailytrend" in all_text
+    assert "DownloadCSV" not in all_text
+    assert "Searchrows" not in all_text
+    assert "All(" not in all_text
+    assert "↓" not in all_text
+    headed = next(page for page in pages if title in page)
+    assert header in headed.split(title, 1)[1]
+    assert re.search(r"2026-09-\d{2}", headed.split(header, 1)[1])
+    assert sum(header in page for page in pages) >= 2
+    assert (
+        sum(
+            len(re.findall(r"2026-09-\d{2}", page.split(header, 1)[1]))
+            for page in pages
+            if header in page
+        )
+        == 120
+    )
 
 
 def test_an_entity_prints_under_a_key_that_holds_a_slash_and_a_percent_sign(
