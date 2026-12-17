@@ -16,6 +16,7 @@ from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from dataclasses import asdict
+from functools import cache
 from pathlib import Path
 from tempfile import TemporaryFile
 from uuid import uuid4
@@ -74,16 +75,20 @@ def context_files(root: Path, kind: str) -> set[Path]:
         if line.strip() and not line.startswith("#")
     ]
 
+    patterns = [rule.removeprefix("!").strip("/") for rule in rules]
+
+    @cache
+    def matches(part: Path) -> tuple[bool, ...]:
+        # A folder is a parent of every path below it: match it once.
+        return tuple(part.full_match(pattern) for pattern in patterns)
+
     def included(path: Path) -> bool:
-        relatives = (path, *path.parents[:-1])
+        relatives = [matches(part) for part in (path, *path.parents[:-1])]
         return next(
             (
                 rule.startswith("!")
-                for rule in reversed(rules)
-                if any(
-                    part.full_match(rule.removeprefix("!").strip("/"))
-                    for part in relatives
-                )
+                for index, rule in reversed(list(enumerate(rules)))
+                if any(each[index] for each in relatives)
             ),
             True,
         )

@@ -7,6 +7,7 @@ the current directory, which the commands set to that root before they ask.
 from collections.abc import Callable
 from pathlib import Path
 
+from metrics_book.checks.planning import remembered
 from metrics_book.dbt_packages import PACKAGE_FILES
 
 PYTHON_SUFFIXES = frozenset({".py", ".pyi"})
@@ -145,6 +146,7 @@ def is_test_fixture(path: Path) -> bool:
     )
 
 
+@remembered
 def project_root(path: Path) -> Path | None:
     if is_test_fixture(path):
         return None
@@ -154,6 +156,7 @@ def project_root(path: Path) -> Path | None:
     )
 
 
+@remembered
 def package_of(path: Path, marker: str, *, root_counts: bool = False) -> Path | None:
     """The nearest directory above path that holds marker.
 

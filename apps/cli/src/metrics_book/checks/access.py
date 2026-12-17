@@ -11,6 +11,7 @@ from pathlib import Path
 
 from metrics_book.assets import ASSETS
 from metrics_book.checks.files import is_test_fixture, project_root
+from metrics_book.checks.planning import remembered
 from metrics_book.checks.registry import Check, register
 from metrics_book.checks.tools import words
 from metrics_book.dbt_packages import pinned_lock
@@ -690,6 +691,17 @@ register(
         required=True,
     )
 )
+
+
+@remembered
+def _opens_anonymous_check(home: Path) -> bool:
+    """Whether home is a project the anonymous access check reads: one that
+    declares anonymous access, or whose project files do not read."""
+    return lexists(home / "stack.yml") and (
+        lexists(home / "access/anonymous.yml") or bool(project_file_findings(home))
+    )
+
+
 register(
     Check(
         "anonymous_access",
@@ -698,11 +710,7 @@ register(
         lambda path: (
             not is_test_fixture(path)
             and any(
-                lexists(home / "stack.yml")
-                and (
-                    lexists(home / "access/anonymous.yml")
-                    or project_file_findings(home)
-                )
+                _opens_anonymous_check(home)
                 for home in (path.absolute(), *path.absolute().parents)
             )
         ),

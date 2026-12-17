@@ -8,6 +8,7 @@ from pathlib import Path
 
 import yaml
 
+from metrics_book.checks.planning import remembered
 from metrics_book.dbt_paths import check_dbt_paths
 from metrics_book.output import codes
 from metrics_book.output.refusal import Refusal, RefusalError
@@ -26,6 +27,7 @@ def _belongs_to_dbt(folder: Path) -> bool:
     )
 
 
+@remembered
 def outermost_with(marker: str, path: Path) -> Path | None:
     """The outermost folder at or above path that holds marker, in path's checkout.
 
