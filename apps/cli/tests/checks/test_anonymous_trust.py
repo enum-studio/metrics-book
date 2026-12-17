@@ -405,6 +405,88 @@ def test_a_dataset_in_anfra_output_never_reaches_the_catalog(
     assert catalog_json(sample_project) == before
 
 
+@pytest.mark.parametrize("folder", ["__pycache__", ".DS_Store"])
+def test_a_metric_tree_or_policy_the_check_skips_never_reaches_the_catalog(
+    sample_project: Path, folder: str
+) -> None:
+    before = catalog_json(sample_project)
+    tree = sample_project / "semantic/metric_tree" / folder / "metric_tree.yml"
+    tree.parent.mkdir()
+    tree.write_text(
+        "roots: [number_of_orders]\n"
+        "edges:\n"
+        "  - parent: number_of_orders\n"
+        "    operator: sum\n"
+        "    children: [{ metric: total_net_sales_excl_vat }]\n"
+    )
+    policy = sample_project / "access/policies" / folder / "own.yaml"
+    policy.parent.mkdir()
+    policy.write_text(
+        (sample_project / "access/policies/dataset.yaml")
+        .read_text()
+        .replace("version: default", "version: own")
+    )
+    assert check_root(sample_project) == []
+    assert catalog_json(sample_project) == before
+
+
+def test_an_open_demo_shows_no_commit_subject(sample_project: Path) -> None:
+    dataset = next((sample_project / "semantic/datasets").rglob("*.dataset.aml"))
+    shipped = dataset.read_text()
+    dataset.write_text(shipped + "\n")
+    identity = ("-c", "user.name=t", "-c", "user.email=t@example.com")
+    for arguments in (("add", "--all"), ("commit", "-qm", "Private subject")):
+        subprocess.run(["git", *identity, *arguments], cwd=sample_project, check=True)
+    dataset.write_text(shipped)
+    assert "Private subject" in catalog_json(sample_project)
+    commands = project_build_commands(
+        locate(sample_project),
+        "test",
+        CoreImages("api", "jobs"),
+        {"anfra": "anfra", "cerbos": "cerbos"},
+    )
+    assert commands
+    (baked,) = (sample_project / ".metrics_book/state").rglob("datasets.json")
+    assert "Private subject" not in baked.read_text()
+    metrics = json.loads(baked.read_text())["metrics"]
+    assert metrics and not any("changes" in metric for metric in metrics.values())
+
+
+@pytest.mark.parametrize(
+    "relative", ["labels.yml", "access/domains.yml", "access/policy_tags.yml"]
+)
+def test_a_file_the_template_shares_with_the_project_is_compared(
+    sample_project: Path, repo_root: Path, relative: str
+) -> None:
+    path = sample_project / relative
+    shipped = path.read_text()
+    # The public demo is built from this example.
+    assert shipped == (repo_root / "examples/ecommerce" / relative).read_text()
+    entry = {
+        "labels.yml": "  own:\n    description: Private\n",
+        "access/domains.yml": "  own:\n    owner: private@example.com\n",
+        "access/policy_tags.yml": "  own:\n    description: Private\n",
+    }[relative]
+    inside = shipped.replace("example.com", "example.org", 1).replace(
+        "Orders, revenue", "Private, revenue", 1
+    )
+    assert inside != shipped
+    for text in (shipped + entry, "# Private note\n" + shipped, inside):
+        path.write_text(text)
+        assert (relative, "anonymous_not_sample_project", "changed") in {
+            (f["field"], f["code"], f["value"]) for f in check_root(sample_project)
+        }
+
+
+def test_a_definition_file_the_sample_lacks_is_refused(sample_project: Path) -> None:
+    relatives = {"conventions.yml", "syncs.yml", "access/apps.yml"}
+    for relative in relatives:
+        (sample_project / relative).write_text("{}\n")
+    assert {(f["field"], f["value"]) for f in check_root(sample_project)} == {
+        (relative, "extra") for relative in relatives
+    }
+
+
 def test_a_valid_page_edit_with_an_outside_link_is_refused(
     sample_project: Path,
 ) -> None:

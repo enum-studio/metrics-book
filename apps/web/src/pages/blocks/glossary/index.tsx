@@ -12,12 +12,15 @@ import {
   ReadingCatalog,
   type Metric,
 } from "../metric-list/data";
+import { MetricName } from "../../../catalog/metric/metric-name";
 import { MetricLink } from "../../../catalog/metric/sheet-link";
 
 function RelatedMetrics({
+  tree,
   term,
   byName,
 }: {
+  tree: Tree;
   term: Tree["terms"][number];
   byName: Map<string, Metric>;
 }) {
@@ -36,9 +39,14 @@ function RelatedMetrics({
               dataset={metric.dataset}
               metric={metric.name}
               className="link"
-              title={metric.name}
             >
-              {metricLabel(metric)}
+              <MetricName
+                tree={tree}
+                dataset={metric.dataset}
+                metric={metric.name}
+              >
+                {metricLabel(metric)}
+              </MetricName>
             </MetricLink>
           </li>
         ))}
@@ -117,7 +125,7 @@ export function GlossaryTerms({
                     </td>
                     <td>{term.summary}</td>
                     <td>
-                      <RelatedMetrics term={term} byName={byName} />
+                      <RelatedMetrics tree={tree} term={term} byName={byName} />
                     </td>
                   </tr>
                 ))}
@@ -140,7 +148,7 @@ export function GlossaryTerms({
                       {title(term)}
                     </a>,
                     term.summary,
-                    <RelatedMetrics term={term} byName={byName} />,
+                    <RelatedMetrics tree={tree} term={term} byName={byName} />,
                   ]}
                 />
               ))}

@@ -1,4 +1,3 @@
-import { DEFAULT_NUMBER_BRAND } from "@metrics-book/charts";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   createMemoryHistory,
@@ -9,8 +8,8 @@ import { createRoot } from "react-dom/client";
 import { treeQuery } from "../../../api/catalog";
 import { ownHomeQuery } from "../../../api/curation";
 import { routeTree } from "../../../router";
-import { brandQuery, parseBrand } from "../../../shell/brand";
-import { DEFAULT_LOOK } from "../../../shell/brand-look.fixture";
+import { brandQuery } from "../../../shell/brand";
+import { sampleBrand } from "../../../shell/sample-look.fixture";
 import { meQuery } from "../../../shell/theme";
 import { viewingQuery } from "../../../shell/viewing";
 import { pageQuery, shellQuery, type Page, type Shell } from "../../data";
@@ -22,9 +21,10 @@ import "../../../styles.css";
 
 /*
  * A page with a street map, and the page each place opens,
- * drawn by the app's own router from answers already in the cache. Only
- * phone-browser.test.ts serves it.
+ * drawn by the app's own router from answers already in the cache. With
+ * `?fill` the map is the whole page. Only phone-browser.test.ts serves it.
  */
+const FILL = new URLSearchParams(location.search).has("fill");
 const TODAY = new Date().toISOString().slice(0, 10);
 const VISITS = { metric: "store_visits", dataset: "shop" };
 const SALES = { metric: "net_sales", dataset: "shop" };
@@ -90,11 +90,15 @@ const PAGE: Page = {
   family: null,
   subtitle: "Where members go, and how often.",
   kind: "dashboard",
+  ...(FILL && { layout: "fill" as const }),
   filters: ["period", "compare"],
   parameter: null,
   sections: [
     {
-      blocks: [{ map: MAP }, { prose: { text: "A note below the map." } }],
+      blocks: [
+        { map: MAP },
+        ...(FILL ? [] : [{ prose: { text: "A note below the map." } }]),
+      ],
     },
   ],
   exports: ["pdf", "pptx"],
@@ -134,15 +138,7 @@ const answer = (scale: number) => ({
 function seed(client: QueryClient) {
   client.setQueryData(shellQuery.queryKey, SHELL);
   client.setQueryData(pageQuery(PAGE.path).queryKey, PAGE);
-  client.setQueryData(
-    brandQuery.queryKey,
-    parseBrand({
-      name: "Acme",
-      paths: {},
-      ...DEFAULT_NUMBER_BRAND,
-      ...DEFAULT_LOOK,
-    }),
-  );
+  client.setQueryData(brandQuery.queryKey, sampleBrand());
   client.setQueryData(meQuery.queryKey, {
     kind: "person",
     id: "viewer",
@@ -186,6 +182,7 @@ function seed(client: QueryClient) {
     const parameter = { dimension: "stores.store_id", value: key };
     client.setQueryData(pageQuery(path).queryKey, {
       ...PAGE,
+      layout: undefined,
       path,
       title: label,
       parameter: { name: "store", ...parameter },

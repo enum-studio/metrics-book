@@ -709,6 +709,24 @@ it("offers the Values breakdowns to split by, each once, without hidden ones", a
   // cust_id is hidden in AML; restricted_key belongs to finance alone.
   expect((await net(["sales_viewer"])).split_by).toEqual(visible);
   expect((await net(["admin"])).split_by).toEqual(visible);
+  // Each offered field says what it is, in this reader's words: one sentence,
+  // a metric they may not see unnamed, and no word of a field not offered.
+  const margin = fixture.id.margin.slice("metric:".length);
+  for (const [field, description] of [
+    [fixture.id.channel, `Where it sold, next to ${margin}. More.`],
+    [fixture.id.restrictedKey, "A finance secret."],
+  ])
+    await fixture.db.query(
+      "update catalog_node set description = $2, attrs = attrs || '{\"defined_in_dataset\": false}'::jsonb where id = $1",
+      [field, description],
+    );
+  const said = (await net(["sales_viewer"])).split_by_descriptions;
+  expect(said?.[`${prefix}_sales_m.channel`]).toEqual({
+    label: "Channel",
+    text: "Where it sold, next to another metric.",
+  });
+  expect(visible).toEqual(expect.arrayContaining(Object.keys(said ?? {})));
+  expect(JSON.stringify(said)).not.toMatch(/secret/u);
   await fixture.db.query(
     "update catalog_node set attrs = attrs || '{\"hidden\": true}'::jsonb where id = $1",
     [fixture.id.channel],
@@ -716,6 +734,9 @@ it("offers the Values breakdowns to split by, each once, without hidden ones", a
   expect((await net(["sales_viewer"])).split_by).toEqual([
     `${prefix}_sales_m.customer_key`,
   ]);
+  expect(
+    (await net(["sales_viewer"])).split_by_descriptions ?? {},
+  ).not.toHaveProperty([`${prefix}_sales_m.channel`]);
 });
 
 it("leaves a dimension out of split_by when the reader's mask would refuse the breakdown", async () => {
@@ -741,11 +762,22 @@ it("leaves a dimension out of split_by when the reader's mask would refuse the b
     channel: `${prefix}_sales_m.channel`,
     customer: `${prefix}_sales_m.customer_key`,
   });
+  await fixture.db.query(
+    "update catalog_node set attrs = attrs || '{\"defined_in_dataset\": false}'::jsonb where id = $1",
+    [fixture.id.channel],
+  );
   await carries(fixture.id.channel, `${prefix}_nulled`);
   await carries(fixture.id.customerKey, `${prefix}_hashed`);
-  expect((await net(["sales_viewer"])).split_by).toEqual([
-    `${prefix}_sales_m.customer_key`,
+  const answer = await net(["sales_viewer"]);
+  expect(answer.split_by).toEqual([`${prefix}_sales_m.customer_key`]);
+  expect(answer.split_by_descriptions ?? {}).not.toHaveProperty([
+    `${prefix}_sales_m.channel`,
   ]);
+  // It has a description, which the tag's own readers get with the field.
+  expect(
+    (await net(["sales_viewer", `${prefix}_nulled_reader`]))
+      .split_by_descriptions,
+  ).toHaveProperty([`${prefix}_sales_m.channel`]);
   // The tag's own readers see the real values, so they may split by it.
   expect(
     (await net(["sales_viewer", `${prefix}_nulled_reader`])).split_by,
