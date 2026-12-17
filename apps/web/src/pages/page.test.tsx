@@ -30,7 +30,7 @@ it("says a missing or hidden page was not found, with a way on, not a reload", a
   );
 });
 
-it("leads with the page title and actions, then the filters and named sections", async () => {
+it("puts dashboard filters before the title, actions and named sections", async () => {
   await openAt("/pages/sales/overview", (client) => {
     client.setQueryData(pageQuery(PAGE.path).queryKey, {
       ...PAGE,
@@ -49,9 +49,9 @@ it("leads with the page title and actions, then the filters and named sections",
         : each.textContent,
     ),
   ).toEqual([
+    "Filters",
     "Sales overview",
     "Download PDF",
-    "Filters",
     "Trend",
     "Questions",
   ]);

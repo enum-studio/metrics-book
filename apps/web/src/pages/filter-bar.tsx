@@ -11,6 +11,7 @@ import {
   useState,
 } from "react";
 import { ApiError } from "../api/client";
+import { brandQuery } from "../shell/brand";
 import { moveBetweenRows, Popover } from "../shell/popover";
 import { RefusalState } from "../shell/states";
 import { readable, sentence } from "../shell/text";
@@ -27,6 +28,7 @@ import {
   type PageFilters,
   type ShellFilter,
 } from "./filters";
+import { periodText } from "./print-mode";
 import { useNameOf, useValueNames } from "./value-names";
 import { valueMatches } from "@metrics-book/charts";
 
@@ -80,12 +82,14 @@ function ChoiceChip({
   filter,
   allowed,
   value,
+  dates,
   open,
   setOpen,
 }: {
   filter: ShellFilter;
   allowed: readonly string[];
   value: string;
+  dates?: string;
   open: boolean;
   setOpen: (open: boolean) => void;
 }) {
@@ -102,6 +106,7 @@ function ChoiceChip({
         aria-haspopup="dialog"
         aria-expanded={open}
         aria-label={`${name}: ${sentence(value)}`}
+        aria-description={dates}
         onClick={() => {
           setOpen(!open);
         }}
@@ -113,6 +118,11 @@ function ChoiceChip({
           {name}
         </span>
         <span className="chip-v">{sentence(value)}</span>
+        {dates !== undefined && (
+          <span className="filter-dates" aria-hidden="true">
+            {dates}
+          </span>
+        )}
         <ChevronDown size={16} aria-hidden="true" />
       </button>
       <Popover
@@ -123,6 +133,7 @@ function ChoiceChip({
           setOpen(false);
         }}
       >
+        {dates !== undefined && <p className="pop-note">{dates}</p>}
         {allowed.map((each) => (
           <button
             key={each}
@@ -577,14 +588,17 @@ function compareOn(filter: ShellFilter): string {
 function useStuck(
   sentinel: RefObject<HTMLDivElement | null>,
   bar: RefObject<HTMLFieldSetElement | null>,
+  aboveHeading: boolean,
 ) {
   const [stuck, setStuck] = useState(false);
+  const [headingPast, setHeadingPast] = useState(false);
   useEffect(() => {
     const mark = sentinel.current;
     const element = bar.current;
     if (
       mark === null ||
       element === null ||
+      typeof ResizeObserver === "undefined" ||
       typeof IntersectionObserver === "undefined"
     )
       return;
@@ -596,7 +610,10 @@ function useStuck(
     let timer: ReturnType<typeof setTimeout> | undefined;
     const frame = requestAnimationFrame(() => {
       timer = setTimeout(() => {
-        stop = watchStuck(mark, element, setStuck);
+        const heading = aboveHeading
+          ? element.closest(".page-controls")?.nextElementSibling
+          : null;
+        stop = watchStuck(mark, element, setStuck, heading, setHeadingPast);
       });
     });
     return () => {
@@ -604,43 +621,67 @@ function useStuck(
       clearTimeout(timer);
       stop?.();
     };
-  }, [sentinel, bar]);
-  return stuck;
+  }, [sentinel, bar, aboveHeading]);
+  return { stuck, headingPast };
 }
 
-/** Tells `setStuck` whether the bar sticks under the top; returns its stop. */
+/** The shadow starts at the top of the strip. Its title waits for the heading to pass the bottom. */
 function watchStuck(
   mark: HTMLDivElement,
   element: HTMLFieldSetElement,
   setStuck: (stuck: boolean) => void,
+  heading: Element | null | undefined,
+  setHeadingPast: (past: boolean) => void,
 ) {
-  const top = Math.ceil(Number.parseFloat(getComputedStyle(element).top)) || 0;
-  const observer = new IntersectionObserver(
-    ([entry]) => {
-      if (entry !== undefined)
-        setStuck(
-          getComputedStyle(element).position === "sticky" &&
-            !entry.isIntersecting &&
-            entry.boundingClientRect.top <= top + 1,
-        );
-    },
-    { rootMargin: `${String(-top - 1)}px 0px 0px 0px`, threshold: 0 },
-  );
-  observer.observe(mark);
-  // A resize across `sm` turns sticky on or off without the mark crossing the
-  // line, so the observer stays quiet: decide again from where things are.
-  const resized = () => {
-    const edge = mark.getBoundingClientRect();
-    setStuck(
-      getComputedStyle(element).position === "sticky" &&
-        edge.bottom <= top + 1 &&
-        edge.top <= top + 1,
+  let shadow: IntersectionObserver | undefined;
+  let title: IntersectionObserver | undefined;
+  const watch = () => {
+    shadow?.disconnect();
+    title?.disconnect();
+    const style = getComputedStyle(element);
+    if (style.position !== "sticky") {
+      setStuck(false);
+      setHeadingPast(false);
+      return;
+    }
+    const top = Math.ceil(Number.parseFloat(style.top)) || 0;
+    shadow = new IntersectionObserver(
+      ([entry]) => {
+        if (entry !== undefined)
+          setStuck(
+            !entry.isIntersecting && entry.boundingClientRect.top <= top + 1,
+          );
+      },
+      { rootMargin: `${String(-top - 1)}px 0px 0px 0px` },
     );
+    shadow.observe(mark);
+    if (!heading?.matches("[data-dashboard-heading]")) return;
+    const edge = top + element.offsetHeight;
+    title = new IntersectionObserver(
+      ([entry]) => {
+        if (entry !== undefined)
+          setHeadingPast(
+            !entry.isIntersecting && entry.boundingClientRect.bottom <= edge,
+          );
+      },
+      { rootMargin: `${String(-edge)}px 0px 0px 0px` },
+    );
+    title.observe(heading);
   };
-  window.addEventListener("resize", resized);
+
+  // Filters can wrap. The viewing banner can move both edges without
+  // changing the strip's size, and a breakpoint can turn sticky off.
+  const size = new ResizeObserver(watch);
+  size.observe(element);
+  const banner = new MutationObserver(watch);
+  banner.observe(document.documentElement, { attributeFilter: ["class"] });
+  window.addEventListener("resize", watch);
   return () => {
-    observer.disconnect();
-    window.removeEventListener("resize", resized);
+    window.removeEventListener("resize", watch);
+    banner.disconnect();
+    size.disconnect();
+    shadow?.disconnect();
+    title?.disconnect();
   };
 }
 
@@ -673,7 +714,7 @@ function ClearFiltersButton({
  * once that has scrolled away.
  * Period and comparison are chips that open their choices; a declared dimension
  * shows as a chip once set, and "+ Filter" offers the ones that are not. One
- * the page needs comes first, and one it always shows keeps its place unset
+ * the page needs comes before the other dimensions, and one it always shows keeps its place unset
  * until a reader takes it off (`off`); with none left to add there is no
  * "+ Filter".
  * `clear` adds Clear filters after them while a filter is set, `views` the
@@ -685,6 +726,7 @@ export function FilterBar({
   values,
   off = [],
   compact = false,
+  aboveHeading = false,
   clear,
   views,
   trailing,
@@ -695,6 +737,8 @@ export function FilterBar({
   /** The always shown filters the address takes off the bar (`takenOff`). */
   off?: readonly string[];
   compact?: boolean;
+  /** The full-width strip at the top of a dashboard. */
+  aboveHeading?: boolean;
   /** Clears the page's own filters; passed only while one is set. */
   clear?: () => void;
   /** The reader's saved views, and saving what is set now as one. */
@@ -705,10 +749,11 @@ export function FilterBar({
   const set = useSetFilter();
   const write = useFilterAddress();
   const entity = useEntityName(page.parameter, useValueNames());
+  const { data: brand } = useQuery({ ...brandQuery, enabled: aboveHeading });
   const [menu, setMenu] = useState<Menu>(null);
   const sentinel = useRef<HTMLDivElement>(null);
   const bar = useRef<HTMLFieldSetElement>(null);
-  const stuck = useStuck(sentinel, bar);
+  const { stuck, headingPast } = useStuck(sentinel, bar, aboveHeading);
   const listed = filters.filter((filter) => page.filters.includes(filter.name));
   const shown = [
     ...listed.filter((filter) => filter.needed !== undefined),
@@ -724,6 +769,25 @@ export function FilterBar({
   const added = dimensions.filter((filter) => !always.includes(filter));
   const period = shown.find((filter) => filter.kind === "period");
   const compare = shown.find((filter) => filter.kind === "compare");
+  const ordered = aboveHeading
+    ? [
+        ...(period === undefined ? [] : [period]),
+        ...(compare === undefined ? [] : [compare]),
+        ...shown.filter((filter) => filter !== period && filter !== compare),
+      ]
+    : shown;
+  const dates =
+    aboveHeading &&
+    brand !== undefined &&
+    compare !== undefined &&
+    values.comparison !== null
+      ? periodText(
+          values.comparison.start,
+          values.comparison.end,
+          brand.locale,
+          "short",
+        )
+      : undefined;
 
   const add = useRef<HTMLButtonElement>(null);
   // The command listener subscribes once and reads the latest values from here.
@@ -778,20 +842,29 @@ export function FilterBar({
     // Closing is of its own list: a menu that opened another may close after it.
     setMenu((shown) => (open ? name : shown === name ? null : shown));
   };
+  const reset = clear !== undefined && (
+    <ClearFiltersButton
+      clear={clear}
+      resets={dimensions.some((filter) => dimensionDefault(filter).length > 0)}
+    />
+  );
   return (
     <>
       <div ref={sentinel} data-filter-sentinel aria-hidden="true" />
       <fieldset
         ref={bar}
+        data-dashboard-filters={aboveHeading ? "" : undefined}
         data-stuck={stuck ? "" : undefined}
         data-material-layer={stuck ? "bar" : undefined}
         className={`z-10 m-0 flex min-w-0 flex-wrap items-center gap-2 border-0 border-b border-border bg-surface py-2 sm:sticky sm:top-[calc(var(--viewing-bar)+var(--top-bar))] lg:top-(--viewing-bar) ${compact ? "page-filters mb-(--density-gap) px-0" : "-mx-(--sheet-pad-x) -mt-(--sheet-pad-top) mb-4 px-(--sheet-pad-x)"}`}
       >
         <legend className="sr-only">Filters</legend>
-        <span className="filter-bar-title mr-2" aria-hidden="true">
-          {entity === "" || entity === undefined ? page.title : entity}
-        </span>
-        {shown.map((filter) =>
+        {(!aboveHeading || headingPast) && (
+          <span className="filter-bar-title mr-2" aria-hidden="true">
+            {entity === "" || entity === undefined ? page.title : entity}
+          </span>
+        )}
+        {ordered.map((filter) =>
           filter.kind === "period" ? (
             <ChoiceChip
               key={filter.name}
@@ -807,6 +880,7 @@ export function FilterBar({
               filter={filter}
               allowed={COMPARES}
               value={values.compare}
+              dates={dates}
               open={menu === filter.name}
               setOpen={opener(filter.name)}
             />
@@ -849,17 +923,13 @@ export function FilterBar({
             }}
           />
         )}
-        {clear !== undefined && (
-          <ClearFiltersButton
-            clear={clear}
-            resets={dimensions.some(
-              (filter) => dimensionDefault(filter).length > 0,
-            )}
-          />
-        )}
+        {!aboveHeading && reset}
         {views}
-        {trailing !== undefined && (
-          <span className="ml-auto flex min-w-0 items-center">{trailing}</span>
+        {(trailing !== undefined || (aboveHeading && clear !== undefined)) && (
+          <span className="ms-auto flex min-w-0 items-center gap-2">
+            {trailing}
+            {aboveHeading && reset}
+          </span>
         )}
       </fieldset>
     </>

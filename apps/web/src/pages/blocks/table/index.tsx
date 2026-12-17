@@ -52,6 +52,7 @@ import { inputsOf, type BlockProps } from "../types";
 import { useChosenRead, useTableSplit } from "../../block-choices";
 import { withTableSplit } from "../../filters";
 import { against, Change } from "./change";
+import { revealFocusedSplit } from "./split-focus";
 import { ActionDrawer } from "../records/action-drawer";
 import {
   type Action,
@@ -299,6 +300,7 @@ function SplitTable({
                 key={rows}
                 type="button"
                 aria-pressed={rows === inputs.rows}
+                onFocus={revealFocusedSplit}
                 onClick={() => {
                   if (rows === inputs.rows) return;
                   setHeld(box.current?.offsetHeight);
@@ -327,12 +329,12 @@ function SplitTable({
   /** The table's place while it has no rows to show, its buttons in reach. */
   const without = (state: ReactNode, height?: number) => (
     <LargeBlock {...frame}>
-      {() =>
+      {(whole) =>
         buttons === null ? (
           state
         ) : (
           <div className="space-y-3" style={{ minHeight: height }}>
-            {buttons}
+            <div data-table-toolbar={!whole || undefined}>{buttons}</div>
             {state}
           </div>
         )
@@ -880,6 +882,7 @@ function SplitTable({
     <div className="space-y-3" ref={whole ? undefined : box}>
       {/* Slide notes read the CSV link even when the controls are hidden. */}
       <div
+        data-table-toolbar={!whole || undefined}
         className={
           staticGrouped ? "hidden" : "flex flex-wrap items-center gap-3"
         }
