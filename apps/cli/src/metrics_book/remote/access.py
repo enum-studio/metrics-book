@@ -1,11 +1,12 @@
 import json
+import string
 from pathlib import Path
 
 from metrics_book.output import codes
 from metrics_book.output.refusal import refuse
 from metrics_book.output.result import Result
 from metrics_book.remote import JsonObject
-from metrics_book.remote.client import remote_client
+from metrics_book.remote.client import ApiClient, remote_client
 from metrics_book.remote.contracts import json_value, validate_request
 from metrics_book.remote.results import change_preview, remote_result
 
@@ -128,6 +129,148 @@ def read_access(
             )
         assert isinstance(next_cursor, str)
         parameters["cursor"] = next_cursor
+
+
+# As the database folds an address (access_fold): ASCII letters only, so two
+# addresses it keeps apart are never taken for one.
+_FOLD = str.maketrans(string.ascii_uppercase, string.ascii_lowercase)
+
+
+def _fold(email: str) -> str:
+    return email.translate(_FOLD)
+
+
+def person_id(client: ApiClient, person: str) -> str:
+    """A person's ID. An address is looked up in the people pages, so it never
+    goes into a request's path."""
+    if "@" not in person:
+        return person
+    parameters = {"limit": "200"}
+    while True:
+        reply = client.call("list_people", parameters=parameters)
+        assert isinstance(reply.data, dict)
+        rows = reply.data["people"]
+        assert isinstance(rows, list)
+        for row in rows:
+            assert isinstance(row, dict)
+            email, identifier = row["email"], row["id"]
+            if (
+                isinstance(email, str)
+                and isinstance(identifier, str)
+                and _fold(email) == _fold(person)
+            ):
+                return identifier
+        next_cursor = reply.data["next_cursor"]
+        if not isinstance(next_cursor, str):
+            raise refuse(
+                codes.ACCESS_TARGET_UNAVAILABLE,
+                "Nobody with this address has an account.",
+                field="person",
+                suggestion="List people, or preview the address with: "
+                "mb access test --email ADDRESS",
+            )
+        parameters["cursor"] = next_cursor
+
+
+def explain_person(person: str, *, url: str | None) -> Result:
+    """What one person can do now, and what each of their roles opens alone."""
+    client = remote_client(url)
+    reply = client.call(
+        "get_person_access", path_parameters={"id": person_id(client, person)}
+    )
+    return remote_result(
+        reply.data, status_code=reply.status_code, request_id=reply.request_id
+    )
+
+
+def _listed(rights: JsonObject, key: str) -> list[str]:
+    values = rights[key]
+    assert isinstance(values, list)
+    return [str(value) for value in values]
+
+
+# What a person reads for each list of a role's rights, in the page's order.
+RIGHTS = (
+    ("restricted_domains", "Reads restricted data"),
+    ("policy_tags", "Sees hidden values"),
+    ("pages", "Opens pages"),
+    ("reports", "Opens reports"),
+    ("actions", "Runs actions"),
+    ("record_types", "Writes records"),
+    ("target_folders", "Sets targets for"),
+    ("ops_actions", "Operations"),
+    ("admin_actions", "Admin"),
+)
+
+
+def person_text(data: JsonObject) -> str:
+    """The person's rules, then their rights, each with the roles that give it alone."""
+    roles, together = data["roles"], data["together"]
+    assert isinstance(roles, list) and isinstance(together, dict)
+    held = [role for role in roles if isinstance(role, dict)]
+    unnamed = (
+        "a role past the first ones listed, or several together"
+        if data["truncated"]
+        else "several roles together"
+    )
+
+    def line(label: str, value: str, givers: list[str]) -> str:
+        return f"{label}: {value} ({', '.join(givers) or unnamed})"
+
+    lines = [f"{data['email']}{' (suspended)' if data['suspended'] else ''}"]
+    lines.append(f"Roles: {', '.join(str(role['role']) for role in held) or 'none'}")
+    rules = data["assignments"]
+    assert isinstance(rules, list)
+    lines += [_rule_text(rule) for rule in rules if isinstance(rule, dict)]
+    if together["datasets"]:
+        lines.append(
+            line(
+                "Reads datasets",
+                f"{together['datasets']} of {data['datasets']}",
+                [str(role["role"]) for role in held if role["datasets"]],
+            )
+        )
+    for key, label in RIGHTS:
+        lines += [
+            line(
+                label,
+                value,
+                [str(role["role"]) for role in held if value in _listed(role, key)],
+            )
+            for value in _listed(together, key)
+        ]
+    if together["secrets"]:
+        lines.append(
+            line(
+                "Opens",
+                "the Secrets section",
+                [str(role["role"]) for role in held if role["secrets"]],
+            )
+        )
+    hidden = _listed(data, "hidden_policy_tags")
+    if hidden:
+        lines.append(f"Hidden from them: {', '.join(hidden)}")
+    limits = data["row_limits"]
+    assert isinstance(limits, list)
+    lines += [
+        f"Only these rows: {limit['attribute']} "
+        f"{', '.join(_listed(limit, 'values')) or 'has no value, so no row'} "
+        f"(in {', '.join(_listed(limit, 'datasets'))})"
+        for limit in limits
+        if isinstance(limit, dict)
+    ]
+    return "\n".join(lines)
+
+
+def _rule_text(rule: JsonObject) -> str:
+    who = (
+        "this address"
+        if rule["email"] is not None
+        else f"everyone at {rule['domain']}"
+        if rule["domain"] is not None
+        else f"group {rule['idp_group']}"
+    )
+    return f"Rule for {who}: {', '.join(_listed(rule, 'roles'))} ({rule['id']})"
 
 
 def list_roles(*, url: str | None) -> Result:

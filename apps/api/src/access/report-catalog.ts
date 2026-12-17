@@ -41,6 +41,8 @@ const report = z
     metrics: z.array(z.string()).readonly(),
     // What the report's script may do through the host, from its _meta.yaml.
     actions: z.array(reportAction).readonly().optional(),
+    // The record types its script may read on an entity's keys.
+    records: z.array(z.string().regex(NAME)).readonly().optional(),
     link: z.string().optional(),
     links: z.array(z.string()).readonly().optional(),
     folder: z

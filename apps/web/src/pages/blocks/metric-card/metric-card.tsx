@@ -89,6 +89,7 @@ export function MetricCardContent({
   ]);
   const reference = present([
     ["Read it by", docs["Read it by"]],
+    ["Short name", docs["Short name"]],
     ["Also called", docs["Also called"]],
     ["Not the same as", docs["Not the same as"]],
   ]);

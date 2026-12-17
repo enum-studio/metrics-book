@@ -29,9 +29,10 @@ import { usePageViewer } from "../pages/viewer";
 import "../pages/fill-page.css";
 import "./reports.css";
 
-/** What the app's `_meta.yaml` entry lets its script run and open. */
-type Calls = Pick<Definition, "actions" | "link" | "links">;
+/** What the app's `_meta.yaml` entry lets its script run, read and open. */
+type Calls = Pick<Definition, "actions" | "records" | "link" | "links">;
 const NO_ACTIONS: NonNullable<Calls["actions"]> = [];
+const NO_RECORDS: string[] = [];
 
 export function ReportFrame({
   html,
@@ -52,14 +53,17 @@ export function ReportFrame({
   const theme = useShownTheme();
   const mounted = useRef<ReturnType<typeof mountReport>>(undefined);
   const declared = calls.actions ?? NO_ACTIONS;
+  const types = calls.records ?? NO_RECORDS;
   const { link, links } = calls;
-  // Only a signed-in person saves; wait to know who reads before drawing.
-  const viewer = usePageViewer(declared.length > 0);
+  // Only a signed-in person saves or reads records; wait to know who reads
+  // before drawing.
+  const viewer = usePageViewer(declared.length > 0 || types.length > 0);
   const signedIn = viewer != null && viewer !== "anonymous";
   const actions = useMemo(
     () => (signedIn ? declared.map(({ name }) => name) : []),
     [declared, signedIn],
   );
+  const records = signedIn ? types : NO_RECORDS;
   const waiting = viewer === undefined;
   const open = useOpenPage();
   const { confirm, dialog } = useActionConfirm(declared);
@@ -79,7 +83,7 @@ export function ReportFrame({
       false,
       brand,
       undefined,
-      appPlugin({ actions, link, links, open, confirm }),
+      appPlugin({ actions, records, link, links, open, confirm }),
     );
     return () => {
       mounted.current?.unmount();
@@ -93,6 +97,7 @@ export function ReportFrame({
     title,
     brand,
     actions,
+    records,
     link,
     links,
     open,

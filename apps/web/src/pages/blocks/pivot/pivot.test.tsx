@@ -13,7 +13,7 @@ import { pageFilters } from "../../filters";
 import { pageBlocks } from "../registry";
 import Prose from "../prose";
 import { pivotGrid, pivotPartQuery, type PivotCell } from "./data";
-import { PivotGrid } from "./index";
+import { MetricPicker, PivotGrid } from "./index";
 
 vi.mock("../../../api/client", async (importOriginal) => {
   const original = await importOriginal<typeof apiClient>();
@@ -40,6 +40,42 @@ const cells: PivotCell[] = [
 ];
 const plain = (value: unknown) =>
   pivotText(value, null, { locale: "en", currency: "EUR" });
+
+it.each([2, 4])(
+  "gives a short name its full title with %i choices",
+  (count) => {
+    const metrics = [
+      { dataset: "shop", metric: "sales", label: "Revenue" },
+      ...["orders", "returns", "tax"].map((metric) => ({
+        dataset: "shop",
+        metric,
+      })),
+    ].slice(0, count);
+    const html = renderToStaticMarkup(
+      <MetricPicker
+        pivot={{ ...pivot, metrics, dataset: "shop", totals: false }}
+        open={metrics.map((_, at) => at)}
+        index={0}
+        choose={() => undefined}
+        descriptors={{
+          "shop.sales": {
+            label: "Net sales after discounts",
+            format: null,
+            tags: [],
+            values: null,
+          },
+        }}
+        meanings={{ metric: () => undefined, dimension: () => undefined }}
+      />,
+    );
+    expect(html).toContain(">Revenue<");
+    expect(html).toMatch(
+      count === 2
+        ? /<button[^>]*title="Net sales after discounts"/
+        : /<select[^>]*title="Net sales after discounts"/,
+    );
+  },
+);
 
 describe("the pivot grid", () => {
   it("sorts headings by label and keeps a missing cell apart from 0", () => {
@@ -80,6 +116,24 @@ describe("the pivot grid", () => {
     );
     expect(html).not.toContain("data-pivot-cut");
     expect(html).not.toContain("not drawn");
+  });
+
+  it("uses a figure label verbatim in the grid caption", () => {
+    const html = renderToStaticMarkup(
+      <PivotGrid
+        pivot={pivot}
+        metric="total_net_sales_excl_vat"
+        label="Net REV"
+        cells={cells}
+        partial={false}
+        truncated={false}
+        totals={null}
+        format={plain}
+      />,
+    );
+    expect(html).toContain(
+      "Net REV by shipping country code and product category",
+    );
   });
 
   it("gives an empty cell no heat, a muted mark and the name No value, with heat on or off", () => {

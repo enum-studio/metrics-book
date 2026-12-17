@@ -1,11 +1,13 @@
 import { realpathSync } from "node:fs";
 import { readFile, realpath, stat } from "node:fs/promises";
 import { join } from "node:path";
+import type { Pool } from "pg";
 import type {
   Authorizer,
   AccessResource,
   AttributeValue,
 } from "../access/authorize.js";
+import { actionResource, type CatalogAction } from "../access/page-catalog.js";
 import type { Principal } from "../access/principal.js";
 import {
   type Report,
@@ -15,8 +17,14 @@ import {
 import type { AuditLog } from "../audit/audit-log.js";
 import { auditedRead } from "./audited-read.js";
 import { invalidName } from "./audit-name.js";
+import { recordDatasets } from "./records.js";
 import { type DatasetCatalog, notFound, unavailable } from "./query.js";
-import { authorizeInChunks, visibleDatasets } from "./visibility.js";
+import {
+  authorizeInChunks,
+  offeredActions,
+  queryableEntities,
+  visibleDatasets,
+} from "./visibility.js";
 import type { ReadPool } from "./catalog.js";
 import { linked, type LinkTarget } from "./links.js";
 import type { Ui } from "./ui.js";
@@ -100,21 +108,15 @@ export type ReportDeps = {
   projectRoot: string;
   /** What the project serves; links follow it. */
   ui: Ui;
-};
-
-/**
- * What the report's script may do through its host, as git declares it. An
- * anonymous visitor is offered no action: nothing they click can save.
- */
-function declared(report: Report, principal: Principal) {
-  const { actions, link, links } = report;
-  return {
-    ...(actions !== undefined &&
-      principal.kind !== "anonymous" && { actions: [...actions] }),
-    ...(link !== undefined && { link }),
-    ...(links !== undefined && { links: [...links] }),
+  /**
+   * The declared actions and where their entities' datasets are read, to
+   * decide which a reader is offered; none is offered without.
+   */
+  actions?: {
+    declared: readonly CatalogAction[];
+    db: Pick<Pool, "query">;
   };
-}
+};
 
 export function createReportService({
   pool,
@@ -124,6 +126,7 @@ export function createReportService({
   audit,
   projectRoot,
   ui,
+  actions: project,
 }: ReportDeps) {
   const apps = join(realpathSync(projectRoot), "semantic/apps");
   // Only snapshot paths enter this map. A request never constructs a filename.
@@ -176,6 +179,65 @@ export function createReportService({
     if (report === undefined || allowed !== true)
       throw notFound("report_not_found");
     return report;
+  }
+
+  /**
+   * The report's actions this reader is offered, by the rule the page screens
+   * follow. An action the project does not declare is offered to nobody.
+   */
+  async function offered(
+    principal: Principal,
+    actions: NonNullable<Report["actions"]>,
+  ) {
+    const names = new Set(actions.map(({ name }) => name));
+    const wanted =
+      project?.declared.filter(({ name }) => names.has(name)) ?? [];
+    if (project === undefined || wanted.length === 0) return [];
+    const [decisions, queryable, memberships] = await Promise.all([
+      authorizeInChunks(
+        authorizer,
+        principal,
+        "run",
+        wanted.map(actionResource),
+      ),
+      visibleDatasets(authorizer, catalog, principal, "query"),
+      Promise.all(
+        [...new Set(wanted.map(({ entity }) => entity))].map(
+          async (entity) => ({
+            entity,
+            datasets: await recordDatasets(project.db, {
+              name: entity,
+              entity,
+            }),
+          }),
+        ),
+      ),
+    ]);
+    const run = new Set(
+      offeredActions(
+        wanted,
+        decisions,
+        queryableEntities(memberships, new Set(queryable)),
+      ).map(({ name }) => name),
+    );
+    return actions.filter(({ name }) => run.has(name));
+  }
+
+  /**
+   * What the report's script may do through its host: what git declares, less
+   * the actions this reader may not run. An anonymous visitor gets no action
+   * and no records: nothing they click can save.
+   */
+  async function hostCalls(principal: Principal, report: Report) {
+    const { actions, records, link, links } = report;
+    const signedIn = principal.kind !== "anonymous";
+    return {
+      ...(actions !== undefined &&
+        signedIn && { actions: await offered(principal, actions) }),
+      ...(records !== undefined && signedIn && { records: [...records] }),
+      ...(link !== undefined && { link }),
+      ...(links !== undefined && { links: [...links] }),
+    };
   }
 
   async function textFor(visible: string[], reportIds: string[]) {
@@ -269,7 +331,7 @@ export function createReportService({
             answer: {
               path: report.path,
               html: await readFile(file, "utf8"),
-              ...declared(report, principal),
+              ...(await hostCalls(principal, report)),
             },
             rows: 1,
           };

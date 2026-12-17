@@ -68,6 +68,18 @@
               "patternErrorMessage": "an action is named by its file in actions/, like log_customer_note"
             }
           },
+          "records": {
+            "description": "The record types on an entity the report's script may read with mb.records(type, keys), as the person looking.",
+            "type": "array",
+            "uniqueItems": true,
+            "minItems": 1,
+            "maxItems": 16,
+            "items": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9_]*$",
+              "patternErrorMessage": "a record type is named by its file in records/, like customer_note"
+            }
+          },
           "link": {
             "description": "The entity page the report may open with mb.open(key), such as stores/[store].",
             "type": "string",

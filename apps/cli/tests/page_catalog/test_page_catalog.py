@@ -157,6 +157,94 @@ def test_catalog_resolves_metrics_and_defaults(catalog_project: Path) -> None:
     ]
 
 
+def test_a_block_resolves_unauthored_metric_labels_for_its_reader(
+    catalog_project: Path,
+) -> None:
+    model = catalog_project / "semantic/models/orders.aml"
+    model.write_text(
+        model.read_text().replace(
+            "metric number_of_orders",
+            "metric net_sales { type: 'number' description: "
+            "'**Definition:** A.\\n**Short name:** Sales' } metric number_of_orders",
+        )
+    )
+    page = catalog_project / "pages/overview.yml"
+    document = yaml.safe_load(page.read_text())
+    entries = ["net_sales", {"metric": "net_sales", "label": "Own"}, "number_of_orders"]
+    document["sections"][0]["blocks"] = [
+        {"kpi_tiles": {"metrics": entries}},
+        {"table": {"rows": "orders.order", "columns": entries}},
+        {
+            "profit_and_loss": {
+                "lines": ["net_sales", *({**entries[1], "total": True},)]
+            }
+        },
+        {"prose": {"text": "Read [[net_sales]]."}},
+    ]
+    page.write_text(yaml.safe_dump(document))
+    catalog = json.loads(page_catalog_json(catalog_project))
+    assert catalog["figure_name_metrics"]["overview"] == ["sales.net_sales"]
+    overview = next(page for page in catalog["pages"] if page["path"] == "overview")
+    tiles, table, statement, prose = overview["sections"][0]["blocks"]
+    sales = {"metric": "net_sales", "dataset": "sales"}
+    named = [
+        sales,
+        # The page's own words win.
+        {**sales, "label": "Own"},
+        {"metric": "number_of_orders", "dataset": "sales"},
+    ]
+    assert tiles["kpi_tiles"]["metrics"] == named
+    assert table["table"]["columns"] == named
+    assert statement["profit_and_loss"]["lines"] == [
+        {"metric": sales},
+        {"metric": sales, "label": "Own", "total": True},
+    ]
+    assert prose["prose"]["metrics"] == [sales]
+
+    (catalog_project / "conventions.yml").write_text(
+        "format: 1\ndocumentation:\n  metric:\n    sections: [{name: Short name}]\n"
+    )
+    assert "figure_name_metrics" not in json.loads(page_catalog_json(catalog_project))
+
+
+def test_a_metric_outside_a_block_takes_no_label(catalog_project: Path) -> None:
+    """The api reads the home, a record type and an area as plain references, and
+    refuses to start on a catalog that gives one a label."""
+    model = catalog_project / "semantic/models/orders.aml"
+    model.write_text(
+        model.read_text().replace(
+            "metric number_of_orders { type: 'number' }",
+            "metric number_of_orders { type: 'number' description: "
+            "'**Definition:** A.\n**Short name:** Orders' }",
+        )
+    )
+    for relative, change in {
+        "shell.yml": {"home": {"metrics": ["sales.number_of_orders"]}},
+        "records/order_note.yml": {
+            "attach": {
+                "metrics": ["number_of_orders"],
+                "date": "point",
+                "narrow_by": [],
+            }
+        },
+        "semantic/areas/sales.yml": {"metrics": ["number_of_orders"]},
+    }.items():
+        path = catalog_project / relative
+        document = yaml.safe_load(path.read_text()) | change
+        if "attach" in change:
+            del document["entity"], document["key"]
+        path.write_text(yaml.safe_dump(document))
+    catalog = json.loads(page_catalog_json(catalog_project))
+    orders = {"metric": "number_of_orders", "dataset": "sales"}
+    [record] = catalog["record_types"]
+    [area] = catalog["areas"]
+    assert catalog["shell"]["home"]["metrics"] == [orders]
+    assert catalog["shell"]["groups"][0]["pages"][0]["badge"] == orders
+    assert record["attach"]["metrics"] == [orders]
+    assert area["metrics"] == [orders]
+    assert catalog["alert_rules"][0]["metric"] == orders
+
+
 @pytest.mark.parametrize(
     ("grains", "finest"),
     [

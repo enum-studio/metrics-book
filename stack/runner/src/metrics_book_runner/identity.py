@@ -237,6 +237,10 @@ def sync_command(
     )
 
 
+# A project's connection secret; neither part holds "__".
+CONNECTION_SECRET = (
+    r"CONNECTION__[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)*__[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)*"
+)
 SYNC_PUBLIC_NAMES = {
     "PATH",
     "LANG",
@@ -313,23 +317,14 @@ def sync_credentials(
         return credentials
     if action:
         if worker or credentials.keys() - {"SYNC_GRANT_DATABASE_URL"} - {
-            key
-            for key in credentials
-            if re.fullmatch(
-                r"CONNECTION__[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)*__(API_KEY|TOKEN)", key
-            )
+            key for key in credentials if re.fullmatch(CONNECTION_SECRET, key)
         }:
             raise ValueError("action_credential_names")
         return credentials
     if any(
         not SYNC_DESTINATION_NAME.fullmatch(key)
         and not (worker and key in NOTIFICATION_SECRET_NAMES.values())
-        and not (
-            worker
-            and re.fullmatch(
-                r"CONNECTION__[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)*__(API_KEY|TOKEN)", key
-            )
-        )
+        and not (worker and re.fullmatch(CONNECTION_SECRET, key))
         for key in other
     ):
         raise ValueError("sync_credential_names")

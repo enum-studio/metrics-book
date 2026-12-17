@@ -14,7 +14,7 @@ import ssl
 import threading
 import time
 import zlib
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Literal
 from urllib.parse import quote, urlsplit
@@ -172,6 +172,12 @@ async def _connect(
     )
 
 
+def _header_value(value: str, limit: int) -> bool:
+    return (
+        bool(value) and len(value) <= limit and all(32 <= ord(c) <= 126 for c in value)
+    )
+
+
 class _RefusedError(Exception):
     def __init__(self, reason: Reason) -> None:
         self.reason = reason
@@ -221,6 +227,8 @@ class SyncSender:
         *,
         acknowledge: Callable[[bytes], None] | None = None,
         fields: dict[str, object] | None = None,
+        secrets: Mapping[str, str] | None = None,
+        send_id: str = "",
     ) -> SendResult:
         started = time.monotonic()
         status: int | None = None
@@ -231,29 +239,54 @@ class SyncSender:
             async with asyncio.timeout(5):
                 if len(body) > 32768:
                     raise _RefusedError("too_large")
-                if (
-                    (
-                        not isinstance(self._descriptor, ConnectionOperation)
-                        and (key in ("", ".", "..") or len(key.encode()) > 8192)
-                    )
-                    or not credential
-                    or len(credential) > 8192
-                    or any(ord(char) < 32 or ord(char) > 126 for char in credential)
+                if not isinstance(self._descriptor, ConnectionOperation) and (
+                    key in ("", ".", "..")
+                    or len(key.encode()) > 8192
+                    or fields is not None
+                    or secrets is not None
                 ):
                     raise _RefusedError("invalid")
+                if secrets is None:
+                    if not _header_value(credential, 8192):
+                        raise _RefusedError("invalid")
+                    authentication = [(self._descriptor.auth_header, credential)]
                 if isinstance(self._descriptor, ConnectionOperation):
                     try:
-                        target = self._descriptor.target(fields or {})
-                    except ValueError:
+                        if secrets is None:
+                            target = self._descriptor.target(fields or {})
+                        else:
+                            target, authentication = self._descriptor.request(
+                                secrets,
+                                body,
+                                fields=fields or {},
+                                send_id=send_id,
+                                timestamp=int(time.time()),
+                            )
+                    except (ValueError, KeyError):
                         raise _RefusedError("invalid") from None
-                else:
-                    if fields is not None:
+                    # A secret may expand to base64 beyond its own bound.
+                    if not all(
+                        _header_value(value, 16384) for _, value in authentication
+                    ):
                         raise _RefusedError("invalid")
+                else:
                     target = (
                         self._descriptor.path
                         if isinstance(self._descriptor, NotificationOperation)
                         else self._descriptor.path.replace("{key}", quote(key, safe=""))
                     )
+                # A DELETE without a body is framed without one.
+                framing = [
+                    (
+                        "Content-Type",
+                        self._descriptor.content_type
+                        if isinstance(self._descriptor, NotificationOperation)
+                        else "application/json",
+                    ),
+                    ("Content-Length", str(len(body))),
+                ]
+                if not body and self._descriptor.method == "DELETE":
+                    framing = []
                 addresses = await _resolve(self._host)
                 if not addresses or not all(map(is_public_address, addresses)):
                     raise _RefusedError("address")
@@ -264,14 +297,8 @@ class SyncSender:
                     target=target,
                     headers=[
                         ("Host", self._host),
-                        (self._descriptor.auth_header, credential),
-                        (
-                            "Content-Type",
-                            self._descriptor.content_type
-                            if isinstance(self._descriptor, NotificationOperation)
-                            else "application/json",
-                        ),
-                        ("Content-Length", str(len(body))),
+                        *authentication,
+                        *framing,
                         ("Connection", "close"),
                         ("Accept-Encoding", "gzip, deflate"),
                     ],

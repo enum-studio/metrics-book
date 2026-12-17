@@ -1,9 +1,9 @@
 /**
- * The two calls a script in a frame may make besides reading: run a declared
- * action and open a declared entity page. A page's custom block and an HTML
- * app share them. The frame holds no credential, so both run here, on the host
- * side, where the declaration from git, the click and the confirm step are
- * checked.
+ * The calls a script in a frame may make besides querying: run a declared
+ * action, open a declared entity page and read a declared record type. A page's
+ * custom block and an HTML app share them. The frame holds no credential, so
+ * they run here, on the host side, where the declaration from git is checked,
+ * with the click and the confirm step where the call changes something.
  */
 import { api, read } from "../api/client";
 import type { operations } from "../api/schema";
@@ -128,6 +128,54 @@ export async function runAction(
   }
 }
 
+// The api's own bounds, so a script's list never makes an endless address.
+const MAX_KEYS = 200;
+const readableKey = (key: unknown): key is string =>
+  typeof key === "string" &&
+  key.length > 0 &&
+  key.length <= 1024 &&
+  key.isWellFormed();
+
+/**
+ * Reads the shown records of one declared type on an entity's keys, through
+ * the same records endpoint as the screens: it decides, masks, applies row
+ * rules and audits, as the person looking. It needs no click, as a query
+ * needs none.
+ */
+export async function readRecords(
+  types: readonly string[],
+  request: unknown,
+  signal: AbortSignal,
+  undeclared: () => Error,
+) {
+  if (
+    !record(request) ||
+    typeof request.type !== "string" ||
+    !/^[a-z][a-z0-9_]*$/.test(request.type) ||
+    !types.includes(request.type)
+  )
+    throw undeclared();
+  const given: unknown[] = Array.isArray(request.keys)
+    ? request.keys
+    : [request.keys];
+  const keys = given.map((key) =>
+    Number.isSafeInteger(key) ? String(key) : key,
+  );
+  if (keys.length === 0 || keys.length > MAX_KEYS || !keys.every(readableKey))
+    throw forbidden(`Read records with 1 to ${String(MAX_KEYS)} entity keys`);
+  return refusal(
+    read(
+      api.GET("/api/v1/records/{type}", {
+        params: {
+          path: { type: request.type },
+          query: { keys_json: JSON.stringify(keys) },
+        },
+        signal,
+      }),
+    ),
+  );
+}
+
 // A record's key is text; a page's address holds no control character, and a
 // browser reads a whole segment of one or two dots as a step up the path.
 const KEY = /^(?!\.{1,2}$)[^\p{Cc}]{1,512}$/u;
@@ -190,17 +238,22 @@ export function pageOpener(
 }
 
 /**
- * `mb.action` and `mb.open` for an HTML app. What it may run and open comes
- * from the app's `_meta.yaml` entry through the api, never from the frame.
+ * `mb` for an HTML app. What it may run, read and open comes from the app's
+ * `_meta.yaml` entry through the api, never from the frame.
  */
 export function appPlugin(app: {
+  /** The declared actions this reader may run. */
   actions: readonly string[];
+  records?: readonly string[];
   link?: string | undefined;
   links?: readonly string[] | undefined;
   open: (page: string) => Promise<unknown>;
   confirm: Confirm;
 }): Plugin {
   const arrived = pastArrival();
+  const { records = [] } = app;
+  // So a script hides what it cannot do. The host decides each call again.
+  const offered = JSON.stringify(app.actions).replaceAll("<", "\\u003c");
   return {
     name: "mb",
     version: "1.0.0",
@@ -218,6 +271,13 @@ export function appPlugin(app: {
               arrived,
             ),
         },
+        records: {
+          frame: true,
+          handler: (request: unknown, { signal }) =>
+            readRecords(records, request, signal, () =>
+              forbidden("This record type is not declared for this app"),
+            ),
+        },
         open: {
           frame: true,
           handler: pageOpener(app.link, app.open, app.links, "app", arrived),
@@ -227,8 +287,10 @@ export function appPlugin(app: {
     frame: {
       setup: `var __anfraPlugin = { default(context) {
       context.window.mb = Object.freeze({
+        actions: Object.freeze(${offered}),
         action: (name, body) => context.call("mb.action", {name, body}),
         open: (key, page) => context.call("mb.open", page === undefined ? key : {key, page}),
+        records: (type, keys) => context.call("mb.records", {type, keys}),
       });
     }};`,
     },
