@@ -1266,15 +1266,17 @@ file and grants no read or write operation.
   than one such key and says to start again from an empty one (`db:test:down`,
   `mb dev reset`); it retires nothing. Key rotation, when added, replaces that
   index (the plan owed in `docs/decisions/auth.md`). Queries are limited per
-  principal in the service layer (`query_rate`). A goals read and a page
-  read pay by batch, not by query: `openPrepaidRead` in `services/query.ts`
-  takes the opening token and returns a receipt that `queryDataset` honours
-  only for the principal it was minted for, kept in a module-private WeakMap,
-  so a forged receipt pays its own token; `payPrepaidBatch` draws one more
-  token for each batch after the first. Two services open them, each under
-  its own cap on queries: `services/goals.ts`, at most 120 queries a read
-  (`MAX_GOAL_QUERIES`), a batch per dataset and date, and
-  `services/page-read.ts`, at most 40 (`MAX_PAGE_QUERIES`), a batch per
+  principal in the service layer (`query_rate`). `openPrepaidRead` in
+  `services/query.ts` takes the opening token and keeps the receipt and
+  principal in a module-private WeakMap. `queryDataset` charges a token for
+  a forged receipt or one issued to another principal.
+  For the rows behind a metric, `app.ts` gives `services/metric-rows.ts`
+  a function that opens a receipt for the reader. One token covers the
+  number and its rows. Both queries still pass through `queryDataset`.
+  For goals and pages, `payPrepaidBatch` draws one more token for each
+  batch after the first. `services/goals.ts` runs at most 120 queries a
+  read (`MAX_GOAL_QUERIES`), a batch per dataset and date.
+  `services/page-read.ts` runs at most 40 (`MAX_PAGE_QUERIES`), a batch per
   dataset, and for a browser session's read it also runs an alerts block's
   value queries on its receipt (`AlertRead.query`). So a caller outside a browser session pays one limiter token for each distinct dataset a page read plans: a page read pays every planned dataset's batch as it starts, and a dataset's queries wait for its payment and are refused with it. A person reading through a browser session
   (`via: "browser"` with a session credential, an impersonated read included,
