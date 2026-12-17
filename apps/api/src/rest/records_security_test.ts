@@ -2066,10 +2066,14 @@ it("finds records by choice filter in pages, newest update first, without hidden
     { text: "secret", kind: "visit" },
   );
   await store.hideRecord(author, randomUUID(), "partner_note", hidden.id);
-  const read = async (query: Record<string, string>) =>
-    findAnswer.parse(
-      await body(await get(app, findPath("partner_note", query), cookie)),
+  const read = async (query: Record<string, string>) => {
+    const answer = await body(
+      await get(app, findPath("partner_note", query), cookie),
     );
+    const parsed = findAnswer.safeParse(answer);
+    if (!parsed.success) throw new Error(JSON.stringify(answer));
+    return parsed.data;
+  };
   const first = await read({ key: own, "where.kind": "visit", page_size: "1" });
   expect(first.records.map((each) => each.fields.text)).toEqual(["third"]);
   expect(first.next_cursor).toMatch(/^s1\.[A-Za-z0-9_-]{100,200}$/);
@@ -2127,10 +2131,27 @@ it("finds an attach type by metric and period, and across the metrics the reader
     ),
   );
   expect(outside.records.map((each) => each.id)).not.toContain(annotationId);
-  const across = findAnswer.parse(
-    await body(await get(app, findPath("annotation", {}), cookie)),
-  );
-  expect(across.records.map((each) => each.id)).toContain(annotationId);
+  // Across every metric the reader may read, a page at a time: the shared
+  // database holds more notes than one page, so read on until the note shows.
+  const across: string[] = [];
+  let more: string | null = null;
+  do {
+    const page: z.infer<typeof findAnswer> = findAnswer.parse(
+      await body(
+        await get(
+          app,
+          findPath("annotation", {
+            page_size: "200",
+            ...(more !== null && { cursor: more }),
+          }),
+          cookie,
+        ),
+      ),
+    );
+    across.push(...page.records.map((each) => each.id));
+    more = page.next_cursor;
+  } while (more !== null && !across.includes(annotationId));
+  expect(across).toContain(annotationId);
   // A dataset the reader may not query takes the metric with it.
   const denied = application(built.auth, restrictedPartners);
   const none = await stable(
