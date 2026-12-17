@@ -18,6 +18,7 @@ from metrics_book.project.metric_values import (
     breakdown_field,
     expected_range,
     finest_grain,
+    metric_date,
     read_metric_values,
 )
 from metrics_book.project.owner_policies import owner_roles
@@ -33,12 +34,14 @@ from metrics_book.project.writes import load_writes
 from metrics_book.quality.templates import Documentation
 from metrics_book.semantic_rules.aml import AmlBlock, read_repo
 from metrics_book.semantic_rules.pages import (
+    PERIODLESS_BLOCKS,
     check_pages,
     datasets_holding,
     header_dataset,
     map_datasets,
     name_in_words,
     read_block_script,
+    table_dates,
     table_main,
     table_metrics,
     where_values,
@@ -350,6 +353,15 @@ def page_catalog_json(project_root: Path) -> str:
         sections = resolve(
             scope_pivots(place_maps(document["sections"], blocks), blocks, metrics)
         )
+        filters, options = page_filters(document, [f["name"] for f in shell["filters"]])
+        dating = {
+            f["name"] for f in shell["filters"] if f["kind"] in ("period", "compare")
+        }
+        # What each block reads of the period, where the page lists the filter.
+        period_listed = any(
+            f["kind"] == "period" and f["name"] in filters for f in shell["filters"]
+        )
+        follows = []
         csv = document.get("csv", shell["csv"])
         exports = document.get("exports", shell["exports"])
         for section in sections:
@@ -385,6 +397,14 @@ def page_catalog_json(project_root: Path) -> str:
                         candidates &= answering
                     if len(candidates) == 1:
                         table["dataset"] = next(iter(candidates))
+                    dates = table_dates(table, table.get("dataset"), metrics, values)
+                    if dates is not None and period_listed:
+                        table["dates"] = dates
+                    # A script that draws the table is handed the period too.
+                    follows.append(dates != "all" or "draw" in table)
+                elif PERIODLESS_BLOCKS.isdisjoint(block):
+                    # A script may set its own days; any other block follows.
+                    follows.append(inputs.get("period") is not False)
                 if "statement" in block and "label" in inputs:
                     owner = inputs["label"].split(".")[0]
                     candidates = {
@@ -405,19 +425,6 @@ def page_catalog_json(project_root: Path) -> str:
                             + ", ".join(sorted(candidates))
                         )
                     inputs["dataset"] = next(iter(candidates))
-        filters, options = page_filters(document, [f["name"] for f in shell["filters"]])
-        filter_options: dict[str, dict[str, Any]] = {
-            name: {
-                **option,
-                # Where a reader who must choose one finds the values.
-                **(
-                    {"datasets": sorted(datasets_holding(blocks, narrows[name]))}
-                    if "needed" in option
-                    else {}
-                ),
-            }
-            for name, option in options.items()
-        }
         label = entity_label(page, project_pages)
         if label is not None:
             labelled = label["dimension"].split(".", 1)[0]
@@ -430,6 +437,37 @@ def page_catalog_json(project_root: Path) -> str:
         head = next(
             (each for each in project_pages if each.path == page.parent), page
         ).document.get("header")
+        resolved_header = (
+            header(head, dimension, label)
+            if head is not None and dimension is not None and page.kind != "guide"
+            else None
+        )
+        if resolved_header is not None:
+            follows.extend(
+                metric_date(values, fact["dataset"], fact["metric"]) is not None
+                for fact in resolved_header["facts"]
+                if "metric" in fact
+            )
+        # A filter that would change nothing on the page is not offered.
+        if follows and not any(follows):
+            filters = [name for name in filters if name not in dating]
+            options = {name: o for name, o in options.items() if name not in dating}
+            for section in sections:
+                for block in section["blocks"]:
+                    if "custom" in block:
+                        block["custom"]["dates"] = "own"
+        filter_options: dict[str, dict[str, Any]] = {
+            name: {
+                **option,
+                # Where a reader who must choose one finds the values.
+                **(
+                    {"datasets": sorted(datasets_holding(blocks, narrows[name]))}
+                    if "needed" in option
+                    else {}
+                ),
+            }
+            for name, option in options.items()
+        }
         pages.append(
             {
                 "path": page.path,
@@ -454,13 +492,7 @@ def page_catalog_json(project_root: Path) -> str:
                     else {}
                 ),
                 **({"entity_label": label} if label is not None else {}),
-                **(
-                    {"header": header(head, dimension, label)}
-                    if head is not None
-                    and dimension is not None
-                    and page.kind != "guide"
-                    else {}
-                ),
+                **({"header": resolved_header} if resolved_header is not None else {}),
                 "filters": filters,
                 **({"filter_options": filter_options} if filter_options else {}),
                 "exports": exports,

@@ -198,6 +198,9 @@ const FILE_IMPORTS = new Set(
     ["@metrics-book/charts/page-queries", "services/page-markdown.ts", "tableTotalLabel"],
     ["@metrics-book/charts/page-queries", "services/page-markdown.ts", "tableTotals"],
     ["@metrics-book/charts/page-queries", "services/page-markdown.ts", "tableTotalQuery"],
+    // The words for a table the page's period does not narrow: text only.
+    ["@metrics-book/charts/page-queries", "services/page-markdown.ts", "pageDates"],
+    ["@metrics-book/charts/page-queries", "services/page-markdown.ts", "tableDatesText"],
     // A figure limited by where: each reads a page's own inputs or writes AQL
     // text, a quoted literal or a sentence. None awaits or fetches.
     ["@metrics-book/charts/page-queries", "access/page-catalog.ts", "aqlLiteral"],

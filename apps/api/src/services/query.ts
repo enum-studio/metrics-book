@@ -3135,7 +3135,7 @@ export function createQueryService(deps: QueryDeps): QueryService {
     ) =>
       guardAudit(async () => {
         // A page export reads only its own datasets, and in them only the
-        // periods its page shows (docs/security/threat_model.md, page exports).
+        // periods it pins there (docs/security/threat_model.md, page exports).
         const scope = principal.page_export;
         if (scope !== undefined && !exportDatasets(scope).has(dataset))
           throw outsideExport(

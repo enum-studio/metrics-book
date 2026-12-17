@@ -493,6 +493,7 @@ and add a line under Changes. Do not delete the row.
 | `pages.subpage_orphan` | current |
 | `pages.subpage_unlisted` | current |
 | `pages.table_dataset` | current |
+| `pages.table_period` | current |
 | `pages.table_sort` | current |
 | `pages.table_totals` | current |
 | `pages.unknown_icon` | current |
@@ -1114,6 +1115,10 @@ owner and decides access; a label never does (`docs/decisions/access.md`).
 - 2026-12-16: `pages.header` added. A page's `header` stands on an entity page, not
   on a tab of one, and names only fields and metrics that its dataset can answer
   for the page's entity.
+- 2026-12-16: `pages.table_period` added, a warning from `mb check` for a table
+  on a page with a period filter whose rows do not follow it: no metric of its
+  main dataset dates them. It names a metric to add. It refuses `period: false`
+  on a table whose rows do follow the period.
 - 2026-12-16: `pages.fill_layout` added. A page with `layout: fill` fills the window
   with one `custom` block, or one `map` with `places` or `draw`, so it holds no other block or section, no section
   title, no hint but the page's own, and no `width`.

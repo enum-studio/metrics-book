@@ -22,7 +22,7 @@ FIELDS = {
 }
 VALUES = {
     "value_order": {"fct_orders.country": ["DK", "SE"]},
-    "datasets": {"shop": {"breakdowns": FIELDS}},
+    "datasets": {"shop": {"date": "fct_orders.order_month", "breakdowns": FIELDS}},
     "metrics": {f"shop.{ORDERS}": {"breakdowns": list(FIELDS)}},
 }
 TABLE = {"rows": "fct_orders.order_id", "dataset": "shop"}

@@ -90,6 +90,26 @@ def test_a_tab_shows_the_header_of_its_page(page_project: Path) -> None:
     )
 
 
+def test_a_dated_header_keeps_the_period_above_an_all_date_table(
+    page_project: Path,
+) -> None:
+    table = {"rows": "partners.partner", "dataset": "sales", "columns": ["country"]}
+    filters = ["period", "compare"]
+    body = {"filters": filters, "sections": [{"blocks": [{"table": table}]}]}
+    write(page_project, HEADER, subpages=["notes"], **body)
+    tab = page_project / "pages/partners/[partner]/notes.yml"
+    tab.parent.mkdir()
+    tab.write_text(yaml.safe_dump({"page": "Notes", **body}))
+    assert compiled(page_project)["filters"] == []
+    (page_project / "semantic/metric_values.yml").write_text(
+        "datasets:\n  sales:\n    date: partners.joined_date\n"
+    )
+    for path in ("partners/[partner]", "partners/[partner]/notes"):
+        page = compiled(page_project, path)
+        assert page["filters"] == filters
+        assert page["sections"][0]["blocks"][0]["table"]["dates"] == "all"
+
+
 def test_a_guide_among_the_tabs_takes_no_header(page_project: Path) -> None:
     tab = "pages/partners/[partner]/notes.yml"
     write(page_project, HEADER, subpages=["notes"])

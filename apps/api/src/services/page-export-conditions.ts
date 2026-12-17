@@ -38,7 +38,8 @@ export function outsideExport(dataset: string, rule: string): ServiceError {
 
 /**
  * The export's pinned conditions for a dataset added to a query's input: a
- * page export principal reads only the periods its page shows. The page read
+ * page export principal reads only the periods its page shows, where the export
+ * pins any for that dataset. The page read
  * and the query service both add them with this, so no caller can leave them
  * out (docs/security/threat_model.md, page exports). A pinned condition the
  * input already carries is not added twice; it applies either way.
