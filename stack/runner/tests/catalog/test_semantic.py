@@ -287,6 +287,7 @@ def test_metric_description_and_aql_have_separate_catalog_fields(
     assert {key: value for key, value in metric.attrs.items() if key != "values"} == {
         "summary": definition,
         "aliases": ["Revenue", "Turnover"],
+        "short_name": None,
         "definition_text": definition,
         "when_to_use": use,
         "formula": formula,
