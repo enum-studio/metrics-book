@@ -925,7 +925,13 @@ it("says which dates a table covers, and opens on a period its page no longer of
       expect(document.querySelector("[data-table-dates]")?.textContent).toBe(
         words,
       );
-      expect(titles()).toHaveLength(2);
+      const rows =
+        address === "?export=pdf"
+          ? [...document.querySelectorAll(".print-table tbody tr")].map(
+              (row) => row.firstElementChild?.textContent,
+            )
+          : titles();
+      expect(rows).toEqual(["Cedar", "Birch"]);
       // The line the PowerPoint export prints under its title.
       expect(
         document.querySelector("[data-export-filters]")?.textContent,
