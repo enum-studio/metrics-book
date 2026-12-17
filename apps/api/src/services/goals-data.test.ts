@@ -149,9 +149,10 @@ it("measures a change goal's gap against last year's value times one plus the ch
         target: { kind: "vs_last_year", value },
       },
       rules,
-      { so_far, target_to_date: "999", full_target: null, last_year },
+      { so_far, target_to_date: last_year, full_target: null, last_year },
     );
-  // 100 last year and +10% asks for 110, however the budget window reads.
+  // The target is last year's window times one plus the change: 100 and +10%
+  // asks for 110.
   expect(change("104", "100", "0.10")).toMatchObject({
     target_to_date: "110",
     gap: "-6",
