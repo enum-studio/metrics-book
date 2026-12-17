@@ -153,6 +153,7 @@ An ambiguous name lists only visible candidates.
 | `recents.rate_limited` | 429 | Wait for `Retry-After`; record a visit only when a resource page settles. |
 | `record_type_not_found` | 404 | Read the page that shows the records, then ask for them. |
 | `records.choice_unknown` | 400 | Send one of the field's options; the suggestion names the nearest. |
+| `records.cursor_invalid` | 400 | Send `next_cursor` unchanged, with the same filters and `page_size`, as the same caller; or start again without a cursor. |
 | `records.days_incomplete` | 409 | Set a target for every day of the month, from the first missing day it names. |
 | `records.edit_none` | 403 | Records of this type never change after they are written. Write a new record. |
 | `records.edit_own` | 403 | Only the record's author changes it. Ask the author. |
@@ -162,6 +163,11 @@ An ambiguous name lists only visible candidates.
 | `records.field_too_long` | 400 | Shorten the text to the field's `max` characters. |
 | `records.field_type` | 400 | Send the value as the field's declared type. |
 | `records.field_unknown` | 400 | Send only the fields the record type declares. |
+| `records.filter_form` | 400 | An entity type is filtered by `key`, an attach type by `metric`, `from` and `to`. Drop the filter of the other kind. |
+| `records.filter_not_choice` | 400 | Filter only by the type's `choice` fields, as `where.<field>=<option>`; the suggestion names them. |
+| `records.filter_value` | 400 | Send one of the choice field's declared options; the suggestion lists them. |
+| `records.find_needs_metric` | 400 | Send `metric`, the bare metric name: too many metrics hold this type to list across them. |
+| `records.find_period_type` | 400 | A type whose records are targets is not listed. Read targets through the budget routes, or by metric and period with `GET /api/v1/records/{type}`. |
 | `records.follow_up_action_required` | 403 | Open the follow-up in Inbox and submit an explanation. |
 | `records.metric_qualified` | 400 | Records attach to a metric's bare name. Send the name in the suggestion, without its dataset. |
 | `records.period_closed` | 409 | Fill a closed period that has no target with `backfill: true` (`mb budgets set --backfill`). A closed target that exists changes only in a pull request that names the metric in `expected_changes`. |
