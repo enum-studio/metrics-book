@@ -13,6 +13,9 @@ Nothing yet.
 
 Project format 4. To upgrade: `mb upgrade 0.5.19`.
 
+- Keep the focused table grouping visible ([#736](https://github.com/enum-studio/metrics-book/pull/736))
+- Keep room for table actions on touch screens ([#738](https://github.com/enum-studio/metrics-book/pull/738))
+- Place dashboard filters above the heading ([#735](https://github.com/enum-studio/metrics-book/pull/735))
 - Let a report ask for a page of rows ([#745](https://github.com/enum-studio/metrics-book/pull/745))
 - Refresh the example's copies of the short name rules ([#744](https://github.com/enum-studio/metrics-book/pull/744))
 - Show short metric names on tiles, charts and table headings ([#743](https://github.com/enum-studio/metrics-book/pull/743))
