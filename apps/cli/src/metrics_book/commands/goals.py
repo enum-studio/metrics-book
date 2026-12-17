@@ -19,8 +19,8 @@ app = typer.Typer(help="Read goals, their targets, pace and status.")
 def _against(node: dict[str, JsonValue], gap: str) -> str:
     """The gap to target as text: the pace, or so far minus target to date."""
     if gap == "absolute":
-        return f"gap {cell(node['gap'])}"
-    return f"pace {cell(node['pace'])}"
+        return f"gap {cell(node.get('gap'))}"
+    return f"pace {cell(node.get('pace'))}"
 
 
 def _tree_text(nodes: JsonValue, gap: str, depth: int = 0) -> list[str]:
@@ -114,7 +114,7 @@ def show(
     assert isinstance(period_data, dict)
     plan_data = data["plan"]
     assert isinstance(plan_data, dict)
-    shown = gap or str(plan_data["target_gap"])
+    shown = gap or str(plan_data.get("target_gap", "percent"))
     lines = [
         f"{cell(period_data['key'])}, through {cell(period_data['through'])}",
         *_tree_text(data["tree"], shown),

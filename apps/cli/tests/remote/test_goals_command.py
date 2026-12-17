@@ -190,6 +190,46 @@ def test_goals_show_text_reads_the_gap_the_plan_or_the_flag_chooses(
     assert hides not in result.stdout
 
 
+def test_goals_show_reads_an_answer_from_an_api_that_sends_no_gap() -> None:
+    older = answer()
+    plan = older["plan"]
+    assert isinstance(plan, dict)
+    del plan["target_gap"]
+
+    def strip(nodes: list) -> None:
+        for node in nodes:
+            del node["gap"]
+            strip(node["children"])
+
+    strip(older["tree"])
+    strip(older["guardrails"])
+    for split in older["splits"]:
+        for row in split["rows"]:
+            del row["gap"]
+
+    def respond(request: BaseHTTPRequestHandler) -> None:
+        send(request, json.dumps(older).encode())
+
+    with listener(respond) as origin:
+        write_login(
+            origin,
+            LoginToken(
+                secrets.token_urlsafe(32),
+                secrets.token_urlsafe(32),
+                4_000_000_000,
+                "metrics:read",
+            ),
+        )
+        shown = CliRunner().invoke(app, ["goals", "show", "--url", origin])
+        absolute = CliRunner().invoke(
+            app, ["goals", "show", "--url", origin, "--gap", "absolute"]
+        )
+    assert shown.exit_code == 0, shown.stdout
+    assert "pace 0.9007" in shown.stdout
+    assert absolute.exit_code == 0, absolute.stdout
+    assert "gap" in absolute.stdout and "Traceback" not in absolute.stdout
+
+
 def test_goals_show_refuses_an_unknown_gap_before_auth() -> None:
     result = CliRunner().invoke(app, ["goals", "show", "--gap", "points", "--json"])
     assert result.exit_code == 2

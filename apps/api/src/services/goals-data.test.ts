@@ -141,6 +141,34 @@ it("measures a level goal's gap against the level and a change goal's against la
   );
   expect(level.gap).toBe("0.001");
 });
+it("measures a change goal's gap against last year's value times one plus the change", () => {
+  const change = (so_far: string, last_year: string, value: string) =>
+    goalArithmetic(
+      {
+        direction: "higher_is_better",
+        target: { kind: "vs_last_year", value },
+      },
+      rules,
+      { so_far, target_to_date: "999", full_target: null, last_year },
+    );
+  // 100 last year and +10% asks for 110, however the budget window reads.
+  expect(change("104", "100", "0.10")).toMatchObject({
+    target_to_date: "110",
+    gap: "-6",
+  });
+  expect(change("115.5", "100", "0.10").gap).toBe("5.5");
+  expect(change("90", "100", "-0.10").gap).toBe("0");
+  expect(
+    goalArithmetic(
+      {
+        direction: "higher_is_better",
+        target: { kind: "vs_last_year", value: "0.10" },
+      },
+      rules,
+      { so_far: "5", target_to_date: null, full_target: null, last_year: null },
+    ).gap,
+  ).toBeNull();
+});
 it("uses exact pace in landing even when its wire division repeats", () => {
   const result = goalArithmetic(budget, rules, {
     so_far: "1",

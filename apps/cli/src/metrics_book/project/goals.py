@@ -285,6 +285,10 @@ def read_goal_definition(root: Path, path: Path) -> GoalDefinition:
     document: Any = yaml.load(source, Loader=_DecimalLoader)
     for schema_error in schema_errors(document, "goals"):
         schema_location = list(schema_error.absolute_path)
+        if schema_location[:1] == ["target_gap"]:
+            # The schema declares the values; goals.target_gap refuses them
+            # below, with a suggestion that passes.
+            continue
         measured = schema_error.instance
         if schema_error.validator == "additionalProperties":
             known = schema_error.schema["properties"]
