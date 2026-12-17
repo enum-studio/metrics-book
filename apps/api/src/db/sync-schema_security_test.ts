@@ -1058,6 +1058,7 @@ it("upgrades populated Phase 8 through the unchanged Drizzle migrator", async ()
           "0138_secret_reports",
           "0139_map_tiles",
           "0140_quality_page",
+          "0141_record_budget_backfill",
         ]);
         const migrationHashes = await Promise.all(
           allEntries.map(async ({ tag }) => ({

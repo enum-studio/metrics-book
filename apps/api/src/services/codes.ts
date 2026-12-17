@@ -186,6 +186,7 @@ export const RECORD_CODES = [
   "records.split_value_case",
   "records.period_overlaps",
   "records.period_closed",
+  "records.period_closed_has_target",
   "records.days_incomplete",
   "records.replace_uncovered",
 ] as const;

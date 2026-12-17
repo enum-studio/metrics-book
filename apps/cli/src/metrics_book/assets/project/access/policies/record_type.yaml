@@ -8,6 +8,12 @@
 # actions' roles. Those two rules output the roles the allow rested on, and
 # the api refuses an owner write, audited, whose allow carries none: an allow
 # from any other rule writes no budget.
+# Backfilling a target for a period that has already closed is its own action,
+# backfill, which the api asks only for a closed period of an edit: owner type.
+# budget_owner_write and admin_write list it, so the people who set a metric's
+# targets also fill its past. To keep backfill admin's alone, remove backfill
+# from the actions of budget_owner_write. A policy that lists no backfill
+# action lets nobody backfill, admin included.
 apiVersion: api.cerbos.dev/v1
 resourcePolicy:
   resource: record_type
@@ -31,7 +37,7 @@ resourcePolicy:
                   has(R.attr.edit)
                   && !(type(R.attr.edit) == string && R.attr.edit == "owner")
     - name: budget_owner_write
-      actions: [write]
+      actions: [write, backfill]
       effect: EFFECT_ALLOW
       derivedRoles: [budget_owner]
       output:
@@ -46,7 +52,7 @@ resourcePolicy:
             && (tag.substring(size(key) + 1).replace(".", "__") + "__").startsWith(
             role.substring(0, size(role) - size("_budget_owner")) + "__"))))}
     - name: admin_write
-      actions: [write]
+      actions: [write, backfill]
       effect: EFFECT_ALLOW
       roles: [admin]
       output:

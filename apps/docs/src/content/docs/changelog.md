@@ -7,7 +7,9 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 ## Unreleased
 
-Nothing yet.
+- Fill the past of a target: `mb budgets set --backfill` sets targets for periods that already closed and have none, so past months show actual against target. A closed period that already has a target still refuses (`records.period_closed_has_target`).
+
+To upgrade an existing project's policies, run `mb access policies sync --dry-run`: `access/policies/record_type.yaml` gains a `backfill` action beside `write` on `budget_owner_write` and `admin_write`, and its test file two cases. A policy copy without the action lets nobody backfill. To keep backfill for admin alone, remove `backfill` from `budget_owner_write`.
 
 ## 0.5.20 (2026-12-17)
 

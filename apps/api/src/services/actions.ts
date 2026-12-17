@@ -99,6 +99,8 @@ export const actionBody = z.union([
     items: z.array(budgetItem),
     /** Hide the budgets at another grain that these periods cover whole. */
     replace: z.boolean().optional(),
+    /** Fill closed periods that have no target; one that has a target stays refused. */
+    backfill: z.boolean().optional(),
   }),
 ]);
 export const budgetChange = budgetItem.omit({ fields: true }).extend({
@@ -107,6 +109,8 @@ export const budgetChange = budgetItem.omit({ fields: true }).extend({
   old: z.string().nullable(),
   new: z.string(),
   change: z.enum(["new", "changed", "unchanged"]),
+  /** Present and true when the item filled a closed period as a backfill. */
+  backfill: z.boolean().optional(),
 });
 
 /** A budget at another grain the batch replaced, with the value it held. */
@@ -574,6 +578,7 @@ export function createActionService({
             .strictObject({
               items: z.array(z.unknown()),
               replace: z.boolean().optional(),
+              backfill: z.boolean().optional(),
             })
             .safeParse(raw);
           if (!parsed.success) throw invalidBody();
@@ -633,6 +638,7 @@ export function createActionService({
             items,
             dryRun,
             parsed.data.replace ?? false,
+            parsed.data.backfill ?? false,
           );
           return {
             status: dryRun ? "dry_run" : "done",

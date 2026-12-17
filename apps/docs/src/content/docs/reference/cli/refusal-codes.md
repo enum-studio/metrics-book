@@ -163,6 +163,7 @@ and add a line under Changes. Do not delete the row.
 | `records.days_incomplete` | current |
 | `records.replace_uncovered` | current |
 | `records.period_closed` | current |
+| `records.period_closed_has_target` | current |
 | `areas.metric_domain` | current |
 | `areas.unknown_domain` | current |
 | `areas.unknown_metric` | current |

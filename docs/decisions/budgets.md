@@ -90,6 +90,54 @@ READ is refused, so a stale snapshot cannot miss a concurrent period.
 Stops being right when a project needs its own time zone or a later close,
 such as month-end books that close on the fifth working day.
 
+### Backfill fills closed periods that have no target (Martin, 17 December 2026)
+
+Targets are the only plan concept, so a project that starts using them
+mid-year must be able to fill its past months, or the past shows actual
+against nothing. **A closed period with no live target may be set once, as a
+backfill. A closed period that has a target never changes.** The closed
+number stays immutable (rule 15): filling a gap moves no number that was ever
+shown against a target, and the plan mart gains rows for those periods only.
+
+- **Explicit.** `backfill: true` on the action request, `mb budgets set
+  --backfill` on the CLI. Without it the refusal is `records.period_closed`,
+  and its suggestion names the flag. With it, an item for a closed period that
+  already has a target refuses the batch as `records.period_closed_has_target`,
+  and an item for an open period is written as always.
+- **No target at all.** Any live record of the metric in the closed period
+  holds it: a total, a split value, even the same split dimension on another
+  value. Adding a value beside a closed split target would move the plan
+  mart's total for that period, so it is refused as
+  `records.period_closed_has_target`. A quarter or year that started before the
+  current month counts as closed, and is refused when any month in it holds a
+  target: Q4 is refused when December has one. The records one batch writes do
+  not hold the period against each other, so a whole set of split values fills
+  an empty period in one call.
+- **One plan source per period.** The gap check sees only `record` rows. A
+  project that also supplies plan numbers for closed months another way (a
+  file in git, a pipeline) would have that shown plan replaced by the record,
+  so it backfills only where no other source covers the period. `--dry-run`
+  does not warn about this yet.
+- **Postgres decides (rule 3).** `record_apply_unchecked` is the only code that
+  turns the transaction-local setting `metrics_book.record_backfill` on, for
+  one record's two inserts, and only for a person on an owner-edited period
+  type. `record_target_check` and `record_version_check` read that setting and
+  skip the closed check for the first version of a new record; every later
+  version, and any overlap with a live record, still refuses.
+- **Who.** Cerbos decides the `backfill` action of the record type. The shipped
+  policy gives it to `budget_owner_write` and `admin_write`, so those who set a
+  metric's targets can set its past; a project that wants admin alone removes
+  it from `budget_owner_write`. A policy copy from before this change lists no
+  `backfill` action and so lets nobody backfill. A service account never
+  writes a budget, as before.
+- **Audit.** Every item's audit row, allowed or denied, carries
+  `backfill: true` and the decision inputs the allow rested on.
+- **Not covered.** `--replace` over closed targets, editing or hiding one, and
+  a backfill of a record type that is not `edit: owner`.
+
+Stops being right when a project needs to correct a wrong closed target: that
+is a separate, reviewed path with its own `expected_changes`.
+
 ## Owners come from a metric tag through one derived role
 
 **A type with `edit: owner` names `owners_from`, tag keys. A tag

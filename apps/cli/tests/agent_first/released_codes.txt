@@ -547,6 +547,7 @@ records.metric_qualified
 records.metrics_any
 records.number_scale
 records.period_closed
+records.period_closed_has_target
 records.period_overlaps
 records.period_taken
 records.person_unknown

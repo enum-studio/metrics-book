@@ -413,10 +413,11 @@ def budget_diff(data: JsonObject) -> str:
         narrow = change.get("narrow", {})
         assert isinstance(narrow, dict)
         split = " ".join(f"{cell(key)}={cell(value)}" for key, value in narrow.items())
+        backfilled = ", backfill" if change.get("backfill") else ""
         lines.append(
             f"{cell(change['period'])} {split}: "
             f"{cell(change['old'])} -> {cell(change['new'])} "
-            f"({cell(change['change'])})"
+            f"({cell(change['change'])}{backfilled})"
         )
     replaced = data.get("replaced", [])
     assert isinstance(replaced, list)
@@ -462,6 +463,16 @@ def set_budgets(
             help="Replace budgets at another grain that these periods cover whole.",
         ),
     ] = False,
+    backfill: Annotated[
+        bool,
+        typer.Option(
+            "--backfill",
+            help=(
+                "Fill closed periods that have no target. A closed period "
+                "that already has one stays refused."
+            ),
+        ),
+    ] = False,
     dry_run: DryRunOption = False,
     url: UrlOption = None,
     json_output: JsonOption = False,
@@ -488,6 +499,15 @@ def set_budgets(
     one call, and its budget is their sum. --replace turns a month's budget into
     its days, or the days back into a month:
     mb budgets set number_of_orders --file june_by_day.csv --replace --dry-run
+    A period that starts before the current month is closed, and is refused
+    unless --backfill fills it. Backfill sets a closed period in which the
+    metric has no target and never changes or adds to one that has (a split
+    value beside a closed one is refused, and so is a quarter or year when any
+    month in it has a target), so closed targets stay as they were. Backfill
+    only where no other plan source covers the period.
+    It needs the backfill action the project's policies give the metric's
+    budget owners and admin, and every item is audited as a backfill:
+    mb budgets set number_of_orders --file past.csv --backfill --dry-run
     Writes go through the declared
     set_budget action. Agents write production only when a person asks.
     """
@@ -530,6 +550,7 @@ def set_budgets(
         body={
             "items": [item for item in items],
             **({"replace": True} if replace else {}),
+            **({"backfill": True} if backfill else {}),
         },
     )
     assert isinstance(reply.data, dict)
