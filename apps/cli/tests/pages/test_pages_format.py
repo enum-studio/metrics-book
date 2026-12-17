@@ -89,7 +89,8 @@ def test_partner_dashboard_and_catalog_examples_pass(pivot_project: Path) -> Non
         "metric units_sold { type: 'number' } }"
     )
     (pivot_project / "semantic/metric_values.yml").write_text(
-        "datasets:\n  stock:\n    date: inventory.day\n"
+        "datasets:\n  sales:\n    date: partners.joined_date\n"
+        "  stock:\n    date: inventory.day\n"
     )
     catalog = block_catalog()
     assert set(catalog) == BLOCKS
