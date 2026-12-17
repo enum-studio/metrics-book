@@ -92,7 +92,7 @@ const findQuery = z
       .optional(),
     cursor: z
       .string()
-      .max(80)
+      .max(200)
       .regex(CURSOR, "Send the next_cursor of the page before, unchanged.")
       .optional(),
   })

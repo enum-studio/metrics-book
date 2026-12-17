@@ -50134,7 +50134,7 @@
             "in": "query",
             "name": "cursor",
             "schema": {
-              "maxLength": 80,
+              "maxLength": 200,
               "pattern": "^s1\\.[A-Za-z0-9_-]{100,200}$",
               "type": "string"
             }
