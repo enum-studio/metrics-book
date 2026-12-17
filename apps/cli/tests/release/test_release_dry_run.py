@@ -128,14 +128,84 @@ def test_the_api_image_must_load_its_code_before_it_refuses_its_settings(
     assert removed == ["docker", "image", "rm", f"{built['repository']}@sha256:ab"]
 
 
+@pytest.mark.parametrize("held", ["registry", "builder"])
+def test_a_second_dry_run_refuses_and_leaves_the_first_ones_alone(
+    tmp_path: Path, release_dry_run, monkeypatch: pytest.MonkeyPatch, held: str
+) -> None:
+    # Another dry run on the same Docker holds one of the fixed names.
+    taken = (
+        release_dry_run.REGISTRY_NAME if held == "registry" else release_dry_run.BUILDER
+    )
+    commands: list[list[str]] = []
+
+    def docker(argv: list[str], **_: object) -> subprocess.CompletedProcess[str]:
+        commands.append(argv)
+        return subprocess.CompletedProcess(argv, 0 if taken in argv else 1, "", "")
+
+    monkeypatch.setattr(release_dry_run, "STATE", tmp_path / "state")
+    monkeypatch.setattr(release_dry_run, "run", lambda argv, **_: "abc123\n")
+    monkeypatch.setattr(release_dry_run.subprocess, "run", docker)
+
+    with pytest.raises(release_dry_run.DryRunError) as error:
+        release_dry_run.dry_run("1.2.3", True, False, [])
+
+    assert error.value.result["code"] == release_dry_run.ALREADY_RUNNING
+    assert error.value.result["value"] == [taken]
+    # Its cleanup removed neither the registry nor the builder.
+    assert all(argv[:2] != ["docker", "rm"] for argv in commands)
+    assert all(argv[:3] != ["docker", "buildx", "rm"] for argv in commands)
+
+
+@pytest.mark.parametrize("failing", ["registry", "builder"])
+def test_a_refused_create_leaves_that_name_to_its_owner(
+    tmp_path: Path, release_dry_run, monkeypatch: pytest.MonkeyPatch, failing: str
+) -> None:
+    def refused(argv: list[str], **_: object) -> str:
+        if argv[:2] == ["docker", "run"] and failing == "registry":
+            raise release_dry_run.DryRunError("x", "command", argv, "", "")
+        if argv[:3] == ["docker", "buildx", "create"] and failing == "builder":
+            raise release_dry_run.DryRunError("x", "command", argv, "", "")
+        if argv[:2] == ["docker", "info"]:
+            return '[["driver-type", "io.containerd.snapshotter.v1"]]'
+        return "abc123\n"
+
+    cleaned: list[tuple[bool, bool]] = []
+    monkeypatch.setattr(release_dry_run, "STATE", tmp_path / "state")
+    monkeypatch.setattr(release_dry_run, "run", refused)
+    monkeypatch.setattr(release_dry_run, "refuse_if_running", lambda: None)
+    monkeypatch.setattr(
+        release_dry_run.urllib.request, "urlopen", lambda *a, **k: _Open()
+    )
+    monkeypatch.setattr(
+        release_dry_run,
+        "cleanup",
+        lambda registry, builder, paths: cleaned.append((registry, builder)) or [],
+    )
+
+    with pytest.raises(release_dry_run.DryRunError):
+        release_dry_run.dry_run("1.2.3", True, False, [])
+
+    assert cleaned == [(failing == "builder", False)]
+
+
+class _Open:
+    def close(self) -> None:
+        pass
+
+
 def test_a_stopped_dry_run_cleans_up_and_reports(
     tmp_path: Path, release_dry_run, monkeypatch: pytest.MonkeyPatch, capsys
 ) -> None:
     monkeypatch.setattr(release_dry_run, "STATE", tmp_path / "state")
     monkeypatch.setattr(release_dry_run, "REPORT", tmp_path / "state/report.json")
     monkeypatch.setattr(release_dry_run, "run", lambda argv, **_: "abc123\n")
-    monkeypatch.setattr(release_dry_run, "start_registry", lambda: None)
-    monkeypatch.setattr(release_dry_run, "start_builder", lambda work: None)
+    monkeypatch.setattr(release_dry_run, "refuse_if_running", lambda: None)
+    monkeypatch.setattr(
+        release_dry_run, "start_registry", lambda owned: owned.update(registry=True)
+    )
+    monkeypatch.setattr(
+        release_dry_run, "start_builder", lambda work, owned: owned.update(builder=True)
+    )
 
     def stopped(*_: object) -> dict[str, object]:
         os.kill(os.getpid(), signal.SIGTERM)

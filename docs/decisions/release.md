@@ -23,6 +23,8 @@ E2e runs outside `mb check` because the full release proof can exceed its delibe
 
 **The dry run starts the native api image with no network and no environment.** It runs `node dist/main.js` and passes only when the api gets as far as refusing its first missing setting (`Error: <NAME> is not set`), and fails with `dry_run.api_image_start` on `ERR_MODULE_NOT_FOUND`, `ERR_PACKAGE_PATH_NOT_EXPORTED` or `SyntaxError`, matched on the output rather than the exit code. 0.5.19 shipped an api image that crashed at its first import (#751): no step a tag required started the image. The check proves what the api imports at start; a module it loads later, on a request, is not covered.
 
+**One dry run at a time on a Docker host.** Its registry and builder have fixed names, so a second run refuses with `dry_run.already_running` before it makes anything, and a run removes only a registry or builder its own create made. On 17 December 2026 a second run's cleanup removed the registry of a 0.5.20 dry run in progress.
+
 Stops being right when a full suite runs before every tag.
 
 ## The incremental sequence before each release

@@ -81,6 +81,7 @@ COMMAND_FAILED = "dry_run.command_failed"
 CHECK_FAILED = "dry_run.check_failed"
 CLEANUP_FAILED = "dry_run.cleanup_failed"
 STOPPED = "dry_run.stopped"
+ALREADY_RUNNING = "dry_run.already_running"
 API_START = "dry_run.api_image_start"
 API_START_NAME = "mb_p10_05_api_start"
 # What node prints when an image cannot load its own code, as 0.5.19's api
@@ -185,7 +186,33 @@ def cosign(keys: Path, *arguments: str) -> str:
     )
 
 
-def start_registry() -> None:
+def refuse_if_running() -> None:
+    """Refuse while another dry run on this Docker holds the registry or builder.
+
+    Their names are fixed, so a second run would fail to make them, and must
+    not remove the first run's in its cleanup.
+    """
+    held = [
+        name
+        for name, argv in (
+            (REGISTRY_NAME, ["docker", "container", "inspect", REGISTRY_NAME]),
+            (BUILDER, ["docker", "buildx", "inspect", BUILDER]),
+        )
+        if subprocess.run(argv, check=False, capture_output=True).returncode == 0
+    ]
+    if held:
+        raise DryRunError(
+            ALREADY_RUNNING,
+            "docker",
+            held,
+            "One dry run at a time on a Docker host: the registry and the "
+            "builder have fixed names.",
+            "Wait for the other dry run to finish. If none is running, remove "
+            "what a stopped one left, as cleanup does, then run it again.",
+        )
+
+
+def start_registry(owned: dict[str, bool]) -> None:
     # A tmpfs keeps the image's VOLUME from leaving an anonymous volume behind.
     run(
         [
@@ -193,6 +220,9 @@ def start_registry() -> None:
             *("--tmpfs", "/var/lib/registry", "-p", f"{HOST}:5000", REGISTRY_IMAGE),
         ]
     )
+    # Only now is it this run's to remove: a refused create may have met
+    # another run's registry.
+    owned["registry"] = True
     for _ in range(60):
         try:
             urllib.request.urlopen(f"http://{HOST}/v2/", timeout=30).close()
@@ -202,7 +232,7 @@ def start_registry() -> None:
     expect(False, "registry", HOST, "The registry must answer on 127.0.0.1:5000.")
 
 
-def start_builder(work: Path) -> None:
+def start_builder(work: Path, owned: dict[str, bool]) -> None:
     store = json.loads(run(["docker", "info", "--format", "{{json .DriverStatus}}"]))
     expect(
         ["driver-type", "io.containerd.snapshotter.v1"] in store,
@@ -216,6 +246,7 @@ def start_builder(work: Path) -> None:
             *("--driver", "docker-container", "--driver-opt", "network=host"),
         ]
     )
+    owned["builder"] = True
     # A build that pushes proves the builder can reach the registry.
     context = work / "preflight"
     context.mkdir()
@@ -635,15 +666,14 @@ def dry_run(
     commit = run(["git", "rev-parse", "HEAD"]).strip()
     STATE.mkdir(parents=True, exist_ok=True)
     keys, work = STATE / "keys", Path(tempfile.mkdtemp(dir=STATE, prefix="work_"))
-    registry = builder = False
+    owned = {"registry": False, "builder": False}
     started = time.monotonic()
     try:
         with step(steps, "registry"):
-            registry = True
-            start_registry()
+            refuse_if_running()
+            start_registry(owned)
         with step(steps, "builder") as values:
-            builder = True
-            start_builder(work)
+            start_builder(work, owned)
             values["builder"] = BUILDER
         built = []
         for name in IMAGES:
@@ -675,7 +705,9 @@ def dry_run(
         for each in (signal.SIGINT, signal.SIGTERM):
             signal.signal(each, signal.SIG_IGN)
         cleanup_failed.extend(
-            cleanup(registry, builder, [keys] + ([] if keep else [work]))
+            cleanup(
+                owned["registry"], owned["builder"], [keys] + ([] if keep else [work])
+            )
         )
     return dict(
         ok=True,
