@@ -46,7 +46,9 @@ and add a line under Changes. Do not delete the row.
 | `action_not_found` | current |
 | `actions.batch_duplicate` | current |
 | `actions.batch_size` | current |
+| `actions.confirm_required` | current |
 | `actions.field_required` | current |
+| `actions.field_reserved` | current |
 | `actions.connection_not_yet` | current |
 | `apps.name_repeated` | current |
 | `apps.not_https` | current |
@@ -209,6 +211,8 @@ and add a line under Changes. Do not delete the row.
 | `alerts.no_change` | current |
 | `alert_editors.not_member` | current |
 | `alert_editors.unknown_team` | current |
+| `connections.auth_invalid` | current |
+| `connections.header_invalid` | current |
 | `connections.invalid` | current |
 | `connections.kind_unsupported` | current |
 | `connections.operation_duplicate` | current |

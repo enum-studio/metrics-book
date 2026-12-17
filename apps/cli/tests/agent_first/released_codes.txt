@@ -19,11 +19,13 @@ access.target_unavailable
 action_not_found
 actions.batch_duplicate
 actions.batch_size
+actions.confirm_required
 actions.connection_not_yet
 actions.entity_mismatch
 actions.field_duplicate
 actions.field_limits
 actions.field_required
+actions.field_reserved
 actions.field_unknown
 actions.field_wider
 actions.invalid
@@ -188,6 +190,8 @@ codeowners.pattern
 codeowners.size
 codeowners.syntax
 codeowners.unsafe
+connections.auth_invalid
+connections.header_invalid
 connections.invalid
 connections.kind_unsupported
 connections.operation_duplicate

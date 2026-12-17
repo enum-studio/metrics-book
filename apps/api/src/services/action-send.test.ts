@@ -98,3 +98,31 @@ it("binds queued operations to the deployed origin, method, path and credential 
     ),
   ).toBeUndefined();
 });
+
+it("takes the digest the build wrote where a connection says how it authenticates", () => {
+  const target = { connection: "crm", operation: "create_task" };
+  const connection = connections[0];
+  if (connection === undefined) throw new Error("missing connection fixture");
+  const declared = {
+    ...connection,
+    secret_names: ["CONNECTION__CRM__USERNAME"],
+    auth: { basic: { username: "CONNECTION__CRM__USERNAME" } },
+    allow: [
+      {
+        operation: "create_task",
+        method: "DELETE" as const,
+        path: "/tasks",
+        digest: "b".repeat(64),
+      },
+    ],
+  };
+  expect(connectionOperationDigest([declared], target)).toBe("b".repeat(64));
+  // Without one the api cannot bind the send, so it offers none.
+  const [operation] = connection.allow;
+  expect(
+    connectionOperationDigest(
+      [{ ...declared, allow: operation ? [operation] : [] }],
+      target,
+    ),
+  ).toBeUndefined();
+});
