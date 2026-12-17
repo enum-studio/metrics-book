@@ -9,6 +9,14 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 Nothing yet.
 
+## 0.5.20 (2026-12-17)
+
+Project format 4. To upgrade: `mb upgrade 0.5.20`.
+
+- Ship every charts module in the api image ([#751](https://github.com/enum-studio/metrics-book/pull/751))
+- List records of a declared type by filter from a data app ([#750](https://github.com/enum-studio/metrics-book/pull/750))
+- Let a reader add a note to a trend from the page ([#749](https://github.com/enum-studio/metrics-book/pull/749))
+
 ## 0.5.19 (2026-12-17)
 
 Project format 4. To upgrade: `mb upgrade 0.5.19`.
