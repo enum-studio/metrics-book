@@ -113,6 +113,28 @@ Sections and blocks appear in file order. A section has a `blocks` list and can 
 
   Upgrade before you use `where`. A browser tab opened before the upgrade does not know it and can show the whole metric's number in a limited table column. Add `where` in a later deploy, after open tabs were reloaded.
 
+- Use a `waterfall` to show how a balance changed. For example, start with stock on hand, add deliveries and subtract shipments.
+
+  ```yaml
+  - waterfall:
+      count: closing_stock
+      label: Units in stock
+      steps:
+        - units_received
+        - {metric: units_sold, sign: -1, label: Sold}
+        - label: Other shipments
+          sign: -1
+          sum:
+            - {metric: units_shipped, where: {channel: wholesale}}
+            - units_donated
+  ```
+
+  The opening balance is the count on the day before the period. Set `start` to use a different metric on the first day. The closing balance is the count on the last day. Both need a dated balance metric. An additive metric cannot serve as a balance. Use `empty_start: zero` only when an empty opening means zero.
+
+  List one to eight steps. A step can sum two to four metrics. Give each sum or filtered step a label. Use `sign: -1` for a decrease. Set `better` to `up`, `down` or `neither` to colour the comparison. A difference left after all steps appears as Other. Set `rest` to rename it. An unavailable input leaves the corresponding difference unknown.
+
+  Zoomed labels where the scale starts. Choose From zero to see the full bars, or set `scale: zero` to start there. A narrow screen keeps the table. Set `compare: false` to hide the comparison or `completed_days: true` to leave unfinished days out of both periods.
+
 - For a profit and loss statement, use `profit_and_loss`. `lines` lists metrics from the top line down. A line is a metric name, or a metric with a `label`, `sign: -1` for an amount taken off such as a cost, `total: true` for a subtotal of the lines above it, and `base: true` for the line every share is a share of, such as net sales. `lines` under a line nests lines that fold, up to three deep and 40 lines in all; a group with only a `label` shows the sum of its lines. Amounts taken off show as negative, so each column adds down to the bottom line, the last total. The statement has a column per month of the period (`grain: week` for weeks), the period's total, each line's share of the base line and its change on the comparison period, green when it helps the bottom line and red when it hurts it. In a narrow block or on a phone the months give way and the total, share and change stay. Subtotals show bold over a rule and the bottom line alone on a light tint, so colour means only better or worse. A line with `ratio: true` shows a rate your semantic layer already defines, such as gross margin rate, in its own format, with its change in points; it adds to nothing, so it is never a total or the base. A `section` line opens a part of the statement with a bold heading; `section: ""` draws a plain gap. Rates and sections stand only at the top level. Where `metric_tree.yml` makes a total or a group a sum of other metrics, `mb check` proves the lines add up to it and names the tree's terms when they do not.
 
   ```yaml

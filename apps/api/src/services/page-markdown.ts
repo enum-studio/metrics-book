@@ -2,6 +2,15 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import { randomUUID } from "node:crypto";
 import { valueName, type NumberBrand } from "@metrics-book/charts";
 import {
+  waterfallOf,
+  waterfallRanges,
+  waterfallRequests,
+  waterfallRows,
+  waterfallValue,
+  waterfallFormats,
+  waterfallChange,
+} from "@metrics-book/charts/waterfall";
+import {
   guideRanges,
   pageFilters,
   rangeFilter,
@@ -938,6 +947,92 @@ export function createPageMarkdown(deps: Deps) {
         null
       );
     }
+    async function waterfallTable(inputs: CatalogBlock[string]) {
+      const spec = waterfallOf(inputs);
+      if (!spec) return "";
+      // The balance follows the page filters in the planner, including on
+      // a guide whose other, undated figures use the fixed guide window.
+      const ranges = waterfallRanges(spec, barred, today);
+      if (!ranges) return "No completed days.";
+      const requests = waterfallRequests(spec, ranges);
+      const numbers = new Map(
+        await mapReads(requests, async ({ ref, part, range }) => {
+          const detail = await metric(ref);
+          const date = detail.values?.date;
+          if (!date) return [part, undefined] as const;
+          const answer = await query({
+            dataset: ref.dataset,
+            aql: scalarAql(figureAql(ref), date, range),
+            input,
+          }).catch((error: unknown) => {
+            // Keep the other authorized rows. A failed audit, limit or
+            // outage still ends the export, as for the other blocks.
+            if (!anonymous && (locked(error) || refusal(error))) return null;
+            throw error;
+          });
+          if (answer === null) return [part, undefined] as const;
+          const { fields, records } = answer.result;
+          const at = fields.indexOf("value");
+          if (
+            at < 0 ||
+            records.length > 1 ||
+            answer.has_more ||
+            answer.masked_fields?.length
+          )
+            return [part, undefined] as const;
+          const raw = records[0]?.[at];
+          if (records.length === 0 || raw === null)
+            return [part, null] as const;
+          return [part, waterfallValue(raw)] as const;
+        }),
+      );
+      const descriptor = (ref: { dataset: string; metric: string }) =>
+        details.get(`${ref.dataset}.${ref.metric}`);
+      const rows = waterfallRows(
+        spec,
+        ranges,
+        (part) => numbers.get(part),
+        (ref) => descriptor(ref)?.label ?? ref.metric,
+      );
+      const formats = waterfallFormats(
+        spec,
+        rows,
+        (ref) => descriptor(ref)?.format ?? null,
+      );
+      const over = (range: typeof applied.range) =>
+        `${range.start} to ${range.end}`;
+      const comparison = ranges.comparison;
+      const table = markdownTable(
+        [
+          "Movement",
+          over(ranges.range),
+          ...(comparison ? [over(comparison), "Change"] : []),
+        ],
+        rows.map((row, index) => [
+          row.label,
+          pivotText(row.current, formats[index] ?? null, deps.brand),
+          ...(comparison
+            ? [
+                pivotText(row.comparison, formats[index] ?? null, deps.brand),
+                pivotText(
+                  waterfallChange(row.current, row.comparison),
+                  "0.0%",
+                  deps.brand,
+                ),
+              ]
+            : []),
+        ]),
+      );
+      const title =
+        typeof inputs.title === "string" ? inputs.title : spec.label;
+      return [
+        ...(title ? [`### ${cell(title)}`] : []),
+        table,
+        ...(rows.some((row) => row.withheld)
+          ? ["Some values are unavailable."]
+          : []),
+      ].join("\n\n");
+    }
     /** The bridge and drivers read through this page's own reserved, deadlined readers. */
     const explainReaders: ExplainReaders = {
       edges: (ref) =>
@@ -1483,6 +1578,8 @@ export function createPageMarkdown(deps: Deps) {
         if (typeof inputs.title === "string")
           text = `### ${cell(inputs.title)}\n\n${text}`;
         text = [text, ...parts].join("\n\n");
+      } else if (kind === "waterfall") {
+        text = await waterfallTable(inputs);
       } else if (kind === "notice" && named[0]) {
         const current = await value(named[0], applied.range);
         if (current !== null && Number(current) !== 0)
@@ -2266,6 +2363,7 @@ export function createPageMarkdown(deps: Deps) {
     /** One block read to its text and the metrics it names, or left out. */
     type Rendered = {
       text: string;
+      block?: CatalogBlock;
       definitions: {
         ref: { dataset: string; metric: string };
         detail: MetricAnswer;
@@ -2294,9 +2392,10 @@ export function createPageMarkdown(deps: Deps) {
         // hint leaves the block's numbers standing.
         const hint = drawn === "" ? null : await readHint(inputs.hint);
         return hint === null
-          ? rendered
+          ? { ...rendered, block }
           : {
               ...rendered,
+              block,
               text: `${hint.text}\n\n${rendered.text}`,
               definitions: [...hint.definitions, ...rendered.definitions],
             };
@@ -2353,6 +2452,7 @@ export function createPageMarkdown(deps: Deps) {
       keep(await readHint(hint), kept);
       return kept[0];
     }
+    const shown: CatalogBlock[] = [];
     /** Definitions join only after the whole block succeeds. A refused block says only that it is missing. */
     function keep(rendered: Rendered, blocks: string[]) {
       if (rendered === null) return;
@@ -2376,6 +2476,7 @@ export function createPageMarkdown(deps: Deps) {
               field,
               new Map([...(stored.get(field) ?? []), ...values]),
             );
+          if (rendered.block !== undefined) shown.push(rendered.block);
         }
       } catch (error) {
         if (refusedBlock(error)) return;
@@ -2523,14 +2624,12 @@ export function createPageMarkdown(deps: Deps) {
           blocks,
         });
     }
-    const dates = pageDates(page);
+    const dates = pageDates(shown, top.text.facts ? page : undefined);
     const words = [
-      ...(dates !== undefined
-        ? [`${dates}.`]
-        : [
-            `Period: ${applied.range.start} to ${applied.range.end}.`,
-            `Compare: ${applied.compare.replaceAll("_", " ")}.`,
-          ]),
+      ...(dates?.map((line) => `${line}.`) ?? [
+        `Period: ${applied.range.start} to ${applied.range.end}.`,
+        `Compare: ${applied.compare.replaceAll("_", " ")}.`,
+      ]),
       ...(applied.currency ? [`Currency: ${applied.currency}.`] : []),
       ...Object.entries(applied.dimensions)
         .filter(([, values]) => values.length)

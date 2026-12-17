@@ -1,3 +1,9 @@
+import {
+  waterfallOf,
+  waterfallRanges,
+  waterfallRequests,
+  waterfallRefs,
+} from "@metrics-book/charts/waterfall";
 import type {
   Compare,
   QueryInput,
@@ -93,6 +99,8 @@ export type PageLookups = {
 };
 
 export type PageReadContext = {
+  /** The UTC reference day pinned for this read. */
+  today?: string;
   sections: readonly {
     blocks: readonly Readonly<
       Record<string, Readonly<Record<string, unknown>>>
@@ -505,6 +513,38 @@ export async function pageAsks(
             ...series(part("previous_spark"), ref, date, comparison, "week"),
             ...(typeof inputs.draw !== "string" && { onKpiInspection: true }),
           });
+      }
+    } else if (kind === "waterfall") {
+      const spec = waterfallOf(inputs);
+      if (!spec) return;
+      const ranges = waterfallRanges(spec, context.filters, context.today);
+      if (!ranges) return;
+      await lookAhead(waterfallRefs(spec));
+      for (const { part, ref, range } of waterfallRequests(spec, ranges)) {
+        try {
+          const date = await refusing(part, metricDate(ref));
+          if (date === null) {
+            refused.push({
+              ...at,
+              part,
+              error: new ServiceError(
+                400,
+                "metric_values.not_offered",
+                "A waterfall metric needs a date field.",
+                undefined,
+                {
+                  field: ref.metric,
+                  suggestion: "Configure a date in semantic/metric_values.yml.",
+                },
+              ),
+            });
+          } else {
+            asks.push(scalar(part, ref, date, range));
+          }
+        } catch (error) {
+          if (!(error instanceof RefusedAsk)) throw error;
+          refused.push({ ...at, part, error: error.cause });
+        }
       }
     } else if (kind === "trend") {
       const trend = trendRanges(inputs, context.filters);

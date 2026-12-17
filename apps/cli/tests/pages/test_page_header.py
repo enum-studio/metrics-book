@@ -60,7 +60,12 @@ def test_a_header_compiles_with_its_dataset_and_labels(page_project: Path) -> No
         "facts": [
             {"dimension": "partners.account_manager", "label": "Account manager"},
             {"dimension": "partners.country", "label": "Home"},
-            {"metric": "number_of_partners", "dataset": "sales", "label": "Partners"},
+            {
+                "metric": "number_of_partners",
+                "dataset": "sales",
+                "label": "Partners",
+                "follows_period": False,
+            },
         ],
     }
 
@@ -107,6 +112,7 @@ def test_a_dated_header_keeps_the_period_above_an_all_date_table(
     for path in ("partners/[partner]", "partners/[partner]/notes"):
         page = compiled(page_project, path)
         assert page["filters"] == filters
+        assert page["header"]["facts"][-1]["follows_period"] is True
         assert page["sections"][0]["blocks"][0]["table"]["dates"] == "all"
 
 

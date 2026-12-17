@@ -417,10 +417,17 @@ export default function Table(props: BlockProps) {
     return (
       <LargeBlock {...frame}>{() => <Loading what="the table" />}</LargeBlock>
     );
+  const datesText = tableDatesText(inputs);
   if (!rows.length)
     return print === null ? (
       <LargeBlock {...frame}>
-        {() => <BlockEmpty filtered>No rows in this period.</BlockEmpty>}
+        {() => (
+          <BlockEmpty filtered>
+            {datesText === undefined
+              ? "No rows in this period."
+              : "No rows across all dates."}
+          </BlockEmpty>
+        )}
       </LargeBlock>
     ) : null;
   // A note or a long text wraps; everything else keeps one line.
@@ -613,7 +620,6 @@ export default function Table(props: BlockProps) {
   // with `totals: rows`, over the rows the table read, whatever the search.
   // Only a metric column has one; a text or date metric's is empty.
   const { totals, totalsOf, totalsMissing } = answer.data;
-  const datesText = tableDatesText(inputs);
   const dates =
     datesText === undefined ? undefined : (
       <p

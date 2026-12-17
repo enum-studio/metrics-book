@@ -122,6 +122,14 @@ def plan_page(
                     field = None if noticed is None else date(noticed)
                     if noticed is not None and field is not None:
                         scalar(noticed, field, at, block)
+                elif kind == "waterfall":
+                    for term in waterfall_terms(inputs):
+                        waterfall_metric = ref(term)
+                        if (
+                            waterfall_metric is not None
+                            and (field := date(waterfall_metric)) is not None
+                        ):
+                            scalar(waterfall_metric, field, at, block)
                 elif kind == "profit_and_loss":
                     columns: set[tuple[str, str]] = set()
                     for metric in statement_refs(inputs.get("lines"), ref):
@@ -174,6 +182,21 @@ def table_queries(
     reading = answering | ({named} if isinstance(named, str) else set())
     totals = len(answering) if inputs.get("totals") is True else 0
     return max(1, len(reading)) + totals
+
+
+def waterfall_terms(inputs: Mapping[str, Any]) -> list[Any]:
+    """The opening, closing and movement inputs, before or after catalog resolution."""
+    terms = [inputs["count"]]
+    if "start" in inputs:
+        terms.append(inputs["start"])
+    for step in inputs["steps"]:
+        if isinstance(step, dict) and "terms" in step:
+            terms.extend(step["terms"])
+        elif isinstance(step, dict) and "sum" in step:
+            terms.extend(step["sum"])
+        else:
+            terms.append(step)
+    return terms
 
 
 def statement_refs(

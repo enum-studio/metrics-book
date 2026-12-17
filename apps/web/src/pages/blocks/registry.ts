@@ -18,6 +18,7 @@ import Records from "./records";
 import Table from "./table";
 import Trend from "./trend";
 import Statement from "./statement";
+import Waterfall from "./waterfall";
 import type { Block } from "./types";
 
 const CustomBlock = lazy(() => import("./custom"));
@@ -37,6 +38,7 @@ export const pageBlocks = (prose: Block): Readonly<Record<string, Block>> => ({
   alerts: Alerts,
   equation: Equation,
   bridge: Bridge,
+  waterfall: Waterfall,
   drivers: Drivers,
   metric_card: MetricCard,
   kpi_tiles: KpiTiles,

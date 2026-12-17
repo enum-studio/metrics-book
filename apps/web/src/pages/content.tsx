@@ -582,7 +582,10 @@ function PageBody({
   // On screen the (?) beside the title opens with the subtitle. Paper, a slide
   // and a picture have nothing to open, so there it keeps its line.
   const folded = dashboard && print === null && previewIdentity === undefined;
-  const dates = pageDates(page);
+  const dates = pageDates(
+    sections.flatMap(({ blocks }) => blocks.map(({ block }) => block)),
+    waiting || guide || !parameter ? undefined : page,
+  );
   const title = guide ? (
     <>
       {eyebrow !== undefined && (
@@ -657,14 +660,12 @@ function PageBody({
           >
             <span hidden data-export-filters>
               {[
-                ...(dates !== undefined
-                  ? [dates]
-                  : [
-                      `${sentence(filters.period)}: ${filters.range.start} to ${filters.range.end}`,
-                      filters.comparison === null
-                        ? "No comparison"
-                        : `${sentence(filters.compare)}: ${filters.comparison.start} to ${filters.comparison.end}`,
-                    ]),
+                ...(dates ?? [
+                  `${sentence(filters.period)}: ${filters.range.start} to ${filters.range.end}`,
+                  filters.comparison === null
+                    ? "No comparison"
+                    : `${sentence(filters.compare)}: ${filters.comparison.start} to ${filters.comparison.end}`,
+                ]),
                 ...Object.entries(filters.dimensions)
                   .filter(([, values]) => values.length > 0)
                   .map(

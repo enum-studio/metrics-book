@@ -523,6 +523,8 @@ and add a line under Changes. Do not delete the row.
 | `pages.unknown_metric` | current |
 | `pages.unknown_page` | current |
 | `pages.unknown_record_type` | current |
+| `pages.waterfall_balance` | current |
+| `pages.waterfall_date` | current |
 | `pages.where_is_breakdown` | current |
 | `pages.where_value` | current |
 | `palette.categorical.chroma` | current |

@@ -92,12 +92,38 @@ const asText = (filter: FieldFilter) => ({
   ),
 });
 
+const MAX_ROWS = 50_000;
+
+/**
+ * The SDK asks for a page of rows in `input.pagination`; the api takes the
+ * first rows as `limit` and refuses the key. Only the first page is served:
+ * a later page would need a cursor the SDK does not carry.
+ */
+function firstRows(pagination: Request["input"]["pagination"]) {
+  if ((pagination?.page ?? 1) !== 1)
+    throw new DataAppError({
+      code: "bad_request",
+      scope: "user",
+      status: 400,
+      message:
+        "Paging past the first page is not supported. Export the rows instead.",
+    });
+  const size = pagination?.pageSize;
+  return size === undefined
+    ? MAX_ROWS
+    : Math.min(MAX_ROWS, Math.max(1, Math.floor(size)));
+}
+
 const run = (
   request: Pick<Request, "dataset" | "aql" | "input">,
   signal: AbortSignal,
   required?: QueryInput,
-) =>
-  retryQuery(
+) => {
+  const { pagination, ...input } = request.input as Request["input"] & {
+    pagination?: { page?: number; pageSize?: number };
+  };
+  const limit = firstRows(pagination);
+  return retryQuery(
     () =>
       read(
         api.POST("/api/v1/query", {
@@ -105,16 +131,16 @@ const run = (
           body: {
             dataset: request.dataset,
             aql: request.aql,
-            limit: 50_000,
+            limit,
             page_size: 1000,
             input: {
-              ...request.input,
+              ...input,
               conditions: [
-                ...request.input.conditions,
+                ...input.conditions,
                 ...(required?.conditions ?? []),
               ],
               filters: [
-                ...request.input.filters.map((filter) =>
+                ...input.filters.map((filter) =>
                   "or" in filter
                     ? {
                         ...filter,
@@ -133,6 +159,7 @@ const run = (
       ),
     signal,
   );
+};
 async function downloadCsv(id: string, signal: AbortSignal): Promise<Blob> {
   try {
     const { data, response } = await api.GET("/api/v1/query-results/{id}.csv", {

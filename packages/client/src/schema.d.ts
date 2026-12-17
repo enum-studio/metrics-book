@@ -12701,6 +12701,7 @@ export interface operations {
               summary: string;
             }[];
             name: string;
+            period_dimensions?: string[];
             relationships: {
               active: boolean;
               /** @enum {string} */
@@ -23504,6 +23505,7 @@ export interface operations {
                   }
                 | {
                     dataset: string;
+                    follows_period?: boolean;
                     label?: string;
                     metric: string;
                   }

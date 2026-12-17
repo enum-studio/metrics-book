@@ -1199,6 +1199,46 @@ function catalogService(
     );
   }
 
+  /** Dates the custom drawing would get from its listed metrics' exact detail reads. */
+  async function datasetPeriodDimensions(
+    db: Queryable,
+    allowed: CatalogVisibility,
+    name: string,
+    metrics: NodeRow[],
+    dimensions: NodeRow[],
+  ): Promise<string[] | undefined> {
+    const dates = new Set<string>();
+    for (const metric of metrics) {
+      if (
+        metric.id !== `metric:${name}.${metric.name}` ||
+        metric.id.length > 200 ||
+        !/^metric:[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*$/u.test(metric.id)
+      )
+        return undefined;
+      const attrs = metricNodeAttrs.safeParse(metric.attrs);
+      if (!attrs.success) return undefined;
+      // offeredValues filters breakdowns only. Its date is the declared value.
+      const date = attrs.data.values?.date;
+      if (date) dates.add(date);
+    }
+    if (dates.size === 0) return [];
+
+    // A visible metric may refer to a field its dataset does not list for this
+    // reader. Its date must also be visible, including its containing model.
+    const ids = new Set(
+      [...dates].map(
+        (date) => `dimension:${date.includes(".") ? date : `${name}.${date}`}`,
+      ),
+    );
+    const listed = new Set(dimensions.map((field) => field.id));
+    if (![...ids].every((id) => listed.has(id))) return undefined;
+    const { rows } = await db.query<{ id: string }>(
+      CATALOG_STATEMENTS.offeredFields,
+      [...allowed, [...ids]],
+    );
+    return rows.length === ids.size ? [...dates] : undefined;
+  }
+
   function readDataset(
     principal: Principal,
     name: string,
@@ -1446,7 +1486,17 @@ function catalogService(
             [row.id],
             served,
           );
+          const dates = truncated
+            ? undefined
+            : await datasetPeriodDimensions(
+                db,
+                allowed,
+                name,
+                metrics,
+                dimensions,
+              );
           const answer = datasetAnswer.parse({
+            ...(dates !== undefined && { period_dimensions: dates }),
             id: row.id,
             name: row.name,
             label: row.label,
