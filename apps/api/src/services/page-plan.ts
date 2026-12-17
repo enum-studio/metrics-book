@@ -84,6 +84,8 @@ export type PlannedPart = AskOrigin & {
 };
 
 export type PlannedQuery = {
+  /** The export scope grants this waterfall query its own period. */
+  exportWaterfall?: string[];
   requiresStoredResult?: true;
   dataset: string;
   aql: string;
@@ -94,6 +96,21 @@ export type PlannedQuery = {
   priority: number;
   parts: PlannedPart[];
 };
+
+/** Canonical query for one or more distinct measures on the same date and range. */
+export function periodScalarAql(
+  metrics: readonly string[],
+  date: string,
+  range: Range,
+): string {
+  const first = metrics[0];
+  if (!first) throw new Error("Expected at least one measure");
+  if (metrics.length === 1) return blockScalarAql(first, date, range);
+  const measures = metrics
+    .map((metric, i) => `m${String(i)}: ${metric}`)
+    .join(", ");
+  return `explore { measures { ${measures} } filters { ${rangeFilter(date, range)} } }`;
+}
 
 /** The exact query a lone scalar's block runs today. */
 const scalarAql = (ask: ScalarAsk) =>
@@ -114,6 +131,8 @@ export function planPage(
     maxQueries?: number;
     firstScreen?: number;
     deferKpiComparisons?: boolean;
+    /** A waterfall sharing a dataset can need a different date pin from other blocks. */
+    waterfall?: (ask: ScalarAsk) => boolean;
   },
 ): PlannedQuery[] {
   const firstScreen = options.firstScreen ?? FIRST_SCREEN_BLOCKS;
@@ -173,13 +192,27 @@ export function planPage(
       ask.input ?? null,
       ask.priority < firstScreen,
       options.ruled(ask.dataset) ? [ask.range.start, ask.range.end] : null,
+      options.waterfall?.(ask)
+        ? [ask.block, ask.range.start, ask.range.end]
+        : null,
     ]);
     const group = groups.get(key) ?? [];
     group.push(ask);
     groups.set(key, group);
   }
-  for (const group of groups.values())
-    planned.push(scalarQuery(group, options.ruled));
+  for (const group of groups.values()) {
+    const first = group[0];
+    if (!first || !options.waterfall?.(first)) {
+      planned.push(scalarQuery(group, options.ruled));
+      continue;
+    }
+    // One query for the visible measures sharing a block, field, range and
+    // filters. The export reader rebuilds its AQL from the grant before use.
+    planned.push({
+      ...scalarQuery(group, () => true),
+      exportWaterfall: [...new Set(group.map((ask) => ask.metric))],
+    });
+  }
   for (const group of seriesGroups.values())
     planned.push(...seriesQueries(group));
   planned.sort((a, b) => a.priority - b.priority);
@@ -225,7 +258,11 @@ function scalarQuery(
   if (ruled(first.dataset))
     return {
       ...base,
-      aql: `explore { measures { ${named.map(({ name, ask }) => `${name}: ${ask.metric}`).join(", ")} } filters { ${rangeFilter(first.date, first.range)} } }`,
+      aql: periodScalarAql(
+        named.map(({ ask }) => ask.metric),
+        first.date,
+        first.range,
+      ),
       parts,
     };
   const span = {

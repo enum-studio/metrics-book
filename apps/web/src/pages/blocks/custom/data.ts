@@ -121,14 +121,17 @@ export const customDataQuery = (
             // Its script sets its own days (`period: false`).
             if (inputs.period === false)
               return { name, dataset: reportDataset(dataset), conditions: [] };
-            const metrics = await Promise.all(
-              dataset.metrics.map((metric) =>
-                client.query(metricQuery(name, metric.name)),
-              ),
-            );
-            const dates = [
+            // Older catalogs, or a dataset whose dates cannot safely be summarized,
+            // resolve the dates through the caller's individual metric reads.
+            const dates = dataset.period_dimensions ?? [
               ...new Set(
-                metrics.flatMap((metric) =>
+                (
+                  await Promise.all(
+                    dataset.metrics.map((metric) =>
+                      client.query(metricQuery(name, metric.name)),
+                    ),
+                  )
+                ).flatMap((metric) =>
                   metric.values?.date ? [metric.values.date] : [],
                 ),
               ),

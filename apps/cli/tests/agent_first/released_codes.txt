@@ -422,6 +422,8 @@ pages.unknown_icon
 pages.unknown_metric
 pages.unknown_page
 pages.unknown_record_type
+pages.waterfall_balance
+pages.waterfall_date
 pages.where_is_breakdown
 pages.where_value
 palette.categorical.chroma

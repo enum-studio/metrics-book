@@ -680,6 +680,11 @@ export function createPageExports(deps: {
               ...(applied.comparison ? [applied.comparison] : []),
             ],
             trendReads,
+            {
+              range: applied.range,
+              comparison: applied.comparison,
+              today: referenceDate,
+            },
           )),
         );
         const metricCatalog = deps.metricCatalog;

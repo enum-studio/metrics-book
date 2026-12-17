@@ -388,7 +388,12 @@ export const HEADER_BLOCK = "header";
 /** One fact of an entity page's header: a dimension of the entity, or a metric read for it. */
 export type HeaderFact =
   | { dimension: string; label?: string }
-  | { metric: string; dataset: string; label?: string };
+  | {
+      metric: string;
+      dataset: string;
+      label?: string;
+      follows_period?: boolean;
+    };
 
 /** An entity page's `header`: one dimension drawn as a chip, and the facts beside it. */
 export type PageHeader = {
@@ -1055,26 +1060,55 @@ export const tableDatesText = (
       ? "Rows from all dates"
       : undefined;
 
-/**
- * The dates a heading names where nothing on the page follows the period, so
- * one that named a period would be untrue: `mb build` then leaves the filter
- * out. Only its script knows the days a drawing sets. Undefined on a page
- * that follows the period.
- */
-export const pageDates = (page: {
-  filter_definitions?: readonly { kind: string }[] | undefined;
-  sections: readonly {
-    blocks: readonly Readonly<Record<string, unknown>>[];
-  }[];
-}): string | undefined => {
-  if (page.filter_definitions?.some(({ kind }) => kind === "period") === true)
+// These built-in blocks show no figure of the selected period. A script
+// drawing any of them still receives the period, as it does for a table.
+const UNDATED_BLOCKS = new Set(["glossary", "naming", "prose", "records"]);
+
+function blockDates(block: Readonly<Record<string, unknown>>) {
+  const entry = Object.entries(block)[0];
+  if (entry === undefined) return undefined;
+  const [kind, inputs] = entry;
+  if (isRecord(inputs)) {
+    if (
+      kind === "custom" &&
+      (inputs.period === false || inputs.dates === "own")
+    )
+      return "drawing";
+    if (drawnByScript(inputs)) return "period";
+    if (kind === "table" && inputs.dates === "all") return "all";
+  }
+  return UNDATED_BLOCKS.has(kind) ? undefined : "period";
+}
+
+/** The date line for the blocks in this output. Undefined uses the page's
+ * period and comparison; an empty list omits the line. */
+export const pageDates = (
+  shown: readonly Readonly<Record<string, unknown>>[],
+  page?: {
+    header?: PageHeader | undefined;
+    filters: readonly string[];
+    filter_definitions?: readonly { kind: string; name: string }[] | undefined;
+  },
+): readonly string[] | undefined => {
+  // An excluded block can keep the selector visible for another format.
+  // Only older catalogs need the selector as a fallback for a header metric.
+  if (
+    page?.header?.facts.some(
+      (fact) =>
+        "metric" in fact &&
+        (fact.follows_period ??
+          page.filter_definitions?.some(
+            ({ kind, name }) =>
+              kind === "period" && page.filters.includes(name),
+          )),
+    )
+  )
     return undefined;
-  const blocks = page.sections.flatMap((section) => section.blocks);
-  if (blocks.some(({ custom }) => isRecord(custom) && custom.dates === "own"))
-    return "Dates shown in the drawing";
-  return blocks.some(({ table }) => isRecord(table) && table.dates === "all")
-    ? "All dates"
-    : undefined;
+  const dates = new Set(shown.map(blockDates));
+  if (dates.has("period")) return undefined;
+  if (dates.has("drawing")) return ["Dates shown in the drawing"];
+  if (dates.has("all")) return ["All dates"];
+  return [];
 };
 
 export type TableField = {

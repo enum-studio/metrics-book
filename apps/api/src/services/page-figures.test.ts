@@ -202,3 +202,35 @@ it("keeps only the whole metrics of a page whose limited figures cannot be decid
     ],
   ]);
 });
+
+it("withholds a whole waterfall when one summed term filters a protected dimension", async () => {
+  const block = {
+    waterfall: {
+      count: whole,
+      steps: [{ label: "Shipments", terms: [whole, closed] }],
+    },
+  };
+  const pages = [{ blocks: [block] }];
+  tags.set("customers.email", carries(["pii"]));
+  expect((await readAs(false, pages)).sections).toEqual([]);
+  expect((await readAs(true, pages)).sections).toEqual(pages);
+  expect(wholeFigures([pages])).toEqual([[]]);
+});
+
+it("drops an invalid waterfall even when it is the only block with a protected filter", async () => {
+  const block = {
+    waterfall: {
+      count: whole,
+      steps: [{ label: "Orders", terms: [closed, { ...whole, metric: " " }] }],
+    },
+  };
+  const pages = [{ blocks: [block] }];
+  expect((await readAs(false, pages)).sections).toEqual([]);
+  expect(wholeFigures([pages])).toEqual([[]]);
+  expect(read).not.toHaveBeenCalled();
+  tags.set("orders.channel", carries([]));
+  const allowed = { kpi_tiles: { metrics: [open] } };
+  expect((await readAs(true, [{ blocks: [block, allowed] }])).sections).toEqual(
+    [{ blocks: [allowed] }],
+  );
+});

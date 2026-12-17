@@ -43,7 +43,11 @@ import {
   type OwnAsk,
   type PlannedQuery,
 } from "./page-plan.js";
-import { exportedSections, exportScoped } from "./page-read-export.js";
+import {
+  exportedSections,
+  exportScoped,
+  waterfallExportPlan,
+} from "./page-read-export.js";
 import { inPool, priorityGate } from "./priority-gate.js";
 import type { PageAnswer } from "./pages.js";
 import {
@@ -437,6 +441,7 @@ export function createPageRead(deps: Deps) {
     } = await pageAsks(
       {
         sections,
+        today,
         filters,
         figures: figureRanges(filters, page.filters.length > 0, today),
         parameter:
@@ -479,11 +484,17 @@ export function createPageRead(deps: Deps) {
       input.defer_kpi_comparison_series === true &&
       (principal.kind === "person" || options.interactive === true) &&
       principal.page_export === undefined;
+    const scope = principal.page_export;
     const plan = planPage(asks, {
+      ...(scope && {
+        waterfall: waterfallExportPlan(scope, [
+          filters.range,
+          filters.comparison,
+        ]),
+      }),
       deferKpiComparisons,
       ruled: (dataset) => (deps.datasets.rowRules?.(dataset) ?? []).length > 0,
     });
-    const scope = principal.page_export;
     if (scope === undefined) {
       const deferred: DeferredSeries[] = [];
       const eager = asks.filter((ask) => {
@@ -815,6 +826,9 @@ export function createPageRead(deps: Deps) {
             },
             {
               requestId,
+              ...(query.exportWaterfall && {
+                boundByExport: { waterfall: query.exportWaterfall },
+              }),
               responseSignal: AbortSignal.any([child.signal, signal]),
               prepaid,
               okWritten: (commit) => {

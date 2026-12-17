@@ -22731,6 +22731,13 @@
                     "name": {
                       "type": "string"
                     },
+                    "period_dimensions": {
+                      "items": {
+                        "pattern": "^[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)?$",
+                        "type": "string"
+                      },
+                      "type": "array"
+                    },
                     "relationships": {
                       "items": {
                         "additionalProperties": false,
@@ -43574,6 +43581,9 @@
                                 "properties": {
                                   "dataset": {
                                     "type": "string"
+                                  },
+                                  "follows_period": {
+                                    "type": "boolean"
                                   },
                                   "label": {
                                     "type": "string"
