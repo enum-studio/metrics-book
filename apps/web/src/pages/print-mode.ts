@@ -1,3 +1,4 @@
+import { dateTimeFormat } from "@metrics-book/charts";
 import {
   createContext,
   use,
@@ -94,10 +95,15 @@ export function issuedOn(now: Date, locale: string) {
  * November 2026", "1 October – 30 November 2026". Days are read as UTC dates, as
  * the page's filters write them; a single day is one date.
  */
-export function periodText(start: string, end: string, locale: string) {
-  const format = new Intl.DateTimeFormat(locale, {
+export function periodText(
+  start: string,
+  end: string,
+  locale: string,
+  month: "long" | "short" = "long",
+) {
+  const format = dateTimeFormat(locale, {
     day: "numeric",
-    month: "long",
+    month,
     year: "numeric",
     timeZone: "UTC",
   });

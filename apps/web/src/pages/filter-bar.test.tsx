@@ -295,7 +295,9 @@ it("opens on a dimension's default, clears it to a link that stays clear, and re
   });
   expect(bar().querySelector("[data-filter='country']")).toBeNull();
   expect(router.state.location.searchStr).toBe("?country=");
-  expect(bar().lastElementChild).toBe(button("Reset filters"));
+  expect([...bar().querySelectorAll("button")].at(-1)).toBe(
+    button("Reset filters"),
+  );
   await act(async () => {
     button("Reset filters")?.click();
     await router.invalidate();

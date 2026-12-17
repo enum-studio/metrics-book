@@ -1,4 +1,3 @@
-import { dateTimeFormat } from "@metrics-book/charts";
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { Check, ChevronDown, ListFilter, Plus, X } from "lucide-react";
@@ -29,6 +28,7 @@ import {
   type PageFilters,
   type ShellFilter,
 } from "./filters";
+import { periodText } from "./print-mode";
 
 /**
  * Another part of the app drives the bar without importing it (the command
@@ -577,14 +577,17 @@ function compareOn(filter: ShellFilter): string {
 function useStuck(
   sentinel: RefObject<HTMLDivElement | null>,
   bar: RefObject<HTMLFieldSetElement | null>,
+  aboveHeading: boolean,
 ) {
   const [stuck, setStuck] = useState(false);
+  const [headingPast, setHeadingPast] = useState(false);
   useEffect(() => {
     const mark = sentinel.current;
     const element = bar.current;
     if (
       mark === null ||
       element === null ||
+      typeof ResizeObserver === "undefined" ||
       typeof IntersectionObserver === "undefined"
     )
       return;
@@ -596,7 +599,10 @@ function useStuck(
     let timer: ReturnType<typeof setTimeout> | undefined;
     const frame = requestAnimationFrame(() => {
       timer = setTimeout(() => {
-        stop = watchStuck(mark, element, setStuck);
+        const heading = aboveHeading
+          ? element.closest(".page-controls")?.nextElementSibling
+          : null;
+        stop = watchStuck(mark, element, setStuck, heading, setHeadingPast);
       });
     });
     return () => {
@@ -604,87 +610,68 @@ function useStuck(
       clearTimeout(timer);
       stop?.();
     };
-  }, [sentinel, bar]);
-  return stuck;
+  }, [sentinel, bar, aboveHeading]);
+  return { stuck, headingPast };
 }
 
-/** Tells `setStuck` whether the bar sticks under the top; returns its stop. */
+/** The shadow starts at the top of the strip. Its title waits for the heading to pass the bottom. */
 function watchStuck(
   mark: HTMLDivElement,
   element: HTMLFieldSetElement,
   setStuck: (stuck: boolean) => void,
+  heading: Element | null | undefined,
+  setHeadingPast: (past: boolean) => void,
 ) {
-  const top = Math.ceil(Number.parseFloat(getComputedStyle(element).top)) || 0;
-  const observer = new IntersectionObserver(
-    ([entry]) => {
-      if (entry !== undefined)
-        setStuck(
-          getComputedStyle(element).position === "sticky" &&
-            !entry.isIntersecting &&
-            entry.boundingClientRect.top <= top + 1,
-        );
-    },
-    { rootMargin: `${String(-top - 1)}px 0px 0px 0px`, threshold: 0 },
-  );
-  observer.observe(mark);
-  // A resize across `sm` turns sticky on or off without the mark crossing the
-  // line, so the observer stays quiet: decide again from where things are.
-  const resized = () => {
-    const edge = mark.getBoundingClientRect();
-    setStuck(
-      getComputedStyle(element).position === "sticky" &&
-        edge.bottom <= top + 1 &&
-        edge.top <= top + 1,
-    );
-  };
-  window.addEventListener("resize", resized);
-  return () => {
-    observer.disconnect();
-    window.removeEventListener("resize", resized);
-  };
-}
-
-/** The sticky strip names the dashboard once its heading has passed behind it. */
-function useHeadingPast(
-  bar: RefObject<HTMLFieldSetElement | null>,
-  aboveHeading: boolean,
-) {
-  const [past, setPast] = useState(false);
-  useEffect(() => {
-    if (
-      !aboveHeading ||
-      typeof ResizeObserver === "undefined" ||
-      typeof IntersectionObserver === "undefined"
-    )
+  let shadow: IntersectionObserver | undefined;
+  let title: IntersectionObserver | undefined;
+  const watch = () => {
+    shadow?.disconnect();
+    title?.disconnect();
+    const style = getComputedStyle(element);
+    if (style.position !== "sticky") {
+      setStuck(false);
+      setHeadingPast(false);
       return;
-    const element = bar.current;
-    const heading = element?.closest(".page-controls")?.nextElementSibling;
-    if (!element || !heading?.matches("[data-dashboard-heading]")) return;
-
-    let observer: IntersectionObserver | undefined;
-    // The strip may wrap when its filters or the window width change.
-    const size = new ResizeObserver(() => {
-      observer?.disconnect();
-      const top = Number.parseFloat(getComputedStyle(element).top) || 0;
-      const edge = top + element.offsetHeight;
-      observer = new IntersectionObserver(
-        () => {
-          setPast(
-            heading.getBoundingClientRect().bottom <=
-              element.getBoundingClientRect().bottom,
+    }
+    const top = Math.ceil(Number.parseFloat(style.top)) || 0;
+    shadow = new IntersectionObserver(
+      ([entry]) => {
+        if (entry !== undefined)
+          setStuck(
+            !entry.isIntersecting && entry.boundingClientRect.top <= top + 1,
           );
-        },
-        { rootMargin: `${String(-edge)}px 0px 0px 0px` },
-      );
-      observer.observe(heading);
-    });
-    size.observe(element);
-    return () => {
-      size.disconnect();
-      observer?.disconnect();
-    };
-  }, [bar, aboveHeading]);
-  return past;
+      },
+      { rootMargin: `${String(-top - 1)}px 0px 0px 0px` },
+    );
+    shadow.observe(mark);
+    if (!heading?.matches("[data-dashboard-heading]")) return;
+    const edge = top + element.offsetHeight;
+    title = new IntersectionObserver(
+      ([entry]) => {
+        if (entry !== undefined)
+          setHeadingPast(
+            !entry.isIntersecting && entry.boundingClientRect.bottom <= edge,
+          );
+      },
+      { rootMargin: `${String(-edge)}px 0px 0px 0px` },
+    );
+    title.observe(heading);
+  };
+
+  // Filters can wrap. The viewing banner can move both edges without
+  // changing the strip's size, and a breakpoint can turn sticky off.
+  const size = new ResizeObserver(watch);
+  size.observe(element);
+  const banner = new MutationObserver(watch);
+  banner.observe(document.documentElement, { attributeFilter: ["class"] });
+  window.addEventListener("resize", watch);
+  return () => {
+    window.removeEventListener("resize", watch);
+    banner.disconnect();
+    size.disconnect();
+    shadow?.disconnect();
+    title?.disconnect();
+  };
 }
 
 /**
@@ -702,7 +689,7 @@ function ClearFiltersButton({
   return (
     <button
       type="button"
-      className="filter-clear inline-flex min-h-8 shrink-0 cursor-pointer items-center border-0 bg-transparent px-2 text-meta text-ink-secondary underline decoration-border underline-offset-3 hover:text-ink pointer-coarse:min-h-(--tap)"
+      className="inline-flex min-h-8 shrink-0 cursor-pointer items-center border-0 bg-transparent px-2 text-meta text-ink-secondary underline decoration-border underline-offset-3 hover:text-ink pointer-coarse:min-h-(--tap)"
       onClick={clear}
     >
       {resets ? "Reset filters" : "Clear filters"}
@@ -755,8 +742,7 @@ export function FilterBar({
   const [menu, setMenu] = useState<Menu>(null);
   const sentinel = useRef<HTMLDivElement>(null);
   const bar = useRef<HTMLFieldSetElement>(null);
-  const stuck = useStuck(sentinel, bar);
-  const headingPast = useHeadingPast(bar, aboveHeading);
+  const { stuck, headingPast } = useStuck(sentinel, bar, aboveHeading);
   const listed = filters.filter((filter) => page.filters.includes(filter.name));
   const shown = [
     ...listed.filter((filter) => filter.needed !== undefined),
@@ -784,14 +770,11 @@ export function FilterBar({
     brand !== undefined &&
     compare !== undefined &&
     values.comparison !== null
-      ? dateTimeFormat(brand.locale, {
-          day: "numeric",
-          month: "short",
-          year: "numeric",
-          timeZone: "UTC",
-        }).formatRange(
-          new Date(`${values.comparison.start}T00:00:00Z`),
-          new Date(`${values.comparison.end}T00:00:00Z`),
+      ? periodText(
+          values.comparison.start,
+          values.comparison.end,
+          brand.locale,
+          "short",
         )
       : undefined;
 
@@ -930,10 +913,12 @@ export function FilterBar({
         )}
         {!aboveHeading && reset}
         {views}
-        {trailing !== undefined && (
-          <span className="ml-auto flex min-w-0 items-center">{trailing}</span>
+        {(trailing !== undefined || (aboveHeading && clear !== undefined)) && (
+          <span className="ms-auto flex min-w-0 items-center gap-2">
+            {trailing}
+            {aboveHeading && reset}
+          </span>
         )}
-        {aboveHeading && reset}
       </fieldset>
     </>
   );

@@ -34,10 +34,6 @@
     padding-inline: var(--sheet-pad-x);
     margin-block-end: var(--space-4);
   }
-
-  [data-dashboard-filters] > .filter-clear {
-    margin-inline-start: auto;
-  }
 }
 
 /* The section's blocks, not the section, are the tiles' size container: size

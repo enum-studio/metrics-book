@@ -394,6 +394,47 @@ it("leaves the same block on an ordinary page a box of its own height", async ()
   await page.close();
 }, 60_000);
 
+it("keeps freshness beside Clear filters and names the dashboard once its title is covered", async () => {
+  const { page } = await open([1280, 640], "box&set");
+  const bar = page.locator("[data-dashboard-filters]");
+  const fresh = await bar.locator("[data-fresh]").boundingBox();
+  const clear = await bar
+    .getByRole("button", { name: "Clear filters" })
+    .boundingBox();
+  if (!fresh || !clear) throw new Error("Missing freshness or Clear filters");
+  const gap = await bar.evaluate((node) =>
+    Number.parseFloat(getComputedStyle(node).columnGap),
+  );
+  expect(clear.x - fresh.x - fresh.width).toBeCloseTo(gap, 0);
+  expect(Math.abs(clear.y - fresh.y)).toBeLessThan(3);
+
+  // Leave the bottom of the heading visible. The banner changes the sticky
+  // offset without resizing the strip or moving the scroll position.
+  await bar.evaluate((node) => {
+    const heading = document.querySelector("[data-dashboard-heading]");
+    if (!heading) throw new Error("Missing dashboard heading");
+    window.scrollBy(
+      0,
+      heading.getBoundingClientRect().bottom -
+        node.getBoundingClientRect().height -
+        16,
+    );
+  });
+  await page.locator("[data-dashboard-filters][data-stuck]").waitFor();
+  const title = bar.locator(".filter-bar-title");
+  expect(await title.isVisible()).toBe(false);
+  await page.evaluate(() => {
+    document.documentElement.classList.add("viewing-as");
+  });
+  await title.waitFor();
+  expect(await title.textContent()).toBe("Products");
+  await page.evaluate(() => {
+    document.documentElement.classList.remove("viewing-as");
+  });
+  await title.waitFor({ state: "hidden" });
+  await page.close();
+}, 60_000);
+
 /** The header's answers, as the page read sends them. */
 const answered = (fields: string[], record: string[], more = {}) => ({
   result_id: null,
