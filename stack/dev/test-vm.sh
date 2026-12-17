@@ -887,6 +887,7 @@ run() {
   mkdir -p "$results"
   run_status=1
   pid_file=$results/pid
+  run_mark=
   exec_pid=
   disk_before="0 0 0"
   disk_after="0 0 0"
@@ -924,9 +925,11 @@ run() {
     fi
   fi
 
-  # The command writes its pid, so an interrupt here stops it in the
-  # container too: docker exec does not pass a signal on.
-  local passed=()
+  # The command writes its pid and carries the run's mark, so an interrupt
+  # here stops it and everything it started in the container too: docker
+  # exec does not pass a signal on (stop_run).
+  run_mark=${results#"$checkouts"/results/}-$$
+  local passed=(--env "MB_TEST_RUN=$run_mark")
   if [ -n "${MB_CHECK_CPUS:-}" ]; then
     passed+=(--env "MB_CHECK_CPUS=$MB_CHECK_CPUS")
   fi
@@ -970,7 +973,9 @@ stop_run() {
   trap '' PIPE
   trap - INT TERM HUP
   if [ -n "$exec_pid" ]; then
-    docker exec "$container" bash -c 'kill -TERM "$(cat "$1")"' stop "$pid_file" 2> /dev/null || true
+    # Root, so it reaches processes a test started as another user.
+    docker exec --user 0 "$container" "$tools/stack/dev/stop-run.sh" "$run_mark" "$pid_file" ||
+      say "some of the run's processes outlived SIGKILL; read docker exec $container ps -ef"
     wait "$exec_pid" || run_status=$?
     exec_pid=
   fi

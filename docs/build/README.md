@@ -717,7 +717,8 @@ A fetch that starts after the quiet window is not waited for.
 
 - Read `docs/decisions/release.md` before packaging or deployment changes.
   `apps/cli/scripts/release.py` prepares the changelog before the tag;
-  `release_dry_run.py` proves local packaging without publishing. The first
+  `release_dry_run.py` proves local packaging without publishing and runs
+  no test suite unless given `--heavy`. The first
   public release has not shipped. Tag-only signing and publishing run first at
   that release.
 - `mb upgrade` changes managed files in a reviewed project pull request.

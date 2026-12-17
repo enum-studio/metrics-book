@@ -42,11 +42,16 @@ def change_base(git: Callable[..., str]) -> str:
     merge base of its parents. Git does not record which parent was main, and a
     phase that merged main before main fast-forwarded to it has main second, so
     both sides count. A squash merge's base is its one parent; a root commit's
-    is the empty tree. A shallow checkout fails, since its missing history would
-    select nothing.
+    is the empty tree. So is a repository with no commit yet, such as a project
+    `mb init` made without a Git identity to commit as: every file is new. A
+    shallow checkout fails, since its missing history would select nothing.
     """
     if git("for-each-ref", "--format=%(refname)", NAMED_BASE).strip():
         return git("rev-parse", "--verify", f"{NAMED_BASE}^{{commit}}").strip()
+    try:
+        git("rev-parse", "--verify", "--quiet", "HEAD^{commit}")
+    except ChangesError:
+        return git("hash-object", "-t", "tree", "/dev/null").strip()
     on_main = (
         not git("branch", "--show-current").strip()
         and git(

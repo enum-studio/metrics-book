@@ -158,6 +158,23 @@ def test_a_detached_root_commit_landed_every_file(
     assert changed_files(repository.root) == [Path("README.md")]
 
 
+def test_a_repository_with_no_commit_yet_changed_every_file(
+    tmp_path: Path,
+) -> None:
+    # mb init leaves its project so when Git has no identity to commit as.
+    repository = Repository(tmp_path)
+    repository.write("stack.yml")
+    repository.write("transform/dbt_project.yml")
+    repository.write("staged.py")
+    repository.git("add", "staged.py")
+
+    assert sorted(changed_files(tmp_path)) == [
+        Path("stack.yml"),
+        Path("staged.py"),
+        Path("transform/dbt_project.yml"),
+    ]
+
+
 def test_a_shallow_detached_run_fails_instead_of_selecting_nothing(
     repository: Repository, tmp_path_factory: pytest.TempPathFactory
 ) -> None:

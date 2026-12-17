@@ -290,8 +290,13 @@ sets another limit, a whole number from 1 to 60. On the limit the run stops as a
 killed run does, its clone, containers and results cleaned and kept as usual, and
 exits 124 with a message naming the limit and `--minutes`; `summary.json` has
 `timed_out` and `limit_minutes`. `--exclusive` proofs obey it too. `full` and
-`release` have no limit. Ctrl-C
-stops the run in the container too. Two runs of one commit do not overlap:
+`release` have no limit. Ctrl-C, a kill or a lost ssh session
+stops the run in the container too: `stop-run.sh` sends SIGTERM to every
+process the command started, found by its process tree and by the run's mark
+`MB_TEST_RUN` in their environment, so an orphaned `mb check` or pytest child
+goes too, and SIGKILL to what is left after 30 seconds. The reaper then removes
+their containers. A SIGKILL to `test-vm.sh` itself still leaves the run going.
+Two runs of one commit do not overlap:
 the second refuses while `/srv/checkouts/$SHA.lock` is held.
 
 Runs share the VM through slots, one for every 5 CPUs and 15 GiB Docker has

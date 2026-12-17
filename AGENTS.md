@@ -193,7 +193,8 @@ standards win. Skills are installed by `mb skills sync` at the SHAs in
 ## Where things go
 
 - A command: one module in `apps/cli/src/metrics_book/commands/`.
-- A release: `apps/cli/scripts/release.py`; local proof: `release_dry_run.py`.
+- A release: `apps/cli/scripts/release.py`; local proof: `release_dry_run.py`,
+  build only (`--heavy` adds the full suites).
 - Deployment checks: `mb verify-baseline` before merge, `mb verify` after deploy.
 - Host setup: a person runs `mb secrets provision`, `mb host-metrics` and
   `mb sizing apply`.

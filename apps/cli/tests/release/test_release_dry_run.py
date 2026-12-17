@@ -57,6 +57,24 @@ def test_installed_project_check_must_succeed(
         assert "private diagnostic" not in json.dumps(error.value.result)
 
 
+@pytest.mark.parametrize("heavy", [False, True])
+def test_dry_run_runs_the_heavy_proofs_only_when_asked(
+    release_dry_run, monkeypatch: pytest.MonkeyPatch, heavy: bool
+) -> None:
+    proved: list[Path] = []
+    monkeypatch.setattr(release_dry_run, "verify_heavy_proofs", proved.append)
+
+    def stop(argv: list[str], **_: object) -> str:
+        raise release_dry_run.DryRunError("stop", "command", argv, "", "")
+
+    monkeypatch.setattr(release_dry_run, "run", stop)
+    with pytest.raises(release_dry_run.DryRunError) as error:
+        release_dry_run.dry_run("1.2.3", True, False, [], heavy=heavy)
+    # Building starts at once: the first command is the commit to label.
+    assert error.value.result["value"] == ["git", "rev-parse", "HEAD"]
+    assert proved == ([release_dry_run.ROOT] if heavy else [])
+
+
 def test_npm_packages_pack_both_tarballs_at_the_release_version(
     tmp_path: Path, release_dry_run
 ) -> None:

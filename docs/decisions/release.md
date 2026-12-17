@@ -7,10 +7,16 @@ It runs `uv run --frozen mb check --all --json`, then `uv run --frozen pytest st
 Both use `release_proof_environment()` with `MB_TEST_ROTATION=all`,
 `MB_WARNING_SWEEP=full` and `MB_E2E_UPGRADES=full`. Runner, CLI, monitoring,
 stack, api, web and e2e suites inherit that environment. JSON reports
-`full_test_rotation: true`. `release_dry_run.py` calls the same gate before packaging.
+`full_test_rotation: true`.
 `release_proof_environment` has one caller, `release.py`'s `verify_heavy_proofs`.
 GitHub Actions runs the release check set first (`release-checks.yml`: ruff, mypy and the fast suite for Python, then ESLint, the type checks and the API unit tests), then `check-tag`, builds and publishes. Every job that builds or publishes needs it, so a red check set publishes nothing. A maintainer can run it by hand before tagging. The full suite stays on the test VM. Pull requests and pushes to main get only the light gate in `ci.yml`, which finishes in under a minute because the owner pays for Actions minutes.
 E2e runs outside `mb check` because the full release proof can exceed its deliberate 1,800 second deadline. The ordinary check deadline stays unchanged.
+
+## A light dry run
+
+**`release_dry_run.py` builds and checks the release and runs no test suite.** It proves the registry, the builder, both images with their attestations and signatures, the wheel and sdist with `mb check` in a new project, both npm packages and the docs archive. Its `--heavy` flag first runs `verify_heavy_proofs`, as `release.py verify` does. On 17 December 2026 the 0.5.19 dry run spent over 40 minutes in `mb check --all` and the end-to-end suite before building anything, and Martin ruled full suites out of a release: a release gets the targeted VM runs this file names, and the build-only dry run took under 8 minutes on the test VM.
+
+Stops being right when a full suite runs before every tag.
 
 ## The incremental sequence before each release
 

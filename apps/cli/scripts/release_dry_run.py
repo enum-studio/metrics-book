@@ -7,6 +7,10 @@ and every requested platform. The wheel and the sdist are installed in throwaway
 venvs, both npm packages are packed and their tarballs' files, version and
 manifest checked, and the docs archive is made. Nothing leaves this machine.
 
+It builds and checks the release and runs no test suite: `--heavy` first runs
+`release.py verify`'s full proofs, `mb check --all` and the end-to-end suite,
+which take hours and belong on the test VM.
+
 Run it with the same cosign version the workflow installs. Keyless signing, the
 GHCR push, the PyPI and npm trusted publishers, the first publish of each npm
 package, npm provenance, `gh release create`, arm64 runner time and an
@@ -20,6 +24,7 @@ import json
 import os
 import platform
 import shutil
+import signal
 import subprocess
 import sys
 import tarfile
@@ -561,9 +566,15 @@ def verify_heavy_proofs(root: Path) -> None:
 
 
 def dry_run(
-    version: str, native_only: bool, keep: bool, cleanup_failed: list[dict[str, Any]]
+    version: str,
+    native_only: bool,
+    keep: bool,
+    cleanup_failed: list[dict[str, Any]],
+    *,
+    heavy: bool = False,
 ) -> dict[str, Any]:
-    verify_heavy_proofs(ROOT)
+    if heavy:
+        verify_heavy_proofs(ROOT)
     steps: list[dict[str, Any]] = []
     native = native_platform()
     platforms = [native] if native_only else ["linux/amd64", "linux/arm64"]
@@ -610,6 +621,7 @@ def dry_run(
         ok=True,
         command="release-dry-run",
         version=version,
+        heavy_proofs=heavy,
         platforms=platforms,
         commit=commit,
         seconds=round(time.monotonic() - started, 1),
@@ -633,12 +645,23 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--version", required=True)
     parser.add_argument("--native-only", action="store_true")
     parser.add_argument("--keep", action="store_true")
+    parser.add_argument(
+        "--heavy",
+        action="store_true",
+        help="Run mb check --all and the end-to-end suite before building.",
+    )
     parser.add_argument("--json", action="store_true")
     options = parser.parse_args(argv)
+    # A stopped dry run still removes its registry and builder (dry_run's finally).
+    signal.signal(signal.SIGTERM, signal.default_int_handler)
     cleanup_failed: list[dict[str, Any]] = []
     try:
         result = dry_run(
-            options.version, options.native_only, options.keep, cleanup_failed
+            options.version,
+            options.native_only,
+            options.keep,
+            cleanup_failed,
+            heavy=options.heavy,
         )
     except DryRunError as error:
         result = error.result
