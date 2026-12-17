@@ -362,6 +362,7 @@ export default function PageScreen() {
           filters={page.data.filters}
           needed={needed}
           choices={drawnChoices}
+          sections={page.data.sections}
         />
       )}
       {bar}

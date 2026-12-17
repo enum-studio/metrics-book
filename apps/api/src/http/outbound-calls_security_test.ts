@@ -109,6 +109,7 @@ const FILE_IMPORTS = new Set(
     ["@metrics-book/charts/page-filters", "services/page-markdown.ts", "tableSplitKeys"],
     ["@metrics-book/charts/page-filters", "services/page-markdown.ts", "tableSplitsOf"],
     ["@metrics-book/charts/page-filters", "services/page-metric-names.ts", "tableSplitsOf"],
+    ["@metrics-book/charts/page-filters", "services/pages.ts", "tableSplitKeys"],
     ["@metrics-book/charts/page-filters", "services/pages.ts", "tableSplitsOf"],
     ["@metrics-book/charts/page-filters", "services/pages.ts", "withTableSplit"],
     ["@metrics-book/charts/page-filters", "packages/charts/src/page-queries.ts", "tableSplitsOf"],
@@ -193,7 +194,7 @@ const FILE_IMPORTS = new Set(
     // A table of several datasets: each joins or sorts rows already read, or
     // builds AQL text; TableJoinError is the refusal a join gives.
     ["@metrics-book/charts/page-queries", "services/page-markdown.ts", "joinTableRows"],
-    ["@metrics-book/charts/page-queries", "services/page-markdown.ts", "refuseSharedKeyMask"],
+    ["@metrics-book/charts/page-queries", "services/page-markdown.ts", "checkTableJoinKeys"],
     ["@metrics-book/charts/page-queries", "services/page-markdown.ts", "tableColumnsQuery"],
     ["@metrics-book/charts/page-queries", "services/page-markdown.ts", "TableJoinError"],
     ["@metrics-book/charts/page-queries", "services/page-markdown.ts", "tableParts"],
@@ -211,7 +212,8 @@ const FILE_IMPORTS = new Set(
     // reads, adds to or sorts rows already read.
     ["@metrics-book/charts/page-queries", "services/page-asks.ts", "tableComparison"],
     ["@metrics-book/charts/page-queries", "services/page-markdown.ts", "tableComparison"],
-    ["@metrics-book/charts/page-queries", "services/page-markdown.ts", "tableLostRows"],
+    ["@metrics-book/charts/page-queries", "services/page-markdown.ts", "tableRowUnion"],
+    ["@metrics-book/charts/page-queries", "services/page-markdown.ts", "unappliedTableSplit"],
     ["@metrics-book/charts/page-queries", "services/page-markdown.ts", "tableTotalChanges"],
     ["@metrics-book/charts/page-queries", "services/page-markdown.ts", "withTableChanges"],
     ["@metrics-book/charts/page-queries", "services/page-markdown.ts", "orderTableRows"],

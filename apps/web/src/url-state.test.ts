@@ -156,6 +156,9 @@ it("leaves a chart's own choices on the page they were made on", () => {
       period: "last_month",
       "trend.net_sales.grain": "week",
       "trend.0.1.view": "table",
+      "table.orders.country.by": "orders.campaign",
+      "table.0.1.search": "country",
+      "table.0.1.sort": "cost",
     }),
   ).toEqual({ period: "last_month" });
 });

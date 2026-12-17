@@ -66,6 +66,7 @@ from metrics_book.semantic_rules.rules import (
     markdown_tokens,
     metric_links,
 )
+from metrics_book.semantic_rules.table_breakdowns import TableBreakdowns
 from metrics_book.semantic_rules.terms import Document, invalid_yaml, read_document
 from metrics_book.templates.library import MANIFEST
 
@@ -249,6 +250,7 @@ def check_pages(
     used_scripts: set[str] = set()
     pages = {p.relative_to(home / "pages").with_suffix("").as_posix() for p in paths}
     metrics = {f.name for b in blocks for f in b.fields if f.kind == "metric"}
+    table_breakdowns = TableBreakdowns(blocks)
     metric_datasets: dict[str, set[str]] = {}
     for block in blocks:
         if block.kind == "dataset":
@@ -829,6 +831,33 @@ def check_pages(
                 at = {key: (*entry, key) for key in at}
                 at["rows"] = (*entry, "dimension") if named else entry
             check_rows(document, where, table, at, scope)
+            # Older plain tables retain their format. A selectable split or a
+            # cross-period change needs every metric to group on its key.
+            if splits or any(
+                isinstance(c, dict) and "change" in c for c in table.get("columns", [])
+            ):
+                for index, metric, dataset in table_metrics(table, metric_datasets):
+                    rows = table["rows"]
+                    matches = [
+                        name
+                        for name in qualified
+                        if rows in (name, name.rpartition(".")[2])
+                        and dataset in datasets_holding(blocks, name)
+                    ]
+                    if not matches:
+                        continue  # check_rows reports the unresolved field or dataset
+                    if len(matches) != 1 or not table_breakdowns.splits(
+                        dataset, metric, matches[0]
+                    ):
+                        refuse_at(
+                            document,
+                            (*where, "columns", index),
+                            codes.PAGES_TABLE_DATASET,
+                            metric,
+                            f"{metric} must split by {rows} in {dataset}",
+                            "Use a metric whose facts reach this group through "
+                            "active many-to-one or one-to-one relationships.",
+                        )
         once: list[Problem] = []
         for problem in found[before:]:
             if problem not in once:

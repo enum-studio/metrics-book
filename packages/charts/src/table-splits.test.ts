@@ -16,6 +16,8 @@ import {
   tableComparison,
   TableJoinError,
   tableLostRows,
+  tableRowUnion,
+  unappliedTableSplit,
   tableQuery,
   tableSortColumn,
   tableTotalChanges,
@@ -187,11 +189,12 @@ describe("a change on the comparison period", () => {
 
   it("shows no percent on too little, on nothing, or where a side has no value", () => {
     const percent = { as: "percent", min: 100 } as const;
+    expect(tableChange(percent, -100, -200, facts.net_sales)).toBeNull();
     expect(tableChange(percent, 50, 99, facts.net_sales)).toBeNull();
     expect(tableChange(percent, 50, 100, facts.net_sales)).toBe(-0.5);
     expect(tableChange({ as: "percent" }, 50, 0, facts.net_sales)).toBeNull();
-    // A group with no orders sold nothing; it had no average order.
-    expect(tableChange({ as: "number" }, 50, null, facts.net_sales)).toBe(50);
+    // A reported null amount has no known difference from 50.
+    expect(tableChange({ as: "number" }, 50, null, facts.net_sales)).toBeNull();
     expect(
       tableChange({ as: "number" }, 50, null, facts.average_order_value),
     ).toBeNull();
@@ -291,11 +294,72 @@ describe("a change on the comparison period", () => {
     ]);
   });
 
-  it("adds no group and says no change where an answer was cut", () => {
-    const cut = { ...before, cut: true };
-    expect(tableLostRows(inputs, key, { rows: now, cut: false }, cut)).toEqual(
-      [],
+  it("accepts equal grouped amounts and refuses a confirmed unrelated metric", () => {
+    const repeated = { code: "repeated_total", field: "net_sales" };
+    expect(unappliedTableSplit(inputs, [repeated])).toBeUndefined();
+    expect(
+      unappliedTableSplit(inputs, [
+        repeated,
+        { code: "breakdown_not_applied", metric: "net_sales", field: key },
+      ]),
+    ).toContain(key);
+  });
+
+  it("caps the anonymous union of two complete periods", () => {
+    const period = (name: string) =>
+      Array.from({ length: 1500 }, (_, i) => ({ [key]: name + String(i) }));
+    const union = tableRowUnion(
+      inputs,
+      key,
+      period("now"),
+      { ...before, rows: period("then") },
+      2001,
+      true,
     );
+    expect(union.capped).toBe(true);
+    expect(union.rows).toHaveLength(2000);
+    expect(union.rows.at(-1)?.[key]).toBe("then499");
+  });
+
+  it("keeps reported nulls distinct from a missing group in either period", () => {
+    const columns = columnsOf(inputs);
+    const rows = withTableChanges(
+      columns,
+      key,
+      sales,
+      [
+        { [key]: "DK", net_sales: null },
+        { [key]: "SE", net_sales: 200 },
+      ],
+      [
+        {
+          ...before,
+          rows: [before.rows[0]!, { [key]: "SE", net_sales: null }],
+        },
+      ],
+      factsOf,
+    );
+    expect(rows.map((row) => [row.net_sales, row["change:net_sales"]])).toEqual(
+      [
+        [null, null],
+        [200, null],
+      ],
+    );
+    expect(
+      tableTotalChanges(
+        columns,
+        { net_sales: null },
+        { net_sales: 100 },
+        factsOf,
+      )["change:net_sales"],
+    ).toBeNull();
+  });
+
+  it("keeps observed comparison groups and leaves unseen values unknown after a cut", () => {
+    const cut = { ...before, cut: true };
+    expect(tableLostRows(inputs, key, { rows: now, cut: false }, cut)).toEqual([
+      { [key]: "SE" },
+    ]);
     expect(
       tableLostRows(inputs, key, { rows: now, cut: true }, before),
     ).toEqual([]);

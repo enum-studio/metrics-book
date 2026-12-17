@@ -52,6 +52,7 @@ describe("a table over a dataset its reader may not read", () => {
       rows: country.rows,
       dataset: "sales",
       splits: [country],
+      split_key: "table.orders.country.by",
       columns: [sold],
       totals: true,
     });
@@ -61,13 +62,30 @@ describe("a table over a dataset its reader may not read", () => {
   });
 
   it("is whole for a reader of both", () => {
-    expect(seen(table, ["sales", "finance"])).toEqual(table);
+    expect(seen(table, ["sales", "finance"])).toEqual({
+      ...table,
+      split_key: "table.orders.country.by",
+    });
   });
 
   it("leaves out a dataset the reader may see described but not query", () => {
     expect(pageDatasets(seen(table, ["sales", "finance"], ["sales"]))).toEqual([
       "sales",
     ]);
+  });
+
+  it("omits describe-only rows, splits and tables with no queryable measure", () => {
+    const describe = ["sales", "finance"];
+    const query = ["sales"];
+    expect(
+      seen({ ...table, columns: [margin] }, describe, query),
+    ).toBeUndefined();
+    expect(
+      seen({ ...table, splits: [supplier] }, describe, query),
+    ).toBeUndefined();
+    expect(
+      seen({ ...supplier, columns: [sold] }, describe, query),
+    ).toBeUndefined();
   });
 
   it("opens on the first split that is left", () => {
@@ -102,6 +120,18 @@ describe("a table over a dataset its reader may not read", () => {
         "sales",
       ]),
     ).toBeUndefined();
+  });
+
+  it("keeps a second table's saved split key when its neighbour disappears", () => {
+    const sections = visibleSections(
+      [{ blocks: [{ table: { ...table, columns: [margin] } }, { table }] }],
+      new Set(["sales", "finance"]),
+      new Set(["sales"]),
+    );
+    expect(sections[0]?.blocks).toHaveLength(1);
+    expect(sections[0]?.blocks[0]?.table).toMatchObject({
+      split_key: "table.orders.country.2.by",
+    });
   });
 
   it("is never cut when a script draws it: the code names every dataset", () => {

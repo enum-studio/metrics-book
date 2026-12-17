@@ -301,7 +301,7 @@ export const pagesSearch = (
 export const otherPageSearch = (search: Record<string, unknown>) =>
   Object.fromEntries(
     Object.entries(pagesSearch(search)).filter(
-      ([key]) => !/^(?:trend\.|table\..+\.by$)/u.test(key),
+      ([key]) => !/^(?:trend|table)\./u.test(key),
     ),
   );
 

@@ -107,6 +107,20 @@ const split = (rows: string, dataset = "sales") => ({
   },
 });
 
+it("matches a split against its full name", () => {
+  for (const width of [80, 90]) {
+    const rows = "orders.".padEnd(width, "a");
+    const page = [{ blocks: [split(rows)] }];
+    const key = `table.${rows}.by`;
+    expect(() => {
+      refuseBlockChoices(page, { [key]: [rows] }, applied);
+    }).not.toThrow();
+    expect(() => {
+      refuseBlockChoices(page, { [key]: rows + "b" }, applied);
+    }).toThrow();
+  }
+});
+
 it("says which splits a table offers, and names the page's tables", () => {
   const page = [{ blocks: [split("orders.country")] }];
   const asked = (search: Record<string, string>): unknown => {

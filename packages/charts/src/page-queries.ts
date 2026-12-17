@@ -1343,7 +1343,55 @@ export function refuseSharedKeyMask(
     )
   )
     throw new TableJoinError(
-      "This table joins several datasets on its rows, and the row key is masked for you. Ask for access to it, or open a table of one dataset.",
+      "The row key is masked for you, so this table cannot match groups across answers. Ask for access to the row key.",
+    );
+}
+
+/** A confirmed unapplied grouping invalidates the table. Identical values alone are valid. */
+export function unappliedTableSplit(
+  inputs: Readonly<Record<string, unknown>>,
+  warnings:
+    readonly { code: string; metric?: string; field?: string }[] | undefined,
+) {
+  if (
+    !tableSplitsOf(inputs).length &&
+    !columnsOf(inputs).some((column) => column.change)
+  )
+    return undefined;
+  const warning = warnings?.find(
+    (item) => item.code === "breakdown_not_applied",
+  );
+  return warning === undefined
+    ? undefined
+    : `The table cannot group ${warning.metric ?? "this metric"} by ${warning.field ?? "this field"}.`;
+}
+
+/** Check every answer before matching key values, including a comparison of one dataset. */
+export function checkTableJoinKeys(
+  key: string,
+  parts: readonly {
+    fields: readonly { name: string; alias: string }[];
+    answer: { masked_fields?: readonly { field: string; mask: unknown }[] };
+  }[],
+) {
+  if (parts.length < 2) return;
+  const masks = new Set(
+    parts.map(({ answer, fields }) => {
+      const alias = fields.find((field) => field.name === key)?.alias;
+      if (alias === undefined)
+        throw new TableJoinError(
+          "The table's row key is missing from an answer.",
+        );
+      refuseSharedKeyMask(answer.masked_fields, alias);
+      return (
+        answer.masked_fields?.find((field) => field.field === alias)?.mask ??
+        null
+      );
+    }),
+  );
+  if (masks.size > 1)
+    throw new TableJoinError(
+      "The row key is masked differently across answers, so this table cannot match its groups.",
     );
 }
 
@@ -1471,8 +1519,8 @@ export type TableCompared = {
 
 /**
  * The rows only the comparison period has, to show beside the main ones: their
- * names, and no value for this period yet. None when either answer was cut, as
- * such a row may just be past the cut.
+ * names, and no value for this period yet. A cut main answer cannot prove a
+ * group absent. A cut comparison can still supply the groups it returned.
  */
 export function tableLostRows(
   inputs: Readonly<Record<string, unknown>>,
@@ -1480,8 +1528,7 @@ export function tableLostRows(
   main: { rows: TableRows; cut: boolean },
   compared: TableCompared | undefined,
 ): Record<string, unknown>[] {
-  if (compared === undefined || compared.cut || main.cut || !namesOnly(inputs))
-    return [];
+  if (compared === undefined || main.cut || !namesOnly(inputs)) return [];
   const known = new Set(main.rows.map((row) => rowId(row, key)));
   return compared.rows
     .filter((row) => !known.has(rowId(row, key)))
@@ -1492,6 +1539,25 @@ export function tableLostRows(
         ),
       ),
     );
+}
+/** The current and comparison-only groups within the public table's row allowance. */
+export function tableRowUnion(
+  inputs: Readonly<Record<string, unknown>>,
+  key: string,
+  main: TableRows,
+  previous: TableCompared | undefined,
+  limit: number,
+  anonymous: boolean,
+) {
+  const lost = tableLostRows(
+    inputs,
+    key,
+    { rows: main, cut: main.length >= limit },
+    previous,
+  );
+  const rows = [...main, ...lost];
+  const capped = anonymous && (rows.length >= limit || previous?.cut === true);
+  return { rows: capped ? rows.slice(0, limit - 1) : rows, capped };
 }
 const rowId = (row: Readonly<Record<string, unknown>>, key: string) =>
   JSON.stringify(row[key] ?? null);
@@ -1508,24 +1574,20 @@ export type ChangeFacts = { tags: readonly string[]; format: string | null };
 /**
  * A change on the comparison period as a table holds it: a share of the
  * comparison value (`percent`), or a difference, which a rate always shows, in
- * points, as a tile does. A metric that counts something had none of it in the
- * period a group is missing from; a rate had no value there, so it has no
- * change. Null is no change to show.
+ * points. Callers pass zero for a proven missing additive group. A reported
+ * null has no known change.
  */
 export function tableChange(
   { as, min }: { as: "percent" | "number"; min?: number },
   value: unknown,
   before: unknown,
-  { tags, format }: ChangeFacts,
+  { format }: ChangeFacts,
 ): number | null {
-  const counted = countsUp(tags);
-  const [now, then] = [asNumber(value), asNumber(before)];
-  if (now === null && then === null) return null;
-  const current = now ?? (counted ? 0 : null);
-  const earlier = then ?? (counted ? 0 : null);
+  const current = asNumber(value);
+  const earlier = asNumber(before);
   if (current === null || earlier === null) return null;
   if (as === "number" || percentFormat(format)) return current - earlier;
-  return min !== undefined && Math.abs(earlier) < min
+  return min !== undefined && earlier < min
     ? null
     : relativeChange(current, earlier);
 }
@@ -1542,7 +1604,14 @@ export function withTableChanges(
   rows: TableRows,
   compared: readonly TableCompared[],
   factsOf: (column: TableColumn) => ChangeFacts,
+  secondary: readonly { dataset: string; rows: TableRows }[] = [],
 ): Record<string, unknown>[] {
+  const present = new Map(
+    secondary.map(
+      ({ dataset, rows }) =>
+        [dataset, new Set(rows.map((row) => rowId(row, key)))] as const,
+    ),
+  );
   const before = new Map(
     compared.map((each) => {
       const found = new Map(each.rows.map((row) => [rowId(row, key), row]));
@@ -1576,11 +1645,16 @@ export function withTableChanges(
         filled[name] = null;
         continue;
       }
-      const value = row[metric] ?? null;
-      const then = match?.[metric] ?? null;
+      const missingValue = countsUp(facts.tags) ? 0 : null;
+      const ids = present.get(change.of.dataset ?? main);
+      const currentPresent =
+        ids === undefined
+          ? Object.hasOwn(row, metric)
+          : ids.has(rowId(row, key));
+      const value = currentPresent ? row[metric] : missingValue;
+      const then = match === undefined ? missingValue : match[metric];
       filled[name] = tableChange(change, value, then, facts);
-      if (value === null && then !== null && countsUp(facts.tags))
-        filled[metric] = 0;
+      if (!currentPresent && match !== undefined) filled[metric] = value;
     }
     return filled;
   });

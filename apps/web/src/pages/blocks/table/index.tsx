@@ -15,6 +15,7 @@ import {
   partNames,
   qualifiedField,
   tableLabel,
+  TableJoinError,
   tableRecordKey,
   tableSortColumn,
   tableSortName,
@@ -213,12 +214,8 @@ function SplitTable({
     withheld(column) !== undefined ? [] : [sortName(column, index)],
   );
   const requested = text(state[`${prefix}sort`]);
-  const sortsWithheld =
-    withheld(tableSortColumn(declared, requested)) !== undefined;
   const requestedSort =
-    sortsWithheld || (privateViewer === null && requested.startsWith("record:"))
-      ? ""
-      : requested;
+    sortable.includes(requested) || requested === inputs.rows ? requested : "";
   const firstMetric = orderable.find((column) => column.kind === "metric");
   const declaredSort =
     typeof inputs.sort === "string" &&
@@ -238,6 +235,7 @@ function SplitTable({
   const sortsMetric =
     sortColumn?.kind === "metric" || sortColumn?.kind === "change";
   const descending =
+    (requested === "" || requestedSort !== "") &&
     state[`${prefix}direction`] !== undefined
       ? state[`${prefix}direction`] === "desc"
       : requestedSort !== ""
@@ -476,6 +474,12 @@ function SplitTable({
     large,
     title: section ?? page?.title ?? label(text(inputs.rows)),
   };
+  if (error instanceof TableJoinError)
+    return without(
+      <p role="alert" data-refusal className="text-ink-secondary">
+        {error.message}
+      </p>,
+    );
   if (error) return without(<BlockFailure error={error} />);
   if (!answer.data || !brand.data)
     return without(<Loading what="the table" />, held);

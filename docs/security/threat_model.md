@@ -11459,9 +11459,15 @@ it cannot update result metadata or supply the database-owned creation clock.
 The bearer may read only results from that export, owned by its requester, in
 its declared datasets. It cannot read another result belonging to the same
 person or mint CSV credentials. Blocks omitted from the requested format add
-no datasets to the render grant. The per-metric owner read is bound to those
-datasets; profile reads and owner writes remain unavailable to the render
-bearer. Record reads are restricted to the page's types and entity key.
+no datasets to the render grant. For a table with a choice of row dimensions,
+only the selected dimension and the visible columns contribute query datasets.
+An unselected dimension grants no read of its own. Another included block can
+still require that dataset. The API rejects a choice outside the reader's
+visible list and pins the selection under the key the renderer sees. Matching
+groups across datasets or periods requires unmasked keys or the same stable
+hash in every answer. A constant or partial mask cannot identify a group.
+The per-metric owner read is bound to the granted datasets. The renderer
+cannot read profiles or write owners. Record reads are restricted to the page's types and entity key.
 History routes also require a declared history block and a record of that
 exact entity. Downloads recheck those record-type permissions as well as their
 datasets. The bearer cannot reach normal screens, auth, MCP, writes, downloads

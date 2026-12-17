@@ -654,14 +654,15 @@ export function tableSplitKeys(
   const keys: Record<string, string> = {};
   for (const [section, { blocks }] of sections.entries())
     for (const [block, { table }] of blocks.entries()) {
-      const [first] = tableSplitsOf(
-        table as Readonly<Record<string, unknown>> | undefined,
-      );
+      const inputs = table as Readonly<Record<string, unknown>> | undefined;
+      const [first] = tableSplitsOf(inputs);
       if (first === undefined) continue;
       const count = (seen.get(first.rows) ?? 0) + 1;
       seen.set(first.rows, count);
       keys[`${String(section)}.${String(block)}`] =
-        `table.${first.rows}${count === 1 ? "" : `.${String(count)}`}.by`;
+        typeof inputs?.split_key === "string"
+          ? inputs.split_key
+          : `table.${first.rows}${count === 1 ? "" : `.${String(count)}`}.by`;
     }
   return keys;
 }

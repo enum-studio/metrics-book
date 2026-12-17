@@ -429,6 +429,43 @@ def _ranking(
     return arrows, tuple(m for m in _ranked(dataset, arrows, wanted) if m in targets)
 
 
+def unique_listing_paths(
+    dataset: AmlBlock, key: str, breakdowns: set[str]
+) -> tuple[str, dict[str, set[int]]] | None:
+    """The first CTE's source and the joins on its path to each grouping model."""
+    active = {i for i, join in enumerate(dataset.relationships) if join[4]}
+    wanted = {key, *breakdowns}
+    arrows, ranked = _ranking(dataset, active, {key}, wanted)
+    if not ranked:
+        return None
+    pick = ranked[0]
+    paths: dict[str, set[int]] = {}
+    for model in wanted:
+        joins = _paths(arrows, pick, {model})
+        if joins is None:
+            return None
+        paths[model] = joins
+    return pick, paths
+
+
+def unique_listing_model(
+    dataset: AmlBlock, key: str, breakdowns: set[str]
+) -> str | None:
+    """The source of a unique listing through supported single-column joins."""
+    listing = unique_listing_paths(dataset, key, breakdowns)
+    if listing is None:
+        return None
+    source, paths = listing
+    supported = set(dataset.equality_joins())
+    if any(
+        dataset.relationships[i] not in supported
+        for path in paths.values()
+        for i in path
+    ):
+        return None
+    return source
+
+
 def _lists(
     dataset: AmlBlock,
     arrows: dict[str, list[tuple[str, int]]],

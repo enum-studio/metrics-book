@@ -1454,6 +1454,85 @@ it("masks a note's tagged narrow for a reader without the tag on the page, the R
   }
 });
 
+it.each([
+  [false, false],
+  [true, false],
+  [false, true],
+])(
+  "pins only the split read by the renderer (second %s, other block %s)",
+  async (second, otherBlock) => {
+    const session = await signIn(fixture.built, ["viewer", "finance_viewer"]);
+    const first = {
+      rows: "fct_orders_base__orders.channel",
+      dataset: RULE.metric.dataset,
+    };
+    const alternate = {
+      rows: "fct_orders_base__orders.shipping_country_code",
+      dataset: PROFIT.dataset,
+    };
+    const selected = second ? alternate : first;
+    const other = second ? first : alternate;
+    await withBlocks(
+      [
+        { table: { ...first, splits: [first, alternate] } },
+        ...(otherBlock ? [{ kpi_tiles: { metrics: [PROFIT] } }] : []),
+      ],
+      "month_to_date",
+      async () => {
+        const app = application(undefined, { now: NOW });
+        const { export_id } = await queue(
+          "pdf",
+          app,
+          { [`table.${first.rows}.by`]: [selected.rows] },
+          session,
+        );
+        const { rows } = await pool.query<{
+          required_filters: unknown;
+          filters: unknown;
+        }>("select required_filters, filters from page_export where id=$1", [
+          export_id,
+        ]);
+        const scope = z
+          .array(z.record(z.string(), z.unknown()))
+          .parse(rows[0]?.required_filters)
+          .find((entry) => "query_datasets" in entry);
+        expect(scope?.query_datasets).toEqual(
+          otherBlock
+            ? expect.arrayContaining([first.dataset, alternate.dataset])
+            : [selected.dataset],
+        );
+        const render = createPageExportRender(fixture.built.auth);
+        const { access_token } = await render.exchange(await claim(export_id));
+        const headers = {
+          authorization: `Bearer ${access_token}`,
+          "content-type": "application/json",
+        };
+        const plan = await from(app, "/api/v1/pages/sales/overview/read", {
+          method: "POST",
+          headers,
+          body: JSON.stringify({ filters: rows[0]?.filters, plan: true }),
+        });
+        expect(plan.status).toBe(200);
+        const planned = await plan.text();
+        expect(planned).toContain(selected.dataset);
+        if (!otherBlock) {
+          expect(planned).not.toContain(other.dataset);
+          const refused = await from(app, "/api/v1/query", {
+            method: "POST",
+            headers,
+            body: JSON.stringify({
+              dataset: other.dataset,
+              aql: `explore { dimensions { ${other.rows} } }`,
+            }),
+          });
+          expect(refused.status).toBe(403);
+          expect(await refused.json()).toMatchObject({ error: "forbidden" });
+        }
+      },
+    );
+  },
+);
+
 it("widens only the windowed trend's own dataset's pinned dates", async () => {
   const session = await signIn(fixture.built, ["viewer", "finance_viewer"]);
   const profit = {

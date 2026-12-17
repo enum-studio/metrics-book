@@ -975,9 +975,12 @@ three pages of the same columns.
   `table.orders.country.by=orders.campaign`, for the reasons a trend's step is
   one (`trend.net_sales.grain`). It travels with the filters into reads, saved
   views, exports and `get_page`, with no field of its own in any contract. A
-  link to another page leaves it behind.
+  link to another page leaves it behind. The API keeps the key when an earlier
+  block disappears. If the first split is private, the visible key uses the
+  table's position.
 - **Only the chosen split is read.** The other buttons cost nothing until they
-  are pressed, and the plan of `mb pages plan` counts one split.
+  are pressed, and the plan of `mb pages plan` counts one split. An export
+  grants its renderer query access to the datasets its visible blocks read.
 - **On the screen an unknown split opens the first; a plan, an export and
   `get_page` refuse it** with `pages.split_not_offered`. An old link still shows
   a table, and an agent is told what it may ask for.
@@ -990,9 +993,23 @@ three pages of the same columns.
   a percent of a percent misleads.
 - **A group that fell to nothing keeps its row.** The comparison's rows that the
   period lacks join the table: 0 for a metric that counts or adds up, empty for
-  a rate.
+  a rate. A reported null stays unknown. The public demo counts groups from
+  both periods together towards its 2,000-row limit. If the comparison reaches
+  its limit, it still contributes the groups it returned when the current
+  period is complete. A key missing from a clipped period remains unknown.
+- The checker follows a grouped metric's AQL operands and active many-to-one
+  and one-to-one joins to its grouping model. It refuses a split where a fact
+  cannot reach that model or the definition changes grouping in a way the
+  checker cannot establish. For calendar snapshots it checks the date and the
+  fact supplying the value. Each row filter must use dimensions reachable from
+  the operand it filters. A maximum inside a filter must have a proven date source.
+  A daily total over date intervals must list days
+  through the measured fact after its declared date-join switches are applied.
+  Matching rows across answers requires the same
+  unmasked or consistently hashed key in each answer.
 - **`change_min` is a floor on the comparison's number, not on the change.** A
-  percent of a very small number is noise whichever way it went.
+  floor of 100 leaves the percentage empty for a comparison value of −200.
+  Number differences and changes in percentage points keep their values.
 
 This stops being right when the semantic layer answers a metric and its change
 in one query.

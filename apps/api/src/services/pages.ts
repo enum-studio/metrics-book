@@ -1,5 +1,6 @@
 import {
   segmentKey,
+  tableSplitKeys,
   tableSplitsOf,
   withTableSplit,
 } from "@metrics-book/charts/page-filters";
@@ -228,35 +229,32 @@ type Block = CatalogPage["sections"][number]["blocks"][number];
  * A table as this reader may have it: without the metric columns of a dataset
  * they may not read, and without the splits whose own dataset they may not,
  * so neither the answer nor any export says they exist. The dataset that
- * decides the rows is not such a one: without it there is no table, and
- * `blockVisible` hides the block, as it does one left with no metric of the
- * columns it declared. A script's table reads what its code names, so it is
+ * decides the rows must be queryable. A table with no usable split or
+ * no remaining declared metric is omitted. A script's table reads what its code names, so it is
  * never cut.
  */
 export function tableInView(
   block: Block,
   datasets: ReadonlySet<string>,
   queryable: ReadonlySet<string>,
-): Block {
+): Block | undefined {
   const { table } = block;
   if (table === undefined || table.code !== undefined) return block;
   const open = (name: string) => datasets.has(name) && queryable.has(name);
   const splits = tableSplitsOf(table);
-  const offered = splits.filter(
-    ({ dataset }) => dataset === undefined || open(dataset),
-  );
+  const offered = splits.filter((split) => {
+    const dataset = tableDataset(withTableSplit(table, split.rows));
+    return dataset !== undefined && open(dataset);
+  });
   const [first] = offered;
-  // Every split closed: the block names the first one's dataset and goes.
-  if (splits.length > 0 && first === undefined) return block;
+  if (splits.length > 0 && first === undefined) return undefined;
   const opened =
     first === undefined ? table : withTableSplit(table, first.rows);
   const main = tableDataset(opened);
+  if (main !== undefined && !open(main)) return undefined;
   const columns = Array.isArray(opened.columns) ? opened.columns : [];
   const closed = (column: (typeof columns)[number]) =>
-    typeof column !== "string" &&
-    "metric" in column &&
-    column.dataset !== main &&
-    !open(column.dataset);
+    typeof column !== "string" && "metric" in column && !open(column.dataset);
   const gone = columns.filter(closed);
   if (gone.length === 0 && offered.length === splits.length) return block;
   const kept = columns.filter((column) => !closed(column));
@@ -264,7 +262,7 @@ export function tableInView(
     gone.length > 0 &&
     !kept.some((column) => typeof column !== "string" && "metric" in column)
   )
-    return block;
+    return undefined;
   const { sort, direction, ...rest } = opened;
   // A table sorted by a column that is gone opens in its usual order.
   const sorts =
@@ -282,20 +280,47 @@ export function tableInView(
   };
 }
 
+/** Keep a table's address when neighbours disappear. A closed first split
+ * must never be named in a visible key. */
+export function blockInView(
+  block: Block,
+  datasets: ReadonlySet<string>,
+  queryable: ReadonlySet<string>,
+  key: string | undefined,
+  place: string,
+): Block | undefined {
+  const shown = tableInView(block, datasets, queryable);
+  if (shown === undefined || !blockVisible(shown, datasets, queryable))
+    return undefined;
+  const [first] = tableSplitsOf(shown.table);
+  if (key === undefined || first === undefined || shown.table === undefined)
+    return shown;
+  const [original] = tableSplitsOf(block.table);
+  const stable =
+    original?.rows === first.rows
+      ? key
+      : `table.${"split_key" in (block.table ?? {}) ? "print." : ""}${place}.by`;
+  return { ...shown, table: { ...shown.table, split_key: stable } };
+}
+
 /** The sections without the blocks the reader may not see, and without a section that empties. */
 const sectionsInView = (
   sections: CatalogPage["sections"],
   datasets: ReadonlySet<string>,
   queryable: ReadonlySet<string>,
-) =>
-  sections.flatMap((section) => {
-    const blocks = section.blocks
-      .map((block) => tableInView(block, datasets, queryable))
-      .filter((block) => blockVisible(block, datasets, queryable));
+) => {
+  const keys = tableSplitKeys(sections);
+  return sections.flatMap((section, at) => {
+    const blocks = section.blocks.flatMap((block, index) => {
+      const place = `${String(at)}.${String(index)}`;
+      const shown = blockInView(block, datasets, queryable, keys[place], place);
+      return shown === undefined ? [] : [shown];
+    });
     return blocks.length === 0 && section.blocks.length > 0
       ? []
       : [{ ...section, blocks }];
   });
+};
 
 /**
  * The sections without a block that names a dataset the person may not
@@ -957,7 +982,7 @@ export function createPageService({
                 ([name, inputs]) =>
                   name === "custom" ||
                   inputs.code !== undefined ||
-                  (name === "table" && pageDatasets(inputs).length > 1),
+                  name === "table",
               ),
             ),
           );

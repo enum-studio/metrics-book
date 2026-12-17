@@ -257,6 +257,59 @@ it("says what a page's names mean to the person reading it, and to nobody in the
   ).toBeUndefined();
 });
 
+it.each(["display", "plan"] as const)(
+  "omits unusable tables and their split metadata in the %s answer",
+  async (mode) => {
+    const rows = { rows: "orders.id", dataset: "sales" };
+    const closed = {
+      rows: "invoices.id",
+      dataset: "profit",
+      link: "invoices/[id]",
+    };
+    const { pageService } = service(
+      new Set(["query profit"]),
+      new Set(),
+      [],
+      [
+        {
+          blocks: [
+            {
+              table: {
+                ...rows,
+                columns: [{ metric: "margin", dataset: "profit" }],
+                sort: "margin",
+              },
+            },
+            {
+              table: {
+                ...closed,
+                splits: [closed, { ...closed, rows: "invoices.day" }],
+              },
+            },
+            { table: { ...rows, splits: [rows, closed] } },
+          ],
+        },
+      ],
+    );
+    const answer = await pageService.getPage(
+      person,
+      "overview",
+      undefined,
+      mode,
+    );
+    expect(answer.sections).toEqual([
+      {
+        blocks: [
+          {
+            table: { ...rows, splits: [rows], split_key: "table.orders.id.by" },
+          },
+        ],
+      },
+    ]);
+    expect(JSON.stringify(answer)).not.toMatch(/invoices|margin/);
+  },
+);
+
 it("asks the page and the reader's datasets and actions in one check", async () => {
   const { pageService, asked } = service();
   await pageService.getPage(person, "overview");

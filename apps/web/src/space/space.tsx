@@ -15,7 +15,12 @@ import { BLOCKS } from "../pages/blocks";
 import { PinnedBlock } from "../pages/content";
 import { pageQuery } from "../pages/data";
 import { PageReadContext, pageReadQuery } from "../pages/page-read";
-import { blockChoiceKeys, blockChoices, openFilters } from "../pages/filters";
+import {
+  blockChoiceKeys,
+  blockChoices,
+  offeredBlockChoices,
+  openFilters,
+} from "../pages/filters";
 import { usePageFilters } from "../pages/use-filters";
 import { usePageViewer } from "../pages/viewer";
 import { Popover } from "../shell/popover";
@@ -572,12 +577,14 @@ function SpaceBlock({
   // The step or split the block was added with, under the name it has now.
   const choices = useMemo(() => {
     const [choice] = Object.values(blockChoices(kept));
-    const key = blockChoiceKeys(page.data?.sections ?? [])[block.place];
-    return {
-      chosen:
-        choice === undefined || key === undefined ? {} : { [key]: choice },
-    };
-  }, [kept, block.place, page.data?.sections]);
+    const sections = page.data?.sections ?? [];
+    const key = blockChoiceKeys(sections)[block.place];
+    const chosen =
+      choice === undefined || key === undefined || values === undefined
+        ? {}
+        : offeredBlockChoices(sections, { [key]: choice }, values);
+    return { chosen };
+  }, [kept, block.place, page.data?.sections, values]);
   const own = useMemo(
     () => ({
       ...Object.fromEntries(
@@ -628,9 +635,7 @@ function SpaceBlock({
           <span className="sv-sub-line">
             {page.data?.title ?? block.page}
             {" · "}
-            {block.filters === null
-              ? "The page's filters"
-              : filterWords(block.filters)}
+            {filterWords(own) || "The page's filters"}
           </span>
         </span>
         <ItemMenu item={item} {...menu} />

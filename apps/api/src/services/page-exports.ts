@@ -25,7 +25,7 @@ import type { AuditLog } from "../audit/audit-log.js";
 import { pageExportPeriods } from "./page-export-periods.js";
 import { recordDatasets } from "./records.js";
 import {
-  blockVisible,
+  blockInView,
   pageAlertNames,
   pageDatasets,
   pageRecordScopes,
@@ -48,6 +48,14 @@ import {
   StoredMaskingChanged,
 } from "./query-masking.js";
 import type { MaskingAudit } from "../access/policy-tags.js";
+
+/** The datasets the selected block actually reads. A split button is metadata. */
+const readDatasets = (block: Parameters<typeof blockInView>[0]) => {
+  if (!block.table?.splits || block.table.code) return pageDatasets(block);
+  const selected = { ...block.table };
+  delete selected.splits;
+  return pageDatasets({ ...block, table: selected });
+};
 
 export type ExportInput = {
   format: "present" | "markdown" | "pdf" | "pptx";
@@ -482,7 +490,7 @@ export function createPageExports(deps: {
           const inputs = Object.values(block)[0];
           return (
             (inputs?.exports ?? page.exports).includes(input.format) &&
-            pageDatasets(block).every((dataset) => allowed.has(dataset))
+            readDatasets(block).every((dataset) => allowed.has(dataset))
           );
         });
         return blocks.length ? [{ ...section, blocks }] : [];
@@ -537,7 +545,7 @@ export function createPageExports(deps: {
         const datasets = [
           ...new Set(
             answer.sections.flatMap((section) =>
-              section.blocks.flatMap(pageDatasets),
+              section.blocks.flatMap(readDatasets),
             ),
           ),
         ];
@@ -732,7 +740,14 @@ export function createPageExports(deps: {
         const filters = renderedBlockChoices(
           sections,
           input.filters ?? {},
-          (block) => blockVisible(block, rendered.described, rendered.queried),
+          (block, key, place) =>
+            blockInView(
+              block,
+              rendered.described,
+              rendered.queried,
+              key,
+              place,
+            ),
         );
         const id = randomUUID();
         await drizzle(deps.pool).transaction(async (transaction) => {

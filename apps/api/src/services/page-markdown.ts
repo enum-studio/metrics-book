@@ -41,7 +41,8 @@ import {
 import {
   joinTableRows,
   orderTableRows,
-  refuseSharedKeyMask,
+  checkTableJoinKeys,
+  unappliedTableSplit,
   tableColumnsQuery,
   tableComparison,
   tableDataset,
@@ -49,7 +50,7 @@ import {
   tableDatasetOrder,
   TableJoinError,
   tableLabel,
-  tableLostRows,
+  tableRowUnion,
   tableParts,
   tableQuery,
   tableRecordKey,
@@ -1304,7 +1305,7 @@ export function createPageMarkdown(deps: Deps) {
           add(next.result);
           cursor = next.next_cursor;
         }
-        return { answer, rows };
+        return { answer, rows, fields };
       };
       const { aql, key, limit, page_size } = built;
       const fields = [...built.aliases, ...built.measures];
@@ -1358,19 +1359,20 @@ export function createPageMarkdown(deps: Deps) {
         };
       });
       const keyAlias = fields.find(({ name }) => name === key)?.alias ?? "";
-      if (rest.length > 0 || compared.length > 0)
-        refuseSharedKeyMask(main.answer.masked_fields, keyAlias);
-      const cut = main.rows.length >= limit;
-      if (anonymous && cut) main.rows.length = limit - 1;
-      const found = [
-        ...main.rows,
-        ...tableLostRows(
-          inputs,
-          key,
-          { rows: main.rows, cut },
-          compared.find((each) => each.dataset === dataset),
-        ),
-      ];
+      const answers = [main, ...beside];
+      for (const { answer } of answers) {
+        const problem = unappliedTableSplit(inputs, answer.warnings);
+        if (problem !== undefined) throw new TableJoinError(problem);
+      }
+      checkTableJoinKeys(key, answers);
+      const { rows: found, capped } = tableRowUnion(
+        inputs,
+        key,
+        main.rows,
+        compared.find((each) => each.dataset === dataset),
+        limit,
+        anonymous,
+      );
       // A table of one dataset, read whole for a Total of its rows, joins nothing.
       const joined =
         rest.length === 0
@@ -1395,6 +1397,10 @@ export function createPageMarkdown(deps: Deps) {
               joined,
               compared,
               factsOf,
+              rest.map((part, index) => ({
+                ...part,
+                rows: others[index]?.rows ?? [],
+              })),
             );
       const csv = [main, ...others].flatMap(({ answer }, index) =>
         linked && answer.result_id !== null
@@ -1413,6 +1419,7 @@ export function createPageMarkdown(deps: Deps) {
         key,
         rows,
         csv,
+        capped,
         masked: keyMasked,
         type: keyType ?? null,
         compared,
@@ -1627,8 +1634,10 @@ export function createPageMarkdown(deps: Deps) {
           const changing = shownColumns.flatMap(({ name, change }) =>
             change === undefined ? [] : [{ name, of: change.of }],
           );
-          const joins =
-            parts.length > 1 || over === "rows" || changing.length > 0;
+          const grouped =
+            tableSplitsOf(inputs).length > 0 ||
+            columnsOf(inputs).some((column) => column.change !== undefined);
+          const joins = grouped || parts.length > 1 || over === "rows";
           const detail =
             first && !joins
               ? await metric({ dataset, metric: first.metric })
@@ -1732,8 +1741,15 @@ export function createPageMarkdown(deps: Deps) {
               : [],
           );
           // The rows open in the table's declared order, as on the screen.
-          const sort =
-            tableSortColumn(shownColumns, inputs.sort)?.name ?? inputs.sort;
+          const declaredSort = tableSortColumn(shownColumns, inputs.sort)?.name;
+          const fallback =
+            grouped &&
+            declaredSort === undefined &&
+            (inputs.sort === undefined || inputs.sort !== label);
+          const sort = fallback
+            ? (shownColumns.find((column) => column.kind === "metric")?.name ??
+              inputs.rows)
+            : (declaredSort ?? inputs.sort);
           const sortsChange = changing.some(({ name }) => name === sort);
           const sortAlias =
             label !== undefined && sort === label
@@ -1761,9 +1777,10 @@ export function createPageMarkdown(deps: Deps) {
             measures.unshift(...measures.splice(at, 1));
           }
           const direction =
-            inputs.direction === "asc" || inputs.direction === "desc"
+            !fallback &&
+            (inputs.direction === "asc" || inputs.direction === "desc")
               ? inputs.direction
-              : sortMetric || sortsChange
+              : fallback || sortMetric || sortsChange
                 ? "desc"
                 : "asc";
           const sorts =
@@ -1818,6 +1835,11 @@ export function createPageMarkdown(deps: Deps) {
           let total = 0;
           let csv = "";
           if (answer !== null) {
+            const problem = unappliedTableSplit(inputs, answer.warnings);
+            if (problem !== undefined) {
+              text = problem;
+              break;
+            }
             const { fields, records } = answer.result;
             shown = records.map((row) => ({
               key: recordKey(row[fields.indexOf("record_key")]),
@@ -1986,6 +2008,8 @@ export function createPageMarkdown(deps: Deps) {
           if (changing.length > 0)
             text += `\n\nChanges are on ${applied.comparison?.start ?? ""} to ${applied.comparison?.end ?? ""}.`;
           text += `\n\nFirst ${String(shown.length)} of ${String(total)} rows.${shown.length < total ? (totals === undefined ? "" : over === "all" ? " The total covers every row." : ` The total covers all ${String(total)} rows.`) : ""}${totalMissing === undefined ? "" : ` ${totalMissing}`}${csv}`;
+          if (joined?.capped)
+            text += " This demo table is limited to 2,000 groups.";
           break;
         }
       } else if (kind === "profit_and_loss") {
