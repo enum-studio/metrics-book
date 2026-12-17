@@ -1,3 +1,4 @@
+import { pageFilters } from "@metrics-book/charts/page-filters";
 import { afterEach, expect, it } from "vitest";
 import type { Authorizer } from "../access/authorize.js";
 import type { PageCatalog } from "../access/page-catalog.js";
@@ -102,6 +103,13 @@ const FILTERS = ["market", "customer", "channel", "tier"].map((name) => ({
   dimension: `orders.${name}`,
 }));
 
+const CALENDAR = [
+  { name: "dates", kind: "period", default: "year_to_date" },
+  { name: "against", kind: "compare", default: "prior_year" },
+  { name: "other_dates", kind: "period" },
+  { name: "other_against", kind: "compare" },
+];
+
 let ticking = false;
 afterEach(() => {
   ticking = false;
@@ -154,7 +162,7 @@ function service(
   const pages = {
     shell: {
       groups: [],
-      filters: FILTERS.map((filter) =>
+      filters: [...FILTERS, ...CALENDAR].map((filter) =>
         customerDefault !== undefined && filter.name === "customer"
           ? { ...filter, default: customerDefault }
           : filter,
@@ -551,6 +559,24 @@ it("reads an entity page for a key that holds a colon, a slash and a space", asy
   ).rejects.toMatchObject({ status: 404 });
 });
 
+it("keeps hidden calendar defaults for reads and exports without accepting hidden filter values", async () => {
+  const { pageService } = service();
+  const page = await pageService.getPage(person, "overview");
+  expect(page.filters).toEqual([]);
+  expect(page.filter_definitions).toEqual(CALENDAR);
+  const applied = pageFilters(
+    page.filter_definitions ?? [],
+    { dates: "last_month", against: "none", customer: "other" },
+    { today: "2026-12-16", weekStarts: "monday", shown: page.filters },
+  );
+  expect(applied.range).toEqual({ start: "2026-01-01", end: "2026-12-16" });
+  expect(applied.comparison).toEqual({
+    start: "2025-01-01",
+    end: "2025-12-16",
+  });
+  expect(applied.input.filters).toEqual([]);
+});
+
 it("says which of a page's filters are shown or needed, and where a needed one's values are", async () => {
   const answer = async (refused: string[]) => {
     const { pageService } = service(new Set(refused));
@@ -565,6 +591,7 @@ it("says which of a page's filters are shown or needed, and where a needed one's
     { ...market, show: "always" },
     { ...needed, choices: { dataset: "profit" } },
     channel,
+    ...CALENDAR,
   ]);
   expect((await answer(["profit"]))?.[1]).toEqual({
     ...needed,

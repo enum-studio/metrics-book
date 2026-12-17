@@ -41,6 +41,7 @@ import { EntityHead } from "./page-head";
 import { PreviewIdentity } from "./preview-context";
 import {
   PrintMode,
+  PdfLayout,
   printsAsDocument,
   usePrintMode,
   usePrintState,
@@ -414,7 +415,9 @@ export function PageContent(props: ComponentProps<typeof PageBody>) {
   const state = usePrintState(printsAsDocument(props.page, props.exportFormat));
   return (
     <PrintMode value={state}>
-      <PageBody {...props} />
+      <PdfLayout value={props.exportFormat === "pdf"}>
+        <PageBody {...props} />
+      </PdfLayout>
     </PrintMode>
   );
 }
@@ -638,6 +641,7 @@ function PageBody({
       >
         <div
           className={guide ? "guide-reading" : "contents"}
+          data-pdf={exportFormat === "pdf" ? "" : undefined}
           data-print={print === null ? undefined : ""}
         >
           {guide && <OnThisPage entries={contents} folded={false} />}
