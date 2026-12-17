@@ -190,7 +190,7 @@ def test_goals_show_text_reads_the_gap_the_plan_or_the_flag_chooses(
     assert hides not in result.stdout
 
 
-def test_goals_show_reads_an_answer_from_an_api_that_sends_no_gap() -> None:
+def test_goals_show_refuses_an_api_reply_that_sends_no_gap() -> None:
     older = answer()
     plan = older["plan"]
     assert isinstance(plan, dict)
@@ -220,14 +220,14 @@ def test_goals_show_reads_an_answer_from_an_api_that_sends_no_gap() -> None:
                 "metrics:read",
             ),
         )
-        shown = CliRunner().invoke(app, ["goals", "show", "--url", origin])
-        absolute = CliRunner().invoke(
-            app, ["goals", "show", "--url", origin, "--gap", "absolute"]
-        )
-    assert shown.exit_code == 0, (shown.output, repr(shown.exception))
-    assert "pace 0.9007" in shown.stdout
-    assert absolute.exit_code == 0, (absolute.output, repr(absolute.exception))
-    assert "gap" in absolute.stdout and "Traceback" not in absolute.stdout
+        result = CliRunner().invoke(app, ["goals", "show", "--url", origin, "--json"])
+    # The wire contract now carries the gap, so an older API's reply is refused
+    # with the version suggestion, never a KeyError.
+    assert result.exit_code == 1, result.output
+    refusal = json.loads(result.stdout)["refusals"][0]
+    assert (refusal["code"], refusal["field"]) == ("remote.protocol", "response")
+    assert "versions" in refusal["suggestion"]
+    assert not isinstance(result.exception, KeyError)
 
 
 def test_goals_show_refuses_an_unknown_gap_before_auth() -> None:
