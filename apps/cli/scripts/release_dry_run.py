@@ -83,7 +83,9 @@ CLEANUP_FAILED = "dry_run.cleanup_failed"
 STOPPED = "dry_run.stopped"
 ALREADY_RUNNING = "dry_run.already_running"
 API_START = "dry_run.api_image_start"
-API_START_NAME = "mb_p10_05_api_start"
+# The image's CMD runs the migration first, then the server: each imports
+# modules the other does not.
+API_ENTRIES = ("dist/db/migrate.js", "dist/main.js")
 # What node prints when an image cannot load its own code, as 0.5.19's api
 # could not (#751). Any of them fails the check, whatever else is printed.
 LOAD_ERRORS = ("ERR_MODULE_NOT_FOUND", "ERR_PACKAGE_PATH_NOT_EXPORTED", "SyntaxError")
@@ -208,7 +210,8 @@ def refuse_if_running() -> None:
             "One dry run at a time on a Docker host: the registry and the "
             "builder have fixed names.",
             "Wait for the other dry run to finish. If none is running, remove "
-            "what a stopped one left, as cleanup does, then run it again.",
+            f"what a stopped one left with docker rm -f {REGISTRY_NAME} and "
+            f"docker buildx rm --keep-state {BUILDER}, then run it again.",
         )
 
 
@@ -333,43 +336,97 @@ def build_image(
 
 
 def check_api_start(built: dict[str, Any], native: str) -> dict[str, Any]:
-    """Start the native api image with no network and no environment.
+    """Start each entry of the native api image with no network and no environment.
 
-    It passes when the api gets as far as refusing its missing settings, and
-    fails on any error node gives for code it cannot load.
+    Each passes when it gets as far as refusing its missing settings, and fails
+    on any error node gives for code it cannot load. A failed pull, a container
+    Docker could not start and a run past its time are told apart from both.
     """
     reference = f"{built['repository']}@{built['digest']}"
+    refused_with = {}
+    try:
+        pulled = subprocess.run(
+            ["docker", "pull", "--quiet", "--platform", native, reference],
+            check=False,
+            capture_output=True,
+            text=True,
+        )
+        if pulled.returncode:
+            raise _api_start_refusal(
+                "", "pull", pulled.returncode, False, pulled.stderr
+            )
+        for entry in API_ENTRIES:
+            refused_with[entry] = _start_entry(reference, native, entry)
+    finally:
+        subprocess.run(
+            ["docker", "image", "rm", reference], check=False, capture_output=True
+        )
+    return dict(platform=native, refused_with=refused_with)
+
+
+def _start_entry(reference: str, native: str, entry: str) -> str:
+    # A name of this run's own, so a container another run left never clashes.
+    name = f"mb_dry_run_api_start_{os.getpid()}_{time.monotonic_ns()}"
     argv = [
-        *("docker", "run", "--rm", "--name", API_START_NAME, "--network=none"),
-        *("--platform", native, "--entrypoint", "node", reference, "dist/main.js"),
+        *("docker", "run", "--rm", "--name", name, "--network=none"),
+        *("--platform", native, "--pull", "never"),
+        *("--entrypoint", "node", reference, entry),
     ]
     try:
         done = subprocess.run(
             argv, check=False, capture_output=True, text=True, timeout=300
         )
-        output, exit_code = done.stdout + done.stderr, done.returncode
-    except subprocess.TimeoutExpired:
-        subprocess.run(
-            ["docker", "rm", "-f", API_START_NAME], check=False, capture_output=True
-        )
-        output, exit_code = "", None
-    finally:
-        subprocess.run(
-            ["docker", "image", "rm", reference], check=False, capture_output=True
-        )
-    failed = [error for error in LOAD_ERRORS if error in output]
+    except subprocess.TimeoutExpired as error:
+        subprocess.run(["docker", "rm", "-f", name], check=False, capture_output=True)
+        output = _text(error.stdout) + _text(error.stderr)
+        raise _api_start_refusal(entry, "timed_out", None, True, output) from error
+    output = done.stdout + done.stderr
+    # 125 to 127: Docker could not create or start the container at all.
+    if done.returncode in (125, 126, 127):
+        raise _api_start_refusal(entry, "container", done.returncode, False, output)
     refused = CONFIG_ERROR.search(output)
-    if failed or refused is None:
-        raise DryRunError(
-            API_START,
-            "api_image",
-            dict(exit_code=exit_code, load_errors=failed, output=output[-800:]),
-            "The api image must load all its code and stop only at its missing "
-            "settings when it starts with no environment.",
-            "Fix the import the output names, often a file or an exports entry "
-            "apps/api/Dockerfile leaves out, then run the dry run again.",
-        )
-    return dict(platform=native, refused_with=refused.group(0))
+    if any(error in output for error in LOAD_ERRORS):
+        raise _api_start_refusal(entry, "load_error", done.returncode, False, output)
+    if refused is None:
+        raise _api_start_refusal(entry, "not_refused", done.returncode, False, output)
+    return refused.group(0)
+
+
+def _text(output: str | bytes | None) -> str:
+    if isinstance(output, bytes):
+        return output.decode(errors="replace")
+    return output or ""
+
+
+def _api_start_refusal(
+    entry: str, failure: str, exit_code: int | None, timed_out: bool, output: str
+) -> DryRunError:
+    suggestion = {
+        "pull": "Check that the image is in the dry run's registry, then run "
+        "the dry run again.",
+        "container": "Read the Docker error in output, then run the dry run again.",
+        "timed_out": "The entry neither failed nor stopped in 300 seconds: read "
+        "output for what it waited on.",
+    }.get(
+        failure,
+        "Fix the import the output names, often a file or an exports entry "
+        "apps/api/Dockerfile leaves out, then run the dry run again.",
+    )
+    return DryRunError(
+        API_START,
+        "api_image",
+        dict(
+            entry=entry,
+            failure=failure,
+            exit_code=exit_code,
+            timed_out=timed_out,
+            load_errors=[error for error in LOAD_ERRORS if error in output],
+            output=output[-800:],
+        ),
+        "Each entry of the api image must load all its code and stop only at "
+        "its missing settings when it starts with no environment.",
+        suggestion,
+    )
 
 
 def check_attestations(built: dict[str, Any], version: str) -> dict[str, Any]:
@@ -701,14 +758,24 @@ def dry_run(
             with step(steps, "keep_images") as values:
                 values["tags"] = keep_locally(built, version, native)
     finally:
-        # A second Ctrl-C or TERM must not cut the cleanup short.
-        for each in (signal.SIGINT, signal.SIGTERM):
-            signal.signal(each, signal.SIG_IGN)
-        cleanup_failed.extend(
-            cleanup(
-                owned["registry"], owned["builder"], [keys] + ([] if keep else [work])
+        # A second Ctrl-C or TERM must not cut the cleanup short; the caller's
+        # handlers come back once it is done.
+        previous = {
+            each: signal.signal(each, signal.SIG_IGN)
+            for each in (signal.SIGINT, signal.SIGTERM)
+        }
+        try:
+            cleanup_failed.extend(
+                cleanup(
+                    owned["registry"],
+                    owned["builder"],
+                    [keys] + ([] if keep else [work]),
+                )
             )
-        )
+        finally:
+            for each, handler in previous.items():
+                if handler is not None:
+                    signal.signal(each, handler)
     return dict(
         ok=True,
         command="release-dry-run",

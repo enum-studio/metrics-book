@@ -79,53 +79,175 @@ def test_dry_run_runs_the_heavy_proofs_only_when_asked(
 
 
 REFUSED = "Error: PUBLIC_BASE_URL is not set\n    at required (config.js:331:11)\n"
+MIGRATE_REFUSED = "Error: MIGRATOR_DATABASE_URL is not set\n"
+BUILT = {"repository": "127.0.0.1:5000/metrics-book-api", "digest": "sha256:ab"}
+REFERENCE = f"{BUILT['repository']}@sha256:ab"
 
 
-@pytest.mark.parametrize(
-    "exit_code,output,passes",
-    [
-        (1, REFUSED, True),
-        (
-            1,
-            "Error [ERR_PACKAGE_PATH_NOT_EXPORTED]: Package subpath './waterfall'",
-            False,
-        ),
-        (1, "Error [ERR_MODULE_NOT_FOUND]: Cannot find package 'pg'", False),
-        (1, "SyntaxError: Unexpected token 'export'", False),
-        (1, REFUSED + "Error [ERR_MODULE_NOT_FOUND]: Cannot find module", False),
-        # Matched on the error, never the exit code: neither silence nor 0 passes.
-        (0, "", False),
-        (1, "Error: something else\n", False),
-    ],
-)
-def test_the_api_image_must_load_its_code_before_it_refuses_its_settings(
-    release_dry_run, monkeypatch: pytest.MonkeyPatch, exit_code, output, passes
-) -> None:
+def start_with(
+    monkeypatch: pytest.MonkeyPatch,
+    module,
+    outputs: dict[str, tuple[int, str]],
+    *,
+    pull: int = 0,
+    timeout: bool = False,
+) -> list[list[str]]:
     calls: list[list[str]] = []
 
     def docker(argv: list[str], **_: object) -> subprocess.CompletedProcess[str]:
         calls.append(argv)
-        started = argv[:2] == ["docker", "run"]
-        return subprocess.CompletedProcess(
-            argv, exit_code if started else 0, "", output if started else ""
-        )
+        if argv[:2] == ["docker", "pull"]:
+            return subprocess.CompletedProcess(argv, pull, "", "pull denied")
+        if argv[:2] == ["docker", "run"]:
+            if timeout:
+                raise subprocess.TimeoutExpired(argv, 300, output=b"waiting")
+            exit_code, output = outputs[argv[-1]]
+            return subprocess.CompletedProcess(argv, exit_code, "", output)
+        return subprocess.CompletedProcess(argv, 0, "", "")
 
-    monkeypatch.setattr(release_dry_run.subprocess, "run", docker)
-    built = {"repository": "127.0.0.1:5000/metrics-book-api", "digest": "sha256:ab"}
+    monkeypatch.setattr(module.subprocess, "run", docker)
+    return calls
 
-    if passes:
-        found = release_dry_run.check_api_start(built, "linux/amd64")
-        assert found["refused_with"] == "Error: PUBLIC_BASE_URL is not set"
+
+@pytest.mark.parametrize(
+    "exit_code,output,failure",
+    [
+        (1, REFUSED, None),
+        (
+            1,
+            "Error [ERR_PACKAGE_PATH_NOT_EXPORTED]: subpath './waterfall'",
+            "load_error",
+        ),
+        (1, "Error [ERR_MODULE_NOT_FOUND]: Cannot find package 'pg'", "load_error"),
+        (1, "SyntaxError: Unexpected token 'export'", "load_error"),
+        (1, REFUSED + "Error [ERR_MODULE_NOT_FOUND]: Cannot find module", "load_error"),
+        # Matched on the error, never the exit code: neither silence nor 0 passes.
+        (0, "", "not_refused"),
+        (1, "Error: something else\n", "not_refused"),
+        # Docker could not start it: not the image's code.
+        (125, "Conflict. The container name is already in use", "container"),
+    ],
+)
+def test_the_api_image_must_load_its_code_before_it_refuses_its_settings(
+    release_dry_run, monkeypatch: pytest.MonkeyPatch, exit_code, output, failure
+) -> None:
+    calls = start_with(
+        monkeypatch,
+        release_dry_run,
+        {
+            "dist/db/migrate.js": (1, MIGRATE_REFUSED),
+            "dist/main.js": (exit_code, output),
+        },
+    )
+
+    if failure is None:
+        found = release_dry_run.check_api_start(BUILT, "linux/amd64")
+        assert found["refused_with"] == {
+            "dist/db/migrate.js": "Error: MIGRATOR_DATABASE_URL is not set",
+            "dist/main.js": "Error: PUBLIC_BASE_URL is not set",
+        }
     else:
         with pytest.raises(release_dry_run.DryRunError) as error:
-            release_dry_run.check_api_start(built, "linux/amd64")
+            release_dry_run.check_api_start(BUILT, "linux/amd64")
         assert error.value.result["code"] == release_dry_run.API_START
-    started, removed = calls
-    assert (
-        "--network=none" in started and "-e" not in started and "--env" not in started
+        assert error.value.result["value"]["failure"] == failure
+        assert error.value.result["value"]["entry"] == "dist/main.js"
+        assert error.value.result["value"]["timed_out"] is False
+    pulled, *started, removed = calls
+    assert pulled == [
+        "docker",
+        "pull",
+        "--quiet",
+        "--platform",
+        "linux/amd64",
+        REFERENCE,
+    ]
+    assert [argv[-1] for argv in started] == ["dist/db/migrate.js", "dist/main.js"]
+    for argv in started:
+        assert "--network=none" in argv and "-e" not in argv and "--env" not in argv
+        assert argv[-3:-1] == ["node", REFERENCE]
+    names = [argv[argv.index("--name") + 1] for argv in started]
+    assert len(set(names)) == 2 and all(
+        name.startswith("mb_dry_run_") for name in names
     )
-    assert started[-3:] == ["node", f"{built['repository']}@sha256:ab", "dist/main.js"]
-    assert removed == ["docker", "image", "rm", f"{built['repository']}@sha256:ab"]
+    assert removed == ["docker", "image", "rm", REFERENCE]
+
+
+def test_a_migration_that_cannot_load_fails_before_the_server_starts(
+    release_dry_run, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls = start_with(
+        monkeypatch,
+        release_dry_run,
+        {"dist/db/migrate.js": (1, "Error [ERR_MODULE_NOT_FOUND]: drizzle-orm")},
+    )
+
+    with pytest.raises(release_dry_run.DryRunError) as error:
+        release_dry_run.check_api_start(BUILT, "linux/amd64")
+
+    assert error.value.result["value"]["entry"] == "dist/db/migrate.js"
+    assert error.value.result["value"]["failure"] == "load_error"
+    assert not any(argv[-1] == "dist/main.js" for argv in calls)
+    assert calls[-1] == ["docker", "image", "rm", REFERENCE]
+
+
+@pytest.mark.parametrize("trouble", ["pull", "timed_out"])
+def test_a_failed_pull_or_a_hung_entry_is_not_an_import_failure(
+    release_dry_run, monkeypatch: pytest.MonkeyPatch, trouble: str
+) -> None:
+    calls = start_with(
+        monkeypatch,
+        release_dry_run,
+        {},
+        pull=1 if trouble == "pull" else 0,
+        timeout=trouble == "timed_out",
+    )
+
+    with pytest.raises(release_dry_run.DryRunError) as error:
+        release_dry_run.check_api_start(BUILT, "linux/amd64")
+
+    value = error.value.result["value"]
+    assert value["failure"] == trouble
+    assert value["timed_out"] is (trouble == "timed_out")
+    if trouble == "timed_out":
+        # The hung container is removed by its own name.
+        [forced] = [argv for argv in calls if argv[:3] == ["docker", "rm", "-f"]]
+        assert forced[3].startswith("mb_dry_run_api_start_")
+    assert calls[-1] == ["docker", "image", "rm", REFERENCE]
+
+
+def test_a_dry_run_gives_back_the_callers_signal_handlers(
+    tmp_path: Path, release_dry_run, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(release_dry_run, "STATE", tmp_path / "state")
+    monkeypatch.setattr(release_dry_run, "run", lambda argv, **_: "abc123\n")
+    monkeypatch.setattr(release_dry_run, "refuse_if_running", lambda: None)
+    monkeypatch.setattr(
+        release_dry_run, "start_registry", lambda owned: owned.update(registry=True)
+    )
+    monkeypatch.setattr(
+        release_dry_run, "start_builder", lambda work, owned: owned.update(builder=True)
+    )
+    monkeypatch.setattr(
+        release_dry_run,
+        "build_image",
+        lambda name, *_: {"image": name, "repository": name, "digest": "sha256:ab"},
+    )
+    for name in ("check_api_start", "check_attestations"):
+        monkeypatch.setattr(release_dry_run, name, lambda *_: {})
+    monkeypatch.setattr(release_dry_run, "cosign", lambda *_: "")
+    monkeypatch.setattr(release_dry_run, "sign_and_verify", lambda *_: {})
+    monkeypatch.setattr(release_dry_run, "build_packages", lambda *_: {})
+    monkeypatch.setattr(release_dry_run, "npm_packages", lambda *_: [])
+    monkeypatch.setattr(release_dry_run, "docs_archive", lambda *_: {})
+    monkeypatch.setattr(release_dry_run, "cleanup", lambda *_: [])
+    before = {each: signal.getsignal(each) for each in (signal.SIGINT, signal.SIGTERM)}
+
+    assert release_dry_run.dry_run("1.2.3", True, False, [])["ok"] is True
+
+    assert {
+        each: signal.getsignal(each) for each in (signal.SIGINT, signal.SIGTERM)
+    } == before
 
 
 @pytest.mark.parametrize("held", ["registry", "builder"])
@@ -146,9 +268,11 @@ def test_a_second_dry_run_refuses_and_leaves_the_first_ones_alone(
     monkeypatch.setattr(release_dry_run, "run", lambda argv, **_: "abc123\n")
     monkeypatch.setattr(release_dry_run.subprocess, "run", docker)
 
+    before = signal.getsignal(signal.SIGTERM)
     with pytest.raises(release_dry_run.DryRunError) as error:
         release_dry_run.dry_run("1.2.3", True, False, [])
 
+    assert signal.getsignal(signal.SIGTERM) == before
     assert error.value.result["code"] == release_dry_run.ALREADY_RUNNING
     assert error.value.result["value"] == [taken]
     # Its cleanup removed neither the registry nor the builder.
@@ -182,9 +306,11 @@ def test_a_refused_create_leaves_that_name_to_its_owner(
         lambda registry, builder, paths: cleaned.append((registry, builder)) or [],
     )
 
+    before = signal.getsignal(signal.SIGINT)
     with pytest.raises(release_dry_run.DryRunError):
         release_dry_run.dry_run("1.2.3", True, False, [])
 
+    assert signal.getsignal(signal.SIGINT) == before
     assert cleaned == [(failing == "builder", False)]
 
 
