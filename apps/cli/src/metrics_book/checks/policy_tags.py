@@ -338,7 +338,7 @@ def findings(root: Path) -> Iterator[Finding]:
     yield from _declassifications(root, names, declassifying, lineage)
     fields = _tagged_fields(names, columns, blocks, lineage)
     yield from _narrow_by_tagged(root, names, fields.dimension_tags)
-    yield from _value_order_tagged(root, fields.dimension_tags)
+    yield from _values_tagged(root, fields.dimension_tags)
     yield from _targets_untagged(root, declared, fields)
 
 
@@ -362,40 +362,56 @@ def _tagged_fields(
     return TaggedFields(names, columns, blocks, carried)
 
 
-def _value_order_tagged(
-    root: Path, tags_of: Callable[[str], set[str]]
-) -> Iterator[Finding]:
-    """Refuses an order over the values of a dimension that carries a policy
-    tag. The order reaches every reader of a page as written, where a query
-    would mask the same values."""
+def _values_tagged(root: Path, tags_of: Callable[[str], set[str]]) -> Iterator[Finding]:
+    """Refuses an order or names over the values of a dimension that carries a
+    policy tag. Both hold the values as written and reach readers with a page,
+    where a query would mask them."""
     path = root / "semantic" / METRIC_VALUES
-    order = read_metric_values(root / "semantic").get("value_order")
-    for dimension in sorted(order) if isinstance(order, dict) else ():
-        tags = sorted(tags_of(dimension))
-        if not tags:
-            continue
-        file = path.relative_to(root).as_posix()
-        line = next(
-            (
-                number
-                for number, each in enumerate(path.read_text().splitlines(), 1)
-                if each.strip().startswith(f"{dimension}:")
-            ),
-            None,
-        )
-        yield _finding(
-            root,
-            file,
-            line,
+    document = read_metric_values(root / "semantic")
+    file = path.relative_to(root).as_posix()
+    for setting, code, kind, after in (
+        (
+            "value_order",
             codes.POLICY_TAGS_VALUE_ORDER_TAGGED,
-            f"value_order lists the values of {dimension}, which carries the "
-            f"policy tag{'s' if len(tags) > 1 else ''} {', '.join(tags)}",
-            f"{file}:value_order.{dimension}",
-            dimension,
-            "An order is sent with the page as written, so it may not hold "
-            "values a policy tag masks.",
-            f"Remove value_order.{dimension}; its values sort on their own.",
-        )
+            "An order is",
+            "its values sort on their own",
+        ),
+        (
+            "value_names",
+            codes.POLICY_TAGS_VALUE_NAMES_TAGGED,
+            "Names are",
+            "its values need no names",
+        ),
+    ):
+        fields = document.get(setting)
+        for dimension in sorted(fields) if isinstance(fields, dict) else ():
+            tags = sorted(tags_of(dimension))
+            if not tags:
+                continue
+            yield _finding(
+                root,
+                file,
+                _line_under(path.read_text(), setting, dimension),
+                code,
+                f"{setting} lists the values of {dimension}, which carries the "
+                f"policy tag{'s' if len(tags) > 1 else ''} {', '.join(tags)}",
+                f"{file}:{setting}.{dimension}",
+                dimension,
+                f"{kind} sent with the page as written, and may not hold values "
+                "a policy tag masks.",
+                f"Remove {setting}.{dimension}; {after}.",
+            )
+
+
+def _line_under(text: str, setting: str, key: str) -> int | None:
+    """The line of `key:` after the top-level `setting:`, one-based."""
+    inside = False
+    for number, line in enumerate(text.splitlines(), 1):
+        if not line.startswith((" ", "#")) and line.strip():
+            inside = line.startswith(f"{setting}:")
+        elif inside and line.strip().startswith(f"{key}:"):
+            return number
+    return None
 
 
 def _narrow_by_tagged(

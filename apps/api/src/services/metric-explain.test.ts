@@ -379,6 +379,23 @@ it("names the larger term first in the drivers sentence", () => {
       driver("number_of_orders", "Orders", "80", -0.1),
     ]),
   ).toBe("Net sales is down 10.0%. Fewer orders explain 10.0 points.");
+  // A short name is what the page calls the metric, so the sentence does too.
+  expect(
+    driverSentence(
+      {
+        label: "Total net sales excl VAT",
+        short_name: "Sales",
+        metric: "net_sales",
+      },
+      -0.1,
+      [
+        {
+          ...driver("order_value", "Average order value", "80", -0.1),
+          short_name: "Basket",
+        },
+      ],
+    ),
+  ).toBe("Sales is down 10.0%. A lower basket explains 10.0 points.");
   expect(driverSentence({ label: null, metric: "sales" }, -0.032, [])).toBe(
     "sales is down 3.2%.",
   );

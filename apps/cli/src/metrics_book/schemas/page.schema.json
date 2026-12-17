@@ -73,6 +73,86 @@
       "suggestion": "Use layout: fill, or leave layout out.",
       "examples": ["fill"]
     },
+    "header": {
+      "type": "object",
+      "additionalProperties": false,
+      "minProperties": 1,
+      "description": "What an entity page says of the open entity on one line under its name, in place of a table with one row: its status as a chip and up to six facts. The page's tabs show it too. A dimension shows the entity's own value, with no period; a metric shows its value for the page's period and filters. A masked field shows masked.",
+      "properties": {
+        "dataset": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The dataset that holds the dimensions. Needed only when several do."
+        },
+        "status": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_]*\\.[a-z][a-z0-9_]*$",
+          "description": "A dimension drawn as a chip beside the name.",
+          "examples": ["orders.status"]
+        },
+        "facts": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 6,
+          "uniqueItems": true,
+          "description": "In the order they stand: a dimension as model.field, or an object with a dimension or a metric and a short label of its own.",
+          "items": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9_]*\\.[a-z][a-z0-9_]*$"
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["dimension"],
+                "properties": {
+                  "dimension": {
+                    "type": "string",
+                    "pattern": "^[a-z][a-z0-9_]*\\.[a-z][a-z0-9_]*$"
+                  },
+                  "label": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 24,
+                    "pattern": "\\S",
+                    "patternErrorMessage": "a label holds text",
+                    "description": "The word before the value, at most 24 characters. Left out, it is the field's own label.",
+                    "examples": ["Net sales"]
+                  }
+                }
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["metric"],
+                "properties": {
+                  "metric": { "type": "string", "minLength": 1 },
+                  "label": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 24,
+                    "pattern": "\\S",
+                    "patternErrorMessage": "a label holds text",
+                    "description": "The word before the value, at most 24 characters. Left out, it is the field's own label.",
+                    "examples": ["Net sales"]
+                  }
+                }
+              }
+            ]
+          },
+          "examples": [
+            [
+              "orders.sales_channel",
+              { "metric": "total_net_sales_excl_vat", "label": "Net sales" }
+            ]
+          ]
+        }
+      },
+      "examples": [
+        { "status": "orders.status", "facts": ["orders.sales_channel"] }
+      ]
+    },
     "filters": {
       "description": "The shell.yml filters this page offers. A plain name is a filter a reader finds under + Filter. {name: market, show: always} keeps a dimension filter on the bar, even with no value. {name: customer, needed: one} is a filter the page reads nothing without: the reader chooses one value first, or one or more with needed: several.",
       "type": "array",
@@ -184,6 +264,9 @@
                 },
                 "equation": {
                   "$ref": "#/$defs/equation"
+                },
+                "waterfall": {
+                  "$ref": "#/$defs/waterfall"
                 },
                 "bridge": {
                   "$ref": "#/$defs/bridge"
@@ -720,6 +803,10 @@
           "maximum": 200,
           "default": 50
         },
+        "period": {
+          "const": false,
+          "description": "The table is meant to list its rows of every date, so mb check does not warn that they ignore the page's period. Only where no metric of the main dataset dates the rows; a column of another dataset still follows the period."
+        },
         "totals": {
           "enum": [false, true, "rows"],
           "default": false,
@@ -928,6 +1015,154 @@
       "examples": [
         {
           "metric": "number_of_partners"
+        }
+      ]
+    },
+    "waterfall": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "hint": {
+          "$ref": "#/properties/hint"
+        },
+        "width": {
+          "enum": ["full", "half", "third"],
+          "default": "full"
+        },
+        "count": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The balance on the closing day and, by default, the day before the period."
+        },
+        "start": {
+          "type": "string",
+          "minLength": 1,
+          "description": "An alternative opening balance on the first day of the period."
+        },
+        "label": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "steps": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 8,
+          "items": {
+            "oneOf": [
+              {
+                "type": "string",
+                "minLength": 1
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "metric": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "where": {
+                    "$ref": "#/$defs/kpi_tiles/properties/metrics/items/oneOf/1/properties/where"
+                  },
+                  "sum": {
+                    "type": "array",
+                    "minItems": 2,
+                    "maxItems": 4,
+                    "items": {
+                      "oneOf": [
+                        {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "properties": {
+                            "metric": {
+                              "type": "string",
+                              "minLength": 1
+                            },
+                            "where": {
+                              "$ref": "#/$defs/kpi_tiles/properties/metrics/items/oneOf/1/properties/where"
+                            }
+                          },
+                          "required": ["metric"]
+                        }
+                      ]
+                    }
+                  },
+                  "label": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 60
+                  },
+                  "sign": {
+                    "enum": [1, -1]
+                  },
+                  "better": {
+                    "enum": ["up", "down", "neither"]
+                  }
+                },
+                "oneOf": [
+                  {
+                    "required": ["metric"],
+                    "not": {
+                      "required": ["sum"]
+                    }
+                  },
+                  {
+                    "required": ["sum"],
+                    "not": {
+                      "anyOf": [
+                        {
+                          "required": ["metric"]
+                        },
+                        {
+                          "required": ["where"]
+                        }
+                      ]
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        "rest": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "scale": {
+          "enum": ["zoomed", "zero"],
+          "default": "zoomed"
+        },
+        "compare": {
+          "type": "boolean"
+        },
+        "completed_days": {
+          "type": "boolean"
+        },
+        "empty_start": {
+          "const": "zero"
+        },
+        "exports": {
+          "$ref": "#/properties/exports"
+        }
+      },
+      "required": ["count", "steps"],
+      "description": "Follow a dated balance from opening to closing through signed movements. Label any filtered step or sum of two to four terms. The residual reconciles the movements to the closing balance.",
+      "examples": [
+        {
+          "count": "closing_stock",
+          "steps": [
+            "units_received",
+            {
+              "metric": "units_sold",
+              "sign": -1
+            }
+          ]
         }
       ]
     },
@@ -1329,7 +1564,7 @@
           },
           "minItems": 1,
           "maxItems": 30,
-          "description": "The places this map shows in street detail, each name once; the map opens on the first. The map_tiles job fetches their OpenStreetMap tiles and the app serves them.",
+          "description": "The places this map shows in street detail, each name once; the map opens on the first unless opens says everywhere. The map_tiles job fetches their OpenStreetMap tiles and the app serves them.",
           "examples": [
             [
               {
@@ -1353,6 +1588,10 @@
             ]
           ]
         },
+        "opens": {
+          "enum": ["everywhere"],
+          "description": "Open a map with places on all its points instead of the first place. The reader still picks a place."
+        },
         "link": {
           "type": "string",
           "minLength": 1,
@@ -1368,6 +1607,7 @@
         }
       },
       "required": ["points", "latitude", "longitude", "metrics"],
+      "dependentRequired": { "opens": ["places"] },
       "description": "Points on a world basemap, sized and coloured by a governed metric under the page filters, with the points in view listed beside it. The basemap is Natural Earth's countries at 1:50m, bundled with the app: no street-level detail.",
       "examples": [
         {
@@ -1791,6 +2031,10 @@
           "description": "The drawing's height in pixels, on screen and in an export; on a page with layout: fill, only in an export. On a page whose title takes one line and that holds nothing else, 1008 fills one A4 page of the PDF.",
           "examples": [1008]
         },
+        "period": {
+          "const": false,
+          "description": "The script sets its own days, such as the next 30, so the page's period and comparison are not added to its queries. Every other filter still is."
+        },
         "link": {
           "type": "string",
           "minLength": 1,
@@ -1851,6 +2095,17 @@
           "items": {
             "type": "string",
             "minLength": 1
+          }
+        },
+        "records": {
+          "description": "The record types on an entity the script may read with mb.records(type, keys), as the person looking.",
+          "type": "array",
+          "uniqueItems": true,
+          "maxItems": 16,
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_]*$",
+            "patternErrorMessage": "a record type is named by its file in records/, like customer_note"
           }
         },
         "exports": {

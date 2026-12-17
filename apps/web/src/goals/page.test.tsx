@@ -157,7 +157,8 @@ it("requests the entered dimension when a split opens and never spreads a budget
   vi.stubGlobal(
     "fetch",
     vi.fn((request: Request) => {
-      urls.push(request.url);
+      // The names of stored values come with the shell.
+      if (!request.url.endsWith("/shell")) urls.push(request.url);
       const dimension = new URL(request.url).searchParams
         .get("split")
         ?.endsWith(":channel")
@@ -170,10 +171,11 @@ it("requests the entered dimension when a split opens and never spreads a budget
             {
               metric: GOAL.metric.key,
               dimension,
+              field: `orders.${dimension}`,
               budgeted: dimension === "country",
               rows: [
                 {
-                  value: dimension === "country" ? "Denmark" : "Paid search",
+                  value: dimension === "country" ? "Denmark" : "paid_search",
                   so_far: "80",
                   target_to_date: "90",
                   full_target: "100",

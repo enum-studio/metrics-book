@@ -56,7 +56,16 @@ CAPTURE_PAGE = """([titleAt, sectionsAt, blocksAt, anyBlock]) => {
   };
   return {
     title: text(document.querySelector(titleAt)),
-    parameter: text(document.querySelector('[data-parameter-title]')),
+    // An entity page is titled with the entity; this says which page it is, and
+    // what its header says of the entity.
+    parameter: [
+      text(document.querySelector('main header .page-crumb')),
+      [
+        text(document.querySelector('[data-page-status]')),
+        ...Array.from(document.querySelectorAll('[data-page-facts] > div'))
+          .map(fact => Array.from(fact.children).map(text).join(': ')),
+      ].filter(Boolean).join('; '),
+    ].filter(Boolean).join('\\n'),
     filter_summary: text(document.querySelector('[data-export-filters]')),
     scale: window.devicePixelRatio,
     draws: Array.from(document.querySelectorAll(anyBlock)).some(visible),
@@ -71,7 +80,8 @@ CAPTURE_PAGE = """([titleAt, sectionsAt, blocksAt, anyBlock]) => {
             index, visible: visible(block),
             kind: block.getAttribute('data-block'), box: box(block),
             cells: cells(block), tiles: tiles(block),
-            title: text(block.querySelector('[data-kpi-title]')),
+            title: text(block.querySelector(
+              '[data-kpi-title], [data-table-dates]')),
             more_rows: Array.from(block.querySelectorAll('button'))
               .some(button => text(button) === 'Next' && !button.disabled),
             csv: block.querySelector('a[download]')?.getAttribute('href') ?? '',

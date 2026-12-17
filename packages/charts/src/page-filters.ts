@@ -255,7 +255,12 @@ export function pageFilters(
     allowed: readonly T[],
     otherwise: T,
   ): T => {
-    const filter = named(kind);
+    // Prefer a control on this page. With none shown, the first shell
+    // declaration still supplies the default even when its value is absent.
+    const filter =
+      filters.find(
+        (entry) => entry.kind === kind && context.shown?.includes(entry.name),
+      ) ?? named(kind);
     return (
       oneOf(allowed, asked(filter)) ??
       oneOf(allowed, filter?.default) ??
@@ -597,6 +602,7 @@ export type TableSplit = {
   label?: string;
   link?: string;
   dataset?: string;
+  dates?: "all" | "rows";
 };
 
 /** The splits a table offers as buttons, the one it opens on first; none for a table of one dimension. */
@@ -616,8 +622,8 @@ const splitOf = (
 };
 
 /**
- * A table's inputs at the split a reader chose: its rows, label, link and
- * dataset are that split's own, and everything else is the table's. A value
+ * A table's inputs at the split a reader chose: its rows, label, link,
+ * dataset and date notice belong to the split. A value
  * the table does not offer leaves it at its first split, which is how its
  * inputs arrive.
  */
@@ -627,15 +633,15 @@ export function withTableSplit<T extends Readonly<Record<string, unknown>>>(
 ): T {
   const split = splitOf(inputs, chosen);
   if (split === undefined || split.rows === inputs.rows) return inputs;
-  const { rows, label, link, dataset } = split;
+  const { rows, label, link, dataset, dates } = split;
   const own = Object.fromEntries(
-    Object.entries({ rows, label, link, dataset }).filter(
+    Object.entries({ rows, label, link, dataset, dates }).filter(
       ([, value]) => value !== undefined,
     ),
   );
   const table = Object.fromEntries(
     Object.entries(inputs).filter(
-      ([key]) => !["rows", "label", "link", "dataset"].includes(key),
+      ([key]) => !["rows", "label", "link", "dataset", "dates"].includes(key),
     ),
   );
   return { ...table, ...own } as unknown as T;
@@ -654,14 +660,15 @@ export function tableSplitKeys(
   const keys: Record<string, string> = {};
   for (const [section, { blocks }] of sections.entries())
     for (const [block, { table }] of blocks.entries()) {
-      const [first] = tableSplitsOf(
-        table as Readonly<Record<string, unknown>> | undefined,
-      );
+      const inputs = table as Readonly<Record<string, unknown>> | undefined;
+      const [first] = tableSplitsOf(inputs);
       if (first === undefined) continue;
       const count = (seen.get(first.rows) ?? 0) + 1;
       seen.set(first.rows, count);
       keys[`${String(section)}.${String(block)}`] =
-        `table.${first.rows}${count === 1 ? "" : `.${String(count)}`}.by`;
+        typeof inputs?.split_key === "string"
+          ? inputs.split_key
+          : `table.${first.rows}${count === 1 ? "" : `.${String(count)}`}.by`;
     }
   return keys;
 }

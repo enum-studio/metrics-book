@@ -12,7 +12,8 @@ import { pagePart, readKeyed, type PartSource } from "../../page-read";
 import { scopedInput, type BlockProps } from "../types";
 
 /** One fact the statement prints under its period, such as `Currency: BHD`. */
-export type StatementFact = { label: string; value: string };
+/** One fact under the title: its stored value, and the dimension it is a value of. */
+export type StatementFact = { label: string; value: string; field: string };
 
 /** The built-in and custom statement headers use the same resolved view. */
 export function statementData({ inputs, parameter, filters }: BlockProps) {
@@ -76,6 +77,7 @@ export const statementQuery = (props: BlockProps, source?: PartSource) =>
                 {
                   label: sentence(fact.split(".").at(-1) ?? fact),
                   value: found,
+                  field: fact,
                 },
               ]
             : [];

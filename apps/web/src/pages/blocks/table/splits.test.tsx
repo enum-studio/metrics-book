@@ -1,11 +1,13 @@
 import { act } from "react";
 import { afterEach, expect, it, vi } from "vitest";
+import { viewsQuery } from "../../views";
 import { pageQuery, type Page } from "../../data";
 import { close, openAt, PAGE } from "../../test-open";
 
 type Asked = { filters?: Record<string, unknown>; blocks?: string[] };
 const served = vi.hoisted(() => ({
   asked: [] as Asked[],
+  maskBefore: false,
   downloads: [] as string[],
 }));
 vi.mock("../../../api/client", async (importOriginal) => {
@@ -83,7 +85,12 @@ function answerTo({ filters }: Asked) {
     {
       block: "0.0",
       part: "table_comparison:shop",
-      answer: answer([name, ...metrics], before),
+      answer: {
+        ...answer([name, ...metrics], before),
+        ...(served.maskBefore && {
+          masked_fields: [{ field: name, mask: "constant", tag: "private" }],
+        }),
+      },
     },
     {
       block: "0.0",
@@ -103,6 +110,7 @@ function answerTo({ filters }: Asked) {
 afterEach(() => {
   close();
   served.asked.length = 0;
+  served.maskBefore = false;
 });
 
 const country = {
@@ -136,7 +144,11 @@ const settle = () =>
     for (let turn = 0; turn < 8; turn += 1)
       await new Promise((resolve) => setTimeout(resolve, 0));
   });
-const open = async (search = "", table: Record<string, unknown> = TABLE) => {
+const open = async (
+  search = "",
+  table: Record<string, unknown> = TABLE,
+  filters = PAGE.filters,
+) => {
   const metric = (label: string, format: string, direction: string) => ({
     label,
     format,
@@ -146,6 +158,7 @@ const open = async (search = "", table: Record<string, unknown> = TABLE) => {
   const opened = await openAt(`/pages/sales/overview${search}`, (client) => {
     client.setQueryData(pageQuery(PAGE.path).queryKey, {
       ...PAGE,
+      filters,
       metric_descriptors: {
         viewer: "person:viewer",
         items: {
@@ -158,6 +171,17 @@ const open = async (search = "", table: Record<string, unknown> = TABLE) => {
       },
       sections: [{ blocks: [{ table }] }],
     } as unknown as Page);
+    client.setQueryData(viewsQuery(PAGE.path).queryKey, {
+      views: [
+        {
+          id: "saved",
+          created_at: "2026-01-01T00:00:00Z",
+          page_path: PAGE.path,
+          name: "Campaigns",
+          search_params: { [KEY]: "orders.campaign" },
+        },
+      ],
+    });
     for (const name of ["read", "table"])
       client.setQueryDefaults(["pages", name], { enabled: true });
   });
@@ -220,6 +244,14 @@ it("opens on the first split with each column's change beside it", async () => {
   ].map((each) => each.dataset.outcome);
   expect(outcomes.slice(0, 2)).toEqual(["better", "better"]);
   expect(served.asked).toHaveLength(1);
+});
+
+it("refuses a single dataset comparison on a masked key before displaying or exporting rows", async () => {
+  served.maskBefore = true;
+  await open(`?${KEY}=orders.campaign`);
+  expect(document.body.textContent).toContain("row key is masked");
+  expect(rows()).toEqual([]);
+  expect(document.querySelector("a[download]")).toBeNull();
 });
 
 it.each(["group", "edge"] as const)(
@@ -304,6 +336,32 @@ it("reads the split a reader presses alone, and puts it in the address", async (
   expect(router.state.location.search).not.toHaveProperty(KEY);
 });
 
+it("clears this table's search and row sort on a saved split and restores the bookmark on Back", async () => {
+  const { router } = await open(
+    "?table.0.0.search=den&table.0.0.sort=orders.country&table.0.0.direction=asc",
+  );
+  await press("Campaigns");
+  expect(rows()[0]?.[0]).toBe("Spring");
+  expect(router.state.location.search["table.0.0.search"]).toBeUndefined();
+  expect(router.state.location.search["table.0.0.sort"]).toBeUndefined();
+  act(() => {
+    router.history.back();
+  });
+  await settle();
+  expect(rows()[0]?.[0]).toBe("Denmark");
+  expect(router.state.location.search["table.0.0.search"]).toBe("den");
+});
+
+it("restores a saved grouping on a dashboard without any page filters", async () => {
+  const { router } = await open("", TABLE, []);
+  await press("Campaigns");
+  expect(router.state.location.search[KEY]).toBe("orders.campaign");
+  expect(headings()[0]).toBe("Campaign");
+  await press("Default");
+  expect(router.state.location.search[KEY]).toBeUndefined();
+  expect(headings()[0]).toBe("Country");
+});
+
 it("opens a shared address on its split, and on the first for one it does not offer", async () => {
   await open(`?${KEY}=orders.campaign`);
   expect(served.asked).toHaveLength(1);
@@ -325,9 +383,13 @@ it("sorts by a change with the rows that show none last, both ways", async () =>
 });
 
 it("shows no change and no second name where the page compares with nothing", async () => {
-  await open("?compare=none", { ...TABLE, sort: "net_sales.change" });
+  await open(
+    "?compare=none&table.0.0.sort=net_sales.change&table.0.0.direction=asc",
+    { ...TABLE, sort: "net_sales.change" },
+  );
   expect(headings()).toEqual(["Country", "Net sales", "Return rate"]);
   expect(rows()).toHaveLength(4);
+  expect(rows()[0]?.[0]).toBe("Denmark");
 });
 
 it("offers no buttons for one split", async () => {

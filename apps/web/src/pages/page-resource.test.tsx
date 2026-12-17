@@ -20,6 +20,6 @@ it("offers no Save, usage or questions on an entity page, which the api does not
       },
     });
   });
-  expect(document.querySelector("[data-parameter]")).not.toBeNull();
+  expect(document.querySelector("h1")?.textContent).toBe("no_tracked_visit");
   expect(document.querySelector("[data-resource-meta]")).toBeNull();
 });

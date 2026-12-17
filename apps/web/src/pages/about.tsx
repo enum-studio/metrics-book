@@ -1,10 +1,9 @@
 import { useQuery } from "@tanstack/react-query";
-import { CircleHelp } from "lucide-react";
-import { useContext, useRef, useState, type ReactNode } from "react";
+import { useContext, type ReactNode } from "react";
 import { treeQuery } from "../api/catalog";
 import { words } from "../catalog/formula/formula";
 import { MetricLink } from "../catalog/metric/sheet-link";
-import { SideSheet } from "../shell/side-sheet";
+import { AboutTitle } from "../shell/about-title";
 import { ErrorState, Loading } from "../shell/states";
 import { sentence } from "../shell/text";
 import { KindLink } from "../shell/ui";
@@ -15,7 +14,10 @@ import { Hinted, HintsDrawn, HintText, plainHint } from "./hint";
 import { PreviewIdentity } from "./preview-context";
 
 type Answers = NonNullable<Page["about"]>[number];
-type Told = Pick<Page, "title" | "hint" | "sections" | "data_freshness"> & {
+type Told = Pick<
+  Page,
+  "title" | "hint" | "header" | "sections" | "data_freshness"
+> & {
   about: Answers[];
 };
 
@@ -28,8 +30,11 @@ const day = new Intl.DateTimeFormat("en-GB", {
 
 type Reference = { dataset: string; metric: string };
 
-/** Every metric the page's blocks name, each once, in the page's order. */
-function metricsOf(sections: Page["sections"]): Reference[] {
+/** Every metric the page's header and blocks name, each once, in the page's order. */
+function metricsOf({
+  header,
+  sections,
+}: Pick<Page, "header" | "sections">): Reference[] {
   const named = new Map<string, Reference>();
   const read = (value: unknown) => {
     if (Array.isArray(value)) {
@@ -43,6 +48,7 @@ function metricsOf(sections: Page["sections"]): Reference[] {
     for (const [key, entry] of Object.entries(inputsOf(value)))
       if (key !== "hint_metrics" && key !== "where") read(entry);
   };
+  read(header?.facts);
   for (const { blocks } of sections) read(blocks);
   return [...named.values()];
 }
@@ -87,9 +93,9 @@ function Part({ title, children }: { title: string; children: ReactNode }) {
 }
 
 /** The page's numbers with one line each, as the catalog this reader sees names them. */
-function Numbers({ sections }: Pick<Page, "sections">) {
+function Numbers({ page }: { page: Pick<Page, "header" | "sections"> }) {
   const tree = useQuery(treeQuery);
-  const metrics = metricsOf(sections);
+  const metrics = metricsOf(page);
   if (metrics.length === 0) return null;
   const known = new Map(
     tree.data?.domains.flatMap((domain) =>
@@ -143,50 +149,31 @@ function Numbers({ sections }: Pick<Page, "sections">) {
   );
 }
 
-function AboutSheet({
-  page,
-  subtitle = "",
-  opener,
-  close,
-}: {
-  page: Told;
-  subtitle?: string;
-  opener: HTMLElement | null;
-  close: () => void;
-}) {
+function AboutPage({ page, subtitle }: { page: Told; subtitle: string }) {
   const through =
     page.data_freshness === undefined
       ? null
       : throughOf(page.data_freshness.inputs);
   return (
-    <SideSheet
-      label={`About ${page.title}`}
-      heading="About this report"
-      opener={opener}
-      onClose={close}
-    >
-      <div data-about>
-        <h2 className="mb-4 text-heading">{page.title}</h2>
-        {subtitle !== "" && (
-          <p className="mb-4 text-ink-secondary">{subtitle}</p>
-        )}
-        {page.about.map((answers, index) => (
-          <Row key={index} answers={answers} />
-        ))}
-        {page.hint !== undefined && page.hint.trim() !== "" && (
-          <Part title="How to read it">
-            <HintText text={page.hint} plain={plainHint(page.hint)} />
-          </Part>
-        )}
-        <Numbers sections={page.sections} />
-        {through !== null && (
-          <p className="border-t border-border pt-4 text-meta text-ink-secondary">
-            Data through{" "}
-            <time dateTime={through}>{day.format(new Date(through))}</time>
-          </p>
-        )}
-      </div>
-    </SideSheet>
+    <div data-about>
+      <h2 className="mb-4 text-heading">{page.title}</h2>
+      {subtitle !== "" && <p className="mb-4 text-ink-secondary">{subtitle}</p>}
+      {page.about.map((answers, index) => (
+        <Row key={index} answers={answers} />
+      ))}
+      {page.hint !== undefined && page.hint.trim() !== "" && (
+        <Part title="How to read it">
+          <HintText text={page.hint} plain={plainHint(page.hint)} />
+        </Part>
+      )}
+      <Numbers page={page} />
+      {through !== null && (
+        <p className="border-t border-border pt-4 text-meta text-ink-secondary">
+          Data through{" "}
+          <time dateTime={through}>{day.format(new Date(through))}</time>
+        </p>
+      )}
+    </div>
   );
 }
 
@@ -203,12 +190,12 @@ export function PageTitle({
 }: {
   /** The page's subtitle, where the (?) is its only place (an app's bar). */
   subtitle?: string;
-  page: Pick<Page, "title" | "hint" | "sections" | "data_freshness" | "about">;
+  page: Pick<
+    Page,
+    "title" | "hint" | "header" | "sections" | "data_freshness" | "about"
+  >;
   children: ReactNode;
 }) {
-  const [open, setOpen] = useState(false);
-  // Safari leaves a clicked button without focus, so the sheet is told where to return.
-  const button = useRef<HTMLButtonElement>(null);
   const drawn = useContext(HintsDrawn);
   const previewed = useContext(PreviewIdentity) !== undefined;
   const { about } = page;
@@ -220,35 +207,12 @@ export function PageTitle({
     );
   if (!drawn || previewed) return children;
   return (
-    <div className="hinted">
+    <AboutTitle
+      name={page.title}
+      tip="What this report is for"
+      about={<AboutPage page={{ ...page, about }} subtitle={subtitle ?? ""} />}
+    >
       {children}
-      <span className="hint">
-        <button
-          ref={button}
-          type="button"
-          data-hint
-          className="hint-button"
-          aria-label={`About ${page.title}`}
-          aria-haspopup="dialog"
-          aria-expanded={open}
-          title="What this report is for"
-          onClick={() => {
-            setOpen(true);
-          }}
-        >
-          <CircleHelp size={15} strokeWidth={1.75} aria-hidden="true" />
-        </button>
-      </span>
-      {open && (
-        <AboutSheet
-          page={{ ...page, about }}
-          subtitle={subtitle}
-          opener={button.current}
-          close={() => {
-            setOpen(false);
-          }}
-        />
-      )}
-    </div>
+    </AboutTitle>
   );
 }

@@ -19,11 +19,13 @@ access.target_unavailable
 action_not_found
 actions.batch_duplicate
 actions.batch_size
+actions.confirm_required
 actions.connection_not_yet
 actions.entity_mismatch
 actions.field_duplicate
 actions.field_limits
 actions.field_required
+actions.field_reserved
 actions.field_unknown
 actions.field_wider
 actions.invalid
@@ -188,6 +190,8 @@ codeowners.pattern
 codeowners.size
 codeowners.syntax
 codeowners.unsafe
+connections.auth_invalid
+connections.header_invalid
 connections.invalid
 connections.kind_unsupported
 connections.operation_duplicate
@@ -280,6 +284,7 @@ kit.block.duplicate
 kit.block.foreign
 kit.block.missing
 kit.block.stale
+kit.chart.stretched
 kit.compose.glow
 kit.compose.kpi_row
 kit.compose.primary
@@ -382,6 +387,7 @@ pages.figure_repeated
 pages.fill_layout
 pages.filter_conflict
 pages.filter_repeated
+pages.header
 pages.hint_needs_title
 pages.hint_too_long
 pages.link_parameter
@@ -403,8 +409,11 @@ pages.subpage_missing
 pages.subpage_nested
 pages.subpage_orphan
 pages.subpage_unlisted
+pages.table_change
 pages.table_dataset
+pages.table_period
 pages.table_sort
+pages.table_splits
 pages.table_totals
 pages.unknown_action
 pages.unknown_alert_rule
@@ -416,6 +425,8 @@ pages.unknown_icon
 pages.unknown_metric
 pages.unknown_page
 pages.unknown_record_type
+pages.waterfall_balance
+pages.waterfall_date
 pages.where_is_breakdown
 pages.where_value
 palette.categorical.chroma
@@ -477,6 +488,7 @@ policy_tags.split_by_tagged
 policy_tags.target_untagged
 policy_tags.undeclared
 policy_tags.upstream_untagged
+policy_tags.value_names_tagged
 policy_tags.value_order_tagged
 project.assignments_retired
 project.definition_file
@@ -558,6 +570,7 @@ remote.url
 report.preview.attributes
 report.unknown_action
 report.unknown_page
+report.unknown_record_type
 repository.not_found
 rollback_before_upgrade
 run.failed
@@ -612,6 +625,7 @@ semantic.section_form
 semantic.section_generated
 semantic.section_link_unknown
 semantic.section_missing
+semantic.section_short_name
 semantic.sql_not_kept
 semantic.tag_count
 semantic.tag_value

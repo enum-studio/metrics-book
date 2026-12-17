@@ -26,6 +26,17 @@ SET_PROPERTY = re.compile(
     r"\.style\.setProperty\(\s*[\"']([\w-]+)[\"']\s*,\s*([\"'`])(.*?)\2", re.DOTALL
 )
 ASSIGNED = re.compile(r"\.style\.([a-zA-Z]+)\s*=\s*([\"'`])(.*?)\2", re.DOTALL)
+# A whole stylesheet in a script: the text of a <style> element or of a
+# CSSStyleSheet. Other text a script sets has no `selector { property: ` in it.
+SHEET = re.compile(
+    r"(?:\.(?:textContent|innerHTML)\s*\+?=|\.(?:replaceSync|replace|insertRule)\()"
+    r"\s*([\"'`])((?:\\.|(?!\1).)*)\1",
+    re.DOTALL,
+)
+RULE = re.compile(r"\{\s*(?:/\*.*?\*/\s*)*[\w-]+\s*:", re.DOTALL)
+# What a template string works out at run time, blanked so its braces are no rule.
+WORKED_OUT = re.compile(r"\$\{[^{}]*\}")
+BLANK = "\0"
 IMPORTANT = re.compile(r"\s*!\s*important\s*$", re.IGNORECASE)
 # At-rules whose blocks hold descriptors, not the style of an element.
 DESCRIPTORS = ("@font-face", "@page")
@@ -47,11 +58,16 @@ class Declaration:
     block: int = 0
 
 
-def declarations(text: str) -> list[Declaration]:
-    """Every declaration in text, a report's HTML or a block's script, in order."""
+def own_text(text: str) -> str:
+    """text with the blocks `mb fmt` writes blanked, its line breaks kept."""
     lines = text.splitlines(keepends=True)
     inside = written([line.rstrip("\n") for line in lines])
-    text = "".join("\n" if n in inside else line for n, line in enumerate(lines))
+    return "".join("\n" if n in inside else line for n, line in enumerate(lines))
+
+
+def declarations(text: str, *, script_sheets: bool = True) -> list[Declaration]:
+    """Every declaration in text, a report's HTML or a block's script, in order."""
+    text = own_text(text)
     found: list[Declaration] = []
     outside: list[str] = []
     last = 0
@@ -69,6 +85,12 @@ def declarations(text: str) -> list[Declaration]:
     for pattern in (CSS_TEXT, SET_ATTRIBUTE):
         for match in pattern.finditer(script):
             found += _list(text, match.start(2), match.group(2), SCRIPT)
+    if script_sheets:
+        for match in SHEET.finditer(script):
+            sheet = WORKED_OUT.sub(lambda m: BLANK * len(m.group()), match.group(2))
+            if RULE.search(sheet):
+                begin, end = match.span(2)
+                found += _rules(text[:begin] + sheet + text[end:], begin, end)
     for match in SET_PROPERTY.finditer(script):
         found += _one(text, match.start(), match.group(1), match.group(3))
     for match in ASSIGNED.finditer(script):
@@ -78,7 +100,8 @@ def declarations(text: str) -> list[Declaration]:
     return sorted(found, key=lambda declaration: declaration.line)
 
 
-def _line(text: str, offset: int) -> int:
+def line_of(text: str, offset: int) -> int:
+    """The line, from 1, that offset sits on."""
     return text.count("\n", 0, offset) + 1
 
 
@@ -86,7 +109,7 @@ def _one(text: str, offset: int, name: str, value: str) -> list[Declaration]:
     if "${" in value:
         return []
     value = IMPORTANT.sub("", value.strip())
-    line = _line(text, offset)
+    line = line_of(text, offset)
     return [Declaration(name.strip().lower(), value, line, SCRIPT, offset)]
 
 
@@ -103,7 +126,7 @@ def _list(text: str, offset: int, body: str, selector: str) -> list[Declaration]
                 Declaration(
                     name.strip().lower(),
                     IMPORTANT.sub("", value.strip()),
-                    _line(text, here + len(part) - len(part.lstrip())),
+                    line_of(text, here + len(part) - len(part.lstrip())),
                     selector,
                     offset,
                 )
@@ -175,6 +198,8 @@ def _rules(text: str, start: int, end: int) -> list[Declaration]:
         name, colon, value = part.partition(":")
         if not colon or not preludes or "{" in part or not name.strip():
             return
+        if BLANK in part:
+            return
         if any(prelude.lower().startswith(DESCRIPTORS) for prelude in preludes):
             return
         selector = next(
@@ -185,7 +210,7 @@ def _rules(text: str, start: int, end: int) -> list[Declaration]:
             Declaration(
                 name.strip().lower(),
                 IMPORTANT.sub("", " ".join(value.split())),
-                _line(text, offset),
+                line_of(text, offset),
                 " ".join(selector.split()),
                 blocks[-1],
             )

@@ -14,6 +14,7 @@ import { ApiError } from "../api/client";
 import { routeTree } from "../router";
 import { brandQuery, parseBrand } from "../shell/brand";
 import { DEFAULT_LOOK } from "../shell/brand-look.fixture";
+import { useDialogs } from "../shell/dialog-test";
 import { chooseTheme } from "../shell/theme";
 import {
   reportsQuery,
@@ -27,6 +28,7 @@ import {
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 let root: Root | undefined;
+useDialogs();
 afterEach(() => {
   act(() => root?.unmount());
   document.body.replaceChildren();
@@ -196,34 +198,39 @@ async function showReport(data: Report) {
     await router.load();
   });
 }
-it("shows the audience, owner, file and metrics above the report frame, not in a popover", async () => {
+/** Opens the sheet behind the (?) beside the app's title. */
+function about() {
+  const button = document.querySelector<HTMLButtonElement>(
+    'button[aria-label="About Alpha"]',
+  );
+  act(() => {
+    button?.click();
+  });
+  return document.querySelector("dialog [data-about]");
+}
+it("gives the frame the window, with the title and its facts behind a button", async () => {
   await showReport(withAudience("Alpha", ["viewer", "finance_lead"]));
-  const facts = document.querySelector('[aria-label="About this report"]');
   const frame = document.querySelector("iframe");
+  expect(frame?.parentElement?.className).toBe("fill-page");
+  expect(document.querySelector(".fill-bar h1")?.textContent).toBe("Alpha");
+  expect(document.body.textContent).not.toContain("sample@example.test");
+  const facts = about();
+  expect(facts?.textContent).toContain("Alpha description");
   expect(facts?.textContent).toContain("Viewer, Finance lead");
   expect(facts?.textContent).toContain("sample@example.test");
   expect(facts?.textContent).toContain("semantic/apps/products/Alpha.html");
-  expect(facts?.closest("[popover]")).toBeNull();
   expect(
     [...(facts?.querySelectorAll("dd [title]") ?? [])].map((each) =>
       each.getAttribute("title"),
     ),
   ).toEqual(["viewer", "finance_lead"]);
-  const metric = facts?.querySelector('a[href="/catalog/metrics/sales/total"]');
-  expect(metric).not.toBeNull();
   expect(
-    (metric?.compareDocumentPosition(frame as Node) ?? 0) &
-      Node.DOCUMENT_POSITION_FOLLOWING,
-  ).toBeTruthy();
-  expect(frame).not.toBeNull();
-  expect(
-    (facts?.compareDocumentPosition(frame as Node) ?? 0) &
-      Node.DOCUMENT_POSITION_FOLLOWING,
-  ).toBeTruthy();
+    facts?.querySelector('a[href="/catalog/metrics/sales/total"]'),
+  ).not.toBeNull();
 });
-it("shows no audience fact on a report page that has none", async () => {
+it("shows no audience fact on a report that has none", async () => {
   await showReport(withAudience("Alpha", []));
-  const facts = document.querySelector('[aria-label="About this report"]');
+  const facts = about();
   expect(facts?.textContent).toContain("sample@example.test");
   expect(facts?.textContent).not.toContain("Audience");
 });

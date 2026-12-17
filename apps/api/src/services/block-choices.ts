@@ -46,8 +46,10 @@ function refuseTableSplits(
   );
   for (const key of asked) {
     const splits = offered.get(key);
-    const value = [search[key] ?? []].flat().join(",").slice(0, 80);
-    if (splits?.includes(value)) continue;
+    const values = [search[key] ?? []].flat();
+    if (values.length === 1 && splits?.some((split) => split === values[0]))
+      continue;
+    const value = values.join(",").slice(0, 80);
     const tables = [...offered.keys()];
     throw new ServiceError(
       400,
@@ -125,7 +127,11 @@ function refuseTrendGrains(
 export function renderedBlockChoices(
   sections: PageAnswer["sections"],
   search: FilterSearch,
-  shown: (block: PageAnswer["sections"][number]["blocks"][number]) => boolean,
+  shown: (
+    block: PageAnswer["sections"][number]["blocks"][number],
+    key: string | undefined,
+    place: string,
+  ) => boolean | PageAnswer["sections"][number]["blocks"][number] | undefined,
 ) {
   const filters = Object.fromEntries(
     Object.entries(search).filter(([key]) => !isBlockChoiceKey(key)),
@@ -133,8 +139,12 @@ export function renderedBlockChoices(
   const keys = blockChoiceKeys(sections);
   // An empty block keeps the places, so one place names both keys.
   const rendered = blockChoiceKeys(
-    sections.map(({ blocks }) => ({
-      blocks: blocks.map((block) => (shown(block) ? block : {})),
+    sections.map(({ blocks }, at) => ({
+      blocks: blocks.map((block, index) => {
+        const place = `${String(at)}.${String(index)}`;
+        const visible = shown(block, keys[place], place);
+        return visible === true ? block : visible || {};
+      }),
     })),
   );
   for (const [place, key] of Object.entries(rendered)) {

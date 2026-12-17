@@ -456,6 +456,61 @@ it("scopes custom queries to the union of the active and comparison periods usin
   client.clear();
 });
 
+it.each([
+  { dimensions: [], condition: undefined },
+  {
+    dimensions: ["orders.date"],
+    condition: "(orders.date >= @2026-11-01 and orders.date <= @2026-11-25)",
+  },
+  { dimensions: ["orders.date", "orders.refund_date"], condition: "conflict" },
+])(
+  "uses the complete dataset dates without reading metric details: $dimensions",
+  async ({ dimensions, condition }) => {
+    const client = new QueryClient({
+      defaultOptions: { queries: { staleTime: Infinity, retry: false } },
+    });
+    client.setQueryData(datasetQuery("shop").queryKey, {
+      ...dataset,
+      period_dimensions: dimensions,
+    });
+    const read = client.query(
+      customDataQuery({
+        ...props,
+        filters: { ...props.filters, comparison: null },
+        inputs: { block: "custom", datasets: ["shop"] },
+      }),
+    );
+    if (condition === "conflict")
+      await expect(read).rejects.toThrow("conflicting period");
+    else
+      expect(await read).toMatchObject({
+        dateConditions: {
+          shop: condition === undefined ? [] : [{ expr: condition }],
+        },
+      });
+    expect(
+      client.getQueryCache().findAll({ queryKey: ["catalog", "metric"] }),
+    ).toHaveLength(0);
+    client.clear();
+  },
+);
+
+it("adds no period to the queries of a drawing that sets its own days", async () => {
+  const client = clientWithCatalog();
+  client.setQueryData(datasetQuery("shop").queryKey, {
+    ...dataset,
+    period_dimensions: ["orders.date", "orders.refund_date"],
+  });
+  const result = await client.query(
+    customDataQuery({
+      ...props,
+      inputs: { block: "custom", datasets: ["shop"], period: false },
+    }),
+  );
+  expect(result).toMatchObject({ dateConditions: { shop: [] } });
+  client.clear();
+});
+
 it.each(["truncated", "conflicting"])(
   "refuses %s custom dataset date metadata",
   async (reason) => {
@@ -463,6 +518,7 @@ it.each(["truncated", "conflicting"])(
     client.setQueryData(datasetQuery("shop").queryKey, {
       ...dataset,
       truncated: reason === "truncated",
+      ...(reason === "truncated" && { period_dimensions: [] }),
       metrics: [
         ...dataset.metrics,
         ...dataset.metrics.map((entry) => ({ ...entry, name: "refunds" })),

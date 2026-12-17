@@ -255,19 +255,27 @@ export const figureMetric = (figure: string): string =>
   figure.split(FIGURE_WHERE, 1)[0] ?? figure;
 
 /**
- * A figure's filter in words, such as "Only where Referral is true", or null
- * for a whole metric.
+ * A figure's filter in words, such as "filtered to Referral: Yes", or null for
+ * a whole metric. `nameOf` writes a text or true/false value as its reader sees it.
  */
-export function figureFilter({ where }: Pick<Figure, "where">): string | null {
+export function figureFilter(
+  { where }: Pick<Figure, "where">,
+  nameOf: (value: string, field: string) => string = (value) => value,
+): string | null {
   if (where === undefined) return null;
-  const listed = (values: readonly (string | number | boolean)[]) => {
-    const words = values.map(String);
+  const listed = (
+    field: string,
+    values: readonly (string | number | boolean)[],
+  ) => {
+    const words = values.map((value) =>
+      typeof value === "number" ? String(value) : nameOf(String(value), field),
+    );
     return words.length === 1
       ? (words[0] ?? "")
       : `${words.slice(0, -1).join(", ")} or ${words.at(-1) ?? ""}`;
   };
-  return `Only where ${where
-    .map(({ label, values }) => `${label} is ${listed(values)}`)
+  return `filtered to ${where
+    .map(({ field, label, values }) => `${label}: ${listed(field, values)}`)
     .join(" and ")}`;
 }
 
@@ -374,6 +382,8 @@ export const partNames = {
   /** The comparison period's Total of them. */
   tableTotalCompared: (dataset: string) => `table_total_comparison:${dataset}`,
   statement: "statement",
+  /** The dimensions an entity page's header shows of the open entity. */
+  entity: "entity",
   /** A map block's metric at `index` in its list: `map:0:current`, `map:0:comparison`. */
   map: (index: number) => `map:${String(index)}`,
   /** One part of a pivot's metric, by the metric's place in the pivot's list. */
@@ -386,6 +396,84 @@ export const partNames = {
   /** One period of a metric's part. */
   period: (prefix: string, period: PartPeriod) => `${prefix}:${period}`,
 } as const;
+
+/** The page read's name for an entity page's header, beside the blocks' `<section>.<block>`. */
+export const HEADER_BLOCK = "header";
+
+/** One fact of an entity page's header: a dimension of the entity, or a metric read for it. */
+export type HeaderFact =
+  | { dimension: string; label?: string }
+  | {
+      metric: string;
+      dataset: string;
+      label?: string;
+      follows_period?: boolean;
+    };
+
+/** An entity page's `header`: one dimension drawn as a chip, and the facts beside it. */
+export type PageHeader = {
+  /** The dataset that holds every dimension below; `mb build` names it. */
+  dataset: string;
+  status?: string;
+  facts: HeaderFact[];
+};
+
+/**
+ * What an entity page reads for its top: its header, else only the open
+ * entity's name, where a label names the entities. Undefined on any other page,
+ * and on a guide, which opens with its own title and words.
+ */
+export const headerOf = (page: {
+  kind?: string;
+  header?: PageHeader;
+  parameter?: { choices?: { dataset: string; label: string | null } } | null;
+}): PageHeader | undefined => {
+  if (page.parameter == null || page.kind === "guide") return undefined;
+  const { choices } = page.parameter;
+  return (
+    page.header ??
+    (choices === undefined || choices.label === null
+      ? undefined
+      : { dataset: choices.dataset, facts: [] })
+  );
+};
+
+/** The dimensions a header reads, each once: its status, then its facts'. */
+export const headerDimensions = (header: PageHeader): string[] => [
+  ...new Set([
+    ...(header.status === undefined ? [] : [header.status]),
+    ...header.facts.flatMap((fact) =>
+      "dimension" in fact ? [fact.dimension] : [],
+    ),
+  ]),
+];
+
+/** What names the open entity in the header's own query: the picker's label, where the header's dataset holds it. */
+export const headerLabel = (
+  header: PageHeader,
+  parameter: { choices?: { dataset: string; label: string | null } },
+): string | null =>
+  parameter.choices?.dataset === header.dataset
+    ? parameter.choices.label
+    : null;
+
+/**
+ * The header's dimensions of the open entity, `value_0` onwards in the order of
+ * `headerDimensions`, with its name. It states no period: a fact of the entity
+ * is true on a day it sold nothing. More than one row says that some field has
+ * more than one value for it, and enough of them are read to see which.
+ */
+export const headerQuery = (
+  key: string,
+  label: string | null,
+  dimensions: readonly string[],
+) => ({
+  aql: `explore { dimensions { entity_key: ${key}${label === null ? "" : `, entity_name: ${label}`}${dimensions
+    .map((dimension, index) => `, value_${String(index)}: ${dimension}`)
+    .join("")} } }`,
+  limit: 100,
+  page_size: 100,
+});
 
 /** A block a project's script draws (`draw:`) instead of the built-in drawing. */
 export const drawnByScript = (inputs: Readonly<Record<string, unknown>>) =>
@@ -1023,6 +1111,71 @@ export async function tableDatasetOrder(
   return [...datasets];
 }
 
+/**
+ * What a table says of the dates it covers, where the page lists a period the
+ * rows do not follow: `mb build` writes `dates` on it. The screen, the Markdown
+ * and the PDF print the same words, since a reader there cannot tell otherwise.
+ */
+export const tableDatesText = (
+  inputs: Readonly<Record<string, unknown>>,
+): string | undefined =>
+  inputs.dates === "all"
+    ? "All dates"
+    : inputs.dates === "rows"
+      ? "Rows from all dates"
+      : undefined;
+
+// These built-in blocks show no figure of the selected period. A script
+// drawing any of them still receives the period, as it does for a table.
+const UNDATED_BLOCKS = new Set(["glossary", "naming", "prose", "records"]);
+
+function blockDates(block: Readonly<Record<string, unknown>>) {
+  const entry = Object.entries(block)[0];
+  if (entry === undefined) return undefined;
+  const [kind, inputs] = entry;
+  if (isRecord(inputs)) {
+    if (
+      kind === "custom" &&
+      (inputs.period === false || inputs.dates === "own")
+    )
+      return "drawing";
+    if (drawnByScript(inputs)) return "period";
+    if (kind === "table" && inputs.dates === "all") return "all";
+  }
+  return UNDATED_BLOCKS.has(kind) ? undefined : "period";
+}
+
+/** The date line for the blocks in this output. Undefined uses the page's
+ * period and comparison; an empty list omits the line. */
+export const pageDates = (
+  shown: readonly Readonly<Record<string, unknown>>[],
+  page?: {
+    header?: PageHeader | undefined;
+    filters: readonly string[];
+    filter_definitions?: readonly { kind: string; name: string }[] | undefined;
+  },
+): readonly string[] | undefined => {
+  // An excluded block can keep the selector visible for another format.
+  // Only older catalogs need the selector as a fallback for a header metric.
+  if (
+    page?.header?.facts.some(
+      (fact) =>
+        "metric" in fact &&
+        (fact.follows_period ??
+          page.filter_definitions?.some(
+            ({ kind, name }) =>
+              kind === "period" && page.filters.includes(name),
+          )),
+    )
+  )
+    return undefined;
+  const dates = new Set(shown.map(blockDates));
+  if (dates.has("period")) return undefined;
+  if (dates.has("drawing")) return ["Dates shown in the drawing"];
+  if (dates.has("all")) return ["All dates"];
+  return [];
+};
+
 export type TableField = {
   name: string;
   alias: string;
@@ -1343,7 +1496,55 @@ export function refuseSharedKeyMask(
     )
   )
     throw new TableJoinError(
-      "This table joins several datasets on its rows, and the row key is masked for you. Ask for access to it, or open a table of one dataset.",
+      "The row key is masked for you, so this table cannot match groups across answers. Ask for access to the row key.",
+    );
+}
+
+/** A confirmed unapplied grouping invalidates the table. Identical values alone are valid. */
+export function unappliedTableSplit(
+  inputs: Readonly<Record<string, unknown>>,
+  warnings:
+    readonly { code: string; metric?: string; field?: string }[] | undefined,
+) {
+  if (
+    !tableSplitsOf(inputs).length &&
+    !columnsOf(inputs).some((column) => column.change)
+  )
+    return undefined;
+  const warning = warnings?.find(
+    (item) => item.code === "breakdown_not_applied",
+  );
+  return warning === undefined
+    ? undefined
+    : `The table cannot group ${warning.metric ?? "this metric"} by ${warning.field ?? "this field"}.`;
+}
+
+/** Check every answer before matching key values, including a comparison of one dataset. */
+export function checkTableJoinKeys(
+  key: string,
+  parts: readonly {
+    fields: readonly { name: string; alias: string }[];
+    answer: { masked_fields?: readonly { field: string; mask: unknown }[] };
+  }[],
+) {
+  if (parts.length < 2) return;
+  const masks = new Set(
+    parts.map(({ answer, fields }) => {
+      const alias = fields.find((field) => field.name === key)?.alias;
+      if (alias === undefined)
+        throw new TableJoinError(
+          "The table's row key is missing from an answer.",
+        );
+      refuseSharedKeyMask(answer.masked_fields, alias);
+      return (
+        answer.masked_fields?.find((field) => field.field === alias)?.mask ??
+        null
+      );
+    }),
+  );
+  if (masks.size > 1)
+    throw new TableJoinError(
+      "The row key is masked differently across answers, so this table cannot match its groups.",
     );
 }
 
@@ -1471,8 +1672,8 @@ export type TableCompared = {
 
 /**
  * The rows only the comparison period has, to show beside the main ones: their
- * names, and no value for this period yet. None when either answer was cut, as
- * such a row may just be past the cut.
+ * names, and no value for this period yet. A cut main answer cannot prove a
+ * group absent. A cut comparison can still supply the groups it returned.
  */
 export function tableLostRows(
   inputs: Readonly<Record<string, unknown>>,
@@ -1480,8 +1681,7 @@ export function tableLostRows(
   main: { rows: TableRows; cut: boolean },
   compared: TableCompared | undefined,
 ): Record<string, unknown>[] {
-  if (compared === undefined || compared.cut || main.cut || !namesOnly(inputs))
-    return [];
+  if (compared === undefined || main.cut || !namesOnly(inputs)) return [];
   const known = new Set(main.rows.map((row) => rowId(row, key)));
   return compared.rows
     .filter((row) => !known.has(rowId(row, key)))
@@ -1492,6 +1692,25 @@ export function tableLostRows(
         ),
       ),
     );
+}
+/** The current and comparison-only groups within the public table's row allowance. */
+export function tableRowUnion(
+  inputs: Readonly<Record<string, unknown>>,
+  key: string,
+  main: TableRows,
+  previous: TableCompared | undefined,
+  limit: number,
+  anonymous: boolean,
+) {
+  const lost = tableLostRows(
+    inputs,
+    key,
+    { rows: main, cut: main.length >= limit },
+    previous,
+  );
+  const rows = [...main, ...lost];
+  const capped = anonymous && (rows.length >= limit || previous?.cut === true);
+  return { rows: capped ? rows.slice(0, limit - 1) : rows, capped };
 }
 const rowId = (row: Readonly<Record<string, unknown>>, key: string) =>
   JSON.stringify(row[key] ?? null);
@@ -1508,24 +1727,20 @@ export type ChangeFacts = { tags: readonly string[]; format: string | null };
 /**
  * A change on the comparison period as a table holds it: a share of the
  * comparison value (`percent`), or a difference, which a rate always shows, in
- * points, as a tile does. A metric that counts something had none of it in the
- * period a group is missing from; a rate had no value there, so it has no
- * change. Null is no change to show.
+ * points. Callers pass zero for a proven missing additive group. A reported
+ * null has no known change.
  */
 export function tableChange(
   { as, min }: { as: "percent" | "number"; min?: number },
   value: unknown,
   before: unknown,
-  { tags, format }: ChangeFacts,
+  { format }: ChangeFacts,
 ): number | null {
-  const counted = countsUp(tags);
-  const [now, then] = [asNumber(value), asNumber(before)];
-  if (now === null && then === null) return null;
-  const current = now ?? (counted ? 0 : null);
-  const earlier = then ?? (counted ? 0 : null);
+  const current = asNumber(value);
+  const earlier = asNumber(before);
   if (current === null || earlier === null) return null;
   if (as === "number" || percentFormat(format)) return current - earlier;
-  return min !== undefined && Math.abs(earlier) < min
+  return min !== undefined && earlier < min
     ? null
     : relativeChange(current, earlier);
 }
@@ -1542,7 +1757,14 @@ export function withTableChanges(
   rows: TableRows,
   compared: readonly TableCompared[],
   factsOf: (column: TableColumn) => ChangeFacts,
+  secondary: readonly { dataset: string; rows: TableRows }[] = [],
 ): Record<string, unknown>[] {
+  const present = new Map(
+    secondary.map(
+      ({ dataset, rows }) =>
+        [dataset, new Set(rows.map((row) => rowId(row, key)))] as const,
+    ),
+  );
   const before = new Map(
     compared.map((each) => {
       const found = new Map(each.rows.map((row) => [rowId(row, key), row]));
@@ -1576,11 +1798,16 @@ export function withTableChanges(
         filled[name] = null;
         continue;
       }
-      const value = row[metric] ?? null;
-      const then = match?.[metric] ?? null;
+      const missingValue = countsUp(facts.tags) ? 0 : null;
+      const ids = present.get(change.of.dataset ?? main);
+      const currentPresent =
+        ids === undefined
+          ? Object.hasOwn(row, metric)
+          : ids.has(rowId(row, key));
+      const value = currentPresent ? row[metric] : missingValue;
+      const then = match === undefined ? missingValue : match[metric];
       filled[name] = tableChange(change, value, then, facts);
-      if (value === null && then !== null && countsUp(facts.tags))
-        filled[metric] = 0;
+      if (!currentPresent && match !== undefined) filled[metric] = value;
     }
     return filled;
   });
@@ -1852,7 +2079,8 @@ export const pivotShown = <R, C>(
 export type Pivot = {
   rows: string;
   columns: string;
-  metrics: { metric: string; dataset: string }[];
+  /** Each with its short name, when the metric has one. */
+  metrics: { metric: string; dataset: string; label?: string }[];
   /** The block's own `dataset`, which the page catalog sets when one dataset answers it. */
   dataset: string | null;
   totals: boolean;
@@ -1880,7 +2108,13 @@ export function pivotOf(
     return typeof ref.metric === "string" &&
       typeof ref.dataset === "string" &&
       PIVOT_NAME.test(ref.metric)
-      ? [{ metric: ref.metric, dataset: ref.dataset }]
+      ? [
+          {
+            metric: ref.metric,
+            dataset: ref.dataset,
+            ...(typeof ref.label === "string" && { label: ref.label }),
+          },
+        ]
       : [];
   });
   if (metrics.length === 0 || metrics.length !== listed.length) return null;

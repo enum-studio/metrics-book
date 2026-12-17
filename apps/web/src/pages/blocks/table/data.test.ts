@@ -642,6 +642,71 @@ it.each([
   },
 );
 
+it("shows the first 2,000 comparison-only groups of a clipped anonymous table", async () => {
+  const records = Array.from({ length: ANONYMOUS_TABLE_ROWS + 1 }, (_, i) => [
+    String(i),
+    50,
+  ]);
+  vi.stubGlobal("fetch", async (request: Request) => {
+    const path = new URL(request.url).pathname;
+    if (path.includes("/datasets/"))
+      return Response.json({
+        models: [
+          { name: "shops", fields: [{ name: "id", primary_key: true }] },
+        ],
+        dimensions: [],
+      });
+    if (path.includes("/metrics/"))
+      return Response.json({
+        tags: ["unit:count", "rollup:sum"],
+        format: "#,##0",
+        values: { date: "days.day" },
+      });
+    const { aql } = (await request.json()) as { aql: string };
+    return Response.json({
+      result_id: "rows",
+      columns: [
+        { name: "id", semantic_type: "text" },
+        { name: "volume", semantic_type: "number" },
+      ],
+      result: {
+        fields: ["id", "volume"],
+        records: aql.includes("2026-09-01") ? records : [],
+      },
+      next_cursor: null,
+    });
+  });
+  const filters = pageFilters(
+    [],
+    {},
+    { today: "2026-11-24", weekStarts: "monday" },
+  );
+  const answer = await new QueryClient().query(
+    tableQuery(
+      {
+        dataset: "sales",
+        rows: "shops.id",
+        columns: [{ metric: "volume", dataset: "sales", change: "number" }],
+      },
+      {
+        ...filters,
+        range: { start: "2026-10-01", end: "2026-10-31" },
+        comparison: { start: "2026-09-01", end: "2026-09-30" },
+      },
+      null,
+      undefined,
+      "anonymous",
+    ),
+  );
+  expect(answer.capped).toBe(true);
+  expect(answer.rows).toHaveLength(ANONYMOUS_TABLE_ROWS);
+  expect(answer.rows[0]).toMatchObject({
+    "shops.id": "0",
+    volume: 0,
+    "change:volume": -50,
+  });
+});
+
 /** Answers the two datasets of a joined table, and records each query sent. */
 function joinedDatasets(masked: object[] = [], refused?: object, status = 403) {
   const posts: {

@@ -25,7 +25,10 @@ import type { CatalogTreeWithDates } from "./catalog-tree.js";
 import { sqlKept } from "./compiled-sql.js";
 import { refuseOpenFilters } from "./needed-filters.js";
 import { refuseBlockChoices } from "./block-choices.js";
-import { descriptorMetricNames } from "./page-metric-names.js";
+import {
+  descriptorMetricNames,
+  withHeaderMetrics,
+} from "./page-metric-names.js";
 import {
   pageAsks,
   partRefusal,
@@ -40,7 +43,11 @@ import {
   type OwnAsk,
   type PlannedQuery,
 } from "./page-plan.js";
-import { exportedSections, exportScoped } from "./page-read-export.js";
+import {
+  exportedSections,
+  exportScoped,
+  waterfallExportPlan,
+} from "./page-read-export.js";
 import { inPool, priorityGate } from "./priority-gate.js";
 import type { PageAnswer } from "./pages.js";
 import {
@@ -306,7 +313,9 @@ type Deps = {
         PageAnswer,
         "sections" | "filter_definitions" | "filters" | "parameter" | "areas"
       > &
-        Partial<Pick<PageAnswer, "record_types" | "exports">>
+        Partial<
+          Pick<PageAnswer, "record_types" | "exports" | "header" | "kind">
+        >
     >;
   };
   catalog: { forPrincipal(principal: Principal): PageReadCatalog };
@@ -356,6 +365,8 @@ function datedSql(
 export type PageReadOptions = {
   /** Plans no spark series: a reader that writes figures draws none. */
   figuresOnly?: boolean;
+  /** Markdown reads the header separately with its export conditions. */
+  skipHeader?: boolean;
   /**
    * Which parts keep a stored result, for a reader that links to some.
    * A query none of whose parts is kept is answered without storing it.
@@ -419,7 +430,11 @@ export function createPageRead(deps: Deps) {
     // Which metrics no aggregate of may reach this reader: the read leaves
     // them out of its queries. The plan prover still checks every query.
     const withholding = deps.queries.metricWithholding?.(principal);
-    const lookups = catalogLookups(principal, sections, withholding);
+    const lookups = catalogLookups(
+      principal,
+      withHeaderMetrics(sections, page.header),
+      withholding,
+    );
     const {
       asks: found,
       refused,
@@ -427,6 +442,7 @@ export function createPageRead(deps: Deps) {
     } = await pageAsks(
       {
         sections,
+        today,
         filters,
         figures: figureRanges(filters, page.filters.length > 0, today),
         parameter:
@@ -435,8 +451,15 @@ export function createPageRead(deps: Deps) {
             : {
                 dimension: entity.dimension,
                 value: input.parameter ?? entity.value,
+                ...(entity.choices !== undefined && {
+                  choices: entity.choices,
+                }),
               },
+        ...(page.kind !== undefined && { kind: page.kind }),
+        ...(page.header !== undefined && { header: page.header }),
+        skipHeader: options.skipHeader === true,
         anonymous: principal.kind === "anonymous",
+        exported: principal.page_export !== undefined,
         areas: page.areas,
         recordTypes: page.record_types,
         closedTrends: options.closedTrends === true,
@@ -462,11 +485,17 @@ export function createPageRead(deps: Deps) {
       input.defer_kpi_comparison_series === true &&
       (principal.kind === "person" || options.interactive === true) &&
       principal.page_export === undefined;
+    const scope = principal.page_export;
     const plan = planPage(asks, {
+      ...(scope && {
+        waterfall: waterfallExportPlan(scope, [
+          filters.range,
+          filters.comparison,
+        ]),
+      }),
       deferKpiComparisons,
       ruled: (dataset) => (deps.datasets.rowRules?.(dataset) ?? []).length > 0,
     });
-    const scope = principal.page_export;
     if (scope === undefined) {
       const deferred: DeferredSeries[] = [];
       const eager = asks.filter((ask) => {
@@ -798,6 +827,9 @@ export function createPageRead(deps: Deps) {
             },
             {
               requestId,
+              ...(query.exportWaterfall && {
+                boundByExport: { waterfall: query.exportWaterfall },
+              }),
               responseSignal: AbortSignal.any([child.signal, signal]),
               prepaid,
               okWritten: (commit) => {

@@ -234,7 +234,7 @@ it("shows a group missing this period without treating it as triggered", async (
   };
   await show([alert]);
   const block = document.querySelector("[data-block=alerts]");
-  expect(block?.textContent).toContain("affiliate");
+  expect(block?.textContent).toContain("Affiliate");
   expect(block?.textContent).toContain("Alert rules with no value this period");
   expect(block?.textContent).not.toContain("-100");
   expect(block?.querySelector("[data-alert-severity]")).toBeNull();
@@ -242,7 +242,7 @@ it("shows a group missing this period without treating it as triggered", async (
     block?.querySelector("[data-alert-missing] li")?.className,
   ).not.toMatch(/border/);
   expect(block?.querySelector("[data-alert-missing]")?.textContent).toContain(
-    "affiliate",
+    "Affiliate",
   );
 });
 
@@ -266,7 +266,7 @@ it("lists missing groups neutrally after triggered severity sections", async () 
   expect(neutral?.textContent).toContain(
     "Alert rules with no value this period",
   );
-  expect(neutral?.textContent).toContain("affiliate");
+  expect(neutral?.textContent).toContain("Affiliate");
   expect(neutral?.textContent).not.toContain("Critical");
   expect(neutral?.className).not.toMatch(/worse|warning|critical/);
   expect(neutral?.parentElement?.lastElementChild).toBe(neutral);

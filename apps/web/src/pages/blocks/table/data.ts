@@ -21,13 +21,15 @@ import {
   partNames,
   readableAliases,
   readPlansTable,
-  refuseSharedKeyMask,
+  checkTableJoinKeys,
+  unappliedTableSplit,
+  TableJoinError,
   tableColumnsQuery,
   tableComparison,
   tableDataset,
   passOverHidden,
   tableDatasetOrder,
-  tableLostRows,
+  tableRowUnion,
   tableParts,
   tableQuery as tableAql,
   tableText,
@@ -588,9 +590,11 @@ export const tableQuery = (
             reading,
             Promise.all(
               comparing.map(async ({ metrics, query }) => {
-                const { rows } = await readRows(planned, query);
+                const { answer, fields, rows } = await readRows(planned, query);
                 return {
                   dataset: query.dataset,
+                  answer,
+                  fields,
                   metrics,
                   rows,
                   cut: rows.length >= query.limit,
@@ -612,20 +616,21 @@ export const tableQuery = (
                 : [],
             ),
           ]);
-        const capped = anonymous && main.rows.length > ANONYMOUS_TABLE_ROWS;
-        if (capped) {
-          main.rows.length = ANONYMOUS_TABLE_ROWS;
-          main.rawRows.length = ANONYMOUS_TABLE_ROWS;
+        const answers = [main, ...joined, ...compared];
+        for (const { answer } of answers) {
+          const problem = unappliedTableSplit(inputs, answer.warnings);
+          if (problem !== undefined) throw new TableJoinError(problem);
         }
-        // A group only the comparison period has still shows, and counts among
-        // the shown rows.
-        for (const row of tableLostRows(
+        checkTableJoinKeys(layout.key, answers);
+        const { rows: found, capped } = tableRowUnion(
           readable,
           layout.key,
-          { rows: main.rows, cut: capped || main.rows.length >= TABLE_ROWS },
+          main.rows,
           compared.find(({ dataset }) => dataset === layout.dataset),
-        )) {
-          main.rows.push(row);
+          anonymous ? ANONYMOUS_TABLE_ROWS + 1 : TABLE_ROWS,
+          anonymous,
+        );
+        for (const row of found.slice(main.rows.length)) {
           main.rawRows.push(
             main.answer.result.fields.map((alias) => {
               const field = layout.fields.find((each) => each.alias === alias);
@@ -635,6 +640,8 @@ export const tableQuery = (
             }),
           );
         }
+        main.rows = found;
+        main.rawRows.length = found.length;
         // A Total of the shown rows needs their keys, so it is read once they
         // are: each dataset's metrics over the period, narrowed to those keys.
         const keyAlias =
@@ -719,6 +726,7 @@ export const tableQuery = (
                 rows,
                 compared,
                 factsOf,
+                joined,
               )
           ).map(filled);
         /** The columns' types, each change's right after its metric's. */
@@ -784,10 +792,6 @@ export const tableQuery = (
                 ? null
                 : pageCsv(main.answer, source, partNames.table),
           };
-        refuseSharedKeyMask(
-          main.answer.masked_fields,
-          layout.fields.find(({ name }) => name === layout.key)?.alias ?? "",
-        );
         const rows = joinTableRows(layout.key, main.rows, joined);
         const added = joined.flatMap(({ metrics }) => metrics);
         return {

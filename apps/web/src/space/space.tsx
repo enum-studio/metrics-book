@@ -15,7 +15,12 @@ import { BLOCKS } from "../pages/blocks";
 import { PinnedBlock } from "../pages/content";
 import { pageQuery } from "../pages/data";
 import { PageReadContext, pageReadQuery } from "../pages/page-read";
-import { blockChoiceKeys, blockChoices, openFilters } from "../pages/filters";
+import {
+  blockChoiceKeys,
+  blockChoices,
+  offeredBlockChoices,
+  openFilters,
+} from "../pages/filters";
 import { usePageFilters } from "../pages/use-filters";
 import { usePageViewer } from "../pages/viewer";
 import { Popover } from "../shell/popover";
@@ -32,6 +37,7 @@ import { readable } from "../shell/text";
 import { filterWords } from "./add-block";
 import { KINDS, foldersIn, itemsIn } from "./order";
 import { SPACE_TITLE } from "./title";
+import { useFilterNameOf } from "../pages/value-names";
 import "./space.css";
 
 type Notice = (message: string, undo?: () => Promise<unknown>) => void;
@@ -572,12 +578,14 @@ function SpaceBlock({
   // The step or split the block was added with, under the name it has now.
   const choices = useMemo(() => {
     const [choice] = Object.values(blockChoices(kept));
-    const key = blockChoiceKeys(page.data?.sections ?? [])[block.place];
-    return {
-      chosen:
-        choice === undefined || key === undefined ? {} : { [key]: choice },
-    };
-  }, [kept, block.place, page.data?.sections]);
+    const sections = page.data?.sections ?? [];
+    const key = blockChoiceKeys(sections)[block.place];
+    const chosen =
+      choice === undefined || key === undefined || values === undefined
+        ? {}
+        : offeredBlockChoices(sections, { [key]: choice }, values);
+    return { chosen };
+  }, [kept, block.place, page.data?.sections, values]);
   const own = useMemo(
     () => ({
       ...Object.fromEntries(
@@ -591,6 +599,7 @@ function SpaceBlock({
   );
   // Added before the page came to need a filter, the block has no value for it.
   const [open] = openFilters(page.data?.filter_definitions ?? [], own);
+  const nameOf = useFilterNameOf();
   const places = useMemo(() => [block.place], [block.place]);
   const read = pageReadQuery(
     block.page,
@@ -628,9 +637,7 @@ function SpaceBlock({
           <span className="sv-sub-line">
             {page.data?.title ?? block.page}
             {" · "}
-            {block.filters === null
-              ? "The page's filters"
-              : filterWords(block.filters)}
+            {filterWords(own, nameOf) || "The page's filters"}
           </span>
         </span>
         <ItemMenu item={item} {...menu} />

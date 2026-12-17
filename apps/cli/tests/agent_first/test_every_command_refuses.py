@@ -214,6 +214,7 @@ REMOTE_ARGV = {
     "logout": "logout",
     "access people list": "access people list",
     "access people view": "access people view missing",
+    "access people explain": "access people explain first@example.com",
     "access people suspend": "access people suspend missing --reason request",
     "access people unsuspend": "access people unsuspend missing",
     "access assignments list": "access assignments list",

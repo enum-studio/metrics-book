@@ -27,6 +27,7 @@ import { ReportLine } from "./deferred";
 import type { Marker } from "../../charts/line";
 import { pagesSearch } from "../../url-state";
 import { brandQuery } from "../../shell/brand";
+import { usePageNameOf, type NameOf } from "../value-names";
 import { DataRow, DataTable } from "../../shell/data-table";
 import { calendarDate } from "../../shell/dates";
 import { Explained, type Meaning } from "../../shell/explained";
@@ -235,9 +236,13 @@ export function TrendTable({
 }
 
 /** A note's text with the dimensions it is limited to, such as "Price change (market: AE)". */
-export function noteText(annotation: Annotation): string {
+export function noteText(
+  annotation: Annotation,
+  valueName: NameOf = (value) => value,
+): string {
   const narrowed = Object.entries(annotation.narrow).map(
-    ([field, value]) => `${field.split(".").at(-1) ?? field}: ${value}`,
+    ([field, value]) =>
+      `${field.split(".").at(-1) ?? field}: ${valueName(value, field)}`,
   );
   return narrowed.length === 0
     ? annotation.text
@@ -252,6 +257,7 @@ export function noteText(annotation: Annotation): string {
 export function markersOn(
   categories: readonly string[],
   annotations: readonly Annotation[],
+  valueName?: NameOf,
 ): Marker[] {
   const first = categories[0];
   return annotations.flatMap((annotation) => {
@@ -263,7 +269,7 @@ export function markersOn(
         : categories.findLast((each) => each <= annotation.date);
     return category === undefined
       ? []
-      : [{ category, text: noteText(annotation) }];
+      : [{ category, text: noteText(annotation, valueName) }];
   });
 }
 
@@ -274,6 +280,7 @@ const noteDate = (annotation: Annotation) =>
 
 /** The notes as a short visible list, so a reader, a screen reader and a page find reach their text. */
 export function TrendNotes({ notes }: { notes: readonly Annotation[] }) {
+  const valueName = usePageNameOf();
   if (notes.length === 0) return null;
   return (
     <section data-trend-notes aria-label="Notes" className="min-w-0">
@@ -282,7 +289,7 @@ export function TrendNotes({ notes }: { notes: readonly Annotation[] }) {
         {notes.map((note) => (
           <li key={note.id} className="min-w-0 break-words">
             <span className="text-ink-secondary">{noteDate(note)}:</span>{" "}
-            {noteText(note)}
+            {noteText(note, valueName)}
           </li>
         ))}
       </ul>
@@ -313,6 +320,7 @@ function TrendLine({
   /** Hears whether there is a chart or a table to show large. */
   onFigure: (drawn: boolean) => void;
 }) {
+  const valueName = usePageNameOf();
   const { filters, parameter } = props;
   const { data: brand, error: brandError } = useQuery(brandQuery);
   const scope = usePageViewer(true);
@@ -367,8 +375,8 @@ function TrendLine({
     [trend.data, grain, period, range],
   );
   const markers = useMemo(
-    () => markersOn(categories, visibleNotes ?? []),
-    [categories, visibleNotes],
+    () => markersOn(categories, visibleNotes ?? [], valueName),
+    [categories, visibleNotes, valueName],
   );
   const comparisonLabel = trendComparisonName(
     grain,
@@ -433,7 +441,9 @@ function TrendLine({
             <Explained alone meaning={meaning}>
               {data.label}
             </Explained>
-            : {data.about}
+            :{" "}
+            {data.governed !== undefined &&
+              figureAbout(data.governed, metric, valueName)}
           </p>
         )}
         {view === "table" ? (
@@ -691,6 +701,7 @@ export default function Trend(given: BlockProps) {
   const governedName = (ref: MetricRef) =>
     descriptors?.[`${ref.dataset}.${ref.metric}`]?.label ??
     readable(ref.metric);
+  const valueName = usePageNameOf();
   const nameOf = (ref: MetricRef) => ref.heading ?? governedName(ref);
   const index = metrics[chosen] === undefined ? 0 : chosen;
   const metric = metrics[index];
@@ -742,7 +753,7 @@ export default function Trend(given: BlockProps) {
             about:
               each.heading === undefined
                 ? each.metric
-                : figureAbout(governedName(each), each),
+                : figureAbout(governedName(each), each, valueName),
             meaning: meanings.metric(
               each.dataset,
               each.metric,
@@ -751,7 +762,7 @@ export default function Trend(given: BlockProps) {
             note:
               each.where === undefined
                 ? undefined
-                : figureAbout(governedName(each), each),
+                : figureAbout(governedName(each), each, valueName),
           }))}
         />
       )}

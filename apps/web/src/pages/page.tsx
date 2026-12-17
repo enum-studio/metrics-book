@@ -9,6 +9,7 @@ import { ErrorState, Loading, RefusalState } from "../shell/states";
 import { useRecordVisit } from "../home/record-visit";
 import { meQuery, useShownTheme } from "../shell/theme";
 import { BLOCKS } from "./blocks";
+import { inputsOf } from "./blocks/types";
 import { figureFilters, periodWords } from "./blocks/guide/value";
 import { useGuidesPlace } from "../guides/place";
 import { useScrollToHash } from "../guides/scroll-spy";
@@ -28,6 +29,7 @@ import {
   offeredBlockChoices,
   openFilters,
   readFilters,
+  tableSplitsOf,
   takenOff,
   blockChoiceKeys,
   blockChoices,
@@ -334,6 +336,15 @@ export default function PageScreen() {
   const freshness = page.data.data_freshness;
   const clear =
     format === undefined && shared.filtered ? shared.clear : undefined;
+  const needed = declared.flatMap((filter) =>
+    filter.needed === undefined ? [] : [filter.name],
+  );
+  // A grouping can be the only choice left after the page loses its date filters.
+  const canSaveView =
+    page.data.filters.length > 0 ||
+    page.data.sections.some(({ blocks }) =>
+      blocks.some(({ table }) => tableSplitsOf(inputsOf(table)).length > 1),
+    );
   const bar = (
     <FilterBar
       compact={format === undefined}
@@ -342,6 +353,19 @@ export default function PageScreen() {
       values={values}
       off={takenOff(declared, shared.search)}
       clear={clear}
+      views={
+        live &&
+        canSaveView && (
+          <ViewTabs
+            key={path}
+            path={path}
+            filters={page.data.filters}
+            needed={needed}
+            choices={drawnChoices}
+            sections={page.data.sections}
+          />
+        )
+      }
       trailing={
         live && freshness !== undefined && freshness.inputs.length > 0 ? (
           <FreshnessPill freshness={freshness} />
@@ -349,24 +373,8 @@ export default function PageScreen() {
       }
     />
   );
-  const needed = declared.flatMap((filter) =>
-    filter.needed === undefined ? [] : [filter.name],
-  );
-  // Below 640 the saved views and the filter chips share one sideways strip.
-  const controls = (
-    <div className="page-controls edge-strip">
-      {live && page.data.filters.length > 0 && (
-        <ViewTabs
-          key={path}
-          path={path}
-          filters={page.data.filters}
-          needed={needed}
-          choices={drawnChoices}
-        />
-      )}
-      {bar}
-    </div>
-  );
+  // Below 640 the filters and the saved views are one sideways strip.
+  const controls = <div className="page-controls edge-strip">{bar}</div>;
   // A person adds a block of the live page to their space as they see it;
   // the alert and record lists belong to their page, so they stay there.
   const addable =

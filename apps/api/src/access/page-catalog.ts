@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { waterfallOf } from "@metrics-book/charts/waterfall";
 import { aqlLiteral } from "@metrics-book/charts/page-queries";
 import type { AccessResource } from "./authorize.js";
 import { LABEL_NAME } from "./labels.js";
@@ -235,6 +236,7 @@ const inputs = z
           label: name.optional(),
           link: z.string().optional(),
           dataset: name.optional(),
+          dates: z.enum(["all", "rows"]).optional(),
         }),
       )
       .min(2)
@@ -247,6 +249,7 @@ const inputs = z
             name,
             metric.extend({
               bar: z.boolean().optional(),
+              follows_period: z.literal(true).optional(),
               label: heading.optional(),
               where: where.optional(),
               hide_when_all_zero: z.boolean().optional(),
@@ -262,6 +265,47 @@ const inputs = z
       .optional(),
   })
   .catchall(z.json());
+// A waterfall reconciles all of its terms. Reject a malformed filter before
+// the block is sent to any reader, including the export renderer.
+const waterfall = z
+  .strictObject({
+    ...hint,
+    width: z.enum(["full", "half", "third"]).optional(),
+    exports: exportsSchema.optional(),
+    count: metric,
+    start: metric.optional(),
+    steps: z
+      .array(
+        z
+          .strictObject({
+            terms: z
+              .array(metric.extend({ where: where.optional() }))
+              .min(1)
+              .max(4),
+            label: heading.optional(),
+            sign: z.union([z.literal(1), z.literal(-1)]).optional(),
+            better: z.enum(["up", "down", "neither"]).optional(),
+          })
+          .refine(
+            (step) =>
+              step.label !== undefined ||
+              (step.terms.length === 1 && step.terms[0]?.where === undefined),
+            "A sum or filtered step needs a label.",
+          ),
+      )
+      .min(1)
+      .max(8),
+    label: heading.optional(),
+    rest: heading.optional(),
+    scale: z.enum(["zero", "zoomed"]).optional(),
+    empty_start: z.literal("zero").optional(),
+    compare: z.boolean().optional(),
+    completed_days: z.boolean().optional(),
+  })
+  .refine(
+    (inputs) => waterfallOf(inputs) !== null,
+    "Invalid waterfall inputs.",
+  );
 const block = z
   .record(name, inputs)
   .refine((value) => Object.keys(value).length === 1)
@@ -284,6 +328,16 @@ const block = z
                 : "Only kpi_tiles, trend and table limit a metric with where.",
             });
         }
+    if (value.waterfall) {
+      const parsed = waterfall.safeParse(value.waterfall);
+      if (!parsed.success)
+        for (const issue of parsed.error.issues)
+          context.addIssue({
+            code: "custom",
+            path: ["waterfall", ...issue.path],
+            message: issue.message,
+          });
+    }
     const table = value.table;
     if (!table) return;
     // mb build names the dataset that decides the rows. Without it, columns of
@@ -311,6 +365,8 @@ const block = z
       });
   });
 const audience = z.union([z.literal("everyone"), z.array(name).min(1)]);
+/** A dimension as a query writes it. */
+const fieldName = z.string().regex(/^[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*$/u);
 const page = z
   .strictObject({
     path: name.refine(validPagePath),
@@ -339,6 +395,28 @@ const page = z
         dimension: name,
         dataset: name.nullable(),
         datasets: z.array(name),
+      })
+      .optional(),
+    /**
+     * What an entity page says of the open entity under its name, a tab's read
+     * from the page it belongs to: the dataset mb build found to hold every
+     * dimension, the status drawn as a chip, and the facts beside it.
+     */
+    header: z
+      .strictObject({
+        dataset: name,
+        status: fieldName.optional(),
+        facts: z
+          .array(
+            z.union([
+              z.strictObject({ dimension: fieldName, label: name }),
+              metric.extend({
+                label: name.optional(),
+                follows_period: z.boolean().optional(),
+              }),
+            ]),
+          )
+          .max(6),
       })
       .optional(),
     filters: z.array(name),
@@ -394,7 +472,11 @@ const page = z
       }),
     ),
   })
-  .refine((value) => (value.parameter === null) === (value.dimension === null));
+  .refine((value) => (value.parameter === null) === (value.dimension === null))
+  .refine(
+    (value) => value.header === undefined || value.parameter !== null,
+    "Only an entity page has a header",
+  );
 const field = z
   .strictObject({
     name,
@@ -470,19 +552,52 @@ export const recordType = z
   .refine(
     (value) => (value.edit === "owner") === (value.owners_from !== undefined),
   );
+const secretName = z.string().regex(/^CONNECTION__[A-Z0-9_]+$/);
+// How each secret is sent. Names only: the api holds no value and builds no
+// request. `mb check` says which combinations are sound.
+const connectionAuth = z.strictObject({
+  headers: z
+    .array(
+      z.strictObject({
+        name,
+        secret: secretName,
+        prefix: z.string().optional(),
+      }),
+    )
+    .optional(),
+  basic: z
+    .strictObject({ username: secretName, password: secretName.optional() })
+    .optional(),
+  url: secretName.optional(),
+  sign: z
+    .strictObject({
+      scheme: z.enum(["standard_webhooks", "hmac_sha256"]),
+      secret: secretName,
+      header: name.optional(),
+      prefix: z.string().optional(),
+      encoding: z.enum(["hex", "base64"]).optional(),
+    })
+    .optional(),
+});
 const connection = z.strictObject({
   name,
   kind: z.literal("http"),
   origin: z.url({ protocol: /^https$/ }),
-  secret_names: z
-    .array(z.string().regex(/^CONNECTION__[A-Z0-9_]+__(API_KEY|TOKEN)$/))
-    .min(1),
+  secret_names: z.array(secretName).min(1),
+  auth: connectionAuth.optional(),
+  headers: z.record(z.string(), z.string()).optional(),
   allow: z
     .array(
       z.strictObject({
         operation: name,
-        method: z.enum(["POST", "PUT", "PATCH"]),
-        path: name,
+        method: z.enum(["POST", "PUT", "PATCH", "DELETE"]),
+        // Absent where the secret URL is the path.
+        path: name.optional(),
+        // Written by mb build where `auth` or `headers` is declared.
+        digest: z
+          .string()
+          .regex(/^[a-f0-9]{64}$/)
+          .optional(),
       }),
     )
     .min(1),
@@ -589,10 +704,20 @@ export const catalogArea = z.object({
   metrics: z.array(metric).optional(),
   reading_minutes: readingMinutes.optional(),
 });
+/** A text dimension whose values metric_values.yml names, or a primary key, with the datasets that hold it. */
+const namedField = z.strictObject({
+  field: name,
+  datasets: z.array(name),
+  key: z.literal(true).optional(),
+  names: z.record(z.string(), z.string()).optional(),
+});
 const catalog = z
   .strictObject({
     shell,
+    value_names: z.array(namedField).optional(),
     pages: z.array(page),
+    /** Compiled references for inferred figure labels, keyed by page path. */
+    figure_name_metrics: z.record(name, z.array(name)).optional(),
     actions: z.array(action),
     record_types: z.array(recordType),
     connections: z.array(connection),

@@ -109,6 +109,7 @@ const FILE_IMPORTS = new Set(
     ["@metrics-book/charts/page-filters", "services/page-markdown.ts", "tableSplitKeys"],
     ["@metrics-book/charts/page-filters", "services/page-markdown.ts", "tableSplitsOf"],
     ["@metrics-book/charts/page-filters", "services/page-metric-names.ts", "tableSplitsOf"],
+    ["@metrics-book/charts/page-filters", "services/pages.ts", "tableSplitKeys"],
     ["@metrics-book/charts/page-filters", "services/pages.ts", "tableSplitsOf"],
     ["@metrics-book/charts/page-filters", "services/pages.ts", "withTableSplit"],
     ["@metrics-book/charts/page-filters", "packages/charts/src/page-queries.ts", "tableSplitsOf"],
@@ -120,6 +121,29 @@ const FILE_IMPORTS = new Set(
     ["@metrics-book/charts/page-filters", "packages/charts/src/page-queries.ts", "rangeFilter"],
     // profit-and-loss.ts: pure statement helpers and AQL text; it imports only page-filters.ts.
     ["@metrics-book/charts/page-filters", "packages/charts/src/profit-and-loss.ts", "rangeFilter"],
+    // Waterfall planning, formatting and decimal arithmetic are pure. The
+    // chart source is scanned here alongside each of these API callers.
+    ["@metrics-book/charts/page-queries", "packages/charts/src/waterfall.ts", "figureOf"],
+    ["@metrics-book/charts/page-queries", "services/page-export-periods.ts", "figureAql"],
+    ["@metrics-book/charts/waterfall", "access/page-catalog.ts", "waterfallOf"],
+    ["@metrics-book/charts/waterfall", "services/page-asks.ts", "waterfallOf"],
+    ["@metrics-book/charts/waterfall", "services/page-asks.ts", "waterfallRanges"],
+    ["@metrics-book/charts/waterfall", "services/page-asks.ts", "waterfallRefs"],
+    ["@metrics-book/charts/waterfall", "services/page-asks.ts", "waterfallRequests"],
+    ["@metrics-book/charts/waterfall", "services/page-export-periods.ts", "waterfallOf"],
+    ["@metrics-book/charts/waterfall", "services/page-export-periods.ts", "waterfallRanges"],
+    ["@metrics-book/charts/waterfall", "services/page-export-periods.ts", "waterfallRequests"],
+    ["@metrics-book/charts/waterfall", "services/page-figures.ts", "waterfallOf"],
+    ["@metrics-book/charts/waterfall", "services/page-figures.ts", "waterfallRefs"],
+    ["@metrics-book/charts/waterfall", "services/page-markdown.ts", "waterfallChange"],
+    ["@metrics-book/charts/waterfall", "services/page-markdown.ts", "waterfallFormats"],
+    ["@metrics-book/charts/waterfall", "services/page-markdown.ts", "waterfallOf"],
+    ["@metrics-book/charts/waterfall", "services/page-markdown.ts", "waterfallRanges"],
+    ["@metrics-book/charts/waterfall", "services/page-markdown.ts", "waterfallRequests"],
+    ["@metrics-book/charts/waterfall", "services/page-markdown.ts", "waterfallRows"],
+    ["@metrics-book/charts/waterfall", "services/page-markdown.ts", "waterfallValue"],
+    ["@metrics-book/charts/waterfall", "services/page-metric-names.ts", "waterfallOf"],
+    ["@metrics-book/charts/waterfall", "services/page-metric-names.ts", "waterfallRefs"],
     ["@metrics-book/charts/page-queries", "services/page-markdown.ts", "scalarAql"],
     ["@metrics-book/charts/page-queries", "services/page-markdown.ts", "scalarsAql"],
     ["@metrics-book/charts/page-queries", "services/page-markdown.ts", "seriesAql"],
@@ -193,7 +217,7 @@ const FILE_IMPORTS = new Set(
     // A table of several datasets: each joins or sorts rows already read, or
     // builds AQL text; TableJoinError is the refusal a join gives.
     ["@metrics-book/charts/page-queries", "services/page-markdown.ts", "joinTableRows"],
-    ["@metrics-book/charts/page-queries", "services/page-markdown.ts", "refuseSharedKeyMask"],
+    ["@metrics-book/charts/page-queries", "services/page-markdown.ts", "checkTableJoinKeys"],
     ["@metrics-book/charts/page-queries", "services/page-markdown.ts", "tableColumnsQuery"],
     ["@metrics-book/charts/page-queries", "services/page-markdown.ts", "TableJoinError"],
     ["@metrics-book/charts/page-queries", "services/page-markdown.ts", "tableParts"],
@@ -211,7 +235,8 @@ const FILE_IMPORTS = new Set(
     // reads, adds to or sorts rows already read.
     ["@metrics-book/charts/page-queries", "services/page-asks.ts", "tableComparison"],
     ["@metrics-book/charts/page-queries", "services/page-markdown.ts", "tableComparison"],
-    ["@metrics-book/charts/page-queries", "services/page-markdown.ts", "tableLostRows"],
+    ["@metrics-book/charts/page-queries", "services/page-markdown.ts", "tableRowUnion"],
+    ["@metrics-book/charts/page-queries", "services/page-markdown.ts", "unappliedTableSplit"],
     ["@metrics-book/charts/page-queries", "services/page-markdown.ts", "tableTotalChanges"],
     ["@metrics-book/charts/page-queries", "services/page-markdown.ts", "withTableChanges"],
     ["@metrics-book/charts/page-queries", "services/page-markdown.ts", "orderTableRows"],
@@ -220,6 +245,9 @@ const FILE_IMPORTS = new Set(
     ["@metrics-book/charts/page-queries", "services/pages.ts", "columnsOf"],
     ["@metrics-book/charts/page-queries", "services/pages.ts", "tableDataset"],
     ["@metrics-book/charts/page-queries", "services/pages.ts", "tableSortColumn"],
+    // The words for a table the page's period does not narrow: text only.
+    ["@metrics-book/charts/page-queries", "services/page-markdown.ts", "pageDates"],
+    ["@metrics-book/charts/page-queries", "services/page-markdown.ts", "tableDatesText"],
     // A figure limited by where: each reads a page's own inputs or writes AQL
     // text, a quoted literal or a sentence. None awaits or fetches.
     ["@metrics-book/charts/page-queries", "access/page-catalog.ts", "aqlLiteral"],
@@ -234,6 +262,7 @@ const FILE_IMPORTS = new Set(
     ["@metrics-book/charts/page-queries", "services/page-asks.ts", "figureMetric"],
     ["@metrics-book/charts/page-queries", "services/page-asks.ts", "figureOf"],
     ["@metrics-book/charts/page-queries", "services/page-figures.ts", "columnsOf"],
+    ["@metrics-book/charts/page-queries", "services/page-figures.ts", "tableDataset"],
     ["@metrics-book/charts/page-queries", "services/page-figures.ts", "tableSortColumn"],
     ["@metrics-book/charts/page-queries", "services/page-markdown.ts", "columnsOf"],
     // The names a page shows: a table's columns from the page's own inputs, and
@@ -245,6 +274,17 @@ const FILE_IMPORTS = new Set(
     ["@metrics-book/charts/page-queries", "services/page-markdown.ts", "figureMetric"],
     ["@metrics-book/charts/page-queries", "services/page-markdown.ts", "figureOf"],
     ["@metrics-book/charts/page-queries", "services/page-markdown.ts", "tableSortColumn"],
+    // An entity page's header: which fields it reads, the label that names the
+    // entity, and their AQL text. HEADER_BLOCK is a constant.
+    ["@metrics-book/charts/page-queries", "services/page-asks.ts", "HEADER_BLOCK"],
+    ["@metrics-book/charts/page-queries", "services/page-asks.ts", "headerDimensions"],
+    ["@metrics-book/charts/page-queries", "services/page-asks.ts", "headerLabel"],
+    ["@metrics-book/charts/page-queries", "services/page-asks.ts", "headerOf"],
+    ["@metrics-book/charts/page-queries", "services/page-asks.ts", "headerQuery"],
+    ["@metrics-book/charts/page-queries", "services/page-markdown.ts", "HEADER_BLOCK"],
+    ["@metrics-book/charts/page-queries", "services/page-markdown.ts", "headerDimensions"],
+    ["@metrics-book/charts/page-queries", "services/page-markdown.ts", "headerLabel"],
+    ["@metrics-book/charts/page-queries", "services/page-markdown.ts", "headerQuery"],
     // Compares an entity page's value with its own placeholder.
     ["@metrics-book/charts/page-queries", "spa/page-inline.ts", "noEntity"],
     ["@metrics-book/charts/page-queries", "spa/page-inline.ts", "pageReadRequest"],

@@ -12,6 +12,7 @@ import {
   type QueryClient,
 } from "@tanstack/react-query";
 import { api, ApiError, read } from "../../api/client";
+import type { NameOf } from "../value-names";
 import {
   metricDefinition,
   metricScalars,
@@ -38,8 +39,8 @@ export type Point = { date: string; value: number | null };
 
 type TileDisplay = {
   label: string;
-  /** What a figure with the page's own label measures (`figureAbout`). */
-  about?: string;
+  /** The metric's governed name, where the page gives the figure a label of its own (`figureAbout`). */
+  governed?: string;
   format: string | null;
   direction: Direction;
   /** A north-star metric's tile is drawn larger. */
@@ -69,10 +70,11 @@ export const directionOfTags = (tags: readonly string[] | undefined) =>
  * What a figure under the page's own label measures: the governed metric's
  * name and, when it is limited, its filter in words.
  */
-export const figureAbout = (name: string, figure: Pick<Figure, "where">) =>
-  [name, figureFilter(figure)]
-    .flatMap((line) => (line === null ? [] : [`${line}.`]))
-    .join(" ");
+export const figureAbout = (
+  name: string,
+  figure: Pick<Figure, "where">,
+  nameOf?: NameOf,
+) => `${[name, figureFilter(figure, nameOf)].filter(Boolean).join(", ")}.`;
 
 export function tileDefinition(
   metric: Pick<PageMetricDescriptor, "label" | "format" | "tags">,
@@ -82,7 +84,7 @@ export function tileDefinition(
   const name = metric.label ?? ref.metric;
   return {
     label: ref.heading ?? name,
-    ...(ref.heading !== undefined && { about: figureAbout(name, ref) }),
+    ...(ref.heading !== undefined && { governed: name }),
     format: metric.format,
     direction,
     hero: metric.tags.includes("tier:north_star"),
@@ -448,7 +450,10 @@ export const trendQuery = (
       const metric =
         descriptor?.metric ??
         (await metricDefinition(client, ref, descriptor?.viewer));
-      const { label, about, format, direction } = tileDefinition(metric, ref);
+      const { label, governed, format, direction } = tileDefinition(
+        metric,
+        ref,
+      );
       const date = metric.values?.date ?? null;
       if (date === null)
         throw new ApiError(
@@ -476,7 +481,7 @@ export const trendQuery = (
       ]);
       return {
         label,
-        ...(about !== undefined && { about }),
+        ...(governed !== undefined && { governed }),
         format,
         direction,
         current: current.points,

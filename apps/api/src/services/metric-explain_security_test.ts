@@ -1,3 +1,4 @@
+import { fakeEmbedder } from "../../test/fake-embedder.js";
 import { eachRun } from "../../test/engine-runs.js";
 import { DEFAULT_UI } from "./ui.js";
 import { DEFAULT_NUMBER_BRAND } from "@metrics-book/charts";
@@ -37,12 +38,13 @@ import {
 } from "./metric-explain.js";
 import { numeric } from "./metric-values-data.js";
 import { createPageMarkdown } from "./page-markdown.js";
-import { createPageService, type PageAnswer } from "./pages.js";
+import { createPageService, type PageAnswer, type PageDeps } from "./pages.js";
 import { createQueryResultStore } from "./query-results-store.js";
 import { maskingKey, tagPolicy } from "./masking.js";
 import { createQueryService, queryHash } from "./query.js";
 import { createRateLimiter } from "./rate-limit.js";
 import { createSearchService } from "./search.js";
+import { blockKey, findBlock } from "./space-blocks.js";
 
 const SALES = "ecommerce_sales";
 const PROFIT = "ecommerce_profit";
@@ -563,6 +565,177 @@ it("reads a guide's last 90 days against the same days a year before without dat
     headers.viewer,
   );
   expect(half.status).toBe(400);
+});
+
+it("serves inferred edge and figure names only when the reader may see their words", async () => {
+  const metric = "total_net_sales_excl_vat";
+  const sibling = "number_of_orders";
+  const inferred = "total_cost_of_goods_sold_excl_vat";
+  const ref = { dataset: SALES, metric };
+  await fixture.db.query(
+    "update catalog_node set attrs = attrs || jsonb_build_object('short_name', $1::text) where id = any($2::text[])",
+    [inferred, [`metric:${ROOT}`, `metric:${SALES}.${sibling}`]],
+  );
+  const { catalog } = governed();
+  const [guide] = pages.pages;
+  if (!guide) throw new Error("Missing guide fixture");
+  const dashboard: PageCatalog["pages"][number] = {
+    ...guide,
+    sections: [
+      {
+        blocks: [
+          { kpi_tiles: { metrics: [ref, { ...ref, label: "Own" }] } },
+          { table: { columns: [ref] } },
+          {
+            profit_and_loss: {
+              lines: [{ label: "Group", lines: [{ metric: ref }] }],
+            },
+          },
+          { prose: { text: "See the figure.", metrics: [ref] } },
+        ],
+      },
+    ],
+  };
+  const service = createPageService({
+    pool: { ...fixture.pool, query: api.query.bind(api) } as PageDeps["pool"],
+    pages: {
+      ...pages,
+      pages: [dashboard],
+      figure_name_metrics: { [dashboard.path]: [ROOT] },
+    },
+    authorizer: cerbos,
+    catalog: datasets,
+    catalogService: catalog,
+    audit,
+  });
+  for (const [role, permitted] of [
+    ["admin", true],
+    ["viewer", false],
+  ] as const) {
+    const who = person([role], "explain-security-");
+    const expected = permitted ? inferred : undefined;
+    const edges = await catalog.metricEdges(who, { name: ROOT });
+    expect(edges.short_name).toBe(expected);
+    const term = edges.edges.find((edge) => edge.operator === "product")
+      ?.children[0];
+    expect(term).toMatchObject({ visible: true, metric: sibling });
+    expect(term && "short_name" in term ? term.short_name : undefined).toBe(
+      expected,
+    );
+    const page = await service.getPage(who, dashboard.path, undefined, "plan");
+    const label = permitted ? { ...ref, label: inferred } : ref;
+    expect(page.sections[0]?.blocks).toEqual([
+      { kpi_tiles: { metrics: [label, { ...ref, label: "Own" }] } },
+      { table: { columns: [label] } },
+      {
+        profit_and_loss: {
+          lines: [
+            {
+              label: "Group",
+              lines: [{ metric: ref, ...(permitted && { label: inferred }) }],
+            },
+          ],
+        },
+      },
+      { prose: { text: "See the figure.", metrics: [ref] } },
+    ]);
+    expect(page).not.toHaveProperty("figure_name_metrics");
+    const [listed] = await service.linkPages(who);
+    expect(listed?.sections).toEqual(page.sections);
+    const statement = dashboard.sections[0]?.blocks[2];
+    if (!statement) throw new Error("Missing statement fixture");
+    for (const exact of [true, false]) {
+      const [savedPage] = await service.linkPages(
+        who,
+        undefined,
+        exact,
+        "authored",
+      );
+      expect(
+        findBlock(savedPage?.sections ?? [], "0.2", blockKey(statement)),
+      ).toBe("0.2");
+    }
+  }
+});
+
+it("ranks and resolves only aliases the reader may see, including compiled short names", async () => {
+  const key = "restricted_cost";
+  const short = `Lark ${key}`;
+  const manual = "Till receipts";
+  const longer = `Auk ${short}`;
+  const embedder = fakeEmbedder();
+  const { vector } = await embedder.embed(short);
+  await fixture.db.query(
+    `insert into catalog_node (id, kind, layer, name, dataset, datasets)
+     values ($1, 'metric', 'semantic', $2, $3, array[$3]),
+            ($4, 'metric', 'semantic', 'fee', $3, array[$3])`,
+    [`metric:${PROFIT}.${key}`, key, PROFIT, `metric:${PROFIT}.fee`],
+  );
+  await fixture.db.query(
+    `update catalog_node set attrs = attrs || $2::jsonb, search_text = $3 where id = $1`,
+    [
+      `metric:${ROOT}`,
+      JSON.stringify({
+        short_name: short,
+        aliases: [short, longer, manual, "fee"],
+      }),
+      [
+        "Net sales",
+        `**Definition:** Includes coffee. Also called LARK ${key.toUpperCase()}. Counts invoices.`,
+        `**Short name:** ${short}`,
+        `**Also called:** LARK ${key.toUpperCase()},`,
+        `Ｌark ${key}, ${longer}, ${manual}`,
+        `**Aliases:** Lark ${key.toUpperCase()}`,
+        `Aliases: ${short}, ${longer}, ${manual}, fee`,
+        "Settlements",
+      ].join("\n"),
+    ],
+  );
+  await fixture.db.query(
+    `update catalog_node set embedding = $2::vector, embedding_model = $3,
+     embedding_hash = repeat('1', 64) where id = any($1::text[])`,
+    [
+      [`metric:${ROOT}`, `metric:${SALES}.number_of_orders`],
+      JSON.stringify(vector),
+      embedder.model,
+    ],
+  );
+  const search = createSearchService({
+    authorizer: cerbos,
+    audit,
+    catalog: datasets,
+    pool: { ...fixture.pool, query: api.query.bind(api) },
+    limiter,
+    embedder,
+    reports: { visibleReportIds: () => Promise.resolve([]) },
+  });
+  const { catalog } = governed();
+  const who = person(["viewer"], "explain-security-");
+  const admin = person(["admin"], "explain-security-");
+  for (const query of [short.toUpperCase(), "Lark", "Ｌark", "Auk"]) {
+    const answer = await search.search(who, { query, kinds: ["metric"] });
+    expect(answer.mode).toBe("hybrid");
+    expect(answer.anchors.map(({ id }) => id)).not.toContain(`metric:${ROOT}`);
+  }
+  const hits = async (reader: Principal, query: string) =>
+    (await search.search(reader, { query, kinds: ["metric"] })).anchors.find(
+      ({ id }) => id === `metric:${ROOT}`,
+    );
+  expect((await hits(admin, short))?.score).toBeGreaterThanOrEqual(1);
+  expect((await hits(who, manual))?.score).toBeGreaterThanOrEqual(1);
+  for (const word of ["Settlements", "coffee", "invoices", "receipts"])
+    expect((await hits(who, word))?.score, word).toBeGreaterThan(0);
+  await expect(catalog.metricEdges(who, { name: short })).rejects.toMatchObject(
+    { code: "metric_not_found" },
+  );
+  for (const [reader, name] of [
+    [admin, short],
+    [who, manual],
+  ] as const)
+    expect(await catalog.metricEdges(reader, { name })).toMatchObject({
+      dataset: SALES,
+      metric: "total_net_sales_excl_vat",
+    });
 });
 
 it("never resolves a hidden term to a visible metric whose alias is its name", async () => {

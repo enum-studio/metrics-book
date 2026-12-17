@@ -22,6 +22,7 @@ import {
   type Goals,
   type GoalsSearch,
 } from "./data";
+import { useNameOf } from "../pages/value-names";
 import "./goals.css";
 
 const route = getRouteApi("/shell/wide/goals");
@@ -384,6 +385,7 @@ function Split({
   error: unknown;
   pending: boolean;
 }) {
+  const nameOf = useNameOf();
   return (
     <>
       <div role="row" className={`goal-split-head goal-depth-${String(depth)}`}>
@@ -437,7 +439,11 @@ function Split({
               goal={{ ...goal, ...row, split: null, children: [] }}
               depth={depth}
               brand={brand}
-              value={row.value}
+              value={
+                split.field === undefined
+                  ? row.value
+                  : nameOf(row.value, split.field)
+              }
               share={share}
               budgeted={split.budgeted}
             />

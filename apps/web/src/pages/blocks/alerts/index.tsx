@@ -12,6 +12,7 @@ import { useBlockRead } from "../../page-read";
 import { usePageViewer, type SignedInPageViewer } from "../../viewer";
 import type { BlockProps } from "../types";
 import { alertsQuery as alertsData } from "./data";
+import { usePageNameOf } from "../../value-names";
 export { alertsData };
 
 type Alert =
@@ -52,6 +53,7 @@ function AlertItem({
   compact?: boolean;
 }) {
   const { rule, metric, period, group, format } = alert;
+  const nameOf = usePageNameOf();
   return (
     <li
       data-alert-rule={rule}
@@ -86,7 +88,8 @@ function AlertItem({
       </KindLink>
       {Object.entries(group.by).map(([dimension, value]) => (
         <span key={dimension} className="ml-2" title={dimension}>
-          {readable(dimension)}: {value === null ? "(blank)" : String(value)}
+          {readable(dimension)}:{" "}
+          {value === null ? "(blank)" : nameOf(String(value), dimension)}
         </span>
       ))}
       {compact ? (
