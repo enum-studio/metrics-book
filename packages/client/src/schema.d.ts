@@ -24729,11 +24729,29 @@ export interface operations {
                   }[];
                 }
             )[];
+            /** @description The seeds the SDK sends back to replay a query. The api counts relative dates from today in UTC: leave seeds out; a reference time is refused. */
+            seeds?: {
+              referenceTime?: string;
+            };
             sorts: {
               /** @enum {string} */
               direction: "asc" | "desc";
               field: string;
             }[];
+            /** @description The time zone the SDK sends. Queries run in UTC: send UTC (or Etc/UTC) or leave it out; another zone is refused. */
+            timezone?: string;
+            /**
+             * @description The week start the SDK sends. Queries use the project's own week start: send that day or leave it out; another day is refused.
+             * @enum {string}
+             */
+            weekStartDay?:
+              | "sunday"
+              | "monday"
+              | "tuesday"
+              | "wednesday"
+              | "thursday"
+              | "friday"
+              | "saturday";
           };
           limit?: number;
           page_size?: number;

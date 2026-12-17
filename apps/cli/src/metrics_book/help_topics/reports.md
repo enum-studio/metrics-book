@@ -47,6 +47,19 @@ decides each one before it reaches anfra.
 - Opening a report never grants data. Every query passes the same dataset
   check as any other query, so a viewer sees only what their roles may query.
 
+## Query options an app sets
+
+An app may declare a `timezone` or a `weekStartDay`, and the SDK sends them in
+every query. Queries run in UTC and in the project's own week start
+(`week_starts` in `brand.json`), whoever asks. Send those values, or leave the
+options out, and the query runs. Any other zone or day is refused as
+`invalid_input` with the field (`input.timezone`, `input.weekStartDay`), the
+rule and a suggestion. Set `query.default.input.timezone` to `UTC` and
+`query.default.input.weekStartDay` to the project's day in the app's
+declaration. A `seeds.referenceTime` is refused too: relative dates count from
+the day the query runs, in UTC. An app that shows local times converts them
+after reading.
+
 ## Save, read back and open
 
 An HTML app, a `custom` block and a `draw:` script have functions of Metrics

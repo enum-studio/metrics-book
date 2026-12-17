@@ -114,6 +114,13 @@ function firstRows(pagination: Request["input"]["pagination"]) {
     : Math.min(MAX_ROWS, Math.max(1, Math.floor(size)));
 }
 
+/**
+ * The query's `timezone`, `weekStartDay` and `seeds` go to the api as the SDK
+ * sent them. The api answers each: it runs in UTC and the project's week start,
+ * accepts those values and refuses any other with the field and a suggestion
+ * (docs/decisions/reports.md, Query options an app's SDK sends). The host never
+ * rewrites one, so an app is told what the api will not do.
+ */
 const run = (
   request: Pick<Request, "dataset" | "aql" | "input">,
   signal: AbortSignal,

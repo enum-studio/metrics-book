@@ -114,3 +114,34 @@ it("refuses a page past the first and caps the limit", async () => {
       .limit,
   ).toBe(50_000);
 });
+
+it("sends the SDK's timezone, week start and seeds to the api as they are", async () => {
+  const post = vi.spyOn(api, "POST").mockResolvedValue({
+    data: emptyAnswer,
+    error: undefined,
+    response: new Response("{}", { status: 200 }),
+  });
+  const options = {
+    timezone: "Etc/UTC",
+    weekStartDay: "monday",
+    seeds: { referenceTime: "2026-12-17T00:00:00.000Z" },
+  } as const;
+  await createBackend().submitQuery(
+    {
+      dataset: "ecommerce_sales",
+      aql: "explore { measures { total_net_sales_excl_vat } }",
+      input: {
+        filters: [],
+        conditions: [],
+        sorts: [],
+        dateDrills: [],
+        ...options,
+      },
+    },
+    new AbortController().signal,
+  );
+  const body = (
+    post.mock.calls[0]?.[1] as unknown as { body: { input: object } }
+  ).body;
+  expect(body.input).toMatchObject(options);
+});
