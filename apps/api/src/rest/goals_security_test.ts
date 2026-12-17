@@ -662,6 +662,7 @@ it("limits actual and prior-year split values to Denmark through the query servi
       target_to_date: null,
       full_target: null,
       pace: null,
+      gap: null,
       landing: null,
       status: null,
     });
@@ -997,6 +998,7 @@ it("withholds a goal whose batch row rules refuse and keeps every other goal", a
       target_to_date: null,
       full_target: null,
       pace: null,
+      gap: null,
       landing: null,
       last_year: null,
       status: null,
@@ -1328,6 +1330,7 @@ it("keeps readable actuals when their budget measure is masked", async () => {
       target_to_date: null,
       full_target: null,
       pace: null,
+      gap: null,
       landing: null,
       status: null,
     });
@@ -1794,6 +1797,7 @@ it("keeps populated datasets current when another dataset's row scope has no dat
     target_to_date: null,
     full_target: null,
     pace: null,
+    gap: null,
     landing: null,
     last_year: null,
     status: null,

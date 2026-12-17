@@ -30,6 +30,7 @@ def goal(key: str, children: list[dict] | None = None) -> dict:
         "target_to_date": "10000000000000000",
         "full_target": "20000000000000000",
         "pace": "0.900719925474099301",
+        "gap": "-992992545259006.99",
         "landing": "18014398509481986.02",
         "last_year": None,
         "status": "off_track",
@@ -48,6 +49,7 @@ def answer() -> dict:
             "title": "Plan",
             "objective": "Grow",
             "file": "goals/2026.yml",
+            "target_gap": "percent",
         },
         "plans": [
             {"key": "company", "title": "Plan", "root": "shop.sales", "yours": False}
@@ -86,6 +88,7 @@ def answer() -> dict:
                         "target_to_date": None,
                         "full_target": None,
                         "pace": None,
+                        "gap": None,
                         "landing": None,
                         "status": None,
                     }
@@ -156,6 +159,43 @@ def test_goals_show_sends_each_split_and_keeps_exact_numbers(json_output: bool) 
         assert (
             "1 goal is left out because you cannot read their metrics." in result.stdout
         )
+
+
+@pytest.mark.parametrize(
+    ("arguments", "shows", "hides"),
+    [
+        ([], "pace 0.900719925474099301", "gap -992992545259006.99"),
+        (["--gap", "absolute"], "gap -992992545259006.99", "pace 0.9007"),
+    ],
+)
+def test_goals_show_text_reads_the_gap_the_plan_or_the_flag_chooses(
+    arguments: list[str], shows: str, hides: str
+) -> None:
+    def respond(request: BaseHTTPRequestHandler) -> None:
+        send(request, json.dumps(answer()).encode())
+
+    with listener(respond) as origin:
+        write_login(
+            origin,
+            LoginToken(
+                secrets.token_urlsafe(32),
+                secrets.token_urlsafe(32),
+                4_000_000_000,
+                "metrics:read",
+            ),
+        )
+        result = CliRunner().invoke(app, ["goals", "show", "--url", origin, *arguments])
+    assert result.exit_code == 0, result.stdout
+    assert shows in result.stdout
+    assert hides not in result.stdout
+
+
+def test_goals_show_refuses_an_unknown_gap_before_auth() -> None:
+    result = CliRunner().invoke(app, ["goals", "show", "--gap", "points", "--json"])
+    assert result.exit_code == 2
+    refusal = json.loads(result.stdout)["refusals"][0]
+    assert (refusal["code"], refusal["field"]) == ("usage", "gap")
+    assert "absolute" in refusal["suggestion"]
 
 
 @pytest.mark.parametrize(

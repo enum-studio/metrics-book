@@ -3299,6 +3299,7 @@ export interface components {
     GoalNode: {
       children: components["schemas"]["GoalNode"][];
       full_target: string | null;
+      gap: string | null;
       landing: string | null;
       last_year: string | null;
       metric: {
@@ -3348,6 +3349,8 @@ export interface components {
         file: string;
         key: string;
         objective: string;
+        /** @enum {string} */
+        target_gap: "absolute" | "percent";
         title: string;
         year: number;
       };
@@ -3364,6 +3367,7 @@ export interface components {
         metric: string;
         rows: {
           full_target: string | null;
+          gap: string | null;
           landing: string | null;
           last_year: string | null;
           pace: string | null;

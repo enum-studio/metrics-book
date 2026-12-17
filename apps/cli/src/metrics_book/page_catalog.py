@@ -728,6 +728,7 @@ def page_catalog_json(project_root: Path) -> str:
                 "file": f"goals/{plan.year}.yml"
                 if plan.team is None
                 else f"goals/{plan.year}/{plan.team}.yml",
+                "target_gap": plan.target_gap,
                 "tree": tree,
                 "guardrails": [goal_node(node) for node in plan.guardrails],
                 "status": {

@@ -16,7 +16,14 @@ from metrics_book.remote.options import JsonOption, UrlOption
 app = typer.Typer(help="Read goals, their targets, pace and status.")
 
 
-def _tree_text(nodes: JsonValue, depth: int = 0) -> list[str]:
+def _against(node: dict[str, JsonValue], gap: str) -> str:
+    """The gap to target as text: the pace, or so far minus target to date."""
+    if gap == "absolute":
+        return f"gap {cell(node['gap'])}"
+    return f"pace {cell(node['pace'])}"
+
+
+def _tree_text(nodes: JsonValue, gap: str, depth: int = 0) -> list[str]:
     assert isinstance(nodes, list)
     lines = []
     for node in nodes:
@@ -26,9 +33,9 @@ def _tree_text(nodes: JsonValue, depth: int = 0) -> list[str]:
         lines.append(
             f"{'  ' * depth}{cell(metric['label'] or metric['name'])}: "
             f"{cell(node['so_far'])} / {cell(node['target_to_date'])} "
-            f"pace {cell(node['pace'])} {cell(node['status'])}"
+            f"{_against(node, gap)} {cell(node['status'])}"
         )
-        lines.extend(_tree_text(node["children"], depth + 1))
+        lines.extend(_tree_text(node["children"], gap, depth + 1))
     return lines
 
 
@@ -50,6 +57,13 @@ def show(
         list[str] | None,
         typer.Option(help="Open metric=dimension; repeat for several splits."),
     ] = None,
+    gap: Annotated[
+        str | None,
+        typer.Option(
+            help="How the text shows the gap to target: absolute or percent; "
+            "default the plan file's target_gap. --json always holds both."
+        ),
+    ] = None,
     url: UrlOption = None,
     json_output: JsonOption = False,
 ) -> None:
@@ -57,9 +71,20 @@ def show(
 
     Hidden goals are left out and counted without names. Split rows follow
     your row permissions. Plan numbers are never spread over a breakdown.
+    Every node carries `gap` (so far minus target to date, in the metric's own
+    unit) beside `pace`; a small market's miss reads best as the gap.
 
     Example: mb goals show --period 2026-Q4 --split revenue=country --json
     """
+    if gap is not None and gap not in ("absolute", "percent"):
+        raise refuse(
+            codes.USAGE,
+            "The gap is absolute or percent.",
+            field="gap",
+            value=gap,
+            suggestion="Use --gap absolute or --gap percent.",
+            exit_code=2,
+        )
     parameters: dict[str, str | list[str]] = {}
     if year is not None:
         parameters["year"] = str(year)
@@ -87,11 +112,14 @@ def show(
     assert isinstance(data, dict)
     period_data = data["period"]
     assert isinstance(period_data, dict)
+    plan_data = data["plan"]
+    assert isinstance(plan_data, dict)
+    shown = gap or str(plan_data["target_gap"])
     lines = [
         f"{cell(period_data['key'])}, through {cell(period_data['through'])}",
-        *_tree_text(data["tree"]),
+        *_tree_text(data["tree"], shown),
     ]
-    guardrails = _tree_text(data["guardrails"])
+    guardrails = _tree_text(data["guardrails"], shown)
     if guardrails:
         lines.extend(["Guardrails", *guardrails])
     splits = data["splits"]
@@ -108,7 +136,7 @@ def show(
             assert isinstance(row, dict)
             lines.append(
                 f"  {cell(row['value'])}: {cell(row['so_far'])} / "
-                f"{cell(row['target_to_date'])} pace {cell(row['pace'])} "
+                f"{cell(row['target_to_date'])} {_against(row, shown)} "
                 f"{cell(row['status'])}"
             )
     if data["left_out"]:

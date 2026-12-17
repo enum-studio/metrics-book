@@ -134,6 +134,7 @@ it("marks only the goal whose budget read hit a binding conflict unavailable, wi
     target_to_date: null,
     full_target: null,
     pace: null,
+    gap: null,
     landing: null,
     last_year: null,
     status: null,
