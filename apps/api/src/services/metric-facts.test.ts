@@ -81,17 +81,24 @@ it("lists a page by its header's metrics, as far as the reader sees the header",
     },
     sections: [],
   };
-  const listed = async (metric: string, dataset: string, seen: string[]) =>
+  const listed = async (
+    metric: string,
+    dataset: string,
+    seen: string[],
+    headerDataset = "sales",
+  ) =>
     (
       await pagesNaming(
         {
           pages: {
             shell: { groups: [{ label: "Sales", pages: [page.path] }] },
-            pages: [page],
+            pages: [
+              { ...page, header: { ...page.header, dataset: headerDataset } },
+            ],
             record_types: [],
           },
           catalog: {
-            names: () => ["sales", "finance"],
+            names: () => ["sales", "finance", "orders"],
             attributes: () => Promise.resolve({}),
           },
           authorizer: {
@@ -117,6 +124,13 @@ it("lists a page by its header's metrics, as far as the reader sees the header",
   expect(await listed("margin", "finance", ["sales"])).toEqual([]);
   // Without its dimensions' dataset the page draws no header.
   expect(await listed("margin", "finance", ["finance"])).toEqual([]);
+  // Both facts are readable on their own, but the header itself is hidden.
+  expect(
+    await listed("margin", "finance", ["sales", "finance"], "orders"),
+  ).toEqual([]);
+  expect(
+    await listed("margin", "finance", ["sales", "finance", "orders"], "orders"),
+  ).toEqual([page.path]);
 });
 
 it("finds a metric linked from a page's, a section's or a block's hint", () => {

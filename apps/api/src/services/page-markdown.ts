@@ -94,6 +94,8 @@ import type { Ui } from "./ui.js";
 import type { GuideJob, GuideSection, PageAnswer } from "./pages.js";
 import type { QueryAnswer, QueryService } from "./query.js";
 import { ALERTS_PART } from "./alert-names.js";
+import { pageExportPeriods } from "./page-export-periods.js";
+import { withHeaderMetrics } from "./page-metric-names.js";
 import type { PageRead } from "./page-read.js";
 import type { Logger } from "../log.js";
 import { unstoredQuery } from "./query-unstored.js";
@@ -122,6 +124,11 @@ const cell = (value: unknown): string => {
     .replaceAll("|", "\\|")
     .replaceAll(/[\r\n]+/g, " ");
 };
+// Warehouse text in a heading or fact must never introduce Markdown or HTML.
+const headerValue = (value: unknown) =>
+  typeof value === "string"
+    ? value.replaceAll(/[\r\n]+/g, " ").replaceAll(/[\\`*_~[\]<>|&]/gu, "\\$&")
+    : cell(value);
 const recordKey = (value: unknown): string | null => {
   if (value === null || value === undefined) return null;
   if (
@@ -660,6 +667,9 @@ export function createPageMarkdown(deps: Deps) {
             // a table, map or pivot: every other answer is read once and not
             // stored, as Markdown's own queries are.
             figuresOnly: true,
+            // The screen reads entity details outside the selected period.
+            // Markdown reads them separately under the export's bounds.
+            skipHeader: true,
             // Only the alerts blocks Markdown writes.
             alerts: (block) => {
               const [section, index] = block.split(".").map(Number);
@@ -2310,7 +2320,7 @@ export function createPageMarkdown(deps: Deps) {
     }
     /**
      * An entity page's header as the screen draws it: the entity's name, and
-     * its facts in one line, read by the queries the screen sends. What is
+     * its facts in one line, limited to the export's filters and periods. What is
      * refused is left out or said of one fact alone, as a block's refusal is,
      * and the page keeps its own title.
      */
@@ -2320,16 +2330,40 @@ export function createPageMarkdown(deps: Deps) {
       const dimensions = headerDimensions(header);
       const label = headerLabel(header, entity);
       try {
+        const pins = await pageExportPeriods(
+          principal,
+          {
+            getMetric: (_as, { name }) => {
+              const split = name.indexOf(".");
+              return metric({
+                dataset: name.slice(0, split),
+                metric: name.slice(split + 1),
+              });
+            },
+            getDataset: (as, request) =>
+              read(() => deps.catalog.getDataset(as, request)),
+          },
+          withHeaderMetrics(page.sections, header),
+          [applied.range, ...(applied.comparison ? [applied.comparison] : [])],
+          [],
+        );
         const answer = await query({
           dataset: header.dataset,
           ...headerQuery(entity.dimension, label, dimensions),
-          // The entity's own facts: the page's filters do not narrow them.
-          input: { ...input, filters: input.filters.slice(-1) },
+          input: {
+            ...input,
+            conditions: [
+              ...input.conditions,
+              ...pins
+                .filter(({ dataset }) => dataset === header.dataset)
+                .map(({ condition }) => ({ expr: condition })),
+            ],
+          },
         });
         const { fields, records } = answer.result;
         const shown = (alias: string) => {
           const values = new Set(
-            records.map((row) => cell(row[fields.indexOf(alias)])),
+            records.map((row) => headerValue(row[fields.indexOf(alias)])),
           );
           const tag = answer.masked_fields?.find(
             ({ field }) => field === alias,
@@ -2338,7 +2372,7 @@ export function createPageMarkdown(deps: Deps) {
           const value = values.size > 1 ? "several" : first || "none";
           return tag === undefined
             ? value
-            : `${value} (masked for you by the policy tag ${cell(tag)})`;
+            : `${value} (masked for you by the policy tag ${headerValue(tag)})`;
         };
         // No row says nothing of the entity: the reader may not see it.
         const said = (dimension: string, words: string) =>
@@ -2347,7 +2381,7 @@ export function createPageMarkdown(deps: Deps) {
             : `${words}: ${shown(`value_${String(dimensions.indexOf(dimension))}`)}.`;
         const measured = async (fact: { metric: string; dataset: string }) => {
           try {
-            return cell(await value(fact, applied.range));
+            return headerValue(await value(fact, applied.range));
           } catch (error) {
             if (refusedBlock(error)) return "not visible to you";
             if (notShown(error)) return "not available right now";
@@ -2356,8 +2390,8 @@ export function createPageMarkdown(deps: Deps) {
         };
         const words = await mapReads(header.facts, async (fact) =>
           "dimension" in fact
-            ? said(fact.dimension, cell(fact.label))
-            : `${cell(fact.label ?? fact.metric)}: ${await measured(fact)}.`,
+            ? said(fact.dimension, headerValue(fact.label))
+            : `${headerValue(fact.label ?? fact.metric)}: ${await measured(fact)}.`,
         );
         if (header.status !== undefined)
           words.unshift(said(header.status, "Status"));
@@ -2366,7 +2400,9 @@ export function createPageMarkdown(deps: Deps) {
           label === null ||
             answer.masked_fields?.some(({ field }) => field === "entity_name")
             ? []
-            : records.map((row) => cell(row[fields.indexOf("entity_name")])),
+            : records.map((row) =>
+                headerValue(row[fields.indexOf("entity_name")]),
+              ),
         );
         const [name = ""] = names.size === 1 ? names : [];
         return {

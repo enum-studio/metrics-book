@@ -117,6 +117,8 @@ export type PageReadContext = {
   kind?: string;
   /** What an entity page shows under its title (`headerOf`). */
   header?: PageHeader;
+  /** A separate, period-bound read supplies Markdown's entity details. */
+  skipHeader?: boolean;
   anonymous: boolean;
   /** An export's read: every query carries all of the export's filters. */
   exported?: boolean;
@@ -280,7 +282,7 @@ export async function pageAsks(
     await Promise.allSettled(refs.map(metricDate));
   };
 
-  const header = headerOf(context);
+  const header = context.skipHeader ? undefined : headerOf(context);
   const blocks = [
     // The top of the page: read before every block below it.
     ...(header === undefined
