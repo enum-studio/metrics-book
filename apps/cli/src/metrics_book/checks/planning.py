@@ -28,7 +28,8 @@ def remembered[**P, T](function: Callable[P, T]) -> Callable[P, T]:
     def answer(*arguments: P.args, **keywords: P.kwargs) -> T:
         if not _open[0]:
             return function(*arguments, **keywords)
-        key = (arguments, tuple(sorted(keywords.items())))
+        # A relative path means another file in another directory.
+        key = (os.getcwd(), arguments, tuple(sorted(keywords.items())))
         if key in memo:
             return memo[key]  # type: ignore[return-value]
         value = memo[key] = function(*arguments, **keywords)
