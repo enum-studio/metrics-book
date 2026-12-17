@@ -214,6 +214,7 @@ function service(
       rowRules: (name: string) => (ruled?.has(name) ? [{}] : []),
     },
     catalogService: {
+      catalogTree: () => Promise.resolve({ domains: [] }),
       pageMetricDescriptors: () => Promise.resolve({}),
       pageDescriptions: () => Promise.resolve({ metrics: {}, dimensions: {} }),
       pageDataFreshness: () => Promise.resolve({}),
