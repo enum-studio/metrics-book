@@ -14,6 +14,8 @@ export type GoalsSearch = {
   period?: string;
   plan?: string;
   view?: "list" | "map";
+  /** How the gap to target reads; the plan file's `target_gap` when absent. */
+  gap?: "absolute" | "percent";
 };
 
 export function goalsSearch(search: Record<string, unknown>): GoalsSearch {
@@ -21,6 +23,10 @@ export function goalsSearch(search: Record<string, unknown>): GoalsSearch {
     period: typeof search.period === "string" ? search.period : undefined,
     plan: typeof search.plan === "string" ? search.plan : undefined,
     view: search.view === "map" ? "map" : "list",
+    gap:
+      search.gap === "absolute" || search.gap === "percent"
+        ? search.gap
+        : undefined,
   };
 }
 

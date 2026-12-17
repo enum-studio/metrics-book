@@ -28,6 +28,8 @@ from metrics_book.semantic_rules.aml import AmlBlock, read_repo
 Direction = Literal["higher_is_better", "lower_is_better", "in_band"]
 GoalStatus = Literal["on_track", "at_risk", "off_track"]
 TargetKind = Literal["budget", "level", "vs_last_year"]
+TargetGap = Literal["absolute", "percent"]
+TARGET_GAPS: tuple[TargetGap, ...] = ("absolute", "percent")
 DIRECTIONS: dict[str, Direction] = {
     name: name for name in ("higher_is_better", "lower_is_better", "in_band")
 }
@@ -70,6 +72,8 @@ class GoalPlan:
     guardrails: tuple[GoalNode, ...]
     status: StatusThresholds
     team: str | None = None
+    # How the Goals screen opens: the gap to target as a number or as a percent.
+    target_gap: TargetGap = "percent"
 
 
 @dataclass(frozen=True)
@@ -281,6 +285,10 @@ def read_goal_definition(root: Path, path: Path) -> GoalDefinition:
     document: Any = yaml.load(source, Loader=_DecimalLoader)
     for schema_error in schema_errors(document, "goals"):
         schema_location = list(schema_error.absolute_path)
+        if schema_location[:1] == ["target_gap"]:
+            # The schema declares the values; goals.target_gap refuses them
+            # below, with a suggestion that passes.
+            continue
         measured = schema_error.instance
         if schema_error.validator == "additionalProperties":
             known = schema_error.schema["properties"]
@@ -652,6 +660,16 @@ def load_goal_file(
                 "status.band.on_track is less than status.band.at_risk",
                 suggestion,
             )
+    target_gap = document.get("target_gap", "percent")
+    if target_gap not in TARGET_GAPS:
+        refuse(
+            codes.GOALS_TARGET_GAP,
+            "target_gap",
+            target_gap,
+            "target_gap is absolute or percent",
+            "Set target_gap: absolute to open on the difference in the metric's "
+            "own unit, or remove the key to open on percent.",
+        )
     if findings:
         raise GoalsError(path, findings)
 
@@ -672,4 +690,5 @@ def load_goal_file(
         tuple(node(name, guardrail=True) for name in guardrails),
         thresholds,
         team,
+        target_gap,
     )

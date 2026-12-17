@@ -264,6 +264,7 @@ goals.not_connected
 goals.not_in_tree
 goals.shown_twice
 goals.status_thresholds
+goals.target_gap
 goals.target_not_shown
 goals.two_targets
 goals.unknown_metric

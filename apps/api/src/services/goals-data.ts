@@ -135,6 +135,10 @@ export function goalArithmetic(
         ? null
         : GoalDecimal.of(numbers.last_year).text(),
     pace: pace?.text(6) ?? null,
+    gap:
+      actual === null || toDate === null
+        ? null
+        : actual.subtract(toDate).text(),
     landing:
       target.kind === "level" ||
       actual === null ||
@@ -262,6 +266,7 @@ export function goalRows(
               target_to_date: null,
               full_target: null,
               pace: null,
+              gap: null,
               landing: null,
               status: null,
             }

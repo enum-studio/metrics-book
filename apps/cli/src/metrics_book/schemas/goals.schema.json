@@ -31,6 +31,11 @@
       "$ref": "#/$defs/targets",
       "description": "Decimal changes on last year for rollup:sum metrics, greater than -1. For example, 0.10 is +10%, -0.10 is -10%. A metric may not also have a budget or level."
     },
+    "target_gap": {
+      "description": "How the Goals screen, get_goals and mb goals show first read the gap to target: absolute (so far minus target to date, in the metric's own unit) or percent (pace). Any other value is refused as goals.target_gap. The reader can switch; this is only where the page opens. Default percent.",
+      "type": "string",
+      "enum": ["absolute", "percent"]
+    },
     "status": {
       "description": "Omitted keys keep their defaults. All thresholds are in (0, 1), off_track < at_risk and band.on_track < band.at_risk. Higher is better: pace >= at_risk is on_track, >= off_track is at_risk, otherwise off_track. Lower is better mirrors these using pace <= 2 - at_risk and <= 2 - off_track. In band uses abs(pace - 1) <= band.on_track, then <= band.at_risk. Equality belongs to the better status.",
       "type": "object",

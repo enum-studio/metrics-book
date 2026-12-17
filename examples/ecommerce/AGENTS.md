@@ -206,6 +206,13 @@ Keep restricted figures out of `title` and `objective`: every person sees a
 plan's title and objective, and every team plan's title, whatever they may read.
 Read it with
 `mb goals show --period 2026-Q4 --json` or MCP `get_goals`.
+Each goal and split row carries `gap`, so far minus target to date in the
+metric's own unit (points for a rate), beside `pace`. A small market's miss
+reads best as the gap: 5 sales short is clear where 60% of target is not. The
+Goals page switches between the two with "Absolute gap" and "Percent gap" and
+keeps the choice in the address as `gap=absolute|percent`; the plan's optional
+`target_gap: absolute|percent` (default percent) is where it opens, and
+`mb goals show --gap absolute` prints the gap instead of the pace.
 Open a split with `--split total_net_sales_excl_vat=country` (MCP uses
 `split: ["total_net_sales_excl_vat:country"]`). Both read the same governed
 numbers as the Goals page and omit metrics you cannot read.
@@ -217,8 +224,8 @@ page and `mb goals show` give the owner's email, name and title; MCP
 `goals.not_in_tree`, `goals.unknown_metric`, `goals.no_target`,
 `goals.two_targets`, `goals.level_on_budget`, `goals.not_additive`,
 `goals.target_not_shown`, `goals.no_direction`, `goals.invalid_change`,
-`goals.status_thresholds`, `goals.year_invalid`, `goals.invalid_team`,
-`goals.unknown_team` and `goals.invalid`.
+`goals.status_thresholds`, `goals.target_gap`, `goals.year_invalid`,
+`goals.invalid_team`, `goals.unknown_team` and `goals.invalid`.
 Each refusal names the YAML field and a fix. Unknown keys are refused.
 
 The sidebar shows the Goals page where `shell.yml` lists `{app: goals}` in

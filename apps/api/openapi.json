@@ -1997,6 +1997,17 @@
               }
             ]
           },
+          "gap": {
+            "anyOf": [
+              {
+                "pattern": "^-?[0-9]+(?:\\.[0-9]+)?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "landing": {
             "anyOf": [
               {
@@ -2193,6 +2204,7 @@
           "target_to_date",
           "full_target",
           "pace",
+          "gap",
           "landing",
           "last_year",
           "status",
@@ -2252,6 +2264,10 @@
               "objective": {
                 "type": "string"
               },
+              "target_gap": {
+                "enum": ["absolute", "percent"],
+                "type": "string"
+              },
               "title": {
                 "type": "string"
               },
@@ -2261,7 +2277,14 @@
                 "type": "integer"
               }
             },
-            "required": ["key", "year", "title", "objective", "file"],
+            "required": [
+              "key",
+              "year",
+              "title",
+              "objective",
+              "file",
+              "target_gap"
+            ],
             "type": "object"
           },
           "plans": {
@@ -2307,6 +2330,17 @@
                     "additionalProperties": false,
                     "properties": {
                       "full_target": {
+                        "anyOf": [
+                          {
+                            "pattern": "^-?[0-9]+(?:\\.[0-9]+)?$",
+                            "type": "string"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "gap": {
                         "anyOf": [
                           {
                             "pattern": "^-?[0-9]+(?:\\.[0-9]+)?$",
@@ -2392,6 +2426,7 @@
                       "target_to_date",
                       "full_target",
                       "pace",
+                      "gap",
                       "landing",
                       "last_year",
                       "status",

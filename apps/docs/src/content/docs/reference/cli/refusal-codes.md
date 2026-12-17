@@ -405,6 +405,7 @@ and add a line under Changes. Do not delete the row.
 | `goals.not_in_tree` | current |
 | `goals.shown_twice` | current |
 | `goals.status_thresholds` | current |
+| `goals.target_gap` | current |
 | `goals.target_not_shown` | current |
 | `goals.two_targets` | current |
 | `goals.unknown_metric` | current |

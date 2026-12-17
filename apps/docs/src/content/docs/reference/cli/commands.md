@@ -2459,6 +2459,7 @@ mb goals show [OPTIONS]
 - `--plan VALUE`: company or a team; default your team's plan.
 - `--period VALUE`: YYYY, YYYY-Qn or YYYY-MM; default current quarter.
 - `--split VALUE`: Open metric=dimension; repeat for several splits.
+- `--gap VALUE`: How the text shows the gap to target: absolute or percent; default the plan file's target_gap. --json always holds both.
 - `--url VALUE`: Deployment origin; overrides MB_URL and the saved login.
 - `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
 

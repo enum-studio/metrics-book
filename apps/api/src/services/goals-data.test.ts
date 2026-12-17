@@ -108,9 +108,67 @@ it("computes G2 budget pace and landing without binary rounding", () => {
     full_target: "18014398509481986.02",
     last_year: "8000000000000000.01",
     pace: "1.000000",
+    gap: "0",
     landing: "18014398509481986.02",
     status: "on_track",
   });
+});
+it("gives the gap as so far minus target to date, exact and signed", () => {
+  const read = (so_far: string | null, target_to_date: string | null) =>
+    goalArithmetic(budget, rules, {
+      so_far,
+      target_to_date,
+      full_target: null,
+      last_year: null,
+    }).gap;
+  expect(read("5", "10")).toBe("-5");
+  expect(read("12.5", "10")).toBe("2.5");
+  expect(read("9007199254740993.01", "9007199254740992")).toBe("1.01");
+  expect(read("0", "0")).toBe("0");
+  expect(read(null, "10")).toBeNull();
+  expect(read("5", null)).toBeNull();
+});
+it("measures a level goal's gap against the level and a change goal's against last year's target window", () => {
+  const level = goalArithmetic(
+    { direction: "lower_is_better", target: { kind: "level", value: "0.05" } },
+    rules,
+    {
+      so_far: "0.051",
+      target_to_date: null,
+      full_target: null,
+      last_year: null,
+    },
+  );
+  expect(level.gap).toBe("0.001");
+});
+it("measures a change goal's gap against last year's value times one plus the change", () => {
+  const change = (so_far: string, last_year: string, value: string) =>
+    goalArithmetic(
+      {
+        direction: "higher_is_better",
+        target: { kind: "vs_last_year", value },
+      },
+      rules,
+      { so_far, target_to_date: last_year, full_target: null, last_year },
+    );
+  // The target is last year's window times one plus the change: 100 and +10%
+  // asks for 110.
+  expect(change("104", "100", "0.10")).toMatchObject({
+    target_to_date: "110",
+    gap: "-6",
+  });
+  expect(change("115.5", "100", "0.10").gap).toBe("5.5");
+  expect(change("90", "100", "-0.10").gap).toBe("0");
+  expect(
+    goalArithmetic(
+      {
+        direction: "higher_is_better",
+        target: { kind: "vs_last_year", value: "0.10" },
+      },
+      rules,
+      { so_far: "5", target_to_date: null, full_target: null, last_year: null },
+    ).gap,
+  ).toBeNull();
 });
 it("uses exact pace in landing even when its wire division repeats", () => {
   const result = goalArithmetic(budget, rules, {
@@ -141,6 +199,7 @@ it("uses the governed ratio for a level and never invents a landing", () => {
     target_to_date: "0.05",
     full_target: null,
     pace: "1.020000",
+    gap: "0.001",
     landing: null,
     status: "on_track",
   });
@@ -265,6 +324,7 @@ it("keeps split gaps, gives budget-only values zero actuals and never spreads to
       target_to_date: null,
       full_target: null,
       pace: null,
+      gap: null,
       landing: null,
       status: null,
     },
@@ -275,6 +335,7 @@ it("keeps split gaps, gives budget-only values zero actuals and never spreads to
       (row) =>
         row.target_to_date === null &&
         row.pace === null &&
+        row.gap === null &&
         row.landing === null &&
         row.status === null,
     ),
