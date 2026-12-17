@@ -617,7 +617,10 @@ it("writes a map as its top points by its first metric through the map's own que
     latitude: "stores.latitude",
     longitude: "stores.longitude",
     label: "stores.store_name",
-    metrics: [ref, { dataset: "sales", metric: "orders" }],
+    metrics: [
+      { ...ref, label: "Net sales" },
+      { dataset: "sales", metric: "orders" },
+    ],
     compare: true,
   };
   const text = await markdown(principal, {
@@ -646,7 +649,7 @@ it("writes a map as its top points by its first metric through the map's own que
       "| High Street \\| Flagship | 55.68 | 12.57 | 900.5000 |",
       "| Station | 55.7 | 12.6 | 10 |",
       "",
-      "Top 2 of 3200 points by net_sales.",
+      "Top 2 of 3200 points by Net sales (net_sales).",
     ].join("\n"),
   );
   // The map's metrics join the page's definitions as any block's do.
@@ -905,12 +908,22 @@ it("writes an entity page's header as the screen shows it, masked where it is ma
   expect(text).toContain(
     "# Sales: Acme Ltd\n\nStatus: active. Contact: ab12 (masked for you by the policy tag pii). Net sales: 123.4500.\n\nDaily",
   );
-  // What is true of the entity is not narrowed by the page's filters.
+  // The exported dimensions and measures carry the same selection.
   expect(reads[0]?.input).toMatchObject({
     dataset: "sales",
-    input: { filters: [{ field: "partners.partner_id", values: ["P-1"] }] },
+    input: {
+      filters: [
+        { field: "partners.country", values: ["DK"] },
+        { field: "partners.partner_id", values: ["P-1"] },
+      ],
+    },
   });
-  // A metric is: it answers for the entity under the same filters as a block.
+  expect(reads[0]?.input).toHaveProperty(
+    "input.conditions.0.expr",
+    expect.stringContaining(
+      "(orders.date >= @2026-10-01 and orders.date <= @2026-10-31)",
+    ),
+  );
   expect(reads[1]?.input).toMatchObject({
     input: {
       filters: [
@@ -919,11 +932,24 @@ it("writes an entity page's header as the screen shows it, masked where it is ma
       ],
     },
   });
+  entity = {
+    result: {
+      fields: ["entity_key", "entity_name", "value_0", "value_1"],
+      records: [
+        ["P-1", "![logo](https://example.org/a)", "<img>", "[open](url)"],
+      ],
+    },
+  };
+  const literal = await markdown(principal, partner, {});
+  expect(literal).toContain(String.raw`!\[logo\](https://example.org/a)`);
+  expect(literal).toContain(
+    String.raw`Status: \<img\>. Contact: \[open\](url).`,
+  );
   // No row for the entity: nothing is said of it, and no "none".
   entity = { result: { fields: [], records: [] } };
-  expect(await markdown(principal, partner, {})).toContain(
-    "# Sales\n\nNet sales: 123.4500.\n\nDaily",
-  );
+  const excluded = await markdown(principal, partner, { country: ["SE"] });
+  expect(excluded).toContain("# Sales\n\nNet sales: 123.4500.\n\nDaily");
+  expect(excluded).not.toMatch(/Acme Ltd|Status:|Contact:/u);
   // Two names, or a masked one, name no entity: the page keeps its own title.
   entity = {
     result: {
@@ -1433,6 +1459,40 @@ it("sorts a labelled table by its key when the declared sort names the key", asy
   const byLabel = labelledTable("partners.name");
   await byLabel.markdown(principal, byLabel.table);
   expect(byLabel.reads[0]?.input.aql).toContain("sorts { row_label asc }");
+});
+
+it("writes All dates on a table the period leaves alone, and names no period when the page offers none", async () => {
+  const withDates = (table: PageAnswer, dates: string): PageAnswer => ({
+    ...table,
+    sections: table.sections.map((section) => ({
+      ...section,
+      blocks: section.blocks.map((block) => ({
+        table: { ...block.table, dates },
+      })),
+    })),
+  });
+  const { markdown, table } = labelledTable();
+  const offered: PageAnswer = {
+    ...withDates(table, "all"),
+    filters: ["period"],
+    filter_definitions: [{ name: "period", kind: "period" }],
+  };
+  const beside = await markdown(principal, offered);
+  expect(beside).toContain("Period: ");
+  expect(beside).toContain("All dates. First ");
+  const dropped = { ...offered, filters: [], filter_definitions: [] };
+  const alone = await markdown(principal, dropped, { period: "last_7_days" });
+  expect(alone).toContain("All dates. First ");
+  expect(alone).not.toContain("Period: ");
+  expect(alone).not.toContain("Compare: ");
+  expect(alone).toContain("\n\nAll dates. partner");
+  const drawn = { custom: { script: "ahead", datasets: [], dates: "own" } };
+  expect(
+    await markdown(principal, { ...dropped, sections: [{ blocks: [drawn] }] }),
+  ).toContain("\n\nDates shown in the drawing. partner");
+  expect(await markdown(principal, withDates(offered, "rows"))).toContain(
+    "Rows from all dates. First ",
+  );
 });
 
 describe("a table of several datasets", () => {
@@ -2049,7 +2109,7 @@ it("writes a pivot as a grid per metric, a missing cell left empty", async () =>
             pivot: {
               rows: "dim_ecommerce_high_level__countries.shipping_country_code",
               columns: "dim_products_base__products.product_category",
-              metrics: [ref],
+              metrics: [{ ...ref, label: "Sales | net" }],
             },
           },
         ],
@@ -2063,7 +2123,7 @@ it("writes a pivot as a grid per metric, a missing cell left empty", async () =>
   ]);
   expect(text).toContain(
     [
-      "### net_sales",
+      "### Sales \\| net (net_sales)",
       "",
       "| Shipping country code | Brand | Retail |",
       "| --- | --- | --- |",
@@ -3170,6 +3230,33 @@ describe("a figure limited by where", () => {
     expect(text).toContain("| period | Web sales |");
     expect(asked).toHaveLength(1);
     expect(asked[0]).toContain(`value: ${measure}`);
+  });
+
+  it("uses a plain figure's label without moving the sorted measure", async () => {
+    const { text, asked } = await write(
+      {
+        table: {
+          rows: "orders.date",
+          dataset: "sales",
+          columns: [
+            { ...ref, label: "Sales | net" },
+            { ...ref, metric: "orders" },
+          ],
+          sort: "orders",
+        },
+      },
+      {
+        fields: ["column_0", "column_1", "column_2"],
+        records: [["d1", "10", "4"]],
+      },
+    );
+    expect(asked[0]).toContain(
+      "measures { column_1: net_sales, column_2: orders }",
+    );
+    expect(asked[0]).toContain("sorts { column_2 desc }");
+    expect(text).toContain(
+      "| orders.date | Sales \\| net (net_sales) | orders |",
+    );
   });
 
   it("keeps two columns of one metric apart, and sorts by the limited one's label", async () => {

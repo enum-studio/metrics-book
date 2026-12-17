@@ -23,6 +23,7 @@ import {
   accessTestBody,
   accessTestResult,
   peoplePage,
+  personAccess,
   policyTagPeople,
   serviceAccountsResult,
   type AdminPeople,
@@ -36,6 +37,7 @@ callers(
   "list_access_assignments",
   "list_access_invitations",
   "list_people",
+  "get_person_access",
   "set_person_title",
   "access_test",
   "list_access_roles",
@@ -89,6 +91,16 @@ export function adminPeopleRoutes(
               {
                 in: "path",
                 name: "email",
+                required: true,
+                schema: { type: "string" },
+              },
+            ],
+          }),
+          ...(path === "/admin/people/:id/access" && {
+            parameters: [
+              {
+                in: "path",
+                name: "id",
                 required: true,
                 schema: { type: "string" },
               },
@@ -154,10 +166,27 @@ export function adminPeopleRoutes(
     {
       summary: "List the roles access can be given with",
       description:
-        "Every role the project names or somebody holds, and what each opens by itself: the policies decide it as for a person who holds that role alone and no attribute. A role only a policy condition names is not listed, and giving it still works.",
+        "Every role the project names or somebody holds, where its name comes from, how many hold it, and what each opens by itself: the policies decide it as for a person who holds that role alone and no attribute. A role only a policy condition names is not listed, and giving it still works.",
     },
     accessRolesResult,
     (principal, c) => services.accessRoles(principal, c.get("requestId")),
+  );
+  register(
+    "get",
+    "/admin/people/:id/access",
+    "get_person_access",
+    {
+      summary: "Show what one person can do, and which role gives it",
+      description:
+        "What the person's roles and attributes open together, as the policies decide it now, and what each role opens by itself. It also lists the policy tags whose values stay hidden from them and the rules that give the roles.",
+    },
+    personAccess,
+    (principal, c) =>
+      services.personAccess(
+        principal,
+        c.get("requestId"),
+        c.req.param("id") ?? "",
+      ),
   );
   register(
     "post",

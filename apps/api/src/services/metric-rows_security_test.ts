@@ -774,9 +774,14 @@ describe("a masked value is never told", () => {
   });
 });
 
-it("writes both queries to the audit with the metric and its filters", async () => {
+it("charges one token and audits both queries with the metric and its filters", async () => {
   const principal = viewer();
   await service().read(principal, NET_SALES);
+  const { rows } = await migrator.query<{ tokens: number }>(
+    "select sum(count)::int as tokens from query_rate where principal_kind=$1 and principal_id=$2 and bucket='query'",
+    [principal.kind, principal.id],
+  );
+  expect(rows[0]?.tokens).toBe(1);
   const behind = (await auditOf(principal)).filter(
     ({ after }) => after?.rows_behind,
   );

@@ -4,6 +4,9 @@ import type { Bounds, MapPoint } from "../../../charts/map-layout";
 /** The address key that keeps the place a page's map shows. */
 export const MAP_PLACE = "map_place";
 
+/** The picker's choice that shows every point, and the only value of `opens`. */
+export const EVERYWHERE = "everywhere";
+
 /** A city or region the reader can pick: the map flies there. */
 export type Place = { name: string; bounds: Bounds };
 
@@ -26,29 +29,28 @@ export const mapPlaces = (inputs: Readonly<Record<string, unknown>>): Place[] =>
       ),
   );
 
-/** How many of the points lie in each place. */
-export const placeCounts = (
-  places: readonly Place[],
-  points: readonly MapPoint[],
-): number[] =>
-  places.map(
-    ({ bounds }) => points.filter((point) => inside(point, bounds)).length,
-  );
-
 /**
- * Where the map stands: the place asked for, else the first. When the filters
- * leave that one empty, it is the place that holds the most points.
+ * A saved place wins over the opening choice. If filters leave it empty,
+ * show the busiest place, or the whole map when the points lie elsewhere.
  */
 export function shownPlace(
   places: readonly Place[],
-  counts: readonly number[],
+  points: readonly MapPoint[],
   asked: string | undefined,
-): Place | undefined {
-  const wanted = Math.max(
-    0,
-    places.findIndex(({ name }) => name === asked),
+  opensEverywhere: boolean,
+): { counts: number[]; place: Place | undefined } {
+  const counts = places.map(
+    ({ bounds }) => points.filter((point) => inside(point, bounds)).length,
   );
-  if ((counts[wanted] ?? 0) > 0) return places[wanted];
+  const index = places.findIndex(({ name }) => name === asked);
+  if (asked === EVERYWHERE || (opensEverywhere && index < 0))
+    return { counts, place: undefined };
+  const wanted = Math.max(0, index);
+  if (points.length === 0 || (counts[wanted] ?? 0) > 0)
+    return { counts, place: places[wanted] };
   const most = Math.max(0, ...counts);
-  return places[most === 0 ? wanted : counts.indexOf(most)];
+  return {
+    counts,
+    place: most === 0 ? undefined : places[counts.indexOf(most)],
+  };
 }

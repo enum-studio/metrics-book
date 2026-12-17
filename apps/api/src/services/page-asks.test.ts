@@ -865,6 +865,12 @@ describe("a page's blocks as asks", () => {
       block: "header",
       aql: "explore { dimensions { entity_key: orders.id, entity_name: orders.customer } }",
     });
+    // A Markdown read must not fall back to an unscoped label-only query.
+    const markdown = await pageAsks(
+      context(blocks, { parameter, skipHeader: true }),
+      lookups,
+    );
+    expect(markdown.asks.map(({ block }) => block)).toEqual(["0.0", "0.0"]);
     // No entity, nothing to say of it.
     const plain = await pageAsks(context(blocks, { header }), lookups);
     expect(plain.asks.map(({ block }) => block)).toEqual(["0.0", "0.0"]);

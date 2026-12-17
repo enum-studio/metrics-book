@@ -82,6 +82,7 @@ export type BridgeLine =
       dataset: string;
       metric: string;
       label: string | null;
+      short_name?: string;
       kind: "start" | "step" | "subtotal";
       sign: 1 | -1 | null;
       value: string | null;
@@ -94,6 +95,7 @@ export type BridgeAnswer = {
   dataset: string;
   metric: string;
   label: string | null;
+  short_name?: string;
   period: ExplainPeriod;
   /** True when the line cap or the depth cap left lines out. */
   truncated: boolean;
@@ -105,6 +107,7 @@ export type DriverTerm =
       dataset: string;
       metric: string;
       label: string | null;
+      short_name?: string;
       current: string | null;
       prior: string | null;
       /** The term's part of the parent's change, a fraction like `change`, in proportion to the log of the term's ratio. */
@@ -117,6 +120,7 @@ export type DriverInfluence =
       dataset: string;
       metric: string;
       label: string | null;
+      short_name?: string;
       direction: Moves[number]["direction"] | null;
       reason: string | null;
       current: string | null;
@@ -127,6 +131,7 @@ export type DriversAnswer = {
   dataset: string;
   metric: string;
   label: string | null;
+  short_name?: string;
   period: ExplainPeriod;
   current: string | null;
   prior: string | null;
@@ -146,7 +151,10 @@ const MAX_INFLUENCES = 12;
 type Edge = MetricEdges["edges"][number];
 type Planned =
   | {
-      term: Pick<Visible, "dataset" | "metric" | "label" | "date">;
+      term: Pick<
+        Visible,
+        "dataset" | "metric" | "label" | "short_name" | "date"
+      >;
       kind: "start" | "step" | "subtotal";
       sign: 1 | -1 | null;
     }
@@ -285,6 +293,7 @@ export async function explainBridge(
       dataset: line.term.dataset,
       metric: line.term.metric,
       label: line.term.label,
+      ...shortOf(line.term),
       kind: line.kind,
       sign: line.sign,
       value: current,
@@ -313,6 +322,7 @@ export async function explainBridge(
     dataset: root.dataset,
     metric: root.metric,
     label: root.label,
+    ...shortOf(root),
     period: explainPeriod(ranges),
     truncated,
     lines,
@@ -349,6 +359,9 @@ export function splitChange(
   return logs.map((value) => (total === 0 ? 0 : (change * value) / total));
 }
 
+type Named = { label: string | null; short_name?: string; metric: string };
+const shortOf = ({ short_name }: Pick<Named, "short_name">) =>
+  short_name === undefined ? {} : { short_name };
 const lowerFirst = (text: string) =>
   /^[A-Z][a-z]/u.test(text)
     ? `${text.charAt(0).toLowerCase()}${text.slice(1)}`
@@ -356,8 +369,10 @@ const lowerFirst = (text: string) =>
 const upperFirst = (text: string) =>
   `${text.charAt(0).toUpperCase()}${text.slice(1)}`;
 /** "more orders" for a count (`number_of_<objects>`), else "a higher order value". */
-function moved(term: { label: string | null; metric: string }, up: boolean) {
-  const name = lowerFirst(term.label ?? term.metric.replaceAll("_", " "));
+function moved(term: Named, up: boolean) {
+  const name = lowerFirst(
+    term.short_name ?? term.label ?? term.metric.replaceAll("_", " "),
+  );
   return term.metric.startsWith("number_of_")
     ? {
         text: `${up ? "more" : "fewer"} ${name.replace(/^number of /iu, "")}`,
@@ -368,13 +383,13 @@ function moved(term: { label: string | null; metric: string }, up: boolean) {
 
 /** "Net sales is up 16.0%. A higher order value explains 11.1 points and more orders 4.9." */
 export function driverSentence(
-  parent: { label: string | null; metric: string },
+  parent: Named,
   change: number | null,
   terms: readonly DriverTerm[],
 ): string | null {
   if (change === null) return null;
   const percent = change * 100;
-  const subject = parent.label ?? parent.metric;
+  const subject = parent.short_name ?? parent.label ?? parent.metric;
   const flat =
     Math.abs(percent) < 0.05
       ? `${subject} is flat.`
@@ -458,6 +473,7 @@ export async function explainDrivers(
       dataset: term.dataset,
       metric: term.metric,
       label: term.label,
+      ...shortOf(term),
       current: values[index]?.current ?? null,
       prior: values[index]?.prior ?? null,
       points: points[index] ?? null,
@@ -487,6 +503,7 @@ export async function explainDrivers(
       dataset: term.dataset,
       metric: term.metric,
       label: term.label,
+      ...shortOf(term),
       direction: move?.direction ?? null,
       reason: move?.reason ?? null,
       ...(await pair(term)),
@@ -496,6 +513,7 @@ export async function explainDrivers(
     dataset: root.dataset,
     metric: root.metric,
     label: root.label,
+    ...shortOf(root),
     period: explainPeriod(ranges),
     ...parent,
     change,

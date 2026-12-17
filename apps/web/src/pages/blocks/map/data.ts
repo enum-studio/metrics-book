@@ -161,7 +161,7 @@ export const mapQuery = (
       const date = metric.values?.date ?? null;
       const cap = mapPointLimit(anonymous);
       const base = {
-        label: metric.label ?? ref.metric,
+        label: ref.heading ?? metric.label ?? ref.metric,
         format: metric.format,
         direction: tileDefinition(metric, ref).direction,
         dated: date !== null,

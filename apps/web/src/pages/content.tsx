@@ -11,6 +11,7 @@ import {
 import { ChevronDown } from "lucide-react";
 import {
   headerDimensions,
+  pageDates,
   tilesBreakDown,
 } from "@metrics-book/charts/page-queries";
 import {
@@ -41,6 +42,7 @@ import { EntityHead } from "./page-head";
 import { PreviewIdentity } from "./preview-context";
 import {
   PrintMode,
+  PdfLayout,
   printsAsDocument,
   usePrintMode,
   usePrintState,
@@ -414,7 +416,9 @@ export function PageContent(props: ComponentProps<typeof PageBody>) {
   const state = usePrintState(printsAsDocument(props.page, props.exportFormat));
   return (
     <PrintMode value={state}>
-      <PageBody {...props} />
+      <PdfLayout value={props.exportFormat === "pdf"}>
+        <PageBody {...props} />
+      </PdfLayout>
     </PrintMode>
   );
 }
@@ -573,6 +577,7 @@ function PageBody({
   // On screen the (?) beside the title opens with the subtitle. Paper, a slide
   // and a picture have nothing to open, so there it keeps its line.
   const folded = dashboard && print === null && previewIdentity === undefined;
+  const dates = pageDates(page);
   const title = guide ? (
     <>
       {eyebrow !== undefined && (
@@ -638,6 +643,7 @@ function PageBody({
       >
         <div
           className={guide ? "guide-reading" : "contents"}
+          data-pdf={exportFormat === "pdf" ? "" : undefined}
           data-print={print === null ? undefined : ""}
         >
           {guide && <OnThisPage entries={contents} folded={false} />}
@@ -646,10 +652,14 @@ function PageBody({
           >
             <span hidden data-export-filters>
               {[
-                `${sentence(filters.period)}: ${filters.range.start} to ${filters.range.end}`,
-                filters.comparison === null
-                  ? "No comparison"
-                  : `${sentence(filters.compare)}: ${filters.comparison.start} to ${filters.comparison.end}`,
+                ...(dates !== undefined
+                  ? [dates]
+                  : [
+                      `${sentence(filters.period)}: ${filters.range.start} to ${filters.range.end}`,
+                      filters.comparison === null
+                        ? "No comparison"
+                        : `${sentence(filters.compare)}: ${filters.comparison.start} to ${filters.comparison.end}`,
+                    ]),
                 ...Object.entries(filters.dimensions)
                   .filter(([, values]) => values.length > 0)
                   .map(

@@ -28,6 +28,7 @@ import {
 const routes = [
   ["GET", "/admin/people"],
   ["GET", "/admin/access/roles"],
+  ["GET", "/admin/people/missing_person/access"],
   ["POST", "/admin/access-test"],
   ["GET", "/admin/service-accounts"],
   ["GET", "/admin/policy-tags/matrix_tag/people"],
@@ -69,8 +70,9 @@ it("checks every route for absent, viewer, non-admin, service account and admin 
             ? 404
             : 200
           : roles.includes("admin")
-            ? // No project declares this tag: an admin gets past the decision.
-              path.includes("matrix_tag")
+            ? // No project declares this tag and nobody has this id: an admin
+              // gets past the decision.
+              /matrix_tag|missing_person/.test(path)
               ? 404
               : 200
             : 403,
@@ -498,7 +500,7 @@ it("documents every new operation, own-session credentials and people pagination
   for (const [method, path] of routes) {
     const resource =
       spec.paths[
-        `/api/v1${path.replace("consent_missing", "{id}").replace("matrix_tag", "{tag}")}`
+        `/api/v1${path.replace(/consent_missing|missing_person/, "{id}").replace("matrix_tag", "{tag}")}`
       ];
     const operation =
       method === "GET"

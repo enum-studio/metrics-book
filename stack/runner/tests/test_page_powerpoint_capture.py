@@ -27,7 +27,8 @@ def test_capture_reads_visible_blocks_native_cells_and_2x_images() -> None:
                 </div></section>
                 <section><h2>Metrics</h2><div>
                   <div data-block="trend" hidden>Hidden block</div>
-                  <div data-block="table"><table><thead><tr>
+                  <div data-block="table"><p data-table-dates>All dates</p>
+                    <table><thead><tr>
                     <th>Country</th><th>Total</th><th>Actions</th></tr></thead>
                     <tbody><tr><td>Denmark</td><td>12.30</td>
                     <td class="data-actions">Edit</td></tr></tbody></table>
@@ -53,6 +54,7 @@ def test_capture_reads_visible_blocks_native_cells_and_2x_images() -> None:
             table, tiles, trend = section.blocks
             assert table.cells == (("Country", "Total"), ("Denmark", "12.30"))
             assert table.more_rows
+            assert table.title == "All dates"
             assert table.csv == "/api/v1/query-results/stored.csv"
             assert tiles.tiles == (Tile("Orders", "42", "↑ 2"),)
             assert tiles.title == "Scale"

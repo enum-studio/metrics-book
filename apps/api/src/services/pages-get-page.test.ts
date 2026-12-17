@@ -1,3 +1,4 @@
+import { pageFilters } from "@metrics-book/charts/page-filters";
 import { afterEach, expect, it } from "vitest";
 import type { Authorizer } from "../access/authorize.js";
 import type { PageCatalog } from "../access/page-catalog.js";
@@ -102,6 +103,13 @@ const FILTERS = ["market", "customer", "channel", "tier"].map((name) => ({
   dimension: `orders.${name}`,
 }));
 
+const CALENDAR = [
+  { name: "dates", kind: "period", default: "year_to_date" },
+  { name: "against", kind: "compare", default: "prior_year" },
+  { name: "other_dates", kind: "period" },
+  { name: "other_against", kind: "compare" },
+];
+
 let ticking = false;
 afterEach(() => {
   ticking = false;
@@ -118,6 +126,7 @@ function service(
   customerDefault?: string,
   /** The datasets a row rule protects; given, the pool takes snapshots too. */
   ruled?: ReadonlySet<string>,
+  figureNameMetrics?: Record<string, string[]>,
 ) {
   const warned: string[] = [];
   let turn = 0;
@@ -154,7 +163,7 @@ function service(
   const pages = {
     shell: {
       groups: [],
-      filters: FILTERS.map((filter) =>
+      filters: [...FILTERS, ...CALENDAR].map((filter) =>
         customerDefault !== undefined && filter.name === "customer"
           ? { ...filter, default: customerDefault }
           : filter,
@@ -171,6 +180,7 @@ function service(
     ],
     actions,
     record_types: [],
+    figure_name_metrics: figureNameMetrics,
     goals: [],
   } as unknown as PageCatalog;
   const pageService = createPageService({
@@ -225,6 +235,54 @@ it("leaves limited figures out of the page links when they cannot be decided, an
   await expect(
     pageService.linkPages(person, undefined, true),
   ).rejects.toMatchObject({ status: 503 });
+});
+
+it("keeps authored labels on page links, individual pages and exports when inferred labels are unavailable", async () => {
+  const refs = [
+    { dataset: "sales", metric: "orders" },
+    { dataset: "sales", metric: "sales", label: "Own" },
+  ];
+  const sections = [{ blocks: [{ kpi_tiles: { metrics: refs } }] }];
+  const { pageService, warned } = service(
+    undefined,
+    undefined,
+    [],
+    sections,
+    [],
+    undefined,
+    undefined,
+    { overview: ["sales.orders"] },
+  );
+  const pages = await pageService.linkPages(person);
+  expect(pages.find(({ path }) => path === "overview")?.sections).toEqual(
+    sections,
+  );
+  expect((await pageService.getPage(person, "overview")).sections).toEqual(
+    sections,
+  );
+  const printed = await pageService.getPage(
+    {
+      ...person,
+      page_export: {
+        id: "print",
+        catalog_datasets: ["sales"],
+        query_datasets: ["sales"],
+        row_scopes: {},
+        alert_sources: {},
+        record_sources: {},
+        alert_rules: [],
+        conditions: [],
+        filters: [],
+        reference_date: "2026-12-01",
+        format: "pdf",
+      },
+    },
+    "overview",
+  );
+  expect(printed.sections).toEqual(sections);
+  expect(warned).toEqual(
+    Array<string>(3).fill("inferred figure labels unavailable"),
+  );
 });
 
 it("says what a page's names mean to the person reading it, and to nobody in their place", async () => {
@@ -551,6 +609,24 @@ it("reads an entity page for a key that holds a colon, a slash and a space", asy
   ).rejects.toMatchObject({ status: 404 });
 });
 
+it("keeps hidden calendar defaults for reads and exports without accepting hidden filter values", async () => {
+  const { pageService } = service();
+  const page = await pageService.getPage(person, "overview");
+  expect(page.filters).toEqual([]);
+  expect(page.filter_definitions).toEqual(CALENDAR);
+  const applied = pageFilters(
+    page.filter_definitions ?? [],
+    { dates: "last_month", against: "none", customer: "other" },
+    { today: "2026-12-16", weekStarts: "monday", shown: page.filters },
+  );
+  expect(applied.range).toEqual({ start: "2026-01-01", end: "2026-12-16" });
+  expect(applied.comparison).toEqual({
+    start: "2025-01-01",
+    end: "2025-12-16",
+  });
+  expect(applied.input.filters).toEqual([]);
+});
+
 it("says which of a page's filters are shown or needed, and where a needed one's values are", async () => {
   const answer = async (refused: string[]) => {
     const { pageService } = service(new Set(refused));
@@ -565,6 +641,7 @@ it("says which of a page's filters are shown or needed, and where a needed one's
     { ...market, show: "always" },
     { ...needed, choices: { dataset: "profit" } },
     channel,
+    ...CALENDAR,
   ]);
   expect((await answer(["profit"]))?.[1]).toEqual({
     ...needed,

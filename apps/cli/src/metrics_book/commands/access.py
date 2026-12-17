@@ -10,8 +10,10 @@ from metrics_book.remote import JsonObject
 from metrics_book.remote.access import (
     apply_change,
     change_file,
+    explain_person,
     issue_password_link,
     list_roles,
+    person_text,
     read_access,
     test_address,
 )
@@ -109,6 +111,32 @@ def view_person(
         "access people view",
         read_access("people", url=url, identifier=identifier),
         json_output,
+    )
+
+
+@people.command("explain")
+@refusing("access people explain", ACCESS_CODES)
+def explain(
+    person: Annotated[str, typer.Argument(help="The person's address or ID.")],
+    url: UrlOption = None,
+    json_output: JsonOption = False,
+) -> None:
+    """Show what one person can do now, and which of their roles gives it.
+
+    The policies decide it, as for the person's next request. --json holds what
+    the roles open together, what each opens alone, the policy tags whose values
+    stay hidden from them, and the rules that give the roles.
+
+    Example: mb access people explain person@example.com --json
+    """
+    result = explain_person(person, url=url)
+    data = result.details["data"]
+    assert isinstance(data, dict)
+    emit(
+        "access people explain",
+        result,
+        json_output=json_output,
+        text=person_text(data),
     )
 
 
@@ -386,6 +414,10 @@ def revoke_invitation(
 @refusing("access roles", ACCESS_CODES)
 def roles(url: UrlOption = None, json_output: JsonOption = False) -> None:
     """List the roles access can be given with, and what each opens by itself.
+
+    Each role says where its name comes from (source), the domain, policy tag or
+    metric folder it covers (scope), and how many people, open invitations and
+    service accounts hold it.
 
     Example: mb access roles --json
     """

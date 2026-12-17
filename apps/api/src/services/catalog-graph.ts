@@ -30,6 +30,8 @@ export type GraphNode = {
   evidence: Record<string, unknown>;
   /** attrs->'row_scoped' exactly: only JSON false clears a dataset. */
   rowScoped: unknown;
+  /** Catalog aliases used for reader-scoped search and exact lookup. */
+  aliases?: string[];
 };
 export type GraphEdge = {
   child: string;
@@ -48,7 +50,7 @@ export const GRAPH_STATEMENT = `select
         'transformed_at', attrs->'transformed_at',
         'ingested_at', attrs->'ingested_at',
         'freshness_inputs_incomplete', attrs->'freshness_inputs_incomplete')),
-      attrs->'row_scoped'))
+      attrs->'row_scoped', attrs->'aliases'))
     from catalog_node), '[]') as nodes,
   coalesce((select json_agg(json_build_array(child_id, parent_id, level, edge_type))
     from catalog_edge), '[]') as edges,
@@ -67,6 +69,7 @@ type Row = [
   boolean,
   string | null,
   Record<string, unknown>,
+  unknown,
   unknown,
 ];
 
@@ -281,6 +284,7 @@ async function loadGraph(db: Queryable): Promise<Loaded> {
           run,
           evidence,
           rowScoped,
+          aliases,
         ]) => ({
           id,
           kind,
@@ -293,6 +297,11 @@ async function loadGraph(db: Queryable): Promise<Loaded> {
           run,
           evidence,
           rowScoped,
+          ...(Array.isArray(aliases) && {
+            aliases: aliases.filter(
+              (alias): alias is string => typeof alias === "string",
+            ),
+          }),
         }),
       ),
       row.edges.map(([child, parent, level, type]) => ({

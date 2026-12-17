@@ -532,3 +532,20 @@ it.each([
   },
   60_000,
 );
+
+it("leaves a dialog beside the app where it places itself", async () => {
+  const { page } = await open([1280, 800]);
+  // A confirm step stands next to the frame it asks for (action-confirm.tsx).
+  const margins = await page.evaluate(() =>
+    [".fill-page", "[data-block]"].map((beside) => {
+      const dialog = document.createElement("dialog");
+      document.querySelector(beside)?.append(dialog);
+      dialog.showModal();
+      const { margin } = getComputedStyle(dialog);
+      dialog.remove();
+      return margin;
+    }),
+  );
+  expect(margins).toEqual(["0px", "0px"]);
+  await page.close();
+}, 60_000);

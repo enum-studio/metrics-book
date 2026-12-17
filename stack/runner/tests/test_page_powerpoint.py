@@ -33,6 +33,7 @@ def test_deck_has_title_native_table_kpis_images_and_project_look() -> None:
                         cells=(("Country", "Net sales"), ("Denmark", "€123.45")),
                         more_rows=True,
                         csv="/api/v1/query-results/result.csv",
+                        title="All dates",
                     ),
                     Block(
                         "kpi_tiles",
@@ -73,9 +74,8 @@ def test_deck_has_title_native_table_kpis_images_and_project_look() -> None:
         ["Denmark", "€123.45"],
     ]
     assert table.cell(1, 1).text_frame.paragraphs[0].font.name == "Acme Sans"
-    assert any(
-        shape.text == "Scale" for shape in deck.slides[1].shapes if shape.has_text_frame
-    )
+    words = {s.text for s in deck.slides[1].shapes if s.has_text_frame}
+    assert {"Scale", "All dates"} <= words
     assert any(
         shape.text == "Orders\n123\n↑ 12 better"
         for shape in deck.slides[1].shapes

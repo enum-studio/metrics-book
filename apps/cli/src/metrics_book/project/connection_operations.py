@@ -1,11 +1,19 @@
-"""Resolve one deployed HTTP operation and its credential name."""
+"""Resolve one deployed HTTP operation and build its authenticated request.
 
+Nothing here opens a socket. The same rules serve `mb check`, the page catalog
+and the isolated sender, so a connection one of them accepts the others do too.
+"""
+
+import base64
 import hashlib
+import hmac
 import json
 import re
+from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
-from urllib.parse import quote
+from typing import Any
+from urllib.parse import quote, urlsplit
 
 from metrics_book.project import ProjectError, validate
 from metrics_book.project.syncs import public_origin
@@ -13,6 +21,346 @@ from metrics_book.project.writes import connection_secret, read_writes
 
 _PATH = re.compile(r"/(?:[A-Za-z0-9._~!$&'()*+,;=:@/-]|\{[a-z][a-z0-9_]*\})*")
 _FIELD = re.compile(r"\{([a-z][a-z0-9_]*)\}")
+_HEADER_NAME = re.compile(r"[A-Za-z0-9!#$%&'*+.^_`|~-]{1,64}")
+_HEADER_VALUE = re.compile(r"[ -~]{0,256}")
+_SEND_ID = "{send_id}"
+# The sender owns these: each changes where, how or how much is sent.
+_TRANSPORT_HEADERS = frozenset(
+    {
+        "host",
+        "content-length",
+        "content-type",
+        "content-encoding",
+        "accept-encoding",
+        "connection",
+        "keep-alive",
+        "transfer-encoding",
+        "te",
+        "trailer",
+        "upgrade",
+        "expect",
+        "cookie",
+        "http2-settings",
+        # Many destinations let these change the method, path or caller.
+        "x-http-method",
+        "x-http-method-override",
+        "x-method-override",
+        "x-original-url",
+        "x-rewrite-url",
+        "forwarded",
+    }
+)
+_WEBHOOK_HEADERS = ("webhook-id", "webhook-timestamp", "webhook-signature")
+_SIGNING_KEY = re.compile(r"whsec_[A-Za-z0-9+/]{32,}={0,2}")
+
+
+@dataclass(frozen=True)
+class ConnectionProblem:
+    code: str
+    field: str
+    value: object
+    rule: str
+    suggestion: str
+
+
+def _credential_header(name: str, value: str) -> bool:
+    """Whether a public header looks like a secret written into git by mistake."""
+    if value.lower().startswith(("bearer ", "basic ")):
+        return True
+    lower = name.lower().replace("_", "-")
+    if lower in ("authorization", "api-key", "apikey", "x-api-key", "x-apikey"):
+        return True
+    return lower != "idempotency-token" and lower.endswith(
+        (
+            "-token",
+            "-secret",
+            "-api-key",
+            "-apikey",
+            "-auth-key",
+            "-access-key",
+            "-subscription-key",
+            "private-key",
+        )
+    )
+
+
+def auth_secrets(auth: Mapping[str, Any]) -> list[str]:
+    """Every secret name `auth` uses, in the order it is written."""
+    used = [header["secret"] for header in auth.get("headers", [])]
+    used += [
+        auth["basic"][key]
+        for key in ("username", "password")
+        if key in auth.get("basic", {})
+    ]
+    used += [auth["url"]] if "url" in auth else []
+    used += [auth["sign"]["secret"]] if "sign" in auth else []
+    return used
+
+
+def _one_secret_header(name: str) -> str:
+    return "Authorization" if name.endswith("__TOKEN") else "X-API-Key"
+
+
+def _header_problems(document: Mapping[str, Any]) -> list[ConnectionProblem]:
+    auth = document.get("auth")
+    named: list[tuple[str, str]] = []
+    if auth is None:
+        names = document["secret_names"]
+        if len(names) == 1:
+            named.append((_one_secret_header(names[0]), "secret_names"))
+    else:
+        named += [(h["name"], "auth.headers") for h in auth.get("headers", [])]
+        if "basic" in auth:
+            named.append(("Authorization", "auth.basic"))
+        sign = auth.get("sign", {})
+        if sign.get("scheme") == "standard_webhooks":
+            named += [(header, "auth.sign") for header in _WEBHOOK_HEADERS]
+        elif "header" in sign:
+            named.append((sign["header"], "auth.sign"))
+    static = document.get("headers", {})
+    named += [(header, "headers") for header in static]
+    found: list[ConnectionProblem] = []
+    seen: set[str] = set()
+    for header, field in named:
+        lower = header.lower()
+        if (
+            not _HEADER_NAME.fullmatch(header)
+            or lower in _TRANSPORT_HEADERS
+            or lower.startswith(("proxy-", "x-forwarded-"))
+        ):
+            found.append(
+                ConnectionProblem(
+                    "header_invalid",
+                    field,
+                    header,
+                    "A header name is a plain token the sender does not set itself",
+                    "X-Api-Key",
+                )
+            )
+        elif lower in seen:
+            found.append(
+                ConnectionProblem(
+                    "header_invalid",
+                    field,
+                    header,
+                    "Each header is set once across auth and headers",
+                    f"Keep one {header} header.",
+                )
+            )
+        seen.add(lower)
+    for header, value in static.items():
+        if _credential_header(header, value):
+            found.append(
+                ConnectionProblem(
+                    "header_invalid",
+                    "headers",
+                    header,
+                    "headers is public: it is in git and in the built images",
+                    "Send it from a secret under auth.headers.",
+                )
+            )
+    # A prefix may end in a space, as "Token " does. A value may not.
+    values = [("headers", name, value, True) for name, value in static.items()]
+    if auth is not None:
+        values += [
+            ("auth.headers", h["name"], h.get("prefix", ""), False)
+            for h in auth.get("headers", [])
+        ]
+        sign = auth.get("sign", {})
+        values.append(
+            ("auth.sign", sign.get("header", ""), sign.get("prefix", ""), False)
+        )
+    for field, header, value, whole in values:
+        rest = value.replace(_SEND_ID, "") if field == "headers" else value
+        if (
+            not _HEADER_VALUE.fullmatch(value)
+            or "{" in rest
+            or "}" in rest
+            or value.startswith(" ")
+            or (whole and (not value or value.endswith(" ")))
+        ):
+            # The header's name only: its value may be a credential by mistake.
+            found.append(
+                ConnectionProblem(
+                    "header_invalid",
+                    field,
+                    header,
+                    "A header value is printable ASCII, at most 256 characters, "
+                    f"without outer spaces; only {_SEND_ID} is filled in, "
+                    "and only in headers",
+                    "Remove the braces, outer spaces and control characters.",
+                )
+            )
+    return found
+
+
+def connection_problems(
+    name: str, document: Mapping[str, Any]
+) -> list[ConnectionProblem]:
+    """What is wrong with a schema-valid connection's credentials and paths."""
+    found: list[ConnectionProblem] = []
+    names: list[str] = document["secret_names"]
+    auth = document.get("auth")
+    prefix = f"CONNECTION__{name.upper()}__"
+    if auth is None:
+        if len(names) != 1:
+            found.append(
+                ConnectionProblem(
+                    "secrets_invalid",
+                    "secret_names",
+                    len(names),
+                    "Without auth, a connection declares exactly one credential",
+                    f"Keep {prefix}TOKEN or {prefix}API_KEY, "
+                    "or say how each is used under auth.",
+                )
+            )
+    else:
+        used = auth_secrets(auth)
+        if missing := sorted(set(used) - set(names)):
+            found.append(
+                ConnectionProblem(
+                    "secrets_invalid",
+                    "secret_names",
+                    missing[0],
+                    "auth uses only names listed in secret_names",
+                    f"Add {missing[0]} to secret_names.",
+                )
+            )
+        if unused := sorted(set(names) - set(used)):
+            found.append(
+                ConnectionProblem(
+                    "secrets_invalid",
+                    "secret_names",
+                    unused[0],
+                    "auth uses every name listed in secret_names",
+                    f"Use {unused[0]} under auth, or remove it.",
+                )
+            )
+        sign = auth.get("sign")
+        if sign is not None:
+            extra = sorted({"header", "prefix", "encoding"} & sign.keys())
+            if sign["scheme"] == "standard_webhooks" and extra:
+                found.append(
+                    ConnectionProblem(
+                        "auth_invalid",
+                        "auth.sign",
+                        extra[0],
+                        "standard_webhooks fixes its headers and encoding",
+                        f"Remove {extra[0]}.",
+                    )
+                )
+            if sign["scheme"] == "hmac_sha256" and "header" not in sign:
+                found.append(
+                    ConnectionProblem(
+                        "auth_invalid",
+                        "auth.sign",
+                        sign["scheme"],
+                        "hmac_sha256 names the header that carries the signature",
+                        "header: X-Signature-256",
+                    )
+                )
+    for secret in names:
+        if not connection_secret(name, secret):
+            found.append(
+                ConnectionProblem(
+                    "secret_name_invalid",
+                    "secret_names",
+                    secret,
+                    "Connection secret names match the upper-cased file stem",
+                    f"{prefix}TOKEN",
+                )
+            )
+        elif auth is None and not secret.endswith(("__TOKEN", "__API_KEY")):
+            found.append(
+                ConnectionProblem(
+                    "secret_name_invalid",
+                    "secret_names",
+                    secret,
+                    "Without auth, the name ends in __TOKEN (Bearer) "
+                    "or __API_KEY (X-API-Key)",
+                    "Rename it, or say how it is used under auth.",
+                )
+            )
+    found += _header_problems(document)
+    from_secret = auth is not None and "url" in auth
+    for entry in document["allow"]:
+        path = entry.get("path")
+        where = f"allow.{entry['operation']}.path"
+        if from_secret:
+            if path is not None:
+                found.append(
+                    ConnectionProblem(
+                        "path_invalid",
+                        where,
+                        path,
+                        "Under auth.url the secret URL is the path",
+                        "Remove path.",
+                    )
+                )
+        elif (
+            path is None
+            or not _PATH.fullmatch(path)
+            or any(token in path for token in ("..", "//"))
+        ):
+            found.append(
+                ConnectionProblem(
+                    "path_invalid",
+                    where,
+                    path,
+                    "Paths start with / and have no query, traversal "
+                    "or ambiguous placeholders",
+                    "/tasks",
+                )
+            )
+    return found
+
+
+def operation_digest(document: Mapping[str, Any], entry: Mapping[str, Any]) -> str:
+    """What a queued send is bound to: any change to it sends nothing.
+
+    A connection without `auth` or `headers` keeps the four values the API
+    computes itself (`services/action-send.ts`), so queued sends survive an
+    upgrade. Any other is written into the page catalog for the API to read.
+    """
+    names: list[str] = document["secret_names"]
+    path = entry.get("path", "")
+    if "auth" not in document and "headers" not in document:
+        binding: list[object] = [document["origin"], entry["method"], path, names[0]]
+    else:
+        binding = [
+            document["origin"],
+            entry["method"],
+            path,
+            sorted(names),
+            {"auth": document.get("auth"), "headers": document.get("headers")},
+        ]
+    text = json.dumps(
+        binding, ensure_ascii=False, separators=(",", ":"), sort_keys=True
+    )
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def _secret(secrets: Mapping[str, str], name: str) -> str:
+    value = secrets[name]
+    if not value or len(value) > 8192 or any(not 32 <= ord(c) <= 126 for c in value):
+        raise ValueError("connection_secret_value")
+    return value
+
+
+def _url_target(origin: str, value: str) -> str:
+    """The path and query of a secret URL, if it is on the declared origin."""
+    if " " in value:
+        raise ValueError("connection_secret_url")
+    parts = urlsplit(value)
+    host = urlsplit(origin).hostname
+    if (
+        parts.scheme != "https"
+        or host is None
+        or parts.netloc.lower() not in (host, f"{host}:443")
+        or "#" in value
+    ):
+        raise ValueError("connection_secret_url")
+    return (parts.path or "/") + (f"?{parts.query}" if parts.query else "")
 
 
 @dataclass(frozen=True)
@@ -23,17 +371,13 @@ class ConnectionOperation:
     origin: str
     method: str
     path: str
+    # Set only by the one-credential form, without auth.
     auth_header: str
     secret_name: str
-
-    @property
-    def digest(self) -> str:
-        binding = json.dumps(
-            [self.origin, self.method, self.path, self.secret_name],
-            ensure_ascii=False,
-            separators=(",", ":"),
-        )
-        return hashlib.sha256(binding.encode("utf-8")).hexdigest()
+    secret_names: tuple[str, ...]
+    # The declared auth and headers as JSON, so two readings compare equal.
+    scheme: str
+    digest: str
 
     def target(self, fields: dict[str, object]) -> str:
         def substitute(match: re.Match[str]) -> str:
@@ -53,6 +397,71 @@ class ConnectionOperation:
             raise ValueError("connection_path_bound")
         return target
 
+    def request(
+        self,
+        secrets: Mapping[str, str],
+        body: bytes,
+        *,
+        fields: dict[str, object],
+        send_id: str,
+        timestamp: int,
+    ) -> tuple[str, list[tuple[str, str]]]:
+        """The request target and the headers that carry the credentials."""
+        declared = json.loads(self.scheme)
+        auth = declared["auth"]
+        headers: list[tuple[str, str]] = []
+        for header, value in (declared["headers"] or {}).items():
+            headers.append((header, value.replace(_SEND_ID, send_id)))
+        if auth is None:
+            value = _secret(secrets, self.secret_name)
+            if self.auth_header == "Authorization":
+                value = "Bearer " + value
+            headers.append((self.auth_header, value))
+            return self.target(fields), headers
+        for entry in auth.get("headers", []):
+            value = entry.get("prefix", "") + _secret(secrets, entry["secret"])
+            headers.append((entry["name"], value))
+        if basic := auth.get("basic"):
+            username = _secret(secrets, basic["username"])
+            password = (
+                _secret(secrets, basic["password"]) if "password" in basic else ""
+            )
+            if ":" in username:
+                raise ValueError("connection_secret_value")
+            encoded = base64.b64encode(f"{username}:{password}".encode()).decode()
+            headers.append(("Authorization", "Basic " + encoded))
+        if sign := auth.get("sign"):
+            key = _secret(secrets, sign["secret"])
+            if sign["scheme"] == "standard_webhooks":
+                if not _SIGNING_KEY.fullmatch(key):
+                    raise ValueError("connection_secret_value")
+                signed = f"{send_id}.{timestamp}.".encode() + body
+                digest = hmac.new(
+                    base64.b64decode(key.removeprefix("whsec_"), validate=True),
+                    signed,
+                    hashlib.sha256,
+                ).digest()
+                headers += zip(
+                    _WEBHOOK_HEADERS,
+                    (
+                        send_id,
+                        str(timestamp),
+                        "v1," + base64.b64encode(digest).decode(),
+                    ),
+                    strict=True,
+                )
+            else:
+                mac = hmac.new(key.encode(), body, hashlib.sha256)
+                signature = (
+                    base64.b64encode(mac.digest()).decode()
+                    if sign.get("encoding") == "base64"
+                    else mac.hexdigest()
+                )
+                headers.append((sign["header"], sign.get("prefix", "") + signature))
+        if "url" in auth:
+            return _url_target(self.origin, _secret(secrets, auth["url"])), headers
+        return self.target(fields), headers
+
 
 def load_connection_operation(
     root: Path, connection: str, operation: str
@@ -66,30 +475,36 @@ def load_connection_operation(
     document = definition.document
     validate(str(definition.path), document, "connection")
     entries = [entry for entry in document["allow"] if entry["operation"] == operation]
-    names = document["secret_names"]
+    problems = connection_problems(connection, document)
+    if any(problem.code == "path_invalid" for problem in problems):
+        raise ValueError("connection_path_invalid")
     if (
         document["kind"] != "http"
         or not public_origin(document["origin"])
         or len(entries) != 1
-        or len(names) != 1
-        or not connection_secret(connection, names[0])
+        or problems
     ):
         raise ProjectError(
             "Connection requires one declared HTTP operation and credential"
         )
     entry = entries[0]
-    path = entry["path"]
-    if not _PATH.fullmatch(path) or any(token in path for token in ("..", "//")):
-        raise ValueError("connection_path_invalid")
+    names = tuple(document["secret_names"])
+    one = names[0] if "auth" not in document else ""
     return ConnectionOperation(
         root.resolve(),
         connection,
         operation,
         document["origin"],
         entry["method"],
-        path,
-        "Authorization" if names[0].endswith("__TOKEN") else "X-API-Key",
-        names[0],
+        entry.get("path", ""),
+        _one_secret_header(one) if one else "",
+        one,
+        names,
+        json.dumps(
+            {"auth": document.get("auth"), "headers": document.get("headers")},
+            sort_keys=True,
+        ),
+        operation_digest(document, entry),
     )
 
 

@@ -361,6 +361,8 @@ function datedSql(
 export type PageReadOptions = {
   /** Plans no spark series: a reader that writes figures draws none. */
   figuresOnly?: boolean;
+  /** Markdown reads the header separately with its export conditions. */
+  skipHeader?: boolean;
   /**
    * Which parts keep a stored result, for a reader that links to some.
    * A query none of whose parts is kept is answered without storing it.
@@ -449,6 +451,7 @@ export function createPageRead(deps: Deps) {
               },
         ...(page.kind !== undefined && { kind: page.kind }),
         ...(page.header !== undefined && { header: page.header }),
+        skipHeader: options.skipHeader === true,
         anonymous: principal.kind === "anonymous",
         exported: principal.page_export !== undefined,
         areas: page.areas,

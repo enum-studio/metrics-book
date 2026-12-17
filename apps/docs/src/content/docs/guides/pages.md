@@ -153,8 +153,9 @@ Sections and blocks appear in file order. A section has a `blocks` list and can 
 
 - For a guide, set `kind: guide` and combine `prose`, `areas`, `metrics`, `metric_card`, `metric_list`, `equation`, `naming` or `glossary`. The default kind is `dashboard`, the file's word for a data app.
 - For entity details, say who or what it is in the Page's `header:`, and use `records` to show attached notes and their history. Use `statement` on a Page people export as a PDF.
-- For a custom chart, add `draw: step_chart` to a supported built-in block and create `blocks/step_chart.js`. The script draws the data supplied by that block. For SDK queries, use a `custom` block with `script` and an explicit `datasets` list. The frame receives `Anfra.theme` from the query engine's SDK, and `Anfra.block` and `mb` from Metrics Book. `mb.action(name, body)` runs an action and `mb.open(key)` opens a Page; `Anfra.block.action` and `Anfra.block.open` still work and do the same. The host checks reads and only bridges actions declared on that Page.
+- For a custom chart, add `draw: step_chart` to a supported built-in block and create `blocks/step_chart.js`. The script draws the data supplied by that block. For SDK queries, use a `custom` block with `script` and an explicit `datasets` list. The frame receives `Anfra.theme` from the query engine's SDK, and `Anfra.block` and `mb` from Metrics Book. `mb.action(name, body)` runs an action, `mb.records(type, keys)` reads a type the block lists under `records:`, and `mb.open(key)` opens a Page; `Anfra.block.action` and `Anfra.block.open` still work and do the same. The host checks reads and only bridges actions declared on that Page.
 - To let a `custom` block open an entity Page, such as a row's full profile, give it `link: stores/[store]`. When a person clicks, the script calls `mb.open(key)`, and the app opens that Page for the key at its own address, with the current filters, so the address can be copied and Back returns. The script chooses the key and never the Page or an address. To open more than one kind of Page, list the others in `links:` and call `mb.open(key, "people/[member]")`, the Page written exactly as declared; any other Page is refused. A `table` or `map` with a `link` and `draw` has the same call.
+- Every query a `custom` block sends is narrowed to the Page's period and comparison. When the script sets its own days, such as deliveries due in the next 30 days, write `period: false` on the block. The period is then left off its queries, and the Page's other filters still apply. Let the drawing say which days it covers. When nothing else on the Page follows the period, the Page leaves out the period and comparison filters.
 - To draw several `custom` blocks with one script, give each block its own `settings`: up to 16 plain values the script reads as data in `Anfra.block.inputs.settings`. A value is text, a number, true or false, or a list of up to 12 of them. Text written as a model or dataset, a dot and a name must name a field or metric it has, or `mb check` refuses it with `blocks.unknown_field`. Everyone who may see the block can read its settings, so write no secret there. A dataset the script queries still goes in `datasets`. A program that reads the Page from the API gets the settings as a list of `name` and `value`.
 
   ```yaml
@@ -346,6 +347,9 @@ A table shows one row per entity, with metric columns from more than one dataset
 - Every other metric comes from the dataset that defines it, under the same filters, and joins on the row key. A row with no match there shows an empty cell. A row only the other dataset has does not show, so pick the main dataset with the rows you want.
 - Each other dataset must hold the rows, the field of each filter the Page shows and the field of an entity Page's parameter. Otherwise `mb check` refuses with `pages.table_dataset` and names the metric, the dataset and the missing field.
 - The period narrows each dataset on its own date from `semantic/metric_values.yml`. A dataset with no date there shows its numbers for all time, as it does in a table of its own.
+- The first metric of the main dataset ties the rows to the period. Without one, or with one that has no date in `semantic/metric_values.yml`, the table lists rows of every date. It then says "All dates", or "Rows from all dates" when a column of another dataset still follows the period. The Markdown, `get_page`, the PDF and the PowerPoint say the same.
+- `mb check` warns with `pages.table_period` about such a table on a Page that lists a period filter, and names a metric to add. If the table is meant to list every date, write `period: false` on it.
+- When nothing on a Page follows the period, the Page leaves out the period and comparison filters. A saved view or a link that still carries a period opens the Page as usual.
 - Each other dataset is one more query toward the Page's limit of 40. A table one dataset answers runs one query, as before.
 - A reader who may not open one of the datasets does not see the table or its metric names.
 - A dimension column must have one value per row. When it splits a row into several, the table says so instead of repeating the other dataset's number. It does the same when the row key is masked to a value that rows share, such as `last4`.
@@ -398,7 +402,7 @@ List the places the map is about in `places`, and the map shows their streets, w
         bounds: {west: -8.70, south: 41.12, east: -8.55, north: 41.19}
 ```
 
-The map opens on the first place, and a picker flies to the others. When the page's filters leave the open place empty, the map moves to where the points are. The chosen place is kept in the page's address, and a PDF or PowerPoint opens on it.
+The map opens on the first place, and a picker flies to the others. Set `opens: everywhere` to open on every point instead, such as when the page asks where something goes wrong; streets still show once the reader picks a place. When the page's filters leave the open place empty, the map moves to where the points are. The chosen place is kept in the page's address, and a PDF or PowerPoint opens on it.
 
 The heatmap goes from yellow through orange to red. Red is the busiest area of the whole map at the zoom you are at, also when that area is off the screen, and every other area is coloured against it. An area grows warmer with the values in it and with how many points stand close together. A point weighs the square root of its value, so one very large point does not hide the rest. Under a metric without numbers the heat stays faint.
 
@@ -453,6 +457,37 @@ mb actions run add_order_note --entity-key ORDER_KEY --field "note=Check fulfill
 
 Dry-run applies server authorization and input checks and writes a dry-run audit entry. Submitting the real action writes the note to the operational database. To queue a request to an external system, use `target: {connection: NAME, operation: OPERATION}`. Define the HTTPS origin, secret names and allowed operation, method and path in `connections/NAME.yml`. Use `mb actions run --help` for the action inputs. For an external action, the operator provisions the declared secrets and activates delivery for the deployment. See [deployment preparation](/docs/deploy/#project-step-5).
 
+### What an action can send
+
+An action with a `connection` target sends one `POST`, `PUT`, `PATCH` or `DELETE` to the declared path. The body is `{"action": ..., "entity_key": ..., "fields": ...}`; a `DELETE` sends none. A path may hold `{entity_key}`, the row's key, or `{field}`, each sent as one encoded segment. No field is named `entity_key`. An action that sends a `DELETE` sets `confirm: true`. The person sees whether the request was accepted; the answer's content is not read.
+
+A connection with one secret needs nothing more: a name ending `__TOKEN` is sent as a Bearer token, `__API_KEY` as `X-API-Key`. Anything else is written under `auth`, with up to four secrets named `CONNECTION__<NAME>__<SOMETHING>`:
+
+```yaml
+# connections/crm.yml
+kind: http
+origin: https://api.crm.example
+secret_names: [CONNECTION__CRM__TOKEN, CONNECTION__CRM__SIGNING_KEY]
+auth:
+  headers:
+    - {name: Authorization, prefix: "Token ", secret: CONNECTION__CRM__TOKEN}
+  sign: {scheme: standard_webhooks, secret: CONNECTION__CRM__SIGNING_KEY}
+headers:
+  Idempotency-Key: "{send_id}"
+allow:
+  - {operation: create_task, method: POST, path: /tasks}
+```
+
+| `auth` key | Sends |
+|---|---|
+| `headers` | each secret in the named header, after its `prefix` |
+| `basic: {username, password}` | Basic auth; `password` may be left out |
+| `url` | the secret is the whole URL, as for an incoming webhook. It must be on `origin`; only its path and query are used, and `allow` entries have no `path` |
+| `sign: {scheme: standard_webhooks}` | the [Standard Webhooks](https://www.standardwebhooks.com) headers; the secret is `whsec_...` |
+| `sign: {scheme: hmac_sha256, header}` | an HMAC of the body in `header`, `hex` (default) or `base64` by `encoding`, after an optional `prefix` |
+
+`headers` outside `auth` are public and fixed, so `mb check` refuses a credential's name there; `{send_id}` in one is the send's id, for an idempotency key. Secrets are read only by the jobs service. Changing the origin, method, path, `secret_names`, `auth` or `headers` stops requests already queued.
+
 ## Preview a change and check what readers get
 
 1. Run `mb check`, then `mb dev up --core /absolute/path/to/metrics-book --json` to build and start the development stack with your edits. Open the returned web preview URL and test the Page with sample data. [Run the stack from source](/docs/guides/one-vm/#try-it-before-deployment)
@@ -462,7 +497,7 @@ Dry-run applies server authorization and input checks and writes a dry-run audit
 
 ## Build a custom HTML report
 
-An HTML app is a data app in one HTML file under `semantic/apps/`, built with anfra's Data App SDK. It reads metrics, and [saves or opens only what it declares](#save-and-open-from-an-html-app). [Data apps](/docs/features/data-apps/) compares it with a page. List it in the nearest `_meta.yaml` with its name, order, audience and owner. Add a nonempty description in the HTML head. Use `mb help reports` for the SDK, metadata and palette rules, then run `mb fmt` and `mb check`. The check compiles the report's declared queries and filters. After deployment, `mb reports list --json` lists reports your credential can see. `mb reports preview PATH --theme dark --out report.png --json` downloads a stored PNG for an eligible audience role. Use the report path including `.html`. See [report interactions](/docs/concepts/report-interactions/).
+An HTML app is a data app in one HTML file under `semantic/apps/`, built with anfra's Data App SDK. It reads metrics, and [saves or opens only what it declares](#save-and-open-from-an-html-app). [Data apps](/docs/features/data-apps/) compares it with a page. It fills the window beside the menu, under one slim bar with its title; the (?) beside the title opens its description, audience, owner, source file and metrics. List it in the nearest `_meta.yaml` with its name, order, audience and owner. Add a nonempty description in the HTML head. Use `mb help reports` for the SDK, metadata and palette rules, then run `mb fmt` and `mb check`. The check compiles the report's declared queries and filters. After deployment, `mb reports list --json` lists reports your credential can see. `mb reports preview PATH --theme dark --out report.png --json` downloads a stored PNG for an eligible audience role. Use the report path including `.html`. See [report interactions](/docs/concepts/report-interactions/).
 
 ### Save and open from an HTML app
 
@@ -476,6 +511,7 @@ apps:
     audience: [viewer]
     owner: sales@example.com
     actions: [add_product_note]
+    records: [product_note]
     link: "products/[product]"
     links: ["stores/[store]"]
 ```
@@ -483,3 +519,17 @@ apps:
 The script calls `mb.action("add_product_note", {entity_key, fields})` and `mb.open(key)`, or `mb.open(key, "stores/[store]")`. These are the calls a `custom` block has on a Page. Both take a person's click. In both, the app asks the person to confirm every hide, every action that calls a connection and every action with `confirm: true`, then posts to the same action service as every other save: the person's roles decide it and it is audited. Someone who is not signed in saves nothing.
 
 A `<form>` does not submit inside the frame, so save from a button's click (`type="button"`). A refused save rejects with a message the app can show.
+
+The script can also read what was saved. `await mb.records("product_note", keys)` answers the current records of a type listed in `records:`, for one entity key or up to 200. It reads as the person looking, with the access check, masking and audit of the screens. `mb.actions` names the declared actions that person may run, so the app can leave out a button they cannot use.
+
+```js
+const { records } = await mb.records("product_note", [sku]);
+for (const record of records) {
+  const line = document.createElement("li");
+  line.textContent = record.fields.note;
+  list.append(line);
+}
+if (!mb.actions.includes("add_product_note")) saveButton.remove();
+```
+
+Write record text with `textContent`, because people typed it. A `custom` block takes `records:` too. A saved record changes a metric only after a chain run loads it.

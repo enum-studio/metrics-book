@@ -39,6 +39,7 @@ Optional sections follow in this order. Use only the sections that help the read
 |---|---|
 | Why it matters | The reason to track the metric |
 | Not for | Decisions or questions it cannot answer reliably |
+| Short name | The one name tiles, chart labels and table headings show |
 | Also called | Searchable aliases, separated by commas |
 | Not the same as | Linked metrics that answer different questions |
 | Caveats | How the number can mislead |
@@ -68,6 +69,22 @@ metric total_net_sales_excl_vat {
   definition: @aql fct_orders_base__order_lines.total_net_sales_excl_vat ;;
 }
 ```
+
+### Show a short name on pages
+
+A label says exactly what a number is, so it can be too long for a tile. Add a **Short name** line to the metric's description, above **Also called**.
+
+```txt
+**Short name:** Sales
+```
+
+- Tiles, chart labels, table headings, the home's key numbers and exports show the short name. Hovering it shows the full one, and the catalog keeps showing the label.
+- A metric without a short name shows its label, as before.
+- A page's own `label:` replaces the short name on that page.
+- Queries, filters, page addresses and CSV headings keep the metric's key, so a new short name breaks nothing.
+- A short name is one plain name of at most 30 characters. `mb check` refuses a short name that another metric has as its short name, label, key or alias.
+- Short names are compared without case, spaces or a last s, so "Visit" and "Visits" are one name.
+- Each metric key must be unique across the project.
 
 `mb check` checks section order, links, tags and naming. When another metric shares a word of the label, **When to use** must link at least one of those metrics with `[[metric_key]]`. **Formula** must link every metric referenced by bare key in the AQL. Keep aliases in **Also called**. A name points at one metric, so `mb check` refuses an alias that another visible metric has as its alias, label or key. The same holds between fields. `mb fmt` moves a legacy "Also called ..." sentence from **Definition** into that section.
 

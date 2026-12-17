@@ -427,6 +427,7 @@ function Row({
               dataset: line.ref?.dataset ?? "",
               metric: line.ref?.metric ?? "",
             }}
+            title={meaning === undefined ? line.about : undefined}
             className="mb-pl-link"
           >
             {content}

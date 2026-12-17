@@ -84,14 +84,19 @@ def deliver_pending(
         elif hashlib.sha256(raw).hexdigest() != digest or len(raw) > 32768:
             reason = "request_refused"
         else:
-            credential = credentials[descriptor.secret_name]
-            if not credential:
+            secrets = {name: credentials[name] for name in descriptor.secret_names}
+            if not all(secrets.values()):
                 raise ValueError("action_credential_missing")
-            if descriptor.auth_header == "Authorization":
-                credential = "Bearer " + credential
             result = asyncio.run(
                 SyncSender(descriptor, descriptor.origin).send(
-                    entity_key, raw, credential, fields=fields
+                    entity_key,
+                    # An action without a handler deletes by path alone.
+                    b"" if descriptor.method == "DELETE" else raw,
+                    "",
+                    # Last, so no typed field replaces the key that was authorised.
+                    fields={**fields, "entity_key": entity_key},
+                    secrets=secrets,
+                    send_id=send_id,
                 )
             )
             reason = _FAILURES[result.reason]

@@ -159,7 +159,7 @@ function namesOf(page: NamingPage): PageNames {
 }
 
 /** A page with its header's metrics among its blocks', which name them alike. */
-const withHeader = (page: CatalogPage, header = page.header) => ({
+const withHeader = (page: CatalogPage, header: CatalogPage["header"]) => ({
   ...page,
   sections: withHeaderMetrics(page.sections, header),
 });
@@ -211,7 +211,8 @@ export async function pagesNaming(
   );
   const candidates = deps.pages.pages.filter(
     (page) =>
-      inShell.has(page.path) && namesAny(namesOf(withHeader(page)), metrics),
+      inShell.has(page.path) &&
+      namesAny(namesOf(withHeader(page, page.header)), metrics),
   );
   if (candidates.length === 0) return [];
   // A block the page service would drop for this reader names nothing here.
