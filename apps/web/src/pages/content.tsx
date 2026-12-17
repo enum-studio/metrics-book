@@ -9,7 +9,7 @@ import {
   type ReactNode,
 } from "react";
 import { ChevronDown } from "lucide-react";
-import { tilesBreakDown } from "@metrics-book/charts/page-queries";
+import { pageDates, tilesBreakDown } from "@metrics-book/charts/page-queries";
 import {
   exportSections,
   placedSections,
@@ -541,6 +541,7 @@ function PageBody({
   // The block fills the window on the live page alone: an export, Present and a
   // preview have no window to fill, and draw it at its own height.
   const fill = dashboard && page.layout === "fill";
+  const dates = pageDates(page);
   const title = guide ? (
     <>
       {eyebrow !== undefined && (
@@ -608,10 +609,14 @@ function PageBody({
           >
             <span hidden data-export-filters>
               {[
-                `${sentence(filters.period)}: ${filters.range.start} to ${filters.range.end}`,
-                filters.comparison === null
-                  ? "No comparison"
-                  : `${sentence(filters.compare)}: ${filters.comparison.start} to ${filters.comparison.end}`,
+                ...(dates !== undefined
+                  ? [dates]
+                  : [
+                      `${sentence(filters.period)}: ${filters.range.start} to ${filters.range.end}`,
+                      filters.comparison === null
+                        ? "No comparison"
+                        : `${sentence(filters.compare)}: ${filters.comparison.start} to ${filters.comparison.end}`,
+                    ]),
                 ...Object.entries(filters.dimensions)
                   .filter(([, values]) => values.length > 0)
                   .map(
