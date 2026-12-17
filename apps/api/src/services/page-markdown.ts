@@ -1,5 +1,6 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import { randomUUID } from "node:crypto";
-import type { NumberBrand } from "@metrics-book/charts";
+import { valueName, type NumberBrand } from "@metrics-book/charts";
 import {
   waterfallOf,
   waterfallRanges,
@@ -337,7 +338,10 @@ export function renderPageMarkdown(
   filters: string,
   sections: { title?: string; hint?: string; blocks: string[] }[],
   metrics: Map<string, Definition>,
+  stored: ReadonlyMap<string, ReadonlyMap<string, string>> = new Map(),
 ) {
+  const byText = ([left]: [string, unknown], [right]: [string, unknown]) =>
+    left.localeCompare(right);
   return (
     [
       `# ${page.title}`,
@@ -357,6 +361,24 @@ export function renderPageMarkdown(
               .map(
                 ([name, metric]) =>
                   `- ${metric.key} (\`${name}\`): ${metric.definition ?? ""}`,
+              )
+              .join("\n"),
+          ]
+        : []),
+      ...(stored.size
+        ? [
+            "## Stored values",
+            "This page shows names. A filter or a query takes the stored value.",
+            [...stored]
+              .sort(byText)
+              .map(
+                ([field, values]) =>
+                  `- \`${field}\`: ${[...values]
+                    .sort(byText)
+                    .map(
+                      ([value, name]) => `${cell(name)} is \`${cell(value)}\``,
+                    )
+                    .join(", ")}`,
               )
               .join("\n"),
           ]
@@ -453,11 +475,15 @@ const refs = (value: unknown): FigureRef[] => {
     : Object.values(entry).flatMap(refs);
 };
 /** A figure as Markdown names it: the metric, after the page's own label and with its filter in words. */
-const figureName = (ref: FigureRef, metric = ref.metric) => {
-  const filter = figureFilter(ref);
+const figureText = (
+  ref: FigureRef,
+  nameOf: (value: string, field: string) => string,
+  metric = ref.metric,
+) => {
+  const filter = figureFilter(ref, nameOf);
   return ref.label === undefined
     ? metric
-    : `${ref.label} (${metric}${filter === null ? "" : `, ${filter.replace(/^O/u, "o")}`})`;
+    : `${ref.label} (${metric}${filter === null ? "" : `, ${filter}`})`;
 };
 
 /**
@@ -539,6 +565,9 @@ function lanes(size: number) {
 /** How many of a map's points its Markdown lists: the top ones by its first metric. */
 const MAP_MARKDOWN_POINTS = 50;
 
+/** The stored value behind each name, by field. */
+type StoredNames = Map<string, Map<string, string>>;
+
 /** The page's readers all keep the caller's principal, including record and alert reads. */
 export function createPageMarkdown(deps: Deps) {
   return async function pageMarkdown(
@@ -549,6 +578,25 @@ export function createPageMarkdown(deps: Deps) {
     context?: { requestId: string; responseSignal?: AbortSignal },
   ) {
     const anonymous = principal.kind === "anonymous";
+    // The stored value behind each name this page wrote, by field: what an
+    // agent filters by.
+    const stored: StoredNames = new Map();
+    // A block's own until it is kept, as its definitions are: a refused block
+    // says only that it is missing.
+    const blockNames = new AsyncLocalStorage<StoredNames>();
+    function shownAs<T>(value: T, field: string): T | string {
+      if (typeof value !== "string" && typeof value !== "boolean") return value;
+      const held = String(value);
+      const name = valueName(held, field, page.value_names);
+      if (name !== held) {
+        const into = blockNames.getStore() ?? stored;
+        const values = into.get(field) ?? new Map<string, string>();
+        into.set(field, values.set(held, name));
+      }
+      return name;
+    }
+    const figureName = (ref: FigureRef, metric?: string) =>
+      figureText(ref, shownAs, metric);
     const deadline = anonymous
       ? AbortSignal.any([
           AbortSignal.timeout(ANONYMOUS_PAGE_DEADLINE_MS),
@@ -1035,8 +1083,12 @@ export function createPageMarkdown(deps: Deps) {
         fields.longitude,
         fields.value,
       ];
+      const field = inputs.label ?? inputs.points;
+      const label = typeof field === "string" ? field : "";
       const rows = answer.result.records.map((row) =>
-        columns.map((name) => row[at(name)]),
+        columns.map((name, index) =>
+          index === 0 ? shownAs(row[at(name)], label) : row[at(name)],
+        ),
       );
       // The query stops one point past its cap, so a total above the cap is
       // only a lower bound.
@@ -1328,7 +1380,7 @@ export function createPageMarkdown(deps: Deps) {
                 markdownTable(
                   [heading, ...tiles.map((tile) => nameOf(tile))],
                   rows.map((row) => [
-                    breakdownLabel(at(row, "category")),
+                    breakdownLabel(shownAs(at(row, "category"), group.by)),
                     ...tiles.map(({ index, metric: name }) =>
                       pivotText(
                         at(row, `value_${String(index)}`),
@@ -1847,7 +1899,9 @@ export function createPageMarkdown(deps: Deps) {
           const rows = shown.map(({ key, label, value }) =>
             columns.map((column, index) => {
               if (index === 0 && typeof label === "string" && label !== "")
-                return label;
+                return shownAs(label, qualify(tableLabel(inputs) ?? ""));
+              if (column.kind === "dimension")
+                return shownAs(value(column), column.expression);
               if (column.kind !== "record") return value(column);
               const joined = (records.get(column.type) ?? [])
                 .filter((record) => key !== null && record.key === key)
@@ -2003,7 +2057,7 @@ export function createPageMarkdown(deps: Deps) {
               }
             : null;
           const body = shownRows.map((row) => [
-            row,
+            shownAs(row, pivot.rows),
             ...shownColumns.map((column) =>
               write(values.get(`${row}\u0000${column}`)),
             ),
@@ -2012,7 +2066,7 @@ export function createPageMarkdown(deps: Deps) {
           const grid = `### ${cell(figureName(ref))}\n\n${markdownTable(
             [
               pivotHeading(pivot.rows),
-              ...shownColumns,
+              ...shownColumns.map((column) => shownAs(column, pivot.columns)),
               ...(totals === null ? [] : ["Total"]),
             ],
             totals === null
@@ -2091,7 +2145,8 @@ export function createPageMarkdown(deps: Deps) {
             answer.result.records[0]?.[
               answer.result.fields.indexOf("entity_name")
             ];
-          if (typeof label === "string" && label !== "") title = label;
+          if (typeof label === "string" && label !== "")
+            title = shownAs(label, inputs.label);
         }
         text = `### ${cell(title)}\n\nPeriod: ${applied.range.start} to ${applied.range.end}.`;
       } else if (kind === "records") {
@@ -2313,6 +2368,7 @@ export function createPageMarkdown(deps: Deps) {
         ref: { dataset: string; metric: string };
         detail: MetricAnswer;
       }[];
+      names?: StoredNames;
     } | null;
     /** A refusal of one thing the page reads, which leaves the rest standing. */
     const notShown = (error: unknown) =>
@@ -2326,15 +2382,19 @@ export function createPageMarkdown(deps: Deps) {
       if (anonymous && (kind === "alerts" || kind === "records")) return null;
       const named = refs(inputs);
       try {
-        const drawn = await renderBlock(kind, inputs, named);
+        const names: StoredNames = new Map();
+        const drawn = await blockNames.run(names, () =>
+          renderBlock(kind, inputs, named),
+        );
         if (drawn === null) return null;
-        const rendered = await defined(drawn, named);
+        const rendered = { ...(await defined(drawn, named)), names };
         // A block that shows nothing now has nothing to explain. A refused
         // hint leaves the block's numbers standing.
         const hint = drawn === "" ? null : await readHint(inputs.hint);
         return hint === null
           ? { ...rendered, block }
           : {
+              ...rendered,
               block,
               text: `${hint.text}\n\n${rendered.text}`,
               definitions: [...hint.definitions, ...rendered.definitions],
@@ -2411,6 +2471,11 @@ export function createPageMarkdown(deps: Deps) {
         if (rendered.text) {
           countBytes(rendered.text);
           blocks.push(rendered.text);
+          for (const [field, values] of rendered.names ?? [])
+            stored.set(
+              field,
+              new Map([...(stored.get(field) ?? []), ...values]),
+            );
           if (rendered.block !== undefined) shown.push(rendered.block);
         }
       } catch (error) {
@@ -2568,7 +2633,12 @@ export function createPageMarkdown(deps: Deps) {
       ...(applied.currency ? [`Currency: ${applied.currency}.`] : []),
       ...Object.entries(applied.dimensions)
         .filter(([, values]) => values.length)
-        .map(([name, values]) => `${name}: ${values.join(", ")}.`),
+        .map(([name, values]) => {
+          const field = page.filter_definitions?.find(
+            (entry) => entry.name === name,
+          )?.dimension;
+          return `${name}: ${values.map((value) => (field === undefined ? value : shownAs(value, field))).join(", ")}.`;
+        }),
       ...(entity ? [`${entity.name}: ${parameter ?? entity.value}.`] : []),
     ].join(" ");
     const markdown = renderPageMarkdown(
@@ -2584,6 +2654,7 @@ export function createPageMarkdown(deps: Deps) {
       words,
       sections,
       metrics,
+      stored,
     );
     if (anonymous) {
       const length = Buffer.byteLength(markdown);

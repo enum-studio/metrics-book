@@ -22,6 +22,7 @@ import {
   pointId,
   type MapPoint,
 } from "../../../charts/map-layout";
+import { useNamedPoints } from "./names";
 import { ApiError } from "../../../api/client";
 import { useChartTheme } from "../../../charts/theme";
 import { brandQuery } from "../../../shell/brand";
@@ -215,6 +216,7 @@ export default function CityBlock({
     typeof inputs.image === "string" && !still,
     photosOf,
   );
+  const points = useNamedPoints(held?.now.points, inputs);
   const categories = useMemo(
     () =>
       categoryColours(
@@ -307,7 +309,7 @@ export default function CityBlock({
       asked={asked}
       opensEverywhere={inputs.opens === EVERYWHERE}
       onPlace={onPlace}
-      points={held.now.points}
+      points={points}
       capped={held.now.capped}
       categories={categories}
       metrics={shown}

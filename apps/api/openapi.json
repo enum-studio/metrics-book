@@ -2296,6 +2296,9 @@
                 "dimension": {
                   "type": "string"
                 },
+                "field": {
+                  "type": "string"
+                },
                 "metric": {
                   "type": "string"
                 },
@@ -43911,6 +43914,31 @@
                     },
                     "title": {
                       "type": "string"
+                    },
+                    "value_names": {
+                      "additionalProperties": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "key": {
+                            "const": true,
+                            "type": "boolean"
+                          },
+                          "names": {
+                            "additionalProperties": {
+                              "type": "string"
+                            },
+                            "propertyNames": {
+                              "type": "string"
+                            },
+                            "type": "object"
+                          }
+                        },
+                        "type": "object"
+                      },
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "type": "object"
                     }
                   },
                   "required": [
@@ -52353,6 +52381,31 @@
                         }
                       },
                       "required": ["enabled", "sections", "links"],
+                      "type": "object"
+                    },
+                    "value_names": {
+                      "additionalProperties": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "key": {
+                            "const": true,
+                            "type": "boolean"
+                          },
+                          "names": {
+                            "additionalProperties": {
+                              "type": "string"
+                            },
+                            "propertyNames": {
+                              "type": "string"
+                            },
+                            "type": "object"
+                          }
+                        },
+                        "type": "object"
+                      },
+                      "propertyNames": {
+                        "type": "string"
+                      },
                       "type": "object"
                     }
                   },

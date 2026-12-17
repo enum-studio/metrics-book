@@ -1,6 +1,5 @@
 import {
   formatValue,
-  memberLabel,
   numberFormat,
   type NumberBrand,
 } from "@metrics-book/charts";
@@ -20,6 +19,7 @@ import { usePageMetricDescriptors, type PageViewer } from "../../viewer";
 import { BlockFailure } from "../state";
 import { metricRefs, type BlockProps } from "../types";
 import { breakdownRead } from "./data";
+import { usePageNameOf } from "../../value-names";
 import "./breakdown.css";
 
 /**
@@ -207,6 +207,7 @@ export function TileBreakdown({
         ) : (
           <Parts
             parts={breakdown.parts}
+            field={breakdown.by}
             label={`${label} by ${pivotHeading(breakdown.by).toLowerCase()}`}
             total={total}
             tags={tags}
@@ -221,6 +222,7 @@ export function TileBreakdown({
 
 function Parts({
   parts,
+  field,
   label,
   total,
   tags,
@@ -228,6 +230,8 @@ function Parts({
   brand,
 }: {
   parts: readonly Part[];
+  /** The dimension the parts are values of. */
+  field: string;
   label: string;
   total: number | null;
   tags: readonly string[];
@@ -235,6 +239,7 @@ function Parts({
   brand: NumberBrand;
 }) {
   const values = parts.map((part) => part.value);
+  const nameOf = usePageNameOf();
   if (values.every((value) => value === null))
     return (
       <p className="text-meta text-ink-secondary">No values in this period.</p>
@@ -261,7 +266,7 @@ function Parts({
           {rows.map((part) => (
             <span
               key={part.category}
-              title={memberLabel(part.category)}
+              title={nameOf(part.category, field)}
               style={{
                 flexGrow: part.value ?? 0,
                 background: colourOf(part.colour),
@@ -283,8 +288,11 @@ function Parts({
               style={{ background: colourOf(part.colour) }}
               aria-hidden="true"
             />
-            <span className="kpi-part-name" title={memberLabel(part.category)}>
-              {memberLabel(part.category)}
+            <span
+              className="kpi-part-name"
+              title={nameOf(part.category, field)}
+            >
+              {nameOf(part.category, field)}
             </span>
             {form !== "stack" && (
               <span

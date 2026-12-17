@@ -1,3 +1,4 @@
+import type { ValueNames } from "@metrics-book/charts";
 import { segmentKey } from "@metrics-book/charts/page-filters";
 import type { Pool } from "pg";
 import type { z } from "zod";
@@ -37,6 +38,7 @@ import {
 import { readableFigures, wholeFigures } from "./page-figures.js";
 import { createPlacementReader } from "./query-masking.js";
 import { withParameter } from "./page-export-scope.js";
+import { readableValueNames } from "./value-names.js";
 import { ServiceError } from "./service-error.js";
 import {
   authorizeEach,
@@ -143,6 +145,8 @@ export type PageAnswer = Omit<
   };
   descriptions?: PageDescriptions & { viewer: string };
   filter_definitions?: PageFilterDefinition[];
+  /** What a person reads for the stored values of text dimensions. */
+  value_names?: ValueNames;
   areas?: PageCatalog["areas"];
   data_freshness?: PageDataFreshness;
   /** The page that lists this entity page's entities, where the reader may open it. */
@@ -919,6 +923,21 @@ export function createPageService({
           const guides = guidesOf(visible, groups);
           const guide_jobs = guideJobsOf(guides);
           const { filters, exports, csv } = pages.shell;
+          const value_names =
+            pages.value_names === undefined
+              ? {}
+              : readableValueNames(
+                  pages,
+                  catalog,
+                  new Set(
+                    await visibleDatasets(
+                      authorizer,
+                      catalog,
+                      principal,
+                      "query",
+                    ),
+                  ),
+                );
           const ui = catalogUi(pages);
           // A key number shows only where the catalog tree shows its metric:
           // the same described datasets, so the shell names no hidden one.
@@ -947,6 +966,7 @@ export function createPageService({
               guides,
               guide_jobs,
               filters,
+              ...(Object.keys(value_names).length > 0 && { value_names }),
               ...home,
               exports,
               csv,
@@ -996,6 +1016,7 @@ export function createPageService({
                 ),
             ) ||
             pages.actions.length > 0 ||
+            pages.value_names !== undefined ||
             pages.record_types.some((type) => type.entity !== undefined);
           const entities = new Set([
             ...pages.actions.map((action) => action.entity),
@@ -1184,7 +1205,9 @@ export function createPageService({
               ? queryable
               : new Set(printed.filter((name) => queryable.has(name))),
           );
+          const value_names = readableValueNames(pages, catalog, queryable);
           const answer: PageAnswer = {
+            ...(Object.keys(value_names).length > 0 && { value_names }),
             ...(freshness !== undefined && { data_freshness: freshness }),
             ...(descriptors !== undefined && {
               metric_descriptors: {

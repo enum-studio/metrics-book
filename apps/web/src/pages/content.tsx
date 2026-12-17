@@ -1,3 +1,4 @@
+import { valueName } from "@metrics-book/charts";
 import { useQuery } from "@tanstack/react-query";
 import {
   createContext,
@@ -465,6 +466,10 @@ function PageBody({
 }) {
   const { parameter } = page;
   const print = usePrintMode();
+  const names = page.value_names ?? {};
+  const dimensionOf = (filter: string) =>
+    page.filter_definitions?.find(({ name }) => name === filter)?.dimension ??
+    filter;
   const dashboard =
     page.kind === "dashboard" &&
     controls !== undefined &&
@@ -552,7 +557,7 @@ function PageBody({
   );
   // A guide's meta line: what it is open for, its minutes and, on a business
   // guide, the period.
-  const known = useEntityName(parameter);
+  const known = useEntityName(parameter, page.value_names ?? {});
   const meta = [
     known ?? parameter?.value,
     readingTime(page.reading_minutes),
@@ -665,7 +670,7 @@ function PageBody({
                   .filter(([, values]) => values.length > 0)
                   .map(
                     ([name, values]) =>
-                      `${sentence(name)}: ${values.join(", ")}`,
+                      `${sentence(name)}: ${values.map((value) => valueName(value, dimensionOf(name), names)).join(", ")}`,
                   ),
                 ...(filters.currency === null
                   ? []

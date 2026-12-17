@@ -8,6 +8,7 @@ import {
   formatStatus,
   formatValue,
   isDecimal,
+  valueMatches,
 } from "@metrics-book/charts";
 import {
   compareTableKeys,
@@ -62,6 +63,7 @@ import {
   type TableRow,
   rowFilters,
 } from "./data";
+import { usePageNameOf } from "../../value-names";
 import { useMeanings } from "../../meanings";
 import { partSource, useBlockRead } from "../../page-read";
 import {
@@ -135,6 +137,8 @@ export default function Table(props: BlockProps) {
   const term = text(state[`${prefix}search`]);
   const segment = text(state[`${prefix}segment`]);
   const shownLabel = tableLabel(inputs);
+  const nameOf = usePageNameOf();
+  const fieldOf = (name: string) => qualifiedField(inputs.rows, name);
   // The first column shows the label when there is one, and sorts by it; a
   // declared sort on the rows key still orders by the key.
   const sortName = (column: (typeof declared)[number], index: number) =>
@@ -155,6 +159,7 @@ export default function Table(props: BlockProps) {
       descriptors?.[`${column.dataset ?? ""}.${metric}`]?.label ??
         readable(metric),
       column,
+      nameOf,
     );
   };
   // The box says the full name itself, so it adds only what limits the figure.
@@ -174,7 +179,7 @@ export default function Table(props: BlockProps) {
           readable(figureMetric(column.name)),
         )
       : column.kind === "dimension"
-        ? meanings.dimension(qualifiedField(inputs.rows, shown), label(shown))
+        ? meanings.dimension(fieldOf(shown), label(shown))
         : undefined;
   };
   // A column withheld from this reader has no value to sort by.
@@ -260,7 +265,7 @@ export default function Table(props: BlockProps) {
       Array.isArray(values)
         ? values.map((value: unknown) => ({
             value: `${dimension}:${text(value)}`,
-            title: sentence(text(value)),
+            title: nameOf(text(value), fieldOf(dimension)),
             matches: (row: TableRow) =>
               text(row[dimension]) !== "" &&
               text(row[dimension]) === text(value),
@@ -297,16 +302,18 @@ export default function Table(props: BlockProps) {
       answer.data !== undefined &&
       (rows.length === 0 || (declared.length > 1 && printed.length === 1)),
   );
-  const sought = term.toLowerCase();
+  const matches = (row: TableRow, column: string) =>
+    valueMatches(
+      term,
+      text(row[column]),
+      nameOf(text(row[column]), fieldOf(column)),
+    );
   const searched = rows.filter(
     (row) =>
       declared.some(
-        (column) =>
-          column.kind === "dimension" &&
-          text(row[column.name]).toLowerCase().includes(sought),
+        (column) => column.kind === "dimension" && matches(row, column.name),
       ) ||
-      (shownLabel !== undefined &&
-        text(row[shownLabel]).toLowerCase().includes(sought)),
+      (shownLabel !== undefined && matches(row, shownLabel)),
   );
   const selected = searched.filter(
     (row) =>
@@ -499,7 +506,9 @@ export default function Table(props: BlockProps) {
     if (index === 0 && shownLabel !== undefined) {
       // The label reads in the first column; a row without one keeps its key.
       const name = text(row[shownLabel]);
-      return name === "" ? text(row[column.name]) : name;
+      return name === ""
+        ? nameOf(text(row[column.name]), fieldOf(column.name))
+        : nameOf(name, fieldOf(shownLabel));
     }
     const refused = withheld(column);
     if (refused !== undefined) {
@@ -533,9 +542,15 @@ export default function Table(props: BlockProps) {
       column.kind === "metric" && !asText
         ? formatValue(number, format, brand.data)
         : text(
-            formatResultCell(value, {
-              semantic_type: answer.data.types[column.name] ?? undefined,
-            }),
+            formatResultCell(
+              column.kind === "dimension" &&
+                (typeof value === "string" || typeof value === "boolean")
+                ? nameOf(String(value), fieldOf(column.name))
+                : value,
+              {
+                semantic_type: answer.data.types[column.name] ?? undefined,
+              },
+            ),
           );
     if (column.bar && !asText) {
       const maximum = Math.max(
@@ -584,7 +599,9 @@ export default function Table(props: BlockProps) {
       return text(value) === "" ? (
         ""
       ) : (
-        <span className="badge">{readable(text(value))}</span>
+        <span className="badge">
+          {nameOf(text(value), fieldOf(column.name))}
+        </span>
       );
     return column.kind === "metric" && !asText ? (
       <span className="block text-right tabular-nums">
@@ -592,6 +609,9 @@ export default function Table(props: BlockProps) {
           {number === null ? formatted : opens(row, column, index, formatted)}
         </StatusChip>
       </span>
+    ) : index === 0 && formatted === "" ? (
+      // A row is read by its first cell, and a phone's card has it as its title.
+      "No value"
     ) : (
       formatted
     );

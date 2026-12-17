@@ -1,3 +1,4 @@
+import type { ValueNames } from "@metrics-book/charts";
 import { notifyManager } from "@tanstack/react-query";
 import { act } from "react";
 import { afterEach, expect, it, vi } from "vitest";
@@ -98,6 +99,20 @@ const button = (name: string) => {
 const click = async (name: string) => {
   await act(async () => {
     button(name).click();
+    await new Promise<void>((resolve) => {
+      notifyManager.schedule(resolve);
+    });
+  });
+};
+const search = async (text: string) => {
+  const box = document.querySelector("[data-block=table] input[type=search]");
+  if (!(box instanceof HTMLInputElement)) throw new Error("Missing search");
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(
+      HTMLInputElement.prototype,
+      "value",
+    )?.set?.call(box, text);
+    box.dispatchEvent(new Event("input", { bubbles: true }));
     await new Promise<void>((resolve) => {
       notifyManager.schedule(resolve);
     });
@@ -248,20 +263,7 @@ it("sorts any column, searches dimensions and counts segments before paging", as
   expect(titles()).toEqual(["Cedar", "Amber"]);
   await click("Mine (2)");
   expect(titles()).toEqual(["Cedar", "Amber"]);
-  const search = document.querySelector(
-    "[data-block=table] input[type=search]",
-  );
-  if (!(search instanceof HTMLInputElement)) throw new Error("Missing search");
-  await act(async () => {
-    Object.getOwnPropertyDescriptor(
-      HTMLInputElement.prototype,
-      "value",
-    )?.set?.call(search, "Cedar");
-    search.dispatchEvent(new Event("input", { bubbles: true }));
-    await new Promise<void>((resolve) => {
-      notifyManager.schedule(resolve);
-    });
-  });
+  await search("Cedar");
   expect(titles()).toEqual(["Cedar"]);
 });
 it("turns CSV off at the page", async () => {
@@ -418,11 +420,13 @@ const showTables = (
   answer: (
     inputs: Readonly<Record<string, unknown>>,
   ) => ReturnType<typeof answerOf>,
+  names: ValueNames = {},
   descriptions?: Page["descriptions"],
 ) =>
   openAt("/pages/sales/overview", (client) => {
     client.setQueryData(pageQuery(PAGE.path).queryKey, {
       ...PAGE,
+      value_names: names,
       ...(descriptions && { descriptions }),
       sections: [{ blocks: tables.map((table) => ({ table })) }],
     });
@@ -744,6 +748,45 @@ it("shows the declared label in the first column while the key links the row", a
   expect(document.querySelector("th button")?.textContent).toBe("Trading name");
 });
 
+it("names stored values, and sorts, counts, links and searches by the stored ones too", async () => {
+  await showTables(
+    [
+      {
+        rows: "shop.kind",
+        columns: [
+          { dimension: "shop.status" },
+          { metric: "sales", dataset: "shop" },
+        ],
+        link: "sales/[partner]",
+        segments: { "shop.status": ["pay_per_use"] },
+        search: true,
+        order: "shop.kind",
+        direction: "ascending",
+      },
+    ],
+    () => ({
+      ...answerOf([
+        { "shop.kind": "gift_card", "shop.status": "pay_per_use", sales: 5 },
+        { "shop.kind": "beach_club", "shop.status": "Paid up", sales: 9 },
+      ]),
+      key: "shop.kind",
+    }),
+    { "shop.kind": { names: { beach_club: "Spa & beach" } } },
+  );
+  // In the stored order: beach_club, then gift_card.
+  expect(titles()).toEqual(["Spa & beach", "Gift Card"]);
+  expect(
+    document.querySelector("a[href='/pages/sales/gift_card']")?.textContent,
+  ).toBe("Gift Card");
+  expect(cells(0)).toContain("Paid up");
+  expect(cells(1)).toContain("Pay per Use");
+  expect(button("Pay per Use (1)")).toBeDefined();
+  for (const words of ["beach_club", "spa &"]) {
+    await search(words);
+    expect(titles()).toEqual(["Spa & beach"]);
+  }
+});
+
 it("stays a table whatever its rows hold, and wraps the columns of notes and long text", async () => {
   const long = "Makes outerwear and knitwear for cold coasts and long winters.";
   const wrapped = async (inputs: Inputs, status = "watch") => {
@@ -892,7 +935,7 @@ it("draws two columns of one metric apart, and sorts by the limited one's label"
   // The heading says what the column measures.
   expect(
     headings.map((each) => each.querySelector("button")?.title ?? ""),
-  ).toEqual(["", "", "Sales. Only where Status is watch."]);
+  ).toEqual(["", "", "Sales, filtered to Status: Watch."]);
   expect(document.querySelector("[data-bar]")?.getAttribute("aria-label")).toBe(
     "Sales to watch: 9",
   );
@@ -1022,6 +1065,7 @@ it("explains the field the first column shows, and names a field as the catalog 
       ...answerOf([{ "shop.id": "p-1", "shop.trading_name": "Zest" }]),
       key: "shop.id",
     }),
+    {},
     {
       viewer: "person:viewer",
       metrics: {},
@@ -1052,6 +1096,16 @@ it("keeps another viewer's descriptions off the page", async () => {
   expect(document.querySelector(".explained-name")).toBeNull();
 });
 
+it("names the row whose value is empty", async () => {
+  await showTables([PLAIN], () =>
+    answerOf([
+      { "shop.name": "Amber", sales: 20 },
+      { "shop.name": null, sales: 1 },
+    ]),
+  );
+  expect(titles()).toEqual(["Amber", "No value"]);
+});
+
 it("says a short name's full one in the box once, with what the metric means", async () => {
   await showTables(
     [
@@ -1061,6 +1115,7 @@ it("says a short name's full one in the box once, with what the metric means", a
       },
     ],
     () => answerOf([{ "shop.name": "Amber", sales: 20 }]),
+    {},
     {
       viewer: "person:viewer",
       metrics: {

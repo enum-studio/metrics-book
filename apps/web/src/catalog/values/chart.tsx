@@ -9,11 +9,14 @@ export function ValuesChart({
   brand,
   answer,
   lines,
+  memberName,
   onSelect,
 }: {
   brand: NumberBrand;
   answer: Values;
   lines: boolean;
+  /** A member as a person reads it. */
+  memberName: (member: string) => string;
   /** Hears the first day of the step a reader clicks. */
   onSelect?: (start: string) => void;
 }) {
@@ -21,6 +24,10 @@ export function ValuesChart({
   const select = useRef(onSelect);
   useEffect(() => {
     select.current = onSelect;
+  });
+  const named = useRef(memberName);
+  useEffect(() => {
+    named.current = memberName;
   });
   const selectable = onSelect !== undefined;
   const theme = useChartTheme();
@@ -53,6 +60,7 @@ export function ValuesChart({
           width: element.clientWidth,
           height: element.clientHeight,
           breakdownLines: lines,
+          memberName: (member) => named.current(member),
           tooltipMode: "richText",
           tooltip: theme.tooltip,
         }),
