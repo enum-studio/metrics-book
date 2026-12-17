@@ -43,7 +43,6 @@ import {
 } from "../../../charts/map-layout";
 import { Hint } from "../../../shell/hint";
 import type { Meaning } from "../../../shell/explained";
-import { Select } from "../../../shell/page";
 import { Loading } from "../../../shell/states";
 import { readable } from "../../../shell/text";
 import { Presenting } from "../../preview-context";
@@ -52,7 +51,8 @@ import { Photo, type Photos } from "./photo";
 import { useFullScreen } from "./full-screen";
 import { Range, type Limit } from "./range";
 import { Grip, sheetHeight, useSheetSwipe, type Stand } from "./sheet";
-import { EVERYWHERE, placeCounts, shownPlace, type Place } from "./place";
+import { EVERYWHERE, shownPlace, type Place } from "./place";
+import { PlacePicker } from "./place-picker";
 import "./city.css";
 
 const CityMap = lazy(() => import("../../../charts/city/map"));
@@ -279,28 +279,19 @@ export function City({
     if (sheet) standAt("full");
   };
 
-  const counts = useMemo(() => placeCounts(places, points), [places, points]);
-  // Another map on the page shares the address: a place of its own moves only it.
-  const [mine, setMine] = useState(asked);
-  if (
-    mine !== asked &&
-    (asked === undefined ||
-      asked === EVERYWHERE ||
-      places.some(({ name }) => name === asked))
-  )
-    setMine(asked);
-  // An address another map wrote names no place of this one.
-  const known = places.some(({ name }) => name === mine);
-  const everywhere = mine === EVERYWHERE || (opensEverywhere && !known);
-  const place = shownPlace(places, counts, mine);
+  const { counts, place } = useMemo(
+    () => shownPlace(places, points, asked, opensEverywhere),
+    [places, points, asked, opensEverywhere],
+  );
+  const everywhere = place === undefined;
   const start = useMemo(
     () =>
-      (everywhere ? fitBounds(points) : place?.bounds) ??
+      place?.bounds ??
       fitBounds(points) ?? { west: -180, south: -60, east: 180, north: 75 },
-    [everywhere, place, points],
+    [place, points],
   );
   // A new place, not a new answer for the same one, moves the map.
-  const standing = everywhere ? EVERYWHERE : (place?.name ?? "");
+  const standing = place?.name ?? EVERYWHERE;
   const stood = useRef(standing);
   useEffect(() => {
     if (stood.current === standing) return;
@@ -444,27 +435,18 @@ export function City({
     <div className="city-bar">
       <label className="city-place">
         <MapPin size={17} aria-hidden="true" />
-        <span className="sr-only">City</span>
-        <Select
+        <PlacePicker
+          places={places}
+          counts={counts}
+          hasPoints={points.length > 0}
           value={standing}
-          onChange={(event) => {
+          onPlace={(name) => {
             // The reader is at the picker, so the closed point's card takes no focus.
             left.current = null;
             setOpened(null);
-            onPlace(event.target.value);
+            onPlace(name);
           }}
-        >
-          {places.map(({ name }, index) => (
-            <option
-              key={name}
-              value={name}
-              disabled={points.length > 0 && counts[index] === 0}
-            >
-              {name}
-            </option>
-          ))}
-          <option value={EVERYWHERE}>Everywhere</option>
-        </Select>
+        />
       </label>
       {kinds.length > 1 && (
         <div className="city-chips" role="group" aria-label="Type">

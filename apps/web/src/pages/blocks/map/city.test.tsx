@@ -1,15 +1,22 @@
-import type { QueryClient } from "@tanstack/react-query";
+import { DEFAULT_NUMBER_BRAND } from "@metrics-book/charts";
+import { QueryClient } from "@tanstack/react-query";
 import { act, useEffect, useImperativeHandle } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { ApiError } from "../../../api/client";
 import type { CityMapProps } from "../../../charts/city/map";
+import type { MapChartProps } from "../../../charts/map";
 import { fitBounds, type MapPoint } from "../../../charts/map-layout";
+import { brandQuery, parseBrand } from "../../../shell/brand";
+import { DEFAULT_LOOK } from "../../../shell/brand-look.fixture";
 import { pageQuery, type Page } from "../../data";
+import { PreviewIdentity } from "../../preview-context";
+import { previewRoot } from "../../preview-root";
 import { pageFilters } from "../../filters";
 import { close, openAt, PAGE, SHELL, TODAY } from "../../test-open";
 import { City, type CityProps } from "./city";
 import { mapQuery, type MapAnswer } from "./data";
+import MapBlock from "./index";
 import { streetsQuery } from "./streets";
 
 // MapLibre needs WebGL, so the street map is a stand-in that keeps what the
@@ -48,7 +55,12 @@ vi.mock("../../../charts/city/map", () => ({
   },
 }));
 vi.mock("../../../charts/map", () => ({
-  default: () => <div data-plain />,
+  default: function Plain({ fit, onBounds }: MapChartProps) {
+    useEffect(() => {
+      onBounds?.(fit);
+    }, [fit, onBounds]);
+    return <div data-plain={JSON.stringify(fit)} />;
+  },
 }));
 // The palette comes from the instance's stylesheet, which no test loads.
 vi.mock("../../../charts/theme", async (original) => ({
@@ -331,6 +343,14 @@ it("goes to where the points are when the filters leave the place empty", async 
   await show([store("4", "Dune Padel", 500, "porto", "padel")]);
   expect(map.last?.start).toEqual(PORTO);
   expect((named("City") as HTMLSelectElement).value).toBe("Porto");
+});
+
+it("shows all remaining points when a filter empties every named place", async () => {
+  const away = { ...store("8", "Elm Gym", 400), latitude: 45 };
+  await show([away], { address: "?map_place=Porto" });
+  expect(map.last?.start).toEqual(fitBounds([away]));
+  expect((named("City") as HTMLSelectElement).value).toBe("everywhere");
+  expect(cards()).toHaveLength(1);
 });
 
 it("narrows the map and the list to the chosen types", async () => {
@@ -635,6 +655,96 @@ it("keeps the plain map without stored streets, and in a browser that cannot dra
   });
   await settle();
   expect(document.querySelector("[data-plain]")).not.toBeNull();
+});
+
+it("keeps a saved place on both halves and in the list without streets", async () => {
+  const { router } = await show(VISITED, {
+    version: null,
+    opens: "everywhere",
+    address: "?map_place=Porto",
+  });
+  expect(
+    [...document.querySelectorAll("[data-plain]")].map((chart) =>
+      chart.getAttribute("data-plain"),
+    ),
+  ).toEqual([JSON.stringify(PORTO), JSON.stringify(PORTO)]);
+  expect(cards()).toEqual([expect.stringContaining("Dune Padel")]);
+  await set("City", "everywhere");
+  expect(router.state.location.search).toMatchObject({
+    map_place: "everywhere",
+  });
+  expect(cards()).toHaveLength(VISITED.length);
+});
+
+it("uses the map's opening choice when a saved place belongs to another map", async () => {
+  map.able = false;
+  await show(VISITED, { opens: "everywhere", address: "?map_place=Madrid" });
+  expect(cards()).toHaveLength(VISITED.length);
+  close();
+  await show(VISITED, { address: "?map_place=Madrid" });
+  expect(cards()).toHaveLength(3);
+});
+
+it("prints the saved place and its top points without controls on the plain map", async () => {
+  map.able = false;
+  const client = new QueryClient({
+    defaultOptions: { queries: { enabled: false } },
+  });
+  client.setQueryData(
+    brandQuery.queryKey,
+    parseBrand({
+      name: "Acme",
+      paths: {},
+      ...DEFAULT_NUMBER_BRAND,
+      ...DEFAULT_LOOK,
+    }),
+  );
+  const inputs = { ...INPUTS, opens: "everywhere", compare: false };
+  const points = Array.from({ length: 12 }, (_, index) =>
+    store(String(index), "Porto shop " + String(index), index + 1, "porto"),
+  );
+  client.setQueryData(
+    mapQuery(VISITS, inputs, FILTERS, null, "current").queryKey,
+    answer([...points, store("15", "Lisbon shop", 500)]),
+  );
+  const preview = previewRoot(
+    client,
+    () => (
+      <PreviewIdentity.Provider value="person">
+        <MapBlock
+          inputs={inputs}
+          filters={FILTERS}
+          parameter={null}
+          width="full"
+          theme="light"
+        />
+      </PreviewIdentity.Provider>
+    ),
+    "Porto",
+  );
+  const host = document.createElement("div");
+  const root = createRoot(host);
+  try {
+    await act(async () => {
+      root.render(preview.element);
+      await preview.router.load();
+    });
+    await vi.waitFor(async () => {
+      await settle();
+      expect(host.querySelector("[data-plain]")).not.toBeNull();
+    });
+    expect(host.querySelector("[data-map] p")?.textContent).toBe("Porto");
+    expect(host.textContent).toContain("12 points in view");
+    expect(host.textContent).toContain("Top 10 by Number of store visits");
+    expect(host.textContent).not.toContain("Lisbon shop");
+    expect(host.querySelectorAll("[data-map-list] li")).toHaveLength(10);
+    expect(host.querySelector("button, select, a")).toBeNull();
+  } finally {
+    act(() => {
+      root.unmount();
+    });
+    client.clear();
+  }
 });
 
 const panel = () => document.querySelector<HTMLElement>(".city-panel");
