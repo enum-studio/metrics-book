@@ -106,6 +106,8 @@ const show = (
         trendNotesQuery(SALES, filters, null, "person:viewer").queryKey,
         NOTES,
       );
+      // The shell has asked and nobody is viewed as someone else.
+      client.setQueryData(viewingQuery.queryKey, null);
       seed(client);
     },
   );
@@ -230,6 +232,14 @@ it("shows none while the reader views the page as someone else", async () => {
       target: { id: "other", name: "Other", email: "other@example.test" },
       remaining_seconds: 600,
     } as never);
+  });
+  expect(document.querySelector("[data-trend-notes]")).not.toBeNull();
+  expect(buttons()).toBe("");
+});
+
+it("shows none until the shell has answered that nobody is viewed as someone else", async () => {
+  await show(WRITER, {}, (client) => {
+    client.removeQueries({ queryKey: viewingQuery.queryKey });
   });
   expect(document.querySelector("[data-trend-notes]")).not.toBeNull();
   expect(buttons()).toBe("");

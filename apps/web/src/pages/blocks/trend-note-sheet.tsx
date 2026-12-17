@@ -47,8 +47,9 @@ export function useNoteWriter(
   const page = usePageDefinition();
   // Only observed: the app shell asks, and the page preview bundle must not.
   const viewing = useQuery({ ...viewingQueryReference, enabled: false }).data;
-  // Only the signed-in person's own page: not a preview, an export or a view as someone else.
-  if (viewer === null || !viewer.startsWith("person:") || viewing != null)
+  // Only the signed-in person's own page: not a preview, an export or a view as
+  // someone else. Until the shell has answered that nobody is viewed, show nothing.
+  if (viewer === null || !viewer.startsWith("person:") || viewing !== null)
     return null;
   const type = page?.record_types?.find(
     (each) => each.name === ANNOTATION_TYPE,
