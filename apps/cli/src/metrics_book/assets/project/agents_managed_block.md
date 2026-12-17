@@ -1117,7 +1117,11 @@ To show one value of a field, limit the figure, never add a metric for it:
 three breakdowns the metric offers in `semantic/metric_values.yml` (all must
 hold), each with one value or a list of up to 20 (any of them): true or false,
 text or a number, as the field is, never a date. `label` is required with it,
-1 to 60 characters, and may rename a tile or trend line without it. The filter
+1 to 60 characters, and may rename a tile or trend line without it. To shorten
+a metric's name everywhere, do not repeat `label` on each page: add one
+`**Short name:** Visits` line to the metric's description, above `**Also
+called:**`. Tiles, chart labels, table headings and exports then show it, with the
+full name on hover; a page's own `label` still wins. The filter
 covers the figure's comparison, sparkline, breakdown, Total row, CSV and
 exports, shows in words on the page and in `get_page`, and costs no query beside
 the whole metric, except for an unfolded breakdown. A table's `sort` names such a column by its label. `mb check`
@@ -1170,6 +1174,13 @@ the biggest one: the largest group always leads on size alone. `change_min: 1000
 with `percent` shows no percent for a group whose comparison is below it. A rate
 moves in points. A group with nothing left this period keeps its row.
 
+The rows follow the page's period through the first metric of the main dataset.
+Without one that has a date in `semantic/metric_values.yml`, the table lists rows
+of every date, the page, `get_page` and the exports say so on it (`All dates`),
+and `mb check` warns with `pages.table_period`, naming a metric to add. Write
+`period: false` on a table meant to list every date. A page where nothing follows
+the period offers no period or comparison filter.
+
 A `map` block places one point per value of `points` (a dimension such as
 `stores.location_id`) at its `latitude` and `longitude`, two dimensions of the
 same model, with an optional `label` and `category` from that model too. Its
@@ -1183,7 +1194,8 @@ the points; `mb check` refuses a map no one dataset answers
 demo shows at most 2,000 points. Without `places` the basemap is Natural Earth's countries at 1:50m,
 with no street-level detail. `places` gives streets: 1 to 30 entries such as
 `{name: Lisbon, bounds: {west: -9.25, south: 38.68, east: -9.08, north: 38.80}}`, each side 0.01 to 5
-degrees (`pages.map_places`). The map opens on the first. `layout: fill` on a page whose one block is a map with
+degrees (`pages.map_places`). The map opens on the first, or on every point
+with `opens: everywhere`. `layout: fill` on a page whose one block is a map with
 `places` gives it the whole window; its list has the search, filters and CSV, so no table is needed. The `map_tiles` job fetches the tiles from
 OpenStreetMap data after the deploy and the stack serves them, so a page loads nothing from another site.
 Every signed-in reader can read the bounds and district names of all listed places, so list no secret location.
@@ -1300,6 +1312,10 @@ more than one kind of page, list the others in `links:` and call
 `mb.open(key, "people/[member]")` with the page written exactly as
 declared; any other page is refused. `mb check` refuses a link or a link in
 `links` that is not an entity page of the project (`pages.unknown_page`).
+Every query of a `custom` block is narrowed to the page's period and comparison.
+When the script sets its own days, such as the next 30, write `period: false` on
+the block, or rows outside the period are missing without a word. The page's
+other filters still apply. Have the drawing say which days it covers.
 Draw many `custom` blocks with one script instead of a copy per page: give each
 block `settings: {rows: dim_stores.region, metric: number_of_orders, floor: 30}`
 and read them in the script as `Anfra.block.inputs.settings`. A value is text, a

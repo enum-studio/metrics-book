@@ -369,8 +369,12 @@ Prose may therefore differ with a hidden metric present or absent: "another
 metric" can tell a reader that hidden content was mentioned. This is accepted.
 
 This does not remove a metric's label, a key inside a longer word or encoded
-form, or every dataset name next to a redacted metric. Descriptions are reviewed
-in git; text redaction does not authorize arbitrary prose word by word.
+form, or every dataset name next to a redacted metric. A reader receives an inferred metric short name on a page or
+tree edge only when the catalog can show the entire name. Page-authored labels
+keep their wording. Exact lookup and search match only readable aliases. For a
+node with a withheld alias, search ranks the redacted document by words and
+omits its shared embedding, which was built from the full document.
+Descriptions are reviewed in git.
 The optional, nullable `defined_in` is the containing dataset's AML path, read
 through the catalog visibility filter. An older API may omit it. It names a git
 file and grants no read or write operation.
@@ -5137,7 +5141,7 @@ the route in `apps/api/src/rest/pages.ts`.
 - **An export renderer reads its own page only.** The page export bearer
   reaches this route for its own page alone, with its own filters and entity,
   and its queries keep the bounds of its block queries: its datasets, its
-  filters and its pinned periods ("Page PDF and PowerPoint export render
+  filters and the periods pinned for that dataset, if any ("Page PDF and PowerPoint export render
   credentials"). A query outside them is refused for its parts before it runs.
   The body is checked only under a JSON Content-Type, the one the route
   reads; any other is refused, since the route would read it as no filters.
@@ -11428,7 +11432,12 @@ and ignores a forged one. Another opt-out needs a security review. SDK-only
 custom datasets derive that date from authorized catalog metadata; truncated
 metadata or conflicting date settings refuse the export. The allowed range
 includes both current and comparison periods, and datasets without a
-configured date remain nontemporal. A trend block with its own `window`, or a
+configured date remain nontemporal. A custom block whose reviewed page file
+says `period: false` sets its own days, so the export pins no dates for that
+block's datasets, on the whole page: pins are per dataset. Such a render can
+read every date of those datasets, as the requester can from the screen; the
+dataset list, the required filters, row rules and masks are unchanged, and no
+request or script can set it. A trend block with its own `window`, or a
 month trend, reads its own range and a comparison (a year earlier for a
 month trend or `prior_year`), both computed by `trendRanges` from the page's
 reviewed definition and filters; a malformed window falls back to the page
@@ -11493,8 +11502,8 @@ principal and keeps a block query's bounds (`exportScoped` in
 export's format draws, at its pinned reference date; a planned query on a
 dataset outside the grant, or one without the export's dimension and entity
 filters, is refused for its parts and never runs; every other query gets the
-export's pinned periods as conditions, as the query service adds them to
-every query of a page export principal.
+export's pinned periods as conditions, where it pins any for that dataset, as
+the query service adds them to every query of a page export principal.
 Each query is then decided, audited, masked and stored with the export's id
 like any query. `POST /api/v1/query` stays on the allowlist: the plan leaves
 some blocks to their own queries (trend tabs past the first, a table keyed

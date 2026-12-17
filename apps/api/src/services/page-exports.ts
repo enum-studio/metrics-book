@@ -470,7 +470,7 @@ export function createPageExports(deps: {
         {
           today: referenceDate,
           weekStarts: deps.weekStarts ?? "monday",
-          shown: page.filters,
+          shown: answer.filters,
         },
       );
       // Before any block is left out, so each trend keeps its name.

@@ -28,12 +28,15 @@ def dated_project(page_project: Path) -> Path:
     """Partners dated by a field, so their count compares two periods, and a
     second dataset whose metric has no date."""
     (page_project / "semantic/metric_values.yml").write_text(
-        "datasets:\n  sales:\n    date: partners.partner_id\n"
+        "datasets:\n  sales:\n    date: partners.joined_date\n"
     )
     partners = page_project / "semantic/models/partners.aml"
     partners.write_text(
         partners.read_text()
-        .replace("Model partners {", "Model partners { type: 'table'")
+        .replace(
+            "Model partners {",
+            "Model partners { type: 'table' dimension joined_date { type: 'date' }",
+        )
         .replace(
             "metric number_of_partners {",
             "metric number_of_partners { "
@@ -101,9 +104,12 @@ def test_a_table_offers_several_dimensions_with_their_own_label_and_link(
             ("pages.table_splits", "segments"),
         ),
         ({"actions": ["add_note"]}, ("pages.table_splits", "actions")),
-        ({"columns": ["partners.country"]}, ("pages.table_splits", "columns.0")),
         (
-            {"columns": [{"record": "partner_note", "show": "count"}]},
+            {"columns": ["partners.country"], "period": False},
+            ("pages.table_splits", "columns.0"),
+        ),
+        (
+            {"columns": [{"record": "partner_note", "show": "count"}], "period": False},
             ("pages.table_splits", "columns.0"),
         ),
         (
@@ -155,7 +161,11 @@ def test_unrelated_fact_in_the_same_dataset_cannot_supply_a_group(
     )
     problems = check(
         dated_project,
-        {"rows": ["partners.country", "partners.partner"], "columns": ["n_other"]},
+        {
+            "rows": ["partners.country", "partners.partner"],
+            "columns": ["n_other"],
+            "period": False,
+        },
     )
     assert len(problems) == 2
     assert all(
@@ -168,6 +178,8 @@ def test_grouped_and_unique_projections_follow_their_sources(
 ) -> None:
     # Two facts reach both dimensions. One can provide a measure at the same
     # grain, but its rows cannot stand in for the other's unique listing.
+    with (dated_project / "semantic/metric_values.yml").open("a") as values:
+        values.write("  inventory:\n    date: days.day\n")
     models = dated_project / "semantic/models"
     group = (
         "events | where(events.valid == true) | group(units.id) "
@@ -284,6 +296,8 @@ def test_grouped_and_unique_projections_follow_their_sources(
 def test_a_dataset_that_holds_one_split_only_is_named_with_the_field_it_lacks(
     dated_project: Path,
 ) -> None:
+    with (dated_project / "semantic/metric_values.yml").open("a") as values:
+        values.write("  staff:\n    date: partners.joined_date\n")
     (dated_project / "semantic/models/managers.aml").write_text(
         "Model managers { type: 'table' "
         "dimension manager_id { type: 'text' primary_key: true } "
@@ -359,12 +373,66 @@ def test_the_catalog_opens_a_table_on_its_first_split_and_lists_them_all(
     assert "label" not in table
     assert "link" not in table
     assert table["columns"] == [
-        {"dataset": "sales", "metric": COUNT, "change": "percent", "change_min": 10}
+        {
+            "dataset": "sales",
+            "metric": COUNT,
+            "change": "percent",
+            "change_min": 10,
+            "follows_period": True,
+        }
     ]
     # The entity page a split opens takes its names from that split.
     assert pages["partners/[partner]"]["entity_label"]["dimension"] == (
         "partners.country"
     )
+
+
+def test_each_split_marks_undated_rows_beside_a_dated_metric(
+    dated_project: Path,
+) -> None:
+    costs = dated_project / "semantic/models/costs.aml"
+    costs.write_text(
+        costs.read_text().removesuffix(" }")
+        + " metric joined_partners { type: 'number' "
+        "definition: @aql count_distinct(partners.partner_id) ;; } }"
+    )
+    with (dated_project / "semantic/metric_values.yml").open("a") as values:
+        values.write(
+            "metrics:\n  costs.joined_partners:\n    date: partners.joined_date\n"
+        )
+    table = {
+        "rows": [PARTNER, "partners.country"],
+        "columns": ["total_cost", "joined_partners", COUNT],
+    }
+    # Both datasets hold partners. Costs supplies the rows as the first metric;
+    # its later dated metric could date the rows if the first column were hidden.
+    # With all columns present, only the sales dataset follows the period.
+    warnings = check(dated_project, table)
+    assert [(p.code, p.severity, p.field.split(".table.")[-1]) for p in warnings] == [
+        ("pages.table_period", "warning", "rows.0.dimension"),
+        ("pages.table_period", "warning", "rows.1"),
+    ]
+    pages = json.loads(page_catalog_json(dated_project))["pages"]
+    page = next(p for p in pages if p["path"] == "partners/overview")
+    assert page["filters"] == ["period"]
+    catalog = page["sections"][0]["blocks"][0]["table"]
+    assert catalog["dataset"] == "costs" and catalog["dates"] == "rows"
+    assert catalog["columns"] == [
+        {"dataset": "costs", "metric": "total_cost"},
+        {"dataset": "costs", "metric": "joined_partners", "follows_period": True},
+        {"dataset": "sales", "metric": COUNT, "follows_period": True},
+    ]
+    assert [(s["rows"], s["dates"]) for s in catalog["splits"]] == [
+        ("partners.partner", "rows"),
+        ("partners.country", "rows"),
+    ]
+    # Without sales the first metric leaves the whole table undated.
+    # A later metric could lead after access is applied.
+    write_table(dated_project, {**table, "columns": table["columns"][:2]})
+    pages = json.loads(page_catalog_json(dated_project))["pages"]
+    page = next(p for p in pages if p["path"] == "partners/overview")
+    assert page["filters"] == ["period"]
+    assert page["sections"][0]["blocks"][0]["table"]["dates"] == "all"
 
 
 def test_calendar_snapshots_and_interval_totals(dated_project: Path) -> None:
@@ -412,6 +480,8 @@ def test_calendar_snapshots_and_interval_totals(dated_project: Path) -> None:
         f"metric {name} {{ type: 'number' definition: @aql {calc} ;; }}"
         for name, calc in (metrics | refused).items()
     )
+    with (dated_project / "semantic/metric_values.yml").open("a") as values:
+        values.write("  inventory:\n    date: days.day\n")
     (dated_project / "semantic/models/calendar_inventory.aml").write_text(
         """
         Model days { type: 'table'

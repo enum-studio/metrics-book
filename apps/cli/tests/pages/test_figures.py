@@ -22,7 +22,7 @@ FIELDS = {
 }
 VALUES = {
     "value_order": {"fct_orders.country": ["DK", "SE"]},
-    "datasets": {"shop": {"breakdowns": FIELDS}},
+    "datasets": {"shop": {"date": "fct_orders.order_month", "breakdowns": FIELDS}},
     "metrics": {f"shop.{ORDERS}": {"breakdowns": list(FIELDS)}},
 }
 TABLE = {"rows": "fct_orders.order_id", "dataset": "shop"}
@@ -38,7 +38,8 @@ def project(page_project: Path) -> Path:
         "dimension shelf { type: 'number' } "
         "dimension order_month { type: 'date' } }\n"
         "Dataset shop { models: [fct_orders] "
-        f"metric {ORDERS} {{ label: 'Orders' type: 'number' }} "
+        f"metric {ORDERS} {{ label: 'Orders' type: 'number' "
+        "description: '**Short name:** Buys' } "
         "metric number_of_returns { type: 'number' } }\n"
     )
     (page_project / "semantic/metric_values.yml").write_text(yaml.safe_dump(VALUES))
@@ -109,6 +110,8 @@ def test_the_catalog_takes_a_figures_field_and_label_from_the_project(
         {"metric": ORDERS, "dataset": "shop"},
         {**figure, "breakdown": {"by": "fct_orders.shelf", "order": []}},
     ]
+    catalog = json.loads(page_catalog_json(project))
+    assert catalog["figure_name_metrics"]["sales/overview"] == [f"shop.{ORDERS}"]
     del entry["breakdown"]
     trend = block_in_catalog(project, {"trend": {"metrics": [entry]}})
     assert trend["trend"]["metrics"] == [figure]
@@ -123,8 +126,8 @@ def test_the_catalog_takes_a_figures_field_and_label_from_the_project(
         },
     )
     assert table["table"]["columns"] == [
-        {"metric": ORDERS, "dataset": "shop"},
-        {**figure, "bar": True},
+        {"metric": ORDERS, "dataset": "shop", "follows_period": True},
+        {**figure, "bar": True, "follows_period": True},
     ]
 
 
@@ -197,7 +200,7 @@ def test_a_value_outside_value_order_is_allowed(project: Path) -> None:
     assert findings(project) == []
 
 
-@pytest.mark.parametrize("label", [None, "Orders", "number_of_orders"])
+@pytest.mark.parametrize("label", [None, "Orders", "number_of_orders", "buys"])
 def test_a_limited_figure_never_reads_as_the_whole_metric(
     project: Path, label: str | None
 ) -> None:

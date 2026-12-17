@@ -108,6 +108,14 @@ describe("the split a reader chose", () => {
     expect(back).toEqual(inputs);
   });
 
+  it("keeps the all-dates notice only on the split whose rows need it", () => {
+    const all = { ...country, dates: "rows" as const };
+    const table = { ...inputs, ...all, splits: [all, customer] };
+    const selected = withTableSplit(table, customer.rows);
+    expect(selected).not.toHaveProperty("dates");
+    expect(withTableSplit(selected, country.rows).dates).toBe("rows");
+  });
+
   it("stays on the first split for a value the table does not offer", () => {
     expect(withTableSplit(inputs, "orders.channel")).toBe(inputs);
     expect(

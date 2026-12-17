@@ -53,6 +53,7 @@ export function scriptInputs(inputs: BlockProps["inputs"]) {
 export function blockPlugin(
   props: Pick<BlockProps, "filters" | "parameter" | "width"> & {
     inputs?: BlockProps["inputs"];
+    snapshot?: boolean;
   },
   data: unknown,
   actions: readonly string[],

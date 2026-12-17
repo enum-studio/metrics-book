@@ -118,6 +118,9 @@ export const customDataQuery = (
               throw new Error(
                 "The custom block dataset catalog is incomplete; narrow its dataset before drawing.",
               );
+            // Its script sets its own days (`period: false`).
+            if (inputs.period === false)
+              return { name, dataset: reportDataset(dataset), conditions: [] };
             const metrics = await Promise.all(
               dataset.metrics.map((metric) =>
                 client.query(metricQuery(name, metric.name)),

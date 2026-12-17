@@ -441,6 +441,7 @@ function MetricContent({
   const importance = tag("importance");
   const format = formatName(metric.format);
   const readBy = metric.documentation?.["Read it by"]?.trim();
+  const shortName = metric.documentation?.["Short name"]?.trim();
   const alsoCalled = metric.documentation?.["Also called"]?.trim();
   const rollup = tag("rollup");
   const owner = tag("owner");
@@ -845,6 +846,11 @@ function MetricContent({
                     </span>
                   </span>
                 </Fact>
+                {shortName && (
+                  <Fact name="Short name" source="git">
+                    {shortName}
+                  </Fact>
+                )}
                 {alsoCalled && (
                   <Fact name="Also called" source="git">
                     {alsoCalled}

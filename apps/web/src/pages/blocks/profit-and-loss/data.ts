@@ -38,6 +38,8 @@ import { scopedInput, type Parameter } from "../types";
 /** What the statement draws for one line, before any value is signed. */
 export type LineView = StatementLine & {
   name: string;
+  /** The metric's full name, when the line stands under another. */
+  about?: string;
   format: string | null;
   /** A rate whose metric declares that lower is better, such as a cost rate. */
   lowerIsBetter: boolean;
@@ -171,6 +173,8 @@ export const statementQuery = (
         return {
           ...line,
           name: line.label ?? display?.label ?? line.ref?.metric ?? "",
+          ...(line.label !== null &&
+            display !== null && { about: display.label }),
           format: display?.format ?? null,
           lowerIsBetter: display?.direction === "lower",
         };

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { CatalogPage } from "../access/page-catalog.js";
+import { wholeFigures } from "./page-figures.js";
 import { blockVisible, pageDatasets, visibleSections } from "./pages.js";
 
 // A table joins several datasets, and a reader may be closed out of one of
@@ -59,6 +60,56 @@ describe("a table over a dataset its reader may not read", () => {
     const said = JSON.stringify(found);
     for (const name of ["finance", "margin", "supplier"])
       expect(said).not.toContain(name);
+  });
+
+  it("derives every date notice from the first visible metric per dataset", () => {
+    const dated = { ...margin, follows_period: true } as const;
+    const later = { ...sold, metric: "shipped", follows_period: true } as const;
+    const mixed = {
+      ...table,
+      dates: "rows",
+      splits: [{ ...country, dates: "rows" as const }, supplier],
+      columns: [sold, dated, later],
+    };
+    expect(seen(mixed, ["sales", "finance"], ["sales"])).toEqual({
+      rows: country.rows,
+      dataset: "sales",
+      dates: "all",
+      splits: [{ ...country, dates: "all" }],
+      split_key: "table.orders.country.by",
+      columns: [sold, later],
+      totals: true,
+    });
+    const extra = { ...sold, metric: "stock", dataset: "inventory" };
+    expect(
+      seen({ ...mixed, columns: [...mixed.columns, extra] }, [
+        "sales",
+        "finance",
+      ]),
+    ).toMatchObject({ dates: "rows", splits: mixed.splits });
+    // A catalog predating the per-column markers cannot say whether
+    // finance or inventory supplied the dated metric.
+    const legacy = { ...mixed, columns: [sold, margin, extra] };
+    expect(seen(legacy, ["sales", "finance"])?.dates).toBe("rows");
+    expect(seen(legacy, ["sales"])?.dates).toBe("all");
+    const hidden = {
+      ...sold,
+      where: [{ field: "orders.channel", label: "Channel", values: ["x"] }],
+    };
+    const [page] = wholeFigures([
+      [
+        {
+          blocks: [
+            {
+              table: { ...mixed, columns: [hidden, ...mixed.columns.slice(1)] },
+            },
+          ],
+        },
+      ],
+    ]);
+    const visible = page?.[0]?.blocks[0]?.table;
+    expect(visible).not.toHaveProperty("dates");
+    expect(visible?.splits).toEqual([country, supplier]);
   });
 
   it("is whole for a reader of both", () => {

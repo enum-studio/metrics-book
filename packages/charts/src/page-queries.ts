@@ -1023,6 +1023,42 @@ export async function tableDatasetOrder(
   return [...datasets];
 }
 
+/**
+ * What a table says of the dates it covers, where the page lists a period the
+ * rows do not follow: `mb build` writes `dates` on it. The screen, the Markdown
+ * and the PDF print the same words, since a reader there cannot tell otherwise.
+ */
+export const tableDatesText = (
+  inputs: Readonly<Record<string, unknown>>,
+): string | undefined =>
+  inputs.dates === "all"
+    ? "All dates"
+    : inputs.dates === "rows"
+      ? "Rows from all dates"
+      : undefined;
+
+/**
+ * The dates a heading names where nothing on the page follows the period, so
+ * one that named a period would be untrue: `mb build` then leaves the filter
+ * out. Only its script knows the days a drawing sets. Undefined on a page
+ * that follows the period.
+ */
+export const pageDates = (page: {
+  filter_definitions?: readonly { kind: string }[] | undefined;
+  sections: readonly {
+    blocks: readonly Readonly<Record<string, unknown>>[];
+  }[];
+}): string | undefined => {
+  if (page.filter_definitions?.some(({ kind }) => kind === "period") === true)
+    return undefined;
+  const blocks = page.sections.flatMap((section) => section.blocks);
+  if (blocks.some(({ custom }) => isRecord(custom) && custom.dates === "own"))
+    return "Dates shown in the drawing";
+  return blocks.some(({ table }) => isRecord(table) && table.dates === "all")
+    ? "All dates"
+    : undefined;
+};
+
 export type TableField = {
   name: string;
   alias: string;
@@ -1926,7 +1962,8 @@ export const pivotShown = <R, C>(
 export type Pivot = {
   rows: string;
   columns: string;
-  metrics: { metric: string; dataset: string }[];
+  /** Each with its short name, when the metric has one. */
+  metrics: { metric: string; dataset: string; label?: string }[];
   /** The block's own `dataset`, which the page catalog sets when one dataset answers it. */
   dataset: string | null;
   totals: boolean;
@@ -1954,7 +1991,13 @@ export function pivotOf(
     return typeof ref.metric === "string" &&
       typeof ref.dataset === "string" &&
       PIVOT_NAME.test(ref.metric)
-      ? [{ metric: ref.metric, dataset: ref.dataset }]
+      ? [
+          {
+            metric: ref.metric,
+            dataset: ref.dataset,
+            ...(typeof ref.label === "string" && { label: ref.label }),
+          },
+        ]
       : [];
   });
   if (metrics.length === 0 || metrics.length !== listed.length) return null;

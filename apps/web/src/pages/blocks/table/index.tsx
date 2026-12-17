@@ -14,6 +14,7 @@ import {
   orderTableRows,
   partNames,
   qualifiedField,
+  tableDatesText,
   tableLabel,
   TableJoinError,
   tableRecordKey,
@@ -71,6 +72,7 @@ import { partSource, useBlockRead } from "../../page-read";
 import {
   isEmptyValue,
   isZero,
+  usePdfLayout,
   usePrintMode,
   useReportEmpty,
 } from "../../print-mode";
@@ -129,6 +131,7 @@ function SplitTable({
   const print = usePrintMode();
   const preview = useContext(PreviewIdentity);
   const staticGrouped = preview !== undefined && splits.length > 0;
+  const pdf = usePdfLayout();
   const person = useQuery({ ...accountQueryReference, enabled: false });
   const brand = useQuery(brandQuery);
   const declared = columnsOf(inputs, filters.comparison !== null).filter(
@@ -176,11 +179,12 @@ function SplitTable({
     column.change !== undefined
       ? `${heading(column.change.of, index)} ${against(filters.compare)}`
       : (column.label ?? label(sortName(column, index)));
-  // What a limited column measures, for its heading's description.
+  // Explain the change threshold or the metric behind a display label.
   const about = (column: TableColumn) => {
     if (column.change?.min !== undefined)
       return `A percentage shows where the comparison period has at least ${column.change.min.toLocaleString()}.`;
-    if (column.where === undefined) return undefined;
+    if (column.kind !== "metric" || column.label === undefined)
+      return undefined;
     const metric = figureMetric(column.name);
     return figureAbout(
       descriptors?.[`${column.dataset ?? ""}.${metric}`]?.label ??
@@ -188,6 +192,11 @@ function SplitTable({
       column,
     );
   };
+  // The box says the full name itself, so it adds only what limits the figure.
+  const limit = (column: TableColumn) =>
+    column.kind === "metric" && column.where !== undefined
+      ? about(column)
+      : undefined;
   // The box gives the governed name, never the page's own heading, and the
   // first column explains the field it shows.
   const meaningOf = (column: TableColumn, index: number) => {
@@ -409,7 +418,11 @@ function SplitTable({
   const size = typeof inputs.page_size === "number" ? inputs.page_size : 50;
   const last = Math.max(0, Math.ceil(sorted.length / size) - 1);
   const current = Math.min(pageNumber, last);
-  const pageRows = sorted.slice(current * size, (current + 1) * size);
+  const rowCount =
+    selected.length === 1 ? "1 row" : `${String(selected.length)} rows`;
+  const pageCount = `Page ${String(current + 1)} of ${String(last + 1)} · ${rowCount}`;
+  const offset = current * size;
+  const pageRows = sorted.slice(offset, offset + size);
   const keys = (
     sort.startsWith("record:") || print !== null ? selected : pageRows
   ).map((row) => text(row[key]));
@@ -456,7 +469,7 @@ function SplitTable({
     print !== null
       ? byRecord
       : sort.startsWith("record:")
-        ? byRecord.slice(current * size, (current + 1) * size)
+        ? byRecord.slice(offset, offset + size)
         : pageRows;
   const actions =
     privateViewer === null
@@ -641,7 +654,7 @@ function SplitTable({
           <svg
             data-bar
             role="img"
-            aria-label={`${column.where === undefined ? label(column.name) : heading(column, index)}: ${formatted}`}
+            aria-label={`${heading(column, index)}: ${formatted}`}
             className={barWidth}
           >
             <rect width="100%" height="100%" className="fill-(--mb-border)" />
@@ -681,6 +694,28 @@ function SplitTable({
   // with `totals: rows`, over the rows the table read, whatever the search.
   // Only a metric column has one; a text or date metric's is empty.
   const { totals, totalsOf, totalsMissing } = answer.data;
+  const datesText = tableDatesText(inputs);
+  const dates =
+    datesText === undefined ? undefined : (
+      <p
+        className="text-meta text-ink-secondary max-sm:order-last max-sm:w-full"
+        data-table-dates
+      >
+        {datesText}
+      </p>
+    );
+  const missingTotalNote = totalsMissing !== undefined && (
+    <p className="text-meta text-ink-secondary" data-table-total-missing>
+      {totalsMissing}
+    </p>
+  );
+  const cappedNote = answer.data.capped && (
+    <p className="text-meta text-ink-secondary" data-table-capped>
+      The public demo shows {ANONYMOUS_TABLE_ROWS.toLocaleString()} of these
+      rows, and counts and search cover only those. Narrow the period or a
+      filter to see the rest.
+    </p>
+  );
   const total = (column: TableColumn, index: number) => {
     if (index === 0) return tableTotalLabel(totalsOf);
     if (column.change !== undefined)
@@ -710,9 +745,26 @@ function SplitTable({
       <span className="block text-right tabular-nums">{formatted}</span>
     );
   };
-  if (print !== null) {
-    // Left out of the page once its section is; its rows are not drawn.
-    if (declared.length > 1 && printed.length === 1) return null;
+  const rowPage = (row: TableRow) =>
+    typeof inputs.link === "string"
+      ? linkedPage(inputs.link, text(row[key]))
+      : null;
+  const rowLink = (path: string, value: ReactNode, card = false) => (
+    <Link
+      className={card ? `link ${LINK_CARD_TARGET}` : "link"}
+      to="/pages/$"
+      params={{ _splat: path }}
+      search={(previous) => otherPageSearch(previous)}
+    >
+      {value}
+    </Link>
+  );
+  const loadingRecords = records.some((record) => record.isLoading);
+  if (print !== null || pdf) {
+    // A statement can omit a section with no values. An ordinary PDF keeps
+    // the same columns, rows and record reads as its interactive table.
+    if (print !== null && declared.length > 1 && printed.length === 1)
+      return null;
     // A date reads on one line: a break at its hyphens would split it.
     const kept = (column: TableColumn) =>
       column.bar
@@ -731,7 +783,12 @@ function SplitTable({
             ? "print-nowrap"
             : undefined;
     const table = (
-      <table className="print-table" aria-label="Rows">
+      <table
+        className={
+          staticGrouped ? "print-table print:break-inside-avoid" : "print-table"
+        }
+        aria-label="Rows"
+      >
         <thead>
           <tr>
             {printed.map((column) => (
@@ -742,15 +799,23 @@ function SplitTable({
           </tr>
         </thead>
         <tbody>
-          {shown.map((row) => (
-            <tr key={text(row[key])}>
-              {printed.map((column) => (
-                <td key={column.name} className={kept(column)}>
-                  {cell(row, column, declared.indexOf(column))}
-                </td>
-              ))}
-            </tr>
-          ))}
+          {shown.map((row) => {
+            const path = print === null ? rowPage(row) : null;
+            return (
+              <tr key={text(row[key])}>
+                {printed.map((column, index) => {
+                  const value = cell(row, column, declared.indexOf(column));
+                  return (
+                    <td key={column.name} className={kept(column)}>
+                      {index === 0 && path !== null
+                        ? rowLink(path, value)
+                        : value}
+                    </td>
+                  );
+                })}
+              </tr>
+            );
+          })}
           {totals !== undefined && (
             <tr data-table-total className="font-semibold">
               {printed.map((column) => (
@@ -763,14 +828,21 @@ function SplitTable({
         </tbody>
       </table>
     );
-    return totalsMissing === undefined ? (
-      table
-    ) : (
+    return (
       <>
+        {print === null && missingTotalNote}
+        {print === null && cappedNote}
+        {dates}
         {table}
-        <p className="text-meta text-ink-secondary" data-table-total-missing>
-          {totalsMissing}
-        </p>
+        {print !== null && missingTotalNote}
+        {print === null && loadingRecords && <Loading what="row records" />}
+        {print === null && (
+          <p className="text-meta text-ink-muted tabular-nums">
+            {last === 0
+              ? rowCount
+              : `Rows ${String(offset + 1)}–${String(offset + shown.length)} of ${String(selected.length)}`}
+          </p>
+        )}
       </>
     );
   }
@@ -779,12 +851,7 @@ function SplitTable({
       ? ""
       : ` · ${String(declared.length - away)} of ${String(declared.length)} columns`;
   const view = (whole: boolean) => (
-    <div
-      className={
-        staticGrouped ? "space-y-3 print:break-inside-avoid" : "space-y-3"
-      }
-      ref={whole ? undefined : box}
-    >
+    <div className="space-y-3" ref={whole ? undefined : box}>
       {/* Slide notes read the CSV link even when the controls are hidden. */}
       <div
         className={
@@ -810,6 +877,7 @@ function SplitTable({
             </fieldset>
           </div>
         )}
+        {!staticGrouped && dates}
         {inputs.search === true && (
           <input
             className="field min-w-0"
@@ -838,18 +906,9 @@ function SplitTable({
           </div>
         )}
       </div>
-      {totalsMissing !== undefined && (
-        <p className="text-meta text-ink-secondary" data-table-total-missing>
-          {totalsMissing}
-        </p>
-      )}
-      {answer.data.capped && (
-        <p className="text-meta text-ink-secondary" data-table-capped>
-          The public demo shows {ANONYMOUS_TABLE_ROWS.toLocaleString()} of these
-          rows, and counts and search cover only those. Narrow the period or a
-          filter to see the rest.
-        </p>
-      )}
+      {staticGrouped && dates}
+      {missingTotalNote}
+      {cappedNote}
       {/* A table sorts by its headings, which a phone's cards hide. */}
       {!whole && !staticGrouped && (
         <label className="flex min-w-0 items-center gap-2 whitespace-nowrap sm:hidden">
@@ -898,7 +957,7 @@ function SplitTable({
             return {
               label: heading(column, index),
               card: meaning && (
-                <Explained alone meaning={meaning} note={about(column)}>
+                <Explained alone meaning={meaning} note={limit(column)}>
                   {heading(column, index)}
                 </Explained>
               ),
@@ -934,7 +993,7 @@ function SplitTable({
                       });
                     }}
                   >
-                    <Explained meaning={meaning} note={about(column)}>
+                    <Explained meaning={meaning} note={limit(column)}>
                       {heading(column, index)}
                     </Explained>
                   </button>
@@ -945,27 +1004,15 @@ function SplitTable({
         ]}
       >
         {shown.map((row) => {
-          const page =
-            typeof inputs.link === "string"
-              ? linkedPage(inputs.link, text(row[key]))
-              : null;
+          const page = rowPage(row);
           return (
             <DataRow
               key={text(row[key])}
               linked={page !== null}
               cells={declared.map((column, index) =>
-                index === 0 && page !== null ? (
-                  <Link
-                    className={`link ${LINK_CARD_TARGET}`}
-                    to="/pages/$"
-                    params={{ _splat: page }}
-                    search={(previous) => otherPageSearch(previous)}
-                  >
-                    {cell(row, column, index)}
-                  </Link>
-                ) : (
-                  cell(row, column, index)
-                ),
+                index === 0 && page !== null
+                  ? rowLink(page, cell(row, column, index), true)
+                  : cell(row, column, index),
               )}
               actions={
                 actions.length ? (
@@ -1000,13 +1047,11 @@ function SplitTable({
           />
         )}
       </DataTable>
-      {records.some((record) => record.isLoading) && (
-        <Loading what="row records" />
-      )}
+      {loadingRecords && <Loading what="row records" />}
       {/* One page needs no pager, only its count. */}
       {last === 0 ? (
         <p className="text-meta text-ink-muted tabular-nums">
-          {selected.length === 1 ? "1 row" : `${String(selected.length)} rows`}
+          {rowCount}
           {whole ? "" : columns}
         </p>
       ) : (
@@ -1027,7 +1072,7 @@ function SplitTable({
             </button>
           ))}
           <span className="ml-1 text-meta text-ink-muted tabular-nums">
-            Page {current + 1} of {last + 1} · {selected.length} rows
+            {pageCount}
             {whole ? "" : columns}
           </span>
         </div>

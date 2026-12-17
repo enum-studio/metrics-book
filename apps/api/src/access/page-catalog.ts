@@ -235,6 +235,7 @@ const inputs = z
           label: name.optional(),
           link: z.string().optional(),
           dataset: name.optional(),
+          dates: z.enum(["all", "rows"]).optional(),
         }),
       )
       .min(2)
@@ -247,6 +248,7 @@ const inputs = z
             name,
             metric.extend({
               bar: z.boolean().optional(),
+              follows_period: z.literal(true).optional(),
               label: heading.optional(),
               where: where.optional(),
               hide_when_all_zero: z.boolean().optional(),
@@ -593,6 +595,8 @@ const catalog = z
   .strictObject({
     shell,
     pages: z.array(page),
+    /** Compiled references for inferred figure labels, keyed by page path. */
+    figure_name_metrics: z.record(name, z.array(name)).optional(),
     actions: z.array(action),
     record_types: z.array(recordType),
     connections: z.array(connection),

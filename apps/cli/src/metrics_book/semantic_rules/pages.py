@@ -40,6 +40,7 @@ from metrics_book.project.map_places import (
 from metrics_book.project.metric_values import (
     SCHEMA,
     breakdown_field,
+    metric_date,
     read_metric_values,
     resolve,
 )
@@ -65,6 +66,7 @@ from metrics_book.semantic_rules.rules import (
     markdown_safety_sentences,
     markdown_tokens,
     metric_links,
+    metric_short_name,
 )
 from metrics_book.semantic_rules.table_breakdowns import TableBreakdowns
 from metrics_book.semantic_rules.terms import Document, invalid_yaml, read_document
@@ -194,6 +196,34 @@ def table_main(
         ),
         None,
     )
+
+
+# Blocks that show no figure of the page's period.
+PERIODLESS_BLOCKS = frozenset({"areas", "glossary", "naming", "prose", "records"})
+
+
+def table_column_periods(
+    inputs: Mapping[str, Any],
+    metric_datasets: Mapping[str, Collection[str]],
+    values: dict[str, Any],
+) -> list[tuple[int, str, bool]]:
+    """Each metric column's index, dataset and whether the metric has a date."""
+    return [
+        (at, dataset, metric_date(values, dataset, name) is not None)
+        for at, name, dataset in table_metrics(inputs, metric_datasets)
+    ]
+
+
+def table_dates(
+    main: str | None, columns: Sequence[tuple[int, str, bool]]
+) -> str | None:
+    """What the period leaves alone, using the first metric in each dataset."""
+    first: dict[str, bool] = {}
+    for _, dataset, dated in columns:
+        first.setdefault(dataset, dated)
+    if not any(first.values()):
+        return "all"
+    return None if main is None or first.get(main) else "rows"
 
 
 def shell_icons() -> list[str]:
@@ -617,8 +647,13 @@ def check_pages(
         fields = {f"{f.owner}.{f.name}": f for f in dimensions}
         # A name several datasets declare keeps every label it has.
         labels: dict[str, set[str]] = {}
-        for each in (f for b in blocks for f in b.fields if f.label):
-            labels.setdefault(each.name, set()).add(str(each.label))
+        for each in (f for b in blocks for f in b.fields):
+            short = each.kind == "metric" and metric_short_name(
+                each.description or "", conventions.metric_labels
+            )
+            labels.setdefault(each.name, set()).update(
+                str(said) for said in (each.label, short) if said
+            )
 
         def names(entry: Any) -> set[str]:
             """What a reader and a sort call an entry, compared without case."""
@@ -815,6 +850,7 @@ def check_pages(
         where: tuple[str | int, ...],
         inputs: dict[str, Any],
         scope: Sequence[str],
+        period_listed: bool,
     ) -> None:
         """A table at each of its splits, as a table of that split alone, and
         the rules of the list. One fault of every split is said once."""
@@ -830,7 +866,7 @@ def check_pages(
                 named = isinstance(inputs["rows"][k], dict)
                 at = {key: (*entry, key) for key in at}
                 at["rows"] = (*entry, "dimension") if named else entry
-            check_rows(document, where, table, at, scope)
+            check_rows(document, where, table, at, scope, period_listed)
             # Older plain tables retain their format. A selectable split or a
             # cross-period change needs every metric to group on its key.
             if splits or any(
@@ -972,6 +1008,7 @@ def check_pages(
         inputs: dict[str, Any],
         at: dict[str, tuple[str | int, ...]],
         scope: Sequence[str],
+        period_listed: bool,
     ) -> None:
         """A table of one dimension; `at` is where the page writes it."""
         rows = inputs["rows"]
@@ -1035,6 +1072,19 @@ def check_pages(
                 at,
             )
         )
+        if period_listed and (dated_by := planner_facts().values):
+            found.extend(
+                table_period_problems(
+                    document,
+                    where,
+                    inputs,
+                    table_main(inputs, row_datasets, blocks, metric_datasets),
+                    blocks,
+                    metric_datasets,
+                    dated_by,
+                    rows_at=at["rows"] if at["rows"] != (*where, "rows") else None,
+                )
+            )
         if "link" in inputs:
             link = inputs["link"]
             reference(
@@ -1521,6 +1571,7 @@ def check_pages(
         # A template contribution is checked in the project mb init supplies.
         declared_filters.extend(load_shell(ASSETS / "project")["filters"])
     filters = {entry["name"] for entry in declared_filters}
+    period_filters = {e["name"] for e in declared_filters if e.get("kind") == "period"}
     filter_dimensions = {
         entry["name"]: entry["dimension"]
         for entry in declared_filters
@@ -2047,7 +2098,13 @@ def check_pages(
                 if name == "profit_and_loss":
                     check_statement(document, where, inputs)
                 if name == "table":
-                    check_table(document, where, inputs, scope)
+                    check_table(
+                        document,
+                        where,
+                        inputs,
+                        scope,
+                        bool(period_filters.intersection(shown)),
+                    )
     if shell:
         found.extend(book_problems(root, shell, documents, blocks))
         found.extend(
@@ -2405,6 +2462,75 @@ def table_problems(
             "or declare them in " + ", ".join(sorted(row_datasets)),
         )
     return found
+
+
+def table_period_problems(
+    document: Document,
+    where: tuple[str | int, ...],
+    inputs: dict[str, Any],
+    main: str | None,
+    blocks: Sequence[AmlBlock],
+    metric_datasets: Mapping[str, Collection[str]],
+    values: dict[str, Any],
+    *,
+    rows_at: tuple[str | int, ...] | None = None,
+) -> list[Problem]:
+    """A table on a page with a Period filter that its rows do not follow, and
+    a `period: false` that says so of a table whose rows do."""
+    dates = table_dates(main, table_column_periods(inputs, metric_datasets, values))
+    meant = inputs.get("period") is False
+    if meant is (dates is not None):
+        return []
+    if meant:
+        at: tuple[str | int, ...] = (*where, "period")
+        value, severity = "false", "error"
+        rule = (
+            "period: false is for a table whose rows the page's period cannot "
+            f"narrow; this one's rows follow it through its first metric of {main}"
+        )
+        suggestion = "Remove period: false"
+    else:
+        at, severity = rows_at or where, "warning"
+        value = main or str(inputs["rows"])
+        rule = (
+            "A table's rows follow the page's period through the first metric of "
+            f"its main dataset; this table lists {inputs['rows']} of every date"
+        )
+        dated = next(
+            (
+                field.name
+                for block in blocks
+                if block.kind == "dataset" and block.name == main
+                for field in block.fields
+                if field.kind == "metric"
+                and not field.hidden
+                and metric_date(values, block.name, field.name) is not None
+            ),
+            None,
+        )
+        suggestion = (
+            (
+                f"Add a metric of {main} to columns before its other metrics, "
+                f"such as {dated}"
+                if dated is not None
+                else f"Set datasets.{main}.date in semantic/metric_values.yml and "
+                f"add a metric of {main} to columns"
+                if main is not None
+                else "Add a metric to columns from a dataset that holds the rows"
+            )
+            + ", take period out of the page's filters, or write period: false "
+            "on a table meant to list every date"
+        )
+    return [
+        replace(
+            document.problem(at, rule),
+            code=codes.PAGES_TABLE_PERIOD,
+            value=value,
+            rule=rule,
+            suggestion=suggestion,
+            severity=severity,
+        )
+    ]
 
 
 def book_problems(

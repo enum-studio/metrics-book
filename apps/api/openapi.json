@@ -2839,6 +2839,9 @@
                     "share": {
                       "type": ["number", "null"]
                     },
+                    "short_name": {
+                      "type": "string"
+                    },
                     "sign": {
                       "anyOf": [
                         {
@@ -2916,6 +2919,9 @@
             "required": ["from", "to", "comparison_from", "comparison_to"],
             "type": "object"
           },
+          "short_name": {
+            "type": "string"
+          },
           "truncated": {
             "type": "boolean"
           }
@@ -2976,6 +2982,9 @@
                     },
                     "reason": {
                       "type": ["string", "null"]
+                    },
+                    "short_name": {
+                      "type": "string"
                     },
                     "visible": {
                       "const": true,
@@ -3040,6 +3049,9 @@
           "sentence": {
             "type": ["string", "null"]
           },
+          "short_name": {
+            "type": "string"
+          },
           "terms": {
             "items": {
               "anyOf": [
@@ -3063,6 +3075,9 @@
                     },
                     "prior": {
                       "type": ["string", "null"]
+                    },
+                    "short_name": {
+                      "type": "string"
                     },
                     "visible": {
                       "const": true,
@@ -20223,6 +20238,9 @@
                                   "type": ["string", "null"]
                                 },
                                 "name": {
+                                  "type": "string"
+                                },
+                                "short_name": {
                                   "type": "string"
                                 },
                                 "summary": {
