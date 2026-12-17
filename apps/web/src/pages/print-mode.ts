@@ -21,6 +21,10 @@ export type PrintState = {
 export const PrintMode = createContext<PrintState | null>(null);
 export const usePrintMode = () => use(PrintMode);
 
+/** Paper layout for every PDF, independent of statement-specific row selection. */
+export const PdfLayout = createContext(false);
+export const usePdfLayout = () => use(PdfLayout);
+
 /** A block with nothing to print says so; its section is left out when every block in it does. */
 export function useReportEmpty(place: string | undefined, empty: boolean) {
   const print = usePrintMode();
