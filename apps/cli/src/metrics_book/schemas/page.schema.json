@@ -1254,7 +1254,7 @@
           },
           "minItems": 1,
           "maxItems": 30,
-          "description": "The places this map shows in street detail, each name once; the map opens on the first. The map_tiles job fetches their OpenStreetMap tiles and the app serves them.",
+          "description": "The places this map shows in street detail, each name once; the map opens on the first unless opens says everywhere. The map_tiles job fetches their OpenStreetMap tiles and the app serves them.",
           "examples": [
             [
               {
@@ -1278,6 +1278,10 @@
             ]
           ]
         },
+        "opens": {
+          "enum": ["everywhere"],
+          "description": "Open a map with places on all its points instead of the first place. The reader still picks a place."
+        },
         "link": {
           "type": "string",
           "minLength": 1,
@@ -1293,6 +1297,7 @@
         }
       },
       "required": ["points", "latitude", "longitude", "metrics"],
+      "dependentRequired": { "opens": ["places"] },
       "description": "Points on a world basemap, sized and coloured by a governed metric under the page filters, with the points in view listed beside it. The basemap is Natural Earth's countries at 1:50m, bundled with the app: no street-level detail.",
       "examples": [
         {

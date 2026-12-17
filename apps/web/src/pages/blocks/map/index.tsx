@@ -6,8 +6,15 @@ import {
   type MapView,
 } from "@metrics-book/charts/page-queries";
 import { useQuery } from "@tanstack/react-query";
-import { Link, useNavigate } from "@tanstack/react-router";
-import { lazy, Suspense, useCallback, useMemo, useState } from "react";
+import { Link, useLocation, useNavigate } from "@tanstack/react-router";
+import {
+  lazy,
+  Suspense,
+  useCallback,
+  useContext,
+  useMemo,
+  useState,
+} from "react";
 import type { MapRoam } from "../../../charts/map";
 import {
   categoryNames,
@@ -23,9 +30,10 @@ import { brandQuery } from "../../../shell/brand";
 import { Explained } from "../../../shell/explained";
 import { Loading } from "../../../shell/states";
 import { readable } from "../../../shell/text";
-import { otherPageSearch } from "../../../url-state";
+import { otherPageSearch, pagesSearch } from "../../../url-state";
 import { trendComparisonName } from "../../filters";
 import { useMeanings } from "../../meanings";
+import { PreviewIdentity } from "../../preview-context";
 import { partSource, useBlockRead } from "../../page-read";
 import {
   usePageMetricRead,
@@ -36,8 +44,10 @@ import { MetricSelect } from "../metric-select";
 import { usePageDefinition } from "../records/data";
 import { BlockEmpty, BlockFailure } from "../state";
 import { metricRefs, type BlockProps } from "../types";
+import type { CityProps } from "./city";
 import { mapQuery, type MapAnswer } from "./data";
-import { mapPlaces } from "./place";
+import { EVERYWHERE, MAP_PLACE, mapPlaces, shownPlace } from "./place";
+import { PlacePicker } from "./place-picker";
 import { mapNotes, pointPage, valueText } from "./point";
 import { drawsStreets, streetsQuery } from "./streets";
 
@@ -74,6 +84,7 @@ function PointName({ link, point }: { link: unknown; point: MapPoint }) {
 function PointList({
   points,
   capped,
+  still,
   link,
   metric,
   text,
@@ -81,6 +92,7 @@ function PointList({
   points: readonly MapPoint[];
   /** The answer was cut at the cap, so there are more points than these. */
   capped: boolean;
+  still: boolean;
   link: unknown;
   metric: string;
   text: (value: MapPoint["value"]) => string;
@@ -130,7 +142,7 @@ function PointList({
           </ol>
         </>
       )}
-      {points.length > LIST_POINTS && (
+      {!still && points.length > LIST_POINTS && (
         <button
           type="button"
           className="mb-button self-start"
@@ -156,6 +168,32 @@ function PointList({
 export default function MapBlock(props: BlockProps) {
   const { inputs } = props;
   const places = useMemo(() => mapPlaces(inputs), [inputs]);
+  // A renderer without streets still opens on the place in the address.
+  const address = useLocation({
+    select: ({ search }) => pagesSearch({ ...search })[MAP_PLACE],
+  });
+  const asked = typeof address === "string" ? address : undefined;
+  // Another map on the page shares the address: a place of its own moves only it.
+  const [mine, setMine] = useState(asked);
+  if (
+    mine !== asked &&
+    (asked === undefined ||
+      asked === EVERYWHERE ||
+      places.some(({ name }) => name === asked))
+  )
+    setMine(asked);
+  const navigate = useNavigate();
+  const onPlace = (name: string) => {
+    void navigate({
+      to: ".",
+      replace: true,
+      resetScroll: false,
+      search: (previous: Record<string, unknown>) => ({
+        ...previous,
+        [MAP_PLACE]: name,
+      }),
+    });
+  };
   const [able, setAble] = useState(() => places.length > 0 && drawsStreets());
   const streets = useQuery({ ...streetsQuery, enabled: able });
   // One object per extract: the map is made again for another.
@@ -167,7 +205,9 @@ export default function MapBlock(props: BlockProps) {
   }, [streets.data]);
   const views = useMemo(() => mapViews(inputs), [inputs]);
   if (!able || (streets.data !== undefined && tiles === undefined))
-    return <PlainMap {...props} />;
+    return (
+      <PlainMap {...props} places={places} asked={mine} onPlace={onPlace} />
+    );
   const waiting = (
     // A page is not settled, so not exported, while its map's code loads.
     <div data-custom-settled="pending">
@@ -182,6 +222,8 @@ export default function MapBlock(props: BlockProps) {
         filters={props.filters}
         parameter={props.parameter}
         places={places}
+        asked={mine}
+        onPlace={onPlace}
         tiles={tiles}
         views={views}
         onUnable={() => {
@@ -198,8 +240,11 @@ export default function MapBlock(props: BlockProps) {
  * metric, or the category, and the view; a map that compares draws the
  * comparison period beside the current one.
  */
-function PlainMap(props: BlockProps) {
-  const { inputs, filters, parameter } = props;
+function PlainMap(
+  props: BlockProps & Pick<CityProps, "places" | "asked" | "onPlace">,
+) {
+  const { inputs, filters, parameter, places, asked, onPlace } = props;
+  const still = useContext(PreviewIdentity) !== undefined;
   const metrics = metricRefs(inputs.metrics);
   const views = mapViews(inputs);
   const category = typeof inputs.category === "string";
@@ -267,16 +312,24 @@ function PlainMap(props: BlockProps) {
   // They also share one colour for each category.
   const named = useNamedPoints(answer?.points, inputs);
   const namedOther = useNamedPoints(other?.points, inputs);
-  const { fit, scale, categories } = useMemo(() => {
+  const { fit, scale, categories, counts, place } = useMemo(() => {
     const everyPoint = [answer, other].flatMap(
       (each: MapAnswer | undefined) => each?.points ?? [],
     );
+    const { counts, place } = shownPlace(
+      places,
+      answer?.points ?? [],
+      asked,
+      inputs.opens === EVERYWHERE,
+    );
     return {
-      fit: fitBounds(everyPoint),
+      counts,
+      place,
+      fit: place?.bounds ?? fitBounds(everyPoint),
       scale: valueRange(everyPoint),
       categories: categoryNames(everyPoint),
     };
-  }, [answer, other]);
+  }, [answer, other, places, asked, inputs.opens]);
   const fitKey = JSON.stringify(fit);
   const roam = roamed?.fit === fitKey ? roamed.roam : null;
   const onRoam = useCallback(
@@ -312,7 +365,7 @@ function PlainMap(props: BlockProps) {
   const csv =
     typeof inputs.csv === "boolean" ? inputs.csv : (page?.csv ?? true);
   const colour = choice === "category" ? "category" : "value";
-  const inView = pointsInView(named, bounds);
+  const inView = pointsInView(named, bounds ?? place?.bounds ?? null);
   const choices = [
     ...metrics.map((each, at) => ({
       value: String(at),
@@ -355,8 +408,22 @@ function PlainMap(props: BlockProps) {
   const wide = props.width === "full";
   return (
     <div className="flex min-w-0 flex-col gap-3" data-map>
-      <div className="flex flex-wrap items-center gap-3">
-        {choices.length > 1 && (
+      <div className="flex flex-wrap items-center gap-3 empty:hidden">
+        {places.length > 0 &&
+          (still ? (
+            <p className="text-meta font-medium text-ink">
+              {place?.name ?? "Everywhere"}
+            </p>
+          ) : (
+            <PlacePicker
+              places={places}
+              counts={counts}
+              hasPoints={answer.points.length > 0}
+              value={place?.name ?? EVERYWHERE}
+              onPlace={onPlace}
+            />
+          ))}
+        {!still && choices.length > 1 && (
           // A metric's name is long, so on a phone the choice is a select
           // rather than a row that scrolls out of sight.
           <MetricSelect
@@ -376,7 +443,7 @@ function PlainMap(props: BlockProps) {
             ))}
           </MetricSelect>
         )}
-        {choices.length > 1 && choices.length <= 3 && (
+        {!still && choices.length > 1 && choices.length <= 3 && (
           <div
             role="group"
             aria-label="Show"
@@ -396,7 +463,7 @@ function PlainMap(props: BlockProps) {
             ))}
           </div>
         )}
-        {views.length > 1 && (
+        {!still && views.length > 1 && (
           <div
             role="group"
             aria-label="View"
@@ -416,7 +483,7 @@ function PlainMap(props: BlockProps) {
             ))}
           </div>
         )}
-        {csv && answer.csv !== null && answer.points.length > 0 && (
+        {!still && csv && answer.csv !== null && answer.points.length > 0 && (
           <DownloadCsv csv={answer.csv} />
         )}
       </div>
@@ -474,7 +541,8 @@ function PlainMap(props: BlockProps) {
           <PointList
             points={inView}
             capped={answer.capped}
-            link={inputs.link}
+            still={still}
+            link={still ? undefined : inputs.link}
             metric={answer.label}
             text={text}
           />

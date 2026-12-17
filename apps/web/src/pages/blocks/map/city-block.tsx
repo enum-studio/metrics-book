@@ -6,7 +6,6 @@ import {
 } from "@metrics-book/charts";
 import { mapMetricPlanned, partNames } from "@metrics-book/charts/page-queries";
 import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useLocation, useNavigate } from "@tanstack/react-router";
 import {
   Suspense,
   useCallback,
@@ -29,7 +28,6 @@ import { useChartTheme } from "../../../charts/theme";
 import { brandQuery } from "../../../shell/brand";
 import { Loading } from "../../../shell/states";
 import { readable } from "../../../shell/text";
-import { pagesSearch } from "../../../url-state";
 import { useMeanings } from "../../meanings";
 import { partSource, useBlockRead } from "../../page-read";
 import { PreviewIdentity } from "../../preview-context";
@@ -45,7 +43,7 @@ import { metricRefs, type BlockProps } from "../types";
 import { City, type CityProps, type PointChange } from "./city";
 import { mapPhotos, mapQuery, type MapAnswer } from "./data";
 import { mapNotes, pointPage, valueText } from "./point";
-import { MAP_PLACE, type Place } from "./place";
+import { EVERYWHERE } from "./place";
 import type { Photos } from "./photo";
 import { PointPages } from "./point-pages";
 
@@ -110,13 +108,16 @@ export default function CityBlock({
   filters,
   parameter,
   places,
+  asked,
+  onPlace,
   tiles,
   views,
   onUnable,
 }: Pick<BlockProps, "inputs" | "filters" | "parameter"> &
-  Pick<CityProps, "tiles" | "views" | "onUnable"> & {
-    places: readonly Place[];
-  }) {
+  Pick<
+    CityProps,
+    "tiles" | "views" | "onUnable" | "places" | "asked" | "onPlace"
+  >) {
   const metrics = useMemo(() => metricRefs(inputs.metrics), [inputs.metrics]);
   const [index, setIndex] = useState(0);
   const [filtering, setFiltering] = useState(false);
@@ -131,10 +132,6 @@ export default function CityBlock({
   const brand = useQuery(brandQuery).data;
   const theme = useChartTheme();
   const client = useQueryClient();
-  const navigate = useNavigate();
-  const asked = useLocation({
-    select: ({ search }) => pagesSearch({ ...search })[MAP_PLACE],
-  });
   const anonymous = scope === "anonymous";
   const compared = inputs.compare === true && filters.comparison !== null;
   const period = (at: number, which: "current" | "comparison") => {
@@ -309,18 +306,9 @@ export default function CityBlock({
     <City
       tiles={tiles}
       places={places}
-      asked={typeof asked === "string" ? asked : undefined}
-      onPlace={(name) => {
-        void navigate({
-          to: ".",
-          replace: true,
-          resetScroll: false,
-          search: (previous: Record<string, unknown>) => ({
-            ...previous,
-            [MAP_PLACE]: name,
-          }),
-        });
-      }}
+      asked={asked}
+      opensEverywhere={inputs.opens === EVERYWHERE}
+      onPlace={onPlace}
       points={points}
       capped={held.now.capped}
       categories={categories}

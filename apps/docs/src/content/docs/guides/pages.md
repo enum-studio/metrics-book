@@ -387,7 +387,7 @@ List the places the map is about in `places`, and the map shows their streets, w
         bounds: {west: -8.70, south: 41.12, east: -8.55, north: 41.19}
 ```
 
-The map opens on the first place, and a picker flies to the others. When the page's filters leave the open place empty, the map moves to where the points are. The chosen place is kept in the page's address, and a PDF or PowerPoint opens on it.
+The map opens on the first place, and a picker flies to the others. Set `opens: everywhere` to open on every point instead, such as when the page asks where something goes wrong; streets still show once the reader picks a place. When the page's filters leave the open place empty, the map moves to where the points are. The chosen place is kept in the page's address, and a PDF or PowerPoint opens on it.
 
 The heatmap goes from yellow through orange to red. Red is the busiest area of the whole map at the zoom you are at, also when that area is off the screen, and every other area is coloured against it. An area grows warmer with the values in it and with how many points stand close together. A point weighs the square root of its value, so one very large point does not hide the rest. Under a metric without numbers the heat stays faint.
 
@@ -451,7 +451,7 @@ Dry-run applies server authorization and input checks and writes a dry-run audit
 
 ## Build a custom HTML report
 
-An HTML app is a data app in one HTML file under `semantic/apps/`, built with anfra's Data App SDK. It reads metrics, and [saves or opens only what it declares](#save-and-open-from-an-html-app). [Data apps](/docs/features/data-apps/) compares it with a page. List it in the nearest `_meta.yaml` with its name, order, audience and owner. Add a nonempty description in the HTML head. Use `mb help reports` for the SDK, metadata and palette rules, then run `mb fmt` and `mb check`. The check compiles the report's declared queries and filters. After deployment, `mb reports list --json` lists reports your credential can see. `mb reports preview PATH --theme dark --out report.png --json` downloads a stored PNG for an eligible audience role. Use the report path including `.html`. See [report interactions](/docs/concepts/report-interactions/).
+An HTML app is a data app in one HTML file under `semantic/apps/`, built with anfra's Data App SDK. It reads metrics, and [saves or opens only what it declares](#save-and-open-from-an-html-app). [Data apps](/docs/features/data-apps/) compares it with a page. It fills the window beside the menu, under one slim bar with its title; the (?) beside the title opens its description, audience, owner, source file and metrics. List it in the nearest `_meta.yaml` with its name, order, audience and owner. Add a nonempty description in the HTML head. Use `mb help reports` for the SDK, metadata and palette rules, then run `mb fmt` and `mb check`. The check compiles the report's declared queries and filters. After deployment, `mb reports list --json` lists reports your credential can see. `mb reports preview PATH --theme dark --out report.png --json` downloads a stored PNG for an eligible audience role. Use the report path including `.html`. See [report interactions](/docs/concepts/report-interactions/).
 
 ### Save and open from an HTML app
 
