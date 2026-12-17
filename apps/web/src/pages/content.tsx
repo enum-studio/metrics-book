@@ -677,6 +677,7 @@ function PageBody({
                   : [`Currency: ${filters.currency}`]),
               ].join("; ")}
             </span>
+            {dashboard && !fill && controls}
             <header
               data-dashboard-heading={dashboard && !fill ? "" : undefined}
               className={
@@ -705,7 +706,7 @@ function PageBody({
               {fill && controls}
             </header>
             {!fill && tabs}
-            {!fill && controls}
+            {!dashboard && controls}
             {waiting}
             {waiting === undefined && selectedSections.length === 0 && (
               <EmptyState title="This page has no sections">

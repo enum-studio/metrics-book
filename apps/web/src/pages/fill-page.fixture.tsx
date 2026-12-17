@@ -122,6 +122,21 @@ const PAGE: Page = {
       },
     },
   }),
+  ...(CASE === "box" && {
+    data_freshness: {
+      complete: true,
+      transformed_at: null,
+      inputs: [
+        {
+          node_id: "dlt_source:shop.orders",
+          label: "Orders",
+          loaded_at: "2026-11-24T10:00:00Z",
+          source_updated_at: "2026-11-24T09:30:00Z",
+          behind: false,
+        },
+      ],
+    },
+  }),
   filters: CASE === "bare" ? [] : ["period", "compare", "country"],
   ...(CASE === "needed" && {
     filter_definitions: SHELL.filters.map((filter) =>

@@ -284,18 +284,14 @@ it("shows the family's title, the page's own lede behind its (?) and a tab per p
     ["By market", "/pages/management/profit/by-market", "page"],
     ["Margin bridge", "/pages/management/profit/margin-bridge", null],
   ]);
-  // The tabs sit under the header, before the filter bar.
-  const fieldset = main?.querySelector("fieldset");
-  expect(
-    tabs !== null &&
-      tabs !== undefined &&
-      fieldset !== null &&
-      fieldset !== undefined &&
-      Boolean(
-        tabs.compareDocumentPosition(fieldset) &
-        Node.DOCUMENT_POSITION_FOLLOWING,
-      ),
-  ).toBe(true);
+  const parts = main?.querySelectorAll(
+    "[data-dashboard-filters], h1, nav[aria-label='Pages in Profit']",
+  );
+  expect([...(parts ?? [])].map((part) => part.tagName)).toEqual([
+    "FIELDSET",
+    "H1",
+    "NAV",
+  ]);
 });
 
 it("keeps an entity page's key and the filters on every tab", async () => {
