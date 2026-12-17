@@ -294,14 +294,14 @@ export const pagesSearch = (
 };
 
 /**
- * The page filters a link to another page carries. A chart's own choices
- * (`trend.net_sales.grain`) name a chart of the page they were made on, so
- * they stay there.
+ * The page filters a link to another page carries. A block's own choices
+ * (`trend.net_sales.grain`, `table.orders.country.by`) name a block of the
+ * page they were made on, so they stay there.
  */
 export const otherPageSearch = (search: Record<string, unknown>) =>
   Object.fromEntries(
     Object.entries(pagesSearch(search)).filter(
-      ([key]) => !key.startsWith("trend."),
+      ([key]) => !/^(?:trend|table)\./u.test(key),
     ),
   );
 

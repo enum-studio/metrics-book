@@ -14,7 +14,7 @@ import { and, eq, gt, sql } from "drizzle-orm";
 import {
   pageFilters,
   trendRanges,
-  withTrendGrains,
+  withBlockChoices,
   type Range,
 } from "@metrics-book/charts/page-filters";
 import { pageExport } from "../db/schema.js";
@@ -26,7 +26,7 @@ import { pageExportPeriods } from "./page-export-periods.js";
 import { withHeaderMetrics } from "./page-metric-names.js";
 import { recordDatasets } from "./records.js";
 import {
-  blockVisible,
+  blockInView,
   pageAlertNames,
   pageDatasets,
   pageRecordScopes,
@@ -40,7 +40,7 @@ import type { createPageService } from "./pages.js";
 import type { createPageMarkdown } from "./page-markdown.js";
 import { linked } from "./links.js";
 import { refuseOpenFilters } from "./needed-filters.js";
-import { refuseTrendGrains, renderedTrendGrains } from "./trend-grains.js";
+import { refuseBlockChoices, renderedBlockChoices } from "./block-choices.js";
 import type { Ui } from "./ui.js";
 import { ServiceError, unavailable, notFound } from "./query.js";
 import {
@@ -49,6 +49,14 @@ import {
   StoredMaskingChanged,
 } from "./query-masking.js";
 import type { MaskingAudit } from "../access/policy-tags.js";
+
+/** The datasets the selected block actually reads. A split button is metadata. */
+const readDatasets = (block: Parameters<typeof blockInView>[0]) => {
+  if (!block.table?.splits || block.table.code) return pageDatasets(block);
+  const selected = { ...block.table };
+  delete selected.splits;
+  return pageDatasets({ ...block, table: selected });
+};
 
 export type ExportInput = {
   format: "present" | "markdown" | "pdf" | "pptx";
@@ -463,12 +471,12 @@ export function createPageExports(deps: {
         {
           today: referenceDate,
           weekStarts: deps.weekStarts ?? "monday",
-          shown: page.filters,
+          shown: answer.filters,
         },
       );
       // Before any block is left out, so each trend keeps its name.
-      refuseTrendGrains(answer.sections, input.filters ?? {}, applied);
-      answer.sections = withTrendGrains(answer.sections, input.filters ?? {});
+      refuseBlockChoices(answer.sections, input.filters ?? {}, applied);
+      answer.sections = withBlockChoices(answer.sections, input.filters ?? {});
       const allowed = new Set(
         await visibleDatasets(
           deps.authorizer,
@@ -483,7 +491,7 @@ export function createPageExports(deps: {
           const inputs = Object.values(block)[0];
           return (
             (inputs?.exports ?? page.exports).includes(input.format) &&
-            pageDatasets(block).every((dataset) => allowed.has(dataset))
+            readDatasets(block).every((dataset) => allowed.has(dataset))
           );
         });
         return blocks.length ? [{ ...section, blocks }] : [];
@@ -539,7 +547,7 @@ export function createPageExports(deps: {
           ...new Set([
             ...pageDatasets(answer.header),
             ...answer.sections.flatMap((section) =>
-              section.blocks.flatMap(pageDatasets),
+              section.blocks.flatMap(readDatasets),
             ),
           ]),
         ];
@@ -728,18 +736,23 @@ export function createPageExports(deps: {
           catalog_datasets: catalogDatasets,
           reference_date: referenceDate,
         });
-        // What visibleDatasets answers the renderer under this export.
+        // Match the page's projection. A source pinned for records alone
+        // cannot supply another split or change the renderer's choice key.
         const rendered = {
           described: new Set(catalogDatasets),
-          queried: new Set([
-            ...queryDatasets,
-            ...[...recordSources.values()].flat(),
-          ]),
+          queried: new Set(queryDatasets),
         };
-        const filters = renderedTrendGrains(
+        const filters = renderedBlockChoices(
           sections,
           input.filters ?? {},
-          (block) => blockVisible(block, rendered.described, rendered.queried),
+          (block, key, place) =>
+            blockInView(
+              block,
+              rendered.described,
+              rendered.queried,
+              key,
+              place,
+            ),
         );
         const id = randomUUID();
         await drizzle(deps.pool).transaction(async (transaction) => {

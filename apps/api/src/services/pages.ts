@@ -1,5 +1,15 @@
 import type { ValueNames } from "@metrics-book/charts";
-import { segmentKey } from "@metrics-book/charts/page-filters";
+import {
+  segmentKey,
+  tableSplitKeys,
+  tableSplitsOf,
+  withTableSplit,
+} from "@metrics-book/charts/page-filters";
+import {
+  columnsOf,
+  tableDataset,
+  tableSortColumn,
+} from "@metrics-book/charts/page-queries";
 import type { Pool } from "pg";
 import type { z } from "zod";
 import type { AccessResource, Authorizer } from "../access/authorize.js";
@@ -35,7 +45,11 @@ import {
   type PageNames,
   withHeaderMetrics,
 } from "./page-metric-names.js";
-import { readableFigures, wholeFigures } from "./page-figures.js";
+import {
+  readableFigures,
+  visibleTableDates,
+  wholeFigures,
+} from "./page-figures.js";
 import { createPlacementReader } from "./query-masking.js";
 import { withParameter } from "./page-export-scope.js";
 import { readableValueNames } from "./value-names.js";
@@ -224,6 +238,86 @@ export const blockVisible = (
       ),
   );
 
+type Block = CatalogPage["sections"][number]["blocks"][number];
+
+/**
+ * A table as this reader may have it: without the metric columns of a dataset
+ * they may not read, and without the splits whose own dataset they may not,
+ * so neither the answer nor any export says they exist. The dataset that
+ * decides the rows must be queryable. A table with no usable split or
+ * no remaining declared metric is omitted. A script's table reads what its code names, so it is
+ * never cut.
+ */
+export function tableInView(
+  block: Block,
+  datasets: ReadonlySet<string>,
+  queryable: ReadonlySet<string>,
+): Block | undefined {
+  const { table } = block;
+  if (table === undefined || table.code !== undefined) return block;
+  const open = (name: string) => datasets.has(name) && queryable.has(name);
+  const splits = tableSplitsOf(table);
+  const offered = splits.filter((split) => {
+    const dataset = tableDataset(withTableSplit(table, split.rows));
+    return dataset !== undefined && open(dataset);
+  });
+  const [first] = offered;
+  if (splits.length > 0 && first === undefined) return undefined;
+  const opened =
+    first === undefined ? table : withTableSplit(table, first.rows);
+  const main = tableDataset(opened);
+  if (main !== undefined && !open(main)) return undefined;
+  const columns = Array.isArray(opened.columns) ? opened.columns : [];
+  const closed = (column: (typeof columns)[number]) =>
+    typeof column !== "string" && "metric" in column && !open(column.dataset);
+  const gone = columns.filter(closed);
+  if (gone.length === 0 && offered.length === splits.length) return block;
+  const kept = columns.filter((column) => !closed(column));
+  if (
+    gone.length > 0 &&
+    !kept.some((column) => typeof column !== "string" && "metric" in column)
+  )
+    return undefined;
+  const { sort, direction, ...rest } = opened;
+  // A table sorted by a column that is gone opens in its usual order.
+  const sorts =
+    tableSortColumn(columnsOf({ columns: gone }), sort) === undefined;
+  return {
+    ...block,
+    table: visibleTableDates(opened, {
+      ...rest,
+      ...(sorts && sort !== undefined && { sort }),
+      ...(sorts && direction !== undefined && { direction }),
+      ...(Array.isArray(opened.columns) && { columns: kept }),
+      // With one split left there is nothing to choose, and its rows are its own.
+      ...(splits.length > 0 && { splits: [...offered] }),
+    }),
+  };
+}
+
+/** Keep a table's address when neighbours disappear. A closed first split
+ * must never be named in a visible key. */
+export function blockInView(
+  block: Block,
+  datasets: ReadonlySet<string>,
+  queryable: ReadonlySet<string>,
+  key: string | undefined,
+  place: string,
+): Block | undefined {
+  const shown = tableInView(block, datasets, queryable);
+  if (shown === undefined || !blockVisible(shown, datasets, queryable))
+    return undefined;
+  const [first] = tableSplitsOf(shown.table);
+  if (key === undefined || first === undefined || shown.table === undefined)
+    return shown;
+  const [original] = tableSplitsOf(block.table);
+  const stable =
+    original?.rows === first.rows
+      ? key
+      : `table.${"split_key" in (block.table ?? {}) ? "print." : ""}${place}.by`;
+  return { ...shown, table: { ...shown.table, split_key: stable } };
+}
+
 /**
  * An entity page's header as this reader may have it: none when they may not
  * query the dataset its dimensions are read from, as a block over it is left
@@ -249,15 +343,19 @@ const sectionsInView = (
   sections: CatalogPage["sections"],
   datasets: ReadonlySet<string>,
   queryable: ReadonlySet<string>,
-) =>
-  sections.flatMap((section) => {
-    const blocks = section.blocks.filter((block) =>
-      blockVisible(block, datasets, queryable),
-    );
+) => {
+  const keys = tableSplitKeys(sections);
+  return sections.flatMap((section, at) => {
+    const blocks = section.blocks.flatMap((block, index) => {
+      const place = `${String(at)}.${String(index)}`;
+      const shown = blockInView(block, datasets, queryable, keys[place], place);
+      return shown === undefined ? [] : [shown];
+    });
     return blocks.length === 0 && section.blocks.length > 0
       ? []
       : [{ ...section, blocks }];
   });
+};
 
 /**
  * The sections without a block that names a dataset the person may not
@@ -280,6 +378,38 @@ export const visibleSections = (
       ),
     ),
   }));
+
+/** Match the catalog's period rule after a reader loses dated columns.
+ * Keep controls when another visible block or grouping still uses them. */
+function allDates(
+  sections: CatalogPage["sections"],
+  header: CatalogPage["header"],
+) {
+  let own = false;
+  for (const fact of header?.facts ?? []) {
+    if (!("metric" in fact)) continue;
+    // Keep an older catalog's controls if it has no per-fact dates.
+    if (fact.follows_period !== false) return false;
+    own = true;
+  }
+  for (const { blocks } of sections)
+    for (const block of blocks)
+      for (const [kind, inputs] of Object.entries(block)) {
+        const drawn = inputs.draw !== undefined || inputs.code !== undefined;
+        if (!drawn && ["glossary", "naming", "prose", "records"].includes(kind))
+          continue;
+        if (
+          kind === "table"
+            ? inputs.dates !== "all" ||
+              drawn ||
+              tableSplitsOf(inputs).some(({ dates }) => dates !== "all")
+            : inputs.period !== false
+        )
+          return false;
+        own = true;
+      }
+  return own;
+}
 
 /** Every metric the sections name, in any block, at most 64. */
 function pageMetricNames(sections: CatalogPage["sections"]) {
@@ -676,6 +806,7 @@ export function createPageService({
           kind === "compare",
       )
       .map((filter) => {
+        if (!page.filters.includes(filter.name)) return filter;
         const option = page.filter_options?.[filter.name];
         if (option === undefined) return filter;
         if ("show" in option) return { ...filter, show: option.show };
@@ -1067,11 +1198,15 @@ export function createPageService({
           // A print sees only the datasets its export pinned. The same person
           // without those pins is the reader whose screen it draws.
           const { page_export: pins, ...reader } = principal;
+          // A script's block and a table of several datasets are cut by what
+          // the reader may query, not only by what they may see described.
           const hasCustom = page.sections.some((section) =>
             section.blocks.some((block) =>
               Object.entries(block).some(
                 ([name, inputs]) =>
-                  name === "custom" || inputs.code !== undefined,
+                  name === "custom" ||
+                  inputs.code !== undefined ||
+                  name === "table",
               ),
             ),
           );
@@ -1115,8 +1250,16 @@ export function createPageService({
           );
           const queried = queriedAnyway ?? queriedForPage;
           const datasets = new Set(described);
-          const queryable = queried === undefined ? datasets : new Set(queried);
-          const visibleEntities = queryableEntities(memberships, queryable);
+          const allowed = queried === undefined ? datasets : new Set(queried);
+          const visibleEntities = queryableEntities(memberships, allowed);
+          // A record source permits reading notes. Only a query grant may also
+          // supply a grouping, a header, filter choices or stored value names.
+          const queryable =
+            pins === undefined
+              ? allowed
+              : new Set(
+                  pins.query_datasets.filter((name) => allowed.has(name)),
+                );
           // The hidden figures leave their blocks before the export's pins are
           // applied: the export pinned no dataset for them, and the pins drop a
           // whole block for one dataset they lack. So a print keeps the blocks,
@@ -1134,8 +1277,29 @@ export function createPageService({
             principal,
             [sectionsInView(page.sections, seen, askable)],
           );
-          const visible = visibleSections(figures, datasets, queryable);
+          const projected = visibleSections(figures, datasets, queryable);
           const header = visibleHeader(page.header, datasets, queryable);
+          const ownDates = allDates(projected, header);
+          const visible = ownDates
+            ? projected.map((section) => ({
+                ...section,
+                blocks: section.blocks.map((block): Block =>
+                  block.custom
+                    ? { ...block, custom: { ...block.custom, dates: "own" } }
+                    : block,
+                ),
+              }))
+            : projected;
+          const filters = ownDates
+            ? page.filters.filter(
+                (name) =>
+                  !pages.shell.filters.some(
+                    (filter) =>
+                      filter.name === name &&
+                      (filter.kind === "period" || filter.kind === "compare"),
+                  ),
+              )
+            : page.filters;
           const measured = withHeaderMetrics(visible, header);
           const needsAreas = visible.some((section) =>
             section.blocks.some((block) =>
@@ -1197,14 +1361,7 @@ export function createPageService({
               ),
             ),
           );
-          // An export asks only its own datasets, not those its notes are from.
-          const printed = principal.page_export?.query_datasets;
-          const entity = entityParameter(
-            page,
-            printed === undefined
-              ? queryable
-              : new Set(printed.filter((name) => queryable.has(name))),
-          );
+          const entity = entityParameter(page, queryable);
           const value_names = readableValueNames(pages, catalog, queryable);
           const answer: PageAnswer = {
             ...(Object.keys(value_names).length > 0 && { value_names }),
@@ -1286,8 +1443,11 @@ export function createPageService({
             ...(page.reading_minutes !== undefined && {
               reading_minutes: page.reading_minutes,
             }),
-            filters: page.filters,
-            filter_definitions: filterDefinitions(page, queryable),
+            filters,
+            filter_definitions: filterDefinitions(
+              { ...page, filters },
+              queryable,
+            ),
             exports: page.exports,
             csv: page.csv,
             sections: principal.page_export

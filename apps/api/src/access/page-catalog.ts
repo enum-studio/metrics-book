@@ -227,6 +227,20 @@ const inputs = z
         }),
       )
       .optional(),
+    /** The dimensions a table's buttons split it by; its own rows are the first. */
+    splits: z
+      .array(
+        z.strictObject({
+          rows: name,
+          button: heading.optional(),
+          label: name.optional(),
+          link: z.string().optional(),
+          dataset: name.optional(),
+          dates: z.enum(["all", "rows"]).optional(),
+        }),
+      )
+      .min(2)
+      .optional(),
     /** A table's columns, or a pivot's one column dimension. */
     columns: z
       .union([
@@ -235,9 +249,12 @@ const inputs = z
             name,
             metric.extend({
               bar: z.boolean().optional(),
+              follows_period: z.literal(true).optional(),
               label: heading.optional(),
               where: where.optional(),
               hide_when_all_zero: z.boolean().optional(),
+              change: z.enum(["percent", "number"]).optional(),
+              change_min: z.number().positive().optional(),
             }),
             z.strictObject({ dimension: name, label: heading.optional() }),
             z.strictObject({ record: name, show: z.enum(["latest", "count"]) }),

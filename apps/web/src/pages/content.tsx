@@ -49,7 +49,7 @@ import {
   usePrintState,
 } from "./print-mode";
 import { BlockIdContext } from "./page-read";
-import { TrendStepsContext, type TrendSteps } from "./trend-steps";
+import { BlockChoicesContext, type BlockChoices } from "./block-choices";
 import { PageFailureNotices } from "./failures";
 import "./dashboard.css";
 import "./guide.css";
@@ -847,7 +847,7 @@ function OnThisPage({
   );
 }
 
-const NO_STEPS: TrendSteps = { chosen: {} };
+const NO_CHOICES: BlockChoices = { chosen: {} };
 
 /**
  * One block of a page on its own, at its place on the page as the reader
@@ -856,7 +856,7 @@ const NO_STEPS: TrendSteps = { chosen: {} };
  * read in PageReadContext, which reads this block alone. A place the page no
  * longer has draws nothing.
  *
- * `steps` is the step a trend is drawn at: never the address's, which names
+ * `choices` is the step or split its block is drawn at: never the address's, which names
  * another page's charts.
  */
 export function PinnedBlock({
@@ -865,14 +865,14 @@ export function PinnedBlock({
   filters,
   theme,
   blocks,
-  steps = NO_STEPS,
+  choices = NO_CHOICES,
 }: {
   page: Page;
   place: string;
   filters: PageFilters;
   theme: Theme;
   blocks: Readonly<Record<string, Block>>;
-  steps?: TrendSteps;
+  choices?: BlockChoices;
 }) {
   const [section = -1, index = -1] = place.split(".").map(Number);
   const block = page.sections[section]?.blocks[index];
@@ -882,7 +882,7 @@ export function PinnedBlock({
   const [name, inputs] = entry;
   return (
     <PageDefinition.Provider value={page}>
-      <TrendStepsContext.Provider value={steps}>
+      <BlockChoicesContext.Provider value={choices}>
         <div className="grid grid-cols-1">
           <PageBlock
             blocks={blocks}
@@ -899,7 +899,7 @@ export function PinnedBlock({
             actions={[]}
           />
         </div>
-      </TrendStepsContext.Provider>
+      </BlockChoicesContext.Provider>
     </PageDefinition.Provider>
   );
 }

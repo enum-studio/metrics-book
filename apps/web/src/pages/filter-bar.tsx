@@ -770,7 +770,8 @@ export function FilterBar({
     };
   }, []);
 
-  if (compact && shown.length === 0 && trailing === undefined) return null;
+  if (compact && shown.length === 0 && trailing === undefined)
+    return views ?? null;
   const opener = (name: string) => (open: boolean) => {
     // Its last value was unticked: the chip goes with its list.
     if (!open && off.includes(name)) refocus.current = () => add.current;

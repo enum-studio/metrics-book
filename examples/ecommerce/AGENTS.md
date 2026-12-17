@@ -1169,6 +1169,24 @@ the rows, a filter the page shows or the entity parameter
 (`pages.table_dataset`, naming the metric, dataset and field), `totals` with
 `segments` (`pages.table_totals`), a label outside the rows' model
 (`pages.unknown_dimension`) and a sort naming no column (`pages.table_sort`).
+A reader who may not open one of the other datasets gets the table without its
+columns and without a word about them, so one table serves both.
+
+Build one table, not one page per group: `rows` also takes a list of 2 to 6, each
+a dimension name or `{dimension: orders.country, button: Country, label:
+orders.country_name, link: "countries/[country]"}`. The table opens on the first
+and the reader switches with buttons; only the chosen one is read. Its columns
+are metrics only, with no `segments` or `actions` (`pages.table_splits`). Pass a
+choice as `--filter table.orders.country.by=orders.campaign`, which names the
+table by its first split, also on `mb pages plan` and in `get_page`'s `filters`.
+Another table opening on the same split is `table.orders.country.2.by`. A split
+the table does not offer gets `pages.split_not_offered` with the ones that work.
+`change: percent` or `change: number` on a metric column, also with one `rows`,
+adds its change on the comparison period, and `sort: net_sales.change` opens on
+the biggest one: the largest group always leads on size alone. `change_min: 1000`
+with `percent` shows no percent for a group whose comparison is below it. A rate
+moves in points. A group with nothing left this period keeps its row.
+
 The rows follow the page's period through the first metric of the main dataset.
 Without one that has a date in `semantic/metric_values.yml`, the table lists rows
 of every date, the page, `get_page` and the exports say so on it (`All dates`),

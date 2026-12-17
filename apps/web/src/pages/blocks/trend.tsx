@@ -35,15 +35,10 @@ import { Select } from "../../shell/page";
 import { Loading } from "../../shell/states";
 import { readable } from "../../shell/text";
 import type { MetricRef } from "../data";
-import {
-  PageReadContext,
-  pageReadQuery,
-  partSource,
-  useBlockRead,
-  type PartSource,
-} from "../page-read";
+import { partSource, useBlockRead, type PartSource } from "../page-read";
 import { useMeanings } from "../meanings";
-import { useStepRead, useTrendStep } from "../trend-steps";
+import { useChosenRead, useTrendStep } from "../block-choices";
+import { ChosenRead } from "./chosen-read";
 import {
   pointDays,
   trendComparisonName,
@@ -589,24 +584,6 @@ function StepSwitch({
   );
 }
 
-const NO_READ = pageReadQuery("", {}, null, null);
-
-/** Draws a trend from `read`, which it starts itself where the read is its `own`. */
-function StepRead({
-  read,
-  own,
-  children,
-}: ReturnType<typeof useStepRead> & { children: ReactNode }) {
-  useQuery({
-    ...(read ?? NO_READ),
-    notifyOnChangeProps: [],
-    ...(!own && { enabled: false }),
-  });
-  return (
-    <PageReadContext.Provider value={read}>{children}</PageReadContext.Provider>
-  );
-}
-
 /** How many metrics show as buttons; a longer list is a menu. */
 const CHOICES = 6;
 
@@ -731,7 +708,7 @@ export default function Trend(given: BlockProps) {
   const { inputs } = props;
   const ranges = trendRanges(inputs, props.filters);
   const own = trendGrain(inputs.grain, props.filters.range);
-  const stepRead = useStepRead(
+  const stepRead = useChosenRead(
     step.at,
     // Another tab reads on its own, at any step.
     trendTabPlanned(inputs, index) ? ranges.grain : own,
@@ -789,7 +766,7 @@ export default function Trend(given: BlockProps) {
           }))}
         />
       )}
-      <StepRead {...stepRead}>
+      <ChosenRead {...stepRead}>
         <TrendLine
           key={`${metric.dataset}.${figureAql(metric)}`}
           metric={metric}
@@ -802,7 +779,7 @@ export default function Trend(given: BlockProps) {
           tools={tools}
           onFigure={setDrawn}
         />
-      </StepRead>
+      </ChosenRead>
     </div>
   );
 }

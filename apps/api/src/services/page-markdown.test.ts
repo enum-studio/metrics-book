@@ -1624,6 +1624,90 @@ describe("a table of several datasets", () => {
     },
   } satisfies Record<string, { rows: Rows; total: string }>;
 
+  it("shows observed comparison-only groups and the anonymous cap in Markdown", async () => {
+    const { markdown, dependencies } = reader();
+    const ask = dependencies.queries.queryDataset;
+    const records: Rows = Array.from({ length: 2001 }, (_, i) => [
+      String(i),
+      "50",
+    ]);
+    let reads = 0;
+    dependencies.queries.queryDataset = async (as, input) => {
+      const answer = await ask(as, input);
+      const rows = ++reads === 1 ? [] : records;
+      return {
+        ...answer,
+        total_rows: rows.length,
+        result: { fields: ["date", "net_sales"], records: rows },
+      };
+    };
+    dependencies.catalog.getMetric = () =>
+      Promise.resolve({
+        ...detail,
+        tags: ["unit:count", "rollup:sum"],
+      });
+    const text = await markdown(
+      { ...principal, kind: "anonymous", id: "anonymous" },
+      joinedPage({
+        columns: [{ metric: "net_sales", dataset: "sales", change: "number" }],
+        totals: false,
+        page_size: 1,
+      }),
+    );
+    expect(reads).toBe(2);
+    expect(text).toMatch(/\| \d+ \| 0 \| -50 \|/);
+    expect(text).toContain(
+      "First 1 of 2000 rows. This demo table is limited to 2,000 groups.",
+    );
+  });
+
+  it("caps a single selectable split without a comparison before sorting its groups", async () => {
+    const { markdown, reads } = joinedReader({
+      sales: {
+        rows: Array.from({ length: 2001 }, (_, i) => [String(i), String(i)]),
+        total: "0",
+      },
+    });
+    const text = await markdown(
+      { ...principal, kind: "anonymous", id: "anonymous" },
+      joinedPage({
+        splits: [{ rows: ID }, { rows: "orders.country" }],
+        columns: [{ metric: "net_sales", dataset: "sales", change: "number" }],
+        totals: false,
+        page_size: 1,
+        sort: "net_sales.change",
+        direction: "asc",
+      }),
+      { compare: "none" },
+    );
+    expect(reads[0]?.input.limit).toBe(2001);
+    expect(text).toContain("| 1999 | 1999 |");
+    expect(text).toContain(
+      "First 1 of 2000 rows. This demo table is limited to 2,000 groups.",
+    );
+  });
+
+  it("sorts comparison groups by the first metric before selecting the Markdown page", async () => {
+    const { markdown } = joinedReader({
+      sales: {
+        rows: [
+          ["d1", "3"],
+          ["d2", "7"],
+        ],
+        total: "10",
+      },
+    });
+    const text = await markdown(
+      principal,
+      joinedPage({
+        columns: [{ metric: "net_sales", dataset: "sales", change: "number" }],
+        totals: false,
+        page_size: 1,
+      }),
+    );
+    expect(text).toContain("| D2 | 7 | 0 |");
+  });
+
   it("joins every row on the key, sorts by a joined column and totals each metric by its own query", async () => {
     const { markdown, reads } = joinedReader(answers);
     const text = await markdown(
@@ -1770,6 +1854,23 @@ describe("a table of several datasets", () => {
     await expect(
       both.markdown(principal, joinedPage({ totals: "rows" })),
     ).rejects.toMatchObject({ status: 503 });
+  });
+
+  it("refuses when only the secondary dataset masks the shared key", async () => {
+    const { markdown, dependencies } = joinedReader(answers);
+    const ask = dependencies.queries.queryDataset;
+    dependencies.queries.queryDataset = async (as, input) => {
+      const answer = await ask(as, input);
+      return input.dataset === "profit"
+        ? {
+            ...answer,
+            masked_fields: [{ field: "date", mask: "null", tag: "private" }],
+          }
+        : answer;
+    };
+    const text = await markdown(principal, joinedPage({}));
+    expect(text).toContain("row key is masked");
+    expect(text).not.toContain("query-results");
   });
 
   it("says why it cannot join instead of showing a number twice", async () => {

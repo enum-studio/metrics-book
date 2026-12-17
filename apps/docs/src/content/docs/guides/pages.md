@@ -383,7 +383,7 @@ A table shows one row per entity, with metric columns from more than one dataset
 - `mb check` warns with `pages.table_period` about such a table on a Page that lists a period filter, and names a metric to add. If the table is meant to list every date, write `period: false` on it.
 - When nothing on a Page follows the period, the Page leaves out the period and comparison filters. A saved view or a link that still carries a period opens the Page as usual.
 - Each other dataset is one more query toward the Page's limit of 40. A table one dataset answers runs one query, as before.
-- A reader who may not open one of the datasets does not see the table or its metric names.
+- A reader who may not open one of the other datasets sees the table without its columns, and nothing says they were there: not the screen, the CSV, an export or `get_page`. Without the dataset that decides the rows there is no table.
 - A dimension column must have one value per row. When it splits a row into several, the table says so instead of repeating the other dataset's number. It does the same when the row key is masked to a value that rows share, such as `last4`.
 
 `totals: true` adds a Total row. Each total is the metric over every row, read by a query of its own and never added up from the rows, so a rate or a count of distinct customers is right. Each dataset with a metric column is one more query. Search does not change the total, and a text or date metric has none. The total covers everything the filters select in the metric's own dataset, so it can include values of rows the main dataset does not have. A table refuses to join when another dataset has more rows than a table reads (50,000, or 2,000 on a public demo) and a row finds no match, since a number could be missing without a word. `mb check` refuses `totals` together with `segments` (`pages.table_totals`): a segment narrows the rows in the browser, and the total would still cover all of them.
@@ -393,6 +393,45 @@ A table shows one row per entity, with metric columns from more than one dataset
 When a policy tag denies a reader every aggregate of a column's metric, the table keeps its other columns and shows that column with empty, marked cells. The same holds for the Page's other blocks: only the withheld tile, trend tab or statement line is not visible, a pivot opens on its next metric, and a street map leaves the metric out of its picker and filters.
 
 The CSV, the Markdown export, `get_page`, PDF and PowerPoint hold the joined columns and the Total row. The Page's CSV is one file, written from the rows on the screen. Markdown links the stored CSV of each dataset instead, since the server stores one result per query.
+
+## Switch a table between groups
+
+Give `rows` a list and one table answers by channel, by country and by customer type. The reader switches with buttons above it, and the metric columns stay the same:
+
+```yaml
+- table:
+    rows:
+      - dimension: fct_orders_base__orders.channel
+        button: Channel
+      - dimension: fct_orders_base__orders.shipping_country_code
+        button: Country
+        link: "countries/[country]"
+      - dimension: fct_orders_base__orders.customer_type
+        button: New or returning
+    columns:
+      - metric: total_net_sales_excl_vat
+        change: percent
+        change_min: 1000
+      - metric: number_of_orders
+        change: number
+      - average_order_value_excl_vat
+    sort: total_net_sales_excl_vat.change
+    totals: true
+```
+
+- The list holds 2 to 6 dimensions, and the table opens on the first. Each may set its own `label` and `link`. `button` names it on its button, and left out the dimension's own name does. An entry may also be the dimension alone, such as `- fct_orders_base__orders.channel`.
+- Only the chosen group is read. Pressing a button reads that table again and nothing else on the Page.
+- The choice stands in the address as `table.<first dimension>.by=<dimension>`, so a shared link, a saved view, the CSV, an export and `get_page` all follow it. A second table that opens on the same dimension is `table.<first dimension>.2.by`.
+- Every dataset in the table must hold every dimension on offer. Otherwise `mb check` refuses with `pages.table_dataset`. A reader who may not open the dataset that decides a group's rows does not get its button.
+- Such a table has metric columns only, and no `segments` or `actions` (`pages.table_splits`).
+
+The largest group wins every ranking by size. `change` on a metric column adds its change beside it, against the comparison the reader picked, and works in a table with one `rows` too:
+
+- `change: percent` shows how far it moved in percent, and `change: number` by how much. A rate moves in percentage points either way. The colour follows the metric's `direction:` tag.
+- `change_min` goes with `percent`. A group whose comparison number is below it shows no percent and sorts last, so 2 orders growing to 6 do not top the list.
+- `sort: <metric>.change` opens the table on the biggest change. Readers can sort by any heading, the change too.
+- A group with nothing this period but something in the comparison period still has its row, since a group that fell to nothing is what the column is for.
+- Without a comparison period the change columns are not there. Each dataset with a change is one more query, and one more again with `totals`.
 
 ## Show places on a map
 

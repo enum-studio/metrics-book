@@ -33,6 +33,7 @@ import {
   statementLabel,
   statementQuery,
   tableColumnsQuery,
+  tableComparison,
   tableDataset,
   passOverHidden,
   tableDatasetOrder,
@@ -786,7 +787,8 @@ export async function pageAsks(
    * first that holds all it reads, else the first that holds its rows, as the
    * browser finds it, passing over a dataset whose schema cannot be read.
    * Each other dataset its metric columns name is one query more, and so is
-   * each dataset's Total row with `totals: true`. A Total of the shown rows
+   * each dataset's Total row with `totals: true`. A column that shows its
+   * change adds its dataset's comparison period, rows and Total alike. A Total of the shown rows
    * (`totals: rows`) needs their keys, so the browser reads it after the rows
    * and it is planned here not at all. None when the browser reads the table
    * itself.
@@ -907,7 +909,15 @@ export async function pageAsks(
                   ],
             )
           : [];
-      return [main, ...others, ...totals];
+      return [
+        main,
+        ...others,
+        ...totals,
+        ...comparedAsks(open, dataset, built.key, (name) => {
+          const at = parts.findIndex((part) => part.dataset === name);
+          return dates[at] ?? null;
+        }),
+      ];
     }
     throw new ServiceError(
       400,
@@ -920,6 +930,48 @@ export async function pageAsks(
         suggestion: "Name a dimension of the table's metric's dataset.",
       },
     );
+  }
+
+  /** What a table's change columns read of the comparison period, when the page compares. */
+  function comparedAsks(
+    inputs: Readonly<Record<string, unknown>>,
+    main: string,
+    key: string,
+    dateOf: (dataset: string) => string | null,
+  ) {
+    const range = context.filters.comparison;
+    if (range === null) return [];
+    return tableComparison(
+      inputs,
+      main,
+      key,
+      (dataset) => dateOf(dataset) !== null,
+    ).flatMap(({ dataset, metrics, changing, beside }) => {
+      const options = { date: dateOf(dataset), range };
+      const { aql, limit, page_size } = tableColumnsQuery(key, metrics, {
+        ...options,
+        anonymous: context.anonymous,
+        beside,
+      });
+      return [
+        {
+          part: partNames.tableCompared(dataset),
+          dataset,
+          aql,
+          limit,
+          page_size,
+        },
+        ...(inputs.totals === true && changing.length > 0
+          ? [
+              {
+                part: partNames.tableTotalCompared(dataset),
+                dataset,
+                aql: tableTotalQuery(changing, options).aql,
+              },
+            ]
+          : []),
+      ];
+    });
   }
 
   /**

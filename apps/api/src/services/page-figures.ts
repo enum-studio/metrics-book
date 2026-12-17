@@ -1,5 +1,9 @@
 import { waterfallOf, waterfallRefs } from "@metrics-book/charts/waterfall";
-import { columnsOf, tableSortColumn } from "@metrics-book/charts/page-queries";
+import {
+  columnsOf,
+  tableDataset,
+  tableSortColumn,
+} from "@metrics-book/charts/page-queries";
 import type { Authorizer } from "../access/authorize.js";
 import type { CatalogPage } from "../access/page-catalog.js";
 import {
@@ -24,6 +28,54 @@ import { unavailable } from "./service-error.js";
 
 type Sections = CatalogPage["sections"];
 type Inputs = Sections[number]["blocks"][number][string];
+
+/**
+ * After access or masking removes a column, the first visible metric in each
+ * dataset decides whether its query follows the period. Every split reads
+ * those same columns, but the dataset that supplies its rows may differ.
+ */
+export function visibleTableDates(before: Inputs, after: Inputs): Inputs {
+  if (
+    !Array.isArray(before.columns) ||
+    !Array.isArray(after.columns) ||
+    before.columns.length === after.columns.length
+  )
+    return after;
+  const first = new Map<string, boolean>();
+  for (const column of after.columns) {
+    if (
+      typeof column !== "string" &&
+      "metric" in column &&
+      !first.has(column.dataset)
+    )
+      first.set(column.dataset, column.follows_period === true);
+  }
+  // Older catalogs name no individual dated columns. A rows-only notice
+  // then proves "all" only if the rows dataset alone remains.
+  if (
+    !before.columns.some(
+      (column) => typeof column !== "string" && "follows_period" in column,
+    ) &&
+    (before.dates !== "rows" ||
+      first.size !== 1 ||
+      !first.has(tableDataset(before) ?? ""))
+  )
+    return after;
+  const dated = [...first.values()].some(Boolean);
+  function notice<T extends Record<string, unknown>>(target: T) {
+    const clean = { ...target };
+    delete clean.dates;
+    const main = tableDataset(target);
+    if (!dated) return { ...clean, dates: "all" as const };
+    return main === undefined || first.get(main)
+      ? clean
+      : { ...clean, dates: "rows" as const };
+  }
+  return {
+    ...notice(after),
+    ...(after.splits && { splits: after.splits.map(notice) }),
+  };
+}
 
 /** The fields an entry of a block's metrics or columns is limited by. */
 const fieldsOf = (entry: unknown): string[] =>
@@ -66,7 +118,7 @@ function withoutHidden(
   const hidden = columnsOf({
     columns: columns.filter((entry) => !shown(entry)),
   });
-  return {
+  return visibleTableDates(inputs, {
     ...rest,
     ...(tableSortColumn(hidden, sort) === undefined && {
       ...(sort !== undefined && { sort }),
@@ -74,7 +126,7 @@ function withoutHidden(
     }),
     ...(inputs.metrics && { metrics: inputs.metrics.filter(shown) }),
     ...(columns.length > 0 && { columns: columns.filter(shown) }),
-  };
+  });
 }
 
 /** What the catalog says of the limited figures' fields and metrics. */

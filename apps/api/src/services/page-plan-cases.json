@@ -1090,6 +1090,120 @@
       ],
       "queries": 41,
       "move": ["0.38"]
+    },
+    {
+      "name": "a table reads its first split, and the comparison of the columns that show a change",
+      "compare": true,
+      "entity": false,
+      "sections": [
+        {
+          "blocks": [
+            {
+              "table": {
+                "rows": "orders.channel",
+                "dataset": "sales",
+                "totals": true,
+                "splits": [
+                  {
+                    "rows": "orders.channel",
+                    "dataset": "sales"
+                  },
+                  {
+                    "rows": "orders.country",
+                    "dataset": "sales"
+                  }
+                ],
+                "columns": [
+                  {
+                    "metric": "net_sales",
+                    "dataset": "sales",
+                    "change": "percent"
+                  },
+                  {
+                    "metric": "cost",
+                    "dataset": "profit"
+                  }
+                ]
+              }
+            },
+            {
+              "table": {
+                "rows": "orders.channel",
+                "dataset": "sales",
+                "columns": [
+                  {
+                    "metric": "orders",
+                    "dataset": "sales"
+                  },
+                  {
+                    "metric": "cost",
+                    "dataset": "profit",
+                    "change": "number"
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      ],
+      "queries": 10
+    },
+    {
+      "name": "a table's changes are not read on a page that compares with nothing",
+      "compare": false,
+      "entity": false,
+      "sections": [
+        {
+          "blocks": [
+            {
+              "table": {
+                "rows": "orders.channel",
+                "dataset": "sales",
+                "totals": true,
+                "splits": [
+                  {
+                    "rows": "orders.channel",
+                    "dataset": "sales"
+                  },
+                  {
+                    "rows": "orders.country",
+                    "dataset": "sales"
+                  }
+                ],
+                "columns": [
+                  {
+                    "metric": "net_sales",
+                    "dataset": "sales",
+                    "change": "percent"
+                  },
+                  {
+                    "metric": "cost",
+                    "dataset": "profit"
+                  }
+                ]
+              }
+            },
+            {
+              "table": {
+                "rows": "orders.channel",
+                "dataset": "sales",
+                "columns": [
+                  {
+                    "metric": "orders",
+                    "dataset": "sales"
+                  },
+                  {
+                    "metric": "cost",
+                    "dataset": "profit",
+                    "change": "number"
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      ],
+      "queries": 6
     }
   ]
 }

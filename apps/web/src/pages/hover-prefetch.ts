@@ -12,7 +12,7 @@ import {
   filtersOf,
   openFilters,
   readFilters,
-  trendGrains,
+  blockChoices,
   type FilterSearch,
 } from "./filters";
 import { pageReadQuery } from "./page-read";
@@ -196,7 +196,7 @@ function startRead(
     arrivalSearch(address, declared, readShared(person)) ?? address;
   // With a needed filter open the page offers its values and reads nothing.
   if (openFilters(declared, search).length > 0) return;
-  const filters = { ...readFilters(declared, search), ...trendGrains(search) };
+  const filters = { ...readFilters(declared, search), ...blockChoices(search) };
   const parameter = page.parameter?.value ?? null;
   const options = pageReadQuery(path, filters, parameter, personViewer(person));
   const hash = hashKey(options.queryKey);

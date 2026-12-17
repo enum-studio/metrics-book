@@ -4,6 +4,7 @@ import copy
 import hashlib
 import json
 from collections.abc import Sequence
+from itertools import zip_longest
 from pathlib import Path
 from typing import Any
 
@@ -31,6 +32,7 @@ from metrics_book.project.pages import (
     load_shell,
     page_filters,
 )
+from metrics_book.project.table_splits import split_tables, table_splits
 from metrics_book.project.ui import UI_CODES, default_ui
 from metrics_book.project.writes import load_writes
 from metrics_book.quality.templates import Documentation
@@ -43,6 +45,7 @@ from metrics_book.semantic_rules.pages import (
     map_datasets,
     name_in_words,
     read_block_script,
+    table_column_periods,
     table_dates,
     table_main,
     table_metrics,
@@ -115,7 +118,9 @@ def page_catalog_json(project_root: Path) -> str:
         or (p.code == codes.PAGES_UNKNOWN_METRIC and ".waterfall." in p.field)
         or p.code
         in (
+            codes.PAGES_TABLE_CHANGE,
             codes.PAGES_TABLE_DATASET,
+            codes.PAGES_TABLE_SPLITS,
             codes.PAGES_TABLE_TOTALS,
             codes.PAGES_BREAKDOWN_NOT_OFFERED,
             codes.PAGES_WHERE_VALUE,
@@ -417,6 +422,25 @@ def page_catalog_json(project_root: Path) -> str:
         if "dimension" in entry
     }
 
+    def rows_dataset(table: dict[str, Any]) -> str | None:
+        """The dataset that decides a table's rows, when one alone can."""
+        rows = table["rows"]
+        matches = [rows] if "." in rows else dimensions.get(rows, [])
+        owners = {name.split(".")[0] for name in matches}
+        candidates = {
+            b.name
+            for b in blocks
+            if b.kind == "dataset"
+            and (owners.intersection(b.models) or b.name in owners)
+        }
+        main = table_main(table, candidates, blocks, metrics)
+        if main is not None:
+            return main
+        answering = {dataset for _, _, dataset in table_metrics(table, metrics)}
+        if answering:
+            candidates &= answering
+        return next(iter(candidates)) if len(candidates) == 1 else None
+
     pages = []
     project_pages = load_pages(project_root)
     template = (loaded.documentation if loaded else Documentation()).template("page")
@@ -460,29 +484,30 @@ def page_catalog_json(project_root: Path) -> str:
                 if "table" in block:
                     table = block["table"]
                     table.setdefault("csv", csv)
-                    rows = table["rows"]
-                    matches = [rows] if "." in rows else dimensions.get(rows, [])
-                    owners = {name.split(".")[0] for name in matches}
-                    candidates = {
-                        b.name
-                        for b in blocks
-                        if b.kind == "dataset"
-                        and (owners.intersection(b.models) or b.name in owners)
-                    }
-                    main = table_main(table, candidates, blocks, metrics)
-                    answering = {
-                        dataset for _, _, dataset in table_metrics(table, metrics)
-                    }
-                    if main is not None:
-                        candidates = {main}
-                    elif answering:
-                        candidates &= answering
-                    if len(candidates) == 1:
-                        table["dataset"] = next(iter(candidates))
-                    dates = table_dates(table, table.get("dataset"), metrics, values)
-                    if dates is not None and period_listed:
-                        table["dates"] = dates
-                    follows.append(dates != "all" or script is not None)
+                    periods = table_column_periods(table, metrics, values)
+                    if period_listed:
+                        for at, _, dated in periods:
+                            if dated:
+                                table["columns"][at]["follows_period"] = True
+                    # A limited first metric may disappear for a reader. Keep
+                    # declared controls until the API knows which metric leads.
+                    follows.append(
+                        any(dated for _, _, dated in periods) or script is not None
+                    )
+                    splits = table_splits(table)
+                    for split, own in zip_longest(splits, split_tables(table)):
+                        target = table if split is None else split
+                        main = rows_dataset(own)
+                        if main is not None:
+                            target["dataset"] = main
+                        dates = table_dates(main, periods)
+                        if dates is not None and period_listed:
+                            target["dates"] = dates
+                    if splits:
+                        # The block reads as a table of its first split, and
+                        # the reader's choice puts another in its place.
+                        first = {k: v for k, v in splits[0].items() if k != "button"}
+                        block["table"] = {**table, **first, "splits": splits}
                 elif script is not None or PERIODLESS_BLOCKS.isdisjoint(block):
                     follows.append(inputs.get("period") is not False)
                 if "statement" in block and "label" in inputs:

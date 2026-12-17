@@ -22,7 +22,7 @@ templates:
       pages/guides/reading-a-metric-name.yml: 27738cc5c7d8b9d5adf5ffc917155857c20f30a141f98b8913d614df97802b9f
       pages/management/acquisition.yml: 2fe1e7ae4296b0700d4be812660d7676151772b9fb5d152dcff24393eb3c9668
       pages/management/funnel.yml: ebd85c818468f3c46ab177f07a50e975199b5b05def085236fb20bfacd2633db
-      pages/management/overview.yml: 7c622a370c4bad19ddbfdcd91b165b374f5516422addf8eb019961691ab3183b
+      pages/management/overview.yml: c37ff131ca41b258c916c1282fbb9e303d079af5af965c714b595d3c15f38f52
       pages/management/profit.yml: 44008da85026faeca2a4ff907e94b8ab80bf74d46a2fc041f0767baa72182c66
       pages/management/profit/by-market.yml: 4f10c9bfb0d3b313d68b226351f15b0764881b3e73e2b360f7316b1488dde7b2
       pages/management/retention.yml: c2aaeba279b22d8b8bc7573fa404bf1eb9c79a422099b2021cf92ccc89bedd3b

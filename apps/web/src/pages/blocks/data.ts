@@ -58,6 +58,14 @@ export function directionOfTag(tag: string | null | undefined): Direction {
       : null;
 }
 
+/** The direction among a metric's tags, as its catalog entry carries it. */
+export const directionOfTags = (tags: readonly string[] | undefined) =>
+  directionOfTag(
+    tags
+      ?.find((each) => each.startsWith("direction:"))
+      ?.slice("direction:".length),
+  );
+
 /**
  * What a figure under the page's own label measures: the governed metric's
  * name and, when it is limited, its filter in words.
@@ -72,11 +80,7 @@ export function tileDefinition(
   metric: Pick<PageMetricDescriptor, "label" | "format" | "tags">,
   ref: MetricRef,
 ): TileDisplay {
-  const direction = directionOfTag(
-    metric.tags
-      .find((each) => each.startsWith("direction:"))
-      ?.slice("direction:".length),
-  );
+  const direction = directionOfTags(metric.tags);
   const name = metric.label ?? ref.metric;
   return {
     label: ref.heading ?? name,

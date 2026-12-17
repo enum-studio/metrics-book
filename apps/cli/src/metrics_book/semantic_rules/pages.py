@@ -57,6 +57,7 @@ from metrics_book.project.pages import (
     pages_of,
     parent_page,
 )
+from metrics_book.project.table_splits import split_tables, table_splits
 from metrics_book.project.ui import ui_problems
 from metrics_book.semantic_rules.aml import AmlBlock
 from metrics_book.semantic_rules.apps import ReportHead, entity_record_types
@@ -69,6 +70,7 @@ from metrics_book.semantic_rules.rules import (
     metric_links,
     metric_short_name,
 )
+from metrics_book.semantic_rules.table_breakdowns import TableBreakdowns
 from metrics_book.semantic_rules.terms import Document, invalid_yaml, read_document
 from metrics_book.templates.library import MANIFEST
 
@@ -246,27 +248,28 @@ def table_main(
 PERIODLESS_BLOCKS = frozenset({"glossary", "naming", "prose", "records"})
 
 
-def table_dates(
+def table_column_periods(
     inputs: Mapping[str, Any],
-    main: str | None,
     metric_datasets: Mapping[str, Collection[str]],
     values: dict[str, Any],
+) -> list[tuple[int, str, bool]]:
+    """Each metric column's index, dataset and whether the metric has a date."""
+    return [
+        (at, dataset, metric_date(values, dataset, name) is not None)
+        for at, name, dataset in table_metrics(inputs, metric_datasets)
+    ]
+
+
+def table_dates(
+    main: str | None, columns: Sequence[tuple[int, str, bool]]
 ) -> str | None:
-    """What of a table the page's period leaves alone: "all" of it, or the
-    "rows" while a column of another dataset follows it. Each dataset's query is
-    dated by its first metric there, so one without it reads every date. None
-    when the period narrows the rows, or the main dataset is not known."""
-    first: dict[str, str] = {}
-    for _, name, dataset in table_metrics(inputs, metric_datasets):
-        first.setdefault(dataset, name)
-    dated = {
-        dataset
-        for dataset, name in first.items()
-        if metric_date(values, dataset, name) is not None
-    }
-    if not dated:
+    """What the period leaves alone, using the first metric in each dataset."""
+    first: dict[str, bool] = {}
+    for _, dataset, dated in columns:
+        first.setdefault(dataset, dated)
+    if not any(first.values()):
         return "all"
-    return None if main is None or main in dated else "rows"
+    return None if main is None or first.get(main) else "rows"
 
 
 def shell_icons() -> list[str]:
@@ -323,6 +326,7 @@ def check_pages(
     used_scripts: set[str] = set()
     pages = {p.relative_to(home / "pages").with_suffix("").as_posix() for p in paths}
     metrics = {f.name for b in blocks for f in b.fields if f.kind == "metric"}
+    table_breakdowns = TableBreakdowns(blocks)
     metric_datasets: dict[str, set[str]] = {}
     for block in blocks:
         if block.kind == "dataset":
@@ -884,7 +888,8 @@ def check_pages(
             ]
             taken = names(metric).union(*map(names, others))
             if block == "table":
-                taken |= names(inputs["rows"]) | names(inputs.get("label", ""))
+                for table in split_tables(inputs):
+                    taken |= names(table["rows"]) | names(table.get("label", ""))
             label = str(entry.get("label", "")).strip()
             if label and label.casefold() in taken:
                 refuse_at(
@@ -895,6 +900,269 @@ def check_pages(
                     f"A {noun} with a where has a label no other {noun} and no whole "
                     "metric has: the two numbers would read as one",
                     "Say what it is limited to, such as " + example[:COLUMN_LABEL_MAX],
+                )
+
+    def check_table(
+        document: Document,
+        where: tuple[str | int, ...],
+        inputs: dict[str, Any],
+        scope: Sequence[str],
+        period_listed: bool,
+    ) -> None:
+        """A table at each of its splits, as a table of that split alone, and
+        the rules of the list. One fault of every split is said once."""
+        check_changes(document, where, inputs)
+        splits = check_splits(document, where, inputs)
+        before = len(found)
+        for k, table in enumerate(split_tables(inputs)):
+            at: dict[str, tuple[str | int, ...]] = {
+                key: (*where, key) for key in ("rows", "label", "link")
+            }
+            if splits:
+                entry = (*where, "rows", k)
+                named = isinstance(inputs["rows"][k], dict)
+                at = {key: (*entry, key) for key in at}
+                at["rows"] = (*entry, "dimension") if named else entry
+            check_rows(document, where, table, at, scope, period_listed)
+            # Older plain tables retain their format. A selectable split or a
+            # cross-period change needs every metric to group on its key.
+            if splits or any(
+                isinstance(c, dict) and "change" in c for c in table.get("columns", [])
+            ):
+                for index, metric, dataset in table_metrics(table, metric_datasets):
+                    rows = table["rows"]
+                    matches = [
+                        name
+                        for name in qualified
+                        if rows in (name, name.rpartition(".")[2])
+                        and dataset in datasets_holding(blocks, name)
+                    ]
+                    if not matches:
+                        continue  # check_rows reports the unresolved field or dataset
+                    if len(matches) != 1 or not table_breakdowns.splits(
+                        dataset, metric, matches[0]
+                    ):
+                        refuse_at(
+                            document,
+                            (*where, "columns", index),
+                            codes.PAGES_TABLE_DATASET,
+                            metric,
+                            f"{metric} must split by {rows} in {dataset}",
+                            "Use a metric whose facts reach this group through "
+                            "active many-to-one or one-to-one relationships.",
+                        )
+        once: list[Problem] = []
+        for problem in found[before:]:
+            if problem not in once:
+                once.append(problem)
+        found[before:] = once
+
+    def check_splits(
+        document: Document, where: tuple[str | int, ...], inputs: dict[str, Any]
+    ) -> bool:
+        """Whether a table lists its splits, and what such a table may hold: a
+        column that belongs to one dimension would be wrong beside another."""
+        splits = table_splits(inputs)
+        if not splits:
+            return False
+        for k, split in enumerate(splits):
+            for key, noun in (("rows", "dimension"), ("button", "button")):
+                value = split.get(key)
+                same = [each.get(key) for each in splits[:k]]
+                if value is None or value not in same:
+                    continue
+                entry = inputs["rows"][k]
+                refuse_at(
+                    document,
+                    (*where, "rows", k, *([noun] if isinstance(entry, dict) else [])),
+                    codes.PAGES_TABLE_SPLITS,
+                    value,
+                    f"A table names each {noun} of its rows once",
+                    f"Remove it, or name another {noun}",
+                )
+        for key, hint in (
+            ("label", "Move label into the entry of rows it names"),
+            ("link", "Move link into the entry of rows it opens"),
+            ("segments", "Remove segments, or make each a page filter"),
+            ("actions", "Remove actions, or give the table one dimension in rows"),
+            ("draw", "Remove draw, or give the table one dimension in rows"),
+        ):
+            if key in inputs:
+                refuse_at(
+                    document,
+                    (*where, key),
+                    codes.PAGES_TABLE_SPLITS,
+                    key,
+                    f"A table whose rows are a list has no {key} of its own: it "
+                    "would belong to one of them",
+                    hint,
+                )
+        for k, column in enumerate(inputs.get("columns", [])):
+            name = column if isinstance(column, str) else column.get("metric")
+            if isinstance(column, dict) and "metric" in column:
+                continue
+            if name in metrics:
+                continue
+            refuse_at(
+                document,
+                (*where, "columns", k),
+                codes.PAGES_TABLE_SPLITS,
+                column
+                if isinstance(column, str)
+                else column.get("dimension", column.get("record")),
+                "A table whose rows are a list has metric columns only: any other "
+                "column would belong to one of them",
+                "Remove this column, or give the table one dimension in rows",
+            )
+        return True
+
+    def check_changes(
+        document: Document, where: tuple[str | int, ...], inputs: dict[str, Any]
+    ) -> None:
+        """A column's change on the comparison period needs a date to compare
+        by, and change_min a percent to leave out."""
+        for k, column in enumerate(inputs.get("columns", [])):
+            if not isinstance(column, dict):
+                continue
+            if "change_min" in column and column.get("change") != "percent":
+                refuse_at(
+                    document,
+                    (*where, "columns", k, "change_min"),
+                    codes.PAGES_TABLE_CHANGE,
+                    column["change_min"],
+                    "change_min says from which comparison value a column shows its "
+                    "change in percent",
+                    "Set change: percent on the column, or remove change_min",
+                )
+            if "change" not in column:
+                continue
+            if "draw" in inputs:
+                refuse_at(
+                    document,
+                    (*where, "columns", k, "change"),
+                    codes.PAGES_TABLE_CHANGE,
+                    column["change"],
+                    "A block script draws its table's own columns, without changes",
+                    "Remove change, or remove draw",
+                )
+            metric = planner_facts().ref(column.get("metric"))
+            # A metric the project does not have is refused where it is named.
+            if metric is None or planner_facts().date(metric) is not None:
+                continue
+            refuse_at(
+                document,
+                (*where, "columns", k, "change"),
+                codes.PAGES_TABLE_CHANGE,
+                column["metric"],
+                "A change compares two periods, so its metric has a date in "
+                "semantic/metric_values.yml",
+                f"Give {metric.dataset}.{metric.metric} a date there, or remove change",
+            )
+
+    def check_rows(
+        document: Document,
+        where: tuple[str | int, ...],
+        inputs: dict[str, Any],
+        at: dict[str, tuple[str | int, ...]],
+        scope: Sequence[str],
+        period_listed: bool,
+    ) -> None:
+        """A table of one dimension; `at` is where the page writes it."""
+        rows = inputs["rows"]
+        dimension(document, at["rows"], rows)
+        owners = {
+            f.owner for f in dimensions if rows in (f.name, f"{f.owner}.{f.name}")
+        }
+        model = next(iter(owners)) if len(owners) == 1 else None
+        row_datasets = {
+            block.name
+            for block in blocks
+            if block.kind == "dataset"
+            and (owners.intersection(block.models) or block.name in owners)
+        }
+        for k, column in enumerate(inputs.get("columns", [])):
+            location = (*where, "columns", k)
+            if isinstance(column, str):
+                if column not in metrics:
+                    dimension(document, location, column, model)
+            elif "metric" in column:
+                reference(
+                    document,
+                    (*location, "metric"),
+                    column["metric"],
+                    metrics,
+                    codes.PAGES_UNKNOWN_METRIC,
+                )
+            elif "dimension" in column:
+                dimension(
+                    document,
+                    (*location, "dimension"),
+                    column["dimension"],
+                    model,
+                )
+            else:
+                reference(
+                    document,
+                    (*location, "record"),
+                    column["record"],
+                    files["records"],
+                    codes.PAGES_UNKNOWN_RECORD_TYPE,
+                )
+        for key, value in inputs.get("segments", {}).items():
+            dimension(
+                document,
+                (*where, "segments", key),
+                value if key == "mine" else key,
+                model,
+            )
+        found.extend(
+            table_problems(
+                document,
+                where,
+                inputs,
+                owners,
+                row_datasets,
+                blocks,
+                dimensions,
+                metric_datasets,
+                scope,
+                at,
+            )
+        )
+        if period_listed and (dated_by := planner_facts().values):
+            found.extend(
+                table_period_problems(
+                    document,
+                    where,
+                    inputs,
+                    table_main(inputs, row_datasets, blocks, metric_datasets),
+                    blocks,
+                    metric_datasets,
+                    dated_by,
+                    rows_at=at["rows"] if at["rows"] != (*where, "rows") else None,
+                )
+            )
+        if "link" in inputs:
+            link = inputs["link"]
+            reference(
+                document,
+                at["link"],
+                link,
+                pages,
+                codes.PAGES_UNKNOWN_PAGE,
+            )
+            linked = page_parameter(link, pages)
+            if link in pages and linked and rows.split(".")[-1] != linked:
+                nearest = sorted(
+                    f"{f.owner}.{f.name}" for f in dimensions if f.name == linked
+                )
+                refuse_at(
+                    document,
+                    at["rows"],
+                    codes.PAGES_LINK_PARAMETER,
+                    rows,
+                    "A linked entity parameter must match table rows",
+                    nearest[0] if nearest else "Choose a page with the rows parameter",
                 )
 
     def check_waterfall(
@@ -2179,110 +2447,14 @@ def check_pages(
                     check_pivot(document, where, inputs)
                 if name == "profit_and_loss":
                     check_statement(document, where, inputs)
-                if name != "table":
-                    continue
-                rows = inputs["rows"]
-                dimension(document, (*where, "rows"), rows)
-                owners = {
-                    f.owner
-                    for f in dimensions
-                    if rows in (f.name, f"{f.owner}.{f.name}")
-                }
-                model = next(iter(owners)) if len(owners) == 1 else None
-                row_datasets = {
-                    block.name
-                    for block in blocks
-                    if block.kind == "dataset"
-                    and (owners.intersection(block.models) or block.name in owners)
-                }
-                for k, column in enumerate(inputs.get("columns", [])):
-                    location = (*where, "columns", k)
-                    if isinstance(column, str):
-                        if column not in metrics:
-                            dimension(document, location, column, model)
-                    elif "metric" in column:
-                        reference(
-                            document,
-                            (*location, "metric"),
-                            column["metric"],
-                            metrics,
-                            codes.PAGES_UNKNOWN_METRIC,
-                        )
-                    elif "dimension" in column:
-                        dimension(
-                            document,
-                            (*location, "dimension"),
-                            column["dimension"],
-                            model,
-                        )
-                    else:
-                        reference(
-                            document,
-                            (*location, "record"),
-                            column["record"],
-                            files["records"],
-                            codes.PAGES_UNKNOWN_RECORD_TYPE,
-                        )
-                for key, value in inputs.get("segments", {}).items():
-                    dimension(
-                        document,
-                        (*where, "segments", key),
-                        value if key == "mine" else key,
-                        model,
-                    )
-                found.extend(
-                    table_problems(
+                if name == "table":
+                    check_table(
                         document,
                         where,
                         inputs,
-                        owners,
-                        row_datasets,
-                        blocks,
-                        dimensions,
-                        metric_datasets,
                         scope,
+                        bool(period_filters.intersection(shown)),
                     )
-                )
-                # Without readable dates there is nothing to say of a period.
-                dated_by = planner_facts().values
-                if dated_by and period_filters.intersection(shown):
-                    found.extend(
-                        table_period_problems(
-                            document,
-                            where,
-                            inputs,
-                            table_main(inputs, row_datasets, blocks, metric_datasets),
-                            blocks,
-                            metric_datasets,
-                            dated_by,
-                        )
-                    )
-                if "link" in inputs:
-                    link = inputs["link"]
-                    reference(
-                        document,
-                        (*where, "link"),
-                        link,
-                        pages,
-                        codes.PAGES_UNKNOWN_PAGE,
-                    )
-                    linked = page_parameter(link, pages)
-                    if link in pages and linked and rows.split(".")[-1] != linked:
-                        nearest = sorted(
-                            f"{f.owner}.{f.name}"
-                            for f in dimensions
-                            if f.name == linked
-                        )
-                        refuse_at(
-                            document,
-                            (*where, "rows"),
-                            codes.PAGES_LINK_PARAMETER,
-                            rows,
-                            "A linked entity parameter must match table rows",
-                            nearest[0]
-                            if nearest
-                            else "Choose a page with the rows parameter",
-                        )
     if shell:
         found.extend(book_problems(root, shell, documents, blocks))
         found.extend(
@@ -2393,6 +2565,7 @@ class PlannerFacts:
         return field if isinstance(field, str) else None
 
     def table_planned(self, inputs: Mapping[str, Any]) -> bool:
+        """Whether the read plans this table, at one split of its own."""
         rows = inputs.get("rows")
         if not isinstance(rows, str) or rows in self.keyed_rows:
             return False
@@ -2450,6 +2623,7 @@ def table_problems(
     dimensions: Sequence[Any],
     metric_datasets: dict[str, set[str]],
     scope: Sequence[str],
+    at_split: Mapping[str, tuple[str | int, ...]],
 ) -> list[Problem]:
     """A table's label, declared sort, totals and datasets. Its main dataset
     holds its rows, label, dimension columns and segments; a dataset that adds
@@ -2475,7 +2649,7 @@ def table_problems(
     if label is not None and owners and label not in model_fields:
         nearest = get_close_matches(label, sorted(model_fields), n=1, cutoff=0)
         flag(
-            (*where, "label"),
+            at_split["label"],
             codes.PAGES_UNKNOWN_DIMENSION,
             label,
             "A table label is a dimension of its rows' model",
@@ -2485,6 +2659,7 @@ def table_problems(
     metric_names: list[str] = []
     # A limited column's label by its metric: what a sort calls it.
     limited: dict[str, list[str]] = {}
+    changing: list[str] = []
     for column in inputs.get("columns", []):
         name = (
             column
@@ -2497,6 +2672,9 @@ def table_problems(
             limited.setdefault(name, []).append(str(column.get("label", name)).strip())
         else:
             columns.append(name)
+        if isinstance(column, dict) and "change" in column:
+            own = str(column.get("label", name)).strip() if "where" in column else name
+            changing.append(f"{own}.change")
         if (isinstance(column, str) and name in metric_datasets) or (
             isinstance(column, dict) and "metric" in column
         ):
@@ -2506,6 +2684,7 @@ def table_problems(
         *([label] if isinstance(label, str) else []),
         *columns,
         *(each for labels in limited.values() for each in labels),
+        *changing,
     ]
     sort = inputs.get("sort")
     if sort is not None and sort not in sortable:
@@ -2516,7 +2695,8 @@ def table_problems(
             codes.PAGES_TABLE_SORT,
             sort,
             "A table sorts by its rows, its label or one of its columns, "
-            "as written in the table, and by a column with a where by its label",
+            "as written in the table, by a column with a where by its label, and "
+            "by a column's change with .change after its name",
             nearest[0] if nearest else rows,
         )
     if inputs.get("totals") in (True, "rows") and inputs.get("segments"):
@@ -2625,7 +2805,7 @@ def table_problems(
         and not (main if joins else holding)
     ):
         flag(
-            (*where, "rows"),
+            at_split["rows"],
             codes.PAGES_TABLE_DATASET,
             rows,
             "One dataset must hold a table's rows, label, dimension columns and "
@@ -2646,10 +2826,12 @@ def table_period_problems(
     blocks: Sequence[AmlBlock],
     metric_datasets: Mapping[str, Collection[str]],
     values: dict[str, Any],
+    *,
+    rows_at: tuple[str | int, ...] | None = None,
 ) -> list[Problem]:
     """A table on a page with a Period filter that its rows do not follow, and
     a `period: false` that says so of a table whose rows do."""
-    dates = table_dates(inputs, main, metric_datasets, values)
+    dates = table_dates(main, table_column_periods(inputs, metric_datasets, values))
     meant = inputs.get("period") is False
     if meant is (dates is not None):
         return []
@@ -2662,7 +2844,7 @@ def table_period_problems(
         )
         suggestion = "Remove period: false"
     else:
-        at, severity = where, "warning"
+        at, severity = rows_at or where, "warning"
         value = main or str(inputs["rows"])
         rule = (
             "A table's rows follow the page's period through the first metric of "

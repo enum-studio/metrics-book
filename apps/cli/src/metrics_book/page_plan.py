@@ -32,6 +32,8 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
+from metrics_book.project.table_splits import split_tables
+
 MAX_PAGE_QUERIES = 40
 FIRST_SCREEN_BLOCKS = 4
 # A profit and loss statement shows at most this many lines, nested ones
@@ -139,10 +141,13 @@ def plan_page(
                         scalar(metric, field, at, block)
                         columns.add((metric.dataset, field))
                     own.extend(PlannedQuery(at, (block,)) for _ in columns)
-                elif kind == "table" and table_planned(inputs):
+                elif kind == "table" and table_planned(split_tables(inputs)[0]):
+                    # A read asks for the split its table opens on alone.
                     own.extend(
                         PlannedQuery(at, (block,))
-                        for _ in range(table_queries(inputs, ref))
+                        for _ in range(
+                            table_queries(inputs, ref, comparing=compare != "none")
+                        )
                     )
                 elif kind == "statement" and entity and "label" in inputs:
                     own.append(PlannedQuery(at, (block,)))
@@ -169,19 +174,37 @@ def sparkline_queries(compare: str, period: str) -> int:
 
 
 def table_queries(
-    inputs: Mapping[str, Any], ref: Callable[[object], MetricRef | None]
+    inputs: Mapping[str, Any],
+    ref: Callable[[object], MetricRef | None],
+    *,
+    comparing: bool = False,
 ) -> int:
     """One query per dataset a table reads, its main one included, and with
-    `totals: true` one more per dataset that answers a metric column. A Total
-    of the shown rows (`totals: rows`) is read after the rows, outside the
-    page read, so it adds none here."""
+    `totals: true` one more per dataset that answers a metric column. A dataset
+    with a column that shows its change reads the comparison period too, rows
+    and Total. A Total of the shown rows (`totals: rows`) is read after the
+    rows, outside the page read, so it adds none here."""
     columns = inputs.get("columns")
     found = [ref(each) for each in columns] if isinstance(columns, list) else []
     answering = {metric.dataset for metric in found if metric is not None}
     named = inputs.get("dataset")
     reading = answering | ({named} if isinstance(named, str) else set())
-    totals = len(answering) if inputs.get("totals") is True else 0
-    return max(1, len(reading)) + totals
+    changing = {
+        metric.dataset
+        for each in (columns if comparing and isinstance(columns, list) else [])
+        if isinstance(each, Mapping) and "change" in each
+        for metric in [ref(each)]
+        if metric is not None
+    }
+    totals = len(answering) + len(changing) if inputs.get("totals") is True else 0
+    # The dataset that decides the rows says which groups the comparison had.
+    main = (
+        named
+        if isinstance(named, str)
+        else next((metric.dataset for metric in found if metric is not None), None)
+    )
+    compared = changing | ({main} & answering if changing else set())
+    return max(1, len(reading)) + len(compared) + totals
 
 
 def waterfall_terms(inputs: Mapping[str, Any]) -> list[Any]:

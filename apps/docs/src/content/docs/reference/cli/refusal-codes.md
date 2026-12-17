@@ -498,9 +498,11 @@ and add a line under Changes. Do not delete the row.
 | `pages.subpage_nested` | current |
 | `pages.subpage_orphan` | current |
 | `pages.subpage_unlisted` | current |
+| `pages.table_change` | current |
 | `pages.table_dataset` | current |
 | `pages.table_period` | current |
 | `pages.table_sort` | current |
+| `pages.table_splits` | current |
 | `pages.table_totals` | current |
 | `pages.unknown_icon` | current |
 | `pages.block_export_off` | current |
@@ -1126,6 +1128,13 @@ owner and decides access; a label never does (`docs/decisions/access.md`).
 
 ## Changes
 
+- 2026-12-16: `pages.table_splits` added. `mb check` refuses a table whose
+  `rows` are a list when it names a dimension or a button twice, when it has a
+  `label`, `link`, `segments`, `actions` or `draw` of its own, or when a column
+  is not a metric: each would belong to one of the dimensions.
+- 2026-12-16: `pages.table_change` added. `mb check` refuses `change` on a
+  metric without a date or on a table a script draws, and `change_min` without
+  `change: percent`.
 - 2026-12-16: `pages.header` added. A page's `header` stands on an entity page, not
   on a tab of one, and names only fields and metrics that its dataset can answer
   for the page's entity.

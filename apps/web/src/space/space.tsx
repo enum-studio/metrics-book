@@ -15,7 +15,12 @@ import { BLOCKS } from "../pages/blocks";
 import { PinnedBlock } from "../pages/content";
 import { pageQuery } from "../pages/data";
 import { PageReadContext, pageReadQuery } from "../pages/page-read";
-import { openFilters, trendGrainKeys, trendGrains } from "../pages/filters";
+import {
+  blockChoiceKeys,
+  blockChoices,
+  offeredBlockChoices,
+  openFilters,
+} from "../pages/filters";
 import { usePageFilters } from "../pages/use-filters";
 import { usePageViewer } from "../pages/viewer";
 import { Popover } from "../shell/popover";
@@ -570,14 +575,17 @@ function SpaceBlock({
   const viewer = usePageViewer(true);
   const kept = useMemo(() => block.filters ?? {}, [block.filters]);
   const values = usePageFilters(kept, page.data?.filters);
-  // The step the block was added with, under the name its chart has now.
-  const steps = useMemo(() => {
-    const [step] = Object.values(trendGrains(kept));
-    const key = trendGrainKeys(page.data?.sections ?? [])[block.place];
-    return {
-      chosen: step === undefined || key === undefined ? {} : { [key]: step },
-    };
-  }, [kept, block.place, page.data?.sections]);
+  // The step or split the block was added with, under the name it has now.
+  const choices = useMemo(() => {
+    const [choice] = Object.values(blockChoices(kept));
+    const sections = page.data?.sections ?? [];
+    const key = blockChoiceKeys(sections)[block.place];
+    const chosen =
+      choice === undefined || key === undefined || values === undefined
+        ? {}
+        : offeredBlockChoices(sections, { [key]: choice }, values);
+    return { chosen };
+  }, [kept, block.place, page.data?.sections, values]);
   const own = useMemo(
     () => ({
       ...Object.fromEntries(
@@ -585,9 +593,9 @@ function SpaceBlock({
           (page.data?.filters ?? []).includes(name),
         ),
       ),
-      ...steps.chosen,
+      ...choices.chosen,
     }),
-    [kept, page.data?.filters, steps],
+    [kept, page.data?.filters, choices],
   );
   // Added before the page came to need a filter, the block has no value for it.
   const [open] = openFilters(page.data?.filter_definitions ?? [], own);
@@ -629,9 +637,7 @@ function SpaceBlock({
           <span className="sv-sub-line">
             {page.data?.title ?? block.page}
             {" · "}
-            {block.filters === null
-              ? "The page's filters"
-              : filterWords(block.filters, nameOf)}
+            {filterWords(own, nameOf) || "The page's filters"}
           </span>
         </span>
         <ItemMenu item={item} {...menu} />
@@ -652,7 +658,7 @@ function SpaceBlock({
               filters={values}
               theme={theme}
               blocks={BLOCKS}
-              steps={steps}
+              choices={choices}
             />
           </PageReadContext.Provider>
         )}

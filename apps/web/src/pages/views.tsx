@@ -10,10 +10,19 @@ import { useEffect, useId, useRef, useState } from "react";
 import { api, ApiError, read } from "../api/client";
 import type { paths } from "../api/schema";
 import { Popover } from "../shell/popover";
-import { sentence } from "../shell/text";
+import { choiceWords, sentence } from "../shell/text";
 import { meQuery } from "../shell/theme";
 import { useViewing } from "../shell/viewing";
-import { isTrendGrainKey, trendGrains } from "./filters";
+import { columnsOf, tableSortColumn } from "@metrics-book/charts/page-queries";
+import {
+  blockChoices,
+  isBlockChoiceKey,
+  isTableSplitKey,
+  tableSplitKeys,
+  tableSplitsOf,
+  withTableSplit,
+} from "./filters";
+import type { Page } from "./data";
 import { useFilterNameOf } from "./value-names";
 import "./views.css";
 
@@ -58,9 +67,9 @@ export function declaredFilters(
   return kept;
 }
 
-type Steps = ReturnType<typeof trendGrains>;
+type Choices = ReturnType<typeof blockChoices>;
 
-/** What a view keeps of an address: the page's filters, and the steps chosen on its trends. */
+/** What a view keeps of an address: the page's filters, and what is chosen on its trends and tables. */
 const viewValues = (
   stored: unknown,
   filters: readonly string[],
@@ -68,7 +77,7 @@ const viewValues = (
   ...declaredFilters(stored, filters),
   ...(typeof stored === "object" &&
     stored !== null &&
-    trendGrains({ ...stored })),
+    blockChoices({ ...stored })),
 });
 
 /** Two sets of values hold the same filters, in any order of keys or of a list's values. */
@@ -89,7 +98,7 @@ export function sameFilters(left: FilterValues, right: FilterValues): boolean {
 function suggestName(
   values: FilterValues,
   filters: readonly string[],
-  drawn: Steps,
+  drawn: Choices,
   nameOf: (value: string, filter: string) => string,
 ): string {
   const parts = filters.flatMap((name) => {
@@ -101,8 +110,8 @@ function suggestName(
       ? [value.map((each) => nameOf(each, name)).join(" and ")]
       : [`${String(value.length)} ${sentence(name).toLowerCase()} values`];
   });
-  const steps = new Set(Object.values(drawn));
-  parts.push(...[...steps].map((step) => `by ${step}`));
+  const words = new Set(Object.values(drawn).map(choiceWords));
+  parts.push(...[...words].map((each) => `by ${each}`));
   const name = parts.join(", ").slice(0, 60);
   return name.charAt(0).toUpperCase() + name.slice(1);
 }
@@ -136,18 +145,20 @@ export function ViewTabs({
   path,
   filters,
   needed = [],
-  steps = {},
+  choices = {},
+  sections = [],
 }: {
   path: string;
   filters: readonly string[];
   /** The filters the page reads nothing without: a tab that names none keeps them. */
   needed?: readonly string[];
-  /** The chosen steps the page's trends are drawn by, for a new view's name. */
-  steps?: Steps;
+  /** What the page's trends and tables are drawn by, for a new view's name. */
+  choices?: Choices;
+  sections?: Page["sections"];
 }) {
   const me = useQuery(meQuery);
   const viewing = useViewing();
-  const row = { path, filters, needed, steps };
+  const row = { path, filters, needed, choices, sections };
   // Only a person has views of their own; anyone else would only collect a
   // 401. While viewing as someone else, each request would also be audited as
   // a refusal, so the list waits until the browser is on its own account.
@@ -175,7 +186,8 @@ type RowProps = {
   path: string;
   filters: readonly string[];
   needed: readonly string[];
-  steps: Steps;
+  choices: Choices;
+  sections: Page["sections"];
 };
 
 function OwnViews(row: RowProps) {
@@ -203,7 +215,8 @@ function TabRow({
   path,
   filters,
   needed,
-  steps,
+  choices,
+  sections,
   views,
   editable,
   failed = false,
@@ -226,11 +239,37 @@ function TabRow({
   const [holding, setHolding] = useState(false);
   const key = viewsQuery(path).queryKey;
 
-  const current = viewValues(search, filters);
+  const splitKeys = tableSplitKeys(sections);
+  const tables = sections.flatMap(({ blocks }, section) =>
+    blocks.flatMap(({ table }, block) => {
+      const place = `${String(section)}.${String(block)}`;
+      const key = splitKeys[place];
+      return key === undefined ||
+        typeof table !== "object" ||
+        table === null ||
+        Array.isArray(table)
+        ? []
+        : [{ key, place, table }];
+    }),
+  );
+  function offered(values: FilterValues): FilterValues {
+    return Object.fromEntries(
+      Object.entries(values).filter(
+        ([key, value]) =>
+          !isTableSplitKey(key) ||
+          tables.some(
+            (each) =>
+              each.key === key &&
+              tableSplitsOf(each.table).some((split) => split.rows === value),
+          ),
+      ),
+    );
+  }
+  const current = offered(viewValues(search, filters));
   const tabs = views.map((view) => ({
     id: view.id,
     name: view.name,
-    values: viewValues(view.search_params, filters),
+    values: offered(viewValues(view.search_params, filters)),
   }));
   // What the page needs is always chosen, so it alone is no view of its own,
   // and a tab that names no value for it keeps the one on the page.
@@ -259,15 +298,28 @@ function TabRow({
   const apply = (chosen: FilterValues) => {
     setSaving(false);
     void navigate({
-      search: (previous) => ({
-        ...Object.fromEntries(
+      search: (previous) => {
+        const remove = new Set(filters);
+        for (const { table, key, place } of tables) {
+          const old = withTableSplit(table, previous[key]);
+          if (old.rows === withTableSplit(table, chosen[key]).rows) continue;
+          const prefix = `table.${place}.`;
+          const sort = tableSortColumn(
+            columnsOf(old),
+            previous[`${prefix}sort`],
+          );
+          const clear = ["search", "segment", "page"];
+          if (!sort || sort.kind === "dimension")
+            clear.push("sort", "direction");
+          for (const field of clear) remove.add(prefix + field);
+        }
+        const kept = Object.fromEntries(
           Object.entries(previous).filter(
-            ([name]) => !filters.includes(name) && !isTrendGrainKey(name),
+            ([name]) => !remove.has(name) && !isBlockChoiceKey(name),
           ),
-        ),
-        ...held,
-        ...chosen,
-      }),
+        );
+        return { ...kept, ...held, ...chosen };
+      },
     });
   };
 
@@ -471,7 +523,7 @@ function TabRow({
         <SaveForm
           path={path}
           values={current}
-          suggested={suggestName(current, filters, steps, nameOf)}
+          suggested={suggestName(current, filters, choices, nameOf)}
           close={() => {
             setSaving(false);
           }}
