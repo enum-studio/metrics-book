@@ -665,8 +665,8 @@ notes and warehouse text reach scripts already, but `mb.records` makes free text
 an ordinary input. The controls are review of the file and writing record text
 with `textContent`, which the docs and the examples say.
 
-This stops being right when an app needs a write that bypasses the records
-routes, or a read the routes cannot answer.
+This stops being right when an app must save without a click, or needs a read
+the records routes cannot answer. The next section adds a list by filter.
 
 ## Listing records by filter
 
@@ -699,7 +699,10 @@ route as the person. The type must be on the app's `records:` list, as for
 is stable while nothing changes. `page_size` is 1 to 200, default 50. The cursor
 is the position after the last record of the page, `next_cursor` is null on the
 last page, and a cursor from one filter used with another only starts at that
-position. A record edited between two pages can move to the front and be read
+position. Where row rules hide records, a scan that stops on one gives its
+position sealed to that reader and type (AES-GCM under the masking key), so a
+hidden record's time and id are never in the clear and a cursor made by hand or
+by another reader is `records.cursor_invalid`. A record edited between two pages can move to the front and be read
 again; a script that must see each record once reads until `next_cursor` is
 null and keeps the ids.
 
@@ -709,15 +712,18 @@ type holds; row rules cut entity keys and the stored scope; narrow values come
 masked; hidden records and old versions are left out; one `record_read` audit row
 names the type and the rows returned. Without `metric`, an attach type is listed
 across the metrics the reader may read, so a metric the reader may not read is
-absent, as it is on the screens. A list never says how many records it left out.
+absent, as it is on the screens; a reader who may read none gets an empty page.
+A reader who may not read the type gets what a missing type gets, before any
+refusal that would say what the type is. A list never says how many records it left out.
 When row rules cut an entity type, the api checks at most 1,000 records for one
 page, and a page can hold fewer than `page_size` with `next_cursor` set: keep
-reading until it is null. More than 100 metrics hold the type and no `metric`
+reading until it is null. That a cursor is set at all says only that 1,000 or
+more records of the type match the filters. More than 100 metrics hold the type and no `metric`
 given is `records.find_needs_metric`.
 
 **What it does not do.** A period type, whose records are targets, is not listed
 (`records.find_period_type`): a target follows its metric's value, and budgets
-have their own reads. A page export and a report preview list nothing. A record
+have their own reads. A page export lists nothing, and a report preview's app has no record calls. A record
 type the app did not declare is refused by the host before any request.
 
 **What this adds to the risk.** Nothing a key read lacks: the same text, the

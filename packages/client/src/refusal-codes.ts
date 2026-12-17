@@ -46,6 +46,7 @@ export const REFUSAL_CODES: readonly components["schemas"]["Refusal"]["error"][]
     "records.filter_value",
     "records.find_period_type",
     "records.find_needs_metric",
+    "records.cursor_invalid",
     "records.split_binding_conflict",
     "actions.batch_size",
     "actions.batch_duplicate",

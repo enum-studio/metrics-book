@@ -158,6 +158,7 @@ and add a line under Changes. Do not delete the row.
 | `records.filter_value` | current |
 | `records.find_period_type` | current |
 | `records.find_needs_metric` | current |
+| `records.cursor_invalid` | current |
 | `records.period_overlaps` | current |
 | `records.days_incomplete` | current |
 | `records.replace_uncovered` | current |

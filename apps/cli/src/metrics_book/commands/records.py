@@ -260,6 +260,7 @@ def list_parameters(
         codes.RECORDS_FILTER_VALUE,
         codes.RECORDS_FIND_PERIOD_TYPE,
         codes.RECORDS_FIND_NEEDS_METRIC,
+        codes.RECORDS_CURSOR_INVALID,
     ),
 )
 def list_records(
@@ -325,8 +326,9 @@ def list_records(
     Refusal codes: remote.not_found for hidden or missing types; remote.* for
     deployment failures, including more than 200 keys; records.metric_qualified
     for a dataset.metric name; records.filter_form, records.filter_not_choice,
-    records.filter_value, records.find_period_type and records.find_needs_metric
-    for a filtered list; auth.* for credentials; usage for invalid options.
+    records.filter_value, records.find_period_type, records.find_needs_metric and
+    records.cursor_invalid for a filtered list; auth.* for credentials; usage for
+    invalid options.
     """
     find = (
         bool(where)

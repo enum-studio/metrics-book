@@ -520,6 +520,7 @@ questions.person_required
 questions.rate_limited
 questions.self_verify
 records.choice_unknown
+records.cursor_invalid
 records.days_incomplete
 records.declaration_narrowed
 records.drop_required

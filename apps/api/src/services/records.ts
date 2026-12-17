@@ -1,3 +1,9 @@
+import {
+  createCipheriv,
+  createDecipheriv,
+  createHash,
+  randomBytes,
+} from "node:crypto";
 import type { Pool } from "pg";
 import type { AccessResource, Authorizer } from "../access/authorize.js";
 import {
@@ -77,6 +83,8 @@ export type RecordDeps = {
   maskingKey?: Buffer;
   /** The published policies of policy tags; the catalog's by default. */
   tagPolicies?: TagPolicies;
+  /** How many records a find checks per round and how many rounds it may take for a row-scoped reader. */
+  findScan?: { batch: number; rounds: number };
 };
 
 export type AttachmentQuery = {
@@ -111,9 +119,14 @@ export type FindQuery = {
   to?: string;
   key?: string;
   pageSize: number;
-  /** The `cursor` of the last record of the page before. */
-  after?: { at: string; id: string };
+  /** The `next_cursor` of the page before, unchanged. */
+  cursor?: string;
 };
+
+const PLAIN_CURSOR =
+  /^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z)_([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/u;
+/** A key for sealed cursors when the service has no masking key: this process's own. */
+const processKey = randomBytes(32);
 
 /** The conventional attach type whose records are a metric's notes: trend markers, get_metric and values. */
 export const ANNOTATION_TYPE = "annotation";
@@ -146,7 +159,8 @@ const refuse = (
     | "records.filter_not_choice"
     | "records.filter_value"
     | "records.find_period_type"
-    | "records.find_needs_metric",
+    | "records.find_needs_metric"
+    | "records.cursor_invalid",
   field: string,
   value: string,
   rule: string,
@@ -358,7 +372,55 @@ export function createRecordService({
   audit,
   maskingKey,
   tagPolicies = catalogTagPolicies(pool),
+  findScan = { batch: FIND_SCAN_BATCH, rounds: FIND_SCAN_BATCHES },
 }: RecordDeps) {
+  const sealKey = createHash("sha256")
+    .update("records.find.cursor")
+    .update(maskingKey ?? processKey)
+    .digest();
+  /**
+   * A position the reader may not see is never given out in the clear: a
+   * scan that stopped on a record the row rules hide returns it sealed to this
+   * reader and type, so it cannot be read, forged or replayed by another.
+   */
+  const sealCursor = (principal: Principal, type: string, plain: string) => {
+    const iv = randomBytes(12);
+    const cipher = createCipheriv("aes-256-gcm", sealKey, iv);
+    cipher.setAAD(Buffer.from(`${principal.id}|${type}`));
+    const body = Buffer.concat([cipher.update(plain, "utf8"), cipher.final()]);
+    return `s1.${Buffer.concat([iv, cipher.getAuthTag(), body]).toString("base64url")}`;
+  };
+  const openCursor = (principal: Principal, type: string, cursor: string) => {
+    let plain: string | null = null;
+    if (cursor.startsWith("s1.")) {
+      try {
+        const raw = Buffer.from(cursor.slice(3), "base64url");
+        const decipher = createDecipheriv(
+          "aes-256-gcm",
+          sealKey,
+          raw.subarray(0, 12),
+        );
+        decipher.setAAD(Buffer.from(`${principal.id}|${type}`));
+        decipher.setAuthTag(raw.subarray(12, 28));
+        plain = Buffer.concat([
+          decipher.update(raw.subarray(28)),
+          decipher.final(),
+        ]).toString("utf8");
+      } catch {
+        plain = null;
+      }
+    } else plain = cursor;
+    const parsed = plain === null ? null : PLAIN_CURSOR.exec(plain);
+    if (parsed === null)
+      throw refuse(
+        "records.cursor_invalid",
+        "cursor",
+        cursor.slice(0, 40),
+        "A cursor is the next_cursor of the page before, read by the same caller.",
+        "Send next_cursor unchanged, or start again without a cursor.",
+      );
+    return { at: parsed[1] ?? "", id: parsed[2] ?? "" };
+  };
   const byName = new Map(recordTypes.map((type) => [type.name, type]));
   const targetAccess = createTargetAccess({
     pool,
@@ -672,6 +734,13 @@ export function createRecordService({
           const declared = byName.get(name);
           if (declared === undefined || principal.page_export)
             throw notFound("record_type_not_found");
+          // Before any refusal that says what the type is: a reader who may not read it learns nothing.
+          const [typeAllowed] = await authorizer.authorize(
+            principal,
+            { record_type: ["read"] },
+            [recordTypeResource(declared)],
+          );
+          if (typeAllowed !== true) throw notFound("record_type_not_found");
           if (holdsTargets(declared))
             throw refuse(
               "records.find_period_type",
@@ -714,7 +783,9 @@ export function createRecordService({
               each.map(({ datasets }) => ({ type: declared, datasets })),
             );
             const readable = each.filter((_, index) => allowed[index]);
-            if (readable.length === 0) throw notFound("record_type_not_found");
+            // Metrics the reader may not read are absent, as on the screens.
+            if (readable.length === 0)
+              return { answer: { records: [], next_cursor: null }, rows: 0 };
             if (principal.observePreviewCatalog)
               await principal.observePreviewCatalog([
                 `record:${name}`,
@@ -744,13 +815,16 @@ export function createRecordService({
           checkFind(declared, query);
           const scoped =
             declared.entity !== undefined && rowScoped(principal, datasets);
-          const batch = scoped ? FIND_SCAN_BATCH : query.pageSize + 1;
+          const batch = scoped ? findScan.batch : query.pageSize + 1;
           const kept: (StoredRecord & { cursor: string })[] = [];
-          let after = query.after;
+          let after =
+            query.cursor === undefined
+              ? undefined
+              : openCursor(principal, name, query.cursor);
           let next: string | null = null;
           scan: for (
             let round = 0;
-            round < (scoped ? FIND_SCAN_BATCHES : 1);
+            round < (scoped ? findScan.rounds : 1);
             round++
           ) {
             const rows = await store.findCurrent(name, {
@@ -785,7 +859,8 @@ export function createRecordService({
             const last = rows.at(-1);
             if (rows.length < batch || last === undefined) break;
             // The scan stopped before the store ran out: read on from here.
-            if (round === FIND_SCAN_BATCHES - 1) next = last.cursor;
+            if (round === findScan.rounds - 1)
+              next = sealCursor(principal, name, last.cursor);
             const [at = "", id = ""] = last.cursor.split("_");
             after = { at, id };
           }

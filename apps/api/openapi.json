@@ -4757,6 +4757,7 @@
               "records.filter_value",
               "records.find_period_type",
               "records.find_needs_metric",
+              "records.cursor_invalid",
               "records.split_binding_conflict",
               "actions.batch_size",
               "actions.batch_duplicate",
@@ -50134,7 +50135,7 @@
             "name": "cursor",
             "schema": {
               "maxLength": 80,
-              "pattern": "^(\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{6}Z)_([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$",
+              "pattern": "^(?:[0-9TZ:.-]{27}_[0-9a-f-]{36}|s1\\.[A-Za-z0-9_-]{40,200})$",
               "type": "string"
             }
           }

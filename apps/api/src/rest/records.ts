@@ -73,8 +73,7 @@ const readQuery = z
       ),
     "Use keys, or metric, from, to, include_narrower and narrow.<dimension>.",
   );
-const CURSOR =
-  /^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z)_([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/u;
+const CURSOR = /^(?:[0-9TZ:.-]{27}_[0-9a-f-]{36}|s1\.[A-Za-z0-9_-]{40,200})$/u;
 const FIND_NAMED = ["metric", "from", "to", "key", "page_size", "cursor"];
 /** where.<field>=<option> filters, metric with from and to, key, page_size and cursor. */
 const findQuery = z
@@ -197,7 +196,6 @@ export function recordRoutes(
             `at most ${String(FIND_WHERE_MAX)} where filters`,
             "Filter by fewer fields.",
           );
-        const parsed = cursor === undefined ? null : CURSOR.exec(cursor);
         return c.json(
           await records.find(
             c.get("principal"),
@@ -210,9 +208,7 @@ export function recordRoutes(
               ...(key !== undefined && { key }),
               pageSize:
                 page_size === undefined ? FIND_PAGE_DEFAULT : Number(page_size),
-              ...(parsed && {
-                after: { at: parsed[1] ?? "", id: parsed[2] ?? "" },
-              }),
+              ...(cursor !== undefined && { cursor }),
             },
             c.get("requestId"),
           ),

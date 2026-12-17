@@ -2149,10 +2149,9 @@ it("finds an attach type by metric and period, and across the metrics the reader
       cookie,
     ),
   );
-  expect(closed).toEqual(
-    await stable(await get(denied, findPath("no_such_type", {}), cookie)),
-  );
-  expect(closed.status).toBe(404);
+  // Metrics the reader may not read are absent, as on the screens: an empty page.
+  expect(closed.status).toBe(200);
+  expect(JSON.parse(closed.body)).toEqual({ records: [], next_cursor: null });
 });
 
 it("refuses a filter the type cannot answer with a code, the field, the rule and a suggestion, only after the decision", async () => {
@@ -2277,7 +2276,7 @@ it("answers 401 without a credential, 503 when the audit or Cerbos is down, and 
   ]);
 });
 
-it("lists neither targets, a page export's reader nor an unknown type", async () => {
+it("lists neither targets, a page export's reader nor an unknown type, and says nothing of a type the reader may not read", async () => {
   const person = await addRecordWriter(migrator);
   const principal: Principal = {
     kind: "person",
@@ -2288,25 +2287,38 @@ it("lists neither targets, a page export's reader nor an unknown type", async ()
     client_id: null,
   };
   const budget = budgetType([{ metric: "net_sales", dataset: "orders" }]);
-  const service = createRecordService({
-    store,
-    authorizer: real,
-    catalog: open,
-    recordTypes: [...RECORD_TYPES, budget],
-    pool,
-    audit,
+  const decide = (allowed: boolean): Authorizer => ({
+    hasAdminPermission: () => Promise.resolve(allowed),
+    authorize: (_principal, _action, resources) =>
+      Promise.resolve(resources.map(() => allowed)),
   });
+  const serve = (authorizer: Authorizer) =>
+    createRecordService({
+      store,
+      authorizer,
+      catalog: open,
+      recordTypes: [...RECORD_TYPES, budget],
+      pool,
+      audit,
+    });
   const query = { where: {}, pageSize: 10 };
-  await expect(service.find(principal, "budget", query)).rejects.toMatchObject({
-    code: "records.find_period_type",
-  });
-  await expect(service.find(principal, "nothing", query)).rejects.toMatchObject(
-    {
-      code: "record_type_not_found",
-    },
-  );
   await expect(
-    service.find(
+    serve(decide(true)).find(principal, "budget", query),
+  ).rejects.toMatchObject({ code: "records.find_period_type" });
+  // A reader who may not read the type gets what a missing type gets, whatever is wrong with the call.
+  for (const [type, asked] of [
+    ["budget", query],
+    ["annotation", { ...query, where: { text: "x" } }],
+    ["partner_note", { ...query, metric: "net_sales" }],
+  ] as const)
+    await expect(
+      serve(decide(false)).find(principal, type, asked),
+    ).rejects.toMatchObject({ code: "record_type_not_found" });
+  await expect(
+    serve(decide(true)).find(principal, "nothing", query),
+  ).rejects.toMatchObject({ code: "record_type_not_found" });
+  await expect(
+    serve(decide(true)).find(
       {
         ...principal,
         page_export: {} as unknown as NonNullable<Principal["page_export"]>,
@@ -2410,6 +2422,46 @@ it("lists an entity type only for the keys its row rules let the reader see, acr
   expect(collected.every((each) => each.key === key)).toBe(true);
   // Only the keys of the stored records were asked about, never more than 200 at once.
   expect(seen.every((keys) => keys.length <= 200)).toBe(true);
+  // A scan that stops on records the rules hide gives no position of theirs in the clear.
+  const capped = createRecordService({
+    store,
+    authorizer: real,
+    catalog,
+    recordTypes: RECORD_TYPES,
+    pool,
+    queries,
+    audit,
+    findScan: { batch: 2, rounds: 1 },
+  });
+  const stopped = await capped.find(principal, "partner_note", {
+    where: {},
+    pageSize: 5,
+  });
+  expect(stopped.next_cursor).toMatch(/^s1\.[A-Za-z0-9_-]{40,200}$/);
+  expect(stopped.next_cursor).not.toMatch(/\d{4}-\d{2}-\d{2}|[0-9a-f]{8}-/);
+  const sealed = stopped.next_cursor ?? "";
+  await expect(
+    capped.find(principal, "partner_note", {
+      where: {},
+      pageSize: 5,
+      cursor: sealed,
+    }),
+  ).resolves.toBeDefined();
+  // Forged, altered or another reader's cursors are refused.
+  const other = await addRecordWriter(migrator);
+  for (const [who, text] of [
+    [principal, `${sealed.slice(0, -2)}AA`],
+    [principal, "s1.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"],
+    [{ ...principal, id: other.id }, sealed],
+    [principal, "2026-01-01T00:00:00.000000Z_not-a-uuid"],
+  ] as const)
+    await expect(
+      capped.find(who, "partner_note", {
+        where: {},
+        pageSize: 5,
+        cursor: text,
+      }),
+    ).rejects.toMatchObject({ code: "records.cursor_invalid" });
   // A reader with no query service cannot be cut by the rules, so is shown nothing.
   const blind = createRecordService({
     store,
