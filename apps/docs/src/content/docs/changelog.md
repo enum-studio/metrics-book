@@ -7,9 +7,17 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 ## Unreleased
 
-- Fill the past of a target: `mb budgets set --backfill` sets targets for periods that already closed and have none, so past months show actual against target. A closed period that already has a target still refuses (`records.period_closed_has_target`).
+Nothing yet.
 
-To upgrade an existing project's policies, run `mb access policies sync --dry-run`: `access/policies/record_type.yaml` gains a `backfill` action beside `write` on `budget_owner_write` and `admin_write`, and its test file two cases. A policy copy without the action lets nobody backfill. To keep backfill for admin alone, remove `backfill` from `budget_owner_write`.
+## 0.5.21 (2026-12-17)
+
+Project format 4. To upgrade: `mb upgrade 0.5.21`.
+
+- Tell a backfill's own batch from a closed target by the row's writer ([#757](https://github.com/enum-studio/metrics-book/pull/757))
+- Show a goal's gap to target as a number as well as a percent ([#755](https://github.com/enum-studio/metrics-book/pull/755))
+- Show split targets on the Targets tab and in mb budgets list ([#754](https://github.com/enum-studio/metrics-book/pull/754))
+- Let a target be set for a closed period that has none ([#753](https://github.com/enum-studio/metrics-book/pull/753))
+- Make the release dry run build-only and stop proofs whole ([#748](https://github.com/enum-studio/metrics-book/pull/748))
 
 ## 0.5.20 (2026-12-17)
 
