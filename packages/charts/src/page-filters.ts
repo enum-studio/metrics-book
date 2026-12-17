@@ -255,7 +255,12 @@ export function pageFilters(
     allowed: readonly T[],
     otherwise: T,
   ): T => {
-    const filter = named(kind);
+    // Prefer a control on this page. With none shown, the first shell
+    // declaration still supplies the default even when its value is absent.
+    const filter =
+      filters.find(
+        (entry) => entry.kind === kind && context.shown?.includes(entry.name),
+      ) ?? named(kind);
     return (
       oneOf(allowed, asked(filter)) ??
       oneOf(allowed, filter?.default) ??

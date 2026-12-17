@@ -19,6 +19,35 @@ import {
   type ShellFilter,
 } from "./page-filters.js";
 
+it("uses the visible calendar controls before hidden defaults, or the first shell pair when none are visible", () => {
+  const first: ShellFilter[] = [
+    { name: "dates", kind: "period" },
+    { name: "comparison", kind: "compare" },
+  ];
+  const second: ShellFilter[] = [
+    { name: "window", kind: "period", default: "year_to_date" },
+    { name: "versus", kind: "compare", default: "prior_year" },
+  ];
+  const calendar = [...first, ...second];
+  const context = { today: "2026-12-16", weekStarts: "monday" };
+  const search = {
+    dates: "today",
+    comparison: "none",
+    window: "last_month",
+    versus: "prior_year",
+  };
+  expect(pageFilters(calendar, search, { ...context, shown: [] })).toEqual(
+    pageFilters(first, {}, context),
+  );
+  const shown = ["window", "versus"];
+  expect(pageFilters(calendar, search, { ...context, shown })).toEqual(
+    pageFilters(second, search, context),
+  );
+  expect(pageFilters(calendar, {}, { ...context, shown })).toEqual(
+    pageFilters(second, {}, context),
+  );
+});
+
 it("reads a guide's last 90 days against the same days a year before", () => {
   expect(guideRanges("2026-11-30")).toEqual({
     range: { start: "2026-09-02", end: "2026-11-30" },

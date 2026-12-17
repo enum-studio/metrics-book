@@ -511,13 +511,22 @@ export function createPageService({
     };
   }
 
-  /** The page's filters in the shell's order, each with what the page says of it. */
+  /**
+   * Keep the shell's calendar defaults even on a page with no date controls.
+   * Reads and exports pass page.filters as shown, so the URL can only change
+   * a listed filter. Never inherit a hidden dimension or its choices.
+   */
   function filterDefinitions(
     page: CatalogPage,
     queryable: ReadonlySet<string>,
   ): PageFilterDefinition[] {
     return pages.shell.filters
-      .filter(({ name }) => page.filters.includes(name))
+      .filter(
+        ({ name, kind }) =>
+          page.filters.includes(name) ||
+          kind === "period" ||
+          kind === "compare",
+      )
       .map((filter) => {
         const option = page.filter_options?.[filter.name];
         if (option === undefined) return filter;
