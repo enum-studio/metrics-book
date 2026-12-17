@@ -9,6 +9,7 @@ from pathlib import Path
 
 from metrics_book.checks.cerbos import policy_layout_refusal
 from metrics_book.checks.files import is_test_fixture
+from metrics_book.checks.planning import holds_file, holds_link
 from metrics_book.checks.registry import Check, register
 from metrics_book.checks.tools import words
 from metrics_book.output import codes
@@ -103,7 +104,7 @@ def safe_expression(expression: str) -> bool:
 
 def project_of(path: Path) -> Path | None:
     for root in path.parents:
-        if (root / STACK_FILE).is_file() or (root / STACK_FILE).is_symlink():
+        if holds_file(root, STACK_FILE) or holds_link(root, STACK_FILE):
             relative = path.relative_to(root)
             if (
                 relative == Path(STACK_FILE)

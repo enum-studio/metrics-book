@@ -10,6 +10,7 @@ relative ones are looked up.
 
 from pathlib import Path
 
+from metrics_book.checks.planning import holds_file
 from metrics_book.project import STACK_FILE
 from metrics_book.project.writes import WRITE_FOLDERS
 from metrics_book.templates.generated import GENERATED
@@ -32,7 +33,7 @@ def semantic_root_of(path: Path) -> Path | None:
     """The nearest semantic root at or above path, or beside the terms folder path
     is in, or None outside every one."""
     if path.name == "shell.yml" and any(
-        (path.parent / marker).is_file() for marker in ROOT_MARKERS
+        holds_file(path.parent, marker) for marker in ROOT_MARKERS
     ):
         return path.parent / SEMANTIC_FOLDER
     for directory in (path, *path.parents):
@@ -40,7 +41,7 @@ def semantic_root_of(path: Path) -> Path | None:
             directory.name == "access"
             and path.is_relative_to(directory / "policies")
             and (directory.parent / "goals").is_dir()
-            and any((directory.parent / marker).is_file() for marker in ROOT_MARKERS)
+            and any(holds_file(directory.parent, marker) for marker in ROOT_MARKERS)
         ):
             return directory.parent / SEMANTIC_FOLDER
         if directory.name in (
@@ -50,7 +51,7 @@ def semantic_root_of(path: Path) -> Path | None:
             "blocks",
             "goals",
             *WRITE_FOLDERS,
-        ) and any((directory.parent / marker).is_file() for marker in ROOT_MARKERS):
+        ) and any(holds_file(directory.parent, marker) for marker in ROOT_MARKERS):
             return directory.parent / SEMANTIC_FOLDER
     return None
 

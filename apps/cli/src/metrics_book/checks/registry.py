@@ -24,6 +24,7 @@ from metrics_book.checks.containers import (
     worker_cpus,
 )
 from metrics_book.checks.files import package_of
+from metrics_book.checks.planning import planning
 from metrics_book.checks.shards import Shard, base_name, present, shard_argv, shard_name
 from metrics_book.output import codes
 from metrics_book.output.refusal import refuse
@@ -395,17 +396,18 @@ def checks_for(
     for clear in _selection_clears:
         clear()
     off = _turned_off()
-    return [
-        check
-        for check in _checks
-        if (include_disabled or off.isdisjoint(check.switches))
-        and (all or not check.needs_all)
-        and not (all and check.name in release_only_left_out())
-        and (
-            (check.required and check.applies_to(Path.cwd()))
-            or any(check.applies_to(path) for path in paths)
-        )
-    ]
+    with planning():
+        return [
+            check
+            for check in _checks
+            if (include_disabled or off.isdisjoint(check.switches))
+            and (all or not check.needs_all)
+            and not (all and check.name in release_only_left_out())
+            and (
+                (check.required and check.applies_to(Path.cwd()))
+                or any(check.applies_to(path) for path in paths)
+            )
+        ]
 
 
 def with_option(argv: tuple[str, ...], *options: str) -> tuple[str, ...]:
@@ -424,6 +426,13 @@ def invocations(
     Python test outside a nested package runs from the repository root when
     the root holds a pyproject.toml.
     """
+    with planning():
+        return _invocations(check, paths, only_tests=only_tests)
+
+
+def _invocations(
+    check: Check, paths: Sequence[Path], *, only_tests: bool
+) -> list[Invocation]:
     files = [
         path
         for path in paths
