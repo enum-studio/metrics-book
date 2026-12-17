@@ -557,7 +557,7 @@ function PageBody({
   );
   // A guide's meta line: what it is open for, its minutes and, on a business
   // guide, the period.
-  const known = useEntityName(parameter);
+  const known = useEntityName(parameter, page.value_names ?? {});
   const meta = [
     known ?? parameter?.value,
     readingTime(page.reading_minutes),

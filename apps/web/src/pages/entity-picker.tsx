@@ -26,7 +26,7 @@ import {
   withEntity,
   shownField,
 } from "./entity";
-import { useNameOf } from "./value-names";
+import { useNameOf, useValueNames } from "./value-names";
 import type { FilterSearch } from "./filters";
 import { whenIdle } from "./last-view";
 import { lastEntity } from "./shared-filters";
@@ -242,7 +242,7 @@ export function EntitySwitcher(props: PickerProps) {
   const anchor = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
   const client = useQueryClient();
-  const name = useEntityName(parameter);
+  const name = useEntityName(parameter, useValueNames());
   const what = sentence(parameter.name);
   // Opened from a link, the address holds only the key. The name is read once
   // the browser is idle, so it never waits in front of the page's own numbers.

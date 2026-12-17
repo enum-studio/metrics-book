@@ -1,8 +1,8 @@
 import { queryOptions, useQuery } from "@tanstack/react-query";
+import { valueName, type ValueNames } from "@metrics-book/charts";
 import { entitiesAql } from "@metrics-book/charts/page-queries";
 import { runQuery, type Page } from "./data";
 import { entityPagePath, keySegment, type QueryInput } from "./filters";
-import { useNameOf } from "./value-names";
 
 /** What an entity page is read for, with where its entities are listed. */
 export type EntityParameter = NonNullable<Page["parameter"]>;
@@ -124,6 +124,8 @@ export const shownField = (
  */
 export function useEntityName(
   parameter: Page["parameter"],
+  /** The page's own names: a print and a preview read no shell. */
+  names: ValueNames,
 ): string | undefined {
   const { data, isPending } = useQuery({
     ...entityQuery(
@@ -132,10 +134,13 @@ export function useEntityName(
     ),
     enabled: false,
   });
-  const nameOf = useNameOf();
   if (parameter?.choices !== undefined && isPending) return undefined;
   const name = data?.entities[0]?.name ?? parameter?.value ?? "";
   return parameter == null
     ? name
-    : nameOf(name, shownField(parameter, { key: parameter.value, name }));
+    : valueName(
+        name,
+        shownField(parameter, { key: parameter.value, name }),
+        names,
+      );
 }

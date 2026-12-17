@@ -27,7 +27,7 @@ import {
   type PageFilters,
   type ShellFilter,
 } from "./filters";
-import { useNameOf } from "./value-names";
+import { useNameOf, useValueNames } from "./value-names";
 import { valueMatches } from "@metrics-book/charts";
 
 /**
@@ -704,7 +704,7 @@ export function FilterBar({
 }) {
   const set = useSetFilter();
   const write = useFilterAddress();
-  const entity = useEntityName(page.parameter);
+  const entity = useEntityName(page.parameter, useValueNames());
   const [menu, setMenu] = useState<Menu>(null);
   const sentinel = useRef<HTMLDivElement>(null);
   const bar = useRef<HTMLFieldSetElement>(null);

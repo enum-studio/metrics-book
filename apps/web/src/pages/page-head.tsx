@@ -386,7 +386,7 @@ function Head({
   status,
   facts,
 }: HeadProps & { name?: string; status?: ReactNode; facts: ReactNode }) {
-  const known = useEntityName(page.parameter);
+  const known = useEntityName(page.parameter, page.value_names ?? {});
   const key = page.parameter?.value ?? "";
   const title = name ?? known;
   // Where the tabs say which one is open, the line above the name is the page
