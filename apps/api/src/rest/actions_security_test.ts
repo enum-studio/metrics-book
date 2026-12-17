@@ -257,12 +257,12 @@ const notesOn = async (day: string) =>
   ).rows[0]?.count;
 it("writes a trend note only for a role the annotation action names, and answers anyone else like a missing action", async () => {
   const day = "2031-06-01";
-  const missing = await post("missing", noteBody(day), writer);
+  const missing = await body(await post("missing", noteBody(day), writer));
   for (const roles of [["viewer"], ["admin"]]) {
     const cookie = await signIn(built, roles);
     const refused = await post("annotation", noteBody(day), cookie);
     expect(refused.status).toBe(404);
-    expect(await body(refused)).toEqual(await body(missing));
+    expect(await body(refused)).toEqual(missing);
   }
   expect(await notesOn(day)).toBe(0);
   const written = await post("annotation", noteBody(day), writer);

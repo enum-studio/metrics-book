@@ -35,6 +35,11 @@ afterEach(() => {
 const SALES = { metric: "net_sales", dataset: "shop" };
 const FILTERS = pageFilters(
   SHELL.filters,
+  {},
+  { today: TODAY, weekStarts: "monday" },
+);
+const FILTERS_DK = pageFilters(
+  SHELL.filters,
   { country: "DK" },
   { today: TODAY, weekStarts: "monday" },
 );
@@ -80,23 +85,30 @@ const show = (
   page: Partial<Page>,
   inputs: Record<string, unknown> = {},
   seed: (client: QueryClient) => void = () => undefined,
-) =>
-  openAt("/pages/sales/overview", (client) => {
-    client.setQueryData(pageQuery(PAGE.path).queryKey, {
-      ...PAGE,
-      ...page,
-      sections: [{ blocks: [{ trend: { metrics: [SALES], ...inputs } }] }],
-    });
-    client.setQueryData(
-      trendQuery(SALES, FILTERS, null, "day", true).queryKey,
-      TREND,
-    );
-    client.setQueryData(
-      trendNotesQuery(SALES, FILTERS, null, "person:viewer").queryKey,
-      NOTES,
-    );
-    seed(client);
-  });
+  /** The page is filtered to one country, as a link to it can leave it. */
+  country = false,
+) => {
+  const filters = country ? FILTERS_DK : FILTERS;
+  return openAt(
+    `/pages/sales/overview${country ? "?country=DK" : ""}`,
+    (client) => {
+      client.setQueryData(pageQuery(PAGE.path).queryKey, {
+        ...PAGE,
+        ...page,
+        sections: [{ blocks: [{ trend: { metrics: [SALES], ...inputs } }] }],
+      });
+      client.setQueryData(
+        trendQuery(SALES, filters, null, "day", true).queryKey,
+        TREND,
+      );
+      client.setQueryData(
+        trendNotesQuery(SALES, filters, null, "person:viewer").queryKey,
+        NOTES,
+      );
+      seed(client);
+    },
+  );
+};
 
 const WRITER = { actions: [ACTION], record_types: [TYPE] };
 const buttons = () =>
@@ -192,7 +204,7 @@ it("shows none to the public demo's anonymous visitor", async () => {
 
 it("writes a note through the declared action, on the metric, the day and the page's one country", async () => {
   const requests = posted();
-  await show(WRITER);
+  await show(WRITER, {}, undefined, true);
   await press(document.querySelector("[data-add-note]"));
   const dialog = document.querySelector("dialog");
   expect(dialog?.getAttribute("aria-label")).toBe("Add note");
@@ -212,7 +224,7 @@ it("writes a note through the declared action, on the metric, the day and the pa
   expect(write?.method).toBe("POST");
   expect(await write?.json()).toEqual({
     attach_metric: "net_sales",
-    attach_from: FILTERS.range.end,
+    attach_from: FILTERS_DK.range.end,
     narrow: { "partners.country": "DK" },
     fields: { text: "Campaign ended" },
   });
@@ -220,7 +232,7 @@ it("writes a note through the declared action, on the metric, the day and the pa
 
 it("leaves the country out of a note when the reader unticks it", async () => {
   const requests = posted();
-  await show(WRITER);
+  await show(WRITER, {}, undefined, true);
   await press(document.querySelector("[data-add-note]"));
   const text = document.querySelector("dialog textarea");
   if (!(text instanceof HTMLTextAreaElement)) throw new Error("no text field");
@@ -239,7 +251,7 @@ it("leaves the country out of a note when the reader unticks it", async () => {
     ?.json();
   expect(body).toEqual({
     attach_metric: "net_sales",
-    attach_from: FILTERS.range.end,
+    attach_from: FILTERS_DK.range.end,
     fields: { text: "Outage" },
   });
 });
