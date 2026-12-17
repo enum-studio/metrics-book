@@ -27,6 +27,7 @@ import {
 } from "../../../rows/open";
 import { partSource, useBlockRead, useWithheldParts } from "../../page-read";
 import { usePageDefinition } from "../records/data";
+import type { PageMetricDescriptors } from "../../data";
 import { BlockToolsHint } from "../../hint";
 import { LargeBlock, LargeViewButton, useLargeView } from "../large-view";
 import { MetricSelect } from "../metric-select";
@@ -120,6 +121,7 @@ export default function PivotBlock(props: BlockProps) {
       open={open}
       index={index}
       choose={setChosen}
+      descriptors={descriptors}
       meanings={meanings}
     />
   );
@@ -152,6 +154,7 @@ export default function PivotBlock(props: BlockProps) {
           pivot={pivot}
           meanings={meanings}
           metric={pivot.metrics[index]?.metric ?? ""}
+          label={pivot.metrics[index]?.label}
           cells={cells.cells}
           partial={cells.partial}
           truncated={cells.truncated}
@@ -210,11 +213,12 @@ const pivotName = (ref: Pivot["metrics"][number] | undefined) =>
 const pivotCaption = (pivot: Pick<Pivot, "rows" | "columns">, name: string) =>
   `${name} by ${pivotHeading(pivot.rows).toLowerCase()} and ${pivotHeading(pivot.columns).toLowerCase()}`;
 
-function MetricPicker({
+export function MetricPicker({
   pivot,
   open,
   index,
   choose,
+  descriptors,
   meanings,
 }: {
   pivot: Pivot;
@@ -222,19 +226,30 @@ function MetricPicker({
   open: readonly number[];
   index: number;
   choose: (index: number) => void;
+  descriptors: PageMetricDescriptors | undefined;
   meanings: Meanings;
 }) {
   const metrics = pivot.metrics.flatMap((each, at) =>
     open.includes(at) ? [{ ...each, at }] : [],
   );
   if (metrics.length < 2) return null;
+  const fullName = (each: Pivot["metrics"][number]) =>
+    descriptors?.[`${each.dataset}.${each.metric}`]?.label ??
+    readable(each.metric);
   const meaningOf = (each: Pivot["metrics"][number] | undefined) =>
-    each && meanings.metric(each.dataset, each.metric, readable(each.metric));
+    each && meanings.metric(each.dataset, each.metric, fullName(each));
+  const titleOf = (each: Pivot["metrics"][number] | undefined) =>
+    each && meaningOf(each) === undefined
+      ? each.label === undefined
+        ? each.metric
+        : fullName(each)
+      : undefined;
   if (metrics.length > 3)
     return (
       <MetricSelect
         label="Metric"
         meaning={meaningOf(pivot.metrics[index])}
+        title={titleOf(pivot.metrics[index])}
         labelClass="flex min-w-0 max-w-full items-center gap-2 text-meta text-ink-secondary"
         className="min-w-0 max-w-full"
         value={index}
@@ -260,13 +275,7 @@ function MetricPicker({
           key={each.metric}
           type="button"
           role="tab"
-          title={
-            meaningOf(each) !== undefined
-              ? undefined
-              : each.label === undefined
-                ? each.metric
-                : readable(each.metric)
-          }
+          title={titleOf(each)}
           aria-selected={at === index}
           onClick={() => {
             choose(at);
@@ -287,6 +296,7 @@ function MetricPicker({
 export function PivotGrid({
   pivot,
   metric,
+  label,
   cells,
   partial,
   truncated,
@@ -299,6 +309,7 @@ export function PivotGrid({
 }: {
   pivot: Pick<Pivot, "rows" | "columns" | "heat">;
   metric: string;
+  label?: string | undefined;
   cells: readonly PivotCell[];
   /** The browser read only the first rows of the answer. */
   partial: boolean;
@@ -355,7 +366,7 @@ export function PivotGrid({
   // A partial read stopped at a row past the cap, so rows are cut.
   const cutRows = first || grid.cut.rows > grid.rows.length;
   const cutColumns = grid.cut.columns > grid.columns.length;
-  const caption = pivotCaption(pivot, metric);
+  const caption = pivotCaption(pivot, label ?? readable(metric));
   const axis = (field: string) => {
     const meaning = meanings?.dimension(field, pivotHeading(field));
     return (

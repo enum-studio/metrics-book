@@ -420,20 +420,23 @@ that is often too long. A page could already rename a figure with `label:`, but
 then each page picks its own word and two pages call one number two things.
 
 So a metric has at most one short name: the `**Short name:**` line of its AML
-description, beside the definition and the other names. `mb build` writes it
-into the page catalog as the figure's `label` where the page gives none, which
-is the text every block, the Markdown and the exports already draw, with the
-full name behind it. The home's key numbers, bridges and drivers take it from
-the catalog's `short_name`.
+description, beside the definition and the other names. Where a page gives a
+figure no label, `mb build` records its metric reference. The API resolves
+that reference when serving the page. Blocks, Markdown and exports receive the
+short name as the figure's label only when the reader can see the metric and
+every reference in the name. Otherwise the figure uses its usual metric name.
+A label written on the page takes precedence. The home's key numbers, bridges
+and drivers read the same governed short name from the catalog.
 
 - It is display text. Queries, sorts, addresses and CSV headings keep the key.
 - `mb check` refuses one over 30 characters, or one that is any other name of
   another metric. It compares them without case, spaces or a last s, because
-  "Visit" and "Visits" on two tiles read as one number. One metric key in two
-  datasets is one number, and may have one short name in both. A hidden
-  metric's counts too, because a page can show the metric.
+  "Visit" and "Visits" on two tiles read as one number. Metric keys must be
+  unique across the project. Hidden metrics also reserve their short names
+  because a page can show them.
 - The catalog lists it first among the metric's other names, so search and MCP
-  find the metric by the word people see.
+  find the metric by the word people see. A withheld alias contributes to neither
+  exact lookup nor search ranking for that reader.
 - The lists, pickers and pages of the catalog, alerts and goals keep the full
   name: there a reader chooses between metrics or reads what one means.
 

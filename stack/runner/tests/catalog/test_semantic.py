@@ -1,3 +1,4 @@
+import json
 from pathlib import Path
 
 import pytest
@@ -406,6 +407,46 @@ def test_documentation_links_do_not_propagate_datasets() -> None:
         [Edge("metric:a.x", "metric:b.y", "column", "mentions")],
     )
     assert downstream_datasets(graph).nodes["metric:b.y"].datasets == ("b",)
+
+
+def test_project_documentation_is_not_a_display_name(tmp_path: Path) -> None:
+    semantic = tmp_path / "semantic"
+    semantic.mkdir()
+    (semantic / "sales.aml").write_text("""Dataset sales {
+      metric orders {
+        description: '''
+          **Definition:** A count.
+          **Also called:** Receipts
+          **Short name:** Orders
+        '''
+        definition: @aql 1 ;;
+      }
+    }""")
+    conventions = tmp_path / "conventions.yml"
+    conventions.write_text(
+        "format: 1\ndocumentation:\n  metric:\n    sections: [{name: Short name}]\n"
+    )
+
+    def names() -> tuple[object, object]:
+        attrs = read_semantic(tmp_path).nodes["metric:sales.orders"].attrs
+        return attrs["short_name"], attrs["aliases"]
+
+    assert names() == (None, ["Receipts"])
+    conventions.unlink()
+    catalog = tmp_path / "catalog"
+    catalog.mkdir()
+    section = {"origin": "project", "name": "Short name"}
+    (catalog / "quality.json").write_text(
+        json.dumps(
+            {
+                "format": 1,
+                "build_sha": "a" * 40,
+                "resources": [],
+                "templates": {"metric": {"sections": [section]}},
+            }
+        )
+    )
+    assert names() == (None, ["Receipts"])
 
 
 def test_search_reads_also_called_section() -> None:

@@ -110,6 +110,7 @@ function service(
   customerDefault?: string,
   /** The datasets a row rule protects; given, the pool takes snapshots too. */
   ruled?: ReadonlySet<string>,
+  figureNameMetrics?: Record<string, string[]>,
 ) {
   const warned: string[] = [];
   let turn = 0;
@@ -163,6 +164,7 @@ function service(
     ],
     actions,
     record_types: [],
+    figure_name_metrics: figureNameMetrics,
     goals: [],
   } as unknown as PageCatalog;
   const pageService = createPageService({
@@ -217,6 +219,54 @@ it("leaves limited figures out of the page links when they cannot be decided, an
   await expect(
     pageService.linkPages(person, undefined, true),
   ).rejects.toMatchObject({ status: 503 });
+});
+
+it("keeps authored labels on page links, individual pages and exports when inferred labels are unavailable", async () => {
+  const refs = [
+    { dataset: "sales", metric: "orders" },
+    { dataset: "sales", metric: "sales", label: "Own" },
+  ];
+  const sections = [{ blocks: [{ kpi_tiles: { metrics: refs } }] }];
+  const { pageService, warned } = service(
+    undefined,
+    undefined,
+    [],
+    sections,
+    [],
+    undefined,
+    undefined,
+    { overview: ["sales.orders"] },
+  );
+  const pages = await pageService.linkPages(person);
+  expect(pages.find(({ path }) => path === "overview")?.sections).toEqual(
+    sections,
+  );
+  expect((await pageService.getPage(person, "overview")).sections).toEqual(
+    sections,
+  );
+  const printed = await pageService.getPage(
+    {
+      ...person,
+      page_export: {
+        id: "print",
+        catalog_datasets: ["sales"],
+        query_datasets: ["sales"],
+        row_scopes: {},
+        alert_sources: {},
+        record_sources: {},
+        alert_rules: [],
+        conditions: [],
+        filters: [],
+        reference_date: "2026-12-01",
+        format: "pdf",
+      },
+    },
+    "overview",
+  );
+  expect(printed.sections).toEqual(sections);
+  expect(warned).toEqual(
+    Array<string>(3).fill("inferred figure labels unavailable"),
+  );
 });
 
 it("says what a page's names mean to the person reading it, and to nobody in their place", async () => {

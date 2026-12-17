@@ -245,9 +245,7 @@ export function catalogTreeAnswer(
             label: row.label,
             // A name that holds a metric this reader may not see is left out,
             // as the aliases beside it are redacted.
-            ...(attrs.short_name === text(attrs.short_name, row.id)
-              ? shortName(attrs)
-              : {}),
+            ...shortName(attrs, row.id, text),
             dataset: row.dataset,
             tier: catalogTag(row.attrs, "tier"),
             tags: attrs.tags,

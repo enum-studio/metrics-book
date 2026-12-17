@@ -263,7 +263,11 @@ def check_aml(
                 )
             )
     found.extend(reading_problems(root, blocks, conventions, default_paths, exceptions))
-    found.extend(shared_name_problems(root, metrics, line="Also called"))
+    found.extend(
+        shared_name_problems(
+            root, metrics, line="Also called", custom_labels=conventions.metric_labels
+        )
+    )
     dimensions = [field for field in fields if field.kind == "dimension"]
     found.extend(shared_name_problems(root, dimensions, line="Aliases"))
     return sorted(found, key=lambda problem: (problem.path, problem.line))
@@ -476,7 +480,12 @@ def metric_description_sentences(
     text = metric.description or ""
     # A project adds sections through documentation: in conventions.yml; they
     # follow the core optional ones, in the order the project lists them.
-    optional_lines = (*OPTIONAL_LINES, *conventions.metric_labels)
+    # Existing project sections keep their order and content, even when a
+    # later core release uses the same name for a display label.
+    optional_lines = (
+        *(label for label in OPTIONAL_LINES if label not in conventions.metric_labels),
+        *conventions.metric_labels,
+    )
     allowed = ", ".join(f"**{label}:**" for label in (*METRIC_LINES, *optional_lines))
     for label in LINE_LABEL.findall(text):
         if label not in (*METRIC_LINES, *optional_lines):
@@ -563,10 +572,14 @@ class MetricMarkdown(MarkdownIt):
 
 
 MARKDOWN = MetricMarkdown("commonmark")
+# remark-gfm on the web accepts both ~text~ and ~~text~~.
+SHORT_NAME_MARKDOWN = MetricMarkdown(
+    "commonmark", {"strikethrough_single_tilde": True}
+).enable("strikethrough")
 
 
-def markdown_tokens(text: str) -> Iterator[Token]:
-    for token in MARKDOWN.parse(text):
+def markdown_tokens(text: str, parser: MarkdownIt = MARKDOWN) -> Iterator[Token]:
+    for token in parser.parse(text):
         yield token
         yield from token.children or ()
 
@@ -632,11 +645,13 @@ def metric_aliases(text: str) -> list[str]:
     ]
 
 
-def metric_short_name(text: str) -> str | None:
+def metric_short_name(text: str, custom_labels: Sequence[str] = ()) -> str | None:
     """The one name tiles, chart labels and table headings show for a metric: its
     **Short name:** section, or None, and then they show its full name. A text that
     is no plain name, such as one that links a metric, is none: the catalog reads
     descriptions nobody checked."""
+    if "Short name" in custom_labels:
+        return None
     name = metric_sections(text).get("Short name", "")
     return name if name and is_short_name(name) else None
 
@@ -644,8 +659,15 @@ def metric_short_name(text: str) -> str | None:
 def is_short_name(name: str) -> bool:
     """Short enough, and plain: no Markdown, no comma, and no control or invisible
     format character, which the api refuses in a page's label."""
-    return len(name) <= SHORT_NAME_MAX and not any(
-        c in "[]<>*," or unicodedata.category(c) in ("Cc", "Cf") for c in name
+    return (
+        len(name) <= SHORT_NAME_MAX
+        and not any(
+            c in "[]<>*," or unicodedata.category(c) in ("Cc", "Cf") for c in name
+        )
+        and all(
+            token.type in {"paragraph_open", "inline", "text", "paragraph_close"}
+            for token in markdown_tokens(name, SHORT_NAME_MARKDOWN)
+        )
     )
 
 
@@ -674,7 +696,11 @@ def dimension_aliases(text: str) -> list[str]:
 
 
 def shared_name_problems(
-    root: Path, fields: Sequence[AmlField], *, line: str
+    root: Path,
+    fields: Sequence[AmlField],
+    *,
+    line: str,
+    custom_labels: Sequence[str] = (),
 ) -> Iterator[Problem]:
     """Each name, from the description's **line:** or a metric's **Short name:**,
     that points at two of the metrics or two of the dimensions people can see: both
@@ -682,17 +708,22 @@ def shared_name_problems(
     dimension of a model write the same field, as the catalog reads it. A hidden
     metric's short name counts too, since a page can show the metric.
 
-    A short name is compared more loosely than the others, and one metric key in two
-    datasets is one number, so both may have the same short name."""
+    A short name is compared more loosely than the others. Duplicate metric keys
+    are reported separately by the project-wide uniqueness check."""
     metrics = line == "Also called"
     # Who keeps a name several have: its label or key, then its short name.
     ranks = {"name": 0, "label": 0, "Short name": 1, line: 2}
     # Every field that has a name, as what, and how it writes the name.
     holders: dict[str, dict[str, tuple[AmlField, str, str]]] = {}
     loose: dict[str, dict[str, tuple[AmlField, str, str]]] = {}
+    short_names: dict[str, dict[str, tuple[AmlField, str, str]]] = {}
     for field in fields:
         text = field.description or ""
-        short = [(metric_short_name(text) or "", "Short name")] if metrics else []
+        short = (
+            [(metric_short_name(text, custom_labels) or "", "Short name")]
+            if metrics
+            else []
+        )
         aliases = metric_aliases(text) if metrics else dimension_aliases(text)
         names = (
             short
@@ -707,35 +738,43 @@ def shared_name_problems(
         for name, how in names:
             if key := same_name(name):
                 entry = (field, how, name)
-                holders.setdefault(key, {}).setdefault(_qualified(field), entry)
-                loose.setdefault(same_short_name(name), {}).setdefault(
-                    _qualified(field), entry
-                )
-    short_groups = {
-        key: held
-        for key, held in loose.items()
-        if any(how == "Short name" for _, how, _ in held.values())
-    }
+                qualified = _qualified(field)
+                loose_key = same_short_name(name)
+                holders.setdefault(key, {}).setdefault(qualified, entry)
+                loose.setdefault(loose_key, {}).setdefault(qualified, entry)
+                if how == "Short name":
+                    short_names.setdefault(loose_key, {})[qualified] = entry
     groups = [
-        held
-        for held in short_groups.values()
-        if len({field.name for field, _, _ in held.values()}) > 1
+        (loose[key], shorts)
+        for key, shorts in short_names.items()
+        if len({field.name for field, _, _ in loose[key].values()}) > 1
     ] + [
-        held
+        (held, {})
         for key, held in holders.items()
-        if same_short_name(key) not in short_groups
+        if same_short_name(key) not in short_names
     ]
     kind = "metric" if metrics else "field"
-    for held in groups:
+    for held, shorts in groups:
+        if len(held) < 2:
+            continue
         name = next(iter(held.values()))[2]
         best = min(ranks[how] for _, how, _ in held.values())
-        if len(held) < 2 or all(ranks[how] == 0 for _, how, _ in held.values()):
-            continue
-        owners = [key for key, (_, how, _) in held.items() if ranks[how] == best]
+        owners = {
+            field.name if shorts else key
+            for key, (field, how, _) in held.items()
+            if ranks[how] == best
+        }
+        changes = {}
+        for key, (field, how, _) in held.items():
+            # A short name can repeat its own label or key. A different metric's
+            # label or key still requires that short name to change.
+            if key in shorts and best == 0 and owners - {field.name}:
+                changes[key] = shorts[key]
+            elif ranks[how] > best and not (shorts and field.name in owners):
+                changes[key] = held[key]
         borrowed: dict[tuple[str, str], list[str]] = {}
-        for key, (_, how, written) in held.items():
-            if ranks[how] > best:
-                borrowed.setdefault((how, written), []).append(key)
+        for key, (_, how, written) in changes.items():
+            borrowed.setdefault((how, written), []).append(key)
         suggestions = [
             f"Remove {written!r} from **{how}:** of " + ", ".join(keys)
             for (how, written), keys in sorted(
@@ -750,24 +789,23 @@ def shared_name_problems(
                 f"Keep {name!r} under **{shown}:** of one {kind}{usually} and on the "
                 f"others remove it or write a name that says which {kind} it is",
             )
+        if not suggestions:
+            continue
         suggestion = "; ".join(suggestions)
         listed = ", ".join(
             f"{key} ({field.path.relative_to(root.parent)}:{field.start_line}, {how}"
             + (")" if same_name(written) == same_name(name) else f" {written!r})")
-            for key, (field, how, written) in held.items()
+            for key, (field, how, written) in (held | changes).items()
         )
         # The first that has to change: one that borrows it, else any that writes it.
-        first, how, _ = next(
-            (entry for entry in held.values() if ranks[entry[1]] > best),
-            held[owners[0]],
-        )
+        first, how, written = next(iter(changes.values()), next(iter(held.values())))
         yield Problem(
             first.path,
             first.start_line,
             f"{name!r} names {len(held)} {kind}s: {listed}; {suggestion}",
             codes.SEMANTIC_NAME_SHARED,
             f"description.{how}",
-            name,
+            written,
             f"A name people use for a {kind} points at one {kind}",
             suggestion,
             name=f"{first.owner}.{first.name}",
@@ -1098,7 +1136,7 @@ def reading_problems(
                     "Orders, Purchases",
                 )
         short = sections.get("Short name", "")
-        if not is_short_name(short):
+        if "Short name" not in conventions.metric_labels and not is_short_name(short):
             yield problem(
                 codes.SEMANTIC_SECTION_SHORT_NAME,
                 "description.Short name",

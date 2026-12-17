@@ -4,6 +4,7 @@ import re
 from collections.abc import Mapping
 from pathlib import Path
 
+from metrics_book.conventions.load import load_conventions
 from metrics_book.project.domains import term_domain
 from metrics_book.project.labels import access_tags, tag_labels
 from metrics_book.semantic_rules.aml import (
@@ -31,6 +32,7 @@ from metrics_book_runner.artifacts import read_file
 from metrics_book_runner.catalog.graph import Edge, Graph, GraphError, Node
 from metrics_book_runner.catalog.tree import read_tree
 from metrics_book_runner.catalog.values import read_values
+from metrics_book_runner.jobs.quality_score import read_document_at
 
 SOURCE = re.compile(r"\{\{\s*#SOURCE\.([\w]+)\s*\}\}")
 MART = re.compile(r'(?:"marts"\."([^"]+)"|marts\.([a-z0-9_]+))')
@@ -52,7 +54,10 @@ def project_files(folder: Path) -> list[Path]:
 
 
 def description_attrs(
-    description: str | None, *, metric: bool = False
+    description: str | None,
+    *,
+    metric: bool = False,
+    custom_labels: tuple[str, ...] = (),
 ) -> dict[str, object]:
     if metric and (suggestion := metric_link_spelling(description or "")):
         raise GraphError(suggestion)
@@ -66,7 +71,7 @@ def description_attrs(
             key.lower().replace(" ", "_"): value
             for key, value in metric_sections(description or "").items()
         }
-        short = metric_short_name(description or "")
+        short = metric_short_name(description or "", custom_labels)
         # Every reader that finds a metric by another name finds it by this one.
         return {
             "aliases": [
@@ -138,6 +143,20 @@ class References:
         return found
 
 
+def _custom_metric_labels(root: Path) -> tuple[str, ...]:
+    # The jobs image keeps the compiled template, not conventions.yml.
+    # A source checkout has the project file instead.
+    document = read_document_at(root)
+    if document is not None:
+        return tuple(
+            section["name"]
+            for section in document["templates"]["metric"]["sections"]
+            if section["origin"] == "project"
+        )
+    loaded = load_conventions(root)
+    return loaded.conventions.metric_labels if loaded else ()
+
+
 def read_semantic(
     project_root: Path,
     transform: Graph | None = None,
@@ -160,6 +179,16 @@ def read_semantic(
         warnings["metric_values"] = values.warnings
     graph = Graph(transform.nodes.values(), transform.edges) if transform else Graph()
     references = References(blocks)
+    custom_labels = (
+        _custom_metric_labels(project_root)
+        if any(
+            "**Short name:**" in (field.description or "")
+            for block in blocks
+            for field in block.fields
+            if field.kind == "metric"
+        )
+        else ()
+    )
     by_key: dict[str, str] = {}
     for block in blocks:
         for field in block.fields:
@@ -213,12 +242,12 @@ def read_semantic(
             if field.model is not None and field_id in graph.nodes:
                 previous = graph.nodes[field_id]
                 if (
-                    previous.attrs != _field_attrs(field)
+                    previous.attrs != _field_attrs(field, custom_labels)
                     or previous.label != field.label
                 ):
                     raise GraphError(f"{field.path}: conflicting dimension {field_id}")
                 continue
-            field_attrs = _field_attrs(field)
+            field_attrs = _field_attrs(field, custom_labels)
             if (
                 field.kind == "metric"
                 and f"{block.name}.{field.name}" in values.metrics
@@ -392,9 +421,13 @@ def _template(block: AmlBlock) -> str | None:
     )
 
 
-def _field_attrs(field: AmlField) -> dict[str, object]:
+def _field_attrs(field: AmlField, custom_labels: tuple[str, ...]) -> dict[str, object]:
     return {
-        **description_attrs(field.description, metric=field.kind == "metric"),
+        **description_attrs(
+            field.description,
+            metric=field.kind == "metric",
+            custom_labels=custom_labels,
+        ),
         "type": field.type,
         "format": field.format,
         "tags": access_tags(field.tags),

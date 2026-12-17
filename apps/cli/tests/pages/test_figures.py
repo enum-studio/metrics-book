@@ -110,6 +110,8 @@ def test_the_catalog_takes_a_figures_field_and_label_from_the_project(
         {"metric": ORDERS, "dataset": "shop"},
         {**figure, "breakdown": {"by": "fct_orders.shelf", "order": []}},
     ]
+    catalog = json.loads(page_catalog_json(project))
+    assert catalog["figure_name_metrics"]["sales/overview"] == [f"shop.{ORDERS}"]
     del entry["breakdown"]
     trend = block_in_catalog(project, {"trend": {"metrics": [entry]}})
     assert trend["trend"]["metrics"] == [figure]

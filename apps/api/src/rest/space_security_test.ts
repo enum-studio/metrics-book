@@ -81,9 +81,14 @@ const authorizer: Authorizer = {
     Promise.resolve(resources.map(({ id }) => id !== `dataset:${secret}`)),
 };
 // Whether each read of the pages asked for an exact answer (pages.ts).
-const exactReads: boolean[] = [];
-const linkPages = (_who?: unknown, _request?: string, exact = false) => {
-  exactReads.push(exact);
+const blockReads: { exact: boolean; labels: "authored" | "display" }[] = [];
+const linkPages = (
+  _who?: unknown,
+  _request?: string,
+  exact = false,
+  labels: "authored" | "display" = "display",
+) => {
+  blockReads.push({ exact, labels });
   return Promise.resolve(
     [...definitions]
       .filter(([path]) => openPages.has(path))
@@ -234,8 +239,9 @@ it("adds a block with its filters, lists it at its place and finds it again afte
     ),
   );
   // Its place is only right when every block before it could be decided.
-  expect(exactReads.at(-1)).toBe(true);
+  expect(blockReads.at(-1)).toEqual({ exact: true, labels: "authored" });
   let space = await readSpace(me);
+  expect(blockReads.at(-1)).toEqual({ exact: false, labels: "authored" });
   expect(space.items).toEqual([
     expect.objectContaining({
       kind: "block",

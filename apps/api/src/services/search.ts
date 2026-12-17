@@ -11,7 +11,7 @@ import {
 } from "../embedding/embedder.js";
 import { recordQueryUsage } from "../embedding/usage.js";
 import type { ReadPool } from "./catalog.js";
-import { distinctionOf, firstSentence, metricText } from "./metric-text.js";
+import { aliasLookup, distinctionOf, firstSentence } from "./metric-text.js";
 import { nodeAttrs, summaryOf } from "./catalog-shapes.js";
 import { LABEL_NAME } from "../access/labels.js";
 import { catalogSync } from "./freshness.js";
@@ -75,15 +75,17 @@ type SearchRow = {
 };
 
 export const SEARCH_SQL = `with candidates as materialized (
-  select id, kind, name, description, attrs, embedding, embedding_model,
+  select id, kind, name, description, attrs, embedding,
+         case when not ($13::jsonb ? id) then embedding_model end as embedding_model,
          id like 'template:%' as library,
          template is not null or id like 'template:%' as from_template,
          case when lower(name) = lower($3) or lower(id) = lower($3)
                     or exists (select 1 from jsonb_array_elements_text(
-                      case when jsonb_typeof(attrs->'aliases') = 'array' then attrs->'aliases' else '[]'::jsonb end
+                      coalesce($13::jsonb -> id, case when jsonb_typeof(attrs->'aliases') = 'array' then attrs->'aliases' else '[]'::jsonb end)
                     ) as alias_value(value) where lower(value) = lower($3)) then 1.0 else 0.0 end as exact_score,
-         ts_rank_cd(search_tsv, plainto_tsquery('simple', $3)) as word_score,
-         case when embedding_model = $4 and $5::vector is not null
+         ts_rank_cd(case when $13::jsonb ? id then to_tsvector('simple', coalesce($14::jsonb ->> id, ''))
+                         else search_tsv end, plainto_tsquery('simple', $3)) as word_score,
+         case when not ($13::jsonb ? id) and embedding_model = $4 and $5::vector is not null
               then 1.0 / (1.0 + (embedding <=> $5::vector)) else 0.0 end as vector_score
     from catalog_node
    where ((datasets && $1::text[] or (kind = 'term' and datasets = '{}') or id like 'template:%') and (kind not in ('metric', 'dataset', 'relationship') or dataset = any($1::text[]) or id like 'template:%'))
@@ -119,6 +121,37 @@ select coalesce((select jsonb_agg(to_jsonb(page) - 'library' order by library, s
        exists (select 1 from eligible where embedding_model = $4 and embedding is not null) as has_embeddings,
        exists (select 1 from eligible where (exact_score > 0 or word_score > 0 or vector_score > 0)
                and id not in (select id from page)) as truncated`;
+
+/** Keep the runner's searchable prose and lineage apart from its alias fields. */
+function withoutAliases(
+  document: string,
+  continuations: number,
+  hasShortName: boolean,
+) {
+  return document
+    .split(/^Aliases:[^\n]*(?:\n|$)/mu)
+    .map((part, index) => {
+      const prose =
+        index === 0 ? part : part.split("\n").slice(continuations).join("\n");
+      return prose
+        .split(/^(?=\*\*[^*\n]+:\*\*)/mu)
+        .map((section) => {
+          if (
+            section.startsWith("**Also called:**") ||
+            (hasShortName && section.startsWith("**Short name:**"))
+          )
+            return "";
+          // A dimension's Aliases line ends at the newline; prose can follow it.
+          if (section.startsWith("**Aliases:**"))
+            return section.replace(/^[^\n]*/u, "");
+          if (section.startsWith("**Definition:**"))
+            return section.replace(/Also called [^.]+\./gu, " ");
+          return section;
+        })
+        .join("\n");
+    })
+    .join("\n");
+}
 
 const MISS_DOOR: Partial<Record<Principal["via"], string>> = {
   browser: "web",
@@ -303,6 +336,38 @@ export function createSearchService(deps: SearchDeps): SearchService {
       try {
         await client.query("begin isolation level repeatable read read only");
         await catalogSync(client);
+        const { aliases, documents, text } = await aliasLookup(client, [
+          allowed,
+          resolvedReports,
+        ]);
+        // The shared word index and vector contain the raw aliases. Replace the
+        // affected documents for this reader before scoring and limiting hits.
+        const words: Record<string, string> = {};
+        if (documents.size > 0) {
+          const { rows } = await client.query<{
+            id: string;
+            search_text: string | null;
+            has_short_name: boolean;
+          }>(
+            `select id, search_text, attrs->>'short_name' is not null as has_short_name from catalog_node
+              where ((datasets && $1::text[] or (kind = 'term' and datasets = '{}') or id like 'template:%') and (kind not in ('metric', 'dataset', 'relationship') or dataset = any($1::text[]) or id like 'template:%'))
+                and not (kind = 'report' and id <> all($2::text[]))
+                and id = any($3::text[])`,
+            [allowed, resolvedReports, [...documents.keys()]],
+          );
+          for (const row of rows) {
+            const replacement = documents.get(row.id);
+            if (!replacement) throw new Error("Missing search aliases");
+            const prose = withoutAliases(
+              row.search_text ?? "",
+              replacement.continuations,
+              row.has_short_name,
+            );
+            words[row.id] = [text(prose, row.id), ...replacement.aliases].join(
+              "\n",
+            );
+          }
+        }
         const execute = async (vector: number[] | null) => {
           const { rows } = await client.query<{
             hits: SearchRow[];
@@ -321,6 +386,8 @@ export function createSearchService(deps: SearchDeps): SearchService {
             POOL,
             RRF_K,
             labels ?? null,
+            aliases,
+            JSON.stringify(words),
           ]);
           const result = rows[0];
           if (result === undefined)
@@ -366,7 +433,6 @@ export function createSearchService(deps: SearchDeps): SearchService {
             mode = "hybrid";
           }
         }
-        const text = await metricText(client, [allowed, resolvedReports]);
         // Verified answers from people, in their own field and never among the
         // definitions, on what the caller may see; none for a visitor.
         const answers =

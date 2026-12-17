@@ -135,9 +135,36 @@ export function metricTextParts(
  */
 export async function metricText(db: Queryable, allowed: CatalogVisibility) {
   const graph = await catalogGraph(db);
+  return textFor(graph, allowed);
+}
+
+function textFor(graph: CatalogGraph, allowed: CatalogVisibility) {
   return graph.kept(`metric text\u0000${visibilityKey(allowed)}`, () =>
     redactionOf(metricTextParts(graph, allowed)),
   );
+}
+
+/** Only nodes with withheld aliases need a replacement for their stored aliases. */
+export async function aliasLookup(db: Queryable, allowed: CatalogVisibility) {
+  const graph = await catalogGraph(db);
+  const text = textFor(graph, allowed);
+  return graph.kept(`lookup aliases\u0000${visibilityKey(allowed)}`, () => {
+    const visible: Record<string, string[]> = {};
+    const documents = new Map<
+      string,
+      { aliases: string[]; continuations: number }
+    >();
+    for (const { id, aliases } of graph.visible(allowed)) {
+      if (!aliases?.length) continue;
+      const readable = aliases.filter((alias) => text(alias, id) === alias);
+      if (readable.length === aliases.length) continue;
+      visible[id] = readable;
+      // The runner joins aliases with a comma. A legacy alias may span lines.
+      const continuations = aliases.join(", ").split("\n").length - 1;
+      documents.set(id, { aliases: readable, continuations });
+    }
+    return { aliases: JSON.stringify(visible), documents, text };
+  });
 }
 
 function redactionOf({ metrics, fields, models, all, edges }: MetricTextParts) {

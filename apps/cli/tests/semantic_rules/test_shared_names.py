@@ -26,12 +26,16 @@ def metric(
     )
 
 
-def shared(tmp_path: Path, sales: str, web: str) -> list[Problem]:
+def problems(tmp_path: Path, sales: str, web: str) -> list[Problem]:
     root = tmp_path / "semantic"
     root.mkdir()
     (root / "sales.aml").write_text(f"Dataset sales {{\n{sales}}}\n")
     (root / "web.aml").write_text(f"Dataset web {{\n{web}}}\n")
-    return [p for p in check_aml(root, read_repo(root)) if p.code == SHARED]
+    return check_aml(root, read_repo(root))
+
+
+def shared(tmp_path: Path, sales: str, web: str) -> list[Problem]:
+    return [p for p in problems(tmp_path, sales, web) if p.code == SHARED]
 
 
 def test_a_name_on_two_metrics_names_each_of_them_and_what_to_do(
@@ -158,6 +162,55 @@ def test_two_metrics_never_share_a_short_name(
     assert found.suggestion == suggestion
 
 
+@pytest.mark.parametrize(
+    ("key", "label"), [("number_of_entries", "Visits"), ("visits", "Entries")]
+)
+def test_a_short_name_repeating_its_own_label_or_key_still_conflicts(
+    tmp_path: Path, key: str, label: str
+) -> None:
+    (found,) = shared(
+        tmp_path,
+        metric("sessions", label="Visit"),
+        metric(key, label=label, short="Visits"),
+    )
+
+    assert (found.name, found.field, found.value) == (
+        f"web.{key}",
+        "description.Short name",
+        "Visits",
+    )
+    assert (found.path.name, found.line) == ("web.aml", 2)
+    assert found.suggestion == f"Remove 'Visits' from **Short name:** of web.{key}"
+
+
+def test_another_metric_borrows_the_short_name_its_owner_uses_as_a_label(
+    tmp_path: Path,
+) -> None:
+    (found,) = shared(
+        tmp_path,
+        metric("number_of_entries", label="Visits", short="Visits"),
+        metric("number_of_sessions", short="Visit"),
+    )
+
+    assert found.name == "web.number_of_sessions"
+    assert found.suggestion == (
+        "Remove 'Visit' from **Short name:** of web.number_of_sessions"
+    )
+
+
+def test_both_short_names_must_change_when_both_labels_conflict(tmp_path: Path) -> None:
+    (found,) = shared(
+        tmp_path,
+        metric("entries", label="Visits", short="Visits"),
+        metric("sessions", label="Visit", short="Visit"),
+    )
+
+    assert found.suggestion == (
+        "Remove 'Visits' from **Short name:** of sales.entries; "
+        "Remove 'Visit' from **Short name:** of web.sessions"
+    )
+
+
 def test_a_short_name_three_metrics_want_is_settled_in_one_answer(
     tmp_path: Path,
 ) -> None:
@@ -193,13 +246,21 @@ def test_names_that_only_search_reads_still_differ_by_a_last_s(tmp_path: Path) -
     )
 
 
-def test_one_metric_in_two_datasets_keeps_one_short_name(tmp_path: Path) -> None:
-    visits = metric("number_of_visits", short="Visits")
+@pytest.mark.parametrize("key", ["number_of_visits", "visits"])
+def test_a_short_name_does_not_make_a_duplicate_metric_key_valid(
+    tmp_path: Path, key: str
+) -> None:
+    visits = metric(key, short="Visits")
 
-    assert not shared(tmp_path, visits, visits)
+    duplicates = [
+        p
+        for p in problems(tmp_path, visits, visits)
+        if p.code == "duplicate_metric_key"
+    ]
+    assert {p.path.name for p in duplicates} == {"sales.aml", "web.aml"}
 
 
-def test_a_third_metric_may_not_take_the_short_name_two_datasets_share(
+def test_a_duplicate_key_does_not_hide_another_short_name_conflict(
     tmp_path: Path,
 ) -> None:
     visits = metric("number_of_visits", short="Visits")

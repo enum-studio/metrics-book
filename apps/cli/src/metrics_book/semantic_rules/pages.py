@@ -616,7 +616,9 @@ def check_pages(
         # A name several datasets declare keeps every label it has.
         labels: dict[str, set[str]] = {}
         for each in (f for b in blocks for f in b.fields):
-            short = each.kind == "metric" and metric_short_name(each.description or "")
+            short = each.kind == "metric" and metric_short_name(
+                each.description or "", conventions.metric_labels
+            )
             labels.setdefault(each.name, set()).update(
                 str(said) for said in (each.label, short) if said
             )

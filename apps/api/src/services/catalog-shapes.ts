@@ -152,9 +152,15 @@ export const nodeAttrs = z.object({
     .default({}),
 });
 export type NodeAttrs = z.infer<typeof nodeAttrs>;
-/** A metric's short name as an answer carries it: left out without one. */
-export const shortName = ({ short_name }: Pick<NodeAttrs, "short_name">) =>
-  short_name === null ? {} : { short_name };
+/** A short name is usable only when the reader can see its entire text. */
+export const shortName = (
+  { short_name }: Pick<NodeAttrs, "short_name">,
+  id: string,
+  text: (value: string | null, id: string) => string | null,
+): { short_name?: string } =>
+  short_name !== null && short_name === text(short_name, id)
+    ? { short_name }
+    : {};
 
 /**
  * Whether one dataset's file declares this dimension. Every dataset that lists

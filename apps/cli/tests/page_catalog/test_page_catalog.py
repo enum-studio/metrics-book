@@ -157,7 +157,9 @@ def test_catalog_resolves_metrics_and_defaults(catalog_project: Path) -> None:
     ]
 
 
-def test_a_block_draws_a_metric_under_its_short_name(catalog_project: Path) -> None:
+def test_a_block_resolves_unauthored_metric_labels_for_its_reader(
+    catalog_project: Path,
+) -> None:
     model = catalog_project / "semantic/models/orders.aml"
     model.write_text(
         model.read_text().replace(
@@ -180,12 +182,13 @@ def test_a_block_draws_a_metric_under_its_short_name(catalog_project: Path) -> N
         {"prose": {"text": "Read [[net_sales]]."}},
     ]
     page.write_text(yaml.safe_dump(document))
-    pages = json.loads(page_catalog_json(catalog_project))["pages"]
-    overview = next(page for page in pages if page["path"] == "overview")
+    catalog = json.loads(page_catalog_json(catalog_project))
+    assert catalog["figure_name_metrics"]["overview"] == ["sales.net_sales"]
+    overview = next(page for page in catalog["pages"] if page["path"] == "overview")
     tiles, table, statement, prose = overview["sections"][0]["blocks"]
     sales = {"metric": "net_sales", "dataset": "sales"}
     named = [
-        {**sales, "label": "Sales"},
+        sales,
         # The page's own words win.
         {**sales, "label": "Own"},
         {"metric": "number_of_orders", "dataset": "sales"},
@@ -193,10 +196,15 @@ def test_a_block_draws_a_metric_under_its_short_name(catalog_project: Path) -> N
     assert tiles["kpi_tiles"]["metrics"] == named
     assert table["table"]["columns"] == named
     assert statement["profit_and_loss"]["lines"] == [
-        {"metric": sales, "label": "Sales"},
+        {"metric": sales},
         {"metric": sales, "label": "Own", "total": True},
     ]
     assert prose["prose"]["metrics"] == [sales]
+
+    (catalog_project / "conventions.yml").write_text(
+        "format: 1\ndocumentation:\n  metric:\n    sections: [{name: Short name}]\n"
+    )
+    assert "figure_name_metrics" not in json.loads(page_catalog_json(catalog_project))
 
 
 def test_a_metric_outside_a_block_takes_no_label(catalog_project: Path) -> None:
@@ -211,8 +219,14 @@ def test_a_metric_outside_a_block_takes_no_label(catalog_project: Path) -> None:
         )
     )
     for relative, change in {
-        "shell.yml": {"home": {"metrics": ["number_of_orders"]}},
-        "records/order_note.yml": {"attach": {"metrics": ["number_of_orders"]}},
+        "shell.yml": {"home": {"metrics": ["sales.number_of_orders"]}},
+        "records/order_note.yml": {
+            "attach": {
+                "metrics": ["number_of_orders"],
+                "date": "point",
+                "narrow_by": [],
+            }
+        },
         "semantic/areas/sales.yml": {"metrics": ["number_of_orders"]},
     }.items():
         path = catalog_project / relative
