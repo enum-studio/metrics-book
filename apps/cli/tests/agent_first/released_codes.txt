@@ -533,6 +533,11 @@ records.field_scale
 records.field_too_long
 records.field_type
 records.field_unknown
+records.filter_form
+records.filter_not_choice
+records.filter_value
+records.find_needs_metric
+records.find_period_type
 records.follow_up_action_required
 records.invalid
 records.key_not_unique

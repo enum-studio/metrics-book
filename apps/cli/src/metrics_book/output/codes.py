@@ -1026,6 +1026,11 @@ RECORDS_SPLIT_AND_TOTAL: Final = "records.split_and_total"
 RECORDS_SPLIT_CONFLICT: Final = "records.split_conflict"
 RECORDS_SPLIT_VALUE_CASE: Final = "records.split_value_case"
 RECORDS_METRIC_QUALIFIED: Final = "records.metric_qualified"
+RECORDS_FILTER_FORM: Final = "records.filter_form"
+RECORDS_FILTER_NOT_CHOICE: Final = "records.filter_not_choice"
+RECORDS_FILTER_VALUE: Final = "records.filter_value"
+RECORDS_FIND_PERIOD_TYPE: Final = "records.find_period_type"
+RECORDS_FIND_NEEDS_METRIC: Final = "records.find_needs_metric"
 
 ACTIONS_CODES: Final = (
     ACTIONS_BATCH_DUPLICATE,
@@ -1054,6 +1059,11 @@ ACTIONS_CODES: Final = (
     RECORDS_SPLIT_CONFLICT,
     RECORDS_SPLIT_VALUE_CASE,
     RECORDS_METRIC_QUALIFIED,
+    RECORDS_FILTER_FORM,
+    RECORDS_FILTER_NOT_CHOICE,
+    RECORDS_FILTER_VALUE,
+    RECORDS_FIND_PERIOD_TYPE,
+    RECORDS_FIND_NEEDS_METRIC,
     RECORDS_PERIOD_OVERLAPS,
     RECORDS_DAYS_INCOMPLETE,
     RECORDS_REPLACE_UNCOVERED,
