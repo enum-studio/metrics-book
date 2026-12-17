@@ -735,6 +735,8 @@ it("draws both signed-in trend lines and removes the note when the viewer become
       to: null,
       narrow: { "partners.market": "AE" },
       text: "Price change",
+      author: "person-1",
+      fields: { text: "Price change" },
     },
   ];
   const requests = fetched(() => Response.json({ records: [] }));
@@ -912,6 +914,7 @@ it("reads annotations from the records route for the metric and period, narrowed
         {
           id: "r1",
           fields: { text: "Launch" },
+          author: "person-1",
           from: "2026-11-02T00:00:00Z",
           to: "2026-11-02",
           narrow: { "partners.country": "DK" },
@@ -939,6 +942,8 @@ it("reads annotations from the records route for the metric and period, narrowed
       to: "2026-11-02",
       narrow: { "partners.country": "DK" },
       text: "Launch",
+      author: "person-1",
+      fields: { text: "Launch" },
     },
   ]);
   expect(urls[0]?.pathname).toBe("/api/v1/records/annotation");
@@ -955,6 +960,7 @@ it("reads each selected annotation scope once and deduplicates global notes", as
         {
           id: "global",
           fields: { text: "Launch" },
+          author: "person-1",
           from: "2026-11-02",
           narrow: {},
           hidden: false,
@@ -975,6 +981,8 @@ it("reads each selected annotation scope once and deduplicates global notes", as
       to: null,
       narrow: {},
       text: "Launch",
+      author: "person-1",
+      fields: { text: "Launch" },
     },
   ]);
   expect(
