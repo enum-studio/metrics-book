@@ -322,7 +322,13 @@ it("keeps the grouping choices clear of Add when a table has no rows", async () 
     .getByRole("button", { name: "Add empty table" })
     .boundingBox();
   if (!groups || !add) throw new Error("Missing empty table controls");
-  expect(groups.x + groups.width).toBeLessThanOrEqual(add.x);
+  const host = await page
+    .locator(".block-host:has([data-table-splits])")
+    .boundingBox();
+  if (!host) throw new Error("Missing empty table");
+  expect(add.y).toBeCloseTo(host.y, 0);
+  expect(add.x + add.width).toBeCloseTo(host.x + host.width, 0);
+  expect(groups.x + groups.width).toBeLessThan(add.x);
   await page.getByRole("button", { name: "Order status" }).tap();
   expect(await strip.evaluate((element) => element.scrollLeft)).toBeGreaterThan(
     0,

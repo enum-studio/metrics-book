@@ -150,7 +150,7 @@
   }
 
   /* Always shown on touch, so it ends the block's own row of buttons. */
-  .block-host:has(.large-view-button) > .space-add {
+  .block-host:has(.large-view-button, [data-table-toolbar]) > .space-add {
     inset-block-start: 0;
     inset-inline-end: 0;
   }
