@@ -123,7 +123,7 @@ def run(
     Example: mb actions run add_note --entity-key P1 --field text=Called --json
     Annotation: mb actions run add_annotation --metric revenue --from 2026-11-01
     --field text=Launch (the bare metric name; records.metric_qualified refuses
-    dataset.metric).
+    dataset.metric). A trend's Add note on a page sends this same request.
     """
     if (
         sum(item is not None for item in (entity_key, record_id, metric)) != 1

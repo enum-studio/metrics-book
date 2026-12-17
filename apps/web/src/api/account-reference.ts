@@ -9,3 +9,8 @@ export const accountQueryReference = queryOptions<Account>({
   queryKey: ["me"],
   staleTime: Infinity,
 });
+
+/** Whom a browser views as, observed without bundling the shell's request. */
+export const viewingQueryReference = queryOptions({
+  queryKey: ["viewing-as"],
+});
