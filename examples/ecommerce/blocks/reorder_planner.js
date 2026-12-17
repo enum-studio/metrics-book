@@ -2,7 +2,7 @@
 /* global Anfra, document */
 // How much of each product to order, for the weeks of stock the reader chooses.
 // The host checks every read, every saved decision and every page it opens.
-const { inputs, actions = [] } = Anfra.block;
+const { inputs, actions = [], snapshot = false } = Anfra.block;
 const { weeks: choices, start_at: startAt } = inputs.settings;
 const SAVE = "save_reorder_decision";
 const canSave = actions.includes(SAVE);
@@ -20,7 +20,8 @@ const money = new Intl.NumberFormat("en", {
 
 const style = document.createElement("style");
 style.textContent = `
-  .planner { height: 100vh; display: flex; flex-direction: column; gap: var(--mb-space-4); box-sizing: border-box; padding: var(--mb-space-3) }
+  html, body { height: 100%; margin: 0 }
+  .planner { height: 100%; display: flex; flex-direction: column; gap: var(--mb-space-4); box-sizing: border-box; padding: var(--mb-space-4) var(--mb-space-6) 0 }
   .controls { display: flex; flex-wrap: wrap; gap: var(--mb-space-3) var(--mb-space-6); align-items: end }
   .control { display: grid; gap: var(--mb-space-1); border: 0; margin: 0; padding: 0; min-width: 0 }
   .control > span, .control > legend { padding: 0; margin: 0 0 var(--mb-space-1); color: var(--mb-ink-secondary) }
@@ -30,13 +31,18 @@ style.textContent = `
   .sum strong { font-weight: 600 }
   .list { flex: 1 1 0; min-height: 0; overflow-y: auto }
   .list thead th { position: sticky; top: 0; z-index: 1 }
-  .open { all: unset; cursor: pointer; font-weight: 600; color: var(--mb-ink); text-decoration: underline; text-decoration-color: var(--mb-border); text-underline-offset: 3px }
+  .open { all: unset; cursor: pointer; font-weight: 600; color: var(--mb-ink); text-decoration: underline; text-decoration-color: var(--mb-ink-muted); text-underline-offset: 3px }
   .open:hover { text-decoration-color: currentColor }
   .open:focus-visible { outline: var(--mb-focus-width) solid var(--mb-accent); outline-offset: var(--mb-focus-offset) }
   .under { display: block; color: var(--mb-ink-muted); font-size: var(--mb-type-meta); line-height: var(--mb-leading-meta) }
   .order { font-weight: 600 }
+  .summary { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums }
+  .summary :is(th, td) { text-align: end; padding: var(--mb-space-2); border-bottom: 1px solid var(--mb-border) }
+  .summary :is(th, td):first-child { text-align: start; max-width: 24ch; overflow: hidden; white-space: nowrap; text-overflow: ellipsis }
+  .summary caption { text-align: start; margin-block-end: var(--mb-space-2); color: var(--mb-ink-secondary) }
   .refused { color: var(--mb-worse) }
   @media (max-width: 640px) {
+    .planner { padding: var(--mb-space-3) var(--mb-space-3) 0 }
     .control, .control select { width: 100% }
     .control select { min-height: 44px; box-sizing: border-box }
     .mb-segmented { display: flex } .mb-segmented button { flex: 1; min-height: 44px }
@@ -134,31 +140,38 @@ const picker = element("select", {
   },
 });
 const sum = element("p", { className: "sum", role: "status" });
-const list = element("div", { className: "list mb-table", tabIndex: 0 });
+const list = element(
+  "div",
+  snapshot ? {} : { className: "list mb-table", tabIndex: 0 },
+);
 list.setAttribute("aria-label", "Products to order");
 document.body.append(
   element(
     "main",
     { className: "planner" },
-    element(
-      "div",
-      { className: "controls" },
-      element(
-        "fieldset",
-        { className: "control" },
-        element("legend", {
-          className: "mb-type-ui",
-          textContent: "Stock to hold",
-        }),
-        segments,
-      ),
-      element(
-        "label",
-        { className: "control mb-type-ui" },
-        element("span", { textContent: "Category" }),
-        picker,
-      ),
-    ),
+    snapshot
+      ? element("strong", {
+          textContent: `Stock target: ${String(weeks)} weeks · All categories`,
+        })
+      : element(
+          "div",
+          { className: "controls" },
+          element(
+            "fieldset",
+            { className: "control" },
+            element("legend", {
+              className: "mb-type-ui",
+              textContent: "Stock to hold",
+            }),
+            segments,
+          ),
+          element(
+            "label",
+            { className: "control mb-type-ui" },
+            element("span", { textContent: "Category" }),
+            picker,
+          ),
+        ),
     sum,
     list,
   ),
@@ -233,9 +246,77 @@ function number(label, text, className = "") {
   });
 }
 
+// The saved page is one fixed-height frame. Account for every product in
+// the totals and group the smaller categories when the list would be long.
+function summary(products) {
+  const groups = new Map();
+  for (const product of products) {
+    const group = groups.get(product.category) ?? {
+      name: words(product.category),
+      count: 0,
+      units: 0,
+      cost: 0,
+    };
+    group.count += 1;
+    group.units += product.units;
+    group.cost += product.cost;
+    groups.set(product.category, group);
+  }
+  const rows = [...groups.values()].sort(
+    (a, b) => b.units - a.units || a.name.localeCompare(b.name),
+  );
+  if (rows.length > 7) {
+    const rest = { name: "Remaining categories", count: 0, units: 0, cost: 0 };
+    for (const row of rows.splice(6)) {
+      rest.count += row.count;
+      rest.units += row.units;
+      rest.cost += row.cost;
+    }
+    rows.push(rest);
+  }
+  return element(
+    "table",
+    { className: "summary" },
+    element("caption", {
+      textContent:
+        "Order by category. Open the planner for the full product list.",
+    }),
+    element(
+      "thead",
+      {},
+      element(
+        "tr",
+        {},
+        ...["Category", "Products", "Units", "Cost"].map((textContent) =>
+          element("th", { scope: "col", textContent }),
+        ),
+      ),
+    ),
+    element(
+      "tbody",
+      {},
+      ...rows.map((row) =>
+        element(
+          "tr",
+          {},
+          element("th", { scope: "row", textContent: row.name }),
+          element("td", { textContent: whole.format(row.count) }),
+          element("td", { textContent: whole.format(row.units) }),
+          element("td", { textContent: money.format(row.cost) }),
+        ),
+      ),
+    ),
+  );
+}
+
 function render() {
-  if (stock.state === "error") {
+  if (stock.state !== "success") {
+    category = "";
+    picker.replaceChildren();
+    picker.disabled = true;
     sum.textContent = "";
+  }
+  if (stock.state === "error") {
     list.replaceChildren(
       element("p", { className: "mb-error", textContent: stock.error.message }),
     );
@@ -253,6 +334,8 @@ function render() {
   const categories = [
     ...new Set(stock.result.rows.map((row) => row.product_category)),
   ].sort();
+  if (!categories.some((each) => String(each) === category)) category = "";
+  picker.disabled = categories.length === 0;
   picker.replaceChildren(
     element("option", { value: "", textContent: "All categories" }),
     ...categories.map((each) =>
@@ -263,18 +346,29 @@ function render() {
       }),
     ),
   );
+  if (stock.result.rows.length === 0) {
+    sum.textContent = "";
+    list.replaceChildren(
+      element("p", {
+        className: "mb-empty",
+        textContent: "No stock data for this period.",
+      }),
+    );
+    return;
+  }
   const shown = planned.filter(
     (product) => category === "" || String(product.category) === category,
   );
   const units = shown.reduce((total, product) => total + product.units, 0);
   const cost = shown.reduce((total, product) => total + product.cost, 0);
   if (shown.length === 0) {
-    sum.textContent = `Every product has ${String(weeks)} weeks of stock.`;
+    sum.textContent = `No orders needed for ${String(weeks)} weeks of stock.`;
     list.replaceChildren(
       element("p", {
         className: "mb-empty",
-        textContent:
-          "Nothing to order. Choose more weeks to look further ahead.",
+        textContent: snapshot
+          ? "No product falls below the stock target."
+          : "Choose more weeks to look further ahead.",
       }),
     );
     return;
@@ -286,6 +380,10 @@ function render() {
     element("strong", { textContent: money.format(cost) }),
     ".",
   );
+  if (snapshot) {
+    list.replaceChildren(summary(shown));
+    return;
+  }
   const heads = [
     ["Product"],
     ["On hand", true],

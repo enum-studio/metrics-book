@@ -265,6 +265,9 @@
                 "equation": {
                   "$ref": "#/$defs/equation"
                 },
+                "waterfall": {
+                  "$ref": "#/$defs/waterfall"
+                },
                 "bridge": {
                   "$ref": "#/$defs/bridge"
                 },
@@ -582,8 +585,58 @@
           "default": "full"
         },
         "rows": {
-          "type": "string",
-          "minLength": 1
+          "errorMessage": "rows is a dimension, or a list of 2 to 6 the reader picks from with buttons, each a dimension or {dimension, button, label, link}",
+          "description": "What one row is: a dimension, or a list of 2 to 6 of them. A list puts a button for each above the table, the first one open, and the same columns read for the one the reader presses. An entry names its button, its label and the page its rows open. Only the chosen one is read; the address, a saved view, the exports and get_page follow it. Columns are metrics then, without segments, actions or draw.",
+          "oneOf": [
+            {
+              "type": "string",
+              "minLength": 1
+            },
+            {
+              "type": "array",
+              "minItems": 2,
+              "maxItems": 6,
+              "items": {
+                "oneOf": [
+                  {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "dimension": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "button": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 30,
+                        "pattern": "\\S",
+                        "description": "The button's text; the dimension's own label when it is left out.",
+                        "examples": ["Country"]
+                      },
+                      "label": {
+                        "type": "string",
+                        "pattern": "^[a-z][a-z0-9_]*\\.[a-z][a-z0-9_]*$",
+                        "description": "Display-name dimension of this dimension's model, as a table's label.",
+                        "examples": ["orders.order_number"]
+                      },
+                      "link": {
+                        "type": "string",
+                        "minLength": 1,
+                        "description": "The entity page a row of this dimension opens, as a table's link.",
+                        "examples": ["partners/[partner]"]
+                      }
+                    },
+                    "required": ["dimension"]
+                  }
+                ]
+              }
+            }
+          ]
         },
         "label": {
           "type": "string",
@@ -599,8 +652,8 @@
         "sort": {
           "type": "string",
           "minLength": 1,
-          "description": "Column the table opens sorted by: the rows, the label, a dimension or a metric column, as written in columns; a column with a where by its label. The reader can still sort another way.",
-          "examples": ["net_sales"]
+          "description": "Column the table opens sorted by: the rows, the label, a dimension or a metric column, as written in columns; a column with a where by its label; a column that shows its change by that name and .change. The reader can still sort another way.",
+          "examples": ["net_sales", "net_sales.change"]
         },
         "direction": {
           "enum": ["asc", "desc"],
@@ -625,6 +678,16 @@
                   },
                   "bar": {
                     "type": "boolean"
+                  },
+                  "change": {
+                    "enum": ["percent", "number"],
+                    "description": "Add a column beside this one with its change on the comparison period the reader picked: in percent, or as a number. A metric that is itself a percentage changes in points either way. No comparison, no column."
+                  },
+                  "change_min": {
+                    "type": "number",
+                    "exclusiveMinimum": 0,
+                    "description": "Show the percent only for a row whose comparison value is at least this, and sort the others last: from 2 to 6 is not a trend. With change: percent.",
+                    "examples": [1000]
                   },
                   "label": {
                     "type": "string",
@@ -740,6 +803,10 @@
           "maximum": 200,
           "default": 50
         },
+        "period": {
+          "const": false,
+          "description": "The table is meant to list its rows of every date, so mb check does not warn that they ignore the page's period. Only where no metric of the main dataset dates the rows; a column of another dataset still follows the period."
+        },
         "totals": {
           "enum": [false, true, "rows"],
           "default": false,
@@ -764,6 +831,21 @@
           "rows": "partners.partner",
           "columns": ["number_of_partners"],
           "totals": true
+        },
+        {
+          "rows": [
+            { "dimension": "orders.country", "button": "Country" },
+            {
+              "dimension": "orders.customer",
+              "button": "Customer",
+              "link": "customers/[customer]"
+            }
+          ],
+          "columns": [
+            { "metric": "net_sales", "change": "percent", "change_min": 1000 },
+            "average_order_value"
+          ],
+          "sort": "net_sales.change"
         },
         {
           "rows": "partners.partner",
@@ -933,6 +1015,154 @@
       "examples": [
         {
           "metric": "number_of_partners"
+        }
+      ]
+    },
+    "waterfall": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "hint": {
+          "$ref": "#/properties/hint"
+        },
+        "width": {
+          "enum": ["full", "half", "third"],
+          "default": "full"
+        },
+        "count": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The balance on the closing day and, by default, the day before the period."
+        },
+        "start": {
+          "type": "string",
+          "minLength": 1,
+          "description": "An alternative opening balance on the first day of the period."
+        },
+        "label": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "steps": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 8,
+          "items": {
+            "oneOf": [
+              {
+                "type": "string",
+                "minLength": 1
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "metric": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "where": {
+                    "$ref": "#/$defs/kpi_tiles/properties/metrics/items/oneOf/1/properties/where"
+                  },
+                  "sum": {
+                    "type": "array",
+                    "minItems": 2,
+                    "maxItems": 4,
+                    "items": {
+                      "oneOf": [
+                        {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "properties": {
+                            "metric": {
+                              "type": "string",
+                              "minLength": 1
+                            },
+                            "where": {
+                              "$ref": "#/$defs/kpi_tiles/properties/metrics/items/oneOf/1/properties/where"
+                            }
+                          },
+                          "required": ["metric"]
+                        }
+                      ]
+                    }
+                  },
+                  "label": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 60
+                  },
+                  "sign": {
+                    "enum": [1, -1]
+                  },
+                  "better": {
+                    "enum": ["up", "down", "neither"]
+                  }
+                },
+                "oneOf": [
+                  {
+                    "required": ["metric"],
+                    "not": {
+                      "required": ["sum"]
+                    }
+                  },
+                  {
+                    "required": ["sum"],
+                    "not": {
+                      "anyOf": [
+                        {
+                          "required": ["metric"]
+                        },
+                        {
+                          "required": ["where"]
+                        }
+                      ]
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        "rest": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "scale": {
+          "enum": ["zoomed", "zero"],
+          "default": "zoomed"
+        },
+        "compare": {
+          "type": "boolean"
+        },
+        "completed_days": {
+          "type": "boolean"
+        },
+        "empty_start": {
+          "const": "zero"
+        },
+        "exports": {
+          "$ref": "#/properties/exports"
+        }
+      },
+      "required": ["count", "steps"],
+      "description": "Follow a dated balance from opening to closing through signed movements. Label any filtered step or sum of two to four terms. The residual reconciles the movements to the closing balance.",
+      "examples": [
+        {
+          "count": "closing_stock",
+          "steps": [
+            "units_received",
+            {
+              "metric": "units_sold",
+              "sign": -1
+            }
+          ]
         }
       ]
     },
@@ -1334,7 +1564,7 @@
           },
           "minItems": 1,
           "maxItems": 30,
-          "description": "The places this map shows in street detail, each name once; the map opens on the first. The map_tiles job fetches their OpenStreetMap tiles and the app serves them.",
+          "description": "The places this map shows in street detail, each name once; the map opens on the first unless opens says everywhere. The map_tiles job fetches their OpenStreetMap tiles and the app serves them.",
           "examples": [
             [
               {
@@ -1358,6 +1588,10 @@
             ]
           ]
         },
+        "opens": {
+          "enum": ["everywhere"],
+          "description": "Open a map with places on all its points instead of the first place. The reader still picks a place."
+        },
         "link": {
           "type": "string",
           "minLength": 1,
@@ -1373,6 +1607,7 @@
         }
       },
       "required": ["points", "latitude", "longitude", "metrics"],
+      "dependentRequired": { "opens": ["places"] },
       "description": "Points on a world basemap, sized and coloured by a governed metric under the page filters, with the points in view listed beside it. The basemap is Natural Earth's countries at 1:50m, bundled with the app: no street-level detail.",
       "examples": [
         {
@@ -1796,6 +2031,10 @@
           "description": "The drawing's height in pixels, on screen and in an export; on a page with layout: fill, only in an export. On a page whose title takes one line and that holds nothing else, 1008 fills one A4 page of the PDF.",
           "examples": [1008]
         },
+        "period": {
+          "const": false,
+          "description": "The script sets its own days, such as the next 30, so the page's period and comparison are not added to its queries. Every other filter still is."
+        },
         "link": {
           "type": "string",
           "minLength": 1,
@@ -1856,6 +2095,17 @@
           "items": {
             "type": "string",
             "minLength": 1
+          }
+        },
+        "records": {
+          "description": "The record types on an entity the script may read with mb.records(type, keys), as the person looking.",
+          "type": "array",
+          "uniqueItems": true,
+          "maxItems": 16,
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_]*$",
+            "patternErrorMessage": "a record type is named by its file in records/, like customer_note"
           }
         },
         "exports": {

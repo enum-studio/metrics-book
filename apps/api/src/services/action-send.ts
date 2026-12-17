@@ -18,9 +18,12 @@ export function connectionOperationDigest(
     (entry) => entry.name === target.connection,
   );
   const operation = connectionOperation(connections, target);
+  if (connection === undefined || operation === undefined) return undefined;
+  if (operation.digest !== undefined) return operation.digest;
+  // The one-credential form. Anything else carries its digest from the build.
   if (
-    connection === undefined ||
-    operation === undefined ||
+    connection.auth !== undefined ||
+    connection.headers !== undefined ||
     connection.secret_names.length !== 1
   )
     return undefined;

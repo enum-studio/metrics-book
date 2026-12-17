@@ -5,8 +5,8 @@ kit's file checks (metrics_book.kit.checks). Prints one line for each finding,
 `file:line: what; try suggestion`, or with --json one JSON object a line
 (metrics_book.checks.findings), and exits 1 if any finding refuses. A file that
 is not UTF-8 refuses (kit.file.encoding): the kit cannot read it. A stale kit
-variant is a warning, with `"severity": "warning"`, and leaves the exit at 0; mb
-check lifts every finding into its result.
+variant and kit rules added after the project format was released warn with
+`"severity": "warning"` and leave the exit at 0. mb check reports every finding.
 A PATH that is neither is skipped.
 """
 
@@ -53,7 +53,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         finding
         for path in dict.fromkeys(arguments.paths)
         if path.is_file() and is_kit_input(path)
-        for finding in check_file(path, str(path), _settings(path))
+        for finding in check_file(path, str(path), _settings(path), project_check=True)
     ]
     for finding in findings:
         print(

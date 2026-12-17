@@ -60,6 +60,15 @@ const html = `<!doctype html><html lang="en"><meta name="viewport" content="widt
         h("input", { type: "search", className: "field min-w-0", "aria-label": "Search rows" }),
         h("div", { className: "ml-auto flex items-center gap-2" },
           h("button", { className: "icon-button large-view-button", "aria-label": "View large" }, "↗")))),
+    h("div", { className: "block-host", style: { marginTop: "48px", "--sheet-pad-x": "var(--space-4)" } },
+      h("button", { type: "button", className: "space-add", "aria-label": "Add empty table" }, "+"),
+      h("div", { className: "space-y-3" },
+        h("div", { "data-table-toolbar": true },
+          h("div", { className: "edge-strip" },
+            h("div", { className: "mb-segmented", role: "group", "aria-label": "Show by", "data-table-splits": true },
+              ["Shipping country", "Marketing campaign", "Order status"].map(label =>
+                h("button", { key: label, type: "button" }, label))))),
+        h("p", null, "No rows in this period."))),
     h("div", { className: "guide-reading" }, h("div", { className: "prose" },
       h("section", null, h("h2", null, "First")),
       h("section", { "data-guide": true }, h("div", { className: "hinted section-hinted" },
@@ -280,7 +289,7 @@ it.each([
 
 it("keeps scrollable table segments clear of Add to Your space on a phone", async () => {
   const page = await open(375, true);
-  const strip = page.locator("[data-table-toolbar] > .edge-strip");
+  const strip = page.locator("[data-table-toolbar] > .edge-strip").first();
   await strip.scrollIntoViewIfNeeded();
   const segments = await strip.boundingBox();
   const add = await page
@@ -298,6 +307,23 @@ it("keeps scrollable table segments clear of Add to Your space on a phone", asyn
   // Wrapping View large onto another line uses the same reserved space once.
   expect(large.x + large.width).toBeCloseTo(segments.x + segments.width, 0);
   await page.getByRole("button", { name: "Unfulfilled orders" }).tap();
+  expect(await strip.evaluate((element) => element.scrollLeft)).toBeGreaterThan(
+    0,
+  );
+  await page.context().close();
+}, 60_000);
+
+it("keeps the grouping choices clear of Add when a table has no rows", async () => {
+  const page = await open(375, true);
+  const strip = page.locator(".edge-strip:has([data-table-splits])");
+  await strip.scrollIntoViewIfNeeded();
+  const groups = await strip.boundingBox();
+  const add = await page
+    .getByRole("button", { name: "Add empty table" })
+    .boundingBox();
+  if (!groups || !add) throw new Error("Missing empty table controls");
+  expect(groups.x + groups.width).toBeLessThanOrEqual(add.x);
+  await page.getByRole("button", { name: "Order status" }).tap();
   expect(await strip.evaluate((element) => element.scrollLeft)).toBeGreaterThan(
     0,
   );

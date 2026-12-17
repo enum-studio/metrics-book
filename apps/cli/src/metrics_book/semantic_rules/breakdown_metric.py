@@ -43,6 +43,8 @@ class Reading:
 
     rest: tuple[str, ...]
     filters: Counter[str]
+    # Each where's receiver ends at this offset in rest, before the next operand.
+    filter_ends: tuple[tuple[int, str], ...]
     # The filters piped onto the whole definition, so onto every value it reads.
     whole: frozenset[str]
 
@@ -73,7 +75,8 @@ def breakdown_metric_warnings(
             if field.kind == "metric" and not field.hidden and field.definition
         }
         readings = {
-            name: _reading(metric.definition or "") for name, metric in metrics.items()
+            name: grouped_expression(metric.definition or "")
+            for name, metric in metrics.items()
         }
         fields = [
             f"{model}.{name}"
@@ -150,11 +153,13 @@ def _filtered(name: str, readings: dict[str, Reading]) -> tuple[str, str] | None
     return None
 
 
-def _reading(definition: str) -> Reading:
+def grouped_expression(definition: str) -> Reading:
+    """The expression and the filters it pipes onto its operands."""
     tokens = [
         match[0] for match in TOKEN.finditer(definition) if match.lastgroup != "skip"
     ]
     rest: list[str] = []
+    filter_ends: list[tuple[int, str]] = []
     filters: Counter[str] = Counter()
     outside: set[str] = set()
     joined = False  # an operator outside every bracket: a filter binds to one side
@@ -174,6 +179,12 @@ def _reading(definition: str) -> Reading:
             position += 1
         condition = " ".join(tokens[start : position - 1])
         filters[condition] += 1
+        filter_ends.append((len(rest), condition))
         if not nesting:
             outside.add(condition)
-    return Reading(tuple(rest), filters, frozenset() if joined else frozenset(outside))
+    return Reading(
+        tuple(rest),
+        filters,
+        tuple(filter_ends),
+        frozenset() if joined else frozenset(outside),
+    )

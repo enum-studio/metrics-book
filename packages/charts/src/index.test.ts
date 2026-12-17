@@ -9,7 +9,6 @@ import {
   roundsToZero,
   DEFAULT_NUMBER_BRAND,
   formatValue,
-  memberLabel,
   relativeChange,
   formatIsTextOnly,
   statusChangeText,
@@ -164,18 +163,6 @@ function isTooltipFormatter(
   return typeof value === "function";
 }
 
-describe("memberLabel", () => {
-  it.each([
-    ["no_tracked_visit", "No tracked visit"],
-    ["direct", "Direct"],
-    ["DE", "DE"],
-    ["Online store", "Online store"],
-    ["sku_a", "SKU a"],
-  ])("reads %s as %s", (member, label) => {
-    expect(memberLabel(member)).toBe(label);
-  });
-});
-
 describe("valuesOption", () => {
   it.each([
     ["day", "2026-08-03", "3 Aug", "3 Aug 2026"],
@@ -253,7 +240,7 @@ describe("valuesOption", () => {
       expect(lines(option).every((line) => line.endLabel.show === show)).toBe(
         true,
       );
-      expect(option.legend).toMatchObject({ data: members.map(memberLabel) });
+      expect(option.legend).toMatchObject({ data: members });
     },
   );
   it("draws many lines without dots and gives the plot the width labels would have taken", () => {
@@ -503,9 +490,7 @@ describe("valuesOption", () => {
       { ...SIZE, breakdownLines: true },
     );
     const colours = lines(option).map((line) => line.lineStyle.color);
-    expect(lines(option).map((line) => line.name)).toEqual(
-      members.map(memberLabel),
-    );
+    expect(lines(option).map((line) => line.name)).toEqual(members);
     expect(colours.slice(0, 8)).toEqual([
       roles["cat-1"],
       roles["cat-2"],

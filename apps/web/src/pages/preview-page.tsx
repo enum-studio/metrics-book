@@ -13,11 +13,11 @@ import { pageBlocks } from "./blocks/registry";
 import { type BlockProps } from "./blocks/types";
 import { PageContent } from "./content";
 import { pageQuery } from "./data";
-import { pageFilters, trendGrains, WEEK_DAYS } from "./filters";
+import { pageFilters, blockChoices, WEEK_DAYS } from "./filters";
 import { PageReadContext, pageReadQuery } from "./page-read";
 import { PreviewFrame, PreviewProse, PreviewIdentity } from "./preview-context";
 import { watchPageSettled } from "./settled";
-import { TrendStepsContext } from "./trend-steps";
+import { BlockChoicesContext } from "./block-choices";
 
 function Prose({ inputs }: BlockProps) {
   const names = useContext(PreviewProse);
@@ -79,8 +79,8 @@ export function PagePreview({
     notifyOnChangeProps: [],
     enabled: content.data !== undefined,
   });
-  const steps = useMemo(
-    () => ({ chosen: trendGrains(parameters.filters ?? {}) }),
+  const choices = useMemo(
+    () => ({ chosen: blockChoices(parameters.filters ?? {}) }),
     [parameters.filters],
   );
   if (content.data === undefined)
@@ -111,7 +111,7 @@ export function PagePreview({
         <PreviewProse.Provider value={names}>
           <main className="preview-sheet min-h-screen bg-surface p-6 text-ink">
             <PageReadContext.Provider value={readOptions}>
-              <TrendStepsContext.Provider value={steps}>
+              <BlockChoicesContext.Provider value={choices}>
                 <PageContent
                   blocks={blocks}
                   exportFormat={parameters.exportFormat}
@@ -119,7 +119,7 @@ export function PagePreview({
                   filters={filters}
                   theme={parameters.theme}
                 />
-              </TrendStepsContext.Provider>
+              </BlockChoicesContext.Provider>
             </PageReadContext.Provider>
           </main>
         </PreviewProse.Provider>

@@ -1,0 +1,100 @@
+"""`value_names` in metric_values.yml: what a person reads for a stored value."""
+
+from pathlib import Path
+
+import pytest
+
+from metrics_book.checks.metric_values import Finding, check_root
+
+AML = """
+Model products {
+  type: 'table'
+  data_source_name: 'serve'
+  table_name: 'products'
+  dimension category {
+    label: 'Category' type: 'text' definition: @sql {{ #SOURCE.category }} ;;
+  }
+  dimension launched {
+    label: 'Launched' type: 'date' definition: @sql {{ #SOURCE.launched }} ;;
+  }
+  dimension is_gift {
+    label: 'Is gift' type: 'truefalse' definition: @sql {{ #SOURCE.is_gift }} ;;
+  }
+}
+"""
+
+
+def found(root: Path, names: str) -> list[Finding]:
+    (root / "products.model.aml").write_text(AML)
+    (root / "metric_values.yml").write_text(f"value_names:\n  {names}\n")
+    return check_root(root)
+
+
+@pytest.mark.parametrize(
+    "names",
+    [
+        "products.category: {gift_card: Gifts & Cards, tv: TV}",
+        "products.category: {tv: 'Skærme <stort> \"4K\"'}",
+        f"products.category: {{tv: {'n' * 40}}}",
+        "products.is_gift: {true: Gifts, false: Own use}",
+    ],
+)
+def test_a_name_is_any_plain_text(tmp_path: Path, names: str) -> None:
+    assert found(tmp_path, names) == []
+
+
+@pytest.mark.parametrize(
+    ("names", "code", "field", "said"),
+    [
+        (
+            "products.categori: {tv: TV}",
+            "unknown_field",
+            "value_names.products.categori",
+            "products.category",
+        ),
+        (
+            "products.launched: {soon: Soon}",
+            "value_names_not_text",
+            "value_names.products.launched",
+            "Remove value_names.products.launched",
+        ),
+        (
+            "products.is_gift: {true: Gifts, maybe: Unsure}",
+            "value_names_not_text",
+            "value_names.products.is_gift.maybe",
+            "Name true and false",
+        ),
+        (
+            "products.category: {gift_card: Gifts, present: ' gifts'}",
+            "schema",
+            "value_names.products.category.present",
+            "schema",
+        ),
+        (
+            "products.category: {gift_card: Gifts, present: GIFTS}",
+            "value_name_shared",
+            "value_names.products.category.present",
+            "Give gift_card or present another name",
+        ),
+        (
+            f"products.category: {{tv: {'n' * 41}}}",
+            "schema",
+            "value_names.products.category.tv",
+            "schema",
+        ),
+        (
+            'products.category: {tv: "T\\nV"}',
+            "schema",
+            "value_names.products.category.tv",
+            "schema",
+        ),
+    ],
+)
+def test_names_nobody_could_use_are_refused(
+    tmp_path: Path, names: str, code: str, field: str, said: str
+) -> None:
+    (finding,) = found(tmp_path, names)
+
+    assert finding.code == f"metric_values.{code}"
+    assert finding.field == field
+    assert said in finding.suggestion

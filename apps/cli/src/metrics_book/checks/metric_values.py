@@ -25,6 +25,7 @@ from metrics_book.project import ProjectError, parse_yaml
 from metrics_book.project.metric_values import FILE, SCHEMA, resolve
 from metrics_book.semantic_roots import semantic_root_of
 from metrics_book.semantic_rules.aml import AmlReadError, read_repo
+from metrics_book.semantic_rules.rules import same_name
 
 
 @dataclass(frozen=True)
@@ -105,6 +106,51 @@ def check_root(root: Path) -> list[Finding]:
             ", ".join(get_close_matches(field, sorted(bound), n=3))
             or f"Remove value_order.{field}",
         )
+    described = {
+        key: field for key, field in fields_by_name.items() if field.kind == "dimension"
+    }
+    for field, names in sorted(document.get("value_names", {}).items()):
+        setting = f"value_names.{field}"
+        if field not in described:
+            refuse(
+                "unknown_field",
+                setting,
+                field,
+                "Names are for the values of an existing dimension, as model.field",
+                ", ".join(get_close_matches(field, sorted(described), n=3))
+                or f"Remove {setting}",
+            )
+            continue
+        flag = described[field].type == "truefalse"
+        if flag and (unknown := sorted(names.keys() - {"true", "false"})):
+            refuse(
+                "value_names_not_text",
+                f"{setting}.{unknown[0]}",
+                unknown[0],
+                "A true/false dimension holds only the values true and false",
+                f"Name true and false under {setting}",
+            )
+        if described[field].type not in ("text", "truefalse"):
+            refuse(
+                "value_names_not_text",
+                setting,
+                field,
+                "Only the values of a text or true/false dimension have names",
+                f"Remove {setting}; a number or a date is shown as it is",
+            )
+        named: dict[str, list[str]] = {}
+        for value, name in names.items():
+            named.setdefault(same_name(name), []).append(value)
+        for values in named.values():
+            if len(values) > 1:
+                refuse(
+                    "value_name_shared",
+                    f"{setting}.{values[1]}",
+                    names[values[1]],
+                    "Two values of one field need two names: "
+                    f"{' and '.join(values)} would read the same",
+                    f"Give {' or '.join(values)} another name",
+                )
     probes: list[tuple[str, str, list[tuple[str, str, str]]]] = []
     freshness_probes: set[tuple[str, str, str, str]] = set()
     for dataset in datasets:

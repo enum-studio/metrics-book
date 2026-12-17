@@ -413,6 +413,36 @@ not retried, because a timeout cannot prove the provider did not accept them.
 One daily digest contains a bounded summary and directs remaining items to the
 inbox. Disabling a channel cancels pending delivery. This choice stops being
 right when delivery guarantees require provider-backed idempotency or receipts.
+## A metric's short name is written once, in its description
+
+16 December 2026. A governed label says exactly what a number is, and on a tile
+that is often too long. A page could already rename a figure with `label:`, but
+then each page picks its own word and two pages call one number two things.
+
+So a metric has at most one short name: the `**Short name:**` line of its AML
+description, beside the definition and the other names. Where a page gives a
+figure no label, `mb build` records its metric reference. The API resolves
+that reference when serving the page. Blocks, Markdown and exports receive the
+short name as the figure's label only when the reader can see the metric and
+every reference in the name. Otherwise the figure uses its usual metric name.
+A label written on the page takes precedence. The home's key numbers, bridges
+and drivers read the same governed short name from the catalog.
+
+- It is display text. Queries, sorts, addresses and CSV headings keep the key.
+- `mb check` refuses one over 30 characters, or one that is any other name of
+  another metric. It compares them without case, spaces or a last s, because
+  "Visit" and "Visits" on two tiles read as one number. Metric keys must be
+  unique across the project. Hidden metrics also reserve their short names
+  because a page can show them.
+- The catalog lists it first among the metric's other names, so search and MCP
+  find the metric by the word people see. A withheld alias contributes to neither
+  exact lookup nor search ranking for that reader.
+- The lists, pickers and pages of the catalog, alerts and goals keep the full
+  name: there a reader chooses between metrics or reads what one means.
+
+This stops being right when people without access to git need to choose the
+name. It would then need a stored choice and an audit, as team curation has.
+
 ## Custom drawing keeps the declared data
 
 Add `draw: step_chart` to any built-in block for level 2. Custom drawing
@@ -432,6 +462,11 @@ CSV exports. It reads the configured date from authorized dataset and metric
 metadata, and appends the union of the current and comparison periods.
 Truncated metadata or conflicting date settings refuse the drawing; a dataset
 without a configured date remains nontemporal.
+With `period: false` the script sets its own days and the host adds none: a list
+of the next 30 days came back empty under a period that ends today, and said
+there was nothing. An export then pins no dates for the block's datasets, for
+the whole page, since pins are per dataset; the datasets, the page's other
+filters, row rules and masks still bound it.
 An optional `actions` list declares actions alongside table actions on the page.
 Its `height` is the project's number in pixels, 320 without one. The frame never
 asks for its own height: an untrusted drawing that could resize itself could push
@@ -496,6 +531,14 @@ refuses a dataset that does not hold the rows, a shown filter's field or the
 entity parameter (`pages.table_dataset`), because its numbers would ignore that
 filter. It writes the main dataset into the catalog, and the API refuses a
 catalog of several datasets that names none.
+Each dataset's query is dated by its first metric there, so a table without a
+dated metric of its main dataset lists rows of every date whatever the Period
+filter says. `mb build` works this out once, marks the table (`dates: all`, or
+`rows` when another dataset's column still follows the period) and takes the
+period and comparison out of a page where no block follows them, so the screen
+and every export print one answer. `mb check` warns (`pages.table_period`) and
+never dates the rows itself: a list of customers would silently shrink to the
+ones of the period.
 A renderer refuses to join rather than show a number twice: when a key repeats,
 when a mask gives rows one key, or when a cut answer lacks a row's key.
 This stops being right when the semantic layer answers metrics of several
@@ -510,7 +553,8 @@ writes a joined table's CSV, and Markdown links each dataset's.
 
 A table catalog entry includes its dataset when its row dimension identifies
 one unambiguously, even without a metric column. The page answer drops that
-built-in table when the person cannot describe its dataset. This tightens
+built-in table when the person cannot describe its dataset, and the columns of
+any other dataset they cannot (see below). This tightens
 visibility for existing tables as well as custom drawings.
 
 Stops being right when the SDK provides a built-in block or action protocol.
@@ -913,6 +957,31 @@ or month, the steps an author opens a page on.
 This stops being right if pages get trends of hours, or of a fiscal calendar:
 then a step needs more than a name.
 
+## A stored value is named where it is drawn, never before
+
+**A code such as `gift_card` reads "Gift Card", and true reads "Yes", in the last step of every screen,
+export and message, through one helper, `valueName` in `packages/charts`;
+everything before it holds the stored value.** A pivot's columns, a breakdown's
+parts and a map's categories are also what their cells are looked up, sorted and
+coloured by, and an address or a filter must find the rows. `value_names` in
+`semantic/metric_values.yml` names a value the rule gets wrong. The names travel
+with the shell and the page, per reader: only for a field some dataset without
+row rules holds and the reader may query, as `value_order` does, and never for a
+field with a policy tag (`mb check`). A primary key's value that holds a digit,
+and any value of a field named as an id, stay as stored, because people copy
+them.
+
+A figure limited by `where` says its filter behind the tile's (?), since a line
+on the tile made every limited tile taller than the ones beside it. Paper and
+exports have no (?), so there the tile keeps the line.
+
+Alert messages are written by the runner, so the rule is also in
+`metrics_book.project.value_names`; one file of cases,
+`packages/charts/src/value-name-cases.json`, tests both.
+
+Stops being right when a project needs names in more than one language, or more
+of them than a page should carry.
+
 ## One block can fill the window
 
 `layout: fill` at the top of a page file lets one data app, a `custom` block, or
@@ -939,6 +1008,11 @@ window can take the same one.
 - **A family mixes freely.** Each page says its own layout, so a tab may open an
   app beside ordinary reports, and the tabs stand in the bar. An entity page's
   own switch stands beside its title, as on any page.
+- **An HTML app takes this shape without saying so.** It is one file that lays
+  out its whole screen, so there is nothing to choose between. Its bar holds the
+  title and the alert button; the description, audience, owner, source file and
+  metrics that stood above the frame open from the (?). The report's catalog
+  entry keeps its own header and tabs: it is about the file, not the app.
 - **The page does not scroll; the block does.** It is as tall as the space left,
   so a panel inside it gets that whole height, and it scrolls what is longer.
   Until a needed filter is chosen, its choices stand in the same space. Under
@@ -1004,3 +1078,73 @@ table on one row. The first number of one product stood 557 px down the page at
 
 This stops being right when an entity needs more than one status, or a picture
 of its own.
+
+## A table's rows may be a choice, and its columns may show their change
+
+One table lists the dimensions it can be read by, and buttons switch between
+them, so "by channel", "by country" and "by customer type" are one block and not
+three pages of the same columns.
+
+- **`rows` takes a name or a list; there is no new block.** The columns, the
+  total, the sort, the search and the CSV are the table's own. The buttons are
+  the kit's segmented control, where the segments of a plain table stand.
+- **The choice is an address key that names the table by its first split,**
+  `table.orders.country.by=orders.campaign`, for the reasons a trend's step is
+  one (`trend.net_sales.grain`). It travels with the filters into reads, saved
+  views, exports and `get_page`, with no field of its own in any contract. A
+  link to another page leaves it behind. The API keeps the key when an earlier
+  block disappears. If the first split is private, the visible key uses the
+  table's position.
+- **Only the chosen split is read.** The other buttons cost nothing until they
+  are pressed, and the plan of `mb pages plan` counts one split. An export
+  grants its renderer query access to the datasets its visible blocks read.
+- **On the screen an unknown split opens the first; a plan, an export and
+  `get_page` refuse it** with `pages.split_not_offered`. An old link still shows
+  a table, and an agent is told what it may ask for.
+- **The compiled table holds the first split as a plain table** and the list
+  beside it, so what reads a table's rows without knowing of splits reads the
+  one it opens on.
+- **A change is the same query over the comparison period,** one per dataset
+  that has one, never a number worked out in the warehouse. So row rules, masks
+  and the audit apply to it as to any read. A rate is compared in points, since
+  a percent of a percent misleads.
+- **A group that fell to nothing keeps its row.** The comparison's rows that the
+  period lacks join the table: 0 for a metric that counts or adds up, empty for
+  a rate. A reported null stays unknown. The public demo counts groups from
+  both periods together towards its 2,000-row limit. If the comparison reaches
+  its limit, it still contributes the groups it returned when the current
+  period is complete. A key missing from a clipped period remains unknown.
+- The checker follows a grouped metric's AQL operands and active many-to-one
+  and one-to-one joins to its grouping model. It refuses a split where a fact
+  cannot reach that model or the definition changes grouping in a way the
+  checker cannot establish. For calendar snapshots it checks the date and the
+  fact supplying the value. Each row filter must use dimensions reachable from
+  the operand it filters. A maximum inside a filter must have a proven date source.
+  A daily total over date intervals must list days
+  through the measured fact after its declared date-join switches are applied.
+  Matching rows across answers requires the same
+  unmasked or consistently hashed key in each answer.
+- **`change_min` is a floor on the comparison's number, not on the change.** A
+  floor of 100 leaves the percentage empty for a comparison value of −200.
+  Number differences and changes in percentage points keep their values.
+
+This stops being right when the semantic layer answers a metric and its change
+in one query.
+
+## A reader without one of a table's datasets keeps the rest of it
+
+A table of several datasets used to go as a whole when the reader might not open
+one of them. Now its columns from that dataset go, and the table stays, so one
+table serves the people who may see the cost and the people who may not. The
+alternative is a second page without the column, which the two then drift apart
+on. The api cuts the columns out of the page before anything else reads it
+(`tableInView`), so the answer, the plan, the CSV, an export and `get_page` hold
+no name, no empty column and no sort by it. The dataset that decides the rows is
+the table itself: without it the block goes, as before. A split whose own
+dataset is closed has no button.
+
+A metric a policy tag withholds is another case and stays as it was: its column
+shows, empty and marked, because the reader may open the dataset.
+
+This stops being right if a column's absence itself must be explained to the
+reader.

@@ -19,6 +19,7 @@ import { pageQuery } from "../../data";
 import { meQuery } from "../../../shell/theme";
 import { blockPlugin, runBlockAction } from "./bridge";
 import { CustomFrame, blockDefinition } from ".";
+import { PreviewFrame } from "../../preview-context";
 import { tableQuery } from "../table/data";
 import { recordsQuery } from "../records/data";
 import { record } from "../records/fixtures";
@@ -292,66 +293,82 @@ it("refuses undeclared actions before any request reaches the API", async () => 
   ).rejects.toThrow();
 });
 
-it("switches the mounted component's theme without remounting its frame", async () => {
-  const container = document.createElement("div");
-  document.body.append(container);
-  const root = createRoot(container);
-  const data: unknown[] = [];
-  const datasets = {};
-  const actions: string[] = [];
-  const render = (theme: "light" | "dark") => (
-    <CustomFrame
-      {...props}
-      theme={theme}
-      script="document.body.textContent = 'Chart';"
-      data={data}
-      datasets={datasets}
-      actions={actions}
-      brand={DEFAULT_NUMBER_BRAND}
-    />
-  );
-  act(() => {
-    root.render(render("light"));
-  });
-  const frame = container.querySelector("iframe");
-  if (frame === null) throw new Error("Frame missing");
-  const doc = frame.contentDocument;
-  if (doc === null) throw new Error("Host document missing");
-  const html = doc.createElement("html");
-  html.append(doc.createElement("head"), doc.createElement("body"));
-  doc.replaceChildren(html);
-  await act(() => frame.dispatchEvent(new Event("load")));
-  const drawing = frame.contentDocument?.querySelector("iframe");
-  expect(drawing).not.toBeNull();
-  // Named for a screen reader, with no title for the browser to show on hover.
-  for (const each of [frame, drawing]) {
-    expect(each?.getAttribute("aria-label")).toBe("Drawing");
-    expect(each?.hasAttribute("title")).toBe(false);
-  }
-  const message = new Promise<unknown>((resolve) =>
-    drawing?.contentWindow?.addEventListener(
-      "message",
-      (event) => {
-        resolve(event.data);
-      },
-      { once: true },
-    ),
-  );
-  act(() => {
-    root.render(render("dark"));
-  });
-  expect(frame.contentDocument?.documentElement.style.colorScheme).toBe("dark");
-  expect(await message).toMatchObject({
-    type: "anfra:event",
-    name: "anfra.theme",
-    payload: { scheme: "dark" },
-  });
-  expect(frame.contentDocument?.querySelector("iframe")).toBe(drawing);
-  act(() => {
-    root.unmount();
-  });
-  container.remove();
-});
+it.each(["/report-frame", "/report-preview-frame"] as const)(
+  "passes snapshot mode to the drawing in %s and keeps it mounted on theme changes",
+  async (path) => {
+    const container = document.createElement("div");
+    document.body.append(container);
+    const root = createRoot(container);
+    const data: unknown[] = [];
+    const datasets = {};
+    const actions: string[] = [];
+    const render = (theme: "light" | "dark") => (
+      <CustomFrame
+        {...props}
+        theme={theme}
+        script="document.body.textContent = 'Chart';"
+        data={data}
+        datasets={datasets}
+        actions={actions}
+        brand={DEFAULT_NUMBER_BRAND}
+      />
+    );
+    act(() => {
+      root.render(
+        <PreviewFrame.Provider value={path}>
+          {render("light")}
+        </PreviewFrame.Provider>,
+      );
+    });
+    const frame = container.querySelector("iframe");
+    if (frame === null) throw new Error("Frame missing");
+    const doc = frame.contentDocument;
+    if (doc === null) throw new Error("Host document missing");
+    const html = doc.createElement("html");
+    html.append(doc.createElement("head"), doc.createElement("body"));
+    doc.replaceChildren(html);
+    await act(() => frame.dispatchEvent(new Event("load")));
+    const drawing = frame.contentDocument?.querySelector("iframe");
+    expect(drawing).not.toBeNull();
+    expect(drawing?.srcdoc).toContain(
+      `"snapshot":${String(path === "/report-preview-frame")}`,
+    );
+    // Named for a screen reader, with no title for the browser to show on hover.
+    for (const each of [frame, drawing]) {
+      expect(each?.getAttribute("aria-label")).toBe("Drawing");
+      expect(each?.hasAttribute("title")).toBe(false);
+    }
+    const message = new Promise<unknown>((resolve) =>
+      drawing?.contentWindow?.addEventListener(
+        "message",
+        (event) => {
+          resolve(event.data);
+        },
+        { once: true },
+      ),
+    );
+    act(() => {
+      root.render(
+        <PreviewFrame.Provider value={path}>
+          {render("dark")}
+        </PreviewFrame.Provider>,
+      );
+    });
+    expect(frame.contentDocument?.documentElement.style.colorScheme).toBe(
+      "dark",
+    );
+    expect(await message).toMatchObject({
+      type: "anfra:event",
+      name: "anfra.theme",
+      payload: { scheme: "dark" },
+    });
+    expect(frame.contentDocument?.querySelector("iframe")).toBe(drawing);
+    act(() => {
+      root.unmount();
+    });
+    container.remove();
+  },
+);
 
 it("bounds raw query and export bridge calls to the block's datasets", async () => {
   const mount = mountReport(

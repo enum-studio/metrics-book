@@ -332,6 +332,7 @@ BLOCK_KINDS = frozenset(
         "statement",
         "table",
         "trend",
+        "waterfall",
     }
 )
 # An A4 sheet's width in CSS pixels, the width a PDF lays a page out at.

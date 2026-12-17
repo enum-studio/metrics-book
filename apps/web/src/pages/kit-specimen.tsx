@@ -597,6 +597,27 @@ export function KitSpecimen({
               <span className="mb-type-label">Net sales</span>
             </div>
           </Specimen>
+          <Specimen name="Chart text">
+            <svg
+              role="img"
+              aria-label="Online store orders in December 2026, 18,240"
+              width="100%"
+              height="7rem"
+            >
+              <text className="mb-chart-headline" y="18%">
+                Orders by month
+              </text>
+              <text className="mb-chart-value" y="46%">
+                18,240
+              </text>
+              <text className="mb-chart-label" y="66%">
+                Online store
+              </text>
+              <text className="mb-chart-axis" y="91%">
+                Dec 2026
+              </text>
+            </svg>
+          </Specimen>
         </div>
       </Group>
     </main>

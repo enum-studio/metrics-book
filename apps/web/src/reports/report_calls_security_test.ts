@@ -32,6 +32,9 @@ const PAGE = `<!doctype html><body><button id="go">Open the report</button><div 
   import {ReportFrame} from "/src/reports/report.tsx";
   const client = new QueryClient({defaultOptions: {queries: {queryFn: () => new Promise(() => {})}}});
   client.setQueryData(["me"], {kind: new URL(location.href).searchParams.get("kind"), id: "reader"});
+  // The shell is read before any page opens, so the frame is drawn on the
+  // click, as it is in the app, and the click's gesture is still live then.
+  client.setQueryData(["pages", "shell"], {groups: [], filters: [], value_names: {}});
   const calls = {actions: [{name: "add_note", label: "Add note", confirm: false}], link: "stores/[store]"};
   const brand = ${JSON.stringify(DEFAULT_NUMBER_BRAND)};
   const route = createRootRoute({component: () => createElement(ReportFrame, {html: ${JSON.stringify(APP).replaceAll("<", "\\u003c")}, brand, datasets: DATASETS, title: "App", calls})});

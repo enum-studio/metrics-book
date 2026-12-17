@@ -865,6 +865,12 @@ describe("a page's blocks as asks", () => {
       block: "header",
       aql: "explore { dimensions { entity_key: orders.id, entity_name: orders.customer } }",
     });
+    // A Markdown read must not fall back to an unscoped label-only query.
+    const markdown = await pageAsks(
+      context(blocks, { parameter, skipHeader: true }),
+      lookups,
+    );
+    expect(markdown.asks.map(({ block }) => block)).toEqual(["0.0", "0.0"]);
     // No entity, nothing to say of it.
     const plain = await pageAsks(context(blocks, { header }), lookups);
     expect(plain.asks.map(({ block }) => block)).toEqual(["0.0", "0.0"]);
@@ -1722,4 +1728,53 @@ describe("a figure limited by where", () => {
       },
     });
   });
+});
+
+it("plans waterfall balances and filtered movements under the page and entity filters", async () => {
+  const where = [
+    { field: "sales.channel", label: "Channel", values: ["retail"] },
+  ];
+  const waterfall = {
+    count: SALES,
+    steps: [
+      { label: "Retail orders", terms: [{ ...ORDERS, where }] },
+      { terms: [COST] },
+    ],
+  };
+  const { asks, refused } = await pageAsks(
+    context([{ waterfall }], {
+      parameter: { dimension: "stores.id", value: "42" },
+    }),
+    {
+      ...lookups,
+      withheld: (ref) =>
+        Promise.resolve(
+          ref.metric === COST.metric
+            ? new ServiceError(403, "forbidden", "Withheld")
+            : null,
+        ),
+    },
+  );
+  expect(asks).toHaveLength(6);
+  expect(
+    asks.every(
+      (ask) => ask.kind === "scalar" && ask.input?.filters.length === 2,
+    ),
+  ).toBe(true);
+  expect(asks).toContainEqual(
+    expect.objectContaining({
+      metric: SALES.metric,
+      range: { start: "2026-09-30", end: "2026-09-30" },
+    }),
+  );
+  expect(
+    asks.some(
+      (ask) =>
+        ask.kind === "scalar" &&
+        ask.metric.includes("sales.channel") &&
+        ask.metric.includes("retail"),
+    ),
+  ).toBe(true);
+  expect(refused).toHaveLength(2);
+  expect(refused.every((part) => part.withheld === true)).toBe(true);
 });

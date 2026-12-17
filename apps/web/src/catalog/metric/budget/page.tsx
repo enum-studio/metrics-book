@@ -79,6 +79,7 @@ import {
   type WriteAnswer,
 } from "./queries";
 import type { BudgetState } from "./search";
+import { useNameOf } from "../../../pages/value-names";
 
 const route = getRouteApi(
   "/shell/tree/catalog/metrics/$dataset/$metric/budget",
@@ -337,6 +338,10 @@ export function BudgetView({
   // offers those the metric has had since the start of last year.
   const today = now.toISOString().slice(0, 10);
   const member = by === null ? null : (breakdowns[by] ?? null);
+  const nameOf = useNameOf();
+  /** A split's value as a person reads it; the target keeps the stored one. */
+  const named = (value: string) =>
+    member === null ? value : nameOf(value, member);
   const open = periods.some((period) => !isClosed(period, now));
   const held = useMemo(
     () => heldBy(records.data ?? [], periods),
@@ -888,7 +893,7 @@ export function BudgetView({
       by === null ? totalOf(period).text : targetShown(value, period);
     return [
       {
-        label: by === null ? label : value,
+        label: by === null ? label : named(value),
         ...(by === null ? {} : { within: label }),
         set:
           cell.kind === "input"
@@ -897,7 +902,7 @@ export function BudgetView({
               ? heldFor(period, by === null ? undefined : value)
               : shown !== null &&
                 !(cell.kind === "locked" && cell.note === PLAN_NOTE),
-        name: `${by === null ? "Target" : value} ${label}`,
+        name: `${by === null ? "Target" : named(value)} ${label}`,
         onPaste: (block) => {
           paste(block, line, column);
         },
@@ -1065,7 +1070,9 @@ export function BudgetView({
         if (cell?.kind !== "input") {
           if (text !== "")
             lost.push(
-              [value, period?.label].filter(Boolean).join(" ") || "One more",
+              [value && named(value), period?.label]
+                .filter(Boolean)
+                .join(" ") || "One more",
             );
           return;
         }
@@ -1180,7 +1187,7 @@ export function BudgetView({
       .filter((value) => valueText(keyOf(value, period.from)) === "")
       .map(
         (value) =>
-          `${value === "" ? period.label : `${value}, ${period.label}`} has no target.`,
+          `${value === "" ? period.label : `${named(value)}, ${period.label}`} has no target.`,
       );
   });
   const missing = wholes.flatMap(({ label, parts }) => {
@@ -1202,7 +1209,7 @@ export function BudgetView({
         return [];
       const runs = runsOf(parts, new Set(empty.map((part) => part.from)));
       return [
-        `${value === "" ? label : `${value}, ${label}`}: ${runs} ${empty.length === 1 ? "has" : "have"} no target.`,
+        `${value === "" ? label : `${named(value)}, ${label}`}: ${runs} ${empty.length === 1 ? "has" : "have"} no target.`,
       ];
     });
   });
@@ -1626,6 +1633,7 @@ export function BudgetView({
         <PasteSheet
           pasted={asking}
           by={by?.replaceAll("_", " ") ?? null}
+          named={named}
           grain={grain}
           onPlace={(reading) => {
             place(asking, reading);

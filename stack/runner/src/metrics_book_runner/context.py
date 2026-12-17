@@ -176,7 +176,7 @@ def action_environment(
         raise ValueError("action_environment_declarations_required")
     # A removed/changed connection still consumes its pending grant and fails
     # closed. That child needs no destination credential to record the refusal.
-    if len(secrets) == 1 and secrets <= declared and secrets <= source.keys():
+    if secrets and secrets <= declared and secrets <= source.keys():
         required.update(secrets)
     names = required | (set(BASE_STEP_ENVIRONMENT) - {"HOME"} - declared)
     return {name: source[name] for name in names if name in source}

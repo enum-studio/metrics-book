@@ -62,6 +62,44 @@ it("pins custom SDK datasets to both periods and resolves repeated metric metada
   ]);
 });
 
+it("pins no dates for the datasets of a drawing that sets its own days, and still pins the others", async () => {
+  const getDataset = vi.fn(() =>
+    Promise.resolve({ truncated: false, metrics: [{ name: "net_sales" }] }),
+  );
+  const scope = await pageExportPeriods(
+    principal,
+    {
+      getMetric: () => Promise.resolve({ values: { date: "orders.date" } }),
+      getDataset,
+    },
+    [
+      ...sections,
+      {
+        blocks: [
+          { custom: { datasets: ["sales"], script: "ahead", period: false } },
+          { custom: { datasets: ["stock"], script: "draw" } },
+        ],
+      },
+    ],
+    ranges,
+    [],
+  );
+  expect(scope.map(({ dataset }) => dataset)).toEqual(["stock"]);
+  // The drawing itself refuses a cut catalog, so its export does first.
+  await expect(
+    pageExportPeriods(
+      principal,
+      {
+        getMetric: () => Promise.resolve({ values: null }),
+        getDataset: () => Promise.resolve({ truncated: true, metrics: [] }),
+      },
+      [{ blocks: [{ custom: { datasets: ["sales"], period: false } }] }],
+      ranges,
+      [],
+    ),
+  ).rejects.toMatchObject({ code: "metric_values.not_offered" });
+});
+
 it.each(["truncated", "conflicting"])(
   "refuses %s custom date metadata",
   async (kind) => {
@@ -141,3 +179,55 @@ it("widens only the datasets a trend draws with that trend's ranges", async () =
     { dataset: "stock", condition: page },
   ]);
 });
+
+it.each([false, true])(
+  "adds the opening day only to the balance when an orders drawing sets its own dates: %s",
+  async (ownDates) => {
+    const range = { start: "2026-11-01", end: "2026-11-25" };
+    const count = { dataset: "stock", metric: "balance" };
+    const term = { dataset: "orders", metric: "received" };
+    const scope = await pageExportPeriods(
+      principal,
+      {
+        getMetric: () => Promise.resolve({ values: { date: "days.date" } }),
+        getDataset: () => Promise.resolve({ truncated: false, metrics: [] }),
+      },
+      [
+        {
+          blocks: [
+            { waterfall: { count, steps: [{ terms: [term] }] } },
+            ...(ownDates
+              ? [
+                  {
+                    custom: {
+                      datasets: ["orders"],
+                      script: "ahead",
+                      period: false,
+                    },
+                  },
+                ]
+              : []),
+          ],
+        },
+      ],
+      [range],
+      [],
+      { range, comparison: null, today: "2026-12-01" },
+    );
+    const dates = "(days.date >= @2026-11-01 and days.date <= @2026-11-25)";
+    expect(scope).toEqual([
+      {
+        dataset: "stock",
+        condition: dates,
+        waterfall: [
+          {
+            metrics: ["balance"],
+            date: "days.date",
+            range: { start: "2026-10-31", end: "2026-10-31" },
+          },
+        ],
+      },
+      ...(ownDates ? [] : [{ dataset: "orders", condition: dates }]),
+    ]);
+  },
+);

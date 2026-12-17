@@ -1,7 +1,8 @@
-import { type Plugin } from "../../../reports/host";
+import { forbidden, type Plugin } from "../../../reports/host";
 import {
   pageOpener,
   pastArrival,
+  readRecords,
   record,
   runAction,
   type Confirm,
@@ -53,19 +54,28 @@ export function scriptInputs(inputs: BlockProps["inputs"]) {
 export function blockPlugin(
   props: Pick<BlockProps, "filters" | "parameter" | "width"> & {
     inputs?: BlockProps["inputs"];
+    snapshot?: boolean;
   },
   data: unknown,
   actions: readonly string[],
   datasets: readonly string[] = [],
   open: (page: string) => Promise<unknown> = () => Promise.resolve(),
   confirm?: Confirm,
+  reads: {
+    /** The record types the block declares and this reader may be asked for. */
+    records?: readonly string[];
+    /** The actions this reader may run, of those the page declares. */
+    offered?: readonly string[];
+  } = {},
 ): Plugin {
+  const { records = [], offered = [] } = reads;
   // The names the reader may run, so a script hides what it cannot do. The
   // host decides each call again.
-  const settings = JSON.stringify({ ...props, data, actions }).replaceAll(
-    "<",
-    "\\u003c",
-  );
+  const settings = JSON.stringify({
+    ...props,
+    data,
+    actions: offered,
+  }).replaceAll("<", "\\u003c");
   const arrived = pastArrival();
   return {
     name: "block",
@@ -79,6 +89,17 @@ export function blockPlugin(
           frame: true,
           handler: (request: unknown, { signal }) =>
             runBlockAction(actions, request, signal, confirm, arrived),
+        },
+        records: {
+          frame: true,
+          handler: (request: unknown, { signal }) =>
+            readRecords(
+              records,
+              request,
+              signal,
+              // The SDK hands a script the message of this error alone.
+              () => forbidden("This record type is not declared on the block"),
+            ),
         },
         open: {
           frame: true,
@@ -109,8 +130,10 @@ export function blockPlugin(
       // mb is Metrics Book's own name in the frame; Anfra stays the SDK's.
       const action = (name, body) => context.call("block.action", {name, body});
       const open = (key, page) => context.call("block.open", page === undefined ? key : {key, page});
-      context.window.mb = Object.freeze({ action, open });
-      context.provide({ ...${settings}, action, open });
+      const records = (type, keys) => context.call("block.records", {type, keys});
+      const data = ${settings};
+      context.window.mb = Object.freeze({ actions: Object.freeze([...data.actions]), action, open, records });
+      context.provide({ ...data, action, open });
       const apply = theme => {
         context.window.document.documentElement.style.colorScheme = theme.scheme;
         context.window.document.documentElement.classList.toggle("dark", theme.scheme === "dark");

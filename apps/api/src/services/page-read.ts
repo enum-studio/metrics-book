@@ -1,7 +1,7 @@
 import { z } from "zod";
 import {
   pageFilters,
-  withTrendGrains,
+  withBlockChoices,
 } from "@metrics-book/charts/page-filters";
 import { figureRanges } from "@metrics-book/charts/page-queries";
 import type { Principal } from "../access/principal.js";
@@ -24,7 +24,7 @@ import type { PageMetricDescriptor } from "./catalog-shapes.js";
 import type { CatalogTreeWithDates } from "./catalog-tree.js";
 import { sqlKept } from "./compiled-sql.js";
 import { refuseOpenFilters } from "./needed-filters.js";
-import { refuseTrendGrains } from "./trend-grains.js";
+import { refuseBlockChoices } from "./block-choices.js";
 import {
   descriptorMetricNames,
   withHeaderMetrics,
@@ -43,7 +43,11 @@ import {
   type OwnAsk,
   type PlannedQuery,
 } from "./page-plan.js";
-import { exportedSections, exportScoped } from "./page-read-export.js";
+import {
+  exportedSections,
+  exportScoped,
+  waterfallExportPlan,
+} from "./page-read-export.js";
 import { inPool, priorityGate } from "./priority-gate.js";
 import type { PageAnswer } from "./pages.js";
 import {
@@ -361,6 +365,8 @@ function datedSql(
 export type PageReadOptions = {
   /** Plans no spark series: a reader that writes figures draws none. */
   figuresOnly?: boolean;
+  /** Markdown reads the header separately with its export conditions. */
+  skipHeader?: boolean;
   /**
    * Which parts keep a stored result, for a reader that links to some.
    * A query none of whose parts is kept is answered without storing it.
@@ -408,15 +414,16 @@ export function createPageRead(deps: Deps) {
     );
     refuseOpenFilters(page.filter_definitions ?? [], input.filters ?? {});
     const entity = page.parameter;
-    // A plan answers someone who asked for this very step. A page opened on an
-    // address whose step no longer fits its period draws the author's.
+    // A plan answers someone who asked for this very step or split. A page
+    // opened on an address whose step no longer fits its period draws the
+    // author's, and so does one whose split is gone.
     if (input.plan)
-      refuseTrendGrains(page.sections, input.filters ?? {}, filters);
+      refuseBlockChoices(page.sections, input.filters ?? {}, filters);
     // Named before a format leaves a block out, as the browser names them.
     const sections = exportedSections(
       {
         ...page,
-        sections: withTrendGrains(page.sections, input.filters ?? {}),
+        sections: withBlockChoices(page.sections, input.filters ?? {}),
       },
       principal.page_export?.format,
     );
@@ -435,6 +442,7 @@ export function createPageRead(deps: Deps) {
     } = await pageAsks(
       {
         sections,
+        today,
         filters,
         figures: figureRanges(filters, page.filters.length > 0, today),
         parameter:
@@ -449,6 +457,7 @@ export function createPageRead(deps: Deps) {
               },
         ...(page.kind !== undefined && { kind: page.kind }),
         ...(page.header !== undefined && { header: page.header }),
+        skipHeader: options.skipHeader === true,
         anonymous: principal.kind === "anonymous",
         exported: principal.page_export !== undefined,
         areas: page.areas,
@@ -476,11 +485,17 @@ export function createPageRead(deps: Deps) {
       input.defer_kpi_comparison_series === true &&
       (principal.kind === "person" || options.interactive === true) &&
       principal.page_export === undefined;
+    const scope = principal.page_export;
     const plan = planPage(asks, {
+      ...(scope && {
+        waterfall: waterfallExportPlan(scope, [
+          filters.range,
+          filters.comparison,
+        ]),
+      }),
       deferKpiComparisons,
       ruled: (dataset) => (deps.datasets.rowRules?.(dataset) ?? []).length > 0,
     });
-    const scope = principal.page_export;
     if (scope === undefined) {
       const deferred: DeferredSeries[] = [];
       const eager = asks.filter((ask) => {
@@ -812,6 +827,9 @@ export function createPageRead(deps: Deps) {
             },
             {
               requestId,
+              ...(query.exportWaterfall && {
+                boundByExport: { waterfall: query.exportWaterfall },
+              }),
               responseSignal: AbortSignal.any([child.signal, signal]),
               prepaid,
               okWritten: (commit) => {

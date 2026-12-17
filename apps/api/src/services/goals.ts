@@ -990,6 +990,8 @@ export function createGoalsService(deps: {
           splits.push({
             metric: node.metric,
             dimension,
+            // A withheld split says nothing past its dimension's name.
+            ...(rows === null ? {} : { field }),
             budgeted,
             unavailable: rows === null,
             ...(conflicted.has(node.metric)

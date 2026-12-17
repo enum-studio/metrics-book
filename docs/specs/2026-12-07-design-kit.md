@@ -130,7 +130,7 @@ accessibility rules. `docs/design/kit.md` keeps the full list with links.
 | Rule | From | Lands in |
 |---|---|---|
 | Each size has its own line height: a title sits tighter, small text looser | Material's type scale (body 14/20, 12/16; label 11/16); Apple's text styles (body 17/22, footnote 13/18, caption 12/16) | K1: `--mb-leading-*`, one per size: title 36, heading 28, body 22, ui 18, meta 16, label 16, display 1.1 |
-| Small text is never set in thin weights | Apple, typography | K1: weights from 400 to 700, the range the app already uses (400, 500, 550, 600, 650, 700); K6: `kit.literal.weight` |
+| Small text is never set in thin weights | Apple, typography | K1: the kit's weights, 400, 500 and 600 (a project's reports and blocks; the app also uses 550, 650 and 700); K6: `kit.literal.weight` |
 | Small text gets more tracking, large text less | Material's scale (+0.5 px on its 11 and 12 px labels, +0.4 px on its 12 px body); Apple's tracking table | Inter's optical-size axis already does this, so the kit sets no tracking while the face is Inter; only a label in capitals takes `--mb-label-tracking`. A project face without an optical-size axis gets `--mb-label-tracking` on `meta` and `label` sizes too |
 | Nothing smaller than 11; body text no smaller than 12 | Apple (11 pt minimum); Android (12 sp body minimum) | K1 already: `label` 11 is for labels only. K6: `kit.render.min_size` |
 | Text can grow to 200% and the layout still works, wrapping or stacking rather than clipping | Apple, accessibility and layout; WCAG 1.4.4 | K6: `kit.render.zoom` |
@@ -338,11 +338,12 @@ Both reach each surface the way the palette already does:
   every project, and `mb upgrade` runs `mb fmt` to bring it level. The
   template lock
   hashes a report with all three blocks taken out, so a project that changes
-  its look still passes `mb templates install --check`. Budget: 12.5 KB
+  its look still passes `mb templates install --check`. Budget: 13.5 KB
   minified for the kit block; a test refuses more. It was 12 KB until kit
   0.4.0, whose Status chip needed about 160 bytes more than the 36 left
-  (conditional formats, 9 December 2026). Kit 0.5.0 draws a status in a
-  tile's value as a dot and its word, and leaves 65 bytes.
+  (conditional formats, 9 December 2026), and 12.5 KB until kit 0.6.0, whose
+  four classes for a chart's text need about 450 bytes more than the 21 left
+  (16 December 2026).
 - **Custom blocks** get them from the host. The host already writes the
   frame's document (`blockDefinition`), so it writes the palette, font, look
   and kit blocks into it. anfra writes that document into a nested sandboxed
@@ -466,7 +467,8 @@ An agent proves its work in this order and reports which layers it ran.
 | `kit.literal.radius` | a `border-radius` literal | the radius token of the nearest value |
 | `kit.literal.shadow` | a `box-shadow` literal | `var(--mb-shadow-card)` |
 | `kit.literal.font` | a `font-family` literal | `var(--mb-font-text)`, or `-numbers` for figures |
-| `kit.literal.weight` | a `font-weight` under 400 or over 700, or `lighter` and `bolder`, whose result depends on the parent; `normal` and `bold` pass | 400, or 700 |
+| `kit.literal.weight` | a `font-weight` other than 400, 500, 600 and `normal` (since 16 December 2026; before, 400 to 700 passed) | the nearest of the three |
+| `kit.chart.stretched` | an SVG chart with text whose fixed `viewBox` is drawn at a width in percent (since 16 December 2026) | a `viewBox` set from the drawn size |
 | `kit.literal.focus` | `outline: none` or `0` in a rule whose selector has no `:focus-visible` rule (the same selector with `:focus` or nothing replaced by `:focus-visible`) that draws an outline | the kit's focus ring, `outline: var(--mb-focus-width) solid var(--mb-accent)` on `<selector>:focus-visible` |
 | `kit.literal.motion` | a `transition` or `animation` duration that is not a motion token, or an easing that is neither a token nor left out (left out, the browser's `ease` applies and passes) | `var(--mb-duration-short)` and `var(--mb-ease)` |
 | `kit.role.property` | a role outside its row in K1, such as `color: var(--mb-cat-3)` | the role for that property, such as `var(--mb-ink)` |
@@ -481,6 +483,13 @@ one list of properties with `look_tokens.test.ts`, so the SPA and a project are 
 the same rule. A refusal's `field` is the file, the line and the selector.
 The page schema already bounds what it can: a block's width is `full`,
 `half` or `third`, and one KPI block names at most eight metrics.
+
+The explicit `mb kit check` refuses the chart and type findings in the
+table. For compatibility, `mb check` warns on other CSS weights from 400
+to 700 (such as 650) and `bold`, size, weight and face attributes
+on chart text, stretched chart text, and findings from script-written
+stylesheets. Each warning carries the same code and suggestion. Warnings
+alone exit 0. Existing refusals, including a CSS weight of 300, exit 1.
 
 **2. The render: `mb kit preview <page or report>`, on the local stack.** It
 runs the dev stack's build chain for the project as it is on disk, the way

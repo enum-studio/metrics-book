@@ -38,6 +38,7 @@ const BARE = new Set([
   "@metrics-book/charts/page-filters",
   "@metrics-book/charts/page-queries",
   "@metrics-book/charts/profit-and-loss",
+  "@metrics-book/charts/waterfall",
   "node:fs",
   "node:async_hooks",
   "node:crypto",

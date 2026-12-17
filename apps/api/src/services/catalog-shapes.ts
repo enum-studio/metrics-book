@@ -97,6 +97,8 @@ export const nodeAttrs = z.object({
   /** The metric Definition line, or the first sentence for other nodes. */
   summary: z.string().nullable().default(null),
   aliases: z.array(z.string()).default([]),
+  /** The name a metric has on tiles, chart labels and table headings. */
+  short_name: z.string().nullable().default(null),
   group: z.string().nullable().default(null),
   /** On a term: the catalog folder it is listed in, never an access decision. */
   domain: z.string().nullable().default(null),
@@ -150,6 +152,15 @@ export const nodeAttrs = z.object({
     .default({}),
 });
 export type NodeAttrs = z.infer<typeof nodeAttrs>;
+/** A short name is usable only when the reader can see its entire text. */
+export const shortName = (
+  { short_name }: Pick<NodeAttrs, "short_name">,
+  id: string,
+  text: (value: string | null, id: string) => string | null,
+): { short_name?: string } =>
+  short_name !== null && short_name === text(short_name, id)
+    ? { short_name }
+    : {};
 
 /**
  * Whether one dataset's file declares this dimension. Every dataset that lists
@@ -514,6 +525,8 @@ export const datasetAnswer = z.object({
     }),
   ),
   metrics: z.array(anchor.extend({ not_the_same_as: notTheSameAs })),
+  /** Distinct dates from the complete visible metric list. Omitted when a detail read is needed. */
+  period_dimensions: z.array(valuesField).optional(),
   marts: z.array(z.object({ id: z.string(), name: z.string(), freshness })),
   data_freshness: dataFreshness.optional(),
   /** True when a list was cut at its limit. */

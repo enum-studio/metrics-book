@@ -4,7 +4,7 @@ import { CatalogMetricName } from "../../../catalog/metric/metric-name";
 import { MetricLink } from "../../../catalog/metric/sheet-link";
 import { brandQuery } from "../../../shell/brand";
 import { Loading } from "../../../shell/states";
-import { pointsText, sentence } from "../../../shell/text";
+import { pointsText, shownName } from "../../../shell/text";
 import { driversQuery } from "../guide/queries";
 import {
   answerRanges,
@@ -44,7 +44,7 @@ function TermRow({ term, brand }: { term: Term; brand: NumberBrand }) {
         className="link min-w-0 break-words"
       >
         <CatalogMetricName dataset={term.dataset} metric={term.metric}>
-          {term.label ?? sentence(term.metric)}
+          {shownName(term, term.metric)}
         </CatalogMetricName>
       </MetricLink>
       <span className="tabular-nums text-ink-secondary">
@@ -60,7 +60,7 @@ function TermRow({ term, brand }: { term: Term; brand: NumberBrand }) {
 }
 
 function Answer({ data, brand }: { data: Drivers; brand: NumberBrand }) {
-  const label = data.label ?? sentence(data.metric);
+  const label = shownName(data, data.metric);
   const collapsed = data.terms.some((term) => !term.visible);
   return (
     <section data-drivers className="panel min-w-0 space-y-4 bg-surface">
@@ -122,7 +122,7 @@ function Answer({ data, brand }: { data: Drivers; brand: NumberBrand }) {
                       dataset={influence.dataset}
                       metric={influence.metric}
                     >
-                      {influence.label ?? sentence(influence.metric)}
+                      {shownName(influence, influence.metric)}
                     </CatalogMetricName>
                   </MetricLink>
                   <div>

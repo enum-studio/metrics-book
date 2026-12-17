@@ -9,11 +9,13 @@ import {
   pivotQuery,
   pivotText,
 } from "@metrics-book/charts/page-queries";
+import type { Page } from "../../data";
+import { PageDefinition } from "../../definition-context";
 import { pageFilters } from "../../filters";
 import { pageBlocks } from "../registry";
 import Prose from "../prose";
 import { pivotGrid, pivotPartQuery, type PivotCell } from "./data";
-import { PivotGrid } from "./index";
+import { MetricPicker, PivotGrid } from "./index";
 
 vi.mock("../../../api/client", async (importOriginal) => {
   const original = await importOriginal<typeof apiClient>();
@@ -41,6 +43,42 @@ const cells: PivotCell[] = [
 const plain = (value: unknown) =>
   pivotText(value, null, { locale: "en", currency: "EUR" });
 
+it.each([2, 4])(
+  "gives a short name its full title with %i choices",
+  (count) => {
+    const metrics = [
+      { dataset: "shop", metric: "sales", label: "Revenue" },
+      ...["orders", "returns", "tax"].map((metric) => ({
+        dataset: "shop",
+        metric,
+      })),
+    ].slice(0, count);
+    const html = renderToStaticMarkup(
+      <MetricPicker
+        pivot={{ ...pivot, metrics, dataset: "shop", totals: false }}
+        open={metrics.map((_, at) => at)}
+        index={0}
+        choose={() => undefined}
+        descriptors={{
+          "shop.sales": {
+            label: "Net sales after discounts",
+            format: null,
+            tags: [],
+            values: null,
+          },
+        }}
+        meanings={{ metric: () => undefined, dimension: () => undefined }}
+      />,
+    );
+    expect(html).toContain(">Revenue<");
+    expect(html).toMatch(
+      count === 2
+        ? /<button[^>]*title="Net sales after discounts"/
+        : /<select[^>]*title="Net sales after discounts"/,
+    );
+  },
+);
+
 describe("the pivot grid", () => {
   it("sorts headings by label and keeps a missing cell apart from 0", () => {
     const grid = pivotGrid(cells);
@@ -54,6 +92,43 @@ describe("the pivot grid", () => {
     expect(grid.heat(40)).toBe(6);
     expect(grid.heat("25.5")).toBe(4);
     expect(grid.heat("2026-01-01")).toBeNull();
+  });
+
+  it("shows names for the stored values, in the stored values' order", () => {
+    const grid = (names?: Page["value_names"]) =>
+      renderToStaticMarkup(
+        <PageDefinition.Provider
+          value={{ value_names: names } as unknown as Page}
+        >
+          <PivotGrid
+            pivot={pivot}
+            metric="number_of_orders"
+            cells={[
+              { r: "SE", c: "tv", v: 1 },
+              { r: "SE", c: "gift_card", v: 2 },
+              { r: "SE", c: "running_shoes", v: 3 },
+            ]}
+            partial={false}
+            truncated={false}
+            totals={null}
+            format={plain}
+          />
+        </PageDefinition.Provider>,
+      );
+    const headings = (html: string) =>
+      [...html.matchAll(/<th scope="col">([^<]*)<\/th>/g)].map(
+        ([, text]) => text,
+      );
+    expect(headings(grid())).toEqual(["Gift Card", "Running Shoes", "Tv"]);
+    expect(
+      headings(
+        grid({
+          [pivot.columns]: {
+            names: { gift_card: "Vouchers & more", tv: "TV" },
+          },
+        }),
+      ),
+    ).toEqual(["Vouchers &amp; more", "Running Shoes", "TV"]);
   });
 
   it("draws empty cells empty, colours numbers only and writes text as text", () => {
@@ -80,6 +155,24 @@ describe("the pivot grid", () => {
     );
     expect(html).not.toContain("data-pivot-cut");
     expect(html).not.toContain("not drawn");
+  });
+
+  it("uses a figure label verbatim in the grid caption", () => {
+    const html = renderToStaticMarkup(
+      <PivotGrid
+        pivot={pivot}
+        metric="total_net_sales_excl_vat"
+        label="Net REV"
+        cells={cells}
+        partial={false}
+        truncated={false}
+        totals={null}
+        format={plain}
+      />,
+    );
+    expect(html).toContain(
+      "Net REV by shipping country code and product category",
+    );
   });
 
   it("gives an empty cell no heat, a muted mark and the name No value, with heat on or off", () => {

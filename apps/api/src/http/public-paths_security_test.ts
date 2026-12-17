@@ -84,6 +84,7 @@ const deps = {
     title: unreachable,
     people: unreachable,
     accessRoles: unreachable,
+    personAccess: unreachable,
     accessTest: unreachable,
     serviceAccounts: unreachable,
     policyTagPeople: unreachable,
@@ -776,6 +777,7 @@ const PINNED_REST_PATHS: readonly string[] = [
   "/api/v1/admin/access/invitations",
   "/api/v1/admin/access/password-links",
   "/api/v1/admin/access/roles",
+  "/api/v1/admin/people/:id/access",
   "/api/v1/admin/audit",
   "/api/v1/admin/connections",
   "/api/v1/admin/connections/:id",
@@ -978,7 +980,10 @@ describe("every REST endpoint", () => {
     // 148: /api/v1/metrics/:name/rows, the rows behind a number. The walk above
     // proves it refuses without a credential, and
     // services/metric-rows_security_test.ts who may list which rows.
-    expect(paths.size).toBe(148);
+    // 149: /api/v1/admin/people/:id/access, what one person can do and which
+    // role gives it. The walk above proves it refuses without a credential, and
+    // services/admin-people_security_test.ts that only an admin reads it.
+    expect(paths.size).toBe(149);
     for (const path of [
       "/api/v1/cache",
       "/api/v1/alerts",

@@ -31,8 +31,8 @@ main.preview-sheet:has([data-print]):has([data-statement-size="letter"]) {
   }
 
   /* The paper is the sheet's own colour to its edge, in either theme: the page ground would show below the last row of a short last page. */
-  html:has([data-print]),
-  body:has([data-print]) {
+  html:has([data-pdf]),
+  body:has([data-pdf]) {
     background: var(--mb-surface);
   }
 
@@ -70,6 +70,10 @@ main.preview-sheet:has([data-print]):has([data-statement-size="letter"]) {
     display: none !important;
   }
 
+  [data-pdf] [data-screen-only] {
+    display: none !important;
+  }
+
   /* Sections flow one after another; a table breaks between rows, never inside one. */
   body:has([data-print]) main.preview-sheet > .block-stack > section {
     break-inside: auto;
@@ -84,13 +88,13 @@ main.preview-sheet:has([data-print]):has([data-statement-size="letter"]) {
    * in a grid after it, so both ends are told: the heading never ends a page,
    * and a block with no table in it never starts on one and ends on the next.
    */
-  [data-print] .mb-section-title {
+  [data-pdf] :is(.mb-section-title, .section-hinted) {
     break-after: avoid;
   }
-  [data-print] .report-section-blocks {
+  [data-pdf] .report-section-blocks {
     break-before: avoid;
   }
-  [data-print] .report-section-blocks > :not(:has(.print-table)) {
+  [data-pdf] .report-section-blocks > :not(:has(.print-table)) {
     break-inside: avoid;
   }
 
@@ -112,6 +116,7 @@ main.preview-sheet:has([data-print]):has([data-statement-size="letter"]) {
   }
   .print-table thead {
     display: table-header-group;
+    break-after: avoid;
   }
   .print-table tr {
     break-inside: avoid;

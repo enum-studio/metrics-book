@@ -24,19 +24,38 @@ it("draws an exported page the way the PowerPoint capture reads it", async () =>
   const sections: Page["sections"] = [
     { title: "First", blocks: [{ prose: { text: "One" } }] },
     {
+      title: "PDF only",
+      blocks: [
+        { custom: { script: "ahead", period: false, exports: ["pdf"] } },
+        {
+          kpi_tiles: {
+            metrics: [{ dataset: "shop", metric: "sales" }],
+            exports: ["pdf"],
+          },
+        },
+      ],
+    },
+    {
       title: "Second",
-      blocks: [{ prose: { text: "Two" } }, { prose: { text: "Three" } }],
+      blocks: [
+        { prose: { text: "Two" } },
+        { table: { rows: "shop.name", columns: [], dates: "all" } },
+      ],
     },
   ];
   await openAt("/pages/sales/overview?export=pptx", (client) => {
     client.setQueryData(pageQuery(PAGE.path).queryKey, {
       ...PAGE,
-      exports: ["pptx"],
+      filter_definitions: [{ name: "period", kind: "period" }],
+      exports: ["pdf", "pptx"],
       sections,
     });
   });
   expect(document.querySelector(selector("TITLE_SELECTOR"))?.textContent).toBe(
     PAGE.title,
+  );
+  expect(document.querySelector("[data-export-filters]")?.textContent).toMatch(
+    /^All dates\b/u,
   );
   const read = [...document.querySelectorAll(selector("SECTION_SELECTOR"))].map(
     (section) => [
@@ -49,3 +68,80 @@ it("draws an exported page the way the PowerPoint capture reads it", async () =>
     ["Second", 2],
   ]);
 });
+
+it("names a drawing's own days when only the PDF includes the dated KPI", async () => {
+  const sections: Page["sections"] = [
+    {
+      blocks: [
+        {
+          kpi_tiles: {
+            metrics: [{ dataset: "shop", metric: "sales" }],
+            exports: ["pdf"],
+          },
+        },
+        {
+          custom: {
+            script: "ahead",
+            code: { text: "document.body.textContent = 'Next 30 days'" },
+            datasets: [],
+            period: false,
+          },
+        },
+      ],
+    },
+  ];
+  await openAt("/pages/sales/overview?export=pptx", (client) => {
+    client.setQueryData(pageQuery(PAGE.path).queryKey, {
+      ...PAGE,
+      filter_definitions: [{ name: "period", kind: "period" }],
+      exports: ["pdf", "pptx"],
+      sections,
+    });
+  });
+  const dates = document.querySelector("[data-export-filters]")?.textContent;
+  expect(dates).toMatch(/^Dates shown in the drawing\b/u);
+  expect(dates).not.toMatch(/\d{4}-\d{2}-\d{2}/u);
+});
+
+it.each([true, false])(
+  "labels the slide by its header metric (dated: %s), ignoring the PDF-only KPI",
+  async (follows_period) => {
+    await openAt("/pages/sales/overview?export=pptx", (client) => {
+      client.setQueryData(pageQuery(PAGE.path).queryKey, {
+        ...PAGE,
+        parameter: { name: "partner", dimension: "partners.id", value: "P-1" },
+        header: {
+          dataset: "shop",
+          facts: [{ dataset: "shop", metric: "sales", follows_period }],
+        },
+        filter_definitions: [{ name: "period", kind: "period" }],
+        exports: ["pdf", "pptx"],
+        sections: [
+          {
+            blocks: [
+              {
+                kpi_tiles: {
+                  metrics: [{ dataset: "shop", metric: "orders" }],
+                  exports: ["pdf"],
+                },
+              },
+            ],
+          },
+          {
+            blocks: [
+              { table: { rows: "shop.name", columns: [], dates: "all" } },
+            ],
+          },
+        ],
+      });
+    });
+    const dates = document.querySelector("[data-export-filters]")?.textContent;
+    if (follows_period) {
+      expect(dates).toMatch(/\d{4}-\d{2}-\d{2} to \d{4}-\d{2}-\d{2}/u);
+      expect(dates).not.toContain("All dates");
+    } else {
+      expect(dates).toMatch(/^All dates\b/u);
+      expect(dates).not.toMatch(/\d{4}-\d{2}-\d{2}/u);
+    }
+  },
+);

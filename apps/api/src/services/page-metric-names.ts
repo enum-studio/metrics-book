@@ -1,3 +1,5 @@
+import { tableSplitsOf } from "@metrics-book/charts/page-filters";
+import { waterfallOf, waterfallRefs } from "@metrics-book/charts/waterfall";
 import { columnsOf, qualifiedField } from "@metrics-book/charts/page-queries";
 import { statementLines } from "@metrics-book/charts/profit-and-loss";
 import type { CatalogPage } from "../access/page-catalog.js";
@@ -36,6 +38,10 @@ export function descriptorMetricNames(sections: CatalogPage["sections"]) {
       block.notice?.metric === undefined ? [] : [block.notice.metric],
     (block: (typeof blocks)[number]) =>
       Array.isArray(block.table?.columns) ? block.table.columns : [],
+    (block: (typeof blocks)[number]) => {
+      const spec = block.waterfall && waterfallOf(block.waterfall);
+      return spec ? waterfallRefs(spec) : [];
+    },
     (block: (typeof blocks)[number]) => block.pivot?.metrics ?? [],
     (block: (typeof blocks)[number]) => block.map?.metrics ?? [],
     (block: (typeof blocks)[number]) =>
@@ -75,7 +81,8 @@ export type PageNames = {
 
 /**
  * The dimensions the page's blocks show by name, `model.field`, at most 64:
- * table columns and the label a table shows for its rows, a pivot's two axes
+ * table columns, every split a table offers and the label it shows for its
+ * rows, a pivot's two axes
  * and a map's category.
  */
 export function describedDimensionNames(
@@ -91,6 +98,9 @@ export function describedDimensionNames(
             ...columnsOf(table)
               .filter(({ kind }) => kind === "dimension")
               .map(({ name }) => name),
+            ...tableSplitsOf(table).flatMap(({ rows, label }) =>
+              label === undefined ? [rows] : [rows, label],
+            ),
           ].map((name) => qualifiedField(table.rows, name)),
     ),
     ...blocks.flatMap(({ pivot }) => [pivot?.rows, pivot?.columns]),

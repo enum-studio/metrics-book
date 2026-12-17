@@ -1,3 +1,4 @@
+import { valueName } from "@metrics-book/charts";
 import { useQuery } from "@tanstack/react-query";
 import {
   createContext,
@@ -11,6 +12,7 @@ import {
 import { ChevronDown } from "lucide-react";
 import {
   headerDimensions,
+  pageDates,
   tilesBreakDown,
 } from "@metrics-book/charts/page-queries";
 import {
@@ -41,12 +43,13 @@ import { EntityHead } from "./page-head";
 import { PreviewIdentity } from "./preview-context";
 import {
   PrintMode,
+  PdfLayout,
   printsAsDocument,
   usePrintMode,
   usePrintState,
 } from "./print-mode";
 import { BlockIdContext } from "./page-read";
-import { TrendStepsContext, type TrendSteps } from "./trend-steps";
+import { BlockChoicesContext, type BlockChoices } from "./block-choices";
 import { PageFailureNotices } from "./failures";
 import "./dashboard.css";
 import "./guide.css";
@@ -414,7 +417,9 @@ export function PageContent(props: ComponentProps<typeof PageBody>) {
   const state = usePrintState(printsAsDocument(props.page, props.exportFormat));
   return (
     <PrintMode value={state}>
-      <PageBody {...props} />
+      <PdfLayout value={props.exportFormat === "pdf"}>
+        <PageBody {...props} />
+      </PdfLayout>
     </PrintMode>
   );
 }
@@ -461,6 +466,10 @@ function PageBody({
 }) {
   const { parameter } = page;
   const print = usePrintMode();
+  const names = page.value_names ?? {};
+  const dimensionOf = (filter: string) =>
+    page.filter_definitions?.find(({ name }) => name === filter)?.dimension ??
+    filter;
   const dashboard =
     page.kind === "dashboard" &&
     controls !== undefined &&
@@ -548,7 +557,7 @@ function PageBody({
   );
   // A guide's meta line: what it is open for, its minutes and, on a business
   // guide, the period.
-  const known = useEntityName(parameter);
+  const known = useEntityName(parameter, page.value_names ?? {});
   const meta = [
     known ?? parameter?.value,
     readingTime(page.reading_minutes),
@@ -573,6 +582,10 @@ function PageBody({
   // On screen the (?) beside the title opens with the subtitle. Paper, a slide
   // and a picture have nothing to open, so there it keeps its line.
   const folded = dashboard && print === null && previewIdentity === undefined;
+  const dates = pageDates(
+    sections.flatMap(({ blocks }) => blocks.map(({ block }) => block)),
+    waiting || guide || !parameter ? undefined : page,
+  );
   const title = guide ? (
     <>
       {eyebrow !== undefined && (
@@ -638,6 +651,7 @@ function PageBody({
       >
         <div
           className={guide ? "guide-reading" : "contents"}
+          data-pdf={exportFormat === "pdf" ? "" : undefined}
           data-print={print === null ? undefined : ""}
         >
           {guide && <OnThisPage entries={contents} folded={false} />}
@@ -646,15 +660,17 @@ function PageBody({
           >
             <span hidden data-export-filters>
               {[
-                `${sentence(filters.period)}: ${filters.range.start} to ${filters.range.end}`,
-                filters.comparison === null
-                  ? "No comparison"
-                  : `${sentence(filters.compare)}: ${filters.comparison.start} to ${filters.comparison.end}`,
+                ...(dates ?? [
+                  `${sentence(filters.period)}: ${filters.range.start} to ${filters.range.end}`,
+                  filters.comparison === null
+                    ? "No comparison"
+                    : `${sentence(filters.compare)}: ${filters.comparison.start} to ${filters.comparison.end}`,
+                ]),
                 ...Object.entries(filters.dimensions)
                   .filter(([, values]) => values.length > 0)
                   .map(
                     ([name, values]) =>
-                      `${sentence(name)}: ${values.join(", ")}`,
+                      `${sentence(name)}: ${values.map((value) => valueName(value, dimensionOf(name), names)).join(", ")}`,
                   ),
                 ...(filters.currency === null
                   ? []
@@ -831,7 +847,7 @@ function OnThisPage({
   );
 }
 
-const NO_STEPS: TrendSteps = { chosen: {} };
+const NO_CHOICES: BlockChoices = { chosen: {} };
 
 /**
  * One block of a page on its own, at its place on the page as the reader
@@ -840,7 +856,7 @@ const NO_STEPS: TrendSteps = { chosen: {} };
  * read in PageReadContext, which reads this block alone. A place the page no
  * longer has draws nothing.
  *
- * `steps` is the step a trend is drawn at: never the address's, which names
+ * `choices` is the step or split its block is drawn at: never the address's, which names
  * another page's charts.
  */
 export function PinnedBlock({
@@ -849,14 +865,14 @@ export function PinnedBlock({
   filters,
   theme,
   blocks,
-  steps = NO_STEPS,
+  choices = NO_CHOICES,
 }: {
   page: Page;
   place: string;
   filters: PageFilters;
   theme: Theme;
   blocks: Readonly<Record<string, Block>>;
-  steps?: TrendSteps;
+  choices?: BlockChoices;
 }) {
   const [section = -1, index = -1] = place.split(".").map(Number);
   const block = page.sections[section]?.blocks[index];
@@ -866,7 +882,7 @@ export function PinnedBlock({
   const [name, inputs] = entry;
   return (
     <PageDefinition.Provider value={page}>
-      <TrendStepsContext.Provider value={steps}>
+      <BlockChoicesContext.Provider value={choices}>
         <div className="grid grid-cols-1">
           <PageBlock
             blocks={blocks}
@@ -883,7 +899,7 @@ export function PinnedBlock({
             actions={[]}
           />
         </div>
-      </TrendStepsContext.Provider>
+      </BlockChoicesContext.Provider>
     </PageDefinition.Provider>
   );
 }

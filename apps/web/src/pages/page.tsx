@@ -9,6 +9,7 @@ import { ErrorState, Loading, RefusalState } from "../shell/states";
 import { useRecordVisit } from "../home/record-visit";
 import { meQuery, useShownTheme } from "../shell/theme";
 import { BLOCKS } from "./blocks";
+import { inputsOf } from "./blocks/types";
 import { figureFilters, periodWords } from "./blocks/guide/value";
 import { useGuidesPlace } from "../guides/place";
 import { useScrollToHash } from "../guides/scroll-spy";
@@ -25,12 +26,13 @@ import { ChooseEntity, EntitySwitcher } from "./entity-picker";
 import { ChooseNeeded, FilterBar } from "./filter-bar";
 import {
   filtersOf,
-  offeredTrendGrains,
+  offeredBlockChoices,
   openFilters,
   readFilters,
+  tableSplitsOf,
   takenOff,
-  trendGrainKeys,
-  trendGrains,
+  blockChoiceKeys,
+  blockChoices,
 } from "./filters";
 import { FreshnessPill } from "./freshness";
 import { PageTabs } from "./page-tabs";
@@ -55,7 +57,7 @@ import {
 } from "./page-read";
 import { endLastView, keepLastView, whenIdle } from "./last-view";
 import { watchPageTiming } from "./page-timing";
-import { TrendStepsContext, type TrendSteps } from "./trend-steps";
+import { BlockChoicesContext, type BlockChoices } from "./block-choices";
 import { usePageViewer } from "./viewer";
 import { ViewTabs } from "./views";
 
@@ -105,8 +107,8 @@ export default function PageScreen() {
     () => readFilters(declared, shared.search),
     [declared, shared.search],
   );
-  // The steps the reader chose on the page's trends.
-  const steps = useMemo(() => trendGrains(shared.search), [shared.search]);
+  // The steps and splits the reader chose on the page's trends and tables.
+  const choices = useMemo(() => blockChoices(shared.search), [shared.search]);
   // A link to another entity keeps the bar as it is, put away filters too.
   const linkFilters = useMemo(
     () => ({
@@ -115,29 +117,37 @@ export default function PageScreen() {
           declared.some((filter) => filter.name === name),
         ),
       ),
-      ...steps,
+      ...choices,
     }),
-    [declared, shared.search, steps],
+    [declared, shared.search, choices],
   );
-  // The page's read holds the steps that stood when it started, so a shared
-  // address reads them at once. One chosen later is read by its trend alone.
+  // The page's read holds the choices that stood when it started, so a shared
+  // address reads them at once. One made later is read by its block alone.
   const readOf = hashKey([path, ownFilters, parameter?.value]);
-  const [stood, setStood] = useState({ readOf, steps });
-  if (stood.readOf !== readOf) setStood({ readOf, steps });
-  const readSteps = stood.readOf === readOf ? stood.steps : steps;
-  const trendSteps = useMemo<TrendSteps>(
+  const [stood, setStood] = useState({ readOf, choices });
+  if (stood.readOf !== readOf) setStood({ readOf, choices });
+  const readChoices = stood.readOf === readOf ? stood.choices : choices;
+  const liveChoices = useMemo<BlockChoices>(
     () => ({
-      chosen: steps,
-      choose: (key, step) => {
+      chosen: choices,
+      choose: (key, value, clear = []) => {
         void navigate({
-          search: (previous) => pagesSearch({ ...previous, [key]: step }),
+          search: (previous) =>
+            pagesSearch({
+              ...previous,
+              ...Object.fromEntries(clear.map((each) => [each, undefined])),
+              [key]: value,
+            }),
           resetScroll: false,
         });
       },
     }),
-    [steps, navigate],
+    [choices, navigate],
   );
-  const presentSteps = useMemo<TrendSteps>(() => ({ chosen: steps }), [steps]);
+  const presentChoices = useMemo<BlockChoices>(
+    () => ({ chosen: choices }),
+    [choices],
+  );
   // One read of the page's data, planned and streamed by the server, top of
   // the page first. Present draws from the same read; an export's file is
   // drawn by the preview, which holds its own.
@@ -151,7 +161,7 @@ export default function PageScreen() {
   const viewer = usePageViewer(true);
   const readOptions = pageReadQuery(
     path,
-    { ...ownFilters, ...readSteps },
+    { ...ownFilters, ...readChoices },
     parameter?.value ?? null,
     viewer ?? null,
   );
@@ -280,12 +290,12 @@ export default function PageScreen() {
   };
   // An export opens its map on the place this page's map shows.
   const { [MAP_PLACE]: mapPlace } = search;
-  // The steps drawn: for one its trend does not offer, the screen draws the
+  // The choices drawn: for one its block does not offer, the screen draws the
   // author's, so no export, view name or added block may name it.
-  const drawnSteps = offeredTrendGrains(page.data.sections, steps, values);
+  const drawnChoices = offeredBlockChoices(page.data.sections, choices, values);
   const exportFilters = {
     ...ownFilters,
-    ...drawnSteps,
+    ...drawnChoices,
     ...(typeof mapPlace === "string" && { [MAP_PLACE]: mapPlace }),
   };
   // A business guide's meta line names the period its figures read.
@@ -301,7 +311,7 @@ export default function PageScreen() {
   )
     return (
       <PageReadContext.Provider value={reading ? readOptions : undefined}>
-        <TrendStepsContext.Provider value={presentSteps}>
+        <BlockChoicesContext.Provider value={presentChoices}>
           <Present
             page={page.data}
             filters={values}
@@ -316,7 +326,7 @@ export default function PageScreen() {
               });
             }}
           />
-        </TrendStepsContext.Provider>
+        </BlockChoicesContext.Provider>
       </PageReadContext.Provider>
     );
   // Saved views and freshness belong to the live dashboard, never to an export.
@@ -329,6 +339,12 @@ export default function PageScreen() {
   const needed = declared.flatMap((filter) =>
     filter.needed === undefined ? [] : [filter.name],
   );
+  // A grouping can be the only choice left after the page loses its date filters.
+  const canSaveView =
+    page.data.filters.length > 0 ||
+    page.data.sections.some(({ blocks }) =>
+      blocks.some(({ table }) => tableSplitsOf(inputsOf(table)).length > 1),
+    );
   const bar = (
     <FilterBar
       compact={format === undefined}
@@ -339,13 +355,14 @@ export default function PageScreen() {
       clear={clear}
       views={
         live &&
-        page.data.filters.length > 0 && (
+        canSaveView && (
           <ViewTabs
             key={path}
             path={path}
             filters={page.data.filters}
             needed={needed}
-            steps={drawnSteps}
+            choices={drawnChoices}
+            sections={page.data.sections}
           />
         )
       }
@@ -370,18 +387,20 @@ export default function PageScreen() {
   // block or under the sections moves into its bar.
   const fill = format === undefined && page.data.layout === "fill";
   const [filled] = Object.keys(page.data.sections[0]?.blocks[0] ?? {});
-  const trendKeys = trendGrainKeys(page.data.sections);
+  const choiceKeys = blockChoiceKeys(page.data.sections);
   const blockControls = addable
     ? (place: string, name: string) => {
-        const key = trendKeys[place] ?? "";
-        const step = drawnSteps[key];
+        const key = choiceKeys[place] ?? "";
+        const choice = drawnChoices[key];
         return (
           <AddBlock
             page={path}
             place={place}
             name={name}
             filters={
-              step === undefined ? ownFilters : { ...ownFilters, [key]: step }
+              choice === undefined
+                ? ownFilters
+                : { ...ownFilters, [key]: choice }
             }
             needs={needed.length > 0}
           />
@@ -393,8 +412,8 @@ export default function PageScreen() {
       <PageReadContext.Provider value={reading ? readOptions : undefined}>
         <ClearFilters.Provider value={clear}>
           {format !== undefined && controls}
-          <TrendStepsContext.Provider
-            value={format === undefined ? trendSteps : presentSteps}
+          <BlockChoicesContext.Provider
+            value={format === undefined ? liveChoices : presentChoices}
           >
             <PageContent
               key={path}
@@ -487,7 +506,7 @@ export default function PageScreen() {
                 },
               }}
             />
-          </TrendStepsContext.Provider>
+          </BlockChoicesContext.Provider>
           {resource && !waiting && !fill && (
             <div
               className={
