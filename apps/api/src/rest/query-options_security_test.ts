@@ -4,6 +4,7 @@ import type { Authenticate, Resource } from "../auth/authenticate.js";
 import type { QueryService } from "../services/query.js";
 import type { QueryResultLinks } from "../services/query-result-links.js";
 import { governedInput } from "./query-options.js";
+import { queryInput } from "./validation.js";
 import { queryRoutes } from "./query.js";
 
 const base = { filters: [], conditions: [], sorts: [], dateDrills: [] };
@@ -56,20 +57,24 @@ function route(weekStarts: string) {
     "/api/v1",
     queryRoutes(authenticate, resource, queries, {} as QueryResultLinks),
   );
-  const post = (input: Record<string, unknown>) =>
+  const send = (body: string) =>
     app.request("http://localhost/api/v1/query", {
       method: "POST",
       headers: {
         "content-type": "application/json",
         origin: "http://localhost",
       },
-      body: JSON.stringify({
+      body,
+    });
+  const post = (input: Record<string, unknown>) =>
+    send(
+      JSON.stringify({
         dataset: "sales",
         aql: "explore { measures { net_sales } }",
         input: { ...base, ...input },
       }),
-    });
-  return { post, seen };
+    );
+  return { post, send, seen };
 }
 
 it("sends the query service an input with none of the SDK's options", async () => {
@@ -97,4 +102,37 @@ it("answers a refused option as invalid_input and runs nothing", async () => {
   const other = await post({ extra: true });
   expect(other.status).toBe(400);
   expect(seen).toHaveLength(0);
+});
+
+it("refuses keys the widened route shape does not name", async () => {
+  const { post, send, seen } = route("monday");
+  const prototype = await send(
+    '{"dataset":"sales","aql":"explore { measures { net_sales } }","input":{"filters":[],"conditions":[],"sorts":[],"dateDrills":[],"__proto__":{"timezone":"Asia/Tokyo"}}}',
+  );
+  expect(prototype.status).toBe(400);
+  expect((await post({ seeds: { foo: 1 } })).status).toBe(400);
+  expect((await post({ weekStartDay: "Monday" })).status).toBe(400);
+  expect((await post({ TimeZone: "UTC" })).status).toBe(400);
+  expect(seen).toHaveLength(0);
+});
+
+it("hands the query service an input the strict shape of MCP and page exports accepts", async () => {
+  const { post, seen } = route("monday");
+  await post({ timezone: "UTC", weekStartDay: "monday", seeds: {} });
+  expect(queryInput.safeParse(seen[0]).success).toBe(true);
+});
+
+it("leaves the shared query input strict for every other caller", () => {
+  for (const option of [
+    { timezone: "UTC" },
+    { weekStartDay: "monday" },
+    { seeds: {} },
+  ])
+    expect(
+      queryInput.safeParse({
+        dataset: "sales",
+        aql: "explore { measures { net_sales } }",
+        input: { ...base, ...option },
+      }).success,
+    ).toBe(false);
 });
