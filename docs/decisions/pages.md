@@ -413,6 +413,36 @@ not retried, because a timeout cannot prove the provider did not accept them.
 One daily digest contains a bounded summary and directs remaining items to the
 inbox. Disabling a channel cancels pending delivery. This choice stops being
 right when delivery guarantees require provider-backed idempotency or receipts.
+## A metric's short name is written once, in its description
+
+16 December 2026. A governed label says exactly what a number is, and on a tile
+that is often too long. A page could already rename a figure with `label:`, but
+then each page picks its own word and two pages call one number two things.
+
+So a metric has at most one short name: the `**Short name:**` line of its AML
+description, beside the definition and the other names. Where a page gives a
+figure no label, `mb build` records its metric reference. The API resolves
+that reference when serving the page. Blocks, Markdown and exports receive the
+short name as the figure's label only when the reader can see the metric and
+every reference in the name. Otherwise the figure uses its usual metric name.
+A label written on the page takes precedence. The home's key numbers, bridges
+and drivers read the same governed short name from the catalog.
+
+- It is display text. Queries, sorts, addresses and CSV headings keep the key.
+- `mb check` refuses one over 30 characters, or one that is any other name of
+  another metric. It compares them without case, spaces or a last s, because
+  "Visit" and "Visits" on two tiles read as one number. Metric keys must be
+  unique across the project. Hidden metrics also reserve their short names
+  because a page can show them.
+- The catalog lists it first among the metric's other names, so search and MCP
+  find the metric by the word people see. A withheld alias contributes to neither
+  exact lookup nor search ranking for that reader.
+- The lists, pickers and pages of the catalog, alerts and goals keep the full
+  name: there a reader chooses between metrics or reads what one means.
+
+This stops being right when people without access to git need to choose the
+name. It would then need a stored choice and an audit, as team curation has.
+
 ## Custom drawing keeps the declared data
 
 Add `draw: step_chart` to any built-in block for level 2. Custom drawing

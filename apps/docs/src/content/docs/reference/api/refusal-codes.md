@@ -100,6 +100,7 @@ An ambiguous name lists only visible candidates.
 | `masked_field_passthrough` | 403 | Rewrite the AQL or query input without `sql_*`, `agg_*` or `ai_*` passthrough functions: `field` names where the call sits and `value` the function. Use AQL functions instead. |
 | `masked_field_use` | 403 | Select the masked field as a plain column, or use an aggregate its tag allows, as `suggestion` says. |
 | `metric_not_found` | 404 | Search for metrics, then use a returned name or id. |
+| `metric_rows.invalid` | 400 | Read `rule` and `suggestion` on the refusal, and ask for a field and value the metric's rows offer. |
 | `metric_tree.no_positive_term` | 400 | Ask for a metric whose sum in `semantic/metric_tree.yml` adds at least one term. |
 | `metric_tree.no_product_edge` | 400 | Ask for a metric that is the parent of a product edge in `semantic/metric_tree.yml`. |
 | `metric_tree.no_sum_edge` | 400 | Ask for a metric that is the parent of a sum edge in `semantic/metric_tree.yml`. |

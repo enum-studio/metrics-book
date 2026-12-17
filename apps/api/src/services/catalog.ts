@@ -28,6 +28,7 @@ import {
   type ModelField,
   isOneDatasetsDimension,
   nodeAttrs,
+  shortName,
   type RelationshipAnswer,
   relationshipAnswer,
   type NodeAttrs,
@@ -94,6 +95,7 @@ import {
   distinctionOf,
   firstSentence,
   metricText,
+  aliasLookup,
 } from "./metric-text.js";
 import {
   MODEL_BUILDS_STATEMENT,
@@ -182,7 +184,7 @@ const findOne = (name: string) =>
             or lower(name) = lower(${name})
             or exists (
               select 1 from jsonb_array_elements_text(
-                case when jsonb_typeof(attrs->'aliases') = 'array' then attrs->'aliases' else '[]'::jsonb end
+                coalesce($5::jsonb -> id, case when jsonb_typeof(attrs->'aliases') = 'array' then attrs->'aliases' else '[]'::jsonb end)
               ) as alias where lower(alias) = lower(${name})))
      order by ${exactFirst("id", name)} desc, id
      limit 12`;
@@ -342,6 +344,29 @@ export const KEPT_STATEMENTS: ReadonlySet<string> = new Set([
   ...KEPT_POLICY_TAG_STATEMENTS,
 ]);
 
+/** Resolve a batch of inferred page labels in the page reader's catalog scope. */
+export async function pageFigureNames(
+  db: Queryable,
+  datasets: string[],
+  names: readonly string[],
+): Promise<Map<string, string>> {
+  const allowed: CatalogVisibility = [datasets, []];
+  const reader = snapshotReader(db, KEPT_STATEMENTS);
+  const { rows } = await reader.query<{ id: string; attrs: unknown }>(
+    CATALOG_STATEMENTS.pageMetrics,
+    [...allowed, names.map((name) => `metric:${name}`)],
+  );
+  const text = await metricText(reader, allowed);
+  const labels = new Map<string, string>();
+  for (const row of rows) {
+    const attrs = nodeAttrs.parse(row.attrs);
+    const label = shortName(attrs, row.id, text).short_name;
+    if (!attrs.hidden && label !== undefined)
+      labels.set(row.id.slice("metric:".length), label);
+  }
+  return labels;
+}
+
 /** What the service reads through: a pg.Pool, or a test's one session. */
 export interface ReadPool {
   connect(): Promise<Queryable & { release(error?: Error): void }>;
@@ -396,6 +421,7 @@ export type MetricEdgeTerm =
       dataset: string;
       metric: string;
       label: string | null;
+      short_name?: string;
       /** The dataset date its values read on, else null. */
       date: string | null;
       sign: 1 | -1;
@@ -406,6 +432,7 @@ export type MetricEdges = {
   dataset: string;
   metric: string;
   label: string | null;
+  short_name?: string;
   date: string | null;
   edges: {
     operator: "sum" | "product" | "ratio" | "influences";
@@ -967,6 +994,7 @@ function catalogService(
       ...allowed,
       name,
       kind,
+      (await aliasLookup(db, allowed)).aliases,
     ]);
     return picked(rows, name, kind);
   }
@@ -983,7 +1011,7 @@ function catalogService(
     if (asked.length > 0) {
       const { rows } = await db.query<NodeRow & { asked: string }>(
         CATALOG_STATEMENTS.findMany,
-        [...allowed, asked, kind],
+        [...allowed, asked, kind, (await aliasLookup(db, allowed)).aliases],
       );
       for (const { asked: name, ...row } of rows) found.get(name)?.push(row);
     }
@@ -1023,6 +1051,7 @@ function catalogService(
     allowed: CatalogVisibility,
     own: string,
     attrs: unknown,
+    text: Awaited<ReturnType<typeof metricText>>,
   ): Promise<MetricEdges["edges"]> {
     const datasets = [own, ...deps.catalog.names()];
     const homeOf = (metric: string) =>
@@ -1060,6 +1089,7 @@ function catalogService(
                 dataset: term.dataset,
                 metric: term.name,
                 label: term.label,
+                ...shortName(nodeAttrs.parse(term.attrs), term.id, text),
                 date: metricNodeAttrs.parse(term.attrs).values?.date ?? null,
                 sign: child.sign,
               },
@@ -1638,12 +1668,14 @@ function catalogService(
           const dateOf = (attrs: unknown) =>
             metricNodeAttrs.parse(attrs).values?.date ?? null;
           const own = row.dataset;
-          const edges = await treeTerms(db, allowed, own, row.attrs);
+          const text = await metricText(db, allowed);
+          const edges = await treeTerms(db, allowed, own, row.attrs, text);
           return {
             answer: {
               dataset: row.dataset,
               metric: row.name,
               label: row.label,
+              ...shortName(nodeAttrs.parse(row.attrs), row.id, text),
               date: dateOf(row.attrs),
               edges,
             },
@@ -1784,7 +1816,7 @@ function catalogService(
             const treeEdges: TreeEdge[] =
               row.dataset !== null && !row.id.startsWith("template:")
                 ? treeEdgesOf(
-                    await treeTerms(db, allowed, row.dataset, row.attrs),
+                    await treeTerms(db, allowed, row.dataset, row.attrs, text),
                   )
                 : [];
             let explainedIn:

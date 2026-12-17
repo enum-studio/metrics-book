@@ -47,6 +47,9 @@ export function MetricName({
         .find((each) => each.dataset === dataset && each.name === metric)
     : undefined;
   const text = firstSentence(found?.summary ?? "");
+  // Without a sentence there is no box, and a short name still says the full one.
+  if (text === "" && found?.label != null && found.label !== children)
+    return <span title={found.label}>{children}</span>;
   return (
     <Explained
       alone={alone}

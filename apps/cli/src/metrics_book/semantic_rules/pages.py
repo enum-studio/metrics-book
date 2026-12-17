@@ -59,7 +59,7 @@ from metrics_book.project.pages import (
 )
 from metrics_book.project.ui import ui_problems
 from metrics_book.semantic_rules.aml import AmlBlock
-from metrics_book.semantic_rules.apps import ReportHead
+from metrics_book.semantic_rules.apps import ReportHead, entity_record_types
 from metrics_book.semantic_rules.guides import guide_problems
 from metrics_book.semantic_rules.rules import (
     Problem,
@@ -67,6 +67,7 @@ from metrics_book.semantic_rules.rules import (
     markdown_safety_sentences,
     markdown_tokens,
     metric_links,
+    metric_short_name,
 )
 from metrics_book.semantic_rules.terms import Document, invalid_yaml, read_document
 from metrics_book.templates.library import MANIFEST
@@ -337,6 +338,7 @@ def check_pages(
         kind: {p.stem for p in definition_inputs(home, kind)}
         for kind in ("records", "actions", "alerts")
     }
+    entity_records = set(entity_record_types(home))
     tree_roots = set()
     edge_parents: dict[str, set[str]] = {"sum": set(), "product": set()}
     # Each sum edge's signed children, the first edge per parent, to prove a
@@ -688,8 +690,13 @@ def check_pages(
         fields = {f"{f.owner}.{f.name}": f for f in dimensions}
         # A name several datasets declare keeps every label it has.
         labels: dict[str, set[str]] = {}
-        for each in (f for b in blocks for f in b.fields if f.label):
-            labels.setdefault(each.name, set()).add(str(each.label))
+        for each in (f for b in blocks for f in b.fields):
+            short = each.kind == "metric" and metric_short_name(
+                each.description or "", conventions.metric_labels
+            )
+            labels.setdefault(each.name, set()).update(
+                str(said) for said in (each.label, short) if said
+            )
 
         def names(entry: Any) -> set[str]:
             """What a reader and a sort call an entry, compared without case."""
@@ -1861,6 +1868,8 @@ def check_pages(
                     "area": (areas, codes.PAGES_UNKNOWN_AREA),
                     "areas": (areas, codes.PAGES_UNKNOWN_AREA),
                     "actions": (files["actions"], codes.PAGES_UNKNOWN_ACTION),
+                    # A custom block reads records by an entity's keys.
+                    "records": (entity_records, codes.PAGES_UNKNOWN_RECORD_TYPE),
                 }
                 for key, (choices, code) in references.items():
                     if key not in inputs:
@@ -1908,6 +1917,10 @@ def check_pages(
                             code,
                             "Equation metrics must be roots of a metric_tree.yml"
                             if equation
+                            # A type on a metric exists and is still not one.
+                            else "A block reads record types of the project "
+                            "on an entity"
+                            if key == "records"
                             else "Names must exist in the project",
                         )
                 if name == "prose":

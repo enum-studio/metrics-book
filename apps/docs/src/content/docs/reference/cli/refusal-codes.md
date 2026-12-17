@@ -46,7 +46,9 @@ and add a line under Changes. Do not delete the row.
 | `action_not_found` | current |
 | `actions.batch_duplicate` | current |
 | `actions.batch_size` | current |
+| `actions.confirm_required` | current |
 | `actions.field_required` | current |
+| `actions.field_reserved` | current |
 | `actions.connection_not_yet` | current |
 | `apps.name_repeated` | current |
 | `apps.not_https` | current |
@@ -170,6 +172,7 @@ and add a line under Changes. Do not delete the row.
 | `semantic.raw_sql_reads_beyond_arguments` | current |
 | `semantic.read_it_by_unknown` | current |
 | `semantic.section_aliases` | current |
+| `semantic.section_short_name` | current |
 | `semantic.section_comparison` | current |
 | `semantic.section_form` | current |
 | `semantic.section_generated` | current |
@@ -208,6 +211,8 @@ and add a line under Changes. Do not delete the row.
 | `alerts.no_change` | current |
 | `alert_editors.not_member` | current |
 | `alert_editors.unknown_team` | current |
+| `connections.auth_invalid` | current |
+| `connections.header_invalid` | current |
 | `connections.invalid` | current |
 | `connections.kind_unsupported` | current |
 | `connections.operation_duplicate` | current |
@@ -600,6 +605,7 @@ and add a line under Changes. Do not delete the row.
 | `report.preview.attributes` | current |
 | `report.unknown_action` | current |
 | `report.unknown_page` | current |
+| `report.unknown_record_type` | current |
 | `repository.not_found` | current |
 | `secrets.already_set` | current |
 | `secrets.backup_keygen_required` | current |
@@ -1373,6 +1379,7 @@ Metric reading metadata refuses these forms:
 | semantic.section_form | Write nonempty sections once, in their documented order. |
 | semantic.section_generated | Remove the section because it is generated. |
 | semantic.section_aliases | Separate plain alias names with commas. |
+| semantic.section_short_name | Write one plain name of at most 30 characters, without a comma or a link. |
 | semantic.name_shared | Give each **Also called** name to one visible metric in the project, and each of the **Aliases** to one visible field. It may not be another one's label or key either. That holds for fields of the same name on two models too: keep the aliases on one of them, usually the dimension table's. Case, character width and outer spaces do not tell names apart. |
 | semantic.section_comparison | Link a metric in every comparison sentence. |
 | semantic.section_link_unknown | Use an existing dimension or term. The finding suggests the nearest name. |

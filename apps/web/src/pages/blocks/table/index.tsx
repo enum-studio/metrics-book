@@ -145,9 +145,11 @@ export default function Table(props: BlockProps) {
   // name in words. Display only: sorting, CSV and the catalog keep the name.
   const heading = (column: (typeof declared)[number], index: number) =>
     column.label ?? label(sortName(column, index));
-  // What a limited column measures, for its heading's description.
+  // What a metric column under another name measures, for its heading's
+  // description: the metric's full name and, when it is limited, its filter.
   const about = (column: TableColumn) => {
-    if (column.where === undefined) return undefined;
+    if (column.kind !== "metric" || column.label === undefined)
+      return undefined;
     const metric = figureMetric(column.name);
     return figureAbout(
       descriptors?.[`${column.dataset ?? ""}.${metric}`]?.label ??
@@ -155,6 +157,11 @@ export default function Table(props: BlockProps) {
       column,
     );
   };
+  // The box says the full name itself, so it adds only what limits the figure.
+  const limit = (column: TableColumn) =>
+    column.kind === "metric" && column.where !== undefined
+      ? about(column)
+      : undefined;
   // The box gives the governed name, never the page's own heading, and the
   // first column explains the field it shows.
   const meaningOf = (column: TableColumn, index: number) => {
@@ -546,7 +553,7 @@ export default function Table(props: BlockProps) {
           <svg
             data-bar
             role="img"
-            aria-label={`${column.where === undefined ? label(column.name) : heading(column, index)}: ${formatted}`}
+            aria-label={`${heading(column, index)}: ${formatted}`}
             className={barWidth}
           >
             <rect width="100%" height="100%" className="fill-(--mb-border)" />
@@ -831,7 +838,7 @@ export default function Table(props: BlockProps) {
             return {
               label: heading(column, index),
               card: meaning && (
-                <Explained alone meaning={meaning} note={about(column)}>
+                <Explained alone meaning={meaning} note={limit(column)}>
                   {heading(column, index)}
                 </Explained>
               ),
@@ -865,7 +872,7 @@ export default function Table(props: BlockProps) {
                       });
                     }}
                   >
-                    <Explained meaning={meaning} note={about(column)}>
+                    <Explained meaning={meaning} note={limit(column)}>
                       {heading(column, index)}
                     </Explained>
                   </button>

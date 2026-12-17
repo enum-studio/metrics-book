@@ -1871,6 +1871,17 @@
             "minLength": 1
           }
         },
+        "records": {
+          "description": "The record types on an entity the script may read with mb.records(type, keys), as the person looking.",
+          "type": "array",
+          "uniqueItems": true,
+          "maxItems": 16,
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_]*$",
+            "patternErrorMessage": "a record type is named by its file in records/, like customer_note"
+          }
+        },
         "exports": {
           "$ref": "#/properties/exports"
         }

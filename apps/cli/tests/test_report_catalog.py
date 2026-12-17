@@ -306,7 +306,10 @@ def test_a_report_carries_what_it_declares_and_nothing_when_it_declares_nothing(
     (tmp_path / "actions/notify.yml").write_text(
         "label: Notify\nconfirm: false\ntarget: {connection: crm, operation: send}\n"
     )
-    declared = ", actions: [log_note, notify], link: 'stores/[store]', links: ['p/[p]']"
+    declared = (
+        ", actions: [log_note, notify], records: [note], "
+        "link: 'stores/[store]', links: ['p/[p]']"
+    )
     (apps / "_meta.yaml").write_text(
         f"apps:\n  a.html: {entry % declared}\n  b.html: {entry % ''}\n"
     )
@@ -321,4 +324,5 @@ def test_a_report_carries_what_it_declares_and_nothing_when_it_declares_nothing(
         "stores/[store]",
         ["p/[p]"],
     )
-    assert not {"actions", "link", "links"} & second.keys()
+    assert first["records"] == ["note"]
+    assert not {"actions", "records", "link", "links"} & second.keys()

@@ -28,12 +28,15 @@ const period = z.object({
   comparison_from: z.string().nullable(),
   comparison_to: z.string().nullable(),
 });
+/** Its name on tiles, chart labels and table headings; left out without one. */
+const shortName = { short_name: z.string().optional() };
 const bridgeLine = z.union([
   z.object({
     visible: z.literal(true),
     dataset: z.string(),
     metric: z.string(),
     label: z.string().nullable(),
+    ...shortName,
     kind: z.enum(["start", "step", "subtotal"]),
     sign: z.union([z.literal(1), z.literal(-1)]).nullable(),
     value: decimal,
@@ -48,6 +51,7 @@ export const bridgeAnswer = z
     dataset: z.string(),
     metric: z.string(),
     label: z.string().nullable(),
+    ...shortName,
     period,
     /** True when the 40-line cap or the depth cap left lines out. */
     truncated: z.boolean(),
@@ -59,6 +63,7 @@ export const driversAnswer = z
     dataset: z.string(),
     metric: z.string(),
     label: z.string().nullable(),
+    ...shortName,
     period,
     current: decimal,
     prior: decimal,
@@ -72,6 +77,7 @@ export const driversAnswer = z
           dataset: z.string(),
           metric: z.string(),
           label: z.string().nullable(),
+          ...shortName,
           current: decimal,
           prior: decimal,
           /** The term's part of the parent's change, a fraction like change. */
@@ -87,6 +93,7 @@ export const driversAnswer = z
           dataset: z.string(),
           metric: z.string(),
           label: z.string().nullable(),
+          ...shortName,
           direction: z
             .enum(["same way", "opposite way", "either way"])
             .nullable(),

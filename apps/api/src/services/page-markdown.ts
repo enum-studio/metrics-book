@@ -910,10 +910,7 @@ export function createPageMarkdown(deps: Deps) {
      * query the map itself sends: label, latitude, longitude and the metric.
      * The query sorts by the metric, so its first rows are the top.
      */
-    async function mapTable(
-      inputs: CatalogBlock[string],
-      ref: { dataset: string; metric: string },
-    ) {
+    async function mapTable(inputs: CatalogBlock[string], ref: FigureRef) {
       const date = (await metric(ref)).values?.date ?? null;
       const built = mapQuery(inputs, ref.metric, {
         date,
@@ -953,7 +950,7 @@ export function createPageMarkdown(deps: Deps) {
         answer.total_rows > cap
           ? `more than ${cap.toLocaleString("en-US")}`
           : String(answer.total_rows);
-      return `${markdownTable(columns, rows)}\n\nTop ${String(rows.length)} of ${points} points by ${ref.metric}.${linked && answer.result_id !== null ? ` CSV: /api/v1/query-results/${answer.result_id}.csv` : ""}${
+      return `${markdownTable(columns, rows)}\n\nTop ${String(rows.length)} of ${points} points by ${cell(figureName(ref))}.${linked && answer.result_id !== null ? ` CSV: /api/v1/query-results/${answer.result_id}.csv` : ""}${
         // Its streets are Protomaps' and OpenStreetMap's work.
         Array.isArray(inputs.places) && inputs.places.length > 0
           ? `\n\nMap: ${MAP_CREDITS.map(({ label, url }) => `[${label}](${url})`).join(" ")}`
@@ -1551,8 +1548,9 @@ export function createPageMarkdown(deps: Deps) {
             | {
                 kind: "dimension" | "metric";
                 name: string;
-                /** What a limited metric is headed by: its name would pass for the whole one. */
+                /** Display labels do not change the measure used for sorting. */
                 heading?: string;
+                limited?: boolean;
                 alias: string;
                 expression: string;
               }
@@ -1588,7 +1586,8 @@ export function createPageMarkdown(deps: Deps) {
                 return {
                   kind: "metric",
                   name: figureAql(column),
-                  ...(column.where && { heading: figureName(column) }),
+                  heading: figureName(column),
+                  limited: column.where !== undefined,
                   alias,
                   expression: figureAql(column),
                 };
@@ -1642,10 +1641,7 @@ export function createPageMarkdown(deps: Deps) {
           // it sorts, and orders by the first: the sorted one goes first.
           if (
             sortMetric &&
-            columns.some(
-              (column) =>
-                column.kind === "metric" && column.heading !== undefined,
-            )
+            columns.some((column) => column.kind === "metric" && column.limited)
           ) {
             const at = measures.findIndex((measure) =>
               measure.startsWith(`${sortAlias ?? ""}: `),
@@ -1916,7 +1912,7 @@ export function createPageMarkdown(deps: Deps) {
             ),
             ...(totals === null ? [] : [write(totals.rows.get(row))]),
           ]);
-          const grid = `### ${ref.metric}\n\n${markdownTable(
+          const grid = `### ${cell(figureName(ref))}\n\n${markdownTable(
             [
               pivotHeading(pivot.rows),
               ...shownColumns,
@@ -2078,7 +2074,7 @@ export function createPageMarkdown(deps: Deps) {
                     : "(+) "
                   : "";
             add(
-              `- ${mark}${line.label ?? line.metric}: ${cell(line.value)}${share(line.share)}`,
+              `- ${mark}${line.short_name ?? line.label ?? line.metric}: ${cell(line.value)}${share(line.share)}`,
             );
             named.push({ dataset: line.dataset, metric: line.metric });
           }
@@ -2099,7 +2095,7 @@ export function createPageMarkdown(deps: Deps) {
               continue;
             }
             add(
-              `- ${influence.label ?? influence.metric}${influence.direction ? `: ${influence.direction}` : ""}.${influence.reason ? ` ${influence.reason}` : ""}${influence.current !== null ? ` Now ${cell(influence.current)}${influence.prior !== null ? `, change ${changeText(influence.current, influence.prior)}` : ""}.` : ""}`,
+              `- ${influence.short_name ?? influence.label ?? influence.metric}${influence.direction ? `: ${influence.direction}` : ""}.${influence.reason ? ` ${influence.reason}` : ""}${influence.current !== null ? ` Now ${cell(influence.current)}${influence.prior !== null ? `, change ${changeText(influence.current, influence.prior)}` : ""}.` : ""}`,
             );
             named.push({
               dataset: influence.dataset,

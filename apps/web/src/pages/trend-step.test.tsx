@@ -208,12 +208,10 @@ it.each([
 it("chooses the metric in a menu where its buttons do not fit on one row", async () => {
   const metrics = [SALES, { dataset: "shop", metric: "plan" }];
   const menu = () =>
-    [...document.querySelectorAll("label")].find((each) =>
-      each.textContent.startsWith("Metric"),
-    );
+    document.querySelector<HTMLSelectElement>("select[aria-label='Metric']");
   await open("", { metrics });
   expect(document.querySelectorAll("[role=tab]")).toHaveLength(2);
-  expect(menu()).toBeUndefined();
+  expect(menu()).toBeNull();
   close();
   const wide = vi
     .spyOn(HTMLElement.prototype, "scrollWidth", "get")
@@ -221,7 +219,7 @@ it("chooses the metric in a menu where its buttons do not fit on one row", async
   try {
     await open("", { metrics });
     expect(document.querySelector("[role=tab]")).toBeNull();
-    expect(menu()?.querySelectorAll("option")).toHaveLength(2);
+    expect(menu()?.options).toHaveLength(2);
   } finally {
     wide.mockRestore();
   }

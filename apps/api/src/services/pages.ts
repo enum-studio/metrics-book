@@ -1,5 +1,6 @@
 import { segmentKey } from "@metrics-book/charts/page-filters";
 import type { Pool } from "pg";
+import type { z } from "zod";
 import type { AccessResource, Authorizer } from "../access/authorize.js";
 import {
   actionResource,
@@ -14,7 +15,8 @@ import { ownAbout, questionsOf } from "./page-about.js";
 import type { Principal } from "../access/principal.js";
 import type { AuditLog } from "../audit/audit-log.js";
 import type { Logger } from "../log.js";
-import type { CatalogService } from "./catalog.js";
+import { type CatalogService, pageFigureNames } from "./catalog.js";
+import { readSnapshot } from "./read-snapshot.js";
 import type {
   PageDescriptions,
   PageMetricDescriptor,
@@ -39,6 +41,8 @@ import { ServiceError } from "./service-error.js";
 import {
   authorizeEach,
   authorizeInChunks,
+  offeredActions,
+  queryableEntities,
   visibleDatasets,
 } from "./visibility.js";
 
@@ -296,6 +300,66 @@ function pageMetricNames(sections: CatalogPage["sections"]) {
   return [...names];
 }
 
+/** Apply governed names to the figures a page draws, preserving page-authored headings. */
+function namedFigures(
+  sections: CatalogPage["sections"],
+  labels: ReadonlyMap<string, string>,
+): CatalogPage["sections"] {
+  if (labels.size === 0) return sections;
+  const labelOf = (ref: unknown) => {
+    if (
+      !ref ||
+      typeof ref !== "object" ||
+      !("metric" in ref) ||
+      typeof ref.metric !== "string" ||
+      !("dataset" in ref) ||
+      typeof ref.dataset !== "string"
+    )
+      return undefined;
+    return labels.get(`${ref.dataset}.${ref.metric}`);
+  };
+  const named = <T extends { label?: string }>(entry: T) => {
+    const label = entry.label === undefined ? labelOf(entry) : undefined;
+    return label === undefined ? entry : { ...entry, label };
+  };
+  type Json = z.core.util.JSONType;
+  const line = (entry: Json): Json => {
+    if (typeof entry !== "object" || entry === null || Array.isArray(entry))
+      return entry;
+    const label = entry.label === undefined ? labelOf(entry.metric) : undefined;
+    return {
+      ...entry,
+      ...(label !== undefined && { label }),
+      ...(Array.isArray(entry.lines) && { lines: entry.lines.map(line) }),
+    };
+  };
+  return sections.map((section) => ({
+    ...section,
+    blocks: section.blocks.map((block) =>
+      Object.fromEntries(
+        Object.entries(block).map(([kind, inputs]) => [
+          kind,
+          {
+            ...inputs,
+            ...(inputs.text === undefined &&
+              inputs.metrics !== undefined && {
+                metrics: inputs.metrics.map(named),
+              }),
+            ...(Array.isArray(inputs.columns) && {
+              columns: inputs.columns.map((ref) =>
+                typeof ref === "object" && "metric" in ref ? named(ref) : ref,
+              ),
+            }),
+            ...(Array.isArray(inputs.lines) && {
+              lines: inputs.lines.map(line),
+            }),
+          },
+        ]),
+      ),
+    ),
+  }));
+}
+
 export function createPageService({
   pages,
   pool,
@@ -306,6 +370,25 @@ export function createPageService({
   logger,
 }: PageDeps) {
   const byPath = new Map(pages.pages.map((page) => [page.path, page]));
+  const nameMetrics = new Map(Object.entries(pages.figure_name_metrics ?? {}));
+  // One scoped catalog read for all the pages in a link listing. A page
+  // without inferred names opens without a catalog read.
+  const figureNames = (paths: string[], datasets: ReadonlySet<string>) => {
+    const names = new Set(paths.flatMap((path) => nameMetrics.get(path) ?? []));
+    const requested = [...names].filter((name) =>
+      datasets.has(name.slice(0, name.indexOf("."))),
+    );
+    return requested.length === 0
+      ? Promise.resolve(new Map<string, string>())
+      : readSnapshot(pool, (db) =>
+          pageFigureNames(db, [...datasets], requested),
+        ).catch((error: unknown) => {
+          if (error instanceof ServiceError && error.status !== 503)
+            throw error;
+          logger?.warn("inferred figure labels unavailable");
+          return new Map<string, string>();
+        });
+  };
   const groupOf = new Map<string, string>();
   for (const group of pages.shell.groups)
     for (const entry of group.pages) {
@@ -650,9 +733,15 @@ export function createPageService({
      * The pages the person may open, with the blocks they see. When what they
      * may have of the limited figures cannot be read, those are left out so
      * every other link still answers; `exact` refuses instead, for a caller
-     * that takes a block by its place.
+     * that takes a block by its place. Saved blocks use the authored labels
+     * because their stored keys identify the visible block as written.
      */
-    linkPages: (principal: Principal, requestId?: string, exact = false) =>
+    linkPages: (
+      principal: Principal,
+      requestId?: string,
+      exact = false,
+      labels: "display" | "authored" = "display",
+    ) =>
       auditedRead(
         audit,
         "page",
@@ -688,11 +777,18 @@ export function createPageService({
             });
             return { pages: wholeFigures(readable), masking: undefined };
           });
+          const names =
+            labels === "display"
+              ? await figureNames(
+                  visible.map(({ path }) => path),
+                  allowed,
+                )
+              : new Map<string, string>();
           return {
             answer: visible.map(({ path, title }, index) => ({
               path,
               title,
-              sections: shown[index] ?? [],
+              sections: namedFigures(shown[index] ?? [], names),
             })),
             rows: visible.length,
             ...(masking && { masking }),
@@ -999,15 +1095,7 @@ export function createPageService({
           const queried = queriedAnyway ?? queriedForPage;
           const datasets = new Set(described);
           const queryable = queried === undefined ? datasets : new Set(queried);
-          const visibleEntities = new Set(
-            memberships
-              .filter(
-                ({ datasets }) =>
-                  datasets.length > 0 &&
-                  datasets.every((name) => queryable.has(name)),
-              )
-              .map(({ entity }) => entity),
-          );
+          const visibleEntities = queryableEntities(memberships, queryable);
           // The hidden figures leave their blocks before the export's pins are
           // applied: the export pinned no dataset for them, and the pins drop a
           // whole block for one dataset they lack. So a print keeps the blocks,
@@ -1025,10 +1113,10 @@ export function createPageService({
             principal,
             [sectionsInView(page.sections, seen, askable)],
           );
-          const sections = visibleSections(figures, datasets, queryable);
+          const visible = visibleSections(figures, datasets, queryable);
           const header = visibleHeader(page.header, datasets, queryable);
-          const measured = withHeaderMetrics(sections, header);
-          const needsAreas = sections.some((section) =>
+          const measured = withHeaderMetrics(visible, header);
+          const needsAreas = visible.some((section) =>
             section.blocks.some((block) =>
               ["areas", "metrics", "metric_list"].some((name) => name in block),
             ),
@@ -1054,16 +1142,15 @@ export function createPageService({
             metrics: nativeMetrics,
             dimensions:
               displayMetadata && principal.kind !== "service_account"
-                ? describedDimensionNames(sections)
+                ? describedDimensionNames(visible)
                 : [],
           };
           const viewer =
             principal.kind === "anonymous"
               ? "anonymous"
               : `person:${principal.id}`;
-          // Four catalog reads of the sections this principal sees, none
-          // needing another's answer, asked at once.
-          const [tree, descriptors, descriptions, freshness] = inOrder(
+          // Independent catalog reads for the visible sections.
+          const [tree, descriptors, descriptions, freshness, labels] = inOrder(
             await Promise.allSettled([
               needsAreas ? catalogService.catalogTree(principal) : null,
               nativeMetrics.length === 0
@@ -1078,8 +1165,10 @@ export function createPageService({
               freshnessMetrics.length === 0
                 ? undefined
                 : catalogService.pageDataFreshness(principal, freshnessMetrics),
+              figureNames([page.path], datasets),
             ]),
           );
+          const sections = namedFigures(visible, labels);
           const visibleMetrics = new Set(
             tree?.domains.flatMap((domain) =>
               domain.metrics.map(
@@ -1109,9 +1198,10 @@ export function createPageService({
             ...(principal.page_export && {
               reference_date: principal.page_export.reference_date,
             }),
-            actions: pages.actions.filter(
-              (action, index) =>
-                actionDecisions[index] && visibleEntities.has(action.entity),
+            actions: offeredActions(
+              pages.actions,
+              actionDecisions,
+              visibleEntities,
             ),
             record_types: pages.record_types
               .filter(

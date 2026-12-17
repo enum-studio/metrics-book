@@ -1,0 +1,196 @@
+# Calling outside APIs from an action
+
+An action should be able to use an ordinary API: send once, send and check the
+job later, or fetch a file for a row.
+
+**Built:** credentials (below), `DELETE` and `{entity_key}` in a path. **Not
+built:** handlers, `GET`, results and saved records. Without a handler an
+action sends one fixed JSON body and learns only whether it was accepted.
+
+**The connection says what may be called. A handler says how.** A handler is a
+short Python file, written for the action by whoever builds it. It chooses the
+order of calls, the bodies, the waiting and what comes back. It holds no
+secret and cannot call anything the connection does not declare.
+
+## The three files
+
+```yaml
+# connections/carrier.yml
+kind: http
+origin: https://api.carrier.example
+secret_names: [CONNECTION__CARRIER__TOKEN]
+allow:
+  - {operation: create_label, method: POST, path: /labels}
+  - {operation: job, method: GET, path: "/jobs/{id}"}
+  - {operation: label_file, method: GET, path: "/labels/{id}.pdf"}
+```
+
+```yaml
+# actions/shipping_label.yml
+label: Get shipping label
+entity: orders.order_id
+fields: []
+target: {connection: carrier, handler: shipping_label}
+result:
+  - {name: tracking_number, type: text, max: 100}
+  - {name: label, type: file}
+roles: [warehouse_viewer]
+```
+
+```python
+# handlers/shipping_label.py
+def run(action, call):
+    if not action.state:
+        job = call("create_label", json={"order": action.entity_key})
+        return action.again(seconds=10, job=job.json["id"])
+
+    job = call("job", path={"id": action.state["job"]})
+    if job.json["status"] == "running":
+        return action.again(seconds=30, **action.state)
+    if job.json["status"] == "failed":
+        return action.fail("The carrier could not make the label.")
+
+    label = call("label_file", path={"id": job.json["label_id"]})
+    return action.done(
+        tracking_number=job.json["tracking"],
+        label=label.file("label.pdf"),
+    )
+```
+
+The same shape covers one POST with your own body, a POST checked by a GET, a
+GET that only fetches, and a DELETE. An action with `operation:` and no handler
+behaves as today.
+
+## What a handler gets
+
+- `action.entity_key`, `action.fields`, `action.state`, `action.id` (usable as
+  an idempotency key).
+- `call(operation, path=, query=, json= or form=)`: one declared operation. It
+  returns the status, the JSON or the bytes. A 4xx or 5xx is an answer the
+  handler reads, not a failure.
+- `action.done(...)`, `action.fail(message)` and `action.again(seconds=, ...)`.
+
+`again` holds no process while it waits and survives a restart. An action ends
+within a declared `timeout`, 10 minutes by default and at most an hour, and
+after at most 100 calls. Longer work belongs in a scheduled job. Nothing is
+retried by the core: a run that dies midway fails the action, because a POST
+may already have landed. A handler may call again when it knows that is safe.
+
+## What comes back
+
+`result` declares typed values: `text`, `number`, `bool`, `date`, `url` and
+`file`. Only declared values leave the handler, and the database checks them as
+it checks input. A `url` must be on the connection's origin or one listed in
+its `link_origins`. A file is PDF, PNG, plain text or CSV, at most 5 MiB, and
+is downloaded, never rendered. Results live 24 hours, stay out of backups and
+are read only by the person who asked, while they may still run the action on
+that row.
+
+They show in the table's drawer, in `mb actions run --wait` and, for an HTML
+app, `mb.sent(send_id)`.
+
+## What is kept
+
+Nothing from a destination is kept past 24 hours, with one way round that the
+project declares itself: a **record**, such as a note on the row.
+
+```yaml
+# actions/shipping_label.yml
+saves: [shipment_note]      # a record type in records/, on the same entity
+```
+
+`action.save("shipment_note", note=...)` writes one when the handler finishes.
+The person who clicked must be allowed to write that record on that row, which
+Cerbos decides at the click. The handler chooses the values, never the row or
+another type, and the database checks them as for any record. From then on it
+is an ordinary record: who reads it, its history and `publish` work as they
+always do.
+
+## Credentials
+
+A connection may name up to four secrets, `CONNECTION__<NAME>__<SOMETHING>`,
+and how each is used:
+
+- named headers with a fixed prefix, or Basic auth;
+- the whole webhook URL as the secret (`auth: {url: ...}`): it must be `https`
+  on the declared origin, and only its path and query are used;
+- public headers with a fixed value, where `{send_id}` is the send's id;
+- a request signature: an HMAC of the body, or
+  [Standard Webhooks](https://www.standardwebhooks.com).
+
+## What keeps it safe
+
+Two processes, under two users. The **sender** is core code: it holds the
+secrets, checks every call against the connection, and dials through today's
+guarded sender (public address, TLS, no redirect). The **handler** is project
+code: it asks the sender over a pipe. It chooses path values, query and body,
+never the host, method or headers. The sender removes its secret values from
+answers before passing them on.
+
+- The API and the browser still never hold a secret, and the API makes no
+  connection request.
+- Each call is recorded: operation, status and time, not bodies.
+- Per call: 15 seconds, 32 KiB out, 1 MiB of JSON or a 5 MiB file back.
+- A handler is reviewed code, like a pipeline. It has no credential, but the
+  jobs container has a network, so it could send what it reads elsewhere. The
+  review of `handlers/` is what stops that.
+- **This moves a boundary:** data from a destination now reaches the app
+  database and the person, through the declared result only.
+
+## Testing an action
+
+Whoever writes an action writes its tests, in git beside it, and `mb check`
+runs them. A test gives the input and the destination's answers, and says what
+must be sent and what must come back:
+
+```yaml
+# tests/actions/shipping_label.yml
+- name: the label is ready on the second look
+  entity_key: "1001"
+  responses:
+    - {operation: create_label, json: {id: j1}}
+    - {operation: job, json: {status: running}}
+    - {operation: job, json: {status: done, label_id: l1, tracking: AB1}}
+    - {operation: label_file, file: label.pdf}
+  expect:
+    requests:
+      - {operation: create_label, json: {order: "1001"}}
+    result: {tracking_number: AB1}
+```
+
+`call` is answered from the file: a test sends nothing, reads no secret and
+does not wait on `again`. A request the connection would not allow, or a
+result outside `result`, fails the test as it would fail for real. An action
+with a handler and no test fails `mb check`. An action with `operation:` may
+have tests too: they pin the path and body it would send.
+
+`mb actions test NAME` runs one action's tests and prints every request. A
+test proves the handler against the answers its author wrote, not that the
+destination really answers that way.
+
+## Later: the row's own columns
+
+Wanted, not part of this. A handler gets the row's key and the typed fields, so
+it cannot build a shipment from an order's address unless the destination
+already has it. An action would declare `reads: [orders.shipping_address]`; the
+API would read those columns at the click through the person's own governed
+query, with their row rules and masking, and hand them to the handler with the
+rest of the input. It needs its own review: it sends warehouse data out of the
+stack.
+
+## Not in this design
+
+OAuth token exchange, client certificates, AWS signing, sending files.
+
+## Built in steps
+
+1. Credentials, handlers, the sender and action tests.
+2. Results, files and saved records.
+3. The screens and `mb.sent`.
+4. An actions lane of their own, so a person waiting for a label is not queued
+   behind a sync.
+
+## Stops being right when
+
+A destination needs a token exchanged or refreshed, or work runs longer than an
+hour.

@@ -145,6 +145,15 @@ def test_aliases_never_hold_links(description: str) -> None:
     ]
 
 
+def test_a_short_name_never_holds_a_link() -> None:
+    from metrics_book_runner.catalog.semantic import description_attrs
+
+    attrs = description_attrs(
+        "**Definition:** Sales.\n**Short name:** [[secret_margin]]", metric=True
+    )
+    assert (attrs["short_name"], attrs["aliases"]) == (None, [])
+
+
 ONE_DATASETS_TEXT = """
       A band of orders.
       Cut at 12 percent.
