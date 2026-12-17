@@ -257,27 +257,42 @@ const notesOn = async (day: string) =>
   ).rows[0]?.count;
 it("writes a trend note only for a role the annotation action names, and answers anyone else like a missing action", async () => {
   const day = "2031-06-01";
-  const missing = await body(await post("missing", noteBody(day), writer));
+  // The record type takes net_sales of the orders dataset, as a page names it.
+  const metricId = `metric:orders.net_sales_${randomUUID()}`;
+  await migrator.query(
+    "insert into catalog_node (id, kind, layer, name, dataset, datasets) values ($1, 'metric', 'semantic', 'net_sales', 'orders', array['orders'])",
+    [metricId],
+  );
+  onTestFinished(async () => {
+    await migrator.query("delete from catalog_node where id = $1", [metricId]);
+  });
+  const trend = application(undefined, undefined, {
+    names: () => ["orders", "partners", "sales"],
+    attributes: () => Promise.resolve(datasetAttributes(["domain:sales"])),
+  });
+  const send = (name: string, payload: unknown, cookie: string) =>
+    post(name, payload, cookie, trend);
+  const missing = await body(await send("missing", noteBody(day), writer));
   for (const roles of [["viewer"], ["admin"]]) {
     const cookie = await signIn(built, roles);
-    const refused = await post("annotation", noteBody(day), cookie);
+    const refused = await send("annotation", noteBody(day), cookie);
     expect(refused.status).toBe(404);
     expect(await body(refused)).toEqual(missing);
   }
   expect(await notesOn(day)).toBe(0);
-  const written = await post("annotation", noteBody(day), writer);
+  const written = await send("annotation", noteBody(day), writer);
   expect(written.status).toBe(200);
   const record = (await body(written)).record as { id: string };
   expect(await notesOn(day)).toBe(1);
-  // The page's Hide and Edit send these two shapes; the same roles gate them.
+  // The page's Edit and Hide send these two shapes; the same roles gate them.
   const other = await signIn(built, ["viewer"]);
   for (const change of [
     { record_id: record.id, hide: true },
     { record_id: record.id, fields: { text: "rewritten" } },
   ])
-    expect((await post("annotation", change, other)).status).toBe(404);
+    expect((await send("annotation", change, other)).status).toBe(404);
   expect(
-    (await post("annotation", { record_id: record.id, hide: true }, writer))
+    (await send("annotation", { record_id: record.id, hide: true }, writer))
       .status,
   ).toBe(200);
 });

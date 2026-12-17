@@ -126,6 +126,13 @@ const press = async (button: Element | null | undefined) => {
   });
 };
 
+/** The sheet a button opened; the page holds other dialogs, such as its menu. */
+const sheet = (name: string) =>
+  document.querySelector(`dialog[aria-label='${name}']`);
+const sheetButtons = (name: string) => [
+  ...(sheet(name)?.querySelectorAll("button") ?? []),
+];
+
 const posted = () => {
   const requests: Request[] = [];
   vi.stubGlobal("fetch", (input: Request) => {
@@ -206,15 +213,13 @@ it("writes a note through the declared action, on the metric, the day and the pa
   const requests = posted();
   await show(WRITER, {}, undefined, true);
   await press(document.querySelector("[data-add-note]"));
-  const dialog = document.querySelector("dialog");
-  expect(dialog?.getAttribute("aria-label")).toBe("Add note");
+  const dialog = sheet("Add note");
+  expect(dialog).not.toBeNull();
   const text = dialog?.querySelector("textarea");
   if (!(text instanceof HTMLTextAreaElement)) throw new Error("no text field");
   text.value = "Campaign ended";
   await press(
-    [...document.querySelectorAll("dialog button")].find(
-      (each) => each.textContent === "Save",
-    ),
+    sheetButtons("Add note").find((each) => each.textContent === "Save"),
   );
   await vi.waitFor(() => {
     expect(requests.some((each) => each.url.includes("/actions/"))).toBe(true);
@@ -234,14 +239,12 @@ it("leaves the country out of a note when the reader unticks it", async () => {
   const requests = posted();
   await show(WRITER, {}, undefined, true);
   await press(document.querySelector("[data-add-note]"));
-  const text = document.querySelector("dialog textarea");
+  const text = sheet("Add note")?.querySelector("textarea");
   if (!(text instanceof HTMLTextAreaElement)) throw new Error("no text field");
   text.value = "Outage";
-  await press(document.querySelector("dialog input[type=checkbox]"));
+  await press(sheet("Add note")?.querySelector("input[type=checkbox]"));
   await press(
-    [...document.querySelectorAll("dialog button")].find(
-      (each) => each.textContent === "Save",
-    ),
+    sheetButtons("Add note").find((each) => each.textContent === "Save"),
   );
   await vi.waitFor(() => {
     expect(requests.some((each) => each.url.includes("/actions/"))).toBe(true);
@@ -260,15 +263,13 @@ it("edits and hides one's own note by its record id, through the same action", a
   const requests = posted();
   await show(WRITER);
   await press(document.querySelector("[data-note-action=edit]"));
-  const text = document.querySelector("dialog textarea");
+  const text = sheet("Edit note")?.querySelector("textarea");
   if (!(text instanceof HTMLTextAreaElement)) throw new Error("no text field");
   expect(text.value).toBe("My note");
-  expect(document.querySelector("dialog input[type=date]")).toBeNull();
+  expect(sheet("Edit note")?.querySelector("input[type=date]")).toBeNull();
   text.value = "My note, corrected";
   await press(
-    [...document.querySelectorAll("dialog button")].find(
-      (each) => each.textContent === "Save",
-    ),
+    sheetButtons("Edit note").find((each) => each.textContent === "Save"),
   );
   await vi.waitFor(() => {
     expect(requests.some((each) => each.url.includes("/actions/"))).toBe(true);
@@ -277,14 +278,11 @@ it("edits and hides one's own note by its record id, through the same action", a
     await requests.find((each) => each.url.includes("/actions/"))?.json(),
   ).toEqual({ record_id: "mine", fields: { text: "My note, corrected" } });
   await vi.waitFor(() => {
-    expect(document.querySelector("dialog")).toBeNull();
+    expect(sheet("Edit note")).toBeNull();
   });
   requests.length = 0;
   await press(document.querySelector("[data-note-action=hide]"));
-  const submit = () =>
-    [...document.querySelectorAll("dialog button")].find(
-      (each) => each.textContent !== "Cancel" && each.textContent !== "Close",
-    );
+  const submit = () => sheet("Hide note")?.querySelector("button[type=submit]");
   await press(submit());
   await press(submit());
   await vi.waitFor(() => {
