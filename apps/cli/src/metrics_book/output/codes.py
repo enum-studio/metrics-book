@@ -1019,6 +1019,7 @@ RECORDS_FOLLOW_UP_ACTION_REQUIRED: Final = "records.follow_up_action_required"
 RECORDS_PERIOD_TAKEN: Final = "records.period_taken"
 RECORDS_PERIOD_OVERLAPS: Final = "records.period_overlaps"
 RECORDS_PERIOD_CLOSED: Final = "records.period_closed"
+RECORDS_PERIOD_CLOSED_HAS_TARGET: Final = "records.period_closed_has_target"
 RECORDS_DAYS_INCOMPLETE: Final = "records.days_incomplete"
 RECORDS_REPLACE_UNCOVERED: Final = "records.replace_uncovered"
 
@@ -1070,6 +1071,7 @@ ACTIONS_CODES: Final = (
     RECORDS_DAYS_INCOMPLETE,
     RECORDS_REPLACE_UNCOVERED,
     RECORDS_PERIOD_CLOSED,
+    RECORDS_PERIOD_CLOSED_HAS_TARGET,
 )
 SEMANTIC_IMPORTANCE_REQUIRED: Final = "semantic.importance_required"
 SEMANTIC_TAG_COUNT: Final = "semantic.tag_count"

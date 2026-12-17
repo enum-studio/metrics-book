@@ -390,6 +390,7 @@ def test_bad_decimal_is_usage_before_request(value: str) -> None:
     "code",
     [
         "records.period_closed",
+        "records.period_closed_has_target",
         "records.split_and_total",
         "records.split_conflict",
         "actions.batch_size",
@@ -679,6 +680,40 @@ def test_a_write_that_replaces_nothing_does_not_ask_to(budget_api) -> None:
         )
     assert result.exit_code == 0, result.output
     assert "replace" not in requests[0][2]
+
+
+def test_backfill_is_sent_only_when_asked_and_marks_the_closed_periods_it_fills(
+    budget_api,
+) -> None:
+    arguments = [
+        *("budgets", "set", "net_sales", "--grain", "month"),
+        *("--from", "2020-01", "--values", "100,200"),
+    ]
+    with budget_api() as (origin, requests):
+        asked = CliRunner().invoke(
+            app, [*arguments, "--backfill", "--dry-run", "--url", origin, "--json"]
+        )
+        plain = CliRunner().invoke(app, [*arguments, "--url", origin])
+    assert asked.exit_code == 0, asked.output
+    assert plain.exit_code == 0, plain.output
+    assert requests[0][2]["backfill"] is True
+    assert "backfill" not in requests[1][2]
+    document = json.loads(asked.output)
+    assert [change["backfill"] for change in document["changes"]] == [True, True]
+
+
+def test_backfill_leaves_a_period_that_is_still_open_unmarked(budget_api) -> None:
+    with budget_api() as (origin, _):
+        result = CliRunner().invoke(
+            app,
+            [
+                *("budgets", "set", "net_sales", "--grain", "month"),
+                *("--from", "2999-01", "--values", "100", "--backfill"),
+                *("--dry-run", "--url", origin, "--json"),
+            ],
+        )
+    assert result.exit_code == 0, result.output
+    assert "backfill" not in json.loads(result.output)["changes"][0]
 
 
 def test_a_day_that_does_not_exist_is_usage_before_request(budget_api) -> None:

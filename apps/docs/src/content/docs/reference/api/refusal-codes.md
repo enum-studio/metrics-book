@@ -164,7 +164,8 @@ An ambiguous name lists only visible candidates.
 | `records.field_unknown` | 400 | Send only the fields the record type declares. |
 | `records.follow_up_action_required` | 403 | Open the follow-up in Inbox and submit an explanation. |
 | `records.metric_qualified` | 400 | Records attach to a metric's bare name. Send the name in the suggestion, without its dataset. |
-| `records.period_closed` | 409 | Change a closed period's number in a pull request that names the metric in `expected_changes`. |
+| `records.period_closed` | 409 | Fill a closed period that has no target with `backfill: true` (`mb budgets set --backfill`). A closed target that exists changes only in a pull request that names the metric in `expected_changes`. |
+| `records.period_closed_has_target` | 409 | Leave that closed period out: a closed target does not change. Its record id is `value`. |
 | `records.period_overlaps` | 409 | Use the grain of the record that holds the overlapping period (its id is `value`), or hide that record first. |
 | `records.period_taken` | 409 | Edit the record that holds this period (its id is `value`) instead of adding one. |
 | `records.person_unknown` | 400 | Send the id of a person who can sign in. |

@@ -12444,6 +12444,40 @@ undated DK plan on Postgres, and it and
 channel and combined actual-and-plan shapes that stay refused.
 Proving the calendar or channel dimension, or actual and plan in one plan, is a verifier change with its own review.
 
+### Backfill of closed targets, 17 December 2026
+
+Extends "Period records and budget owners". The decision is in
+`docs/decisions/budgets.md`, "Backfill fills closed periods that have no
+target". Migration `0141_record_budget_backfill`.
+
+- **The boundary.** Closed targets stay immutable (rule 15). A backfill only
+  adds a first record to a closed period that holds no live record; it cannot
+  edit, hide or replace one. Postgres refuses the rest as
+  `records.period_closed_has_target` or `records.period_closed`.
+- **One switch, one owner (rule 3).** The two record triggers skip the closed
+  check only while the transaction-local setting `metrics_book.record_backfill`
+  is `on`. `record_apply_unchecked`, a security definer function `api_rw` can
+  reach only through `record_apply`, sets it from the decision inputs it is
+  given, for a person on an owner-edited period type, and resets it after the
+  record's version. `api_rw` holds no insert grant on a record table, so a
+  value it sets itself reaches no write.
+- **Who (rules 5 and 14).** The api asks Cerbos the `backfill` action of the
+  record type, not `write`, for each item of a closed period, and refuses with
+  the audited denial when the allow names no owner or admin role. The shipped
+  policy lists `backfill` beside `write` on `budget_owner_write` and
+  `admin_write`; a service account is never a budget owner, and an older
+  policy copy without the action denies everyone. Every item's audit row
+  carries `backfill: true`.
+- **Residual.** The api, not Postgres, decides which items are closed when it
+  picks the action. A wrong pick can only choose `write` for a closed period,
+  which Postgres refuses, or `backfill` for an open one, which Postgres writes
+  as it would under `write` to someone allowed to backfill. A project that
+  keeps backfill for admin alone but lets owners write open periods is
+  unaffected by the second.
+- **Tests.** `record-backfill_security_test.ts` (Postgres, no api),
+  `budget-backfill_security_test.ts` (the shipped Cerbos policy, the batch and
+  the audit) and the `RecordTypeWriters` Cerbos suite.
+
 ### The cross-dataset row guard reads every join, 6 December 2026
 
 A row permission on one table reaches every table a join ties to it, and

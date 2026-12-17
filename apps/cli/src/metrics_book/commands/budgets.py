@@ -10,7 +10,7 @@ import calendar
 import csv
 import re
 import unicodedata
-from datetime import date, timedelta
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import Annotated
 
@@ -404,6 +404,11 @@ def period_label(start: str, grain: str) -> str:
     return start if grain == "day" else start[:7]
 
 
+def first_of_this_month() -> str:
+    """The first day of the current UTC month: a period before it is closed."""
+    return datetime.now(UTC).date().replace(day=1).isoformat()
+
+
 def budget_diff(data: JsonObject) -> str:
     changes = data["changes"]
     assert isinstance(changes, list)
@@ -413,10 +418,11 @@ def budget_diff(data: JsonObject) -> str:
         narrow = change.get("narrow", {})
         assert isinstance(narrow, dict)
         split = " ".join(f"{cell(key)}={cell(value)}" for key, value in narrow.items())
+        backfilled = ", backfill" if change.get("backfill") else ""
         lines.append(
             f"{cell(change['period'])} {split}: "
             f"{cell(change['old'])} -> {cell(change['new'])} "
-            f"({cell(change['change'])})"
+            f"({cell(change['change'])}{backfilled})"
         )
     replaced = data.get("replaced", [])
     assert isinstance(replaced, list)
@@ -462,6 +468,16 @@ def set_budgets(
             help="Replace budgets at another grain that these periods cover whole.",
         ),
     ] = False,
+    backfill: Annotated[
+        bool,
+        typer.Option(
+            "--backfill",
+            help=(
+                "Fill closed periods that have no target. A closed period "
+                "that already has one stays refused."
+            ),
+        ),
+    ] = False,
     dry_run: DryRunOption = False,
     url: UrlOption = None,
     json_output: JsonOption = False,
@@ -488,6 +504,12 @@ def set_budgets(
     one call, and its budget is their sum. --replace turns a month's budget into
     its days, or the days back into a month:
     mb budgets set number_of_orders --file june_by_day.csv --replace --dry-run
+    A period that starts before the current month is closed, and is refused
+    unless --backfill fills it. Backfill sets a closed period that has no
+    target and never changes one that has, so closed targets stay as they were.
+    It needs the backfill action the project's policies give the metric's
+    budget owners and admin, and every item is audited as a backfill:
+    mb budgets set number_of_orders --file past.csv --backfill --dry-run
     Writes go through the declared
     set_budget action. Agents write production only when a person asks.
     """
@@ -530,6 +552,7 @@ def set_budgets(
         body={
             "items": [item for item in items],
             **({"replace": True} if replace else {}),
+            **({"backfill": True} if backfill else {}),
         },
     )
     assert isinstance(reply.data, dict)
@@ -541,6 +564,8 @@ def set_budgets(
             str(change["attach_from"]), str(change["attach_grain"])
         )
         change["value"] = change["new"]
+        if backfill and str(change["attach_from"]) < first_of_this_month():
+            change["backfill"] = True
     emit(
         "budgets set",
         Result(details=dict(reply.data)),

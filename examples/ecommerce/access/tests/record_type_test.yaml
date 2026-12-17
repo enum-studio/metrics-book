@@ -333,3 +333,61 @@ tests:
       - principals: [folder_owner, top_folder_owner, sibling_folder_owner]
         resource: ambiguous_folder_budget
         actions: { write: EFFECT_DENY }
+  - name: A team's budget owner and admin backfill a closed period of the metrics they set, and nobody else does
+    input:
+      principals:
+        [
+          finance_owner,
+          marketing_owner,
+          budget_writer,
+          bare_owner,
+          finance_service,
+          admin,
+          viewer,
+          stranger,
+        ]
+      resources: [finance_budget]
+      actions: [backfill]
+    expected:
+      - principal: finance_owner
+        resource: finance_budget
+        actions: { backfill: EFFECT_ALLOW }
+        outputs:
+          - action: backfill
+            expected:
+              - src: resource.record_type.vdefault#budget_owner_write
+                val: { matched_roles: [finance_budget_owner] }
+      - principal: admin
+        resource: finance_budget
+        actions: { backfill: EFFECT_ALLOW }
+        outputs:
+          - action: backfill
+            expected:
+              - src: resource.record_type.vdefault#admin_write
+                val: { matched_roles: [admin] }
+      - principals:
+          [
+            marketing_owner,
+            budget_writer,
+            bare_owner,
+            finance_service,
+            viewer,
+            stranger,
+          ]
+        resource: finance_budget
+        actions: { backfill: EFFECT_DENY }
+  - name: A folder's budget owner backfills the metrics in it and below it, and a type that is not owner-edited has no backfill
+    input:
+      principals: [folder_owner, top_folder_owner, sibling_folder_owner]
+      resources: [folder_budget, written_notes]
+      actions: [backfill]
+    expected:
+      - principals: [folder_owner, top_folder_owner]
+        resource: folder_budget
+        actions: { backfill: EFFECT_ALLOW }
+      - principal: sibling_folder_owner
+        resource: folder_budget
+        actions: { backfill: EFFECT_DENY }
+      - principals: [folder_owner, top_folder_owner, sibling_folder_owner]
+        resource: written_notes
+        actions: { backfill: EFFECT_DENY }

@@ -99,6 +99,8 @@ export const actionBody = z.union([
     items: z.array(budgetItem),
     /** Hide the budgets at another grain that these periods cover whole. */
     replace: z.boolean().optional(),
+    /** Fill closed periods that have no target; one that has a target stays refused. */
+    backfill: z.boolean().optional(),
   }),
 ]);
 export const budgetChange = budgetItem.omit({ fields: true }).extend({
@@ -574,6 +576,7 @@ export function createActionService({
             .strictObject({
               items: z.array(z.unknown()),
               replace: z.boolean().optional(),
+              backfill: z.boolean().optional(),
             })
             .safeParse(raw);
           if (!parsed.success) throw invalidBody();
@@ -633,6 +636,7 @@ export function createActionService({
             items,
             dryRun,
             parsed.data.replace ?? false,
+            parsed.data.backfill ?? false,
           );
           return {
             status: dryRun ? "dry_run" : "done",
