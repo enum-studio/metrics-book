@@ -222,6 +222,63 @@ it("opens on the first split with each column's change beside it", async () => {
   expect(served.asked).toHaveLength(1);
 });
 
+it.each(["group", "edge"] as const)(
+  "scrolls a clipped keyboard split in its %s scroller",
+  async (owner) => {
+    await open();
+    const button = splits().find((split) => split.textContent === "Campaign");
+    if (button === undefined || button.parentElement === null)
+      throw new Error("Missing campaign split");
+    const group = button.parentElement;
+    const wrapper = group.parentElement;
+    if (!wrapper?.classList.contains("edge-strip"))
+      throw new Error("Missing split strip");
+    const strip = owner === "edge" ? wrapper : group;
+    if (owner === "edge") wrapper.style.overflowX = "auto";
+    const other = owner === "edge" ? group : wrapper;
+    const wrongScroll = vi.fn();
+    Object.defineProperty(other, "scrollBy", { value: wrongScroll });
+    const scrollBy = vi.fn();
+    Object.defineProperties(strip, {
+      clientLeft: { value: 2 },
+      clientWidth: { value: 124 },
+      scrollWidth: { value: 300 },
+      scrollBy: { value: scrollBy },
+    });
+    vi.spyOn(strip, "getBoundingClientRect").mockReturnValue(
+      new DOMRect(40, 0, 128, 32),
+    );
+    const bounds = vi.spyOn(button, "getBoundingClientRect");
+    bounds.mockReturnValue(new DOMRect(160, 0, 66, 28));
+    const matches = vi.spyOn(button, "matches");
+    matches.mockReturnValue(false);
+    act(() => {
+      button.focus();
+    });
+    expect(scrollBy).not.toHaveBeenCalled();
+
+    matches.mockImplementation((selector) => selector === ":focus-visible");
+    bounds.mockReturnValue(new DOMRect(50, 0, 66, 28));
+    act(() => {
+      button.blur();
+      button.focus();
+    });
+    expect(scrollBy).not.toHaveBeenCalled();
+    bounds.mockReturnValue(new DOMRect(160, 0, 66, 28));
+    act(() => {
+      button.blur();
+      button.focus();
+    });
+    expect(scrollBy).toHaveBeenCalledExactlyOnceWith({
+      left: 89,
+      behavior: "instant",
+    });
+    expect(wrongScroll).not.toHaveBeenCalled();
+    expect(button.ariaPressed).toBe("false");
+    expect(served.asked).toHaveLength(1);
+  },
+);
+
 it("reads the split a reader presses alone, and puts it in the address", async () => {
   const { router } = await open(
     "?table.0.0.search=den&table.0.0.page=0&table.0.0.sort=net_sales&table.0.0.direction=asc",

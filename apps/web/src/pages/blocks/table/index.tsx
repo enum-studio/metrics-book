@@ -49,6 +49,7 @@ import { inputsOf, type BlockProps } from "../types";
 import { useChosenRead, useTableSplit } from "../../block-choices";
 import { withTableSplit } from "../../filters";
 import { against, Change } from "./change";
+import { revealFocusedSplit } from "./split-focus";
 import { ActionDrawer } from "../records/action-drawer";
 import {
   type Action,
@@ -284,6 +285,7 @@ function SplitTable({
                 key={rows}
                 type="button"
                 aria-pressed={rows === inputs.rows}
+                onFocus={revealFocusedSplit}
                 onClick={() => {
                   if (rows === inputs.rows) return;
                   setHeld(box.current?.offsetHeight);
