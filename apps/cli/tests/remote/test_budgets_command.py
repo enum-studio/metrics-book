@@ -495,6 +495,8 @@ def test_list_live_budgets_names_total_and_split(budget_api) -> None:
         "metric": ["net_sales"],
         "from": ["2027-01-01"],
         "to": ["2027-12-31"],
+        # Without it the API leaves out every split record.
+        "include_narrower": ["true"],
     }
 
 

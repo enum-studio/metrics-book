@@ -573,6 +573,8 @@ def list_budgets(
             "metric": metric,
             "from": f"{year:04d}-01-01" if year else "0001-01-01",
             "to": f"{year:04d}-12-31" if year else "9999-12-31",
+            # Without it the API leaves out every record narrowed to a split.
+            "include_narrower": "true",
         },
     )
     assert isinstance(reply.data, dict)

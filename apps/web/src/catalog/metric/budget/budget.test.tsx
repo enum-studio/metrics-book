@@ -456,6 +456,36 @@ it("says in one sentence that the targets are withheld with the metric's value",
   expect(container.querySelector("[role=alert]")).toBeNull();
 });
 
+it("asks for the split targets too, which the records read leaves out by default", async () => {
+  seed(2026, [], actuals());
+  const { queryKey } = budgetRecordsQuery(
+    "net_sales",
+    "2026-01-01",
+    "2026-12-31",
+  );
+  client.removeQueries({ queryKey });
+  const get = vi.spyOn(api, "GET").mockResolvedValue({
+    data: { records: [record("2026-11-01", "40", { country: "DK" })] },
+    response: new Response(null, { status: 200 }),
+  } as never);
+  await show({ year: 2026 });
+  await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
+  expect(get).toHaveBeenCalledWith(
+    "/api/v1/records/{type}",
+    expect.objectContaining({
+      params: {
+        path: { type: "budget" },
+        query: {
+          metric: "net_sales",
+          from: "2026-01-01",
+          to: "2026-12-31",
+          include_narrower: "true",
+        },
+      },
+    }),
+  );
+});
+
 it("shows a closed period read only with a lock and its reason", async () => {
   seed(2026, [record("2026-10-01", "900")], actuals([["2026-10-01", 1000]]));
   await show({ year: 2026 });
