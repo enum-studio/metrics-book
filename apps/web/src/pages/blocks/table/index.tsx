@@ -2,7 +2,7 @@ import { DownloadCsv, DownloadText } from "../download-csv";
 import { Select } from "../../../shell/page";
 import { useQueries, useQuery } from "@tanstack/react-query";
 import { Link, useLocation, useNavigate } from "@tanstack/react-router";
-import { useRef, useState, type ReactNode } from "react";
+import { useContext, useRef, useState, type ReactNode } from "react";
 import {
   formatResultCell,
   formatStatus,
@@ -66,6 +66,7 @@ import {
   rowFilters,
 } from "./data";
 import { useMeanings } from "../../meanings";
+import { PreviewIdentity } from "../../preview-context";
 import { partSource, useBlockRead } from "../../page-read";
 import {
   isEmptyValue,
@@ -126,6 +127,8 @@ function SplitTable({
     viewer == null || viewer === "anonymous" ? null : viewer;
   // A page drawn as a printed document: the table prints as a table, whole and in order.
   const print = usePrintMode();
+  const preview = useContext(PreviewIdentity);
+  const staticGrouped = preview !== undefined && splits.length > 0;
   const person = useQuery({ ...accountQueryReference, enabled: false });
   const brand = useQuery(brandQuery);
   const declared = columnsOf(inputs, filters.comparison !== null).filter(
@@ -776,8 +779,18 @@ function SplitTable({
       ? ""
       : ` · ${String(declared.length - away)} of ${String(declared.length)} columns`;
   const view = (whole: boolean) => (
-    <div className="space-y-3" ref={whole ? undefined : box}>
-      <div className="flex flex-wrap items-center gap-3">
+    <div
+      className={
+        staticGrouped ? "space-y-3 print:break-inside-avoid" : "space-y-3"
+      }
+      ref={whole ? undefined : box}
+    >
+      {/* Slide notes read the CSV link even when the controls are hidden. */}
+      <div
+        className={
+          staticGrouped ? "hidden" : "flex flex-wrap items-center gap-3"
+        }
+      >
         {splits.length > 0 ? (
           buttons
         ) : (
@@ -838,7 +851,7 @@ function SplitTable({
         </p>
       )}
       {/* A table sorts by its headings, which a phone's cards hide. */}
-      {!whole && (
+      {!whole && !staticGrouped && (
         <label className="flex min-w-0 items-center gap-2 whitespace-nowrap sm:hidden">
           Sort by
           <Select

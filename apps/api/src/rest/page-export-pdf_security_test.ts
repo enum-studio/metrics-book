@@ -1,6 +1,6 @@
 import { DEFAULT_UI } from "../services/ui.js";
 import type { DatasetCatalog } from "../services/query.js";
-import { afterAll, beforeAll, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, expect, it, onTestFinished, vi } from "vitest";
 import { z } from "zod";
 import { createHash, randomUUID } from "node:crypto";
 import { ANONYMOUS_LIMITS } from "../config.js";
@@ -39,7 +39,7 @@ import { createRateLimiter } from "../services/rate-limit.js";
 import type { Principal } from "../access/principal.js";
 import { createQueryResultStore } from "../services/query-results-store.js";
 import { createPageExportRender } from "../auth/page-export-render.js";
-import { createPageRead } from "../services/page-read.js";
+import { createPageRead, pagePlanAnswer } from "../services/page-read.js";
 import type { QueryService } from "../services/query.js";
 
 let fixture: Awaited<ReturnType<typeof alertFixture>>;
@@ -1472,6 +1472,21 @@ it.each([
     };
     const selected = second ? alternate : first;
     const other = second ? first : alternate;
+    await migrator.query(
+      `insert into catalog_node(id, kind, layer, name, datasets)
+       select 'dimension:' || field, 'dimension', 'semantic', field, array[dataset]
+       from unnest($1::text[], $2::text[]) as listed(field, dataset)`,
+      [
+        [first.rows, alternate.rows],
+        [first.dataset, alternate.dataset],
+      ],
+    );
+    onTestFinished(async () => {
+      await migrator.query(
+        "delete from catalog_node where id = any($1::text[])",
+        [[`dimension:${first.rows}`, `dimension:${alternate.rows}`]],
+      );
+    });
     await withBlocks(
       [
         { table: { ...first, splits: [first, alternate] } },
@@ -1513,20 +1528,41 @@ it.each([
           body: JSON.stringify({ filters: rows[0]?.filters, plan: true }),
         });
         expect(plan.status).toBe(200);
-        const planned = await plan.text();
-        expect(planned).toContain(selected.dataset);
+        const planned = pagePlanAnswer.parse(await plan.json());
+        expect(planned.refused).toEqual([]);
+        const table = planned.queries.filter((query) =>
+          query.parts.some(
+            ({ block, part }) => block === "0.0" && part === "table",
+          ),
+        );
+        expect(table).toHaveLength(1);
+        expect(table[0]?.dataset).toBe(selected.dataset);
+        expect(table[0]?.aql).toContain(
+          `dimensions { ${selected.rows.slice(selected.rows.lastIndexOf(".") + 1)}: ${selected.rows} }`,
+        );
         if (!otherBlock) {
-          expect(planned).not.toContain(other.dataset);
-          const refused = await from(app, "/api/v1/query", {
+          expect(planned.queries.map(({ dataset }) => dataset)).not.toContain(
+            other.dataset,
+          );
+          const request = (split: typeof first) => ({
             method: "POST",
             headers,
             body: JSON.stringify({
-              dataset: other.dataset,
-              aql: `explore { dimensions { ${other.rows} } }`,
+              dataset: split.dataset,
+              aql: `explore { dimensions { group_value: ${split.rows} } }`,
             }),
           });
-          expect(refused.status).toBe(403);
-          expect(await refused.json()).toMatchObject({ error: "forbidden" });
+          const probe = new Hono();
+          probe.post("/api/v1/query", async (c) => {
+            await render.authenticate(c, access_token);
+            return c.body(null, 204);
+          });
+          expect(
+            (await probe.request("/api/v1/query", request(selected))).status,
+          ).toBe(204);
+          const refused = await from(app, "/api/v1/query", request(other));
+          expect(refused.status).toBe(401);
+          expect(await refused.json()).toEqual({ error: "unauthorized" });
         }
       },
     );
