@@ -21,6 +21,7 @@ exports[`walks every registered route and refuses every non-allowlisted route be
   "GET /api/v1/admin/audit",
   "GET /api/v1/admin/connections",
   "GET /api/v1/admin/people",
+  "GET /api/v1/admin/people/:id/access",
   "GET /api/v1/admin/policy-tags/:tag/people",
   "GET /api/v1/admin/service-accounts",
   "GET /api/v1/book",
