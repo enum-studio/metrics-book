@@ -439,7 +439,11 @@ function Split({
               goal={{ ...goal, ...row, split: null, children: [] }}
               depth={depth}
               brand={brand}
-              value={nameOf(row.value, split.field)}
+              value={
+                split.field === undefined
+                  ? row.value
+                  : nameOf(row.value, split.field)
+              }
               share={share}
               budgeted={split.budgeted}
             />

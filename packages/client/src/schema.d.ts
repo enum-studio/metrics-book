@@ -3297,7 +3297,7 @@ export interface components {
       splits: {
         budgeted: boolean;
         dimension: string;
-        field: string;
+        field?: string;
         metric: string;
         rows: {
           full_target: string | null;
