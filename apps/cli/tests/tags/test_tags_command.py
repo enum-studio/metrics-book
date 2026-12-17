@@ -1,7 +1,9 @@
 """mb tags: list, show, apply and candidates on a copy of the example project."""
 
+import fcntl
 import hashlib
 import json
+import os
 import shutil
 from pathlib import Path
 from typing import Any
@@ -34,10 +36,10 @@ def project(repo_root: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) ->
 
 
 # Every test copies the same example project, and `mb tags` compiles it with dbt
-# before it traces a column, which took 50 s a call on a busy test VM. A worker
-# compiles each distinct project once and gives a copy its manifest with the
-# copy's own path. The key is every project file but the ones dbt never reads.
-COMPILED: dict[str, tuple[str, str, list[str]]] = {}
+# before it traces a column, which took 50 s a call on a busy test VM. The
+# session compiles each distinct project once, shared by its xdist workers under
+# a lock, and gives a copy that manifest under its own path. The key is every
+# project file but the ones dbt never reads.
 NOT_READ_BY_DBT = {".metrics_book", "target", "dbt_packages", "logs"}
 
 
@@ -51,28 +53,53 @@ def dbt_inputs(root: Path) -> str:
             or not path.is_file()
         ):
             continue
-        digest.update(f"{relative}\0{len(path.read_bytes())}\0".encode())
-        digest.update(path.read_bytes())
+        content = path.read_bytes()
+        digest.update(f"{relative}\0{len(content)}\0".encode())
+        digest.update(content)
     return digest.hexdigest()
 
 
+@pytest.fixture(scope="session")
+def manifests(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    # A worker's base folder sits in the session's own; without xdist it is it.
+    base = tmp_path_factory.getbasetemp()
+    store = (base.parent if os.environ.get("PYTEST_XDIST_WORKER") else base) / (
+        "tags_manifests"
+    )
+    store.mkdir(exist_ok=True)
+    return store
+
+
 @pytest.fixture(autouse=True)
-def compile_once(monkeypatch: pytest.MonkeyPatch) -> None:
+def compile_once(monkeypatch: pytest.MonkeyPatch, manifests: Path) -> None:
     compile_project = policy_tags._Compiled.manifest
 
     def manifest(compiled: policy_tags._Compiled) -> dict[str, Any]:
         if compiled._manifest is None:
             root = str(compiled.root.resolve())
             key = dbt_inputs(compiled.root)
-            if key in COMPILED:
-                first, text, unread = COMPILED[key]
-                compiled._manifest = json.loads(
-                    text.replace(json.dumps(first)[1:-1], json.dumps(root)[1:-1])
-                )
-                compiled.unread = list(unread)
-            else:
-                document = compile_project(compiled)
-                COMPILED[key] = (root, json.dumps(document), list(compiled.unread))
+            stored = manifests / f"{key}.json"
+            with (manifests / f"{key}.lock").open("w") as lock:
+                fcntl.flock(lock, fcntl.LOCK_EX)
+                if stored.is_file():
+                    saved = json.loads(stored.read_text())
+                    compiled._manifest = json.loads(
+                        saved["manifest"].replace(
+                            json.dumps(saved["root"])[1:-1], json.dumps(root)[1:-1]
+                        )
+                    )
+                    compiled.unread = saved["unread"]
+                else:
+                    document = compile_project(compiled)
+                    stored.write_text(
+                        json.dumps(
+                            {
+                                "root": root,
+                                "manifest": json.dumps(document),
+                                "unread": compiled.unread,
+                            }
+                        )
+                    )
         assert compiled._manifest is not None
         return compiled._manifest
 
