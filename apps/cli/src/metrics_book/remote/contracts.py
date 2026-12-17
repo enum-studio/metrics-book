@@ -121,6 +121,7 @@ _ALLOWED = {
     "get_report_preview",
     "get_page_preview",
     "list_records",
+    "find_records",
     "get_record_history",
     "list_connections",
     "revoke_connection",
@@ -168,6 +169,7 @@ _ALLOWED = {
 
 
 # A dimension is a field name, often qualified: narrow.orders.country.
+WHERE_KEY = r"^where\.[a-z][a-z0-9_]*$"
 NARROW_KEY = r"^narrow\.[A-Za-z0-9_]+(\.[A-Za-z0-9_]+)*$"
 
 
@@ -372,6 +374,10 @@ def validate_request(
         "additionalProperties": False,
         "required": [name for name, p in expected.items() if p.get("required") is True],
     }
+    if operation_id == "find_records":
+        query_schema["patternProperties"] = {
+            WHERE_KEY: {"type": "string", "minLength": 1, "maxLength": 256}
+        }
     if operation_id == "list_records":
         # One narrow.<dimension>=<value> key per narrowed dimension.
         query_schema["patternProperties"] = {

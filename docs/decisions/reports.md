@@ -665,9 +665,83 @@ notes and warehouse text reach scripts already, but `mb.records` makes free text
 an ordinary input. The controls are review of the file and writing record text
 with `textContent`, which the docs and the examples say.
 
-This stops being right when an app needs records it cannot name by key, such as
-"every open follow-up". That is a list with filters and its own limits, which the
-records route does not answer today.
+This stops being right when an app must save without a click, or needs a read
+the records routes cannot answer. The next section adds a list by filter.
+
+## Listing records by filter
+
+**A script may list the records of a declared type by filter, through
+`mb.recordList`, when it cannot name them by key.** Written before the code, for
+"every open follow-up" and "every note on a metric in a period".
+
+```js
+const page = await mb.recordList("follow_up", { where: { status: "open" }, pageSize: 50 });
+// page.records, page.next_cursor (null at the end); pass cursor: page.next_cursor for the next
+```
+
+**One route, the same read.** `GET /api/v1/records/{type}/find` and
+`mb records list --where` take the same filters; `mb.recordList` calls the
+route as the person. The type must be on the app's `records:` list, as for
+`mb.records`; the host refuses any other.
+
+**The filters** are the ones a record has:
+- `where.<field>=<option>`: a field declared `type: choice`, equal to one of its
+  declared options, at most four fields. Free text is never a filter: no search
+  oracle over what people typed, and a masked value cannot be probed.
+- `metric`, with `from` and `to` (both or neither, `YYYY-MM-DD`): an attach type's
+  metric, and the records whose date range overlaps the period.
+- `key`: one entity key of an entity type.
+- `metric`, `from` and `to` on an entity type, or `key` on an attach type, is
+  `records.filter_form`. A field that is not a choice is `records.filter_not_choice`;
+  an option the field lacks is `records.filter_value`, naming the options.
+
+**The order and the limits.** Most recently updated first, then by id, so a page
+is stable while nothing changes. `page_size` is 1 to 200, default 50. The cursor
+is the position after the last record of the page, and `next_cursor` is null on
+the last page. Every cursor is sealed (AES-GCM under the masking key) to the
+reader, the type, the filters and the page size it was made for, so it is read
+as it was given and no other way: a cursor made by hand, altered, used by
+another reader or with other filters is `records.cursor_invalid`. A reader
+cannot choose where a scan starts, so cannot bisect where records they may not
+see lie; a hidden record's time and id are never given. A record edited between two pages can move to the front and be read
+again; a script that must see each record once reads until `next_cursor` is
+null and keeps the ids.
+
+**What a reader sees** is what the screens' read shows. Cerbos decides `read` on
+the type and `query` on every dataset of its entity, or of each metric an attach
+type holds; row rules cut entity keys and the stored scope; narrow values come
+masked; hidden records and old versions are left out; one `record_read` audit row
+names the type and the rows returned. Without `metric`, an attach type is listed
+across the metrics the reader may read, so a metric the reader may not read is
+absent, as it is on the screens; a reader who may read none gets an empty page.
+A reader who may not read the type gets what a missing type gets, before any
+refusal that would say what the type is. A list never says how many records it left out.
+When row rules cut an entity type, the api checks at most 1,000 records for one
+page, and a page can hold fewer than `page_size` with `next_cursor` set: keep
+reading until it is null. A cursor set after such a scan says only how many
+thousands of records the reader's filters match, hidden ones included: that
+coarse count is accepted. More than 100 metrics hold the type and no `metric`
+given is `records.find_needs_metric`; the 100 counts metrics the reader may not
+read too, one bit and no name, which is accepted. An entity type whose key
+dimension carries a policy tag masked for the reader is not listed without `key`
+(`masked_field_denied`, field `key`): a list names keys the reader did not bring.
+With `key` the reader holds the key already.
+
+**What it does not do.** A period type, whose records are targets, is not listed
+(`records.find_period_type`): a target follows its metric's value, and budgets
+have their own reads. A page export lists nothing, and a report preview's app has no record calls. A record
+type the app did not declare is refused by the host before any request.
+
+**What this adds to the risk.** Nothing a key read lacks, apart from the keys
+themselves, which a key read takes from the caller and a list gives: a masked
+key is therefore refused. The same text, the same decision, and the same rule to
+write it with `textContent`. The list lets a
+script read more records per call, up to 200 a page, so the audit row counts what
+was returned.
+
+This stops being right when an app needs to search the text of a field, count
+records without reading them, or read history; each is its own route with its
+own limits.
 
 ## Query options an app's SDK sends
 

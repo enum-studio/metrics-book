@@ -103,14 +103,21 @@ class Declarable(NamedTuple):
 
 
 def entity_record_types(home: Path) -> list[str]:
-    """The record types read by an entity's keys; a type on a metric is not one."""
+    """The record types a script may read: by an entity's keys with `mb.records`, or
+    listed by filter with `mb.recordList`, which also lists a type on a metric. A
+    period type holds targets, which a list does not answer, so it is not one."""
     found = []
     for path in definition_inputs(home, "records"):
         try:
             record = read_document(path, path.read_text()).value
         except (OSError, yaml.YAMLError):
             continue  # The records check refuses a file that cannot be read.
-        if isinstance(record, dict) and isinstance(record.get("entity"), str):
+        if not isinstance(record, dict):
+            continue
+        attach = record.get("attach")
+        if isinstance(record.get("entity"), str) or (
+            isinstance(attach, dict) and attach.get("date") != "period"
+        ):
             found.append(path.stem)
     return sorted(found)
 
@@ -333,7 +340,7 @@ def declaration_problems(
             entry.get("records"),
             choices.records,
             codes.REPORT_UNKNOWN_RECORD_TYPE,
-            "A report's records are record types of the project on an entity",
+            "A report's records are record types of the project, not targets",
         ),
         (
             "link",

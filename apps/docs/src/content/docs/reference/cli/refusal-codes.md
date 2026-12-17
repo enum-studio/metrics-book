@@ -153,6 +153,12 @@ and add a line under Changes. Do not delete the row.
 | `records.split_value_case` | current |
 | `records.period_taken` | current |
 | `records.metric_qualified` | current |
+| `records.filter_form` | current |
+| `records.filter_not_choice` | current |
+| `records.filter_value` | current |
+| `records.find_period_type` | current |
+| `records.find_needs_metric` | current |
+| `records.cursor_invalid` | current |
 | `records.period_overlaps` | current |
 | `records.days_incomplete` | current |
 | `records.replace_uncovered` | current |

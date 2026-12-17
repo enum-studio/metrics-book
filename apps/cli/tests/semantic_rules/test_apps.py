@@ -544,18 +544,21 @@ def test_a_report_declares_only_the_projects_actions_and_entity_pages() -> None:
     assert found[1].suggestion == "stores/[store]"
 
 
-def test_a_report_reads_only_record_types_on_an_entity() -> None:
+def test_a_report_reads_record_types_on_an_entity_or_a_metric_but_not_targets() -> None:
     write_files(
         Path("."),
         {
             "records/note.yml": "entity: dim.id\n",
             "records/budget.yml": "attach: {metrics: any, date: period}\n",
+            "records/annotation.yml": (
+                "attach: {metrics: any, date: range, narrow_by: []}\n"
+            ),
         },
     )
-    write_files(APPS, listed(app(extra="    records: [note]\n")))
+    write_files(APPS, listed(app(extra="    records: [note, annotation]\n")))
     assert check_apps(SEMANTIC, read_repo(SEMANTIC)) == []
 
-    # A type on a metric has no entity keys to read it by.
+    # A period type holds targets, which a list does not answer.
     write_files(APPS, listed(app(extra="    records: [budget, notes]\n")))
     found = check_apps(SEMANTIC, read_repo(SEMANTIC))
     assert [(problem.code, problem.value) for problem in found] == [

@@ -74,6 +74,16 @@ Book's own. `Anfra` is the SDK's name; `mb` is ours.
   records of a type declared in `records`, for one key or up to 200, newest
   first. Each has `id`, `key`, `fields`, `author`, `version` and `updated_at`.
   A `draw:` script has no `records` of its own to declare.
+- `await mb.recordList("follow_up", {where: {status: "open"}, pageSize: 50})`
+  answers `{records, next_cursor}`: one page of a declared type's records by
+  filter, most recently updated first, for records you cannot name by key.
+  Filters: `where` (a choice field's declared option, up to 4 fields), `metric`
+  with `from` and `to` (an attach type; without `metric`, across the metrics
+  the person may read), `key` (one entity key), `pageSize` (1 to 200, default
+  50) and `cursor`. Read on with `cursor: page.next_cursor` until it is null; a
+  page can hold fewer than `pageSize` while it is set. A type attached to a
+  metric period (a target, such as a budget) is not listed. The same read is
+  `mb records list follow_up --where status=open --json`.
 - `mb.open(key)` opens the entity page declared in `link`, and
   `mb.open(key, "people/[member]")` one listed in `links`, from a click.
 
@@ -97,11 +107,12 @@ apps:
 ```
 
 `links:` lists up to eight more entity pages. `mb check` refuses an action the
-project does not declare (`report.unknown_action`), a record type that is not
-on an entity (`report.unknown_record_type`) and a page that is not an entity
+project does not declare (`report.unknown_action`), a record type that does not
+exist or holds targets (`report.unknown_record_type`) and a page that is not an entity
 page (`report.unknown_page`).
 
-- Someone who may not read the type gets an error from `mb.records`: catch it.
+- Someone who may not read the type gets an error from `mb.records` and
+  `mb.recordList`: catch it.
   Someone who is not signed in reads no records, and neither does a preview.
 - Record text is what people typed. Write it with `textContent`, never with
   `innerHTML`.

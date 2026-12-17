@@ -2,6 +2,7 @@ import { forbidden, type Plugin } from "../../../reports/host";
 import {
   pageOpener,
   pastArrival,
+  readRecordList,
   readRecords,
   record,
   runAction,
@@ -101,6 +102,13 @@ export function blockPlugin(
               () => forbidden("This record type is not declared on the block"),
             ),
         },
+        recordList: {
+          frame: true,
+          handler: (request: unknown, { signal }) =>
+            readRecordList(records, request, signal, () =>
+              forbidden("This record type is not declared on the block"),
+            ),
+        },
         open: {
           frame: true,
           handler: pageOpener(props.inputs?.link, open, props.inputs?.links),
@@ -131,8 +139,9 @@ export function blockPlugin(
       const action = (name, body) => context.call("block.action", {name, body});
       const open = (key, page) => context.call("block.open", page === undefined ? key : {key, page});
       const records = (type, keys) => context.call("block.records", {type, keys});
+      const recordList = (type, filter) => context.call("block.recordList", {type, filter});
       const data = ${settings};
-      context.window.mb = Object.freeze({ actions: Object.freeze([...data.actions]), action, open, records });
+      context.window.mb = Object.freeze({ actions: Object.freeze([...data.actions]), action, open, records, recordList });
       context.provide({ ...data, action, open });
       const apply = theme => {
         context.window.document.documentElement.style.colorScheme = theme.scheme;
