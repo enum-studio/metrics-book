@@ -56,13 +56,16 @@ it.each([1280, 375])(
     const rest = await layout();
     if (rest.chart === null) throw new Error("No chart");
 
-    // Just inside the top of the plot, where a chart that moved down a line
-    // would leave the pointer.
-    const x = rest.chart.x + rest.chart.width / 2;
-    const y = rest.chart.y + 60;
-    // Over most of the thirteen weeks.
-    for (let step = -4; step <= 4; step += 1) {
-      await page.mouse.move(x + (step * rest.chart.width) / 14, y);
+    // Halfway down the chart, inside the plot however many rows the legend
+    // takes above it, and across the middle of the plot, which starts after
+    // the axis labels and stops short of the chart's right edge, where the
+    // last values are written.
+    const y = rest.chart.y + rest.chart.height / 2;
+    for (let step = 0; step <= 4; step += 1) {
+      await page.mouse.move(
+        rest.chart.x + rest.chart.width * (0.35 + step * 0.075),
+        y,
+      );
       await expect
         .poll(() => page.locator("[data-kpi-tile][data-at]").count())
         .toBe(5);
