@@ -121,7 +121,9 @@ export async function addSourceActivity(
   const stages = await db.query<StageRow>(
     `select run_id, kind, status, started_at, wall_ms, detail ? 'selection' as selected
        from run_step
-      where run_id=any($1::uuid[]) and kind in ('dbt_build','publish') order by id`,
+      where run_id=any($1::uuid[]) and kind in ('dbt_build','publish')
+        -- The raw lake's weekly copy can fail without the build failing.
+        and name<>'lake_raw_copy' order by id`,
     [[...listed]],
   );
   const stagesOfRun = new Map<string, Run["stages"]>();

@@ -192,6 +192,15 @@ def test_a_source_names_the_raw_lake_when_and_only_when_it_is_loaded_there(
     assert "database: raw_lake" in str(findings[0]["suggestion"])
 
 
+@pytest.mark.parametrize("store", [None, "store: lake\n"])
+def test_dbt_yaml_is_read_as_dbt_reads_it(tmp_path: Path, store: str | None) -> None:
+    root = package(tmp_path, store)
+    sources(root, "  - &shop {name: raw_other}\n  - {<<: *shop, name: raw_more}\n")
+    (root / "transform/models/staging/broken.yml").write_text("sources: [")
+
+    assert raw_lake_findings(root, "duckdb") == []
+
+
 def test_a_raw_lake_on_another_warehouse_is_refused(tmp_path: Path) -> None:
     root = package(tmp_path, "store: lake\n")
 

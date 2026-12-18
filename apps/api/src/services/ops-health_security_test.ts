@@ -839,6 +839,32 @@ it("a scheduled run stopped before publish says which column and the fix", async
     suggestion: message,
   });
 });
+it("a raw lake whose copy failed or is late says so, and no lake says nothing", async () => {
+  await greenDoctor();
+  const own = await person(["ops_reader"]);
+  const read = async () => field(await health().doctor(own), "raw_lake_copy");
+  const copied = async (status: string, days: number) => {
+    const id = await seed("transform", "passed", 0);
+    await migrator.query(
+      "insert into run_step(run_id,name,kind,started_at,wall_ms,status) values($1,'lake_raw_copy','dbt_build',now()-$2*interval '1 day',1,$3)",
+      [id, days, status],
+    );
+    return id;
+  };
+  expect(await read()).toBeUndefined();
+
+  const first = await copied("failed", 9.5);
+  expect(await read()).toMatchObject({ value: null, passed: false });
+  expect((await read())?.suggestion).toContain(`mb ops run ${first}`);
+  await copied("passed", 9);
+  expect(await read()).toMatchObject({ passed: false, evidence: "stale" });
+  expect((await read())?.rule).toContain("two weeks");
+  await copied("passed", 7);
+  expect(await read()).toMatchObject({ passed: true, evidence: "measured" });
+  const failed = await copied("failed", 0.1);
+  expect(await read()).toMatchObject({ passed: false, evidence: "failed" });
+  expect((await read())?.suggestion).toContain(`mb ops run ${failed}`);
+});
 it("stale inventory suppresses both slope and days until full", async () => {
   inventoryAge = 121;
   expect(filesystem(await health().disk(reader, requestId))).toMatchObject({

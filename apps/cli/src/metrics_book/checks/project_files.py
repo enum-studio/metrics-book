@@ -15,6 +15,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 import croniter
+import yaml
 
 from metrics_book.checks.changes import unborn
 from metrics_book.checks.files import project_root
@@ -176,7 +177,11 @@ def raw_lake_findings(home: Path, warehouse: str) -> list[dict[str, object]]:
     models = home / "transform" / "models"
     for path in sorted([*models.rglob("*.yml"), *models.rglob("*.yaml")]):
         relative = path.relative_to(home).as_posix()
-        document = parse_yaml(relative, path.read_text(encoding="utf-8"))
+        try:
+            # As dbt reads it, merge keys included. dbt reports what it cannot.
+            document = yaml.safe_load(path.read_text(encoding="utf-8"))
+        except (yaml.YAMLError, OSError, UnicodeError, RecursionError):
+            continue
         sources = document.get("sources") if isinstance(document, dict) else None
         for source in sources if isinstance(sources, list) else ():
             if not isinstance(source, dict):

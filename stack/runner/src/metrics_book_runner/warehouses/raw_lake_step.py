@@ -197,32 +197,39 @@ def clear(folder: Path, keep: Path | None) -> None:
             shutil.rmtree(child)
 
 
+def refuse_what_a_copy_would_lose(catalog: Path) -> None:
+    """Stops on anything in the catalog that `described` does not compare, such as a
+    comment, a view or what a later DuckLake adds. The catalog is read as the plain
+    file it is, because an attached lake does not list its own tables."""
+    connection = duckdb.connect(str(catalog), read_only=True)
+    try:
+        for (table,) in connection.execute(
+            "select table_name from duckdb_tables()"
+        ).fetchall():
+            kind = table.removeprefix("ducklake_")
+            # The rows of small writes, which every read of the lake includes.
+            if kind in OWN_TO_EACH | COVERED or kind.startswith("inlined_"):
+                continue
+            ended = connection.execute(
+                "select count(*) from duckdb_columns() "
+                "where table_name = ? and column_name = 'end_snapshot'",
+                [table],
+            ).fetchone() == (1,)
+            where = " where end_snapshot is null" if ended else ""
+            held = f"select exists(from {name(table)}{where})"
+            if connection.execute(held).fetchone() != (False,):
+                refuse(COPY_DIFFERS, f"a copy would lose the lake's {kind}")
+    finally:
+        connection.close()
+
+
 def described(connection: Any, alias: str) -> dict[str, list[tuple[Any, ...]]]:
-    """All a catalog says of its tables beside their files. Something this step
-    does not know, or cannot copy, refuses the copy instead of being lost."""
+    """All a catalog says of its tables beside their files."""
     meta = f"__ducklake_metadata_{alias}"
-    found = {
+    return {
         kind: sorted(connection.execute(sql.format(meta=meta)).fetchall(), key=repr)
         for kind, sql in DESCRIBED.items()
     }
-    known = OWN_TO_EACH | COVERED
-    for (table,) in connection.execute(
-        "select table_name from duckdb_tables() where database_name = ?", [meta]
-    ).fetchall():
-        kind = table.removeprefix("ducklake_")
-        # The rows of small writes, which every read of the lake includes.
-        if kind in known or kind.startswith("inlined_"):
-            continue
-        ended = connection.execute(
-            "select count(*) from duckdb_columns() where database_name = ? "
-            "and table_name = ? and column_name = 'end_snapshot'",
-            [meta, table],
-        ).fetchone() == (1,)
-        where = " where end_snapshot is null" if ended else ""
-        held = f"select exists(from {meta}.{name(table)}{where})"
-        if connection.execute(held).fetchone() != (False,):
-            refuse(COPY_DIFFERS, f"the lake holds a {kind}, which a copy would lose")
-    return found
 
 
 def tables(connection: Any, alias: str) -> list[str]:
@@ -327,6 +334,7 @@ def copy(arguments: list[str]) -> None:
     old = data_folder(connection, folder)
     connection.close()
     clear(folder, keep=old)
+    refuse_what_a_copy_would_lose(folder / CATALOG)
 
     connection = connect(extension, settings)
     attach(connection, folder / CATALOG, ALIAS, "read_only")

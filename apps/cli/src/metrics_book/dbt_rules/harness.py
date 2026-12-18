@@ -121,6 +121,10 @@ def installed_pipelines(dbt_project: Path) -> Path | None:
     return None
 
 
+def raw_lake_beside(database: Path) -> Path:
+    return database.parent / RAW_LAKE_DATABASE / f"{RAW_LAKE_DATABASE}.duckdb"
+
+
 @dataclass(frozen=True)
 class Harness:
     project: Path
@@ -143,8 +147,9 @@ class Harness:
     @property
     def raw_lake(self) -> Path:
         """A plain DuckDB file in place of the raw lake. Nothing loads into it
-        here: it holds the empty tables of the sources that name the lake."""
-        return self.state / f"{RAW_LAKE_DATABASE}.duckdb"
+        here: it holds the empty tables of the sources that name the lake. A
+        folder of its own, which a sealed DuckDB may open."""
+        return raw_lake_beside(self.database)
 
     @property
     def target(self) -> Path:
@@ -439,10 +444,12 @@ def dev_harness(
             if lake.catalog_of(built).is_file():
                 lake.copy(built, harness.lake)
                 moved = True
-            raw = catalog.with_name(harness.raw_lake.name)
+            raw = raw_lake_beside(catalog)
             if raw.is_file():
+                harness.raw_lake.parent.mkdir()
                 shutil.copyfile(raw, harness.raw_lake)
         if target is None:
+            harness.raw_lake.parent.mkdir(exist_ok=True)
             duckdb.connect(str(harness.raw_lake)).close()
             target = duckdb_target(harness.database, moved=moved)
             attached = target["attach"]
@@ -471,7 +478,12 @@ def dev_harness(
                     "plugins": [
                         {
                             "module": sealed_plugin.MODULE,
-                            "config": {"allowed_directories": [f"{harness.lake}/"]},
+                            "config": {
+                                "allowed_directories": [
+                                    f"{harness.lake}/",
+                                    f"{harness.raw_lake.parent}/",
+                                ]
+                            },
                         }
                     ],
                 }

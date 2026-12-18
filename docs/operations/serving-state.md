@@ -301,7 +301,8 @@ and roll back to that. The old folders are removed by prune after the reader gra
 
 **`build_file_unsafe`.** A step planted something DuckDB would open as the worker: a
 link or FIFO at `build.duckdb`, `.wal`, `.wal.checkpoint` or `.wal.recovery`, or
-anything at `.tmp` but regular files and folders the worker can list. The worker
+anything at `.tmp` or in `raw_lake` but regular files and folders the worker can
+list. The worker
 checks before it starts each load, dbt build and dbt docs step, so the run fails at
 once, where a FIFO would have hung the step with the build lock held. The refusal
 names the path. Treat it as an incident and remove that path from the build volume,

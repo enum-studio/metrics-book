@@ -139,7 +139,7 @@ def test_the_lakes_place_takes_nothing_from_the_projects_environment(
     assert not other.exists()
 
 
-# Runs as the worker (uid 1001). It starts the load, dbt's reader and the upkeep
+# Runs as the worker (uid 1001). It starts the load, dbt's reader and the copy
 # as the step identity (uid 1000), as the jobs lane does, and never opens the
 # lake's catalog itself.
 WORKER = (
@@ -180,7 +180,11 @@ catalog = here.raw_lake.catalog
 assert catalog.stat().st_uid == 1000, catalog.stat()
 assert not os.access(catalog, os.W_OK), 'the worker may write the catalog'
 here.refuse_unsafe_build_file()
+before = catalog.stat().st_ino
 lake_build(here, {'fct_orders': 'select 7 as value'})
+assert catalog.stat().st_ino != before, 'the weekly copy did not run'
+assert catalog.stat().st_uid == 1000, catalog.stat()
+assert not os.access(catalog, os.W_OK), 'the worker may write the copy'
 part = {part.kind: part.bytes for part in here.storage().parts}
 assert part['raw_lake'] > 0, part
 view = ModelPreviewRelation(

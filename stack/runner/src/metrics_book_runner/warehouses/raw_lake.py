@@ -29,7 +29,7 @@ if TYPE_CHECKING:
 
 FOLDER = "raw_lake"
 ALIAS = raw_lake_step.ALIAS
-# The api's ops doctor reads the steps of this name (services/ops-raw-lake.ts).
+# The api's ops doctor reads the steps of this name (services/ops-health.ts).
 STEP = "lake_raw_copy"
 STEP_TIMEOUT_SECONDS = 4 * 3600
 DROP = f"drop schema if exists {ALIAS}."
