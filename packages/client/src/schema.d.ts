@@ -11740,6 +11740,13 @@ export interface operations {
         };
         content: {
           "application/json": {
+            models?: {
+              broke_at: ("transform" | "publish") | null;
+              run_id: string | null;
+              started_at: string | null;
+              /** @enum {string} */
+              state: "current" | "failed" | "waiting";
+            } | null;
             period?: {
               counts_since: string | null;
               days: {
@@ -11777,6 +11784,7 @@ export interface operations {
                 rows_loaded: number;
                 run_count: number;
                 runs: {
+                  broke_at: ("transform" | "publish" | "finish") | null;
                   duration_ms: number | null;
                   finished_at: string | null;
                   job: string;
@@ -11785,6 +11793,7 @@ export interface operations {
                   rows_loaded: number;
                   /** Format: uuid */
                   run_id: string;
+                  run_status: string;
                   stages: {
                     duration_ms: number;
                     /** @enum {string} */
@@ -11811,8 +11820,15 @@ export interface operations {
                 failed_run_id: string | null;
                 grace_seconds: number | null;
                 last_success_at: string | null;
+                loading_since: string | null;
                 /** @enum {string} */
-                state: "fresh" | "late" | "never" | "unscheduled" | "failed";
+                state:
+                  | "fresh"
+                  | "late"
+                  | "loading"
+                  | "never"
+                  | "unscheduled"
+                  | "failed";
               };
               history?: {
                 resource: string;

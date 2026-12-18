@@ -243,11 +243,18 @@ a.source-mark::after {
 .source-mark-loaded {
   background: var(--mb-accent);
 }
+/* A failed bar is notched, so it reads without its colour. The notch is cut
+   from a layer of its own: cut from the bar, it would take the focus ring and
+   the tap area with it. */
 .source-mark-failed {
-  background: var(--mb-worse);
+  position: relative;
 }
-/* A failed bar is notched, so it reads without its colour. */
-.source-mark-failed {
+.source-mark-failed::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: var(--mb-worse);
   clip-path: polygon(
     0 0,
     100% 0,
@@ -315,7 +322,7 @@ a.source-mark::after {
   flex: var(--n, 1) 1 0;
   min-height: 0.3125rem;
 }
-.source-part.source-mark-failed {
+.source-part.source-mark-failed::before {
   clip-path: none;
 }
 a.source-day:hover {

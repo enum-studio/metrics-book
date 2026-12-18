@@ -71,6 +71,14 @@ const periodRun = z.object({
   trigger: z.string(),
   /** This pipeline's load outcome, or the run's own when it never got to it. */
   status: z.string(),
+  /** The whole run's outcome: `failed` too when its runner was stopped. */
+  run_status: z.string(),
+  /**
+   * How far a failed run got, when its load of this pipeline did not fail:
+   * `transform` ended before its models were built, `publish` before they were
+   * published, `finish` after that.
+   */
+  broke_at: z.enum(["transform", "publish", "finish"]).nullable(),
   started_at: z.string(),
   finished_at: z.string().nullable(),
   duration_ms: z.number().nonnegative().nullable(),
@@ -126,13 +134,29 @@ const sourceActivity = z.object({
   rows_loaded: z.number(),
 });
 const freshness = z.object({
-  /** `failed` when the pipeline's latest load failed, whatever the schedule says. */
-  state: z.enum(["fresh", "late", "never", "unscheduled", "failed"]),
+  /**
+   * `failed` when the pipeline's latest load failed, whatever the schedule says;
+   * `loading` when it is behind, or never loaded, and a run is loading it now.
+   */
+  state: z.enum(["fresh", "late", "loading", "never", "unscheduled", "failed"]),
   last_success_at: z.string().nullable(),
   age_seconds: z.number().nullable(),
   expected_after: z.string().nullable(),
   grace_seconds: z.number().nullable(),
   failed_run_id: z.uuid().nullable(),
+  loading_since: z.string().nullable(),
+});
+/** The models after the loads, now, whatever period was asked for. */
+const modelsState = z.object({
+  /**
+   * `failed`: the newest run did not publish its models. `waiting`: something
+   * was rebuilt since, or a rollback ran, and no full build has been published,
+   * so reports still show an earlier one.
+   */
+  state: z.enum(["current", "failed", "waiting"]),
+  broke_at: z.enum(["transform", "publish"]).nullable(),
+  run_id: z.uuid().nullable(),
+  started_at: z.string().nullable(),
 });
 const period = z.object({
   since: z.string(),
@@ -162,6 +186,8 @@ export const sourceCatalog = z.object({
   sources: z.array(source),
   truncated: z.boolean(),
   period: period.optional(),
+  /** Null before the first run; left out when the caller reads no pipeline's history. */
+  models: modelsState.nullable().optional(),
 });
 
 type SourceNode = z.infer<typeof sourceNode>;

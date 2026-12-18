@@ -20667,6 +20667,55 @@
                 "schema": {
                   "additionalProperties": false,
                   "properties": {
+                    "models": {
+                      "anyOf": [
+                        {
+                          "additionalProperties": false,
+                          "properties": {
+                            "broke_at": {
+                              "anyOf": [
+                                {
+                                  "enum": ["transform", "publish"],
+                                  "type": "string"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "run_id": {
+                              "anyOf": [
+                                {
+                                  "format": "uuid",
+                                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                                  "type": "string"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "started_at": {
+                              "type": ["string", "null"]
+                            },
+                            "state": {
+                              "enum": ["current", "failed", "waiting"],
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "state",
+                            "broke_at",
+                            "run_id",
+                            "started_at"
+                          ],
+                          "type": "object"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
                     "period": {
                       "additionalProperties": false,
                       "properties": {
@@ -20811,6 +20860,21 @@
                                 "items": {
                                   "additionalProperties": false,
                                   "properties": {
+                                    "broke_at": {
+                                      "anyOf": [
+                                        {
+                                          "enum": [
+                                            "transform",
+                                            "publish",
+                                            "finish"
+                                          ],
+                                          "type": "string"
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
+                                    },
                                     "duration_ms": {
                                       "anyOf": [
                                         {
@@ -20841,6 +20905,9 @@
                                     "run_id": {
                                       "format": "uuid",
                                       "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                                      "type": "string"
+                                    },
+                                    "run_status": {
                                       "type": "string"
                                     },
                                     "stages": {
@@ -20891,6 +20958,8 @@
                                     "job",
                                     "trigger",
                                     "status",
+                                    "run_status",
+                                    "broke_at",
                                     "started_at",
                                     "finished_at",
                                     "duration_ms",
@@ -20970,10 +21039,14 @@
                               "last_success_at": {
                                 "type": ["string", "null"]
                               },
+                              "loading_since": {
+                                "type": ["string", "null"]
+                              },
                               "state": {
                                 "enum": [
                                   "fresh",
                                   "late",
+                                  "loading",
                                   "never",
                                   "unscheduled",
                                   "failed"
@@ -20987,7 +21060,8 @@
                               "age_seconds",
                               "expected_after",
                               "grace_seconds",
-                              "failed_run_id"
+                              "failed_run_id",
+                              "loading_since"
                             ],
                             "type": "object"
                           },

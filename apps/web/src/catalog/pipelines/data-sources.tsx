@@ -9,13 +9,13 @@ import {
   Loading,
   RefusalState,
 } from "../../shell/states";
-import { readable } from "../../shell/text";
 import { aheadWords, readerZone } from "./period";
 import { sourcesFor, type Sources } from "./queries";
 import { PeriodControl } from "./source-period";
-import { failedAfterLoad, RunList, SourcesPanel } from "./source-runs";
+import { name, RunList, SourcesPanel } from "./source-runs";
 import { nextRun, useScheduleClock } from "./source-schedules";
-import { sourceState, whenWords } from "./source-state";
+import { newestLoad, sourceState, verdict, whenWords } from "./source-state";
+import { count } from "./status";
 import "./pipelines.css";
 
 const route = getRouteApi("/shell/tree/catalog/data-sources");
@@ -23,10 +23,16 @@ const route = getRouteApi("/shell/tree/catalog/data-sources");
 type Source = Sources["sources"][number];
 type Schedule = NonNullable<Source["refresh_schedules"]>[number];
 
+const REFRESH_MS = 300_000;
+
 export default function DataSources() {
   const state = route.useSearch();
   const now = useScheduleClock();
-  const sources = useQuery(sourcesFor(state));
+  // A page left open must not go on saying that all is well.
+  const sources = useQuery({
+    ...sourcesFor(state),
+    refetchInterval: REFRESH_MS,
+  });
   return (
     <>
       <Breadcrumbs trail={[catalogCrumb]} />
@@ -79,57 +85,40 @@ const ICON = { bad: CircleAlert, good: CircleCheck, idle: Clock };
 /** Whether the data can be trusted now, then the last load and the next. */
 function Verdict({ data, now }: { data: Sources; now: number }) {
   const zone = readerZone();
-  const { sources } = data;
-  const states = sources.map((source) => sourceState(source, now, zone));
-  const bad = sources.filter((_, index) => states[index]?.tone === "bad");
-  const loaded = states.filter((entry) => entry.tone === "good").length;
-  const shown = sources.some((source) => source.history_visible);
-  const broken = failedAfterLoad(data, now);
-  const [one] = bad;
-  const tone =
-    bad.length || broken
-      ? "bad"
-      : shown && loaded === sources.length
-        ? "good"
-        : "idle";
-  const words = !shown
-    ? null
-    : bad.length
-      ? one && bad.length === 1
-        ? `${one.label ?? readable(one.name)} needs attention`
-        : `${String(bad.length)} of ${String(sources.length)} sources need attention`
-      : broken
-        ? `The latest run loaded, then failed to ${broken}`
-        : loaded === sources.length
-          ? "All sources are up to date"
-          : loaded === 0
-            ? "Nothing has loaded yet"
-            : `${String(sources.length - loaded)} of ${String(sources.length)} sources have not loaded yet`;
+  const { sources, models } = data;
+  const { tone, words, names } = verdict(data, now, zone, name);
   const Icon = ICON[tone];
-  const lastGood = sources
-    .flatMap((source) =>
-      source.history_visible
-        ? (source.freshness?.last_success_at ??
-          source.execution?.last_success_at ??
-          [])
-        : [],
-    )
-    .sort((left, right) => Date.parse(left) - Date.parse(right))
-    .at(-1);
+  const states = sources.map((source) => sourceState(source, now, zone));
+  const having = (kind: string) =>
+    states.filter((entry) => entry.kind === kind).length;
+  const hidden = having("hidden");
+  const unscheduled = having("unscheduled");
+  const lastLoad = newestLoad(sources);
   const schedules = distinctSchedules(sources);
   const loads = schedules.filter(
     (schedule) => schedule.loads_pipelines !== false,
   );
   const next = nextRun(loads, now);
   const facts = [
+    names === "run" &&
+      models?.started_at &&
+      `Started ${whenWords(models.started_at, now, zone)}`,
     // Beside a source that failed, another one's good load would mislead.
-    !bad.length && lastGood && `Last load ${whenWords(lastGood, now, zone)}`,
+    tone !== "bad" &&
+      lastLoad &&
+      names !== "load" &&
+      `Last load ${whenWords(lastLoad, now, zone)}`,
     next &&
-      `${lastGood || !shown ? "Next" : "First"} load ${whenWords(next, now, zone)}, ${aheadWords(Date.parse(next) - now)}`,
+      `${lastLoad || !words ? "Next" : "First"} load ${whenWords(next, now, zone)}, ${aheadWords(Date.parse(next) - now)}`,
     ...schedules.map(scheduleWords),
     schedules.length === 0 &&
       sources.some((source) => source.refresh_schedules) &&
       "Nothing is scheduled, runs start by hand",
+    // Said where the words above count only some of the sources.
+    words && hidden > 0 && `${count(hidden, "source")} not shown to you`,
+    schedules.length > 0 &&
+      unscheduled > 0 &&
+      `${count(unscheduled, "source")} without a schedule`,
   ].filter((fact) => typeof fact === "string");
   return (
     <section aria-label="Status" className="source-verdict" data-tone={tone}>

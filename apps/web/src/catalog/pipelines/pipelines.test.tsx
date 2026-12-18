@@ -332,13 +332,25 @@ it("leads the data sources with the one that needs attention, then every source 
   expect(text("main")).not.toContain("Pipelines are defined in git");
 });
 
-it("says the data is up to date when every source loaded, and nothing more when none has", async () => {
+it("says the data is up to date when every source is on time, and nothing more when none has loaded", async () => {
+  const onTime: Source = {
+    ...healthy,
+    freshness: {
+      state: "fresh",
+      last_success_at: "2026-11-24T05:01:00Z",
+      age_seconds: 1,
+      expected_after: "2026-11-24T05:00:00Z",
+      grace_seconds: 900,
+      failed_run_id: null,
+      loading_since: null,
+    },
+  };
   const seed = (source: Source) => (client: QueryClient) =>
     client.setQueryData(sourcesQuery.queryKey, {
       truncated: false,
       sources: [source],
     });
-  await openAt("/catalog/data-sources", seed(healthy));
+  await openAt("/catalog/data-sources", seed(onTime));
   expect(text('main section[aria-label="Status"] h2')).toBe(
     "All sources are up to date",
   );

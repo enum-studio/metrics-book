@@ -32,6 +32,9 @@ async function seeded() {
   });
   const runId = randomUUID();
   await fixture.db.query(
+    "update run set job='noop' where job in ('load','chain','transform','publish','rollback')",
+  );
+  await fixture.db.query(
     "insert into run(id,job,trigger,git_sha,status,started_at,finished_at) values($1,'chain','schedule',$2,'passed','2026-12-18T02:00:10Z','2026-12-18T02:10:00Z')",
     [runId, fixture.gitSha],
   );
@@ -76,12 +79,14 @@ it("gives a period's runs and freshness only to a caller who may read a pipeline
       expect(denied.sources[0]?.activity).toBeUndefined();
       expect(denied.sources[0]?.freshness).toBeUndefined();
       expect(denied.sources[0]?.history_visible).toBeFalsy();
+      expect(denied).not.toHaveProperty("models");
       expect(JSON.stringify(denied)).not.toContain(runId);
     }
     expect(asAdmin.sources[0]?.activity?.runs.map((run) => run.run_id)).toEqual(
       [runId],
     );
     expect(asAdmin.sources[0]?.freshness?.last_success_at).toBeTruthy();
+    expect(asAdmin.models?.state).toBe("current");
   } finally {
     await fixture.remove();
     await migrator.query(
@@ -107,6 +112,7 @@ it("gives the anonymous demo no more of a period than it had before", async () =
         expect(entry.activity).toBeUndefined();
         expect(entry.freshness).toBeUndefined();
       }
+      expect(read).not.toHaveProperty("models");
       expect(JSON.stringify(read)).not.toContain(runId);
     }
   } finally {
@@ -141,6 +147,7 @@ it("gives an impersonated admin no run history, as it gives a viewer none", asyn
     expect(read.sources[0]?.activity).toBeUndefined();
     expect(read.sources[0]?.freshness).toBeUndefined();
     expect(read.sources[0]?.history_visible).toBeFalsy();
+    expect(read).not.toHaveProperty("models");
     expect(JSON.stringify(read)).not.toContain(runId);
   } finally {
     await fixture.remove();

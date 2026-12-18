@@ -21,8 +21,8 @@ import {
   zoneName,
 } from "./period";
 import type { Sources, Syncs } from "./queries";
-import { failedAfterLoad, RunList, SourcesPanel } from "./source-runs";
-import { sourceState } from "./source-state";
+import { RunList, SourcesPanel } from "./source-runs";
+import { sourceState, verdict } from "./source-state";
 import { deliveryFailure, loadFailure } from "./status";
 
 vi.mock("./period", async (original) => ({
@@ -67,6 +67,8 @@ const run = (id: string, more: Partial<Run>): Run => ({
   rows_loaded: 10,
   loaded: true,
   partial: false,
+  run_status: more.status ?? "passed",
+  broke_at: null,
   stages: [
     {
       stage: "transform",
@@ -481,6 +483,7 @@ it("writes the moments of a failure or a late load in the reader's zone", () => 
       expected_after: "2026-12-17T02:00:00Z",
       grace_seconds: 900,
       failed_run_id: null,
+      loading_since: null,
     },
   } satisfies Source;
   expect(loadFailure(late)).toBe(
@@ -522,6 +525,7 @@ it("says where each source stands, and what the reader can still trust", () => {
         expected_after: "2026-12-18T02:00:00Z",
         grace_seconds: 900,
         failed_run_id: null,
+        loading_since: null,
         ...more,
       },
     }) as Partial<Source>;
@@ -557,6 +561,25 @@ it("says where each source stands, and what the reader can still trust", () => {
     "Failed 03:00",
     "In Refunds. Holds data from yesterday 03:01",
   ]);
+  // A long load that is still going is no alarm, and says what is there meanwhile.
+  expect(
+    stands(
+      fresh({
+        state: "loading",
+        last_success_at: "2026-12-17T02:01:00Z",
+        loading_since: "2026-12-18T02:00:00Z",
+      }),
+    ),
+  ).toEqual(["idle", "Loading now", "Holds data from yesterday 03:01"]);
+  expect(
+    stands(fresh({ state: "failed", loading_since: "2026-12-18T07:00:00Z" })),
+  ).toEqual(["bad", "Failed", "Loading again. Holds data from 03:01"]);
+  // No schedule: when it loaded, and no judgement.
+  expect(
+    stands(
+      fresh({ state: "unscheduled", last_success_at: "2026-12-17T02:01:00Z" }),
+    ),
+  ).toEqual(["idle", "Yesterday 03:01", null]);
   // Nothing has loaded: no alarm, whatever was planned.
   expect(stands(fresh({ state: "never", last_success_at: null }))).toEqual([
     "idle",
@@ -566,29 +589,176 @@ it("says where each source stands, and what the reader can still trust", () => {
   expect(stands({ history_visible: false })[1]).toBe("Not shown");
 });
 
-it("marks a run whose models failed after a good load as failed, and only on a day that is still open", async () => {
-  const broken = run("9", {
-    stages: [
-      {
-        stage: "transform",
-        status: "failed",
-        started_at: "2026-12-17T02:03:00.000Z",
-        duration_ms: 1000,
-      },
-    ],
-  });
-  const orders = source("Orders", [nightly], [broken], []);
-  const { host, close } = await show([orders], yesterday);
+it("says how a run ended, not only its load: failed models, a stopped runner, one still going", async () => {
+  const runs = [
+    run("1", { run_status: "failed", broke_at: "transform", stages: [] }),
+    run("2", { run_status: "failed", broke_at: "publish" }),
+    run("3", { run_status: "failed", broke_at: "finish" }),
+    run("4", { run_status: "running", stages: [] }),
+  ];
+  const { host, close } = await show(
+    [source("Orders", [nightly], runs, [])],
+    yesterday,
+  );
   try {
-    expect(host.querySelector("[data-run]")?.textContent).toContain(
-      "Failedto transform",
-    );
+    const outcome = (id: string) =>
+      host.querySelector(`[data-run$="${id}"] .run-outcome`)?.textContent;
+    expect(outcome("1")).toBe("Failedto build the models");
+    expect(outcome("2")).toBe("Failedto publish the reports");
+    expect(outcome("3")).toBe("Failedafter publishing");
+    expect(outcome("4")).toBe("Running");
   } finally {
     close();
   }
-  const data = { sources: [orders], period: yesterday, truncated: false };
-  expect(failedAfterLoad(data, Date.parse("2026-12-17T10:00:00Z"))).toBe(
+});
+
+type Freshness = NonNullable<Source["freshness"]>;
+const known = (label: string, state: Freshness["state"] | "hidden"): Source =>
+  state === "hidden"
+    ? { ...source(label, [nightly], [], []), activity: undefined }
+    : {
+        ...source(label, state === "unscheduled" ? [] : [nightly], [], []),
+        history_visible: true,
+        freshness: {
+          state,
+          last_success_at: state === "never" ? null : "2026-12-18T02:01:00Z",
+          age_seconds: 1,
+          expected_after: null,
+          grace_seconds: null,
+          failed_run_id: null,
+          loading_since: state === "loading" ? "2026-12-18T07:00:00Z" : null,
+        },
+      };
+const MODELS = {
+  current: { state: "current", broke_at: null, run_id: null, started_at: null },
+  transform: {
+    state: "failed",
+    broke_at: "transform",
+    run_id: "00000000-0000-4000-8000-000000000001",
+    started_at: "2026-12-18T02:00:10Z",
+  },
+  publish: {
+    state: "failed",
+    broke_at: "publish",
+    run_id: "00000000-0000-4000-8000-000000000001",
+    started_at: "2026-12-18T02:00:10Z",
+  },
+  waiting: {
+    state: "waiting",
+    broke_at: "transform",
+    run_id: "00000000-0000-4000-8000-000000000001",
+    started_at: "2026-12-18T02:00:10Z",
+  },
+} satisfies Record<string, Sources["models"]>;
+
+it.each<
+  [
+    string,
+    Parameters<typeof known>[1][],
+    keyof typeof MODELS,
+    string,
+    string | null,
+  ]
+>([
+  [
+    "all on time",
+    ["fresh", "fresh"],
+    "current",
+    "good",
+    "All sources are up to date",
+  ],
+  ["one failed", ["failed", "fresh"], "current", "bad", "A needs attention"],
+  [
+    "two behind",
+    ["failed", "late", "fresh"],
+    "current",
+    "bad",
+    "2 of 3 sources need attention",
+  ],
+  [
+    "a bad source before failed models",
+    ["late", "fresh"],
     "transform",
-  );
-  expect(failedAfterLoad(data, NOW)).toBeNull();
+    "bad",
+    "A needs attention",
+  ],
+  [
+    "failed models",
+    ["fresh", "fresh"],
+    "transform",
+    "bad",
+    "The latest run failed to build the models",
+  ],
+  [
+    "a failed publish",
+    ["fresh"],
+    "publish",
+    "bad",
+    "The latest run failed to publish the reports",
+  ],
+  [
+    "rebuilt, not published",
+    ["fresh"],
+    "waiting",
+    "idle",
+    "Some reports still show an earlier build",
+  ],
+  ["one loading", ["loading", "fresh"], "current", "idle", "A is loading now"],
+  [
+    "one never loaded",
+    ["never", "fresh"],
+    "current",
+    "idle",
+    "A has not loaded yet",
+  ],
+  [
+    "nothing loaded",
+    ["never", "never"],
+    "current",
+    "idle",
+    "Nothing has loaded yet",
+  ],
+  // Neither a claim about the hidden one nor a claim about all.
+  [
+    "one hidden",
+    ["fresh", "hidden"],
+    "current",
+    "good",
+    "1 source is up to date",
+  ],
+  [
+    "one hidden, one bad",
+    ["hidden", "late"],
+    "current",
+    "bad",
+    "B needs attention",
+  ],
+  ["all hidden", ["hidden"], "current", "idle", null],
+  // Nothing says when it should have loaded, so it is not judged.
+  ["no schedule", ["unscheduled"], "current", "idle", "Last load 03:01"],
+  [
+    "one without a schedule",
+    ["fresh", "fresh", "unscheduled"],
+    "current",
+    "good",
+    "2 sources are up to date",
+  ],
+])("sums up %s", (_, states, models, tone, words) => {
+  const data: Sources = {
+    sources: states.map((state, at) => known("ABC".charAt(at), state)),
+    truncated: false,
+    models: MODELS[models],
+  };
+  const read = (period?: Period) => {
+    const { tone, words } = verdict(
+      { ...data, ...(period && { period }) },
+      NOW,
+      "Europe/Copenhagen",
+      (entry) => entry.label ?? "",
+    );
+    return { tone, words };
+  };
+  expect(read()).toEqual({ tone, words });
+  // Whatever period the page shows.
+  expect(read(yesterday)).toEqual({ tone, words });
 });

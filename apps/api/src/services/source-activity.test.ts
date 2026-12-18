@@ -73,6 +73,10 @@ async function world(now = "2026-12-19T09:00:00Z") {
            'upcoming', '[]'::jsonb, 'daily_minutes', jsonb_build_array($2::int)))) where id = $1`,
       [fixture.id.source, daily],
     );
+  // The state of the models reads every run, so one another file left is set aside.
+  await fixture.db.query(
+    "update run set job='noop' where job in ('load','chain','transform','publish','rollback')",
+  );
   const done = async () => {
     await fixture.remove();
     await migrator.query("delete from audit_event where principal_id = $1", [
@@ -617,6 +621,207 @@ it("misses no planned load before a pipeline's first run, and every one after it
       missed: [1, 1, 1, 0, 1, 1],
     });
   } finally {
+    await done();
+  }
+});
+
+it("keeps the state of the models whatever the period, until a full build is published", async () => {
+  const { fixture, admin, service, run, step, source, schedule, done } =
+    await world();
+  const chain = async (at: string, status: string) => {
+    const id = await run("chain", "schedule", at, status);
+    await step(id, "dlt_pipeline", source, at, "passed");
+    return id;
+  };
+  const built = async (id: string, at: string, status: string, detail = {}) =>
+    step(id, "dbt_build", "dbt build", at, status, null, detail);
+  const models = async () => {
+    const answers = [];
+    for (const query of [
+      {},
+      { day: "2026-12-18" },
+      { since: "2026-12-13", until: "2026-12-19" },
+      { since: "2026-11-20", until: "2026-12-19" },
+    ])
+      answers.push((await service.catalogSources(admin, query)).models);
+    const [first, ...others] = answers;
+    for (const other of others) expect(other).toEqual(first);
+    return first;
+  };
+  try {
+    await schedule(120);
+    expect(await models()).toBeNull();
+    const good = await chain("2026-12-17T02:00:10Z", "passed");
+    await built(good, "2026-12-17T02:03:00Z", "passed");
+    await step(good, "publish", "publish", "2026-12-17T02:05:00Z", "passed");
+    expect(await models()).toMatchObject({ state: "current" });
+
+    // Yesterday the load passed and the models failed: seen from every period.
+    const failed = await chain("2026-12-18T02:00:10Z", "failed");
+    await built(failed, "2026-12-18T02:03:00Z", "failed");
+    expect(await models()).toEqual({
+      state: "failed",
+      broke_at: "transform",
+      run_id: failed,
+      started_at: "2026-12-18T02:00:10.000Z",
+    });
+
+    // A repair of some models, then of all, is not published yet.
+    const some = await run(
+      "transform",
+      "manual",
+      "2026-12-18T08:00:00Z",
+      "passed",
+    );
+    await built(some, "2026-12-18T08:00:00Z", "passed", { selection: ["a+"] });
+    expect(await models()).toMatchObject({ state: "waiting", run_id: failed });
+    const all = await run(
+      "transform",
+      "manual",
+      "2026-12-18T09:00:00Z",
+      "passed",
+    );
+    await built(all, "2026-12-18T09:00:00Z", "passed");
+    expect(await models()).toMatchObject({ state: "waiting", run_id: failed });
+
+    // A publish of its own ends it: no new chain is needed.
+    const publish = await run(
+      "publish",
+      "manual",
+      "2026-12-18T10:00:00Z",
+      "passed",
+    );
+    await step(publish, "publish", "publish", "2026-12-18T10:00:00Z", "passed");
+    expect(await models()).toMatchObject({ state: "current" });
+    await fixture.db.query("delete from run where id=$1", [publish]);
+
+    // So does a rebuild from the rows already loaded.
+    const rebuild = await run(
+      "chain",
+      "manual",
+      "2026-12-18T11:00:00Z",
+      "passed",
+    );
+    await built(rebuild, "2026-12-18T11:00:00Z", "passed");
+    await step(rebuild, "publish", "publish", "2026-12-18T11:05:00Z", "passed");
+    expect(await models()).toMatchObject({ state: "current" });
+  } finally {
+    await done();
+  }
+});
+
+it("reads a chain killed before its models were built as failed, before and after it is marked", async () => {
+  const { fixture, admin, service, run, step, source, schedule, done } =
+    await world();
+  try {
+    await schedule(120);
+    const at = "2026-12-19T02:00:10Z";
+    const killed = await run("chain", "schedule", at, "running");
+    await fixture.db.query("update run set finished_at=null where id=$1", [
+      killed,
+    ]);
+    await step(killed, "dlt_pipeline", source, at, "passed");
+    const read = async () => {
+      const answer = await service.catalogSources(admin, { day: "2026-12-19" });
+      const [entry] = answer.sources[0]?.activity?.runs ?? [];
+      return { models: answer.models, entry };
+    };
+    const dead = {
+      models: { state: "failed", broke_at: "transform", run_id: killed },
+      // Its load of this pipeline passed; the run did not.
+      entry: {
+        status: "passed",
+        run_status: "failed",
+        broke_at: "transform",
+        stages: [],
+      },
+    };
+    // Its runner holds no lock any more, and no later run has marked it yet.
+    expect(await read()).toMatchObject(dead);
+    const runner = await migrator.connect();
+    try {
+      await runner.query(
+        "select pg_advisory_lock(hashtext('metrics_book.run'), hashtext($1::text))",
+        [killed],
+      );
+      // With its runner alive it is still going: no verdict on it.
+      expect(await read()).toMatchObject({
+        models: null,
+        entry: { run_status: "running", broke_at: null },
+      });
+    } finally {
+      await runner.query("select pg_advisory_unlock_all()");
+      runner.release();
+    }
+    await fixture.db.query("update run set status='failed' where id=$1", [
+      killed,
+    ]);
+    expect(await read()).toMatchObject(dead);
+  } finally {
+    await done();
+  }
+});
+
+it("says a load that is still going is loading, not late, and never judges one without a schedule", async () => {
+  const { fixture, admin, service, run, step, source, done } = await world(
+    "2026-12-19T03:30:00Z",
+  );
+  const runner = await migrator.connect();
+  const freshness = async () =>
+    (await service.catalogSources(admin, {})).sources[0]?.freshness;
+  try {
+    const before = await run(
+      "chain",
+      "schedule",
+      "2026-12-18T02:00:10Z",
+      "passed",
+    );
+    await step(
+      before,
+      "dlt_pipeline",
+      source,
+      "2026-12-18T02:00:10Z",
+      "passed",
+    );
+    expect(await freshness()).toMatchObject({
+      state: "unscheduled",
+      last_success_at: "2026-12-18T02:01:10.000Z",
+    });
+    // Every hour, so the grace is 15 minutes, and the load is 90 minutes in.
+    await fixture.db.query(
+      `update catalog_node set attrs = attrs || jsonb_build_object('refresh_schedules', jsonb_build_array(
+         jsonb_build_object('job','chain','cron','0 * * * *','timezone','UTC','example',false,'upcoming','[]'::jsonb,
+           'daily_minutes',(select jsonb_agg(h*60) from generate_series(0,23) h)))) where id=$1`,
+      [fixture.id.source],
+    );
+    expect(await freshness()).toMatchObject({
+      state: "late",
+      loading_since: null,
+    });
+    const at = "2026-12-19T02:00:10Z";
+    const going = await run("chain", "schedule", at, "running");
+    await runner.query(
+      "select pg_advisory_lock(hashtext('metrics_book.run'), hashtext($1::text))",
+      [going],
+    );
+    // It has not begun to load: still late.
+    expect(await freshness()).toMatchObject({ state: "late" });
+    await step(going, "ops", "load_started", at, "passed", null, {
+      sources: [source],
+    });
+    expect(await freshness()).toMatchObject({
+      state: "loading",
+      loading_since: "2026-12-19T02:00:10.000Z",
+    });
+    // Its runner is gone: late again.
+    await runner.query("select pg_advisory_unlock_all()");
+    expect(await freshness()).toMatchObject({
+      state: "late",
+      loading_since: null,
+    });
+  } finally {
+    await runner.query("select pg_advisory_unlock_all()");
+    runner.release();
     await done();
   }
 });

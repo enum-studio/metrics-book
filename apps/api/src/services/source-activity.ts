@@ -1,4 +1,10 @@
 import type { Queryable } from "./freshness.js";
+import {
+  brokeAt,
+  readModelsState,
+  readStages,
+  RUN_STATUS,
+} from "./models-state.js";
 import type { SourceCatalog } from "./pipeline-catalog.js";
 import {
   dayCounts,
@@ -28,16 +34,6 @@ type Row = {
   rows: string | null;
   load_skipped: boolean;
 };
-type StageRow = {
-  run_id: string;
-  kind: "dbt_build" | "publish";
-  status: string;
-  started_at: Date;
-  wall_ms: number;
-  selected: boolean;
-};
-type Source = SourceCatalog["sources"][number];
-type Run = NonNullable<Source["activity"]>["runs"][number];
 
 /**
  * What ran in the period, per pipeline: its load of each run, the run's
@@ -51,6 +47,9 @@ type Run = NonNullable<Source["activity"]>["runs"][number];
  * the first run that ever reached it on. A
  * run that reached none at all (skipped in the queue, or failed before its
  * first load) is listed and counted in `without_load`.
+ *
+ * The state of the models is set on the answer whatever the period, for a caller
+ * who may read the history of at least one pipeline.
  *
  * Answers the start of the oldest run read when the period holds more than
  * `limit`, so the counts cover only what came after it; null when they cover
@@ -86,7 +85,8 @@ export async function addSourceActivity(
         exists (select 1 from run_step k where k.run_id=r.id and k.kind='ops'
           and k.name='load' and k.detail @> '{"skip_load":true}'::jsonb) as load_skipped
        from catalog_node n
-       join run r on r.job in ('load','chain') and r.started_at >= $4 and r.started_at < $5
+       join (select r.id, r.job, r.trigger, r.started_at, r.finished_at, ${RUN_STATUS} as status
+               from run r where r.job in ('load','chain') and r.started_at >= $4 and r.started_at < $5) r on true
        left join lateral (
          select s.status, s.wall_ms from run_step s
           where s.run_id=r.id and s.kind='dlt_pipeline' and s.name=n.name
@@ -119,56 +119,52 @@ export async function addSourceActivity(
         )
       : [],
   );
-  const stages = await db.query<StageRow>(
-    `select run_id, kind, status, started_at, wall_ms, detail ? 'selection' as selected
-       from run_step
-      where run_id=any($1::uuid[]) and kind in ('dbt_build','publish') order by id`,
-    [[...listed]],
-  );
-  const stagesOfRun = new Map<string, Run["stages"]>();
-  const partialRuns = new Set<string>();
-  for (const step of stages.rows) {
-    if (step.kind === "dbt_build" && step.selected)
-      partialRuns.add(step.run_id);
-    const stage = step.kind === "dbt_build" ? "transform" : "publish";
-    const entry = stagesOfRun.get(step.run_id) ?? [];
-    const same = entry.find((item) => item.stage === stage);
-    if (same) {
-      same.duration_ms += step.wall_ms;
-      if (step.status === "failed") same.status = "failed";
-    } else
-      entry.push({
-        stage,
-        status: step.status,
-        started_at: step.started_at.toISOString(),
-        duration_ms: step.wall_ms,
-      });
-    stagesOfRun.set(step.run_id, entry);
-  }
+  const stages = await readStages(db, [...listed]);
   const lastGood = await db.query<{
     id: string;
     finished_at: string | null;
     latest_status: string | null;
     latest_run_id: string | null;
     first_run: Date | null;
+    loading_since: Date | null;
   }>(
-    `select n.id, to_char(max(s.started_at + s.wall_ms * interval '1 millisecond') at time zone 'UTC',
+    // A pipeline with runs before the period counts its planned loads from the
+    // period's start, so its whole history is not read for the first one.
+    `select n.id, to_char(good.finished_at at time zone 'UTC',
               'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') as finished_at,
-            max(l.status) as latest_status, max(l.run_id::text) as latest_run_id,
-            min(f.started_at) as first_run
+            latest.status as latest_status, latest.run_id as latest_run_id,
+            case when exists (
+              select 1 from run_step x join run xr on xr.id=x.run_id
+               where x.kind='dlt_pipeline' and x.name=n.name and xr.job in ('load','chain')
+                 and xr.started_at < $3) then $3
+            else (
+              select min(xr.started_at) from run_step x join run xr on xr.id=x.run_id
+               where x.kind='dlt_pipeline' and x.name=n.name and xr.job in ('load','chain'))
+            end as first_run,
+            loading.started_at as loading_since
        from catalog_node n
-       left join run_step s on s.kind='dlt_pipeline' and s.name=n.name and s.status='passed'
+       left join lateral (
+         select s.started_at + s.wall_ms * interval '1 millisecond' as finished_at
+           from run_step s join run sr on sr.id=s.run_id
+          where s.kind='dlt_pipeline' and s.name=n.name and s.status='passed' and sr.job in ('load','chain')
+          order by s.started_at desc, s.id desc limit 1) good on true
        left join lateral (
          select x.status, x.run_id from run_step x join run xr on xr.id=x.run_id
           where x.kind='dlt_pipeline' and x.name=n.name and xr.job in ('load','chain')
-          order by x.started_at desc, x.id desc limit 1) l on true
+          order by x.started_at desc, x.id desc limit 1) latest on true
        left join lateral (
-         select min(xr.started_at) as started_at from run_step x join run xr on xr.id=x.run_id
-          where x.kind='dlt_pipeline' and x.name=n.name and xr.job in ('load','chain')) f on true
-      ${visible} group by n.id`,
-    visibleArguments.slice(0, 2),
+         select r.started_at from run r
+           join run_step begun on begun.run_id=r.id and begun.kind='ops' and begun.name='load_started'
+            and begun.detail->'sources' ? n.name
+          where r.job in ('load','chain') and r.status='running' and ${RUN_STATUS}='running'
+            and not exists (select 1 from run_step done where done.kind='dlt_pipeline'
+              and done.name=n.name and done.run_id=r.id)
+          order by r.started_at desc limit 1) loading on true
+      ${visible}`,
+    [...visibleArguments.slice(0, 2), new Date(period.since)],
   );
   const good = new Map(lastGood.rows.map((row) => [row.id, row]));
+  if (good.size) answer.models = await readModelsState(db);
   for (const [id, source] of sources) {
     if (!good.has(id)) continue;
     const schedules = (source.refresh_schedules ?? []) as Schedule[];
@@ -194,19 +190,30 @@ export async function addSourceActivity(
     );
     const shown = period.days.length === 1 ? rows.slice(0, RUNS_LISTED) : [];
     source.activity = {
-      runs: shown.map((row) => ({
-        run_id: row.run_id,
-        job: row.job,
-        trigger: row.trigger,
-        status: row.load_status ?? row.run_status,
-        started_at: row.started_at.toISOString(),
-        finished_at: row.finished_at?.toISOString() ?? null,
-        duration_ms: row.load_ms,
-        rows_loaded: Number(row.rows ?? 0),
-        loaded: row.load_status !== null,
-        partial: partialRuns.has(row.run_id),
-        stages: stagesOfRun.get(row.run_id) ?? [],
-      })),
+      runs: shown.map((row) => {
+        const ran = {
+          run_id: row.run_id,
+          job: row.job,
+          status: row.run_status,
+          started_at: row.started_at.toISOString(),
+          ...(stages.get(row.run_id) ?? { stages: [], partial: false }),
+        };
+        return {
+          run_id: row.run_id,
+          job: row.job,
+          trigger: row.trigger,
+          status: row.load_status ?? row.run_status,
+          run_status: row.run_status,
+          broke_at: row.load_status === "failed" ? null : brokeAt(ran),
+          started_at: ran.started_at,
+          finished_at: row.finished_at?.toISOString() ?? null,
+          duration_ms: row.load_ms,
+          rows_loaded: Number(row.rows ?? 0),
+          loaded: row.load_status !== null,
+          partial: ran.partial,
+          stages: ran.stages,
+        };
+      }),
       runs_truncated: period.days.length === 1 && rows.length > RUNS_LISTED,
       days,
       planned,
@@ -225,6 +232,7 @@ export async function addSourceActivity(
       last?.latest_status && last.latest_run_id
         ? { status: last.latest_status, run_id: last.latest_run_id }
         : null,
+      last?.loading_since?.toISOString() ?? null,
     );
   }
   return countsSince;

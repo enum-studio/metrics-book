@@ -42,14 +42,18 @@ def list_sources(
     first and UTC second), per-day counts including planned loads that did not
     happen, from its first run on (`activity.days`), and `freshness`: `failed`
     when its latest load failed, `late` when nothing loaded since the schedule
-    asked, else `fresh`.
+    asked, `loading` when a run is loading it late, `unscheduled` when nothing
+    plans it, else `fresh`. `models` says the same of what was built from the
+    loads, whatever the period: `failed`, `waiting` while reports still show an
+    earlier build, or `current`.
     The runs themselves (`activity.runs`, with trigger, stages, `loaded` and
-    `partial`) come back for one day only. A run started by hand has trigger
-    `manual`; one with `loaded: false` loaded no source. A run counts only for
-    the sources it reached. `period.counts_since` is null when the counts cover
-    every run; a busier period counts only the runs after it. With no period it
-    reads today. A bad period is refused with the field and a value that
-    passes.
+    `partial`) come back for one day only. `run_status` is the whole run's
+    outcome and `broke_at` how far a failed one got. A run started by hand has
+    trigger `manual`; one with `loaded: false` loaded no source. A run counts
+    only for the sources it reached. `period.counts_since` is null when the
+    counts cover every run; a busier period counts only the runs after it. With
+    no period it reads today. A bad period is refused with the field and a value
+    that passes.
 
     Example: mb source list --day 2026-12-17 --tz Europe/Copenhagen --json
     """

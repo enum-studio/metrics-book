@@ -395,7 +395,7 @@ export function describeSchedule(
 }
 
 export type Freshness = {
-  state: "fresh" | "late" | "never" | "unscheduled" | "failed";
+  state: "fresh" | "late" | "loading" | "never" | "unscheduled" | "failed";
   last_success_at: string | null;
   age_seconds: number | null;
   /** The planned load the newest good load should have reached. */
@@ -404,6 +404,8 @@ export type Freshness = {
   grace_seconds: number | null;
   /** The run whose load of this pipeline failed last, while that is its latest. */
   failed_run_id: string | null;
+  /** When the run that is loading the pipeline now started. */
+  loading_since: string | null;
 };
 
 /** The grace for a planned load whose nearest planned times are known. */
@@ -435,6 +437,7 @@ export function freshnessOf(
   lastSuccess: string | null,
   now: number,
   latest: { status: string; run_id: string } | null = null,
+  loadingSince: string | null = null,
 ): Freshness {
   const age =
     lastSuccess === null
@@ -446,12 +449,14 @@ export function freshnessOf(
     expected_after: null,
     grace_seconds: null,
     failed_run_id: null,
+    loading_since: loadingSince,
   };
   // A load that failed is the news, whatever the schedule says: Late is for a
   // pipeline nothing loaded.
   if (latest?.status === "failed")
     return { ...base, state: "failed", failed_run_id: latest.run_id };
-  if (lastSuccess === null) return { ...base, state: "never" };
+  if (lastSuccess === null)
+    return { ...base, state: loadingSince ? "loading" : "never" };
   const loads = (schedules ?? []).filter(
     (schedule) => !schedule.example && loadsPipelines(schedule.job),
   );
@@ -467,7 +472,7 @@ export function freshnessOf(
   const late = now > newest + grace && Date.parse(lastSuccess) < newest;
   return {
     ...base,
-    state: late ? "late" : "fresh",
+    state: !late ? "fresh" : loadingSince ? "loading" : "late",
     expected_after: new Date(newest).toISOString(),
     grace_seconds: Math.round(grace / 1000),
   };

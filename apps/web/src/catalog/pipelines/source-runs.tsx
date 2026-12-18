@@ -14,7 +14,7 @@ import {
 } from "./period";
 import type { Sources } from "./queries";
 import { plannedWithin } from "./source-schedules";
-import { latestFailed, sourceState } from "./source-state";
+import { sourceState } from "./source-state";
 import { count, StatusPill } from "./status";
 
 type Source = Sources["sources"][number];
@@ -32,7 +32,7 @@ const TRIGGER = {
 } as Record<string, string>;
 const triggerWords = (trigger: string) => TRIGGER[trigger] ?? readable(trigger);
 
-const name = (source: Source) => source.label ?? readable(source.name);
+export const name = (source: Source) => source.label ?? readable(source.name);
 const detailLink = (source: Source, failed: boolean) =>
   ({
     to: "/catalog/data-sources/$source",
@@ -57,6 +57,13 @@ const MARKS = {
   planned: "Planned",
 } as const;
 type Mark = keyof typeof MARKS;
+
+/** Where a run broke after its load, as the api tells it. */
+const BROKE = {
+  transform: "to build the models",
+  publish: "to publish the reports",
+  finish: "after publishing",
+};
 
 const runEnd = (run: PeriodRun) =>
   Date.parse(run.started_at) +
@@ -129,7 +136,6 @@ function placedOn(
         const mark = runMark(run);
         const stages = new Set<string>(run.stages.map(({ stage }) => stage));
         if (run.loaded) stages.add("load");
-        const broke = run.stages.find(({ status }) => status === "failed");
         return {
           key: run.run_id,
           mark,
@@ -139,7 +145,7 @@ function placedOn(
             clocks(at),
             MARKS[mark].toLowerCase(),
             stages.size > 0 && stageWords(stages).toLowerCase(),
-            broke && `failed to ${broke.stage}`,
+            run.broke_at && `failed ${BROKE[run.broke_at]}`,
             run.partial && "only some models",
             triggerWords(run.trigger).toLowerCase(),
             runEnd(run) > at && `took ${lengthWords(runEnd(run) - at)}`,
@@ -437,9 +443,7 @@ export function SourcesPanel({ data, now }: { data: Sources; now: number }) {
                   stands.tone === "bad"
                     ? {
                         tab: "history",
-                        ...(latestFailed(source) && {
-                          only: "failed",
-                        }),
+                        ...(stands.kind === "failed" && { only: "failed" }),
                       }
                     : {}
                 }
@@ -509,8 +513,8 @@ type RunGroup = {
   started_at: string;
   took: number;
   stages: Set<string>;
-  /** The stage after the load that failed, if one did. */
-  broke: string | null;
+  status: string;
+  broke: PeriodRun["broke_at"];
   partial: boolean;
   outcomes: { source: Source; status: string; loaded: boolean }[];
 };
@@ -528,6 +532,7 @@ function groupRuns(sources: readonly Source[], day: Day): RunGroup[] {
         started_at: run.started_at,
         took: 0,
         stages: new Set<string>(),
+        status: run.run_status,
         broke: null,
         partial: false,
         outcomes: [],
@@ -535,10 +540,8 @@ function groupRuns(sources: readonly Source[], day: Day): RunGroup[] {
       group.took = Math.max(group.took, runEnd(run) - at);
       if (run.loaded) group.stages.add("load");
       if (run.partial) group.partial = true;
-      for (const { stage, status } of run.stages) {
-        group.stages.add(stage);
-        if (status === "failed" && stage !== "load") group.broke = stage;
-      }
+      for (const { stage } of run.stages) group.stages.add(stage);
+      group.broke ??= run.broke_at;
       group.outcomes.push({ source, status: run.status, loaded: run.loaded });
       groups.set(run.run_id, group);
     }
@@ -547,38 +550,25 @@ function groupRuns(sources: readonly Source[], day: Day): RunGroup[] {
   );
 }
 
-/**
- * The stage that failed in the newest run to get past its load, when the
- * page looks at today: the sources are fresh, but the marts are not.
- */
-export function failedAfterLoad(data: Sources, now: number): string | null {
-  const day = data.period?.days.at(-1);
-  if (!day || now < Date.parse(day.start) || now >= Date.parse(day.end))
-    return null;
-  return (
-    groupRuns(data.sources, day).find(
-      ({ stages }) => stages.has("transform") || stages.has("publish"),
-    )?.broke ?? null
-  );
-}
-
 const RUN_LIST_LIMIT = 100;
 
 function RunRow({ run, zone }: { run: RunGroup; zone: string }) {
   const failing = run.outcomes.filter(({ status }) => status === "failed");
   const status =
-    failing.length || run.broke
+    failing.length || run.status === "failed"
       ? "failed"
-      : run.outcomes.every((outcome) => outcome.status === "skipped")
-        ? "skipped"
-        : "passed";
+      : run.status === "running"
+        ? "running"
+        : run.outcomes.every((outcome) => outcome.status === "skipped")
+          ? "skipped"
+          : "passed";
   // A run that failed before its first load failed in no source.
   const failedIn = failing.filter(({ loaded }) => loaded);
   const target = failing[0]?.source ?? run.outcomes[0]?.source;
   if (!target) return null;
   const where = failedIn.length
     ? `in ${failedIn.map(({ source }) => name(source)).join(", ")}`
-    : run.broke && `to ${run.broke}`;
+    : run.broke && BROKE[run.broke];
   return (
     <LinkCard as="li" className="run-row" data-run={run.id}>
       <Link
