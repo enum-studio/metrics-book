@@ -1,7 +1,6 @@
 import { act } from "react";
 import { afterEach, expect, it, vi } from "vitest";
 import {
-  answer,
   asked,
   button,
   chip,
@@ -18,13 +17,18 @@ import {
 import { forgetChanges } from "./narrowing";
 import { close } from "./test-open";
 
+// The fixture imports the app, which imports this client: it is loaded at the
+// first request, or the mock and the fixture would wait for each other.
 vi.mock("../api/client", async (importOriginal) => {
   type ClientModule = typeof import("../api/client");
   const original = await importOriginal<ClientModule>();
-  const { answer: served } = await import("./narrowed-filters.fixture");
   return {
     ...original,
-    api: original.createApi({ baseUrl: "http://api.test", fetch: served }),
+    api: original.createApi({
+      baseUrl: "http://api.test",
+      fetch: async (request) =>
+        (await import("./narrowed-filters.fixture")).answer(request),
+    }),
   };
 });
 
@@ -38,7 +42,6 @@ const status = () =>
   popover()?.querySelector("[role=status]")?.textContent ?? "";
 
 it("reads nothing about narrowing on a page load or a link, though a value does not fit", async () => {
-  expect(answer).toBeDefined();
   const { router } = await openClasses("?category=Pools&subcategory=Pilates");
   expect(asked).toEqual({ lists: [], datasets: 0 });
   expect(chip("subcategory").textContent).not.toContain("no match");

@@ -15,13 +15,18 @@ import {
 import { forgetChanges } from "./narrowing";
 import { close } from "./test-open";
 
+// The fixture imports the app, which imports this client: it is loaded at the
+// first request, or the mock and the fixture would wait for each other.
 vi.mock("../api/client", async (importOriginal) => {
   type ClientModule = typeof import("../api/client");
   const original = await importOriginal<ClientModule>();
-  const { answer } = await import("./narrowed-filters.fixture");
   return {
     ...original,
-    api: original.createApi({ baseUrl: "http://api.test", fetch: answer }),
+    api: original.createApi({
+      baseUrl: "http://api.test",
+      fetch: async (request) =>
+        (await import("./narrowed-filters.fixture")).answer(request),
+    }),
   };
 });
 
