@@ -36,6 +36,19 @@ vi.mock("./personal-alert-data", async (importOriginal) => {
     removePersonalAlert: vi.fn(),
   };
 });
+// The app's client has no host, and a request needs one before any answer
+// below can see it.
+type Client = typeof import("../api/client");
+vi.mock("../api/client", async (original) => {
+  const module = await original<Client>();
+  return {
+    ...module,
+    api: module.createApi({
+      baseUrl: "http://api.test",
+      fetch: (request) => globalThis.fetch(request),
+    }),
+  };
+});
 vi.mock("../shell/nav", async (importOriginal) => ({
   ...(await importOriginal<typeof shellNavigation>()),
   SideNav: () => null,
@@ -385,8 +398,7 @@ it("creates a personal alert from a metric link, beside its preview", async () =
     rule: { ...SPLIT_PREVIEW.rule, kind: "draft" },
   };
   const traffic = answering((request) =>
-    new URL(request.url, "http://localhost").pathname ===
-    "/api/v1/alerts/preview"
+    new URL(request.url).pathname === "/api/v1/alerts/preview"
       ? Response.json(draftPreview)
       : undefined,
   );
@@ -416,9 +428,7 @@ it("creates a personal alert from a metric link, beside its preview", async () =
     );
   });
   const asked = traffic.requests.find(
-    (request) =>
-      new URL(request.url, "http://localhost").pathname ===
-      "/api/v1/alerts/preview",
+    (request) => new URL(request.url).pathname === "/api/v1/alerts/preview",
   );
   expect(await asked?.json()).toEqual({
     draft: {
@@ -530,7 +540,7 @@ it("saves a team edit with its revision and keeps its metric fixed", async () =>
   });
   traffic.done();
   const patch = traffic.requests.find((request) => request.method === "PATCH");
-  expect(new URL(patch?.url ?? "http://x", "http://localhost").pathname).toBe(
+  expect(new URL(patch?.url ?? "http://x").pathname).toBe(
     `/api/v1/teams/finance/alerts/${TEAM_ALERT.id}`,
   );
   expect(await patch?.json()).toEqual({
@@ -588,15 +598,14 @@ it("mutes a team alert for this person alone and says so", async () => {
     await vi.waitFor(() => {
       expect(
         traffic.requests.map(
-          (request) =>
-            `${request.method} ${new URL(request.url, "http://localhost").pathname}`,
+          (request) => `${request.method} ${new URL(request.url).pathname}`,
         ),
       ).toContain(`PUT /api/v1/me/team-alerts/${TEAM_ALERT.id}/mute`);
     });
   });
   traffic.done();
   const mute = traffic.requests.find((request) => request.method === "PUT");
-  expect(new URL(mute?.url ?? "http://x", "http://localhost").pathname).toBe(
+  expect(new URL(mute?.url ?? "http://x").pathname).toBe(
     `/api/v1/me/team-alerts/${TEAM_ALERT.id}/mute`,
   );
   expect(await mute?.json()).toEqual({ muted: true });
