@@ -194,8 +194,8 @@
   }
 }
 
-/* The freshness pill: when the inputs last loaded and the date the numbers
-   run through. Behind turns it to the warning role, with an icon and words. */
+/* The freshness chip: a clock, or a warning and "Behind" while an input is
+   late, in the warning role. Hover and focus say it in full (.fresh-tip). */
 .fresh {
   display: inline-flex;
   align-items: center;
@@ -239,17 +239,26 @@
   text-overflow: ellipsis;
 }
 
-.fresh-thru {
-  color: var(--mb-ink-muted);
+/* A tip takes no focus and no click: it only says what the chip means. */
+.fresh-tip {
+  inline-size: max-content;
+  max-inline-size: min(22rem, calc(100vw - var(--space-6)));
+  padding: var(--space-2) calc(var(--space-1) * 2.5);
+  font-size: var(--type-meta);
+  pointer-events: none;
+}
+
+.fresh-tip[data-fresh="behind"] {
+  border-color: color-mix(in srgb, var(--mb-warning) 35%, var(--mb-border));
+}
+
+.fresh-said {
+  color: var(--mb-ink);
 }
 
 .fresh[data-fresh="behind"] {
   border-color: color-mix(in srgb, var(--mb-warning) 35%, var(--mb-border));
   background: var(--mb-warning-soft);
-  color: var(--mb-warning);
-}
-
-.fresh[data-fresh="behind"] .fresh-thru {
   color: var(--mb-warning);
 }
 

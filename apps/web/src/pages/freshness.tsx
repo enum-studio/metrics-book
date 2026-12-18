@@ -1,8 +1,9 @@
 import { KindLink } from "../shell/ui";
 import { Link } from "@tanstack/react-router";
 import { Clock3, TriangleAlert } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
-import { Popover } from "../shell/popover";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+import { Popover, placeUnder } from "../shell/popover";
 import { utcDateTime } from "../shell/dates";
 import type { Page } from "./data";
 import "./views.css";
@@ -99,9 +100,10 @@ function useMinuteClock(): number {
 }
 
 /**
- * The page's data trust at a glance: when its inputs last loaded and the date
- * its numbers run through. An input that is behind turns it to the warning
- * role, with an icon and words. It opens a list of every input.
+ * The page's data trust as a small chip: a warning with "Behind" when an input
+ * has not loaded on time, a quiet clock otherwise. Hovering or focusing it
+ * says in full what it means, as a tip that takes no focus; pressing or
+ * tapping opens the list of every input.
  */
 export function FreshnessPill({
   freshness,
@@ -109,12 +111,43 @@ export function FreshnessPill({
   freshness: Page["data_freshness"];
 }) {
   const anchor = useRef<HTMLButtonElement>(null);
+  const tip = useRef<HTMLDivElement>(null);
+  const tipId = useId();
   const [open, setOpen] = useState(false);
+  // Hover and keyboard focus each hold the tip; it shows while either does.
+  const [hovered, setHovered] = useState(false);
+  const [focused, setFocused] = useState(false);
+  const [dismissed, setDismissed] = useState(false);
+  /** A press is about to focus the chip; its click answers it, so no tip. */
+  const pressing = useRef(false);
+  /** The list just closed and gave the chip its focus back: no tip for that. */
+  const returned = useRef(false);
   const now = useMinuteClock();
+  const showTip = (hovered || focused) && !open && !dismissed;
+  useLayoutEffect(() => {
+    if (showTip && tip.current !== null)
+      placeUnder(tip.current, anchor.current);
+  }, [showTip]);
+  useEffect(() => {
+    if (!showTip) return;
+    const follow = () => {
+      if (tip.current !== null) placeUnder(tip.current, anchor.current);
+    };
+    window.addEventListener("scroll", follow, true);
+    window.addEventListener("resize", follow);
+    return () => {
+      window.removeEventListener("scroll", follow, true);
+      window.removeEventListener("resize", follow);
+    };
+  }, [showTip]);
   if (freshness === undefined || freshness.inputs.length === 0) return null;
   const summary = freshnessSummary(freshness, now);
   const late = summary.behind.length > 0;
   const Icon = late ? TriangleAlert : Clock3;
+  const said =
+    summary.through === null
+      ? summary.text
+      : `${summary.text} · through ${shortDate.format(new Date(summary.through))}`;
   return (
     <>
       <button
@@ -124,34 +157,73 @@ export function FreshnessPill({
         data-fresh={late ? "behind" : summary.partial ? "partial" : "fresh"}
         aria-haspopup="dialog"
         aria-expanded={open}
-        title={
-          summary.loaded === null
-            ? undefined
-            : `Oldest ${summary.partial ? "known " : ""}input load ${utcDateTime(summary.loaded)}`
-        }
+        aria-label={said}
+        aria-describedby={showTip ? tipId : undefined}
         onClick={() => {
           setOpen(!open);
         }}
+        onPointerEnter={(event) => {
+          // A finger's tap is the click; only a mouse or pen hovers.
+          if (event.pointerType === "touch") return;
+          setDismissed(false);
+          setHovered(true);
+        }}
+        onPointerLeave={() => {
+          setHovered(false);
+        }}
+        onPointerDown={() => {
+          pressing.current = true;
+        }}
+        onFocus={() => {
+          const pressed = pressing.current || returned.current;
+          pressing.current = false;
+          returned.current = false;
+          if (pressed) return;
+          setDismissed(false);
+          setFocused(true);
+        }}
+        onBlur={() => {
+          setFocused(false);
+        }}
+        onKeyDown={(event) => {
+          if (event.key === "Escape" && showTip) {
+            event.stopPropagation();
+            setDismissed(true);
+          }
+        }}
       >
         <Icon size={16} aria-hidden="true" />
-        <span className="fresh-text">{summary.text}</span>
-        {summary.through !== null && (
-          <span className="fresh-thru">
-            through{" "}
-            <time dateTime={summary.through}>
-              {shortDate.format(new Date(summary.through))}
-            </time>
-          </span>
-        )}
+        {late && <span className="fresh-text">Behind</span>}
       </button>
+      {showTip &&
+        createPortal(
+          <div
+            ref={tip}
+            id={tipId}
+            role="tooltip"
+            className="pop fresh-tip"
+            data-fresh={late ? "behind" : "fresh"}
+          >
+            {said}
+          </div>,
+          document.body,
+        )}
       <Popover
         anchor={anchor}
         open={open}
         title="Data freshness"
         onClose={() => {
+          returned.current = true;
           setOpen(false);
         }}
       >
+        <p className="pop-note fresh-said">{said}</p>
+        {summary.loaded !== null && (
+          <p className="pop-note">
+            Oldest {summary.partial ? "known " : ""}input load{" "}
+            <time dateTime={summary.loaded}>{utcDateTime(summary.loaded)}</time>
+          </p>
+        )}
         {freshness.inputs.map((input) => (
           <KindLink
             key={input.node_id}

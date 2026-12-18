@@ -177,7 +177,7 @@ function KindChip(props: ResourceRef & { kind: UsageKind }) {
         }}
       >
         <Icon size={14} aria-hidden="true" />
-        {text}
+        <span className="u-text">{text}</span>
       </button>
       <Popover
         anchor={anchor}

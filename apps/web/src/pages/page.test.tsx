@@ -30,7 +30,7 @@ it("says a missing or hidden page was not found, with a way on, not a reload", a
   );
 });
 
-it("puts dashboard filters before the title, actions and named sections", async () => {
+it("puts dashboard filters, with the page's actions on their row, before the title and named sections", async () => {
   await openAt("/pages/sales/overview", (client) => {
     client.setQueryData(pageQuery(PAGE.path).queryKey, {
       ...PAGE,
@@ -50,11 +50,80 @@ it("puts dashboard filters before the title, actions and named sections", async 
     ),
   ).toEqual([
     "Filters",
-    "Sales overview",
     "Download PDF",
+    "Sales overview",
     "Trend",
     "Questions",
   ]);
+});
+
+it("keeps Save, usage, alert and export at the end of the filters' row, and none of them under the heading", async () => {
+  await openAt("/pages/sales/overview", (client) => {
+    client.setQueryData(pageQuery(PAGE.path).queryKey, {
+      ...PAGE,
+      exports: ["pdf"],
+      data_freshness: {
+        complete: true,
+        transformed_at: null,
+        inputs: [
+          {
+            node_id: "dlt_source:shop.orders",
+            label: "Orders",
+            loaded_at: "2026-11-24T10:00:00Z",
+            source_updated_at: "2026-11-24T09:30:00Z",
+            behind: true,
+          },
+        ],
+      },
+    });
+  });
+  const bar = document.querySelector("fieldset");
+  const end = bar?.querySelector("[data-filter-end]");
+  // The filters come first on the row; its end holds freshness, then the actions.
+  expect(bar?.firstElementChild?.tagName).toBe("LEGEND");
+  expect(end).toBe(bar?.lastElementChild);
+  expect(
+    [...(end?.children ?? [])].map((each) => each.className.split(" ")[0]),
+  ).toEqual(["fresh", "filter-actions"]);
+  const actions = end?.querySelector(".filter-actions");
+  expect(actions?.querySelector("[data-export-menu]")).not.toBeNull();
+  expect(actions?.querySelector("[data-metric-alert-action]")).not.toBeNull();
+  expect(actions?.querySelector("[data-resource-meta]")).not.toBeNull();
+  // The heading's own row has no buttons left: one row, not two.
+  const head = document.querySelector("[data-dashboard-heading]");
+  expect(head?.querySelector("button, .page-actions")).toBeNull();
+});
+
+it("draws a dashboard with no filters as a row of its actions alone", async () => {
+  await openAt("/pages/sales/overview", (client) => {
+    client.setQueryData(pageQuery(PAGE.path).queryKey, {
+      ...PAGE,
+      filters: [],
+      exports: ["pdf"],
+    });
+  });
+  const bar = document.querySelector("fieldset");
+  expect(
+    bar?.querySelector(".filter-actions [data-export-menu]"),
+  ).not.toBeNull();
+  expect(bar?.querySelector(".chip")).toBeNull();
+});
+
+it("keeps an ordinary page's buttons beside its title", async () => {
+  await openAt("/pages/guides/how", (client) => {
+    client.setQueryData(pageQuery("guides/how").queryKey, {
+      ...PAGE,
+      path: "guides/how",
+      title: "How it works",
+      kind: "guide",
+      filters: [],
+      exports: ["pdf"],
+    });
+  });
+  expect(document.querySelector(".filter-actions")).toBeNull();
+  expect(
+    document.querySelector("header [data-export-menu], .page-actions"),
+  ).not.toBeNull();
 });
 
 const APP: Page = {
@@ -72,6 +141,9 @@ it("puts everything of an app's page in one bar over it", async () => {
   const bar = document.querySelector(".fill-page > .fill-bar");
   for (const each of ["h1", "fieldset", "[data-export-menu]"])
     expect(bar?.querySelector(each)).not.toBeNull();
+  // The bar is the app's own: its buttons stay beside its title.
+  expect(bar?.querySelector("fieldset [data-export-menu]")).toBeNull();
+  expect(document.querySelector(".filter-actions")).toBeNull();
   expect(
     bar?.nextElementSibling?.querySelectorAll("[data-block]"),
   ).toHaveLength(1);

@@ -57,15 +57,15 @@ it("reads elapsed time in words", () => {
   expect(ago("2026-11-21T10:00:00Z", now)).toBe("3 days ago");
 });
 
-it("shows when the inputs last loaded and the date the numbers run through, in the filter bar", async () => {
+it("is a small chip in the filter bar: a clock with no words while nothing is late", async () => {
   await openWith({ complete: true, transformed_at: null, inputs: [ORDERS] });
   const found = pill();
   expect(found?.closest("fieldset")).not.toBeNull();
   expect(found?.dataset.fresh).toBe("fresh");
-  expect(found?.textContent).toBe("Updated 2 h agothrough 24 Nov");
+  expect(found?.textContent).toBe("");
   expect(found?.querySelector("svg")).not.toBeNull();
-  expect(found?.querySelector("time")?.getAttribute("datetime")).toBe(
-    ORDERS.source_updated_at,
+  expect(found?.getAttribute("aria-label")).toBe(
+    "Updated 2 h ago · through 24 Nov",
   );
   expect(found?.getAttribute("aria-haspopup")).toBe("dialog");
 });
@@ -77,11 +77,9 @@ it("turns to the warning role and says which input is behind, not by colour alon
     inputs: [ORDERS, ADS],
   });
   expect(pill()?.dataset.fresh).toBe("behind");
-  expect(pill()?.querySelector(".fresh-text")?.textContent).toBe(
-    "Meta ads spend is behind",
-  );
-  expect(pill()?.querySelector(".fresh-thru")?.textContent).toBe(
-    "through 22 Nov",
+  expect(pill()?.textContent).toBe("Behind");
+  expect(pill()?.getAttribute("aria-label")).toBe(
+    "Meta ads spend is behind · through 22 Nov",
   );
   expect(pill()?.querySelector("svg")).not.toBeNull();
 });
@@ -95,8 +93,9 @@ it("counts the inputs behind when there are several", async () => {
       { ...ADS, node_id: "dlt_source:google_ads", label: "Google" },
     ],
   });
-  expect(pill()?.querySelector(".fresh-text")?.textContent).toBe(
-    "2 inputs are behind",
+  expect(pill()?.textContent).toBe("Behind");
+  expect(pill()?.getAttribute("aria-label")).toBe(
+    "2 inputs are behind · through 22 Nov",
   );
 });
 
@@ -108,6 +107,12 @@ it("lists each input with its last load, marking the ones behind", async () => {
   });
   const panel = openList();
   expect(panel.textContent).toContain("Data freshness");
+  expect(panel.querySelector(".fresh-said")?.textContent).toBe(
+    "Meta ads spend is behind · through 22 Nov",
+  );
+  expect(panel.textContent).toContain(
+    "Oldest input load 22 Nov 2026, 06:12 UTC",
+  );
   expect(rows(panel)).toEqual([
     {
       text: "Shopify ordersLoaded 24 Nov, 10:00",
@@ -145,8 +150,8 @@ it("says honestly when freshness is incomplete", async () => {
     ],
   });
   expect(pill()?.dataset.fresh).toBe("partial");
-  expect(pill()?.querySelector(".fresh-text")?.textContent).toBe(
-    "Known inputs updated 2 h ago",
+  expect(pill()?.getAttribute("aria-label")).toBe(
+    "Known inputs updated 2 h ago · through 24 Nov",
   );
   const panel = openList();
   expect(rows(panel).map((each) => each.text)).toEqual([
@@ -165,7 +170,7 @@ it("says the load time is unknown when no input has a load record", async () => 
     transformed_at: null,
     inputs: [{ ...ORDERS, loaded_at: null, source_updated_at: null }],
   });
-  expect(pill()?.textContent).toBe("Load time unknown");
+  expect(pill()?.getAttribute("aria-label")).toBe("Load time unknown");
 });
 
 it.each([
@@ -200,12 +205,9 @@ it("runs Updated from the oldest load and through from it when one input has no 
     ],
   });
   expect(pill()?.dataset.fresh).toBe("fresh");
-  expect(pill()?.querySelector(".fresh-text")?.textContent).toBe(
-    "Updated 4 h ago",
+  expect(pill()?.getAttribute("aria-label")).toBe(
+    "Updated 4 h ago · through 24 Nov",
   );
-  const thru = pill()?.querySelector("time");
-  expect(thru?.getAttribute("datetime")).toBe("2026-11-24T08:00:00Z");
-  expect(thru?.textContent).toBe("24 Nov");
 });
 
 it("re-reads the elapsed time each minute while mounted and stops on unmount", async () => {
@@ -223,11 +225,76 @@ it("re-reads the elapsed time each minute while mounted and stops on unmount", a
     inputs: [{ ...ORDERS, loaded_at: "2026-11-24T11:30:00Z" }],
   });
   expect(set).toHaveBeenCalledWith(expect.any(Function), 60_000);
-  const text = () => pill()?.querySelector(".fresh-text")?.textContent;
-  expect(text()).toBe("Updated 30 min ago");
+  const text = () => pill()?.getAttribute("aria-label");
+  expect(text()).toBe("Updated 30 min ago · through 24 Nov");
   vi.setSystemTime(new Date("2026-11-24T12:20:00Z"));
   act(() => tick?.());
-  expect(text()).toBe("Updated 50 min ago");
+  expect(text()).toBe("Updated 50 min ago · through 24 Nov");
   close();
   expect(clear).toHaveBeenCalledWith(77);
+});
+
+const tip = () => document.querySelector<HTMLElement>("[role=tooltip]");
+const pointer = (type: string, pointerType = "mouse") => {
+  act(() => {
+    pill()?.dispatchEvent(
+      new PointerEvent(type, { bubbles: true, pointerType }),
+    );
+  });
+};
+const LATE = {
+  complete: true,
+  transformed_at: null,
+  inputs: [ORDERS, ADS],
+};
+
+it("says it in full as a tip on hover, and takes it back when the pointer leaves", async () => {
+  await openWith(LATE);
+  expect(tip()).toBeNull();
+  pointer("pointerover");
+  expect(tip()?.textContent).toBe("Meta ads spend is behind · through 22 Nov");
+  expect(tip()?.id).toBe(pill()?.getAttribute("aria-describedby"));
+  // It takes no focus and no click, so it never covers what is under it.
+  expect(document.activeElement).not.toBe(tip());
+  pointer("pointerout");
+  expect(tip()).toBeNull();
+  expect(pill()?.hasAttribute("aria-describedby")).toBe(false);
+});
+
+it("leaves a finger's touch to the click: it shows no tip, and the tap opens the list", async () => {
+  await openWith(LATE);
+  pointer("pointerover", "touch");
+  expect(tip()).toBeNull();
+  const panel = openList();
+  expect(panel.querySelector(".fresh-said")?.textContent).toBe(
+    "Meta ads spend is behind · through 22 Nov",
+  );
+});
+
+it("shows the tip when the keyboard focuses the chip, and Escape puts it away", async () => {
+  await openWith(LATE);
+  act(() => pill()?.focus());
+  expect(tip()?.textContent).toBe("Meta ads spend is behind · through 22 Nov");
+  act(() => {
+    pill()?.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
+    );
+  });
+  expect(tip()).toBeNull();
+  act(() => pill()?.blur());
+  act(() => pill()?.focus());
+  expect(tip()).not.toBeNull();
+  act(() => pill()?.blur());
+  expect(tip()).toBeNull();
+});
+
+it("shows no tip for a press, and none while the list is open", async () => {
+  await openWith(LATE);
+  pointer("pointerover");
+  expect(tip()).not.toBeNull();
+  pointer("pointerdown");
+  act(() => pill()?.focus());
+  openList();
+  expect(tip()).toBeNull();
+  expect(pill()?.getAttribute("aria-expanded")).toBe("true");
 });
