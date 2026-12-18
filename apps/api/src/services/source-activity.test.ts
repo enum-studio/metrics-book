@@ -227,7 +227,7 @@ it("reads a day's runs, their stages and the schedule's misses, and says when a 
 
 it("does not read a run that loaded nothing as a load, and marks a partial one", async () => {
   const { admin, service, run, step, source, resource, schedule, done } =
-    await world();
+    await world("2026-12-18T12:00:00Z");
   try {
     await schedule(120);
     // The 02:00 chain loaded 40 rows, then built only a selection.

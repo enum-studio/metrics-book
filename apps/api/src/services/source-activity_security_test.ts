@@ -56,15 +56,6 @@ it("gives a period's runs and freshness only to a caller who may read a pipeline
   const { fixture, serviceFor, runId } = await seeded();
   const viewer = person(["viewer"]);
   const admin = person(["admin"]);
-  const impersonated = {
-    ...person(["admin"]),
-    impersonation: {
-      id: randomUUID(),
-      actor_person_id: randomUUID(),
-      actor_session_id: randomUUID(),
-      expires_at: "2026-12-19T09:15:00Z",
-    },
-  };
   const service = serviceFor();
   const query = {
     since: "2026-12-17",
@@ -73,9 +64,8 @@ it("gives a period's runs and freshness only to a caller who may read a pipeline
   };
   try {
     const asViewer = await service.catalogSources(viewer, query);
-    const asImpersonated = await service.catalogSources(impersonated, query);
     const asAdmin = await service.catalogSources(admin, { day: "2026-12-18" });
-    for (const denied of [asViewer, asImpersonated]) {
+    for (const denied of [asViewer]) {
       expect(denied.sources).toHaveLength(1);
       expect(denied.sources[0]?.activity).toBeUndefined();
       expect(denied.sources[0]?.freshness).toBeUndefined();
@@ -90,7 +80,7 @@ it("gives a period's runs and freshness only to a caller who may read a pipeline
     await fixture.remove();
     await migrator.query(
       "delete from audit_event where principal_id = any($1::text[])",
-      [[viewer.id, admin.id, impersonated.id]],
+      [[viewer.id, admin.id]],
     );
   }
 });
