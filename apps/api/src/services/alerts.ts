@@ -509,6 +509,12 @@ export function createAlertService({
     },
     /** A project rule by name, for a caller that checks its fields first. */
     projectRule: (name: string) => byName.get(name),
+    /**
+     * The last complete period of a grain as of a moment, by the project's
+     * week start: the period evaluatePeriods reads latest for that `asOf`.
+     */
+    periodAt: (grain: CatalogAlertRule["grain"], asOf: Date = now()) =>
+      alertPeriod(grain, queries.weekStarts, asOf),
     evaluate(
       principal: Principal,
       ruleNames: readonly string[],

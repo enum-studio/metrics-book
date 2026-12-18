@@ -460,7 +460,10 @@ def preview_text(data: JsonValue) -> str:
 
 
 @app.command("preview")
-@refusing("alerts preview", (codes.USAGE, *codes.REMOTE_CODES))
+@refusing(
+    "alerts preview",
+    (codes.USAGE, codes.ALERTS_INVALID_PERIOD, *codes.REMOTE_CODES),
+)
 def preview_alert(
     target: Annotated[
         str | None,
@@ -512,6 +515,13 @@ def preview_alert(
         int,
         typer.Option(min=1, max=12, help="How many complete periods back, 1 to 12."),
     ] = 6,
+    period: Annotated[
+        str | None,
+        typer.Option(
+            help="The first day (YYYY-MM-DD) of the latest period to read, as an "
+            "alert's notification names it. Defaults to the latest complete one."
+        ),
+    ] = None,
     url: UrlOption = None,
     json_output: JsonOption = False,
 ) -> None:
@@ -526,8 +536,11 @@ def preview_alert(
     Example: mb alerts preview net_sales_down --json
     A draft: mb alerts preview --metric shop.net_sales --below 1000 --by orders.channel
     A saved alert: mb alerts preview <id> (personal) or mb alerts preview <id> --team
+    What a notification saw: mb alerts preview net_sales_down --period 2026-11-02
     """
     body: JsonObject = {"periods": periods}
+    if period is not None:
+        body["period"] = period
     if metric is not None:
         if target is not None or team:
             usage(

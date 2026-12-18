@@ -4809,6 +4809,7 @@
               "alerts.no_change",
               "goals.direction_without_sort",
               "goals.invalid_period",
+              "alerts.invalid_period",
               "goals.plan_unavailable",
               "goals.split_not_offered",
               "goals.too_many_queries",
@@ -12830,6 +12831,11 @@
                     },
                     "required": ["metric", "when", "grain"],
                     "type": "object"
+                  },
+                  "period": {
+                    "format": "date",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$",
+                    "type": "string"
                   },
                   "periods": {
                     "default": 6,
