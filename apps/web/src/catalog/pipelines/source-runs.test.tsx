@@ -15,12 +15,14 @@ const search = (value: object) =>
 import {
   ageWords,
   lengthWords,
+  momentWords,
   periodRequest,
   periodWords,
   zoneName,
 } from "./period";
-import type { Sources } from "./queries";
+import type { Sources, Syncs } from "./queries";
 import { RefreshesCard } from "./source-runs";
+import { behindWords, deliveryFailure, loadFailure } from "./status";
 
 vi.mock("./period", async (original) => ({
   ...(await original<typeof import("./period")>()),
@@ -158,6 +160,7 @@ const yesterday: Period = {
   until: "2026-12-17T23:00:00.000Z",
   tz: "Europe/Copenhagen",
   generated_at: "2026-12-18T08:00:00.000Z",
+  counts_since: null,
   days: [
     day("2026-12-17", "2026-12-16T23:00:00.000Z", "2026-12-17T23:00:00.000Z"),
   ],
@@ -218,7 +221,7 @@ it("draws what ran by stage, the failed run as a way in, and a planned run nobod
     expect(track?.querySelector(".refresh-run-manual")).not.toBeNull();
     expect(track?.querySelectorAll(".refresh-missed")).toHaveLength(1);
     expect(track?.getAttribute("aria-label")).toBe(
-      "Orders: 2 runs, 1 failed, 1 planned run without a run",
+      "Orders: 2 runs, 1 failed, 1 planned load did not happen",
     );
     // The same runs as a list, one row each, in the reader's time.
     const rows = [...host.querySelectorAll("tbody tr")].map(
@@ -428,4 +431,99 @@ it("draws no load bar for a run that loaded nothing, marks a partial one, and na
   } finally {
     close();
   }
+});
+
+it("shows a run that failed before its first load as failed in no pipeline, and says from when counts are complete", async () => {
+  const early = run("6", {
+    status: "failed",
+    trigger: "manual",
+    loaded: false,
+    duration_ms: null,
+    rows_loaded: 0,
+    stages: [],
+  });
+  const sources = ["Orders", "Stock"].map((label) => {
+    const built = source(
+      label,
+      [],
+      [early],
+      [counts("2026-12-17", { planned: 0 })],
+    );
+    if (built.activity)
+      Object.assign(built.activity, {
+        run_count: 0,
+        failed: 0,
+        without_load: 1,
+      });
+    return built;
+  });
+  const { host, close } = await show(
+    <RefreshesCard
+      sources={sources}
+      period={{ ...yesterday, counts_since: "2026-12-17T02:00:10.000Z" }}
+      state={{ period: "yesterday" }}
+    />,
+    "2026-12-18T08:00:00Z",
+  );
+  try {
+    const rows = [...host.querySelectorAll("tbody tr")].map(
+      (row) => row.textContent,
+    );
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toContain("Failed");
+    expect(rows[0]).not.toContain("in Orders");
+    expect(host.textContent).not.toContain("Nothing ran");
+    expect(host.textContent).toContain(
+      "The counts cover what ran after 17 Dec 2026, 03:00 CET.",
+    );
+  } finally {
+    close();
+  }
+});
+
+it("writes the moments of a failure or a late load in the reader's zone", () => {
+  const late = {
+    ...source("Orders", [nightly], [], []),
+    execution: {
+      latest_status: "failed",
+      last_success_at: "2026-12-16T02:01:00Z",
+    },
+    recent_runs: [
+      {
+        run_id: "00000000-0000-4000-8000-000000000007",
+        started_at: "2026-12-16T23:30:00Z",
+        status: "failed",
+        duration_ms: 1,
+        loaded_rows: null,
+        resource_count: 0,
+        steps: [],
+      },
+    ],
+    freshness: {
+      state: "late",
+      last_success_at: "2026-12-16T02:01:00Z",
+      age_seconds: 1,
+      expected_after: "2026-12-17T02:00:00Z",
+      grace_seconds: 900,
+      failed_run_id: null,
+    },
+  } satisfies Source;
+  expect(loadFailure(late)).toBe(
+    "The load at 17 Dec 2026, 00:30 CET failed. The raw tables hold what the load at 16 Dec 2026, 03:01 CET brought.",
+  );
+  expect(behindWords(late)).toBe(
+    "A load was planned for 17 Dec 2026, 03:00 CET. The raw tables hold what the load at 16 Dec 2026, 03:01 CET brought.",
+  );
+  expect(
+    deliveryFailure({
+      destination: "salesforce",
+      execution: {
+        latest_status: "failed",
+        last_success_at: "2026-07-01T10:00:00Z",
+      },
+    } as Syncs["syncs"][number]),
+  ).toContain("the delivery at 1 Jul 2026, 12:00 CEST sent");
+  expect(momentWords("2026-12-17T02:00:00Z", "UTC")).toBe(
+    "17 Dec 2026, 02:00 UTC",
+  );
 });

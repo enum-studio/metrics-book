@@ -1,8 +1,8 @@
 import { CircleCheck, CircleX, TriangleAlert } from "lucide-react";
 import type { ReactNode } from "react";
-import { utcDateTime } from "../../shell/dates";
 import { readable } from "../../shell/text";
 import { executionStatus } from "./execution";
+import { momentWords, readerZone } from "./period";
 import type { Sources, Syncs } from "./queries";
 
 type Source = Sources["sources"][number];
@@ -13,6 +13,8 @@ const words = new Intl.ListFormat("en-GB", {
   style: "long",
   type: "conjunction",
 });
+
+const readerMoment = (value: string) => momentWords(value, readerZone());
 
 /** A run's state as a word with its icon, so colour never carries it alone. */
 export function StatusPill({
@@ -84,14 +86,14 @@ export function loadFailure(source: Source): string {
   const steps = run?.status === "failed" ? failedSteps(run) : [];
   const failed =
     run?.status === "failed"
-      ? `The load at ${utcDateTime(run.started_at)} failed${
+      ? `The load at ${readerMoment(run.started_at)} failed${
           steps.length ? ` in ${words.format(steps)}` : ""
         }.`
       : "The latest load failed.";
   const lastGood = source.execution?.last_success_at;
   return `${failed} ${
     lastGood
-      ? `The raw tables hold what the load at ${utcDateTime(lastGood)} brought.`
+      ? `The raw tables hold what the load at ${readerMoment(lastGood)} brought.`
       : "No load has succeeded yet."
   }`;
 }
@@ -103,7 +105,7 @@ export function deliveryFailure(sync: Sync): string {
     sync.destination ? readable(sync.destination) : "the destination"
   } did not get this run's rows. ${
     lastGood
-      ? `It holds what the delivery at ${utcDateTime(lastGood)} sent.`
+      ? `It holds what the delivery at ${readerMoment(lastGood)} sent.`
       : "No delivery has succeeded yet."
   }`;
 }
@@ -140,11 +142,11 @@ export function behindWords(source: Source): string {
   const lastGood = fresh?.last_success_at;
   return `${
     expected
-      ? `A load was planned for ${utcDateTime(expected)}.`
+      ? `A load was planned for ${readerMoment(expected)}.`
       : "A load was planned."
   } ${
     lastGood
-      ? `The raw tables hold what the load at ${utcDateTime(lastGood)} brought.`
+      ? `The raw tables hold what the load at ${readerMoment(lastGood)} brought.`
       : "No load has succeeded yet."
   }`;
 }

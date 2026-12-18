@@ -20670,6 +20670,9 @@
                     "period": {
                       "additionalProperties": false,
                       "properties": {
+                        "counts_since": {
+                          "type": ["string", "null"]
+                        },
                         "days": {
                           "items": {
                             "additionalProperties": false,
@@ -20707,6 +20710,7 @@
                         "until",
                         "tz",
                         "generated_at",
+                        "counts_since",
                         "days"
                       ],
                       "type": "object"
