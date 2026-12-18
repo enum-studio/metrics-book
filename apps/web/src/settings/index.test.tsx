@@ -143,10 +143,12 @@ it.each([
     Array.from(
       main?.querySelectorAll('button:not(:disabled):not([role="tab"])') ?? [],
     )
-      // A copy button puts text for an agent on the clipboard, and a tab
-      // shows another part of the page; neither changes anything.
+      // A copy button puts text for an agent on the clipboard, a hint shows
+      // what a heading means and a tab shows another part of the page; none
+      // changes anything.
       .filter(
-        (button) => !button.getAttribute("aria-label")?.startsWith("Copy"),
+        (button) =>
+          !/^(?:Copy|About )/u.test(button.getAttribute("aria-label") ?? ""),
       )
       .map((button) => button.textContent.trim())
       .filter(
