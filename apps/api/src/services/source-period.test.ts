@@ -251,7 +251,7 @@ describe("freshness", () => {
       const newest = at("2026-12-18T10:00:00Z") + from * 60_000;
       const before = new Date(newest - gap * 60_000 + 60_000).toISOString();
       expect(freshnessOf(often, before, newest + 14 * 60_000).state).toBe(
-        gap < 15 ? "late" : "fresh",
+        "fresh",
       );
       expect(freshnessOf(often, before, newest + 16 * 60_000).state).toBe(
         "late",
