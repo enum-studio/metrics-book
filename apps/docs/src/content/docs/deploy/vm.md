@@ -370,6 +370,22 @@ Check the result: **Admin > Ops** shows server load and no Monitoring row under 
 The first restore test runs by itself at 03:00 UTC on the 1st of the month; an operator runs `mb ops restore-test` to have one sooner.
 After deployment follow [read-only verification](/docs/deploy/#changes-after-the-first-deployment), using `--first-deploy` only the first time.
 
+## Alert preview allowance
+
+The Alert rules screen previews each listed alert over its last periods, and
+those previews count against an allowance of their own, so a person's own
+queries are never starved. Only a person in the browser draws on it. An API
+key, a service account, `mb` and MCP pay every preview from their ordinary
+query limit, 60 queries a minute.
+
+The allowance is a multiple of that query limit:
+`MB_ALERT_PREVIEW_QUERY_MULTIPLE`, default 8 (480 queries a minute), from 1 to
+16. The operator owns it. Set it on the api service in your Compose override
+and recreate the api; a value outside the bounds refuses startup. Lower it
+when anfra is busy with previews, raise it when a team watches many change
+alerts. A preview that does not fit is refused whole with `rate_limited`,
+before it reads anything.
+
 ## Public sample demo
 
 Follow the [public demo runbook](https://github.com/enum-studio/metrics-book/blob/main/docs/operations/public-demo.md).

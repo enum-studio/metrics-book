@@ -8,6 +8,7 @@ import { accessWith, projectWith } from "../test/access.js";
 import {
   loadConfig,
   readAnfraUrl,
+  readAlertPreviewMultiple,
   readAnonymousReadBudget,
   readCerbosUrl,
   readDatabaseUrl,
@@ -63,6 +64,20 @@ describe("loadConfig", () => {
     expect(() =>
       readAnonymousReadBudget({ MB_DEMO_QUERIES_PER_MINUTE: "301" }),
     ).toThrow("MB_DEMO_QUERIES_PER_MINUTE");
+  });
+
+  it("reads the alert preview allowance as a bounded multiple of the query limit", () => {
+    expect(readAlertPreviewMultiple({})).toBe(8);
+    expect(loadConfig(VALID).alertPreviewMultiple).toBe(8);
+    expect(
+      readAlertPreviewMultiple({ MB_ALERT_PREVIEW_QUERY_MULTIPLE: "2" }),
+    ).toBe(2);
+    for (const value of ["", "0", "-1", "1.5", "17"])
+      expect(() =>
+        readAlertPreviewMultiple({ MB_ALERT_PREVIEW_QUERY_MULTIPLE: value }),
+      ).toThrow(
+        "MB_ALERT_PREVIEW_QUERY_MULTIPLE must be an integer from 1 to 16",
+      );
   });
 
   it("defaults the anonymous disk to root and accepts another location", () => {
