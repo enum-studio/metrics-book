@@ -144,6 +144,8 @@ top:
 body:
   scroll: page
 below: [questions]
+tablet:
+  top_bar: [actions.save]
 phone:
   top:
     - row: controls
@@ -155,17 +157,46 @@ phone:
     - row: tabs
       start: [tabs]
   parts:
-    actions: {labels: icons, usage: hidden}
+    actions: {labels: icons, counts: hidden}
 ```
 
-A page says only which:
+`top_bar` is the one place outside the page: below 1024 the shell's top bar
+already carries the page's Save (`saved/save-button.tsx`), and the layout says so
+instead of the code. It takes `actions.save` and nothing else.
+
+A page says which, or takes the project's default:
 
 ```yaml
 # pages/sales/overview.yml
 page: Sales overview
-layout: compact      # leave it out for `standard`
+layout: compact      # leave it out for the default
 sections: [...]
 ```
+
+#### Which layout a page gets
+
+Fifty pages should not each say `layout: compact`. A page's layout is the first
+of these that names one:
+
+1. the page's own `layout`;
+2. the `layout` of the menu group in `shell.yml` that lists the page, or its
+   parent for a sub page;
+3. `layout` at the top of `shell.yml`, the project's default;
+4. the core's `standard`.
+
+```yaml
+# shell.yml
+layout: compact
+groups:
+  - title: Maps
+    layout: fill
+    pages: [stores/map, stores/footfall]
+```
+
+A page that two groups list with different layouts is refused
+(`layouts.group_conflict`, naming both groups and the fix: a `layout` on the
+page). `mb page list --json` gives each page's `layout` and `layout_from`:
+`page`, `group:<title>`, `shell` or `core`.
 
 Why this shape:
 
@@ -190,6 +221,15 @@ Why this shape:
   `parts` merges one part at a time, so what a width says is all there is to read.
   Finer steps stay inside a part, such as the comparison dates in the period chip
   from 1280, because they are about the part's own room.
+- **The widths are the window's, not the page's own.** Every other width rule of
+  the app reads the window: blocks stack and tables turn to cards below 1024, the
+  menu folds and the page's title moves into the top bar. If the layout read the
+  page's width, a window of 1100 with the menu open would draw a tablet's rows
+  over a desktop's grid of blocks. A layout's rows hold little that the menu's
+  220 pixels can crowd, and the `middle` group already moves to its own line
+  when it does not fit. This stops being right when the core moves its block and
+  table rules to the page's width: then the layout moves with them, in one
+  release.
 - **The web app picks the arrangement for the width it has.** One hook reads which
   of the three widths the window is in, and the page draws that width's rows.
   Parts are the existing components, so the blocks are never drawn twice, keep
@@ -202,7 +242,11 @@ Why this shape:
   exception (L4). A part with nothing to show takes no room, as today.
 - **`extends`, one level.** A project layout that differs from `standard` by one
   row writes that row. A layout extends one that extends nothing, so an agent
-  reads at most two files to know a page.
+  reads at most two files to know a page. The two files merge key by key before
+  the widths are worked out: `top`, `body`, `below`, `top_bar` and each width's
+  own keys come from the child where it sets them, and `parts` merges one part
+  at a time. So a child that writes only a desktop `top` keeps its parent's
+  `tablet` and `phone` changes, and `mb layouts show` prints the result.
 
 ### L2. Inside the body: columns, then today's grid
 
@@ -337,7 +381,8 @@ since the file is new.
 | Nothing that hides or covers: `display: none`, `visibility`, `opacity`, `filter`, `clip-path`, `mask`, `transform`, `position` other than `relative`, `z-index`, `overflow`, `block-size`, `max-block-size`, `content`, `pointer-events` | `styles.hides` |
 | No `@import`, `@font-face`, `@layer`, `@scope`, `@namespace`, `@property`, and no `url()` at all | `styles.import` |
 | `@media` only for `print` and the core's widths: `(width < 640px)`, `(width < 1024px)`, `(width >= 1024px)`; `@supports` and `@container` are refused | `styles.media` |
-| A `class:` in a page, section, block or layout names a class the file defines | `styles.class_unknown`, with the nearest name |
+| A `class:` in a page, section, block or layout names a class the file defines, or one of the kit's classes for a box: `mb-card`, `mb-panel`, `mb-bar`, `mb-plain` | `styles.class_unknown`, with the nearest name |
+| A rule that sets both `color` and `background-color`, or one of them on an element a class of the file also colours, is measured in the project's palette, light and dark, at 4.5:1 | `styles.contrast`, with the text role that passes |
 | At most `max_bytes` (default 64 KiB, from 8 to 256 KiB) | `styles.too_large` |
 
 A class the file defines and nothing uses is the warning `styles.class_unused`.
@@ -402,6 +447,22 @@ of renames, with its test. A name that goes away with no replacement fails
 `mb check` after the upgrade with `styles.name_retired`, naming the version that
 removed it and what to use instead.
 
+#### The kit's boxes
+
+A `class:` may also name one of four kit classes, so a layout needs no
+stylesheet for the common cases: `mb-card` (a block's surface, border and
+corners), `mb-panel` (the one grey, no border), `mb-bar` (a toolbar's surface and
+the rule under it, which the fill layout uses) and `mb-plain` (no surface at
+all). `mb-bar` and `mb-plain` are new in the kit, drawn from what `fill-page.css`
+and `dashboard.css` draw today.
+
+#### What `docs/design/brand.md` says then
+
+Its "left out on purpose" list keeps custom script and drops custom CSS, with a
+pointer here: a project's own CSS lives in `styles.css` alone, under these rules,
+and never in the brand. The brand stays settings, since a colour, a font or a
+radius is one value for every page.
+
 #### Why no token recipe beside it
 
 An earlier draft let a project name token recipes in YAML for the core to compile.
@@ -422,9 +483,38 @@ part also takes `class:`.
 | `filters` | the chips, `+ Filter`, Clear or Reset filters | `order: period_first \| as_listed`; `name_when_stuck: true \| false` |
 | `views` | the reader's saved views, Save view | none |
 | `freshness` | how fresh the page's inputs are | `size: pill \| chip` (`chip` once #761 lands) |
-| `actions` | Save, how many read it, Set up alert, Export and Present; Add to your space where the body is one block | `labels: words \| icons \| auto` (`auto`: words from 1536); `usage: shown \| hidden` |
+| `actions` | the page's buttons: its members below | `labels: words \| icons \| auto` (`auto`: words from 1536); `counts: shown \| hidden` |
 | `questions` | the page's questions | placed in `below`, or left out: then a sheet opened from the actions |
 | `sections` | the body | placed by `body`, never in a row |
+
+#### The actions are bricks
+
+Martin's asks this week moved single buttons, and more will come. So a row places
+either the group, `actions`, or any of its members:
+
+| Member | What |
+|---|---|
+| `actions.save` | Save, which files the page in the reader's folders |
+| `actions.usage` | how many read the page, and how many questions it has |
+| `actions.alert` | Set up alert |
+| `actions.export` | Export and Present |
+| `actions.space` | Add to your space, on a body of one block |
+
+Each member is placed exactly once at every width. `actions` places every member
+not placed elsewhere at that width, so `start: [title, actions.save]` with
+`end: [actions]` moves Save beside the title and keeps the rest where they were.
+A member placed twice, or `actions` placed with every member already placed, is
+`layouts.part_twice`. A member with nothing to show takes no room, as Add to your
+space does on a page of many blocks. The group's options apply to every member.
+
+**Counts may hide; controls may not.** `counts: hidden` takes the usage member's
+two counts off at a width, as a phone does today: they are figures about the
+page, and the page reads the same without them. Every control (Save, Set up
+alert, Export, Add to your space, the filters, the tabs) stays reachable.
+
+The first build slice draws the group from data; the members follow in the
+slice after it. The format allows them from the start, so no layout file
+changes when they arrive.
 
 A row has its own options: `sticky: false | true`, `scroll: wrap | sideways` (the
 phone's strip), and `class`. Only one row sticks.
@@ -469,8 +559,9 @@ data, as now.
   repeat the same CSS across block scripts.
 - **HTML reports** keep their own CSS, as now.
 - **Phones and tablets** get the layout's `phone` and `tablet` arrangements and
-  the stylesheet's width rules. Below 1024 a table is still cards and the page's
-  title still sits in the top bar; those are the shell's and the table's rules.
+  the stylesheet's width rules. Below 1024 a table is still cards and the shell's
+  top bar still names the section; those are the shell's and the table's rules.
+  What the top bar carries for the page is the layout's `top_bar`.
 
 ### L6. The agent's interface
 
@@ -484,7 +575,7 @@ Files are the interface; commands are a faster way to read and write them.
 | `mb layouts preview NAME --png DIR [--theme light\|dark]` | wireframes at 1920, 1280, 768 and 375 from the files alone, each part a labelled box in the project's colours: four PNGs an agent reads in a second, with no stack |
 | `mb styles --json` | each class the stylesheet defines, where it is used, and the `styles.overrides_kit` notes |
 | `mb help styles` | the rules of L3 and the contract names at the pinned core version |
-| `mb page list --json` | gains each page's `layout` |
+| `mb page list --json` | gains each page's `layout` and `layout_from` (`page`, `group:<title>`, `shell` or `core`) |
 
 A class's look is proved on a real render: the dev stack, as `mb help preview`
 says (`mb dev up`, then every touched screen at the four widths, light and dark).
@@ -504,6 +595,8 @@ says (`mb dev up`, then every touched screen at the four widths, light and dark)
 | `layouts.extends` | `extends` that names nothing, or a layout that extends another | the core layout to extend |
 | `layouts.column_unknown` | a section's `in` that the page's layout has no column for | the columns it has |
 | `layouts.span` | columns whose spans are not 6 together | spans that are |
+| `layouts.group_conflict` | a page that two menu groups list with different layouts | a `layout` on the page |
+| `layouts.top_bar` | `top_bar` at the desktop, or holding anything but `actions.save` | the row to place it in |
 | `layouts.limit` | more than a limit (L7) allows | the setting that raises it, within its bound |
 | `pages.fill_layout` (exists) | a page whose layout scrolls the block and does not hold one block that can fill | now names the layout |
 
@@ -589,16 +682,18 @@ a contract name of L3 changes, `mb upgrade` rewrites it (L3).
 
 ### 1. Today's standard page
 
-The core's `standard`, as in L1. Filters first, then the title with the actions,
-then the tabs; on a phone the actions turn to icons. No stylesheet.
+The core's `standard`, as in L1, as `main` draws it before #761. Filters first,
+then the title with the actions, then the tabs. Below 1024 Save stands in the
+shell's top bar; on a phone the other actions are icons on the title's line. No
+stylesheet.
 
 ```
 1280                                                     375
 +-------------------------------------------------------+ +----------------------+
+|                                                       | | = Metrics Book  Save | <- shell top bar
 | [Last 30 days] [vs last year] [Market] +Filter  Fresh | | [30 days][vs LY][Mar>| <- sideways
-| Sales overview (?)              Save  Alert  Export   | | Sales overview (?) * |
-| Overview | By country | By channel                    | |              Al Ex   |
-| ----------------------------------------------------- | | Overview | By countr |
+| Sales overview (?)              Save  Alert  Export   | | Sales overview  Al Ex|
+| Overview | By country | By channel                    | | Overview | By countr |
 | [tile] [tile] [tile] [tile]                           | | [tile]               |
 | [trend                          ] [table             ]| | [tile] [tile]        |
 | Questions                                             | | [trend]              |
@@ -637,7 +732,8 @@ tablet:
       scroll: sideways
       start: [filters, views, freshness]
   parts:
-    actions: {labels: icons, usage: hidden}
+    actions: {labels: icons, counts: hidden}
+  top_bar: [actions.save]
 ```
 
 ```yaml
@@ -655,20 +751,23 @@ No `below`: the questions open in a sheet from the actions.
 ```
 1280                                                     375
 +-------------------------------------------------------+ +----------------------+
-| Store map | Footfall [Period][Market]    Save Export | | Store map      Sv Ex |
+| Store map | Footfall [Period][Market]    Save Export | | = Metrics Book  Save |
+|                                                       | | Store map      Al Ex |
 |-------------------------------------------------------| | Map | Footfall       |
 |                                  | Stores      Search | | [Period][Market] >   |
 |            street map            | Baixa       1,240  | |----------------------|
 |                                  | Belem         980  | |      street map      |
-|                                  | ...                | |                      |
-|                                  |                    | |  [list sheet  ^]     |
+|                                  | ...                | |  [list sheet  ^]     |
 +-------------------------------------------------------+ +----------------------+
 ```
 
 ### 3. A compact header: title and tabs on one row, actions in the filter row
 
 What #761 and the shorter header would have been, as a project's files: the
-layout moves the parts, and one class gives the controls row a quiet ground.
+layout moves the parts, and one class gives the controls row a quiet ground. As
+#761 draws it, below 1024 the tabs take the line under the title and Save stays
+in the shell's top bar (from `standard`); on a phone the chips scroll sideways
+and the other actions stay at the row's end.
 
 ```yaml
 # layouts/compact.yml
@@ -685,17 +784,30 @@ top:
 parts:
   freshness: {size: chip}
   actions: {labels: auto}
-phone:
+tablet:
   top:
+    - row: controls
+      sticky: true
+      class: quiet-row
+      start: [filters, views]
+      end: [freshness, actions]
     - row: heading
       start: [title]
-      end: [actions]
+    - row: tabs
+      start: [tabs]
+phone:
+  top:
     - row: controls
       class: quiet-row
       scroll: sideways
       start: [filters, views, freshness]
+      end: [actions]
+    - row: heading
+      start: [title]
     - row: tabs
       start: [tabs]
+  parts:
+    actions: {counts: hidden}
 ```
 
 ```css
@@ -715,11 +827,12 @@ phone:
 ```
 1280                                                     375
 +-------------------------------------------------------+ +----------------------+
-|(Last 30 days)(vs LY)(Market) +Filter     o  S  A  E   | | Sales overview    A E|
-| Sales overview (?)   Overview | Channels | Products   | |(30 days)(vs LY)(o)  >|
-| ----------------------------------------------------- | | Overview | Channels  |
-| [tile] [tile] [tile] [tile]                           | | [tile]               |
-| [trend                                               ]| | [tile] [tile]        |
+|(Last 30 days)(vs LY)(Market) +Filter     o  S  A  E   | | = Metrics Book  Save |
+| Sales overview (?)   Overview | Channels | Products   | |(30 days)(vs LY)(o A E|
+| ----------------------------------------------------- | | Sales overview (?)   |
+|                                                       | | Overview | Channels  |
+| [tile] [tile] [tile] [tile]                           | | [tile] [tile]        |
+| [trend                                               ]| | [trend]              |
 +-------------------------------------------------------+ +----------------------+
 ```
 
@@ -803,43 +916,56 @@ the slice that says so.
    standard page, an entity page with tabs and a fill page; the pixel difference
    is zero or explained. Starts on top of #761. Security review: the page API.
 2. **The project's layouts and `mb check`.** The schema of `layouts/*.yml`,
-   `extends`, the layout refusals of L6, the limits of L7, `mb build` resolving
+   `extends`, the project default in `shell.yml` and its groups, the actions'
+   members, the layout refusals of L6, the limits of L7, `mb build` resolving
    into the page catalog, and `in`, `class` and `two_thirds` in the page schema.
 3. **The project stylesheet.** The parser and the rules of L3 in `mb check` and
    `mb build`, the served `/brand/project.css` in its layer and scope, the shell
    answer's `styles`, the contract list and its version, the sealed elements'
-   inherited values, and the browser test of a hostile stylesheet. Security
-   review and the threat model entry.
+   inherited values, the browser test of a hostile stylesheet, and
+   `docs/design/brand.md`, which then says custom CSS lives in `styles.css` alone,
+   under these rules, and nowhere in the brand. Security review and the threat
+   model entry.
 4. **The commands and the previews.** `mb layouts`, `show`, `copy`, `preview`,
    `mb styles`, `mb help styles`, and `--width` on `mb page preview`.
 5. **The docs.** `mb help layouts`, the managed `AGENTS.md` block, the docs site's
-   pages guide, `docs/design/brand.md` (custom CSS is now allowed in this one
-   place), `docs/decisions/pages.md` (One block can fill the window becomes one
+   pages guide, `docs/decisions/pages.md` (One block can fill the window becomes one
    paragraph pointing here), and `layouts.core_changed`.
 6. **A guide's reading layout** as the core's `guide`, when it is asked for.
 
+## Decisions settled in review
+
+Agreed with Martin and the coordinating session on 18 December 2026:
+
+- The arrangement is picked by the web app for its width, not compiled into CSS
+  grid areas (L1).
+- Every control at every width; a layout moves it and never takes it away (L1,
+  L4).
+- Three widths, phone, tablet and desktop; #761's 1536 stays inside the actions
+  as `labels: auto` (L1).
+- `two_thirds` is the one new block width (L2).
+- Sections, not blocks, go in columns (L2).
+- A project stylesheet of its own classes, in place of token recipes (L3, from
+  Martin).
+
 ## Open decisions, with the recommendation
 
-1. **The arrangement is picked by the web app for its width, not compiled into CSS
-   grid areas.** Recommended (L1): the parts stay single components, and the
-   arrangement never depends on the project's CSS.
-2. **Every part at every width.** Recommended (L1): a layout moves a control and
-   never takes it away from a reader. The cost is a phone that shows the freshness
-   chip whether the author wants it or not.
-3. **Three widths: phone, tablet, desktop.** Recommended (L1). A fourth, wide
-   (from 1536), is the one #761 used for the actions' words; it stays inside the
-   part as `labels: auto` until a second part needs it.
-4. **The stylesheet's layer sits above the kit and below the core's structure.**
+1. **The stylesheet's layer sits above the kit and below the core's structure.**
    Recommended (L3): a project class may restyle a component's look, deliberately
    and listed by `styles.overrides_kit`, and never where a part is or whether it
    shows. The other way, a layer below the kit, would make every project rule lose
    to the kit and the file mostly useless.
-5. **An allow list of properties, not a block list.** Recommended (L3): a new CSS
+2. **An allow list of properties, not a block list.** Recommended (L3): a new CSS
    property that can hide something is refused until someone adds it on purpose.
    The cost is that a project asks for a property now and then.
-6. **The `custom` block frame does not get the stylesheet.** Recommended (L5): its
+3. **The `custom` block frame does not get the stylesheet.** Recommended (L5): its
    script has its own checked CSS, and the frame's sandbox stays as it is.
-7. **`two_thirds` as the one new block width.** Recommended (L2). A twelve column
-   grid would add quarters, which KPI tiles already lay out on their own.
-8. **Sections, not blocks, go in columns.** Recommended (L2): a section is what a
-   reader folds and what Present steps through.
+4. **The widths read the window, not the page's own width.** Recommended (L1):
+   every other width rule of the app reads the window, and a layout that read the
+   page would disagree with the blocks under it.
+5. **The project's default layout is one key in `shell.yml`, and a menu group
+   may set its own.** Recommended (L1): the menu groups are how a project already
+   says which pages belong together, and the page's own key still wins.
+6. **Counts may hide at a width; controls may not.** Recommended (L4): the usage
+   and questions counts are figures about the page, which a phone leaves out
+   today.
