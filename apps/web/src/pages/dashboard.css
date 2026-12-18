@@ -32,7 +32,7 @@
   .page-filters[data-dashboard-filters] {
     margin-inline: calc(var(--sheet-pad-x) * -1);
     padding-inline: var(--sheet-pad-x);
-    margin-block-end: var(--space-4);
+    margin-block-end: var(--space-3);
   }
 
   /* A saved grouping can be the only control above the heading. */

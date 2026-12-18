@@ -471,3 +471,41 @@ it("reads the page for its entity: a tile reads its part of that entity's read",
   });
   expect(document.querySelector("[data-kpi-value]")?.textContent).toBe("7");
 });
+
+const FAMILY = {
+  title: "Profit",
+  tabs: [
+    { path: "sales/overview", tab: "Overview" },
+    { path: "sales/overview/by-market", tab: "By market" },
+  ],
+};
+
+it("holds a page's sub page tabs in the heading's row, after the title", async () => {
+  await openAt("/pages/sales/overview", (client) => {
+    client.setQueryData(pageQuery(PAGE.path).queryKey, {
+      ...PAGE,
+      family: FAMILY,
+    });
+  });
+  const head = document.querySelector("[data-dashboard-heading]");
+  expect(head?.querySelector("h1")?.textContent).toBe("Profit");
+  const tabs = head?.querySelector("nav.tabs");
+  expect(
+    [...(tabs?.querySelectorAll("a") ?? [])].map((each) => each.textContent),
+  ).toEqual(["Overview", "By market"]);
+  // The title leads and the tabs follow it, in the one header.
+  expect(head?.firstElementChild?.contains(head.querySelector("h1"))).toBe(
+    true,
+  );
+  expect(head?.lastElementChild).toBe(tabs);
+  // Not a second row under the header.
+  expect(head?.nextElementSibling?.matches("nav.tabs")).toBe(false);
+});
+
+it("draws a page without sub pages with no tab row at all", async () => {
+  await openAt("/pages/sales/overview");
+  expect(document.querySelector("nav.tabs")).toBeNull();
+  expect(
+    document.querySelector("[data-dashboard-heading]")?.children,
+  ).toHaveLength(1);
+});

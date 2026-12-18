@@ -586,6 +586,11 @@ function PageBody({
     sections.flatMap(({ blocks }) => blocks.map(({ block }) => block)),
     waiting || guide || !parameter ? undefined : page,
   );
+  // A page with sub pages: its tabs share the title's row, as the fill layout's
+  // bar holds them. An entity's header carries facts of its own, so its tabs
+  // keep the line under it.
+  const tabsInHead =
+    tabs !== undefined && dashboard && !fill && !guide && parameter === null;
   const title = guide ? (
     <>
       {eyebrow !== undefined && (
@@ -702,10 +707,10 @@ function PageBody({
                 {title}
               </div>
               {headerActions}
-              {fill && tabs}
+              {(fill || tabsInHead) && tabs}
               {fill && controls}
             </header>
-            {!fill && tabs}
+            {!fill && !tabsInHead && tabs}
             {!dashboard && controls}
             {waiting}
             {waiting === undefined && selectedSections.length === 0 && (
