@@ -59,7 +59,7 @@ MODELS = {
         "definition: @aql count(visits.id) ;; }\n"
         "  measure people { label: 'p' type: 'number' "
         "definition: @aql count_distinct(visits.person_id) ;; }\n"
-        "  measure rating { label: 'r' type: 'number' "
+        "  measure average_rating { label: 'r' type: 'number' "
         "definition: @aql avg(visits.rating) ;; }",
     ),
 }
@@ -67,7 +67,7 @@ BOOKED = "relationship(visits.booked_date > dates.calendar_date, true, 'one_way'
 ACCEPTED = {
     "n": "visits.n",
     "people": "visits.people",
-    "rating": "visits.rating",
+    "rating": "visits.average_rating",
     "per_person": "safe_divide(visits.n, visits.people)",
     "past": "visits.n | where(dates.is_past == true)",
     "booked": f"coalesce(visits.n | with_relationships({BOOKED}), 0)",

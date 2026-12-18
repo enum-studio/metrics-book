@@ -33,7 +33,7 @@ it("reads no part before a row is opened, then every row's at once", async () =>
     document.getElementById(gym.getAttribute("aria-controls") ?? "")?.ariaLabel,
   ).toBe("Gym by sub kind");
   expect(router.state.location.search).toMatchObject({
-    "table.0.0.open": "Gym",
+    "table.0.0.open": ["Gym"],
   });
 
   await press("Show Spa by sub kind");
@@ -61,8 +61,8 @@ it("says which parts overlap and which do not add up, never of a rate", async ()
     expect.stringContaining("Does not add up"),
   ]);
   expect(router.state.location.search).toMatchObject({
-    "table.0.0.openall": 1,
-    "table.0.0.closed": "Gym",
+    "table.0.0.openall": "1",
+    "table.0.0.closed": ["Gym"],
   });
   await press("Close all");
   expect(rows()).toHaveLength(2);
@@ -113,7 +113,7 @@ it("opens the row with no value on the screen alone, and closes it with the spli
   expect(rows().map(([name]) => name)).toEqual(["No value", "Yoga"]);
   expect(router.state.location.search).toEqual({});
   await press("Sub kind");
-  expect(document.querySelector('[aria-expanded="true"]')).toBeNull();
+  expect(document.querySelector(".data-parts")).toBeNull();
   expect(served.queries).toHaveLength(1);
 });
 
@@ -191,7 +191,7 @@ it("a table without a breakdown has no button to open a row", async () => {
     ...TABLE,
     breakdown: undefined,
   });
-  expect(document.querySelector("[aria-expanded]")).toBeNull();
+  expect(document.querySelector(".data-fold")).toBeNull();
   expect(rows()).toHaveLength(2);
   expect(document.querySelectorAll("tbody")).toHaveLength(1);
   expect(served.queries).toEqual([]);
