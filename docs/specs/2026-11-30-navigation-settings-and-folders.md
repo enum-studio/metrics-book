@@ -131,8 +131,10 @@ The menu item is "Data sources", and the top bar uses the same name. The pages
 keep the routes and data they have today. What changes is the order and how
 failures are explained.
 
-- **The index** opens with counts and two pills: last load failed, and behind
-  its target.
+- **The index** was redesigned on 18 December 2026: one line says whether the
+  data is fresh, then one panel holds a row per source on a shared timeline,
+  then the day's runs. The design it replaced opened with counts and two pills:
+  last load failed, and behind its target.
   - "Needs attention" comes first and names the reason for each pipeline in it.
   - "Today's refreshes" puts every pipeline on one 24-hour track. It has a Now
     line, the next run outlined, and the load, transform and publish stages in

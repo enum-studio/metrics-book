@@ -30,7 +30,12 @@ export type Stages = {
   partial: boolean;
 };
 
-/** The transform and publish stages the runs recorded, by run. */
+/**
+ * The transform and publish stages the runs recorded, by run. Steps before and
+ * after the build (`dbt select`, `lake_prepare`, `lake_maintain`) share its kind:
+ * they add their time, and fail the transform when they fail, but only the
+ * `dbt build` step itself says that the models were built.
+ */
 export async function readStages(
   db: Queryable,
   runs: string[],
@@ -40,19 +45,30 @@ export async function readStages(
   const { rows } = await db.query<{
     run_id: string;
     kind: "dbt_build" | "publish";
+    name: string;
     status: string;
     started_at: Date;
     wall_ms: number;
     selected: boolean;
   }>(
     // A publish run also records `reconcile_publish`, about an earlier run.
-    `select run_id, kind, status, started_at, wall_ms, detail ? 'selection' as selected
+    `select run_id, kind, name, status, started_at, wall_ms, detail ? 'selection' as selected
        from run_step
       where run_id=any($1::uuid[])
         and (kind='dbt_build' or (kind='publish' and name='publish')) order by id`,
     [runs],
   );
+  const built = new Set(
+    rows
+      .filter(
+        (step) =>
+          step.kind === "dbt_build" &&
+          (step.name === "dbt build" || step.status === "failed"),
+      )
+      .map((step) => step.run_id),
+  );
   for (const step of rows) {
+    if (step.kind === "dbt_build" && !built.has(step.run_id)) continue;
     const entry = found.get(step.run_id) ?? { stages: [], partial: false };
     found.set(step.run_id, entry);
     const stage = step.kind === "dbt_build" ? "transform" : "publish";
@@ -89,10 +105,10 @@ const published = (run: ModelRun) =>
   passed(run, "publish") || (run.job === "chain" && run.status === "passed");
 
 /**
- * How far a failed run got with the models. A run killed while it built them
- * records no transform stage, so the run's own status decides that it failed.
- * `transform` also covers a run that a load stopped before it reached the
- * models. No pipeline is named: the reader may not be allowed to see that one.
+ * How far a failed run got with the models. `transform` is a run that ended
+ * before they were built: the build failed, the run was killed during it, which
+ * leaves no `dbt build` step and so no transform stage, or it never got past its
+ * loads. No pipeline is named: the reader may not be allowed to see that one.
  */
 export function brokeAt(
   run: ModelRun,

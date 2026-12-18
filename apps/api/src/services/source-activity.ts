@@ -22,8 +22,11 @@ export const RUNS_LISTED = 500;
 const RUNS_COUNTED = 20_000;
 /** The newest runs searched first for each pipeline's latest loads. */
 const RECENT_RUNS = 500;
-/** How far back a pipeline with no good load among them is looked up: a year of hourly runs, and more. */
-const OLDER_RUNS = 10_000;
+/**
+ * How far back a pipeline that has run, with no good load among them, is looked
+ * up: a year of hourly runs, then all of them.
+ */
+const OLDER_RUNS = [10_000, null];
 
 type LoadsRow = {
   id: string;
@@ -147,7 +150,7 @@ export async function addSourceActivity(
       : [],
   );
   const stages = await readStages(db, [...listed]);
-  const readLoads = (ids: string[], newest: number) =>
+  const readLoads = (ids: string[], newest: number | null) =>
     db.query<LoadsRow>(
       // A pipeline with runs before the period counts its planned loads from the
       // period's start, so its whole history is not read for the first one.
@@ -202,11 +205,15 @@ export async function addSourceActivity(
   // The newest runs answer for nearly every pipeline, however long its history;
   // one with no good load among them is looked up further back.
   const { rows: loads } = await readLoads([...sources.keys()], RECENT_RUNS);
-  const older = loads.filter((row) => !row.finished_at).map((row) => row.id);
   const good = new Map(loads.map((row) => [row.id, row]));
-  if (older.length)
-    for (const row of (await readLoads(older, OLDER_RUNS)).rows)
+  for (const newest of OLDER_RUNS) {
+    const older = [...good.values()]
+      .filter((row) => !row.finished_at && row.first_run)
+      .map((row) => row.id);
+    if (!older.length) break;
+    for (const row of (await readLoads(older, newest)).rows)
       good.set(row.id, row);
+  }
   // It covers runs that never reached the sample, so the demo does not get it.
   if (good.size && !demo) answer.models = await readModelsState(db);
   for (const [id, source] of sources) {

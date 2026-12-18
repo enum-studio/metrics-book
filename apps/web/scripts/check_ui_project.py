@@ -525,7 +525,7 @@ def seed_runs(owner: psycopg.Connection[tuple[object, ...]]) -> None:
             steps.append(
                 (
                     "dbt_build",
-                    "build",
+                    "dbt build",
                     begun + timedelta(seconds=60),
                     170_000,
                     "passed",

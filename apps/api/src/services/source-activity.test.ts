@@ -124,7 +124,13 @@ it("reads a day's runs, their stages and the schedule's misses, and says when a 
       "passed",
       120,
     );
-    await step(passed, "dbt_build", "build", "2026-12-17T02:03:00Z", "passed");
+    await step(
+      passed,
+      "dbt_build",
+      "dbt build",
+      "2026-12-17T02:03:00Z",
+      "passed",
+    );
     await step(passed, "publish", "publish", "2026-12-17T02:08:00Z", "passed");
     // A run from an older revision still counts for its day.
     const older = await run(
@@ -710,6 +716,89 @@ it("keeps the state of the models whatever the period, until a full build is pub
   }
 });
 
+it("counts only the dbt build itself as built, not the steps around it", async () => {
+  const { admin, service, run, step, source, done } = await world();
+  const chain = async (
+    at: string,
+    status: string,
+    steps: [string, string][],
+    detail = {},
+  ) => {
+    const id = await run("chain", "manual", at, status);
+    await step(id, "dlt_pipeline", source, at, "passed");
+    for (const [name, outcome] of steps)
+      await step(
+        id,
+        name === "publish" ? "publish" : "dbt_build",
+        name,
+        at,
+        outcome,
+        null,
+        name === "dbt build" ? detail : {},
+      );
+    return id;
+  };
+  const read = async () => {
+    const answer = await service.catalogSources(admin, { day: "2026-12-19" });
+    return {
+      models: answer.models,
+      run: answer.sources[0]?.activity?.runs[0],
+    };
+  };
+  const before: [string, string][] = [
+    ["dbt select", "passed"],
+    ["lake_prepare", "passed"],
+  ];
+  const whole: [string, string][] = [
+    ...before,
+    ["dbt build", "passed"],
+    ["lake_maintain", "passed"],
+  ];
+  try {
+    await chain("2026-12-19T01:00:00Z", "passed", [
+      ...whole,
+      ["publish", "passed"],
+    ]);
+    expect(await read()).toMatchObject({ models: { state: "current" } });
+    // Killed during the build, which then leaves no step of its own.
+    const killed = await chain("2026-12-19T02:00:00Z", "failed", before);
+    expect(await read()).toMatchObject({
+      models: { state: "failed", broke_at: "transform", run_id: killed },
+      run: { broke_at: "transform", stages: [] },
+    });
+    // Some models rebuilt and published do not hide it.
+    await chain(
+      "2026-12-19T03:00:00Z",
+      "passed",
+      [...whole, ["publish", "passed"]],
+      { selection: ["a+"] },
+    );
+    expect(await read()).toMatchObject({
+      models: { state: "waiting", broke_at: "transform", run_id: killed },
+      run: { partial: true },
+    });
+    // A step around the build that fails is the transform's failure.
+    await chain("2026-12-19T04:00:00Z", "failed", [
+      ["dbt select", "passed"],
+      ["lake_prepare", "failed"],
+    ]);
+    const failed = {
+      models: { state: "failed", broke_at: "transform" },
+      run: { stages: [{ stage: "transform", status: "failed" }] },
+    };
+    expect(await read()).toMatchObject(failed);
+    await chain("2026-12-19T05:00:00Z", "failed", [["dbt select", "failed"]]);
+    expect(await read()).toMatchObject(failed);
+    await chain("2026-12-19T06:00:00Z", "failed", [
+      ...whole.slice(0, 3),
+      ["lake_maintain", "failed"],
+    ]);
+    expect(await read()).toMatchObject(failed);
+  } finally {
+    await done();
+  }
+});
+
 it("reads a chain killed before its models were built as failed, before and after it is marked", async () => {
   const { fixture, admin, service, run, step, source, schedule, done } =
     await world();
@@ -826,30 +915,36 @@ it("says a load that is still going is loading, not late, and never judges one w
   }
 });
 
-it("finds a pipeline's last good load behind hundreds of runs that did not reach it", async () => {
-  const { fixture, admin, service, run, step, source, done } = await world();
-  try {
-    const old = await run("load", "manual", "2026-10-01T02:00:00Z", "passed");
-    await step(old, "dlt_pipeline", source, "2026-10-01T02:00:00Z", "passed");
-    await fixture.db.query(
-      `with later as (
+it.each([
+  ["hundreds", 520, "1 hour"],
+  ["more than ten thousand", 10_020, "5 minutes"],
+])(
+  "finds a pipeline's last good load behind %s of runs that did not reach it",
+  async (_, count, gap) => {
+    const { fixture, admin, service, run, step, source, done } = await world();
+    try {
+      const old = await run("load", "manual", "2026-10-01T02:00:00Z", "passed");
+      await step(old, "dlt_pipeline", source, "2026-10-01T02:00:00Z", "passed");
+      await fixture.db.query(
+        `with later as (
          insert into run(job,trigger,git_sha,status,started_at,finished_at)
          select 'chain','schedule',$1,'failed',at,at
-           from generate_series('2026-11-01'::timestamptz,'2026-11-01'::timestamptz + interval '519 hours','1 hour') at
+           from generate_series('2026-11-01'::timestamptz,'2026-11-01'::timestamptz + ($2::int-1)*$3::interval,$3::interval) at
          returning id, started_at)
        insert into run_step(run_id,kind,name,started_at,wall_ms,status)
        select id,'dlt_pipeline','another_pipeline',started_at,1,'failed' from later`,
-      [fixture.gitSha],
-    );
-    const { sources } = await service.catalogSources(admin, {});
-    expect(sources[0]?.freshness).toMatchObject({
-      state: "unscheduled",
-      last_success_at: "2026-10-01T02:01:00.000Z",
-    });
-  } finally {
-    await done();
-  }
-});
+        [fixture.gitSha, count, gap],
+      );
+      const { sources } = await service.catalogSources(admin, {});
+      expect(sources[0]?.freshness).toMatchObject({
+        state: "unscheduled",
+        last_success_at: "2026-10-01T02:01:00.000Z",
+      });
+    } finally {
+      await done();
+    }
+  },
+);
 
 it("counts a load run that died, or never began, as a failed load of each pipeline it did not finish", async () => {
   const { fixture, admin, service, run, step, source, schedule, done } =

@@ -75,7 +75,8 @@ const periodRun = z.object({
   run_status: z.string(),
   /**
    * How far a failed run got, when its load of this pipeline did not fail:
-   * `transform` ended before its models were built, `publish` before they were
+   * `transform` ended before its models were built, which may be while it still
+   * loaded another pipeline, `publish` before they were
    * published, `finish` after that. Null for an anonymous caller.
    */
   broke_at: z.enum(["transform", "publish", "finish"]).nullable(),
@@ -156,6 +157,7 @@ const modelsState = z.object({
    * not published, or only some were rebuilt after a failed run.
    */
   state: z.enum(["current", "failed", "waiting"]),
+  /** As for a run: `transform` also when it ended while it still loaded. */
   broke_at: z.enum(["transform", "publish"]).nullable(),
   run_id: z.uuid().nullable(),
   started_at: z.string().nullable(),

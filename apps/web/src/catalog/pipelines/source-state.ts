@@ -137,7 +137,7 @@ export type Verdict = {
 };
 
 const BROKE = {
-  transform: "The latest run failed to build the models",
+  transform: "The latest run failed before the models were built",
   publish: "The latest run failed to publish the reports",
 };
 
