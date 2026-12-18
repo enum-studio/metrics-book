@@ -7,6 +7,7 @@ import { words } from "../formula/formula";
 import { FieldName } from "./field-name";
 import type { Dataset, Model } from "./queries";
 import { DATASET_TABS, type DatasetTab } from "../../url-state";
+import { ShortText } from "../short-text";
 
 const TAB_TEXT: Record<DatasetTab, string> = {
   overview: "Overview",
@@ -135,7 +136,7 @@ export function FieldsTab({
                   {labels.get(metric.name) ?? sentence(words(metric.name))}
                 </Link>
                 <p className="max-w-(--measure) text-ink-secondary">
-                  {metric.summary}
+                  <ShortText text={metric.summary} />
                 </p>
               </li>
             ))}

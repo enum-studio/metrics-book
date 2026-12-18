@@ -29,13 +29,15 @@ function Icon({ icon: Glyph }: { icon: LucideIcon }) {
   );
 }
 
-function CardText({ title, meta }: { title: string; meta: string }) {
+function CardText({ title, meta }: { title: string; meta?: string }) {
   return (
     <span className="flex min-w-0 flex-1 flex-col">
       <span className="truncate font-medium" title={title}>
         {title}
       </span>
-      <span className="truncate text-meta text-ink-muted">{meta}</span>
+      {meta !== undefined && (
+        <span className="truncate text-meta text-ink-muted">{meta}</span>
+      )}
     </span>
   );
 }
@@ -107,7 +109,7 @@ function CuratedCard({ item }: { item: Curated }) {
       <Icon icon={item.kind === "page" ? LayoutDashboard : FileText} />
       <CardText
         title={item.label}
-        meta={item.kind === "page" ? "Page" : "Report"}
+        meta={item.kind === "page" ? undefined : "Report"}
       />
     </KindLink>
   );
@@ -264,7 +266,7 @@ export function TeamSection({
                             ? page.reading_minutes === undefined
                               ? "Guide"
                               : `Guide · ${String(page.reading_minutes)} min read`
-                            : "Data app"
+                            : undefined
                         }
                       />
                     </Link>

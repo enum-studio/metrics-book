@@ -64,6 +64,7 @@ import { ConnectNudge } from "./connect-nudge";
 import { TeamSection } from "./team";
 import { standardLead } from "./lead";
 import { useTeamChoice } from "../pages/rail";
+import { ShortText } from "../catalog/short-text";
 
 /** Yours and Following show this many rows before "All". */
 const SHORT_LIST = 5;
@@ -780,7 +781,7 @@ function MetricTile({
         <span
           className={`line-clamp-2 text-meta text-ink-secondary ${value !== null ? "max-md:hidden" : ""}`}
         >
-          {metric.summary}
+          <ShortText text={metric.summary} />
         </span>
       )}
     </HrefLink>
