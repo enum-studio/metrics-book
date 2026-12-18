@@ -48,7 +48,7 @@ export type Line = {
   values: readonly (number | null)[];
   /** The comparison period: a second, quieter line. */
   previous?: boolean;
-  /** The plan: dashed in the plan role. With an actual line, the tooltip adds the variance. */
+  /** The plan: dotted in the plan role. With an actual line, the tooltip adds the variance. */
   plan?: true;
 };
 /** A note pinned to a category of the first line. */
@@ -140,6 +140,9 @@ function plotRect(
 const PARTIAL = "Partial period";
 /** A legend swatch drawn as two dashes, as a dashed line is. */
 const DASHED_SWATCH = "path://M0,0 L9,0 L9,2 L0,2 Z M15,0 L24,0 L24,2 L15,2 Z";
+/** A legend swatch drawn as dots, as a plan's dotted line is. */
+const DOTTED_SWATCH =
+  "path://M0,0 L2,0 L2,2 L0,2 Z M6,0 L8,0 L8,2 L6,2 Z M12,0 L14,0 L14,2 L12,2 Z M18,0 L20,0 L20,2 L18,2 Z";
 
 /** Where the plot starts under one row of legend, and what each more row adds. */
 const PLOT_TOP = 40;
@@ -271,10 +274,14 @@ export function LineView({
       lineStyle: {
         width:
           line.previous === true ? theme.lines.previous : theme.lines.current,
+        // Told apart by pattern as well as colour: the plan is dotted, the
+        // previous period dashed, and a step not yet whole dashed too.
         type:
-          line.previous === true || line.plan === true
-            ? ("dashed" as const)
-            : ("solid" as const),
+          line.plan === true
+            ? ("dotted" as const)
+            : line.previous === true
+              ? ("dashed" as const)
+              : ("solid" as const),
         color: colour(line),
       },
       itemStyle: { color: colour(line) },
@@ -603,9 +610,11 @@ export function LineView({
                           data: lines.map((line) => ({
                             name: line.name,
                             icon:
-                              line.plan === true || line.previous === true
-                                ? DASHED_SWATCH
-                                : "path://M0,0 L24,0 L24,2 L0,2 Z",
+                              line.plan === true
+                                ? DOTTED_SWATCH
+                                : line.previous === true
+                                  ? DASHED_SWATCH
+                                  : "path://M0,0 L24,0 L24,2 L0,2 Z",
                           })),
                         },
                       ]

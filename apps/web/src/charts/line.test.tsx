@@ -387,7 +387,7 @@ it("draws a chart of few points without zoom", () => {
   expect(document.querySelector("[data-zoom-reset]")).toBeNull();
 });
 
-it("draws a plan line dashed in the plan role and adds the variance to the tooltip", () => {
+it("draws a plan line dotted in the plan role, keyed by dots, and adds the variance to the tooltip", () => {
   vi.stubGlobal(
     "ResizeObserver",
     class {
@@ -420,7 +420,18 @@ it("draws a plan line dashed in the plan role and adds the variance to the toolt
       .map((each) => (each as { lineStyle: unknown }).lineStyle),
   ).toEqual([
     { width: 2, type: "solid", color: "current-role" },
-    { width: 2, type: "dashed", color: "plan-role" },
+    { width: 2, type: "dotted", color: "plan-role" },
+  ]);
+  // The legend's swatch is dotted too, so the plan reads apart from the
+  // dashed partial-period key by pattern and not by colour alone.
+  const keyed = (
+    option?.legend as { data?: { name: string; icon: string }[] }[]
+  )
+    .flatMap((each) => each.data ?? [])
+    .map((each) => [each.name, each.icon.split("M").length - 1]);
+  expect(keyed).toEqual([
+    ["Actual", 1],
+    ["Plan", 4],
   ]);
   const tooltip = option?.tooltip;
   if (Array.isArray(tooltip) || typeof tooltip?.formatter !== "function")
