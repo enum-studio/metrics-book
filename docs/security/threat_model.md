@@ -12731,10 +12731,11 @@ query is.
   caller is refused like a hidden metric, as is a project rule whose breakdown
   is. Every such refusal is the same 404 `not_found`. Draft, personal and team
   previews need a person signed in as themselves, never an impersonation or a
-  page export. The preview's cost is reserved before admission: a draft's and
-  a project rule's exact cost, from the input and the declaration, and a saved
-  rule's most (two queries a period), since its condition is read with its
-  list. So a preview refused for its cost, or repeated on a hidden rule, does
+  page export. The preview's cost is reserved before admission: a draft's
+  exact cost, from its input, and for a named rule (personal, team or
+  project, there or not) the most its periods can cost, two queries a period,
+  so neither the reservation nor its refusal tells which rules exist or what
+  they check. So a preview refused for its cost, or repeated on a hidden rule, does
   no list, catalog or Cerbos work it has not paid for; it still writes its one
   `alert_preview` audit row. The latest period runs first; a refused rule
   reads nothing more.

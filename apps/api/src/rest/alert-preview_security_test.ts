@@ -289,7 +289,9 @@ it("lets a service account preview a project rule, its reads filed under the req
     rule: { kind: "project", name: RULE },
     fired_periods: 3,
   });
-  expect(reserved.slice(before.reserved)).toEqual([3]);
+  // A named rule reserves the most its periods can cost, two a period, so
+  // the reservation tells nothing of the rule.
+  expect(reserved.slice(before.reserved)).toEqual([6]);
   const [run] = evaluated.slice(before.evaluated);
   expect(run?.principal).toMatchObject({
     kind: "service_account",
@@ -325,7 +327,7 @@ it("refuses a preview whose whole cost does not fit, before it reads and without
   expect(await counted("alert_preview")).toBeUndefined();
   await migrator.query(
     "update query_rate set count=$2 where principal_kind='service_account' and principal_id=$1 and bucket='query' and window_start=(select max(window_start) from query_rate where principal_id=$1 and bucket='query')",
-    [account.name, QUERY_RATE_LIMIT.limit - 5],
+    [account.name, QUERY_RATE_LIMIT.limit - 4],
   );
   const before = mark();
   const refused = await ask();
@@ -336,9 +338,9 @@ it("refuses a preview whose whole cost does not fit, before it reads and without
     value: 12,
   });
   expect(evaluated).toHaveLength(before.evaluated);
-  expect(await counted("query")).toBe(QUERY_RATE_LIMIT.limit - 5);
+  expect(await counted("query")).toBe(QUERY_RATE_LIMIT.limit - 4);
   expect(
-    (await preview(bearer(apiKey), { rule: RULE, periods: 5 })).status,
+    (await preview(bearer(apiKey), { rule: RULE, periods: 2 })).status,
   ).toBe(200);
   expect(await counted("query")).toBe(QUERY_RATE_LIMIT.limit);
   expect(await counted("alert_preview")).toBeUndefined();
@@ -433,17 +435,29 @@ it("does no list, catalog or Cerbos work for a preview it refuses for its cost",
     attributes: {},
     connection: { kind: "session", id: randomUUID() },
   };
+  const refused = async (input: unknown) => {
+    const error: unknown = await refusing
+      .preview(person, randomUUID(), input as AlertPreviewInput)
+      .then(
+        () => undefined,
+        (cause: unknown) => cause,
+      );
+    expect(error, JSON.stringify(input)).toMatchObject({
+      status: 429,
+      code: "rate_limited",
+    });
+    return (error as { value?: unknown }).value;
+  };
+  expect(await refused({ ...DRAFT, periods: 6 })).toBe(6);
+  // A named rule, there or not, reserves the same most: the refusal tells
+  // nothing of which rules exist or what they check.
   for (const input of [
-    { ...DRAFT, periods: 6 },
     { personal: randomUUID(), periods: 6 },
     { team: randomUUID(), periods: 6 },
     { rule: RULE, periods: 6 },
     { rule: "no_such_rule", periods: 6 },
   ])
-    await expect(
-      refusing.preview(person, randomUUID(), input as AlertPreviewInput),
-      JSON.stringify(input),
-    ).rejects.toMatchObject({ status: 429, code: "rate_limited" });
+    expect(await refused(input)).toBe(12);
   expect(work).toEqual([]);
   await migrator.query("delete from query_rate where principal_id=$1", [
     person.id,

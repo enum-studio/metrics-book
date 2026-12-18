@@ -491,10 +491,11 @@ export function createAlertPreview(deps: {
   }
   /**
    * What a preview costs before it is admitted, from what needs no read: a
-   * draft's own condition, a project rule's declaration, and for a saved
-   * personal or team rule, whose condition is read with its list, the most
-   * a rule of that many periods can cost. The caller's own surface is checked
-   * first, so a credential that may not preview spends nothing.
+   * draft's own condition, and for a named rule the most a rule of that many
+   * periods can cost, whether it exists or not, so neither the reservation
+   * nor its refusal tells a caller which rules there are or what they check.
+   * The caller's own surface is checked first, so a credential that may not
+   * preview spends nothing.
    */
   const costBeforeAdmission = (
     principal: Principal,
@@ -505,12 +506,8 @@ export function createAlertPreview(deps: {
       requireOwnAlertAccount(principal, true);
       return previewCost(input.draft.when, input.periods);
     }
-    if (input.personal || input.team) {
-      person(principal);
-      return previewCost({ change: "" }, input.periods);
-    }
-    const declared = deps.alerts.projectRule(input.rule ?? "");
-    return previewCost(declared?.when ?? { change: "" }, input.periods);
+    if (input.personal || input.team) person(principal);
+    return previewCost({ change: "" }, input.periods);
   };
   const subject = (input: AlertPreviewInput): string => {
     if (input.draft) return `draft:${input.draft.metric}`;
