@@ -14,42 +14,29 @@ export type ToDate = {
   words: string;
 };
 
-/**
- * The words of the step `category` starts, if it is the unfinished one. Data
- * that ends on the day already written needs none: "30 Nov 2026" says it.
- */
-export const wordsAfter = (
-  date: string,
-  category: string,
-  toDate: ToDate | undefined,
-) =>
-  toDate?.category === category && toDate.words !== `to ${date}`
-    ? toDate.words
-    : undefined;
-
 /** A date as a person reads it, with the words of the step it may be the start of. */
 export const withToDate = (
   date: string,
   category: string,
   toDate: ToDate | undefined,
-) => {
-  const words = wordsAfter(date, category, toDate);
-  return words === undefined ? date : `${date} ${words}`;
-};
+) => (toDate?.category === category ? `${date} ${toDate.words}` : date);
 
 /**
  * The last step of a metric's values where the api marks it as not whole. Its
- * data can end before today, as for a metric that matures after 90 days.
+ * data can end before today, as for a metric that matures after 90 days. Where
+ * it ends on the step's own first day, a day or a week is already written as
+ * that day, so it says "only" and does not write the date twice.
  */
 export function valuesToDate(
-  { to, series }: Pick<ValuesAnswer, "to" | "series">,
+  { to, grain, series }: Pick<ValuesAnswer, "to" | "grain" | "series">,
   today: string,
 ): ToDate | undefined {
   const last = series.find((each) => each.name === "current")?.points.at(-1);
   if (last?.partial !== true) return undefined;
+  const oneDay = to === last.start && (grain === "day" || grain === "week");
   return {
     category: last.start,
-    words: to >= today ? "to date" : `to ${calendarDate(to)}`,
+    words: to >= today ? "to date" : oneDay ? "only" : `to ${calendarDate(to)}`,
   };
 }
 

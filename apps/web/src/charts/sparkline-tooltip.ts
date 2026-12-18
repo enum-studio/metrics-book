@@ -1,6 +1,6 @@
 import { formatValue, type NumberBrand } from "@metrics-book/charts";
 import { calendarDate } from "../shell/dates";
-import { withToDate, wordsAfter, type ToDate } from "./to-date";
+import { withToDate, type ToDate } from "./to-date";
 
 type Grain = Parameters<typeof calendarDate>[1];
 
@@ -137,11 +137,10 @@ export function rangeSummary({
     dateGrain === undefined ? category : calendarDate(category, dateGrain);
   // The range is its steps' own dates; a step that holds only part of its
   // days says so beside its date, not glued on to it.
-  const words = wordsAfter(date(last.category), last.category, toDate);
   const lastDate =
-    words === undefined
-      ? date(last.category)
-      : `${date(last.category)} (${words})`;
+    toDate?.category === last.category
+      ? `${date(last.category)} (${toDate.words})`
+      : date(last.category);
   const money = (value: number) => formatValue(value, format, brand);
   const numbers = shown.map((point) => point.value);
   return `${label}: ${date(first.category)} to ${lastDate}, from ${money(first.value)} to ${money(last.value)}, low ${money(Math.min(...numbers))}, high ${money(Math.max(...numbers))}`;
