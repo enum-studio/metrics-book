@@ -182,8 +182,7 @@ async function run(
     );
   return id;
 }
-async function rollbackServed() {
-  const restored = randomUUID();
+async function rollbackServed(restored: string | null = randomUUID()) {
   await jobs.query(
     "insert into run_step(run_id,name,kind,started_at,wall_ms,status,detail) values($1,'rollback','rollback',now(),1,'passed',$2)",
     [await run("rollback", "passed"), { run_id: restored }],
@@ -475,6 +474,50 @@ it("refuses a second run while one is pending, running or dead, and names its st
     runner.release();
   }
   expect((await read()).request?.state).toBe("failed");
+  // One works on the host while a later one waits for its lock, and a third died
+  // waiting: the one that works is the one shown, and the one a start names.
+  const locks = await jobs.connect();
+  try {
+    const alive = async (minutesAgo: number, request?: string) => {
+      const id = await run("chain", "running", { request });
+      await jobs.query(
+        "update run set started_at=now()-make_interval(mins=>$2) where id=$1",
+        [id, minutesAgo],
+      );
+      await locks.query(
+        "select pg_advisory_lock(hashtext('metrics_book.run'),hashtext($1::text))",
+        [id],
+      );
+      return id;
+    };
+    const works = await alive(90);
+    const asked = await jobs.query<{ id: string }>(
+      "insert into job_request(job,requested_by,trigger) values('chain','scheduler','schedule') returning id",
+    );
+    expect((await read()).request).toMatchObject({ id: works });
+    await alive(5, asked.rows[0]?.id);
+    const died = await run("chain", "running");
+    await jobs.query("update run set started_at=now() where id=$1", [died]);
+    expect((await read()).request).toMatchObject({
+      id: works,
+      state: "running",
+    });
+    expect(await body(await post())).toMatchObject({
+      error: "ops_busy",
+      value: works,
+    });
+    expect((await read(`?id=${died}`)).request?.state).toBe("stopped");
+    await migrator.query(
+      "update job_request set completed_at=now() where job='chain' and completed_at is null",
+    );
+    await jobs.query(
+      "update run set status='failed',finished_at=now() where status='running'",
+    );
+  } finally {
+    await locks.query("select pg_advisory_unlock_all()");
+    locks.release();
+  }
+  await migrator.query("delete from query_rate");
   // `mbr run chain` on the host leaves a run and no request.
   const host = await run("chain", "running");
   await jobs.query("update run set started_at=now() where id=$1", [host]);
@@ -565,6 +608,22 @@ it("refuses while a rollback is open, and publishes over a served one only when 
     (await post(app, { confirm: { rollback_run: restored } })).status,
   ).toBe(202);
 });
+
+it.each([null, "x; echo attacker #"])(
+  "answers nothing about a served rollback the jobs lane named %s",
+  async (named) => {
+    await rollbackServed(named);
+    for (const response of [
+      await from(app, PATH, { headers: { cookie: admin.cookie } }),
+      await post(),
+    ]) {
+      const text = await response.text();
+      expect(JSON.parse(text)).toMatchObject({ error: "unavailable" });
+      expect(text).not.toContain("attacker");
+    }
+    expect(await queued()).toEqual([]);
+  },
+);
 
 it("names the rollback that died after its switch, to be confirmed", async () => {
   const restored = await run("chain", "passed");

@@ -58,7 +58,7 @@ Retention runs after the passed publish step is recorded. It keeps three runs pl
 
 The schedule guard counts every scheduled job except the core's `noop` and `expire_query_results` jobs. Unknown project jobs count. It checks the busiest UTC day across all fourteen calendar types, covering every combination of month, date and weekday, including February 29. Results are cached and the guard enumerates days rather than every scheduled minute.
 
-This guard covers schedules only. Manual and API runs are not counted. It is not an account spending limit. Byte caps do not cover dlt, and actual BigQuery cap refusals, including caps below its 10 MB query minimum, still need the real-account run.
+This guard covers schedules only. Runs started by hand get what its busiest day leaves free of `max_chain_runs_per_day`. It is not an account spending limit. Byte caps do not cover dlt, and actual BigQuery cap refusals, including caps below its 10 MB query minimum, still need the real-account run.
 
 ## Snowflake
 
