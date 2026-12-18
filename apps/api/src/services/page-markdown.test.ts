@@ -1143,8 +1143,11 @@ it("exports each trend metric through its own dataset and date, including compar
       { field: "partners.partner_id", operator: "is", values: ["P-1"] },
     ]);
   }
-  expect(reads[0]?.input.aql).toContain("@2026-10-01");
-  expect(reads[1]?.input.aql).toContain("@2026-09-01");
+  // October is over: its three whole weeks, and the three before them.
+  expect(reads[0]?.input.aql).toContain("@2026-10-05");
+  expect(reads[0]?.input.aql).toContain("@2026-10-25");
+  expect(reads[1]?.input.aql).toContain("@2026-09-14");
+  expect(reads[1]?.input.aql).toContain("@2026-10-04");
   expect(text).toContain("### sales.net_sales (Current)");
   expect(text).toContain("### site.visits (Previous period)");
 });
@@ -1179,8 +1182,8 @@ it("exports a trend at the step a reader chose, over the same window against las
     }),
   });
   expect(reads.map(({ input }) => input.aql)).toEqual([
-    expect.stringMatching(/ \| week\(\).*>= @2025-09-29, .*<= @2026-10-31/u),
-    expect.stringMatching(/ \| week\(\).*>= @2024-09-30, .*<= @2025-11-01/u),
+    expect.stringMatching(/ \| week\(\).*>= @2025-09-29, .*<= @2026-10-25/u),
+    expect.stringMatching(/ \| week\(\).*>= @2024-09-30, .*<= @2025-10-26/u),
   ]);
   expect(text).toContain("### sales.net_sales (Last year)");
 });
