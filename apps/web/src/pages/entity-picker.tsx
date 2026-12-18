@@ -26,6 +26,8 @@ import {
   withEntity,
   shownField,
 } from "./entity";
+import { NarrowedLine } from "./narrowed-line";
+import type { Chosen } from "./narrowing";
 import { useNameOf, useValueNames } from "./value-names";
 import type { FilterSearch } from "./filters";
 import { whenIdle } from "./last-view";
@@ -53,6 +55,9 @@ function usePaused(text: string) {
   return paused;
 }
 
+const NO_KEYS: readonly string[] = [];
+const NO_NARROWERS: readonly Chosen[] = [];
+
 /**
  * A dimension's values by name, searched by name or key, however many there
  * are: past the first 1,000 a search asks the warehouse. `row` draws each one,
@@ -64,6 +69,7 @@ export function ChoiceList({
   hidden,
   accepts = () => true,
   chosen = [],
+  within = NO_NARROWERS,
   row,
 }: {
   parameter: EntityParameter;
@@ -74,24 +80,44 @@ export function ChoiceList({
   accepts?: (key: string) => boolean;
   /** Values already chosen: listed too when the data no longer holds them. */
   chosen?: readonly string[];
+  /** The other chosen filters that narrow this list. */
+  within?: readonly Chosen[];
   /** `shown` is the name as a person reads it; `name` is as stored. */
-  row: (entity: Entity & { shown: string }, shared: boolean) => ReactNode;
+  row: (
+    entity: Entity & { shown: string },
+    shared: boolean,
+    /** A chosen value the narrowing leaves out. */
+    missing: boolean,
+  ) => ReactNode;
 }) {
   const rows = useRef<HTMLDivElement>(null);
+  const searchBox = useRef<HTMLInputElement>(null);
+  const [showsAll, setShowsAll] = useState(false);
+  const by = showsAll ? NO_NARROWERS : within;
   const [text, setText] = useState("");
   const nameOf = useNameOf();
   const search = text.trim();
   const paused = usePaused(search);
-  const all = useQuery(entitiesQuery(parameter));
+  const all = useQuery(entitiesQuery(parameter, "", by));
+  // What the narrowing left out stays marked while every value shows.
+  const narrow = useQuery(entitiesQuery(parameter, "", within)).data;
+  const narrowedBy = narrow?.by ?? NO_KEYS;
+  const outside =
+    narrow !== undefined && narrowedBy.length > 0
+      ? chosen.filter(
+          (key) => !narrow.entities.some((each) => each.key === key),
+        )
+      : NO_KEYS;
+  const marked = narrow?.cut || narrow?.masked ? NO_KEYS : outside;
   // The whole list is searched here; a cut one asks for the rest.
   const asks = all.data?.cut === true && paused !== "";
   const rest = useQuery({
-    ...entitiesQuery(parameter, paused),
+    ...entitiesQuery(parameter, paused, by),
     ...(!asks && { enabled: false }),
   });
   // That search reads names; this one finds an exact key.
   const exact = useQuery({
-    ...entityQuery(parameter, paused),
+    ...entityQuery(parameter, paused, by),
     ...(!asks && { enabled: false }),
   });
   const searching =
@@ -122,7 +148,11 @@ export function ChoiceList({
         ) ||
           key.toLowerCase().includes(sought)),
     )
-    .sort((a, b) => a.name.localeCompare(b.name))
+    .sort(
+      (a, b) =>
+        Number(outside.includes(b.key)) - Number(outside.includes(a.key)) ||
+        a.name.localeCompare(b.name),
+    )
     .map((each) => ({
       ...each,
       shown: nameOf(each.name, shownField(parameter, each)),
@@ -139,6 +169,7 @@ export function ChoiceList({
   return (
     <>
       <input
+        ref={searchBox}
         type="search"
         className="field pop-search"
         aria-label={`Search ${what}`}
@@ -154,6 +185,15 @@ export function ChoiceList({
           rows.current?.querySelector<HTMLElement>("a, button, input")?.click();
         }}
       />
+      <NarrowedLine
+        by={narrowedBy}
+        all={showsAll}
+        showAll={() => {
+          setShowsAll(true);
+          // Its button leaves with the press.
+          searchBox.current?.focus();
+        }}
+      />
       <RequestFailure error={error} />
       {error === null && (all.isPending || searching) && (
         <p role="status" className="pop-note">
@@ -164,14 +204,18 @@ export function ChoiceList({
         <p role="status" className="pop-note">
           {all.data?.masked === true
             ? hidden
-            : search === ""
+            : search === "" && (showsAll || narrowedBy.length === 0)
               ? "Nothing to choose from."
               : "Nothing matches."}
         </p>
       )}
       <div ref={rows} className="contents">
         {found.map((each) =>
-          row(each, (names.get(each.shown)?.length ?? 0) > 1),
+          row(
+            each,
+            (names.get(each.shown)?.length ?? 0) > 1,
+            marked.includes(each.key),
+          ),
         )}
       </div>
       {all.data?.cut === true && search === "" && (
@@ -218,6 +262,7 @@ function EntityList({
               entities: [{ key: each.key, name: each.name }],
               cut: false,
               masked: false,
+              by: [],
             });
             picked?.();
           }}

@@ -1150,6 +1150,10 @@ A dimension filter in `shell.yml` may set `default: DK`, one value: each page th
 lists the filter opens on it, in the web app, page reads, exports and `get_page`.
 A page that leaves the filter out of its `filters` is not narrowed. To read every
 value, clear it: `--filter country=`, or `filters: {"country": []}` in a call.
+In the web app a dimension filter's list holds only values that fit the other
+chosen filters on the same rows (its model, or one reached many to one);
+`narrowed: false` on the `shell.yml` filter lists every value. Queries and
+`get_page` are not changed by it.
 A page's `filters` entry may be a name or `{name: market, show: always}`, which
 keeps that dimension on the bar without a value, or `{name: customer, needed: one}`
 (or `several`), which the page reads nothing without. Show the one to three

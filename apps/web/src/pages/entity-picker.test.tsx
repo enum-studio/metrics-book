@@ -34,6 +34,7 @@ const answer = (entities: Entity[], more = {}) => ({
   entities,
   cut: false,
   masked: false,
+  by: [],
   ...more,
 });
 

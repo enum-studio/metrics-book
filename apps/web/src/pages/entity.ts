@@ -2,7 +2,13 @@ import { queryOptions, useQuery } from "@tanstack/react-query";
 import { valueName, type ValueNames } from "@metrics-book/charts";
 import { entitiesAql } from "@metrics-book/charts/page-queries";
 import { runQuery, type Page } from "./data";
-import { entityPagePath, keySegment, type QueryInput } from "./filters";
+import { asQueryFilters, isMaskedRefusal, type Chosen } from "./narrowing";
+import {
+  entityPagePath,
+  keySegment,
+  type QueryInput,
+  type ShellFilter,
+} from "./filters";
 
 /** What an entity page is read for, with where its entities are listed. */
 export type EntityParameter = NonNullable<Page["parameter"]>;
@@ -40,8 +46,10 @@ const MOST = 1000;
 const entities = (
   parameter: EntityParameter,
   name: string,
-  narrowed: string,
+  search: string,
   filters: QueryInput["filters"],
+  /** The chosen filters that narrow this list. */
+  by: readonly Chosen[] = [],
 ) =>
   queryOptions({
     queryKey: [
@@ -49,21 +57,38 @@ const entities = (
       name,
       parameter.dimension,
       parameter.choices ?? null,
-      narrowed,
+      search,
+      by,
     ],
     staleTime: 5 * 60_000,
     retry: false,
     queryFn: async ({ client, signal }) => {
       if (parameter.choices === undefined)
-        return { entities: [], cut: false, masked: false };
+        return { entities: [], cut: false, masked: false, by: [] };
       const { dataset, label } = parameter.choices;
-      const answer = await runQuery(
-        client,
-        signal,
-        dataset,
-        entitiesAql(parameter.dimension, label),
-        { filters, conditions: [], sorts: [], dateDrills: [] },
-      );
+      const list = (narrowing: readonly Chosen[]) =>
+        runQuery(
+          client,
+          signal,
+          dataset,
+          entitiesAql(parameter.dimension, label),
+          {
+            filters: [...filters, ...asQueryFilters(narrowing)],
+            conditions: [],
+            sorts: [],
+            dateDrills: [],
+          },
+        );
+      let narrowing = by;
+      let answer;
+      try {
+        answer = await list(narrowing);
+      } catch (error) {
+        // A masked field cannot narrow: the whole list is read instead.
+        if (narrowing.length === 0 || !isMaskedRefusal(error)) throw error;
+        narrowing = [];
+        answer = await list(narrowing);
+      }
       const masked = (column: string) =>
         answer.masked_fields?.some(({ field }) => field === column) === true;
       const { fields, records } = answer.result;
@@ -85,12 +110,29 @@ const entities = (
         entities: masked("entity_key") ? [] : [...found.values()],
         cut: records.length >= MOST,
         masked: masked("entity_key"),
+        by: narrowing.map((each) => each.name),
       };
     },
   });
 
-/** Every entity, or those whose name holds `search`. */
-export const entitiesQuery = (parameter: EntityParameter, search = "") =>
+/** A needed filter's values as the entity lists read them: keys, with no name of their own. */
+export const neededParameter = ({
+  name,
+  dimension = name,
+  choices,
+}: ShellFilter): EntityParameter => ({
+  name,
+  dimension,
+  value: "",
+  ...(choices && { choices: { ...choices, label: null } }),
+});
+
+/** Every entity, or those whose name holds `search`, narrowed by `by`. */
+export const entitiesQuery = (
+  parameter: EntityParameter,
+  search = "",
+  by: readonly Chosen[] = [],
+) =>
   entities(
     parameter,
     "entities",
@@ -104,13 +146,22 @@ export const entitiesQuery = (parameter: EntityParameter, search = "") =>
             values: [search],
           },
         ],
+    by,
   );
 
 /** The one entity with this key, if it is still there for the reader. */
-export const entityQuery = (parameter: EntityParameter, key: string) =>
-  entities(parameter, "entity", key, [
-    { field: parameter.dimension, operator: "is", values: [key] },
-  ]);
+export const entityQuery = (
+  parameter: EntityParameter,
+  key: string,
+  by: readonly Chosen[] = [],
+) =>
+  entities(
+    parameter,
+    "entity",
+    key,
+    [{ field: parameter.dimension, operator: "is", values: [key] }],
+    by,
+  );
 
 /** The field an entity's shown text is read from: its key's, where it has no name or a masked one. */
 export const shownField = (

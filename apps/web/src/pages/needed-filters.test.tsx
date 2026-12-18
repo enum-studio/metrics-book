@@ -65,6 +65,7 @@ const seed =
         entities: customers.map((key) => ({ key, name: key })),
         cut: false,
         masked: false,
+        by: [],
       },
     );
   };

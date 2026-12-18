@@ -45105,6 +45105,9 @@
                           "name": {
                             "type": "string"
                           },
+                          "narrowed": {
+                            "type": "boolean"
+                          },
                           "needed": {
                             "enum": ["one", "several"],
                             "type": "string"
@@ -54758,6 +54761,9 @@
                           },
                           "name": {
                             "type": "string"
+                          },
+                          "narrowed": {
+                            "type": "boolean"
                           }
                         },
                         "required": ["name", "kind"],

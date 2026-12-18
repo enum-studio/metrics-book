@@ -4,6 +4,7 @@ import {
   badgeQuery,
   metricDefinition,
   optionsQuery,
+  optionsSourceQuery,
   pageQuery,
   type Badge,
 } from "./data";
@@ -702,10 +703,14 @@ it("refuses a dateless trend with the date configuration fix", async () => {
 
 it("offers the values of a model field the dataset does not list as a dimension", async () => {
   const bodies = answer(null);
-  const values = await new QueryClient().query(
-    optionsQuery("orders.channel", ["shop"]),
+  const client = new QueryClient();
+  const source = await client.query(
+    optionsSourceQuery("orders.channel", ["shop"]),
   );
-  expect(values).toEqual(["42"]);
+  const list = await client.query(
+    optionsQuery("orders.channel", source?.dataset),
+  );
+  expect(list.values).toEqual(["42"]);
   expect(JSON.stringify(bodies)).toContain(
     "dimensions { value: orders.channel }",
   );

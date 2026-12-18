@@ -82,6 +82,8 @@ const filter = z
     kind: z.enum(["period", "compare", "currency", "dimension"]),
     dimension: name.optional(),
     default: z.json().optional(),
+    /** False where the filter's list is never narrowed by the other chosen filters. */
+    narrowed: z.boolean().optional(),
   })
   .refine(
     (entry) => entry.kind !== "dimension" || entry.dimension !== undefined,

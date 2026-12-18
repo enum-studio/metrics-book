@@ -1,10 +1,12 @@
 import { useQuery } from "@tanstack/react-query";
-import { useNavigate } from "@tanstack/react-router";
+import { useLocation, useNavigate } from "@tanstack/react-router";
 import { Check, ChevronDown, ListFilter, Plus, X } from "lucide-react";
 import {
+  createContext,
   type KeyboardEvent,
   type ReactNode,
   type RefObject,
+  useContext,
   useEffect,
   useLayoutEffect,
   useRef,
@@ -16,8 +18,9 @@ import { moveBetweenRows, Popover } from "../shell/popover";
 import { RefusalState } from "../shell/states";
 import { readable, sentence } from "../shell/text";
 import { treeQuery } from "../api/catalog";
-import { optionsQuery, type Page } from "./data";
-import { useEntityName } from "./entity";
+import { datasetQuery } from "../catalog/dataset/queries";
+import { optionsQuery, optionsSourceQuery, type Page } from "./data";
+import { neededParameter, useEntityName } from "./entity";
 import { ChoiceList } from "./entity-picker";
 import {
   COMPARES,
@@ -28,7 +31,15 @@ import {
   type PageFilters,
   type ShellFilter,
 } from "./filters";
+import { NarrowedLine } from "./narrowed-line";
+import {
+  chosenFilters,
+  narrowersOf,
+  noteChange,
+  type Chosen,
+} from "./narrowing";
 import { periodText } from "./print-mode";
+import { useOutside } from "./use-outside";
 import { useNameOf, useValueNames } from "./value-names";
 import { valueMatches } from "@metrics-book/charts";
 
@@ -65,8 +76,10 @@ function useSetFilter() {
 /** Writes one filter's key as given; undefined takes the key out. */
 function useFilterAddress() {
   const navigate = useNavigate({ from: "/pages/$" });
-  return (name: string, value: string | string[] | undefined) =>
-    navigate({
+  const path = useLocation({ select: (location) => location.pathname });
+  return (name: string, value: string | string[] | undefined) => {
+    noteChange(path, name, [value ?? []].flat().filter(Boolean));
+    return navigate({
       search: (previous: FilterSearch) => ({
         ...Object.fromEntries(
           Object.entries(previous).filter(([key]) => key !== name),
@@ -75,7 +88,11 @@ function useFilterAddress() {
       }),
       resetScroll: false,
     });
+  };
 }
+
+/** The dimension filters with a value, for the lists they may narrow. */
+const ChosenContext = createContext<readonly Chosen[]>([]);
 
 /** A period or a comparison: a chip that opens its choices. */
 function ChoiceChip({
@@ -184,21 +201,47 @@ function ValueList({
 }) {
   const set = useSetFilter();
   const [search, setSearch] = useState("");
+  const searchBox = useRef<HTMLInputElement>(null);
+  const [showsAll, setShowsAll] = useState(false);
+  const others = useContext(ChosenContext);
   const nameOf = useNameOf();
   const field = filter.dimension ?? "";
   const tree = useQuery(treeQuery);
   const datasets = tree.data?.datasets.map((each) => each.name) ?? [];
-  const options = useQuery({
-    ...optionsQuery(filter.dimension ?? "", datasets),
+  const source = useQuery({
+    ...optionsSourceQuery(field, datasets),
     enabled: tree.data !== undefined,
   });
-  const shown = (options.data ?? []).filter((each) =>
+  const by = source.data ? narrowersOf(source.data.detail, filter, others) : [];
+  // Null is read: no dataset holds the field, so there is nothing to list.
+  const ready = source.data !== undefined;
+  const narrow = useQuery({
+    ...optionsQuery(field, source.data?.dataset, by),
+    enabled: ready,
+  });
+  const whole = useQuery({
+    ...optionsQuery(field, source.data?.dataset),
+    enabled: ready && showsAll,
+  });
+  const options = showsAll ? whole : narrow;
+  const narrowedBy = narrow.data?.by ?? [];
+  const outside =
+    narrowedBy.length > 0
+      ? chosen.filter((each) => !narrow.data?.values.includes(each))
+      : [];
+  const marked = narrow.data?.whole ? outside : [];
+  const listed = options.data && [
+    ...outside,
+    ...options.data.values.filter((each) => !outside.includes(each)),
+  ];
+  const shown = (listed ?? []).filter((each) =>
     valueMatches(search, each, nameOf(each, field)),
   );
-  const error = tree.error ?? options.error;
+  const error = tree.error ?? source.error ?? options.error;
   return (
     <>
       <input
+        ref={searchBox}
         type="search"
         className="field pop-search"
         aria-label={`Search ${sentence(filter.name)}`}
@@ -208,18 +251,31 @@ function ValueList({
           setSearch(event.target.value);
         }}
       />
+      <NarrowedLine
+        by={narrowedBy}
+        all={showsAll}
+        showAll={() => {
+          setShowsAll(true);
+          // Its button leaves with the press.
+          searchBox.current?.focus();
+        }}
+      />
       {error instanceof ApiError && <RefusalState error={error} />}
       {options.isPending && error === null && (
         <p role="status" className="pop-note">
           Loading values
         </p>
       )}
-      {options.data?.length === 0 && (
-        <p className="pop-note">No values to choose from.</p>
-      )}
+      {options.data?.values.length === 0 &&
+        (showsAll || narrowedBy.length === 0) && (
+          <p className="pop-note">No values to choose from.</p>
+        )}
       {options.data !== undefined &&
-        options.data.length > 0 &&
-        shown.length === 0 && <p className="pop-note">No value matches.</p>}
+        (options.data.values.length > 0
+          ? shown.length === 0
+          : !showsAll && narrowedBy.length > 0) && (
+          <p className="pop-note">No value matches.</p>
+        )}
       {shown.map((each) => (
         <label key={each} title={each} className="opt-row">
           <input
@@ -235,6 +291,7 @@ function ValueList({
             }}
           />
           <span className="min-w-0 truncate">{nameOf(each, field)}</span>
+          {marked.includes(each) && <span className="opt-stale">no match</span>}
         </label>
       ))}
     </>
@@ -259,20 +316,31 @@ function NeededList({
 }) {
   const { name, dimension = name, choices } = filter;
   const nameOf = useNameOf();
+  const others = useContext(ChosenContext).filter((each) => each.name !== name);
+  const asks =
+    others.length > 0 && choices !== undefined && filter.narrowed !== false;
+  const held = useQuery({
+    ...datasetQuery(choices?.dataset ?? ""),
+    enabled: asks,
+  });
+  // The list waits for the joins, so it is read once, already narrowed.
+  if (asks && held.isPending)
+    return (
+      <p role="status" className="pop-note">
+        Loading the list
+      </p>
+    );
   return (
     <ChoiceList
-      parameter={{
-        name,
-        dimension,
-        value: "",
-        ...(choices && { choices: { ...choices, label: null } }),
-      }}
+      parameter={neededParameter(filter)}
+      within={held.data ? narrowersOf(held.data, filter, others) : []}
       placeholder="Search"
       hidden={`The ${readable(name).toLowerCase()} values are hidden from you, so none can be chosen here.`}
       chosen={chosen}
-      row={({ key }) => {
+      row={({ key }, _shared, missing) => {
         const held = chosen.includes(key);
         const last = keepsOne && held && chosen.length === 1;
+        const mark = missing && <span className="opt-stale">no match</span>;
         return filter.needed === "several" ? (
           <label
             key={key}
@@ -294,6 +362,7 @@ function NeededList({
               }}
             />
             <span className="min-w-0 truncate">{nameOf(key, dimension)}</span>
+            {mark}
           </label>
         ) : (
           <button
@@ -307,6 +376,7 @@ function NeededList({
             }}
           >
             <span className="min-w-0 truncate">{nameOf(key, dimension)}</span>
+            {mark}
             {held && (
               <Check size={16} aria-hidden="true" className="opt-check" />
             )}
@@ -322,7 +392,14 @@ function NeededList({
  * values themselves, to search and pick from. One opens the page at once;
  * several are ticked first, then shown together.
  */
-export function ChooseNeeded({ filter }: { filter: ShellFilter }) {
+export function ChooseNeeded({
+  filter,
+  chosen = [],
+}: {
+  filter: ShellFilter;
+  /** The page's other filters with a value, which may narrow this list. */
+  chosen?: readonly Chosen[];
+}) {
   const set = useSetFilter();
   const [ticked, setTicked] = useState<string[]>([]);
   const several = filter.needed === "several";
@@ -350,12 +427,14 @@ export function ChooseNeeded({ filter }: { filter: ShellFilter }) {
         {what}
       </h2>
       <div className="flex min-h-0 flex-col gap-px overflow-y-auto">
-        <NeededList
-          filter={filter}
-          chosen={ticked}
-          choose={several ? setTicked : show}
-          keepsOne={false}
-        />
+        <ChosenContext value={chosen}>
+          <NeededList
+            filter={filter}
+            chosen={ticked}
+            choose={several ? setTicked : show}
+            keepsOne={false}
+          />
+        </ChosenContext>
       </div>
       {several && (
         <button
@@ -406,6 +485,8 @@ function DimensionChip({
   const set = useSetFilter();
   const write = useFilterAddress();
   const named = useNameOf();
+  const others = useContext(ChosenContext);
+  const outside = useOutside(filter, chosen, others);
   const nameOf = (value: string) =>
     named(value, filter.dimension ?? filter.name);
   const anchor = useRef<HTMLButtonElement>(null);
@@ -448,6 +529,38 @@ function DimensionChip({
         </span>
         {needed && <ChevronDown size={16} aria-hidden="true" />}
       </button>
+      {/* Always here, so its words are heard when they arrive. */}
+      <span role="status" className="dim-stale">
+        {outside.length > 0 && (
+          <>
+            <span className="sr-only">
+              {`${name}, ${outside.map(nameOf).join(" and ")}: `}
+            </span>
+            no match
+          </>
+        )}
+      </span>
+      {outside.length > 0 && (!needed || outside.length < chosen.length) && (
+        <button
+          type="button"
+          className="dim-remove"
+          aria-label={`Remove ${outside.map(nameOf).join(" and ")} from ${name}, no match`}
+          onClick={() => {
+            const kept = chosen.filter((value) => !outside.includes(value));
+            setOpen(false);
+            // The button leaves: focus stays on the chip, or on what replaces it.
+            if (
+              kept.length === 0 &&
+              (filter.show !== "always" || dimensionDefault(filter).length > 0)
+            )
+              removed();
+            else anchor.current?.focus();
+            void set(filter, kept);
+          }}
+        >
+          Remove
+        </button>
+      )}
       {!needed && (
         <button
           type="button"
@@ -969,13 +1082,15 @@ export function FilterBar({
             {entity === "" || entity === undefined ? page.title : entity}
           </span>
         )}
-        <FilterChips
-          shown={shown}
-          values={values}
-          off={off}
-          order={order}
-          bar={bar}
-        />
+        <ChosenContext value={chosenFilters(shown, values.dimensions)}>
+          <FilterChips
+            shown={shown}
+            values={values}
+            off={off}
+            order={order}
+            bar={bar}
+          />
+        </ChosenContext>
         {!aboveHeading && reset}
         {views}
         {(trailing !== undefined ||

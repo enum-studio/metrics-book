@@ -104,11 +104,24 @@
           "name": { "type": "string", "minLength": 1 },
           "kind": { "enum": ["period", "compare", "currency", "dimension"] },
           "dimension": { "type": "string", "minLength": 1 },
-          "default": { "type": ["string", "number", "boolean", "null"] }
+          "default": { "type": ["string", "number", "boolean", "null"] },
+          "narrowed": {
+            "type": "boolean",
+            "description": "A dimension filter's list is narrowed by the other chosen filters on attributes of the same rows. false lists every value."
+          }
         },
         "required": ["name"],
         "anyOf": [{ "required": ["kind"] }, { "required": ["dimension"] }],
         "allOf": [
+          {
+            "if": {
+              "properties": {
+                "kind": { "enum": ["period", "compare", "currency"] }
+              },
+              "required": ["kind"]
+            },
+            "then": { "not": { "required": ["narrowed"] } }
+          },
           {
             "if": {
               "properties": { "kind": { "const": "dimension" } },

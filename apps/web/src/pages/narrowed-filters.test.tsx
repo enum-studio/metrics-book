@@ -1,0 +1,125 @@
+import { act } from "react";
+import { afterEach, expect, it, vi } from "vitest";
+import {
+  answer,
+  asked,
+  button,
+  chip,
+  forgetAsked,
+  open,
+  openClasses,
+  option,
+  popover,
+  press,
+  rows,
+  server,
+  settle,
+} from "./narrowed-filters.fixture";
+import { forgetChanges } from "./narrowing";
+import { close } from "./test-open";
+
+vi.mock("../api/client", async (importOriginal) => {
+  type ClientModule = typeof import("../api/client");
+  const original = await importOriginal<ClientModule>();
+  const { answer: served } = await import("./narrowed-filters.fixture");
+  return {
+    ...original,
+    api: original.createApi({ baseUrl: "http://api.test", fetch: served }),
+  };
+});
+
+afterEach(() => {
+  close();
+  forgetAsked();
+  forgetChanges();
+});
+
+const status = () =>
+  popover()?.querySelector("[role=status]")?.textContent ?? "";
+
+it("reads nothing about narrowing on a page load or a link, though a value does not fit", async () => {
+  expect(answer).toBeDefined();
+  const { router } = await openClasses("?category=Pools&subcategory=Pilates");
+  expect(asked).toEqual({ lists: [], datasets: 0 });
+  expect(chip("subcategory").textContent).not.toContain("no match");
+  await act(async () => {
+    await router.navigate({
+      to: "/pages/$",
+      params: { _splat: "sales/overview" },
+      search: { category: "Yoga", subcategory: "Swimming" },
+    });
+  });
+  await settle();
+  expect(asked).toEqual({ lists: [], datasets: 0 });
+  expect(chip("subcategory").textContent).not.toContain("no match");
+});
+
+it("narrows a menu, keeps and marks the value that does not fit, and shows all until it closes", async () => {
+  const { router } = await openClasses("?category=Pools&subcategory=Pilates");
+  const address = router.state.location.href;
+  await open("subcategory");
+  expect(asked.lists).toEqual([
+    { field: "classes.subcategory", by: ["classes.category=Pools"] },
+  ]);
+  expect(status()).toBe("Narrowed by Category");
+  expect(rows()).toEqual(["Pilatesno match", "Swimming"]);
+  await press(button(popover(), "Show all"));
+  expect(rows()).toEqual(["Pilatesno match", "Mats", "Swimming"]);
+  expect(status()).toBe("Showing all values");
+  expect(document.activeElement?.getAttribute("type")).toBe("search");
+  // Looking changes no filter.
+  expect(router.state.location.href).toBe(address);
+});
+
+it("narrows each of two filters on one model by the other, so neither can strand a reader", async () => {
+  await openClasses("?category=Yoga&subcategory=Pilates");
+  await open("category");
+  expect(rows()).toEqual(["Yoga"]);
+  expect(status()).toBe("Narrowed by Subcategory");
+  await press(button(popover(), "Show all"));
+  expect(rows()).toEqual(["Pools", "Yoga"]);
+});
+
+it("marks the other chip after the reader's change, and Remove takes only that value", async () => {
+  const { router } = await openClasses(
+    "?category=Yoga&subcategory=%5B%22Mats%22%2C%22Pilates%22%5D",
+  );
+  await open("category");
+  await press(button(popover(), "Show all"));
+  await press(option("Pools"));
+  await press(option("Yoga"));
+  const subcategory = chip("subcategory");
+  expect(subcategory.querySelector("[role=status]")?.textContent).toBe(
+    "Subcategory, Mats and Pilates: no match",
+  );
+  expect(chip("category").textContent).not.toContain("no match");
+  // One list read for each change that narrows a chosen filter.
+  expect(
+    asked.lists.filter((each) => each.field === "classes.subcategory"),
+  ).toEqual([
+    { field: "classes.subcategory", by: ["classes.category=Yoga|Pools"] },
+    { field: "classes.subcategory", by: ["classes.category=Pools"] },
+  ]);
+  const remove = button(subcategory, "Remove");
+  expect(remove?.getAttribute("aria-label")).toBe(
+    "Remove Mats and Pilates from Subcategory, no match",
+  );
+  await press(remove);
+  expect(router.state.location.search).not.toHaveProperty("subcategory");
+  expect(document.querySelector("fieldset [data-filter=subcategory]")).toBe(
+    null,
+  );
+});
+
+it("marks nothing where the narrowed list is cut", async () => {
+  server.many = true;
+  await openClasses("?category=Yoga&subcategory=Pilates");
+  await open("category");
+  await press(button(popover(), "Show all"));
+  await press(option("Pools"));
+  expect(asked.lists.some((each) => each.field === "classes.subcategory")).toBe(
+    true,
+  );
+  expect(chip("subcategory").textContent).not.toContain("no match");
+  expect(button(chip("subcategory"), "Remove")).toBeUndefined();
+});

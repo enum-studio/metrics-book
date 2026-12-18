@@ -23938,6 +23938,7 @@ export interface operations {
               /** @enum {string} */
               kind: "period" | "compare" | "currency" | "dimension";
               name: string;
+              narrowed?: boolean;
               /** @enum {string} */
               needed?: "one" | "several";
               /** @constant */
@@ -28875,6 +28876,7 @@ export interface operations {
               /** @enum {string} */
               kind: "period" | "compare" | "currency" | "dimension";
               name: string;
+              narrowed?: boolean;
             }[];
             groups: {
               /** @constant */

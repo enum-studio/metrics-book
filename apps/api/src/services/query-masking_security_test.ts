@@ -794,6 +794,74 @@ describe("a query answer", () => {
       expect(asked.rows).toBe(0);
     }
   });
+
+  // The web app's filter lists (docs/specs/2026-12-18-filters-narrow-each-other.md):
+  // one dimension, the other chosen filters as input filters.
+  it("narrows a filter's list by attributes of its rows, and never by a masked field", async () => {
+    const products = "dim_products_base__products";
+    const lines = "fct_orders_base__order_lines";
+    const { queries, asked } = services();
+    const list = (field: string, by: Record<string, string> = {}) => ({
+      dataset,
+      aql: `explore { dimensions { value: ${field} } sorts { value asc } }`,
+      limit: 1000,
+      page_size: 1000,
+      input: {
+        filters: Object.entries(by).map(([name, value]) => ({
+          field: name,
+          operator: "is",
+          values: [value],
+        })),
+        conditions: [],
+        sorts: [],
+        dateDrills: [],
+      },
+    });
+    const values = async (field: string, by?: Record<string, string>) =>
+      (
+        await queries.queryDataset(viewer(), list(field, by))
+      ).result.records.map((row) => row[0] as string);
+    const pairs = (
+      await queries.queryDataset(viewer(), {
+        dataset,
+        aql: `explore { dimensions { c: ${products}.product_category, id: ${products}.product_id } }`,
+        limit: 1000,
+        page_size: 1000,
+      })
+    ).result.records.map((row) => row.map(String));
+    const category = pairs[0]?.[0] ?? "";
+    const held = new Set(
+      pairs.filter(([each]) => each === category).map(([, id]) => id),
+    );
+    // From a child model, through a many-to-one join to its parent.
+    const sold = await values(`${lines}.product_id`);
+    const narrowed = await values(`${lines}.product_id`, {
+      [`${products}.product_category`]: category,
+    });
+    expect(narrowed.length).toBeGreaterThan(0);
+    expect(narrowed.length).toBeLessThan(sold.length);
+    expect(narrowed).toEqual(sold.filter((id) => held.has(id)));
+
+    // A masked field cannot narrow: the values would tell its own.
+    const before = asked.rows;
+    const byCustomerId = list(`${orders}.shipping_country_code`, {
+      [`${orders}.customer_id`]: "c_1",
+    });
+    await expect(
+      queries.queryDataset(viewer(), byCustomerId),
+    ).rejects.toMatchObject({
+      status: 403,
+      code: "masked_field_filter",
+      field: `${orders}.customer_id`,
+    });
+    expect(asked.rows).toBe(before);
+    expect(
+      (await values(`${orders}.shipping_country_code`)).length,
+    ).toBeGreaterThan(0);
+    await expect(
+      queries.queryDataset(reader(), byCustomerId),
+    ).resolves.toBeDefined();
+  });
 });
 
 // A table's rows fold out into a finer dimension (`breakdown`). The browser

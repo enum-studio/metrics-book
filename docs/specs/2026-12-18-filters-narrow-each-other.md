@@ -1,10 +1,10 @@
 # Filters narrow each other's lists
 
-18 December 2026. Proposed, not built.
+18 December 2026.
 
 After a reader chooses a category, the subcategory filter lists only that
-category's subcategories. Only the lists change. The page's query, its
-address and its numbers stay as they are.
+category's subcategories. Only the lists and a note on a chip change. The
+page's query, its address and its numbers stay as they are.
 
 ## When one filter narrows another
 
@@ -39,14 +39,23 @@ Nothing rewrites the address, so shared links, saved views, `default:` values,
 numbers they name. An entity page's own entity narrows nothing. A `needed:`
 filter's list narrows like any other.
 
-The chip is not marked. That would take a list query on every page load. A
-list cut at 1,000 values marks nothing, since a missing value proves nothing.
+When a reader changes a filter that narrows another chosen one, that one list
+is read, after the page's own read. A value it no longer holds is marked "no
+match" on its chip, with "Remove", which takes away only those values. Among
+filters that narrow each other, only the older choice is marked. A needed
+filter keeps at least one value.
+
+A page load, a link, a saved view and the back button read nothing and mark no
+chip: that would take a list query on every page load. A list cut at 1,000
+values, or masked for the reader, marks nothing, since a missing value proves
+nothing.
 
 ## Cost
 
-The page's own read is unchanged. A list is read only while its menu is open,
-as today, with the chosen values as filters in that one query. The answer is
-kept for five minutes by field, dataset and narrowing values.
+The page's own read is unchanged. A list is read while its menu is open, as
+today, with the chosen values as filters in that one query, and after a
+reader's change for each chosen filter it narrows. The answer is kept for five
+minutes by field, dataset and narrowing values, so the two share it.
 
 ## Access
 
@@ -71,12 +80,16 @@ block gain `narrowed`.
 ## Look
 
 One quiet line at the top of a narrowed list: "Narrowed by Category" and "Show
-all". "Show all" holds until the menu closes. An empty narrowed list says "No
-value matches" above it. Nothing else changes.
+all". "Show all" holds until the menu closes, is reached by keyboard and moves
+focus to the search field. The line, the change to all values and a chip's "no
+match" are status messages a screen reader reads out. An empty narrowed list
+says "No value matches" under the line. Nothing else changes.
 
 ## Tests
 
 The rule: same model, parent model, child model, through a fact, two-way join,
 inactive join, `narrowed: false`. The menu: the line, "Show all", a kept value,
-a cut list, and a link that opens with its own values. One query on real anfra:
-a list filtered on a parent model holds only that parent's children.
+and two filters narrowing each other on one model. The chip: marked after a
+reader's change, not on a page load or a link, not from a cut or masked list.
+One query on real anfra: a list filtered on a parent model holds only that
+parent's children.
