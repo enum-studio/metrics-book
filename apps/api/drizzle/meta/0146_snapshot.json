@@ -1,5 +1,5 @@
 {
-  "id": "c07ece91-74d6-47b4-90f2-f9277ed79d41",
+  "id": "94f09ece-91f6-40c1-bbac-a41a6b3e5763",
   "prevId": "b8c68732-9bd2-453a-a61b-74fe906eb5cb",
   "version": "7",
   "dialect": "postgresql",
@@ -962,6 +962,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "slack_user": {
+          "name": "slack_user",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "email_id": {
           "name": "email_id",
           "type": "text",
@@ -1066,7 +1072,7 @@
         },
         "alert_message_slack_reference": {
           "name": "alert_message_slack_reference",
-          "value": "(\"alert_message\".\"slack_channel\" is null) = (\"alert_message\".\"slack_ts\" is null) and (\"alert_message\".\"slack_channel\" is null or (\"alert_message\".\"channel\"='slack' and \"alert_message\".\"slack_channel\" ~ '^[DCG][A-Z0-9]{2,20}$' and \"alert_message\".\"slack_ts\" ~ '^[0-9]{10}\\.[0-9]{6}$'))"
+          "value": "(\"alert_message\".\"slack_channel\" is null) = (\"alert_message\".\"slack_ts\" is null) and (\"alert_message\".\"slack_user\" is null) = (\"alert_message\".\"slack_ts\" is null) and (\"alert_message\".\"slack_user\" is null or \"alert_message\".\"slack_user\" ~ '^[UW][A-Z0-9]{2,63}$') and (\"alert_message\".\"slack_channel\" is null or (\"alert_message\".\"channel\"='slack' and \"alert_message\".\"slack_channel\" ~ '^[DCG][A-Z0-9]{2,20}$' and \"alert_message\".\"slack_ts\" ~ '^[0-9]{10}\\.[0-9]{6}$'))"
         },
         "alert_message_email_reference": {
           "name": "alert_message_email_reference",
@@ -1358,7 +1364,7 @@
         },
         "alert_message_event_reason": {
           "name": "alert_message_event_reason",
-          "value": "\"alert_message_event\".\"reason\" is null or \"alert_message_event\".\"reason\" in ('ok','invalid','address','network','timeout','too_large','redirect','http','callback','slack_user_not_found','provider_refused','channel_disabled','recipient_unavailable','sender_failed','no_longer_allowed')"
+          "value": "\"alert_message_event\".\"reason\" is null or \"alert_message_event\".\"reason\" in ('ok','invalid','address','network','timeout','too_large','redirect','http','callback','slack_user_not_found','provider_refused','channel_disabled','recipient_unavailable','sender_failed','no_longer_allowed','slack_user_changed')"
         },
         "alert_message_event_lifecycle": {
           "name": "alert_message_event_lifecycle",
@@ -3263,51 +3269,6 @@
       },
       "isRLSEnabled": false
     },
-    "public.chain_limit": {
-      "name": "chain_limit",
-      "schema": "",
-      "columns": {
-        "singleton": {
-          "name": "singleton",
-          "type": "boolean",
-          "primaryKey": true,
-          "notNull": true,
-          "default": true
-        },
-        "manual_runs": {
-          "name": "manual_runs",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "setting": {
-          "name": "setting",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {},
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "chain_limit_singleton_check": {
-          "name": "chain_limit_singleton_check",
-          "value": "\"chain_limit\".\"singleton\""
-        },
-        "chain_limit_manual_runs_check": {
-          "name": "chain_limit_manual_runs_check",
-          "value": "\"chain_limit\".\"manual_runs\" between 0 and 100"
-        },
-        "chain_limit_setting_check": {
-          "name": "chain_limit_setting_check",
-          "value": "\"chain_limit\".\"setting\" in ('manual_runs_per_day', 'max_chain_runs_per_day')"
-        }
-      },
-      "isRLSEnabled": false
-    },
     "public.change_horizon": {
       "name": "change_horizon",
       "schema": "",
@@ -4002,38 +3963,6 @@
           ],
           "isUnique": true,
           "where": "\"job_request\".\"job\" = 'chain' and \"job_request\".\"completed_at\" is null",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "job_request_chain_requested_idx": {
-          "name": "job_request_chain_requested_idx",
-          "columns": [
-            {
-              "expression": "requested_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "where": "\"job_request\".\"job\" = 'chain'",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "job_request_chain_run_idx": {
-          "name": "job_request_chain_run_idx",
-          "columns": [
-            {
-              "expression": "run_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "where": "\"job_request\".\"job\" = 'chain'",
           "concurrently": false,
           "method": "btree",
           "with": {}
@@ -6784,7 +6713,7 @@
       "checkConstraints": {
         "query_rate_bucket_check": {
           "name": "query_rate_bucket_check",
-          "value": "\"query_rate\".\"bucket\" in ('query','ops_request','question','question_answer','question_verify','recent_visit','browser_read','alert_preview','chain_start')"
+          "value": "\"query_rate\".\"bucket\" in ('query','ops_request','question','question_answer','question_verify','recent_visit','browser_read','alert_preview')"
         },
         "query_rate_count_check": {
           "name": "query_rate_count_check",
@@ -8056,38 +7985,6 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "run_chain_started_idx": {
-          "name": "run_chain_started_idx",
-          "columns": [
-            {
-              "expression": "started_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "where": "\"run\".\"job\" = 'chain'",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "run_running_idx": {
-          "name": "run_running_idx",
-          "columns": [
-            {
-              "expression": "job",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "where": "\"run\".\"status\" = 'running'",
           "concurrently": false,
           "method": "btree",
           "with": {}

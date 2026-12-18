@@ -8,7 +8,9 @@ from typing import Any
 import pytest
 import yaml
 
+from metrics_book.output.refusal import RefusalError
 from metrics_book.page_catalog import page_catalog_json
+from metrics_book.project import ProjectError
 from metrics_book.semantic_rules.aml import read_repo
 from metrics_book.semantic_rules.pages import check_pages
 from metrics_book.semantic_rules.rules import Problem
@@ -210,9 +212,17 @@ def test_what_a_column_is_limited_by_is_part_of_the_proof(
     )
     limited = {"metric": "number_of_sales", "where": {name: "x"}, "label": "Some"}
     found = check(page_project, TABLE | table | {"columns": [limited]})
-    assert [problem.code for problem in found] == ([code] if code else [])
     if code is None:
+        assert found == []
         assert built(page_project)["breakdown"]["by"] == (TABLE | table)["breakdown"]
+        return
+    # The refusal names the filter, as the metric alone does split by both.
+    [problem] = found
+    assert (problem.code, problem.value) == (code, name)
+    assert problem.field.endswith(f".columns.0.where.{name}")
+    # A build refuses it too, so no page with a wrong part is served.
+    with pytest.raises((ProjectError, RefusalError)):
+        built(page_project)
 
 
 @pytest.mark.parametrize(
@@ -351,6 +361,8 @@ def test_a_table_that_cannot_fold_out_is_refused_where_it_is_written(
     found = check(page_project, TABLE | change, text)
     assert (code, field) in [(p.code, p.field.split(".table.")[-1]) for p in found]
     assert all(p.suggestion and p.rule for p in found)
+    with pytest.raises((ProjectError, RefusalError)):
+        built(page_project)
 
 
 def test_a_refused_join_is_the_one_to_change(page_project: Path) -> None:

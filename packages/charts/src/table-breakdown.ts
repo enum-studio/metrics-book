@@ -1,12 +1,16 @@
+import { sameNumber } from "@metrics-book/charts";
 import {
   checkTableJoinKeys,
+  columnsOf,
   tableColumnsQuery,
   tableComparison,
   tableParts,
+  tableTotal,
   unappliedTableSplit,
   TableJoinError,
 } from "@metrics-book/charts/page-queries";
 import type { Range } from "@metrics-book/charts/page-filters";
+import { decimalSum } from "@metrics-book/charts/waterfall";
 
 type Inputs = Readonly<Record<string, unknown>>;
 
@@ -114,4 +118,107 @@ export function tablePartsWhole(
   checkTableJoinKeys(key, [...reads, ...reads]);
   checkTableJoinKeys(by, reads);
   return true;
+}
+
+/** A column whose parts do not make up the row's own number, and what they make. */
+export type PartsGap = { column: string; sum: number | string };
+
+/** The numbers a row's parts are read for, withheld columns left out by the caller. */
+const metricColumns = (inputs: Inputs) =>
+  columnsOf(inputs).flatMap(({ kind, name }) =>
+    kind === "metric" ? [name] : [],
+  );
+
+/** A column's governed tags, by its name in the table. */
+type TagsOf = (column: string) => readonly string[];
+
+/**
+ * The columns whose parts do not make up the row's own number, where each row
+ * has one value of the finer dimension. A sum (`rollup:sum`) is checked over
+ * every part, to what adding floating points loses. Where a row has a number
+ * and no part at all, a distinct count is missing them too. A part without a
+ * number adds nothing, and a row without one has nothing to compare with.
+ */
+export function tablePartsGaps(
+  inputs: Inputs,
+  { kind }: TableBreakdown,
+  row: Inputs,
+  parts: readonly Inputs[],
+  tagsOf: TagsOf,
+): PartsGap[] {
+  if (kind === "several") return [];
+  return metricColumns(inputs).flatMap((column) => {
+    const tags = tagsOf(column);
+    const adds =
+      tags.includes("rollup:sum") ||
+      (parts.length === 0 && tags.includes("rollup:distinct"));
+    const whole = tableTotal(row[column]);
+    if (!adds || whole === null) return [];
+    const numbers = parts.flatMap((part) => tableTotal(part[column]) ?? []);
+    const sum = decimalSum(numbers);
+    const size = numbers.reduce<number>(
+      (added, value) => added + Math.abs(Number(value)),
+      0,
+    );
+    return sameNumber(String(sum), String(whole), size)
+      ? []
+      : [{ column, sum: plain(sum) }];
+  });
+}
+
+/** A sum as its digits, never as `855801e-2`: a reader sees it. */
+function plain(sum: number | string): number | string {
+  if (typeof sum === "number") return sum;
+  const [units = "", power = "0"] = sum.split("e");
+  const places = -Number(power);
+  if (places === 0) return units;
+  const digits = units.replace("-", "").padStart(places + 1, "0");
+  return `${units.startsWith("-") ? "-" : ""}${digits.slice(0, -places)}.${digits.slice(-places)}`;
+}
+
+/** What a table says of one row's parts besides a gap. */
+export type PartsNote = {
+  kind: "overlap" | "unchecked";
+  /** The columns it is about; null is every one. */
+  columns: readonly string[] | null;
+};
+
+/**
+ * What to say of one row's parts. Where a row can have several values, that
+ * every column's parts overlap. Where it has one, which columns count the same
+ * thing in several parts (`rollup:distinct`), and which have no `rollup:` tag
+ * to say whether they add. A rate, an average or a balance gets no word, since
+ * nobody expects one to add.
+ */
+export function tablePartsNotes(
+  inputs: Inputs,
+  { kind }: TableBreakdown,
+  row: Inputs,
+  parts: readonly Inputs[],
+  tagsOf: TagsOf,
+): PartsNote[] {
+  if (kind === "several")
+    return parts.length > 1 ? [{ kind: "overlap", columns: null }] : [];
+  const columns = metricColumns(inputs);
+  const notes: PartsNote[] = [
+    {
+      kind: "overlap",
+      columns:
+        parts.length > 1
+          ? columns.filter((name) => tagsOf(name).includes("rollup:distinct"))
+          : [],
+    },
+    {
+      kind: "unchecked",
+      columns:
+        parts.length > 0
+          ? columns.filter(
+              (name) =>
+                tableTotal(row[name]) !== null &&
+                !tagsOf(name).some((tag) => tag.startsWith("rollup:")),
+            )
+          : [],
+    },
+  ];
+  return notes.filter(({ columns }) => columns?.length !== 0);
 }

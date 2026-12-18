@@ -208,7 +208,7 @@ const negate = (value: Amount): Amount =>
 
 // The integer units have a common decimal scale. In particular, adding a
 // cent to a large opening balance must not round it out of the residual.
-function decimalSum(values: Amount[]): Amount {
+export function decimalSum(values: readonly Amount[]): Amount {
   const parts = values.map((value) => {
     const [mantissa = "0", exponent = "0"] = String(value).split(/[eE]/);
     const [whole = "0", fraction = ""] = mantissa.split(".");

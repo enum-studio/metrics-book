@@ -502,7 +502,7 @@ RESET ROLE;
 REVOKE ALL ON SCHEMA public FROM sync_owner, chain_owner;
 GRANT USAGE ON SCHEMA public TO sync_owner;
 DO $$ BEGIN
-  -- Migration 0146 creates the limit table and the chain_owner function together.
+  -- Migration 0147 creates the limit table and the chain_owner function together.
   IF pg_catalog.to_regclass('public.chain_limit') IS NOT NULL THEN
     GRANT USAGE ON SCHEMA public TO chain_owner;
     SET LOCAL ROLE chain_owner;

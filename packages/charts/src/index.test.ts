@@ -7,6 +7,7 @@ import {
   differenceRoundsToZero,
   formatDifference,
   roundsToZero,
+  sameNumber,
   DEFAULT_NUMBER_BRAND,
   formatValue,
   relativeChange,
@@ -722,4 +723,11 @@ describe("roundsToZero", () => {
     expect(changeText(0.00049, DEFAULT_NUMBER_BRAND)).toBe("0.0%");
     expect(changeText(0.00051, DEFAULT_NUMBER_BRAND)).toBe("+0.1%");
   });
+});
+
+it("calls two numbers the same only where adding floating points lost the rest", () => {
+  expect(sameNumber("34680.03630000001", "34680.0363")).toBe(true);
+  expect(sameNumber("34680.04", "34680.0363")).toBe(false);
+  expect(sameNumber(null, "0")).toBe(true);
+  expect(sameNumber("0.00001", "0")).toBe(false);
 });
