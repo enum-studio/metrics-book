@@ -8,6 +8,7 @@ import { tileQuery } from "./blocks/data";
 import { pageQuery, type Page } from "./data";
 import { pageFilters } from "./filters";
 import { close, openAt, PAGE, seedRead, SHELL, TODAY } from "./test-open";
+import { FILL_LAYOUT } from "./test-layouts";
 
 afterEach(close);
 
@@ -132,6 +133,7 @@ it("keeps an ordinary page's buttons beside its title", async () => {
 const APP: Page = {
   ...PAGE,
   layout: "fill",
+  layout_definition: FILL_LAYOUT,
   subtitle: "Every product.",
   exports: ["pdf"],
   sections: [{ blocks: [{ prose: { text: "The app" } }] }],

@@ -1,7 +1,12 @@
 import { Hono, type MiddlewareHandler } from "hono";
 import { describeRoute, resolver } from "hono-openapi";
 import { z } from "zod";
-import { action, navigationTeams, recordType } from "../access/page-catalog.js";
+import {
+  action,
+  layoutDefinition,
+  navigationTeams,
+  recordType,
+} from "../access/page-catalog.js";
 import { answer } from "../admin/routes.js";
 import type { Authenticate, Resource } from "../auth/authenticate.js";
 import type { Logger } from "../log.js";
@@ -225,6 +230,17 @@ const pageAnswer = z.object({
   kind: z.enum(["dashboard", "guide"]),
   /** `fill`: the page's one `custom` block fills the window, and its `height` counts only in an export. Left out on a page of sections. */
   layout: z.literal("fill").optional(),
+  /**
+   * The page's layout resolved into its desktop, tablet and phone widths:
+   * the rows above the body, where the body scrolls, what stands below it
+   * and each part's options. The web app reads only parts of the desktop
+   * width so far. These keys do nothing yet: tablet, phone, top_bar,
+   * top.row, top.sticky, top.scroll, top.class, top.groups, top.views,
+   * top.freshness, parts.title.size, parts.title.subtitle,
+   * parts.title.crumb, parts.freshness.size, parts.actions.labels and
+   * parts.actions.counts.
+   */
+  layout_definition: layoutDefinition,
   /** Computed by mb build for a guide. */
   reading_minutes: z.number().optional(),
   /**

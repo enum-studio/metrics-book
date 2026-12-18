@@ -107,6 +107,7 @@ import { createAuthenticate, resourcesFor } from "./authenticate.js";
 import { spaRoutes } from "../spa/spa.js";
 import { reportFrameRoutes } from "../spa/report-frame.js";
 import { createQueryResultLinks } from "../services/query-result-links.js";
+import { STANDARD_LAYOUT } from "../../test/page-layouts.js";
 
 const pool = new pg.Pool({ connectionString: roleUrl("api_rw") });
 const migrator = new pg.Pool({ connectionString: roleUrl("migrator") });
@@ -296,6 +297,7 @@ function start(
         subpages: [],
         tab: "Costs",
         kind: "dashboard" as const,
+        layout_definition: STANDARD_LAYOUT,
         audience: ["finance_viewer"],
         parameter: null,
         dimension: null,

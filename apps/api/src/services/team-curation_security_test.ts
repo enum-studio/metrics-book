@@ -15,6 +15,7 @@ import { createAuditRead } from "./audit-read.js";
 import { createTeamCuration } from "./team-curation.js";
 import { createPageService } from "./pages.js";
 import type { PageCatalog } from "../access/page-catalog.js";
+import { STANDARD_LAYOUT } from "../../test/page-layouts.js";
 
 let isolated: Awaited<ReturnType<typeof createCliDatabase>>;
 let owner: pg.Pool;
@@ -1065,6 +1066,7 @@ it("refuses a curated sub page whose parent the curator may not view", async () 
       subtitle: "",
       tab: page.path,
       kind: "dashboard" as const,
+      layout_definition: STANDARD_LAYOUT,
       audience: "everyone" as const,
       parameter: null,
       dimension: null,

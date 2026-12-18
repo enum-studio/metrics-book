@@ -1,0 +1,43 @@
+# The core's standard page (docs/specs/2026-12-18-page-layouts.md, L1): every
+# page that names no layout. The filters lead, with the freshness and the page's
+# buttons at their end; then the title, with the tabs beside it; then the
+# sections, and the questions under them. Below 1024 the tabs take the line under
+# the title and Save stands in the shell's top bar; below 640 the filters scroll
+# sideways and the buttons stay at their end, as icons.
+label: Standard page
+top:
+  - row: controls
+    sticky: true
+    start: [filters, views]
+    end: [freshness, actions]
+  - row: heading
+    start: [title, tabs]
+body:
+  scroll: page
+below: [questions]
+parts:
+  freshness: { size: icon }
+  actions: { labels: auto }
+tablet:
+  top:
+    - row: controls
+      sticky: true
+      start: [filters, views]
+      end: [freshness, actions]
+    - row: heading
+      start: [title]
+    - row: tabs
+      start: [tabs]
+  top_bar: [actions.save]
+phone:
+  top:
+    - row: controls
+      scroll: sideways
+      start: [filters, views, freshness]
+      end: [actions]
+    - row: heading
+      start: [title]
+    - row: tabs
+      start: [tabs]
+  parts:
+    actions: { labels: icons, counts: hidden }

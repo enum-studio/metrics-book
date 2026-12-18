@@ -1,4 +1,6 @@
 // @vitest-environment node
+import { mkdir, writeFile } from "node:fs/promises";
+import { join } from "node:path";
 import {
   chromium,
   type Browser,
@@ -382,6 +384,54 @@ it("opens the subtitle beside the title and the questions in a sheet", async () 
   await page.locator("[data-questions-button]:focus").waitFor();
   await page.close();
 }, 60_000);
+
+// Where the first block starts, under the rows above it: what a page that fills
+// the window leaves its block. With MB_SHOTS_DIR set, each page's picture and
+// these numbers are kept there, to compare one commit with another.
+it("draws the top of each kind of page at every width, light and dark, with nothing sideways", async () => {
+  if (!browser || !vite) throw new Error("No browser");
+  const dir = process.env["MB_SHOTS_DIR"];
+  if (dir) await mkdir(dir, { recursive: true });
+  const bands: Record<string, number> = {};
+  // A colour scheme moves nothing: dark is drawn only for the pictures.
+  const schemes = dir ? (["light", "dark"] as const) : (["light"] as const);
+  for (const which of ["box", "head", "app", "tabs", "entity"])
+    for (const [width, height] of WINDOWS)
+      for (const colorScheme of schemes) {
+        const page = await browser.newPage({
+          viewport: { width, height },
+          colorScheme,
+        });
+        await page.goto(`${vite.origin}${path}?case=${which}`);
+        await page
+          .frameLocator("[data-block] > iframe")
+          .frameLocator("iframe")
+          .locator("#list tbody tr")
+          .first()
+          .waitFor();
+        await page.evaluate(() => document.fonts.ready.then(() => undefined));
+        const name = `${which}-${String(width)}-${colorScheme}`;
+        const { band, sideways } = await page.evaluate(() => ({
+          band: Math.round(
+            document.querySelector("[data-block]")?.getBoundingClientRect()
+              .top ?? -1,
+          ),
+          sideways:
+            document.documentElement.scrollWidth -
+            document.documentElement.clientWidth,
+        }));
+        expect(band, name).toBeGreaterThan(0);
+        expect(sideways, name).toBe(0);
+        bands[name] = band;
+        if (dir) await page.screenshot({ path: join(dir, `${name}.png`) });
+        await page.close();
+      }
+  if (dir)
+    await writeFile(
+      join(dir, "top-bands.json"),
+      JSON.stringify(bands, null, 2) + "\n",
+    );
+}, 240_000);
 
 it("leaves the same block on an ordinary page a box of its own height", async () => {
   const { page } = await open([1280, 800], "box");

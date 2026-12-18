@@ -31389,6 +31389,26 @@
               "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
               "type": "string"
             }
+          },
+          {
+            "description": "Only notifications of this rule, by its name.",
+            "in": "query",
+            "name": "rule",
+            "schema": {
+              "maxLength": 128,
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only notifications of the period that starts on this day.",
+            "in": "query",
+            "name": "period",
+            "schema": {
+              "format": "date",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$",
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -31398,6 +31418,35 @@
                 "schema": {
                   "additionalProperties": false,
                   "properties": {
+                    "messages": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "ids": {
+                            "items": {
+                              "format": "uuid",
+                              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                              "type": "string"
+                            },
+                            "type": "array"
+                          },
+                          "period": {
+                            "type": ["string", "null"]
+                          },
+                          "rule": {
+                            "type": ["string", "null"]
+                          },
+                          "unread": {
+                            "maximum": 9007199254740991,
+                            "minimum": 0,
+                            "type": "integer"
+                          }
+                        },
+                        "required": ["rule", "period", "ids", "unread"],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
                     "next_cursor": {
                       "type": ["string", "null"]
                     },
@@ -45067,6 +45116,696 @@
                       "const": "fill",
                       "type": "string"
                     },
+                    "layout_definition": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "name": {
+                          "pattern": "^[a-z][a-z0-9_-]{0,31}$",
+                          "type": "string"
+                        },
+                        "widths": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "desktop": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "below": {
+                                  "items": {
+                                    "const": "questions",
+                                    "type": "string"
+                                  },
+                                  "maxItems": 8,
+                                  "type": "array"
+                                },
+                                "body": {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "scroll": {
+                                      "enum": ["page", "block"],
+                                      "type": "string"
+                                    }
+                                  },
+                                  "required": ["scroll"],
+                                  "type": "object"
+                                },
+                                "parts": {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "actions": {
+                                      "additionalProperties": false,
+                                      "properties": {
+                                        "counts": {
+                                          "enum": ["shown", "hidden"],
+                                          "type": "string"
+                                        },
+                                        "labels": {
+                                          "enum": ["words", "icons", "auto"],
+                                          "type": "string"
+                                        }
+                                      },
+                                      "required": ["labels", "counts"],
+                                      "type": "object"
+                                    },
+                                    "filters": {
+                                      "additionalProperties": false,
+                                      "properties": {
+                                        "name_when_stuck": {
+                                          "type": "boolean"
+                                        },
+                                        "order": {
+                                          "enum": ["period_first", "as_listed"],
+                                          "type": "string"
+                                        }
+                                      },
+                                      "required": ["order", "name_when_stuck"],
+                                      "type": "object"
+                                    },
+                                    "freshness": {
+                                      "additionalProperties": false,
+                                      "properties": {
+                                        "size": {
+                                          "enum": ["chip", "icon"],
+                                          "type": "string"
+                                        }
+                                      },
+                                      "required": ["size"],
+                                      "type": "object"
+                                    },
+                                    "questions": {
+                                      "additionalProperties": false,
+                                      "properties": {},
+                                      "type": "object"
+                                    },
+                                    "tabs": {
+                                      "additionalProperties": false,
+                                      "properties": {},
+                                      "type": "object"
+                                    },
+                                    "title": {
+                                      "additionalProperties": false,
+                                      "properties": {
+                                        "crumb": {
+                                          "enum": ["above", "inline"],
+                                          "type": "string"
+                                        },
+                                        "facts": {
+                                          "enum": ["line", "inline"],
+                                          "type": "string"
+                                        },
+                                        "size": {
+                                          "enum": ["title", "heading"],
+                                          "type": "string"
+                                        },
+                                        "subtitle": {
+                                          "enum": ["hint", "line"],
+                                          "type": "string"
+                                        }
+                                      },
+                                      "required": [
+                                        "size",
+                                        "subtitle",
+                                        "crumb",
+                                        "facts"
+                                      ],
+                                      "type": "object"
+                                    },
+                                    "views": {
+                                      "additionalProperties": false,
+                                      "properties": {},
+                                      "type": "object"
+                                    }
+                                  },
+                                  "required": [
+                                    "title",
+                                    "tabs",
+                                    "filters",
+                                    "views",
+                                    "freshness",
+                                    "actions",
+                                    "questions"
+                                  ],
+                                  "type": "object"
+                                },
+                                "top": {
+                                  "items": {
+                                    "additionalProperties": false,
+                                    "properties": {
+                                      "class": {
+                                        "items": {
+                                          "pattern": "^[a-z][a-z0-9-]{0,47}$",
+                                          "type": "string"
+                                        },
+                                        "maxItems": 8,
+                                        "type": "array"
+                                      },
+                                      "end": {
+                                        "items": {
+                                          "enum": [
+                                            "title",
+                                            "tabs",
+                                            "filters",
+                                            "views",
+                                            "freshness",
+                                            "actions",
+                                            "questions"
+                                          ],
+                                          "type": "string"
+                                        },
+                                        "maxItems": 8,
+                                        "type": "array"
+                                      },
+                                      "middle": {
+                                        "items": {
+                                          "enum": [
+                                            "title",
+                                            "tabs",
+                                            "filters",
+                                            "views",
+                                            "freshness",
+                                            "actions",
+                                            "questions"
+                                          ],
+                                          "type": "string"
+                                        },
+                                        "maxItems": 8,
+                                        "type": "array"
+                                      },
+                                      "row": {
+                                        "pattern": "^[a-z][a-z0-9_-]{0,31}$",
+                                        "type": "string"
+                                      },
+                                      "scroll": {
+                                        "enum": ["wrap", "sideways"],
+                                        "type": "string"
+                                      },
+                                      "start": {
+                                        "items": {
+                                          "enum": [
+                                            "title",
+                                            "tabs",
+                                            "filters",
+                                            "views",
+                                            "freshness",
+                                            "actions",
+                                            "questions"
+                                          ],
+                                          "type": "string"
+                                        },
+                                        "maxItems": 8,
+                                        "type": "array"
+                                      },
+                                      "sticky": {
+                                        "type": "boolean"
+                                      }
+                                    },
+                                    "required": [
+                                      "row",
+                                      "sticky",
+                                      "scroll",
+                                      "class",
+                                      "start",
+                                      "middle",
+                                      "end"
+                                    ],
+                                    "type": "object"
+                                  },
+                                  "maxItems": 6,
+                                  "type": "array"
+                                },
+                                "top_bar": {
+                                  "items": {
+                                    "const": "actions.save",
+                                    "type": "string"
+                                  },
+                                  "maxItems": 1,
+                                  "type": "array"
+                                }
+                              },
+                              "required": [
+                                "top",
+                                "body",
+                                "below",
+                                "top_bar",
+                                "parts"
+                              ],
+                              "type": "object"
+                            },
+                            "phone": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "below": {
+                                  "items": {
+                                    "const": "questions",
+                                    "type": "string"
+                                  },
+                                  "maxItems": 8,
+                                  "type": "array"
+                                },
+                                "body": {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "scroll": {
+                                      "enum": ["page", "block"],
+                                      "type": "string"
+                                    }
+                                  },
+                                  "required": ["scroll"],
+                                  "type": "object"
+                                },
+                                "parts": {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "actions": {
+                                      "additionalProperties": false,
+                                      "properties": {
+                                        "counts": {
+                                          "enum": ["shown", "hidden"],
+                                          "type": "string"
+                                        },
+                                        "labels": {
+                                          "enum": ["words", "icons", "auto"],
+                                          "type": "string"
+                                        }
+                                      },
+                                      "required": ["labels", "counts"],
+                                      "type": "object"
+                                    },
+                                    "filters": {
+                                      "additionalProperties": false,
+                                      "properties": {
+                                        "name_when_stuck": {
+                                          "type": "boolean"
+                                        },
+                                        "order": {
+                                          "enum": ["period_first", "as_listed"],
+                                          "type": "string"
+                                        }
+                                      },
+                                      "required": ["order", "name_when_stuck"],
+                                      "type": "object"
+                                    },
+                                    "freshness": {
+                                      "additionalProperties": false,
+                                      "properties": {
+                                        "size": {
+                                          "enum": ["chip", "icon"],
+                                          "type": "string"
+                                        }
+                                      },
+                                      "required": ["size"],
+                                      "type": "object"
+                                    },
+                                    "questions": {
+                                      "additionalProperties": false,
+                                      "properties": {},
+                                      "type": "object"
+                                    },
+                                    "tabs": {
+                                      "additionalProperties": false,
+                                      "properties": {},
+                                      "type": "object"
+                                    },
+                                    "title": {
+                                      "additionalProperties": false,
+                                      "properties": {
+                                        "crumb": {
+                                          "enum": ["above", "inline"],
+                                          "type": "string"
+                                        },
+                                        "facts": {
+                                          "enum": ["line", "inline"],
+                                          "type": "string"
+                                        },
+                                        "size": {
+                                          "enum": ["title", "heading"],
+                                          "type": "string"
+                                        },
+                                        "subtitle": {
+                                          "enum": ["hint", "line"],
+                                          "type": "string"
+                                        }
+                                      },
+                                      "required": [
+                                        "size",
+                                        "subtitle",
+                                        "crumb",
+                                        "facts"
+                                      ],
+                                      "type": "object"
+                                    },
+                                    "views": {
+                                      "additionalProperties": false,
+                                      "properties": {},
+                                      "type": "object"
+                                    }
+                                  },
+                                  "required": [
+                                    "title",
+                                    "tabs",
+                                    "filters",
+                                    "views",
+                                    "freshness",
+                                    "actions",
+                                    "questions"
+                                  ],
+                                  "type": "object"
+                                },
+                                "top": {
+                                  "items": {
+                                    "additionalProperties": false,
+                                    "properties": {
+                                      "class": {
+                                        "items": {
+                                          "pattern": "^[a-z][a-z0-9-]{0,47}$",
+                                          "type": "string"
+                                        },
+                                        "maxItems": 8,
+                                        "type": "array"
+                                      },
+                                      "end": {
+                                        "items": {
+                                          "enum": [
+                                            "title",
+                                            "tabs",
+                                            "filters",
+                                            "views",
+                                            "freshness",
+                                            "actions",
+                                            "questions"
+                                          ],
+                                          "type": "string"
+                                        },
+                                        "maxItems": 8,
+                                        "type": "array"
+                                      },
+                                      "middle": {
+                                        "items": {
+                                          "enum": [
+                                            "title",
+                                            "tabs",
+                                            "filters",
+                                            "views",
+                                            "freshness",
+                                            "actions",
+                                            "questions"
+                                          ],
+                                          "type": "string"
+                                        },
+                                        "maxItems": 8,
+                                        "type": "array"
+                                      },
+                                      "row": {
+                                        "pattern": "^[a-z][a-z0-9_-]{0,31}$",
+                                        "type": "string"
+                                      },
+                                      "scroll": {
+                                        "enum": ["wrap", "sideways"],
+                                        "type": "string"
+                                      },
+                                      "start": {
+                                        "items": {
+                                          "enum": [
+                                            "title",
+                                            "tabs",
+                                            "filters",
+                                            "views",
+                                            "freshness",
+                                            "actions",
+                                            "questions"
+                                          ],
+                                          "type": "string"
+                                        },
+                                        "maxItems": 8,
+                                        "type": "array"
+                                      },
+                                      "sticky": {
+                                        "type": "boolean"
+                                      }
+                                    },
+                                    "required": [
+                                      "row",
+                                      "sticky",
+                                      "scroll",
+                                      "class",
+                                      "start",
+                                      "middle",
+                                      "end"
+                                    ],
+                                    "type": "object"
+                                  },
+                                  "maxItems": 6,
+                                  "type": "array"
+                                },
+                                "top_bar": {
+                                  "items": {
+                                    "const": "actions.save",
+                                    "type": "string"
+                                  },
+                                  "maxItems": 1,
+                                  "type": "array"
+                                }
+                              },
+                              "required": [
+                                "top",
+                                "body",
+                                "below",
+                                "top_bar",
+                                "parts"
+                              ],
+                              "type": "object"
+                            },
+                            "tablet": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "below": {
+                                  "items": {
+                                    "const": "questions",
+                                    "type": "string"
+                                  },
+                                  "maxItems": 8,
+                                  "type": "array"
+                                },
+                                "body": {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "scroll": {
+                                      "enum": ["page", "block"],
+                                      "type": "string"
+                                    }
+                                  },
+                                  "required": ["scroll"],
+                                  "type": "object"
+                                },
+                                "parts": {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "actions": {
+                                      "additionalProperties": false,
+                                      "properties": {
+                                        "counts": {
+                                          "enum": ["shown", "hidden"],
+                                          "type": "string"
+                                        },
+                                        "labels": {
+                                          "enum": ["words", "icons", "auto"],
+                                          "type": "string"
+                                        }
+                                      },
+                                      "required": ["labels", "counts"],
+                                      "type": "object"
+                                    },
+                                    "filters": {
+                                      "additionalProperties": false,
+                                      "properties": {
+                                        "name_when_stuck": {
+                                          "type": "boolean"
+                                        },
+                                        "order": {
+                                          "enum": ["period_first", "as_listed"],
+                                          "type": "string"
+                                        }
+                                      },
+                                      "required": ["order", "name_when_stuck"],
+                                      "type": "object"
+                                    },
+                                    "freshness": {
+                                      "additionalProperties": false,
+                                      "properties": {
+                                        "size": {
+                                          "enum": ["chip", "icon"],
+                                          "type": "string"
+                                        }
+                                      },
+                                      "required": ["size"],
+                                      "type": "object"
+                                    },
+                                    "questions": {
+                                      "additionalProperties": false,
+                                      "properties": {},
+                                      "type": "object"
+                                    },
+                                    "tabs": {
+                                      "additionalProperties": false,
+                                      "properties": {},
+                                      "type": "object"
+                                    },
+                                    "title": {
+                                      "additionalProperties": false,
+                                      "properties": {
+                                        "crumb": {
+                                          "enum": ["above", "inline"],
+                                          "type": "string"
+                                        },
+                                        "facts": {
+                                          "enum": ["line", "inline"],
+                                          "type": "string"
+                                        },
+                                        "size": {
+                                          "enum": ["title", "heading"],
+                                          "type": "string"
+                                        },
+                                        "subtitle": {
+                                          "enum": ["hint", "line"],
+                                          "type": "string"
+                                        }
+                                      },
+                                      "required": [
+                                        "size",
+                                        "subtitle",
+                                        "crumb",
+                                        "facts"
+                                      ],
+                                      "type": "object"
+                                    },
+                                    "views": {
+                                      "additionalProperties": false,
+                                      "properties": {},
+                                      "type": "object"
+                                    }
+                                  },
+                                  "required": [
+                                    "title",
+                                    "tabs",
+                                    "filters",
+                                    "views",
+                                    "freshness",
+                                    "actions",
+                                    "questions"
+                                  ],
+                                  "type": "object"
+                                },
+                                "top": {
+                                  "items": {
+                                    "additionalProperties": false,
+                                    "properties": {
+                                      "class": {
+                                        "items": {
+                                          "pattern": "^[a-z][a-z0-9-]{0,47}$",
+                                          "type": "string"
+                                        },
+                                        "maxItems": 8,
+                                        "type": "array"
+                                      },
+                                      "end": {
+                                        "items": {
+                                          "enum": [
+                                            "title",
+                                            "tabs",
+                                            "filters",
+                                            "views",
+                                            "freshness",
+                                            "actions",
+                                            "questions"
+                                          ],
+                                          "type": "string"
+                                        },
+                                        "maxItems": 8,
+                                        "type": "array"
+                                      },
+                                      "middle": {
+                                        "items": {
+                                          "enum": [
+                                            "title",
+                                            "tabs",
+                                            "filters",
+                                            "views",
+                                            "freshness",
+                                            "actions",
+                                            "questions"
+                                          ],
+                                          "type": "string"
+                                        },
+                                        "maxItems": 8,
+                                        "type": "array"
+                                      },
+                                      "row": {
+                                        "pattern": "^[a-z][a-z0-9_-]{0,31}$",
+                                        "type": "string"
+                                      },
+                                      "scroll": {
+                                        "enum": ["wrap", "sideways"],
+                                        "type": "string"
+                                      },
+                                      "start": {
+                                        "items": {
+                                          "enum": [
+                                            "title",
+                                            "tabs",
+                                            "filters",
+                                            "views",
+                                            "freshness",
+                                            "actions",
+                                            "questions"
+                                          ],
+                                          "type": "string"
+                                        },
+                                        "maxItems": 8,
+                                        "type": "array"
+                                      },
+                                      "sticky": {
+                                        "type": "boolean"
+                                      }
+                                    },
+                                    "required": [
+                                      "row",
+                                      "sticky",
+                                      "scroll",
+                                      "class",
+                                      "start",
+                                      "middle",
+                                      "end"
+                                    ],
+                                    "type": "object"
+                                  },
+                                  "maxItems": 6,
+                                  "type": "array"
+                                },
+                                "top_bar": {
+                                  "items": {
+                                    "const": "actions.save",
+                                    "type": "string"
+                                  },
+                                  "maxItems": 1,
+                                  "type": "array"
+                                }
+                              },
+                              "required": [
+                                "top",
+                                "body",
+                                "below",
+                                "top_bar",
+                                "parts"
+                              ],
+                              "type": "object"
+                            }
+                          },
+                          "required": ["desktop", "tablet", "phone"],
+                          "type": "object"
+                        }
+                      },
+                      "required": ["name", "widths"],
+                      "type": "object"
+                    },
                     "list": {
                       "additionalProperties": false,
                       "properties": {
@@ -45388,6 +46127,7 @@
                     "family",
                     "subtitle",
                     "kind",
+                    "layout_definition",
                     "parameter",
                     "filters",
                     "exports",

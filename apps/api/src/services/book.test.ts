@@ -10,6 +10,7 @@ import { metricAnswer } from "./catalog-shapes.js";
 import type { CatalogTree, CatalogTreeWithDates } from "./catalog-tree.js";
 import type { QueryAnswer, QueryService } from "./query.js";
 import { notFound, ServiceError } from "./service-error.js";
+import { STANDARD_LAYOUT } from "../../test/page-layouts.js";
 
 const stamp = { git_sha: "abc", synced_at: "2026-11-01T00:00:00Z" };
 const DATE = "dim_dates.calendar_date";
@@ -144,6 +145,7 @@ const page = (
   tab: title,
   subtitle: `${title}.`,
   kind: "guide" as const,
+  layout_definition: STANDARD_LAYOUT,
   parameter: null,
   dimension: null,
   filters: [],
@@ -314,6 +316,7 @@ function service(
                 path,
                 title: path,
                 kind: "guide" as const,
+                layout_definition: STANDARD_LAYOUT,
                 badge: null,
                 icon: null,
                 subpages: [],
@@ -656,6 +659,7 @@ it("gives a guide without an equation no headline", async () => {
                   path: "guides/start",
                   title: "Start",
                   kind: "guide" as const,
+                  layout_definition: STANDARD_LAYOUT,
                   badge: null,
                   icon: null,
                   subpages: [],

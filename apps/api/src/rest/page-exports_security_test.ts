@@ -27,6 +27,7 @@ import { createPageExports } from "../services/page-exports.js";
 import { createPageMarkdown } from "../services/page-markdown.js";
 import { createRecordService } from "../services/records.js";
 import { createRecordStore } from "../services/record-store.js";
+import { STANDARD_LAYOUT } from "../../test/page-layouts.js";
 
 let fixture: Awaited<ReturnType<typeof alertFixture>>;
 let cookie: string;
@@ -49,6 +50,7 @@ const pages: PageCatalog = {
       subpages: [],
       tab: "Sales",
       kind: "dashboard",
+      layout_definition: STANDARD_LAYOUT,
       audience: "everyone",
       parameter: null,
       dimension: null,
@@ -72,6 +74,7 @@ const pages: PageCatalog = {
       subpages: [],
       tab: "Private title",
       kind: "dashboard",
+      layout_definition: STANDARD_LAYOUT,
       audience: ["finance_viewer"],
       parameter: null,
       dimension: null,
@@ -88,6 +91,7 @@ const pages: PageCatalog = {
       subpages: [],
       tab: "Off",
       kind: "dashboard",
+      layout_definition: STANDARD_LAYOUT,
       audience: "everyone",
       parameter: null,
       dimension: null,
@@ -104,6 +108,7 @@ const pages: PageCatalog = {
       subpages: [],
       tab: "One country",
       kind: "dashboard",
+      layout_definition: STANDARD_LAYOUT,
       audience: "everyone",
       parameter: null,
       dimension: null,
@@ -123,6 +128,7 @@ const pages: PageCatalog = {
       subpages: [],
       tab: "Order details",
       kind: "dashboard",
+      layout_definition: STANDARD_LAYOUT,
       audience: "everyone",
       parameter: "order",
       dimension: "orders.order_id",
@@ -151,6 +157,7 @@ const pages: PageCatalog = {
         subtitle: "",
         tab: family.path,
         kind: "dashboard" as const,
+        layout_definition: STANDARD_LAYOUT,
         parameter: null,
         dimension: null,
         filters: [],

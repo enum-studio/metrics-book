@@ -8,7 +8,7 @@ import { X } from "lucide-react";
 import { calendarDate } from "../shell/dates";
 import { useEffect, useRef, useState } from "react";
 import { pointTooltip, type Direction } from "./change";
-import { compactValue } from "./compact-value";
+import { compactValue, significantDigits } from "./compact-value";
 import { echarts, type ChartOption } from "./echarts";
 import { LEGEND, legendFlow } from "./legend-rows";
 import { redrawOnResize } from "./resize";
@@ -31,17 +31,6 @@ import {
 } from "./sparkline-tooltip";
 import { useChartTheme } from "./theme";
 import { withToDate, type ToDate } from "./to-date";
-
-/**
- * The significant digits a tick has, so its compact label keeps them all: an
- * axis's ticks are distinct round numbers, and labels rounded to the format's
- * whole units read "4K, 4K, 3K" where the ticks are 4,000, 3,500 and 3,000.
- */
-function significantDigits(value: number): number {
-  const mantissa = Math.abs(value).toExponential(14).split("e")[0] ?? "0";
-  const digits = mantissa.replace(".", "").replace(/0+$/, "");
-  return Math.min(21, Math.max(1, digits.length));
-}
 
 export type Line = {
   name: string;

@@ -86,6 +86,7 @@ import {
 } from "../services/rate-limit.js";
 import { ServiceError } from "../services/service-error.js";
 import type { RowJoin, RowRule } from "../services/row-scope.js";
+import { STANDARD_LAYOUT } from "../../test/page-layouts.js";
 
 // Each page read's send rule as its route hands it over, read once the
 // route answers: the real withQueryResponse still runs every request.
@@ -146,6 +147,7 @@ const page = (
   subpages: [],
   tab: path,
   kind: "dashboard",
+  layout_definition: STANDARD_LAYOUT,
   audience,
   parameter: null,
   dimension: null,
