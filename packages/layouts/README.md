@@ -56,7 +56,7 @@ The three widths are written out, each complete:
         "filters": {"order": "period_first", "name_when_stuck": true},
         "views": {},
         "freshness": {"size": "chip"},
-        "actions": {"labels": "words", "counts": "shown"},
+        "actions": {"labels": "auto", "counts": "shown"},
         "questions": {}
       }
     },
