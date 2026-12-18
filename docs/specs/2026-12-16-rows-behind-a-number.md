@@ -415,7 +415,6 @@ the catalog shows this reader of this dataset.
   column. No filter is added on one. The CSV's name holds no column.
 - An error names no value. The audit is R6's, unchanged.
 - `hidden_columns` gives a label that the catalog already shows this reader.
-
 - **The second list of R11 is the same query with fewer columns**: the same reader,
   filters, pins and sort, decided, proved and audited again. It can hold no row
   that the reader's list without a choice would not. `dropped_columns` gives a
