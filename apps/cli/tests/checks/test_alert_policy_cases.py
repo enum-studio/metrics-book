@@ -83,16 +83,19 @@ def test_channel_policy_cases_ask_as_a_viewer_of_kind_channel(
     assert channel_policy_suite(root)[1] == {}
     path = root / "alerts/net_sales_down.yml"
     alert = yaml.safe_load(path.read_text())
-    path.write_text(yaml.safe_dump({**alert, "notify": ["owner", "channel:lead"]}))
+    path.write_text(
+        yaml.safe_dump({**alert, "notify": ["channel:all", "channel:lead"]})
+    )
 
     suite, findings = channel_policy_suite(root)
 
     assert suite["principals"] == {
-        "lead": {
-            "id": "channel:lead",
+        name: {
+            "id": f"channel:{name}",
             "roles": ["viewer"],
             "attr": {"principal_kind": "channel"},
         }
+        for name in ("all", "lead")
     }
     assert suite["resources"] == {
         "ecommerce_sales": {
@@ -121,15 +124,15 @@ def test_channel_policy_cases_ask_as_a_viewer_of_kind_channel(
                         "name": "net_sales_down",
                         "principals": [
                             {
+                                "name": name,
                                 "resources": [
-                                    {
-                                        "actions": [
-                                            {"details": {"result": "RESULT_PASSED"}},
-                                            {"details": {"result": "RESULT_FAILED"}},
-                                        ]
-                                    }
-                                ]
+                                    {"actions": [{"details": {"result": result}}]}
+                                ],
                             }
+                            for name, result in [
+                                ("all", "RESULT_PASSED"),
+                                ("lead", "RESULT_FAILED"),
+                            ]
                         ],
                     }
                 ],

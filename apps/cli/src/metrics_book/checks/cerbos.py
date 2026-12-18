@@ -438,11 +438,10 @@ def channel_policy_suite(
         findings[item.name] = {
             "file": str(item.path),
             "line": 0,
-            "what": f"{dataset} is not open to every viewer, so nothing would be "
-            f"sent to channel {channels[0]}",
+            "what": f"{dataset} is not open to every viewer, so a Slack channel gets "
+            "nothing of this alert",
             "code": ALERTS_CHANNEL_CLOSED,
             "field": "notify",
-            "value": f"{PREFIX}{channels[0]}",
             "rule": "A channel gets only what every viewer may see: the dataset's "
             "domain is declared and not restricted, and the policies let viewer "
             "describe and query it",
@@ -455,14 +454,18 @@ def channel_policy_suite(
 def channel_policy_refusals(
     report: dict[str, Any], findings: dict[str, dict[str, Any]]
 ) -> list[str]:
-    """One refusal for each alert the policy kept a channel from."""
-    refused = {
-        case["name"]
-        for suite, case, _, _, action in _actions(report)
+    """One refusal for each alert and channel the policy kept from it."""
+    refused = dict.fromkeys(
+        (case["name"], principal["name"])
+        for suite, case, principal, _, action in _actions(report)
         if str(suite.get("file", "")).endswith(CHANNEL_SUITE)
         and action["details"]["result"] != PASSED
-    }
-    return [json.dumps(found) for name, found in findings.items() if name in refused]
+    )
+    return [
+        json.dumps({**findings[alert], "value": f"{PREFIX}{channel}"})
+        for alert, channel in refused
+        if alert in findings
+    ]
 
 
 class UnreadableError(Exception):
