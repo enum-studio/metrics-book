@@ -23,7 +23,7 @@ Each alert in the list shows its recent trend against the limit and its latest n
 
 ## Read your alerts newest first
 
-The bell in the left column opens [Alerts](app:/inbox): what fired for you, newest first. "Mark read" clears one, and "Mark all read" clears them all. "Older alerts" loads more.
+The bell in the left column opens [Alerts](app:/inbox): what fired for you, newest first. "Mark read" clears one, and "Mark all read" clears them all. An alert that fired for several values, such as one per country, shows as one entry for its period, with each value listed underneath and its own "Mark read". "Older alerts" loads more.
 
 > **"Number not shown here"** means the alert is about a number you may not see. Open the metric to see it, or to ask for access.
 
