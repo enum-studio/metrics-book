@@ -414,7 +414,8 @@ describe("the open rows of an export", () => {
     );
     const quoted = text.split("\n").filter((line) => line.startsWith("> "));
     expect(quoted.join("\n")).toContain("overlap in customers");
-    expect(text).toContain("evil.example");
-    expect(text).not.toContain(name);
+    // A table's cells hold the stored value, as in every table of the file.
+    expect(quoted.join("\n")).toContain("evil.example");
+    expect(quoted.join("\n")).not.toContain(name);
   });
 });

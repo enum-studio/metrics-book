@@ -4,6 +4,7 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vitest";
 import { treeQuery } from "../../../api/catalog";
+import { metricQuery } from "../../../catalog/values/queries";
 import { brandQuery, parseBrand } from "../../../shell/brand";
 import { DEFAULT_LOOK } from "../../../shell/brand-look.fixture";
 import { pageQuery, type Page } from "../../data";
@@ -52,16 +53,18 @@ async function draw(
     ...PAGE,
     exports: ["pdf", "pptx"],
     reference_date: "2026-11-24",
-    metric_descriptors: {
-      viewer: "person:viewer",
-      items: {
-        "shop.net_sales": item("Net sales", "sum"),
-        "shop.customers": item("Customers", "distinct"),
-        "shop.rating": item("Rating", "average"),
-      },
-    },
     sections: [{ blocks: [{ table: TABLE }] }],
   } as unknown as Page);
+  // The renderer reads each metric itself; that is metadata, no data.
+  for (const [metric, described] of [
+    ["net_sales", item("Net sales", "sum")],
+    ["customers", item("Customers", "distinct")],
+    ["rating", item("Rating", "average")],
+  ] as const)
+    client.setQueryData(
+      [...metricQuery(`shop.${metric}`).queryKey, "preview:person"],
+      { ...described, name: `shop.${metric}` },
+    );
   client.setQueryData(
     brandQuery.queryKey,
     parseBrand({
@@ -90,6 +93,12 @@ async function draw(
     root.render(preview.element);
     await preview.router.load();
   });
+  // The page is drawn once its own data has come; its table reads after that.
+  await act(() =>
+    vi.waitFor(() => {
+      expect(document.querySelector("main")).not.toBeNull();
+    }),
+  );
   await settle();
   return client;
 }
