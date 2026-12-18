@@ -6,6 +6,9 @@ import { cerbosUrl, roleUrl } from "../../test/database.js";
 import { createAuthorizer } from "../access/authorize.js";
 import { createAuditLog } from "../audit/audit-log.js";
 import { createCatalogService } from "./catalog.js";
+import type { SourceCatalog } from "./pipeline-catalog.js";
+import { addSourceActivity } from "./source-activity.js";
+import { resolvePeriod } from "./source-period.js";
 
 const migrator = new pg.Pool({ connectionString: roleUrl("migrator") });
 const writer = new pg.Pool({ connectionString: roleUrl("audit_writer") });
@@ -380,6 +383,172 @@ it("says failed, not late, when the latest load failed, and leaves out pipelines
     expect(ids).toEqual([failed]);
     expect(JSON.stringify(read)).not.toContain("retired_pipeline");
     expect(JSON.stringify(read)).not.toContain(retired);
+  } finally {
+    await done();
+  }
+});
+
+it("counts a failed or skipped run only for the pipelines it reached", async () => {
+  const { admin, service, run, step, source, schedule, done } = await world();
+  try {
+    await schedule(120);
+    // On the 17th the chain stopped at another pipeline, before this one.
+    const stopped = await run(
+      "chain",
+      "schedule",
+      "2026-12-17T02:00:10Z",
+      "failed",
+    );
+    await step(
+      stopped,
+      "dlt_pipeline",
+      "another_pipeline",
+      "2026-12-17T02:00:10Z",
+      "failed",
+    );
+    // On the 18th it waited too long in the queue and reached no pipeline.
+    const waited = await run(
+      "chain",
+      "schedule",
+      "2026-12-18T02:00:10Z",
+      "skipped",
+    );
+    // Later that day a rebuild of the loaded rows failed in its transform.
+    const rebuild = await run(
+      "chain",
+      "manual",
+      "2026-12-18T09:00:00Z",
+      "failed",
+    );
+    await step(
+      rebuild,
+      "ops",
+      "load",
+      "2026-12-18T09:00:00Z",
+      "skipped",
+      null,
+      { skip_load: true },
+    );
+    // And a load by hand reached this pipeline and failed there.
+    const failed = await run(
+      "load",
+      "manual",
+      "2026-12-18T10:00:00Z",
+      "failed",
+    );
+    await step(
+      failed,
+      "dlt_pipeline",
+      source,
+      "2026-12-18T10:00:00Z",
+      "failed",
+    );
+
+    const read = async (day: string) => {
+      const answer = await service.catalogSources(admin, { day });
+      expect(answer.period?.counts_since).toBeNull();
+      return answer.sources[0]?.activity;
+    };
+    const unreached = await read("2026-12-17");
+    expect(unreached?.runs).toEqual([]);
+    expect(unreached).toMatchObject({
+      run_count: 0,
+      failed: 0,
+      without_load: 0,
+    });
+    // Its planned load did not happen, whatever else the run did.
+    expect(unreached?.days[0]).toMatchObject({ planned: 1, missed: 1 });
+
+    const second = await read("2026-12-18");
+    expect(
+      second?.runs.map(({ run_id, status, loaded }) => ({
+        run_id,
+        status,
+        loaded,
+      })),
+    ).toEqual([
+      { run_id: failed, status: "failed", loaded: true },
+      { run_id: rebuild, status: "failed", loaded: false },
+      { run_id: waited, status: "skipped", loaded: false },
+    ]);
+    expect(second).toMatchObject({
+      run_count: 1,
+      failed: 1,
+      skipped: 0,
+      without_load: 2,
+    });
+    expect(second?.days[0]).toMatchObject({
+      runs: 1,
+      failed: 1,
+      planned: 1,
+      missed: 1,
+    });
+  } finally {
+    await done();
+  }
+});
+
+it("says from when its counts are complete when a period holds more runs than one read takes", async () => {
+  const { fixture, run, step, source, done } = await world();
+  try {
+    for (const day of ["16", "17", "18"]) {
+      const at = `2026-12-${day}T02:00:10Z`;
+      const id = await run("chain", "schedule", at, "passed");
+      await step(id, "dlt_pipeline", source, at, "passed");
+    }
+    const { rows } = await fixture.db.query<{ datasets: string[] }>(
+      "select datasets from catalog_node where id=$1",
+      [fixture.id.source],
+    );
+    const now = Date.parse("2026-12-19T00:00:00Z");
+    const read = async (limit: number) => {
+      const answer = {
+        sources: [
+          {
+            id: fixture.id.source,
+            name: source,
+            resources: [],
+            refresh_schedules: [
+              {
+                job: "chain",
+                cron: "0 2 * * *",
+                timezone: "UTC",
+                upcoming: [],
+                daily_minutes: [120],
+                example: false,
+              },
+            ],
+          },
+        ],
+        truncated: false,
+      } as unknown as SourceCatalog;
+      const since = await addSourceActivity(
+        fixture.db,
+        answer,
+        rows[0]?.datasets ?? [],
+        false,
+        resolvePeriod({ since: "2026-12-15", until: "2026-12-18" }, now),
+        now,
+        limit,
+      );
+      const activity = answer.sources[0]?.activity;
+      return {
+        since: since === null ? null : new Date(since).toISOString(),
+        runs: activity?.run_count,
+        missed: activity?.days.map((day) => day.missed),
+      };
+    };
+    expect(await read(3)).toEqual({
+      since: null,
+      runs: 3,
+      missed: [1, 0, 0, 0],
+    });
+    // Cut at the 17th: the days before it may have run, so nothing is missed.
+    expect(await read(2)).toEqual({
+      since: "2026-12-17T02:00:10.000Z",
+      runs: 2,
+      missed: [0, 0, 0, 0],
+    });
   } finally {
     await done();
   }

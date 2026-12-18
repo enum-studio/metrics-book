@@ -43,6 +43,7 @@ alerts.follow_up_policy
 alerts.follow_up_status
 alerts.follow_up_type
 alerts.invalid
+alerts.invalid_period
 alerts.no_change
 alerts.no_expected_range
 alerts.not_team_editor

@@ -22,6 +22,7 @@ import { seedCatalog, type Fixture } from "../../test/catalog-fixture.js";
 import { createRateLimiter } from "./rate-limit.js";
 import type { CatalogPage } from "../access/page-catalog.js";
 import { createSearchService, type SearchDeps } from "./search.js";
+import { STANDARD_LAYOUT } from "../../test/page-layouts.js";
 
 const migrator = new pg.Pool({ connectionString: roleUrl("migrator") });
 const api = new pg.Pool({ connectionString: roleUrl("api_rw") });
@@ -117,6 +118,7 @@ const page = (
   tab: title,
   subtitle: "The last 12 months.",
   kind: "dashboard",
+  layout_definition: STANDARD_LAYOUT,
   parameter: null,
   dimension: null,
   filters: [],

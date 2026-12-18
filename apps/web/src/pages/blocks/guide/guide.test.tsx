@@ -15,6 +15,7 @@ import { pointsText } from "../../../shell/text";
 import { bridgeQuery, driversQuery } from "./queries";
 import { guideRanges } from "../../filters";
 import { changePill, guideFilters } from "./value";
+import { STANDARD_LAYOUT } from "../../test-layouts";
 
 useDialogs();
 afterEach(close);
@@ -24,6 +25,7 @@ const GUIDE: Page = {
   title: "How it works",
   subtitle: "",
   kind: "guide",
+  layout_definition: STANDARD_LAYOUT,
   filters: [],
   parameter: null,
   sections: [],

@@ -1,4 +1,6 @@
 import type * as apiClient from "../api/client";
+import type { QueryClient } from "@tanstack/react-query";
+import type { operations } from "../api/schema";
 import { notifyManager } from "@tanstack/react-query";
 import { act } from "react";
 import { metricQuery } from "../catalog/values/queries";
@@ -17,6 +19,37 @@ vi.mock("../api/client", async (original) => {
     }),
   };
 });
+type Inbox =
+  operations["list_notifications"]["responses"][200]["content"]["application/json"];
+type Answer = Omit<Inbox, "messages">;
+/** Seeds the inbox as the api answers it: one message per alert rule and period. */
+function putInbox(client: QueryClient, answer: Answer) {
+  const messages: {
+    rule: string | null;
+    period: string | null;
+    ids: string[];
+    unread: number;
+  }[] = [];
+  for (const item of answer.notifications) {
+    const same =
+      item.kind === "alert"
+        ? messages.find(
+            (message) =>
+              message.rule === item.rule && message.period === item.period,
+          )
+        : undefined;
+    const message = same ?? {
+      rule: item.kind === "alert" ? item.rule : null,
+      period: item.kind === "alert" ? item.period : null,
+      ids: [],
+      unread: 0,
+    };
+    if (!same) messages.push(message);
+    message.ids.push(item.id);
+    if (item.read_at === null) message.unread += 1;
+  }
+  return client.setQueryData(inboxQuery().queryKey, { ...answer, messages });
+}
 afterEach(() => {
   close();
   vi.restoreAllMocks();
@@ -24,7 +57,7 @@ afterEach(() => {
 it("groups the inbox by local day before severity, links metrics and follow-ups and counts unread alerts on the bell", async () => {
   await openAt("/inbox", (client) => {
     client.setQueryData(inboxCountQuery().queryKey, { unread_count: 2 });
-    return client.setQueryData(inboxQuery().queryKey, {
+    return putInbox(client, {
       notifications: [
         {
           kind: "alert",
@@ -143,7 +176,7 @@ it("names each alert by its label, and never by a generated rule id", async () =
     read_at: null,
   });
   await openAt("/inbox", (client) =>
-    client.setQueryData(inboxQuery().queryKey, {
+    putInbox(client, {
       notifications: [
         row(
           "1",
@@ -170,7 +203,7 @@ it("names each alert by its label, and never by a generated rule id", async () =
 });
 it("shows no alerts yet", async () => {
   await openAt("/inbox", (client) =>
-    client.setQueryData(inboxQuery().queryKey, {
+    putInbox(client, {
       notifications: [],
       unread_count: 0,
       next_cursor: null,
@@ -192,7 +225,7 @@ const openFollowUp = (
   status = "open",
 ) =>
   openAt("/inbox#record-record", (client) => {
-    client.setQueryData(inboxQuery().queryKey, {
+    putInbox(client, {
       notifications: [
         {
           kind: "alert",
@@ -279,7 +312,12 @@ it("runs the offered action with the linked record and refreshes trend annotatio
     if (path.endsWith("/count"))
       return Promise.resolve(Response.json({ unread_count: 0 }));
     return Promise.resolve(
-      Response.json({ notifications: [], unread_count: 0, next_cursor: null }),
+      Response.json({
+        notifications: [],
+        messages: [],
+        unread_count: 0,
+        next_cursor: null,
+      }),
     );
   });
   const { client } = await openFollowUp("viewer", explainAction);
@@ -344,7 +382,7 @@ it.each([403, 500])(
 
 it("keeps an unread metric distinct from a read metric and formats stored decimal values and dates", async () => {
   await openAt("/inbox", (client) => {
-    client.setQueryData(inboxQuery().queryKey, {
+    putInbox(client, {
       notifications: [
         {
           kind: "alert",
@@ -439,7 +477,7 @@ it("lists question events with their own icon and wording, linking to the questi
     read_at: null,
   };
   await openAt("/inbox", (client) => {
-    client.setQueryData(inboxQuery().queryKey, {
+    putInbox(client, {
       notifications: [
         { ...notice, id: "asked", event: "asked" as const },
         { ...notice, id: "answered", event: "answered" as const },
@@ -480,7 +518,7 @@ it("shows a link the api resolved to the project's template as an external link,
     kind: "alert" as const,
     id,
     team: null,
-    rule: "sales",
+    rule: `sales_${id}`,
     severity: "warning" as const,
     metric: `shop.metric_${id}`,
     period: "2026-11-16",
@@ -499,7 +537,7 @@ it("shows a link the api resolved to the project's template as an external link,
     read_at: null,
   });
   await openAt("/inbox", (client) =>
-    client.setQueryData(inboxQuery().queryKey, {
+    putInbox(client, {
       notifications: [
         alert("ours", "/catalog/metrics/shop/metric_ours"),
         alert("theirs", "https://app.example.com/m/shop/metric_theirs"),
@@ -521,4 +559,264 @@ it("shows a link the api resolved to the project's template as an external link,
   expect(theirs?.getAttribute("rel")).toBe("noreferrer");
   expect(row("none")?.querySelector("a[title]")).toBeNull();
   expect(row("none")?.textContent).toContain("Metric none");
+});
+
+const breakdownRow = (id: string, country: string, readAt: string | null) => ({
+  kind: "alert" as const,
+  id,
+  team: null,
+  rule: "sales_down",
+  severity: "warning" as const,
+  metric: "shop.sales",
+  period: "2026-11-16",
+  group: { "dim_markets.country": country },
+  value: "1234",
+  change: "-0.12",
+  withheld: false,
+  link: "/catalog/metrics/shop/sales",
+  link_target: {
+    kind: "metric" as const,
+    key: { dataset: "shop", name: "sales" },
+  },
+  follow_up: null,
+  follow_up_type: null,
+  created_at: "2026-11-25T12:00:00Z",
+  read_at: readAt,
+});
+const withheldRow = (id: string) => ({
+  ...breakdownRow(id, "", null),
+  group: {},
+  withheld: true,
+  value: null,
+  change: null,
+});
+const seedMetric = (client: QueryClient) =>
+  client.setQueryData(metricQuery("shop.sales").queryKey, {
+    name: "sales",
+    dataset: "shop",
+    format: "#,##0.00",
+    label: null,
+    tags: [],
+    values: null,
+    from_template: false,
+  });
+const message = (ids: string[], unread = ids.length) => ({
+  rule: "sales_down",
+  period: "2026-11-16",
+  ids,
+  unread,
+});
+const seedGrouped = (
+  client: QueryClient,
+  answer: Omit<Inbox, "messages"> & { messages?: Inbox["messages"] },
+) => {
+  seedMetric(client);
+  return client.setQueryData(inboxQuery().queryKey, answer);
+};
+
+it("shows the rows of one alert and period as one entry, each value first, and counts plain values when one is withheld", async () => {
+  await openAt("/inbox", (client) => {
+    seedGrouped(client, {
+      notifications: [
+        breakdownRow("dk", "Denmark", null),
+        withheldRow("hidden"),
+        breakdownRow("no", "Norway", "2026-11-25T13:00:00Z"),
+      ],
+      messages: [message(["dk", "hidden", "no"], 2)],
+      unread_count: 2,
+      next_cursor: null,
+    });
+  });
+  const entries = document.querySelectorAll("[data-inbox-message]");
+  expect(entries.length).toBe(1);
+  expect(
+    entries[0]?.querySelector("[data-inbox-count-values]")?.textContent,
+  ).toBe("3 values");
+  expect(
+    [...document.querySelectorAll("[data-notification]")].map((node) =>
+      node.getAttribute("data-notification"),
+    ),
+  ).toEqual(["dk", "hidden", "no"]);
+  const dk = document.querySelector('[data-notification="dk"]');
+  expect(dk?.querySelector("[data-inbox-value-name]")?.textContent).toBe(
+    "Denmark",
+  );
+  expect(dk?.textContent).toContain("Denmark 1,234.00 (-12.00%)");
+  expect(dk?.textContent).not.toContain("Country");
+  const button = (id: string) =>
+    document.querySelector(`[data-notification="${id}"] button`);
+  expect(button("dk")?.textContent).toBe("Mark read");
+  expect(button("dk")?.getAttribute("aria-label")).toBe("Mark Denmark read");
+  expect(button("hidden")?.getAttribute("aria-label")).toBe(
+    "Mark value 2 read",
+  );
+  expect(button("no")).toBeNull();
+});
+
+it("says when a value of an earlier day fired, under the day of the newest", async () => {
+  await openAt("/inbox", (client) => {
+    seedGrouped(client, {
+      notifications: [
+        breakdownRow("dk", "Denmark", null),
+        breakdownRow("se", "Sweden", null),
+        {
+          ...breakdownRow("no", "Norway", null),
+          created_at: "2026-11-23T12:00:00Z",
+        },
+        {
+          ...breakdownRow("fi", "Finland", null),
+          created_at: "2026-11-18T12:00:00Z",
+        },
+      ],
+      messages: [message(["dk", "se", "no", "fi"])],
+      unread_count: 4,
+      next_cursor: null,
+    });
+  });
+  expect(document.querySelectorAll("[data-inbox-day]").length).toBe(1);
+  expect(document.querySelector("[data-inbox-count-values]")?.textContent).toBe(
+    "4 countries",
+  );
+  expect(
+    [...document.querySelectorAll("[data-inbox-fired]")].map((node) => [
+      node.closest("[data-notification]")?.getAttribute("data-notification"),
+      node.textContent,
+    ]),
+  ).toEqual([
+    ["no", "yesterday"],
+    ["fi", "18 Nov 2026"],
+  ]);
+});
+
+it("shows an alert edited within its period as two entries, each with its own severity", async () => {
+  const critical = { severity: "critical" as const };
+  await openAt("/inbox", (client) => {
+    seedGrouped(client, {
+      notifications: [
+        breakdownRow("dk", "Denmark", null),
+        { ...breakdownRow("no", "Norway", null), ...critical },
+        breakdownRow("se", "Sweden", null),
+        { ...breakdownRow("fi", "Finland", null), ...critical },
+      ],
+      messages: [message(["dk", "se"]), message(["no", "fi"])],
+      unread_count: 4,
+      next_cursor: null,
+    });
+  });
+  expect(
+    [...document.querySelectorAll("[data-inbox-message]")].map((entry) => [
+      entry
+        .querySelector("[data-inbox-severity]")
+        ?.getAttribute("data-inbox-severity"),
+      [...entry.querySelectorAll("[data-notification]")].map((row) =>
+        row.getAttribute("data-notification"),
+      ),
+    ]),
+  ).toEqual([
+    ["warning", ["dk", "se"]],
+    ["critical", ["no", "fi"]],
+  ]);
+});
+
+it("says the count is for this page when the breakdown can continue", async () => {
+  await openAt("/inbox", (client) => {
+    seedGrouped(client, {
+      notifications: [
+        breakdownRow("dk", "Denmark", null),
+        breakdownRow("se", "Sweden", null),
+      ],
+      messages: [message(["dk", "se"])],
+      unread_count: 2,
+      next_cursor: "se",
+    });
+  });
+  expect(document.querySelector("[data-inbox-count-values]")?.textContent).toBe(
+    "2 countries on this page",
+  );
+});
+
+it("lists each row on its own when the answer has no messages", async () => {
+  await openAt("/inbox", (client) => {
+    seedGrouped(client, {
+      notifications: [
+        breakdownRow("dk", "Denmark", null),
+        breakdownRow("se", "Sweden", null),
+      ],
+      unread_count: 2,
+      next_cursor: null,
+    });
+  });
+  expect(document.querySelector("[data-inbox-message]")).toBeNull();
+  expect(document.querySelectorAll("[data-notification]").length).toBe(2);
+  expect(
+    document.querySelector('[data-notification="dk"] button')?.textContent,
+  ).toBe("Mark read");
+});
+
+it("still shows a row that no message lists, as a single entry in order", async () => {
+  await openAt("/inbox", (client) => {
+    seedGrouped(client, {
+      notifications: [
+        breakdownRow("dk", "Denmark", null),
+        breakdownRow("se", "Sweden", null),
+        breakdownRow("no", "Norway", null),
+      ],
+      messages: [message(["dk", "se"])],
+      unread_count: 3,
+      next_cursor: null,
+    });
+  });
+  expect(document.querySelectorAll("[data-inbox-message]").length).toBe(1);
+  const no = document.querySelector('[data-notification="no"]');
+  expect(no).not.toBeNull();
+  expect(no?.closest("[data-inbox-message]")).toBeNull();
+  expect(no?.textContent).toContain("Country: Norway");
+});
+
+it("shows a single row as it always did, with no headline of values", async () => {
+  await openAt("/inbox", (client) => {
+    seedMetric(client);
+    putInbox(client, {
+      notifications: [breakdownRow("dk", "Denmark", null)],
+      unread_count: 1,
+      next_cursor: null,
+    });
+  });
+  expect(document.querySelector("[data-inbox-message]")).toBeNull();
+  const row = document.querySelector('[data-notification="dk"]');
+  expect(row?.querySelector("button")?.textContent).toBe("Mark read");
+  expect(row?.querySelector("button")?.getAttribute("aria-label")).toBeNull();
+  expect(row?.textContent).toContain("1,234.00 (-12.00%)");
+});
+
+it("marks one value read without touching the others", async () => {
+  const posts: string[] = [];
+  vi.spyOn(globalThis, "fetch").mockImplementation((input) => {
+    const request = input as Request;
+    posts.push(`${request.method} ${new URL(request.url).pathname}`);
+    return Promise.resolve(new Response(null, { status: 204 }));
+  });
+  await openAt("/inbox", (client) => {
+    seedGrouped(client, {
+      notifications: [
+        breakdownRow("dk", "Denmark", null),
+        breakdownRow("se", "Sweden", null),
+      ],
+      messages: [message(["dk", "se"])],
+      unread_count: 2,
+      next_cursor: null,
+    });
+  });
+  const button = document.querySelector<HTMLButtonElement>(
+    '[data-notification="se"] button',
+  );
+  await act(async () => {
+    button?.click();
+    await vi.waitFor(() => {
+      expect(posts).toContain("POST /api/v1/me/notifications/se/read");
+    });
+  });
+  expect(posts.filter((request) => request.startsWith("POST"))).toEqual([
+    "POST /api/v1/me/notifications/se/read",
+  ]);
 });

@@ -19,6 +19,7 @@ import { pageQuery, shellQuery, type Page, type Shell } from "./data";
 import type { FilterSearch } from "./filters";
 import { pageReadQuery, startSnapshot, type PartSource } from "./page-read";
 import type { PageViewer } from "./viewer";
+import { STANDARD_LAYOUT } from "./test-layouts";
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 beforeEach(() => {
@@ -85,6 +86,7 @@ export const PAGE: Page = {
   family: null,
   subtitle: "How the shop sells.",
   kind: "dashboard",
+  layout_definition: STANDARD_LAYOUT,
   filters: ["period", "compare", "country"],
   parameter: null,
   sections: [{ title: "Trend", blocks: [] }, { blocks: [] }],

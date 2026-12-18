@@ -2547,23 +2547,28 @@ function catalogService(
                 ),
                 demo,
               );
-            if (canReadHistory)
-              await addSourceActivity(
-                db,
-                answer,
-                allowed[0].filter(
-                  (name) => catalog.rowRules?.(name).length === 0,
-                ),
-                demo,
-                period,
-                now,
-              );
+            const countsSince = canReadHistory
+              ? await addSourceActivity(
+                  db,
+                  answer,
+                  allowed[0].filter(
+                    (name) => catalog.rowRules?.(name).length === 0,
+                  ),
+                  demo,
+                  period,
+                  now,
+                )
+              : null;
             if (answer.sources.length)
               answer.period = {
                 since: new Date(period.since).toISOString(),
                 until: new Date(period.until).toISOString(),
                 tz: period.tz,
                 generated_at: new Date(now).toISOString(),
+                counts_since:
+                  countsSince === null
+                    ? null
+                    : new Date(countsSince).toISOString(),
                 days: period.days.map((day) => ({
                   date: day.date,
                   start: new Date(day.start).toISOString(),

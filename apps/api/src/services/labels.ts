@@ -249,8 +249,7 @@ export async function visibleLabelled(
       for (const rule of rules)
         if (
           (await authorizedAlertSource(
-            // The alert source reads one statement through query(text, values).
-            db as Pick<pg.Pool, "query">,
+            db,
             deps.datasets,
             deps.commit,
             rule,

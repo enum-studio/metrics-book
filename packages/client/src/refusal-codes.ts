@@ -13,6 +13,7 @@ export const REFUSAL_CODES: readonly components["schemas"]["Refusal"]["error"][]
     "alerts.no_change",
     "goals.direction_without_sort",
     "goals.invalid_period",
+    "alerts.invalid_period",
     "goals.plan_unavailable",
     "goals.split_not_offered",
     "goals.too_many_queries",

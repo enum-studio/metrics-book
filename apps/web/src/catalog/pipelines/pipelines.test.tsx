@@ -15,6 +15,11 @@ import {
 
 type Source = Sources["sources"][number];
 
+vi.mock("./period", async (original) => ({
+  ...(await original<typeof import("./period")>()),
+  readerZone: () => "Europe/Copenhagen",
+}));
+
 const failing: Source = {
   id: "source:sample",
   name: "sample",
@@ -300,7 +305,7 @@ it("leads the data sources with counts and what needs attention", async () => {
     "/catalog/data-sources/source%3Asample?tab=history&only=failed",
   );
   expect(attention?.textContent).toContain(
-    "The load at 24 Nov 2026, 10:58 UTC failed in Returns.",
+    "The load at 24 Nov 2026, 11:58 CET failed in Returns.",
   );
   expect(attention?.textContent).toContain("Last load failed");
   const sections = [...(main?.querySelectorAll("section h2") ?? [])].map(
@@ -359,7 +364,7 @@ it("opens a failed pipeline on a plain notice and four numbers", async () => {
     'main section[aria-label="Overview"]',
   );
   expect(overview?.querySelector('[role="note"]')?.textContent).toContain(
-    "The latest load failed. The load at 24 Nov 2026, 10:58 UTC failed in Returns.",
+    "The latest load failed. The load at 24 Nov 2026, 11:58 CET failed in Returns.",
   );
   const numbers = [...(overview?.querySelectorAll(".pipeline-stats dt") ?? [])];
   expect(numbers.map((term) => term.textContent)).toEqual([
