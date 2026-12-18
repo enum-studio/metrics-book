@@ -745,8 +745,13 @@ it("marks one value read without touching the others", async () => {
   const button = document.querySelector<HTMLButtonElement>(
     '[data-notification="se"] button',
   );
-  act(() => {
+  await act(async () => {
     button?.click();
+    await vi.waitFor(() => {
+      expect(posts).toContain("POST /api/v1/me/notifications/se/read");
+    });
   });
-  expect(posts).toEqual(["POST /api/v1/me/notifications/se/read"]);
+  expect(posts.filter((request) => request.startsWith("POST"))).toEqual([
+    "POST /api/v1/me/notifications/se/read",
+  ]);
 });
