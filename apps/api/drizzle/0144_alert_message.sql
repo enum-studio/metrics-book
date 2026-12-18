@@ -80,7 +80,7 @@ declare
   check_personal uuid; check_team uuid; check_datasets text[];
   personal_id uuid; team_id uuid; rule_rev uuid; metric_name text; generation uuid;
   setting public.notification_setting; wanted jsonb; observed timestamptz=clock_timestamp(); due timestamptz;
-  queued uuid[]; item uuid; channel_name text; msg public.alert_message; told jsonb; gained boolean; left_once boolean;
+  queued uuid[]; item uuid; channel_name text; msg public.alert_message; told jsonb; fresh boolean; gained boolean; left_once boolean;
   acknowledged boolean; follow boolean; next_sequence integer; created integer; events jsonb='[]'::jsonb;
 begin
   if slack_follow is null or slack_follow not in ('gain','difference') then
@@ -201,8 +201,9 @@ begin
       );
   if generation is null then
     -- notification_apply just wrote these rows under the same rule, so a catalog was
-    -- published in between. Refusing undoes them, and the next check finds them new.
-    if cardinality(queued)>0 then
+    -- published in between. Refusing undoes them, and the next check finds them new. A
+    -- person only the inbox reaches has nothing to wait for and keeps them.
+    if cardinality(queued)>0 and coalesce(setting.rule_channels->rule_name,to_jsonb(setting.channels)) ?| enabled then
       raise exception 'a newer catalog was published during the check' using errcode='40001';
     end if;
     return nothing;
@@ -235,21 +236,21 @@ begin
       select n."group" from public.notification n join public.notification_delivery d on d.notification_id=n.id
         where n.recipient_user_id=recipient and n.rule=rule_name and n.period=target_period
           and d.channel=channel_name and d.status in ('pending','sending','done')) t;
+    fresh=exists (select from jsonb_array_elements(current_state->'over') c
+      where not exists (select from jsonb_array_elements(told) p where p=c->'group'));
     -- Only the first 500 ranked values are stored. Past that, now or in an earlier
     -- message, a new rank can look like a new value: it counts only with a new inbox row.
-    gained=(cardinality(queued)>0 or (
+    gained=fresh and (cardinality(queued)>0 or (
         (current_state->>'over_count')::numeric=jsonb_array_length(current_state->'over')
         and not exists (select from public.alert_message_event e where e.message_id=msg.id and e.released_at is not null
-          and (e.state->>'over_count')::numeric>jsonb_array_length(e.state->'over'))))
-      and exists (select from jsonb_array_elements(current_state->'over') c
-        where not exists (select from jsonb_array_elements(told) p where p=c->'group'));
+          and (e.state->>'over_count')::numeric>jsonb_array_length(e.state->'over'))));
     acknowledged=msg.sequence>0 and (channel_name='email' or msg.slack_ts is not null);
     created=0;
     if not acknowledged then
       -- A first message needs something new in the inbox, or an earlier one that never
       -- left. Without either, this person heard of it another way: before this table
       -- existed, in a digest, or on the channel they had then.
-      follow=case when next_sequence=1 then cardinality(queued)>0 when not left_once then true else gained end;
+      follow=case when next_sequence=1 then cardinality(queued)>0 when not left_once then told='[]'::jsonb or fresh else gained end;
       if follow then
         insert into public.alert_message_event(message_id,sequence,recipient_user_id,channel,rule,kind,due_at,state)
           values(msg.id,next_sequence,recipient,channel_name,rule_name,'fired',due,current_state) on conflict do nothing;

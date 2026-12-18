@@ -666,6 +666,18 @@ it("counts as told what was released, whatever became of it, and nothing else", 
   );
 });
 
+it("undoes the inbox rows of a check that a newer catalog overtook", async () => {
+  const target = await rule();
+  const overtaken = { extra: { catalog_sync_id: randomUUID() } };
+  await expect(
+    queue(target, [{ region: "North" }], overtaken),
+  ).rejects.toMatchObject({ code: "40001" });
+  // Only the inbox reaches this person, so there is no message to retry.
+  expect(
+    await queue(target, [{ region: "South" }], { ...overtaken, enabled: [] }),
+  ).toEqual(NOTHING);
+});
+
 it("sends no value again that a digest carries, once the digest is off", async () => {
   const target = await rule();
   const slack = { enabled: ["slack"] };
@@ -685,6 +697,28 @@ it("sends no value again that a digest carries, once the digest is off", async (
     digest: false,
     events: [{ channel: "slack", kind: "changed", sequence: 2 }],
   });
+});
+
+it("stops queueing a first message once a digest told all that is left of it", async () => {
+  const target = await rule();
+  const slack = { enabled: ["slack"] };
+  const north = { region: "North" };
+  const digest = (value: string) =>
+    owner.query(
+      "update notification_setting set digest=$1 where user_id='member'",
+      [value],
+    );
+  await digest("daily");
+  await queue(target, [north], slack);
+  await digest("off");
+  expect(await queue(target, [north, { region: "South" }], slack)).toEqual({
+    digest: false,
+    events: [{ channel: "slack", kind: "fired", sequence: 1 }],
+  });
+  const handle = await claimed();
+  await approve(handle, null);
+  expect(await release(handle)).toEqual({ send: false });
+  expect(await queue(target, [north], slack)).toEqual(NOTHING);
 });
 
 it("gives a day's one extra email to the day it is due, and back when it never left", async () => {
@@ -751,10 +785,11 @@ it("waits for the message before it locks an event, as a check does", async () =
       .poll(
         async () =>
           (
-            await owner.query(
-              "select from pg_stat_activity where wait_event_type='Lock' and query like '%alert_message_finish%' and datname=current_database()",
+            await holder.query(
+              "select distinct pid from pg_locks where not granted and pg_backend_pid()=any(pg_blocking_pids(pid))",
             )
           ).rowCount,
+        { timeout: 10_000 },
       )
       .toBe(1);
     // The waiting finish holds no lock a check could be waiting for in turn.
