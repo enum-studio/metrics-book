@@ -67,6 +67,7 @@ An ambiguous name lists only visible candidates.
 | `engine_unavailable` | 502 | Retry after the query engine recovers. |
 | `expiry_too_long` | 400 | Shorten `expires_in_days` to the stated limit. |
 | `forbidden` | 403 | Ask a person with the required permission to perform the action. |
+| `goals.direction_without_sort` | 400 | Add `sort` (`name`, `so_far`, `target`, `progress` or `landing`), or leave `direction` out: it only reverses a sort. |
 | `goals.invalid_period` | 400 | Use a period in the plan's year (`YYYY`, `YYYY-Qn` or `YYYY-MM`), as `suggestion` shows. |
 | `goals.plan_unavailable` | 404 | Choose one of the plans or years the `suggestion` lists. |
 | `goals.split_not_offered` | 400 | Use one of the splits the `suggestion` lists for the budget. |

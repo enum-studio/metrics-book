@@ -45,3 +45,13 @@ def test_the_plans_target_gap_reaches_the_catalog(goal_project: Path) -> None:
     path.write_text(path.read_text() + "target_gap: absolute\n")
     catalog = json.loads(page_catalog_json(goal_project))
     assert catalog["goals"][0]["target_gap"] == "absolute"
+
+
+def test_the_plans_split_sort_reaches_the_catalog_only_when_it_is_set(
+    goal_project: Path,
+) -> None:
+    assert "split_sort" not in json.loads(page_catalog_json(goal_project))["goals"][0]
+    path = goal_project / "goals/2026.yml"
+    path.write_text(path.read_text() + "split_sort: so_far\n")
+    catalog = json.loads(page_catalog_json(goal_project))
+    assert catalog["goals"][0]["split_sort"] == "so_far"
