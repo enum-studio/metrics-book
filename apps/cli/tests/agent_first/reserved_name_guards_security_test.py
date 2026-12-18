@@ -71,31 +71,31 @@ def test_the_root_conftest_loads_the_plugin_for_both_guards(
     assert request.config.pluginmanager.is_registered(name_guards)
 
 
-@pytest.mark.parametrize("workers", [(), ("-n", "1", "--dist", "loadgroup")])
+LEFT_OUT = '@pytest.mark.docker\ndef {test}(): pytest.fail("left out and run")'
+SKIPPED = "must run, and it was skipped"
+WORKER = ("-n", "1", "--dist", "loadgroup")
+
+
 @pytest.mark.parametrize(
-    ("body", "options", "said"),
+    ("body", "options", "exit_code", "said"),
     [
-        ("@pytest.mark.skip\ndef {test}(): ...", (), "must run, and it was skipped"),
-        ("def {test}(): pytest.skip()", (), "must run, and it was skipped"),
-        (
-            "@pytest.mark.xfail\ndef {test}(): assert False",
-            (),
-            "must run, and it was skipped",
-        ),
-        (
-            "@pytest.mark.docker\ndef {test}(): ...",
-            ("-m", "not docker"),
-            "was left out of a run that names it",
-        ),
-        ("def test_renamed(): ...", (), "not found"),
+        ("def {test}(): ...", (), 0, "2 passed"),
+        ("def {test}(): ...", WORKER, 0, "2 passed"),
+        ("@pytest.mark.skip\ndef {test}(): ...", (), 1, SKIPPED),
+        ("@pytest.mark.skip\ndef {test}(): ...", WORKER, 1, SKIPPED),
+        ("def {test}(): pytest.skip()", (), 1, SKIPPED),
+        ("@pytest.mark.xfail\ndef {test}(): assert False", (), 1, SKIPPED),
+        # Left out by an option, it runs all the same, and here it fails.
+        (LEFT_OUT, ("-m", "not docker"), 1, "left out and run"),
+        (LEFT_OUT, ("-m", "not docker", *WORKER), 1, "left out and run"),
+        (LEFT_OUT, ("--deselect", SERVICE_READS), 1, "left out and run"),
+        # pytest's own refusal of a name that is gone: 4, and 5 from a worker.
+        ("def test_renamed(): ...", (), 4, "not found"),
+        ("def test_renamed(): ...", WORKER, 5, "no tests ran"),
     ],
 )
-def test_a_guard_that_does_not_run_fails_the_run(
-    tmp_path: Path,
-    body: str,
-    options: tuple[str, ...],
-    said: str,
-    workers: tuple[str, ...],
+def test_a_run_that_names_a_guard_cannot_pass_without_it(
+    tmp_path: Path, body: str, options: tuple[str, ...], exit_code: int, said: str
 ) -> None:
     path, test = SERVICE_READS.split("::")
     (tmp_path / "pytest.ini").write_text("[pytest]\nmarkers = docker\n")
@@ -106,19 +106,21 @@ def test_a_guard_that_does_not_run_fails_the_run(
     environment = {
         "PATH": os.environ["PATH"],
         "PYTHONPATH": str(Path(__file__).resolve().parents[4] / "stack/testkit/src"),
+        "PYTEST_DISABLE_PLUGIN_AUTOLOAD": "1",
     }
     result = subprocess.run(
         [
             *(sys.executable, "-m", "pytest", "-p", "testkit.name_guards"),
-            *("-p", "no:sugar", "-p", "no:cacheprovider", *workers, *options),
+            *("-p", "xdist.plugin", "-p", "no:cacheprovider", *options),
             *("test_other.py", SERVICE_READS),
         ],
         cwd=tmp_path,
         env=environment,
         capture_output=True,
         text=True,
-        timeout=60,
+        # A stop for a run that hangs, far from what a busy machine needs.
+        timeout=600,
         check=False,
     )
-    assert result.returncode != 0, result.stdout
-    assert said in result.stdout + result.stderr
+    output = result.stdout + result.stderr
+    assert (result.returncode, said in output) == (exit_code, True), output

@@ -3,11 +3,13 @@
 They hold every variable the api, the runner, an image or compose names to the
 lists of names a project may not declare, so every light run and the release
 checks name both. pytest exits 0 when a test is skipped, expected to fail or left
-out by `-m`. For these two, this plugin of the root conftest.py fails the run.
+out by `-m`. This plugin of the root conftest.py fails the run when one of the two
+is skipped or expected to fail, and runs one that the command names and an option
+leaves out.
 `reserved_name_guards_security_test.py` holds every list that names them equal.
 """
 
-from collections.abc import Generator, Sequence
+from collections.abc import Generator
 
 import pytest
 
@@ -27,11 +29,16 @@ def guard_of(item: pytest.Item) -> str | None:
     return found if found in GUARDS else None
 
 
-def pytest_deselected(items: Sequence[pytest.Item]) -> None:
-    for item in items:
-        # A run that names only the file may still pick other tests with -k.
-        if (guard := guard_of(item)) and guard in item.config.args:
-            raise pytest.UsageError(f"{guard} was left out of a run that names it")
+# Outside every plugin that leaves tests out: -m, -k and --deselect. Put back, not
+# refused: under xdist a refusal in a worker reaches the output without its reason.
+@pytest.hookimpl(wrapper=True, tryfirst=True)
+def pytest_collection_modifyitems(
+    config: pytest.Config, items: list[pytest.Item]
+) -> Generator[None]:
+    # A run that names only the file may still pick other tests with -k.
+    named = [item for item in items if guard_of(item) in config.args]
+    yield
+    items += [item for item in named if item not in items]
 
 
 # Outside pytest's own wrapper, which turns an expected failure into a skip.
