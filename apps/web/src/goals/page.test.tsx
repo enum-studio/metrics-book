@@ -734,3 +734,304 @@ it("says nothing for a gap it cannot work out", async () => {
   });
   expect(host.querySelectorAll(".goal-gap")).toHaveLength(0);
 });
+
+async function unmount() {
+  await act(async () => {
+    await Promise.resolve();
+    root?.unmount();
+  });
+  host.remove();
+}
+const market = (
+  value: string,
+  so_far: string | null,
+  target: string | null,
+  gap: string | null,
+  pace: string | null,
+) => ({
+  value,
+  so_far,
+  target_to_date: target,
+  full_target: target,
+  pace,
+  gap,
+  landing: so_far,
+  last_year: null,
+  status: null,
+});
+const MARKETS = [
+  market("Bahrain", "144", "114", "30", "1.26"),
+  market("Oman", "76", "25", "51", "3.1"),
+  market("Qatar", "800", "1075", "-275", "0.74"),
+  market("UAE", "4845", "6252", "-1407", "0.77"),
+  market("Unknown", null, null, null, null),
+];
+/** Opens the root goal's split by country over the markets above. */
+async function opened(
+  search: GoalsSearch,
+  plan: Partial<Goals["plan"]> = {},
+  change = vi.fn(),
+) {
+  media();
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(() =>
+      Promise.resolve(
+        Response.json({
+          ...ANSWER,
+          splits: [
+            {
+              metric: GOAL.metric.key,
+              dimension: "country",
+              budgeted: true,
+              unavailable: false,
+              rows: MARKETS,
+            },
+          ],
+        }),
+      ),
+    ),
+  );
+  await content(search, change, {
+    ...ANSWER,
+    plan: { ...ANSWER.plan, ...plan },
+  });
+  await click("Show Net sales breakdown");
+  await vi.waitFor(() => {
+    expect(host.textContent).toContain("Bahrain");
+  });
+}
+const splitNames = () =>
+  [...host.querySelectorAll(".goal-split-row .font-medium")].map(
+    (name) => name.textContent,
+  );
+const goalNames = () =>
+  [...host.querySelectorAll(".goal-row:not(.goal-split-row) .goal-name")].map(
+    (name) => name.textContent,
+  );
+
+it("keeps the plan's order for a split until a sort is asked for", async () => {
+  await opened({});
+  expect(splitNames()).toEqual(["Bahrain", "Oman", "Qatar", "UAE", "Unknown"]);
+  expect(host.querySelector("[aria-sort]")).toBeNull();
+});
+
+it.each([
+  ["so_far", "asc", ["Oman", "Bahrain", "Qatar", "UAE", "Unknown"]],
+  ["so_far", "desc", ["UAE", "Qatar", "Bahrain", "Oman", "Unknown"]],
+  ["target", "asc", ["Oman", "Bahrain", "Qatar", "UAE", "Unknown"]],
+  ["landing", "desc", ["UAE", "Qatar", "Bahrain", "Oman", "Unknown"]],
+  ["name", "desc", ["Unknown", "UAE", "Qatar", "Oman", "Bahrain"]],
+] as const)(
+  "sorts a split's rows by %s %s, rows with no value last",
+  async (sort, direction, names) => {
+    await opened({
+      sort,
+      direction: direction === "desc" ? "desc" : undefined,
+    });
+    expect(splitNames()).toEqual(names);
+    // The tree does not flatten: the goal still stands above its rows.
+    expect(goalNames()[0]).toBe("Net sales");
+  },
+);
+
+it("sorts progress by the pace on percent and by the gap in the metric's own unit on absolute", async () => {
+  await opened({ sort: "progress" });
+  expect(splitNames()).toEqual(["Qatar", "UAE", "Bahrain", "Oman", "Unknown"]);
+  await unmount();
+  await opened({ sort: "progress", gap: "absolute" });
+  expect(splitNames()).toEqual(["UAE", "Qatar", "Bahrain", "Oman", "Unknown"]);
+});
+
+it("opens a split with the market furthest behind first when the plan says gap, and the reader's sort replaces it", async () => {
+  await opened({}, { split_sort: "gap" });
+  expect(splitNames()).toEqual(["Qatar", "UAE", "Bahrain", "Oman", "Unknown"]);
+  await unmount();
+  await opened({ gap: "absolute" }, { split_sort: "gap" });
+  expect(splitNames()).toEqual(["UAE", "Qatar", "Bahrain", "Oman", "Unknown"]);
+  await unmount();
+  await opened({ sort: "name" }, { split_sort: "gap" });
+  expect(splitNames()).toEqual(["Bahrain", "Oman", "Qatar", "UAE", "Unknown"]);
+});
+
+it("makes each number heading a button that cycles ascending, descending, then the plan's order", async () => {
+  media();
+  const change = vi.fn();
+  await content({}, change);
+  await click("So far");
+  expect(change).toHaveBeenLastCalledWith({
+    sort: "so_far",
+    direction: undefined,
+  });
+  await unmount();
+  await content({ sort: "so_far" }, change);
+  await click("So far");
+  expect(change).toHaveBeenLastCalledWith({
+    sort: "so_far",
+    direction: "desc",
+  });
+  await unmount();
+  await content({ sort: "so_far", direction: "desc" }, change);
+  await click("So far");
+  expect(change).toHaveBeenLastCalledWith({
+    sort: undefined,
+    direction: undefined,
+  });
+  await click("Target to date");
+  expect(change).toHaveBeenLastCalledWith({
+    sort: "target",
+    direction: undefined,
+  });
+});
+
+it("announces the sorted column's way and lets Last year and Status be", async () => {
+  media();
+  await content({ sort: "landing", direction: "desc" });
+  const heads = [...host.querySelectorAll("[role='columnheader']")].slice(0, 7);
+  expect(heads.map((head) => head.getAttribute("aria-sort"))).toEqual([
+    null,
+    null,
+    null,
+    null,
+    "descending",
+    null,
+    null,
+  ]);
+  expect(heads[5]?.querySelector("button")).toBeNull();
+  expect(heads[6]?.querySelector("button")).toBeNull();
+  await unmount();
+  await content({ sort: "name" });
+  expect(
+    host.querySelector("[role='columnheader'][aria-sort='ascending']")
+      ?.textContent,
+  ).toBe("Goal");
+});
+
+it("names what Progress sorts by, the way the gap switch shows it", async () => {
+  media();
+  await content({});
+  expect(
+    host
+      .querySelector("button[aria-label^='Progress']")
+      ?.getAttribute("aria-label"),
+  ).toBe("Progress, sorted by percent of target to date");
+  await unmount();
+  await content({ gap: "absolute" });
+  expect(
+    host
+      .querySelector("button[aria-label^='Progress']")
+      ?.getAttribute("aria-label"),
+  ).toBe("Progress, sorted by absolute gap");
+});
+
+it("orders sibling goals among themselves, leaves a level that mixes units in the plan's order and says so", async () => {
+  media();
+  const more = {
+    ...GOAL,
+    split: null,
+    metric: { ...GOAL.metric, key: "sales.a", name: "a", label: "A" },
+  };
+  const rate = {
+    ...GOAL,
+    split: null,
+    metric: {
+      ...GOAL.metric,
+      key: "sales.rate",
+      name: "rate",
+      label: "Rate",
+      unit: "rate",
+      format: "0.0%",
+    },
+    so_far: "0.1",
+    pace: "0.5",
+  };
+  const tree = [
+    {
+      ...GOAL,
+      split: null,
+      children: [
+        { ...more, so_far: "5", pace: "0.9" },
+        rate,
+        {
+          ...more,
+          metric: { ...more.metric, key: "sales.b", name: "b", label: "B" },
+          so_far: "2",
+          pace: "1.1",
+        },
+      ],
+    },
+  ];
+  const names = () =>
+    [...host.querySelectorAll(".goal-depth-1 .goal-name")].map(
+      (name) => name.textContent,
+    );
+  await content({ sort: "so_far" }, vi.fn(), { ...ANSWER, tree });
+  expect(names()).toEqual(["A", "Rate", "B"]);
+  expect(host.querySelector("[role='status']")?.textContent).toContain(
+    "different units",
+  );
+  await unmount();
+  // A pace is a ratio and a name is text: they compare across units.
+  await content({ sort: "progress" }, vi.fn(), { ...ANSWER, tree });
+  expect(names()).toEqual(["Rate", "A", "B"]);
+  expect(host.querySelector("[role='status']")).toBeNull();
+  await unmount();
+  await content({ sort: "name", direction: "desc" }, vi.fn(), {
+    ...ANSWER,
+    tree,
+  });
+  expect(names()).toEqual(["Rate", "B", "A"]);
+});
+
+it("offers a Sort by control for the cards, with the same choices, and keeps the way in the address", async () => {
+  media(false);
+  const change = vi.fn();
+  await content({ sort: "so_far" }, change);
+  const select = host.querySelector<HTMLSelectElement>(
+    "select[aria-label='Sort rows']",
+  );
+  expect(
+    [...(select?.options ?? [])].map((option) => option.textContent),
+  ).toEqual([
+    "Plan order",
+    "Goal",
+    "So far",
+    "Target to date",
+    "Progress (percent of target to date)",
+    "Landing",
+  ]);
+  expect(select?.value).toBe("so_far");
+  await click("Ascending");
+  expect(change).toHaveBeenLastCalledWith({ direction: "desc" });
+  await act(async () => {
+    await Promise.resolve();
+    if (select) {
+      select.value = "";
+      select.dispatchEvent(new Event("change", { bubbles: true }));
+    }
+  });
+  expect(change).toHaveBeenLastCalledWith({
+    sort: undefined,
+    direction: undefined,
+  });
+});
+
+it("reads sort and direction from the address and drops what it does not know", () => {
+  expect(goalsSearch({ sort: "so_far", direction: "desc" })).toMatchObject({
+    sort: "so_far",
+    direction: "desc",
+  });
+  expect(goalsSearch({ sort: "landing" })).toMatchObject({
+    sort: "landing",
+    direction: undefined,
+  });
+  // A direction alone, or a column that is not one, is not kept.
+  expect(goalsSearch({ direction: "desc" })).toMatchObject({
+    sort: undefined,
+    direction: undefined,
+  });
+  expect(goalsSearch({ sort: "gap", direction: "desc" })).toMatchObject({
+    sort: undefined,
+    direction: undefined,
+  });
+});

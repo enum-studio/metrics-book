@@ -30,6 +30,8 @@ GoalStatus = Literal["on_track", "at_risk", "off_track"]
 TargetKind = Literal["budget", "level", "vs_last_year"]
 TargetGap = Literal["absolute", "percent"]
 TARGET_GAPS: tuple[TargetGap, ...] = ("absolute", "percent")
+SplitSort = Literal["name", "so_far", "gap"]
+SPLIT_SORTS: tuple[SplitSort, ...] = ("name", "so_far", "gap")
 DIRECTIONS: dict[str, Direction] = {
     name: name for name in ("higher_is_better", "lower_is_better", "in_band")
 }
@@ -74,6 +76,9 @@ class GoalPlan:
     team: str | None = None
     # How the Goals screen opens: the gap to target as a number or as a percent.
     target_gap: TargetGap = "percent"
+    # Where a goal's split opens: by name, by size or the furthest behind first;
+    # None keeps the order the plan lists. The reader can sort by any column.
+    split_sort: SplitSort | None = None
 
 
 @dataclass(frozen=True)
@@ -285,9 +290,9 @@ def read_goal_definition(root: Path, path: Path) -> GoalDefinition:
     document: Any = yaml.load(source, Loader=_DecimalLoader)
     for schema_error in schema_errors(document, "goals"):
         schema_location = list(schema_error.absolute_path)
-        if schema_location[:1] == ["target_gap"]:
-            # The schema declares the values; goals.target_gap refuses them
-            # below, with a suggestion that passes.
+        if schema_location[:1] in (["target_gap"], ["split_sort"]):
+            # The schema declares the values; goals.target_gap and
+            # goals.split_sort refuse them below, with a suggestion that passes.
             continue
         measured = schema_error.instance
         if schema_error.validator == "additionalProperties":
@@ -670,6 +675,17 @@ def load_goal_file(
             "Set target_gap: absolute to open on the difference in the metric's "
             "own unit, or remove the key to open on percent.",
         )
+    split_sort = document.get("split_sort")
+    if split_sort is not None and split_sort not in SPLIT_SORTS:
+        refuse(
+            codes.GOALS_SPLIT_SORT,
+            "split_sort",
+            split_sort,
+            "split_sort is name, so_far or gap",
+            "Set split_sort: gap to open each split with the market furthest "
+            "behind its target first, so_far for the largest first, name for "
+            "A to Z, or remove the key to keep the plan's order.",
+        )
     if findings:
         raise GoalsError(path, findings)
 
@@ -691,4 +707,5 @@ def load_goal_file(
         thresholds,
         team,
         target_gap,
+        split_sort,
     )

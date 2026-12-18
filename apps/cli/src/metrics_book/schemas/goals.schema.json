@@ -36,6 +36,11 @@
       "type": "string",
       "enum": ["absolute", "percent"]
     },
+    "split_sort": {
+      "description": "Where a goal's split opens: name (A to Z), so_far (the largest first) or gap (the market furthest behind its target first, reading the gap as the page shows it). Any other value is refused as goals.split_sort. The reader can sort by any number column; this is only the order a split opens in. Without it the plan's own order stays.",
+      "type": "string",
+      "enum": ["name", "so_far", "gap"]
+    },
     "status": {
       "description": "Omitted keys keep their defaults. All thresholds are in (0, 1), off_track < at_risk and band.on_track < band.at_risk. Higher is better: pace >= at_risk is on_track, >= off_track is at_risk, otherwise off_track. Lower is better mirrors these using pace <= 2 - at_risk and <= 2 - off_track. In band uses abs(pace - 1) <= band.on_track, then <= band.at_risk. Equality belongs to the better status.",
       "type": "object",
