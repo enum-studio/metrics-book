@@ -89,9 +89,9 @@ export function PreviewNow({
         <div>
           <p className="text-xl font-semibold">
             <span className={over > 0 ? "text-worse" : ""}>
-              {counted(over, noun)}
+              {over === 0 ? `No ${noun}` : counted(over, noun)}
             </span>{" "}
-            {over === 1 ? "is" : "are"} {pastWord(rule.when)} {limit} now
+            {over > 1 ? "are" : "is"} {pastWord(rule.when)} {limit} now
           </p>
           <p className="text-ink-secondary">
             {metric} in {period}
@@ -125,12 +125,14 @@ export function PreviewNow({
           <span className={figure?.over ? "text-worse" : ""}>
             {figure?.text ?? "No value"}
           </span>{" "}
-          {"change" in rule.when ? "change in " : ""}
-          {metric.toLowerCase()}
+          {"change" in rule.when
+            ? rule.when.against === "prior_year"
+              ? `on the same ${rule.grain} last year`
+              : `on the ${rule.grain} before`
+            : ""}
         </p>
         <p className="text-ink-secondary">
-          {period.charAt(0).toUpperCase() + period.slice(1)},{" "}
-          {figure?.over ? pastWord(rule.when) : "within"} your limit of {limit}
+          {`${metric} ${/^(?:last|yesterday)/u.test(period) ? period : `in ${period}`}, ${figure?.over ? pastWord(rule.when) : "within"} your limit of ${limit}`}
         </p>
       </div>
       <LimitLine

@@ -473,7 +473,7 @@ export function AlertEditor({
       width="sm:max-w-[min(64rem,100%)]"
       footer={
         <>
-          <p className="mr-auto self-center text-meta text-ink-secondary">
+          <p className="mr-auto hidden self-center text-meta text-ink-secondary sm:block">
             Checked each time the data updates
           </p>
           {existing && (
@@ -603,7 +603,8 @@ export function AlertEditor({
           )}
           <fieldset className="grid gap-2" disabled={busy}>
             <legend className="mb-2 font-semibold">Alert when it</legend>
-            <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,0.8fr)_minmax(0,1fr)] gap-2">
+            {/* On a phone the condition takes its own line, so it reads whole. */}
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,0.8fr)_minmax(0,1fr)] [&>:first-child]:col-span-2 sm:[&>:first-child]:col-span-1">
               <Select
                 aria-label="Condition"
                 value={effectiveKind}

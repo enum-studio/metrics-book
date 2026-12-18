@@ -1,7 +1,7 @@
 /*
  * One alert rule as a row of the list: in a narrow list a card, its trend
- * and number side by side under the name; from 46rem of list the number and
- * who it reaches share a line; from 64rem one line of five columns. The list's
+ * and number side by side under the name; from 40rem of list the number and
+ * who it reaches share a line; from 56rem one line of five columns. The list's
  * own width decides, so a wide side menu narrows the rows with it.
  */
 .alert-list {
@@ -9,13 +9,16 @@
 }
 .alert-row {
   display: grid;
-  /* The figure keeps to under half the card, so a long caption wraps. */
-  grid-template-columns: minmax(0, 1fr) fit-content(45%);
+  /*
+   * The figure keeps to under half the card, so a long caption wraps, and the
+   * switch has a column of its own, so the name runs over the figure's.
+   */
+  grid-template-columns: minmax(0, 1fr) fit-content(45%) auto;
   grid-template-areas:
-    "name switch"
-    "trend figure"
-    "who who"
-    "more more";
+    "name name switch"
+    "trend figure figure"
+    "who who who"
+    "more more more";
   align-items: center;
   column-gap: var(--space-4);
   row-gap: var(--space-3);
@@ -44,7 +47,7 @@
   grid-area: more;
 }
 
-@container alert-list (width >= 46rem) {
+@container alert-list (width >= 40rem) {
   .alert-row {
     grid-template-columns: minmax(0, 1fr) minmax(0, 9rem) minmax(0, 12rem) auto;
     grid-template-areas:
@@ -55,10 +58,10 @@
   }
 }
 
-@container alert-list (width >= 64rem) {
+@container alert-list (width >= 56rem) {
   .alert-row {
     grid-template-columns:
-      minmax(0, 1fr) minmax(0, 12.5rem) minmax(0, 11rem) minmax(0, 11rem)
+      minmax(0, 1fr) minmax(0, 11rem) minmax(0, 10rem) minmax(0, 10rem)
       auto;
     grid-template-areas:
       "name trend figure who switch"
