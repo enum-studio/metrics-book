@@ -96,8 +96,8 @@ const FILTERS = ["period", "compare", "category", "subcategory"];
 
 export async function openClasses(
   search: string,
-  /** The page reads nothing without a subcategory. */
-  needed = false,
+  /** The page reads nothing without a subcategory, or without one of them. */
+  needed?: "several" | "one",
 ) {
   const opened = await openAt(`/pages/sales/overview${search}`, (client) => {
     client.setQueryData(shellQuery.queryKey, {
@@ -119,7 +119,7 @@ export async function openClasses(
     client.setQueryData(pageQuery(PAGE.path).queryKey, {
       ...PAGE,
       filters: FILTERS,
-      ...(needed && {
+      ...(needed !== undefined && {
         filter_definitions: [
           ...SHELL.filters,
           {
@@ -131,7 +131,7 @@ export async function openClasses(
             name: "subcategory",
             kind: "dimension" as const,
             dimension: "classes.subcategory",
-            needed: "several" as const,
+            needed,
             choices: { dataset: "shop" },
           },
         ],

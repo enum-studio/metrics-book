@@ -81,7 +81,7 @@ function useSetFilter() {
 /** Writes one filter's key as given; undefined takes the key out. */
 function useFilterAddress() {
   const navigate = useNavigate({ from: "/pages/$" });
-  const { history } = useRouter();
+  const router = useRouter();
   const client = useQueryClient();
   return (name: string, value: string | string[] | undefined) => {
     const dimensions = client
@@ -89,12 +89,11 @@ function useFilterAddress() {
       ?.filters.flatMap((each) =>
         each.kind === "dimension" ? [each.name] : [],
       );
-    noteChange(
-      history,
-      name,
-      [value ?? []].flat().filter(Boolean),
-      dimensions ?? [],
-    );
+    const next = [value ?? []].flat().filter(Boolean);
+    const held = (router.state.location.search as FilterSearch)[name];
+    // Choosing what the address already holds is no change.
+    if ([held ?? []].flat().join("\n") !== next.join("\n"))
+      noteChange(router.history, name, next, dimensions ?? []);
     return navigate({
       search: (previous: FilterSearch) => ({
         ...Object.fromEntries(

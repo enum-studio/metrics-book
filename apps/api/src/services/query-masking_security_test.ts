@@ -878,6 +878,7 @@ describe("a query answer", () => {
       ).rejects.toMatchObject({
         status: 403,
         code: expect.stringMatching(/^masked_field_(filter|denied)$/) as string,
+        field: "fct_orders_base__orders.customer_id",
       });
       expect(masked.asked.rows, mask).toBe(0);
     }

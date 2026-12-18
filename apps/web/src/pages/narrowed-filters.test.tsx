@@ -172,8 +172,20 @@ it("marks nothing after Back or Forward", async () => {
   expect(subcategoryReads()).toBe(read);
 });
 
+it("takes choosing what is already chosen as no change", async () => {
+  await openClasses("?category=Pools&subcategory=Pilates", "one");
+  await open("subcategory");
+  await press(button(popover(), "Show all"));
+  await press(button(popover(), "Pilatesno match"));
+  // The link's own values, so nothing is read against them.
+  expect(chip("category").textContent).not.toContain("no match");
+  expect(
+    asked.lists.filter((each) => each.field === "classes.category"),
+  ).toEqual([]);
+});
+
 it("marks a needed filter's chip from its own list, and offers no way to empty it", async () => {
-  await openClasses("?category=Yoga&subcategory=Pilates", true);
+  await openClasses("?category=Yoga&subcategory=Pilates", "several");
   await switchToPools();
   expect(
     chip("subcategory").querySelector("[role=status]")?.textContent,
