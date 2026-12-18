@@ -1004,7 +1004,16 @@ export function tableDataset(
 }
 
 /** The figures one dataset answers for a table (`figureAql`), each once, in column order. */
-export type TablePart = { dataset: string; metrics: string[] };
+export type TablePart = {
+  dataset: string;
+  metrics: string[];
+  /**
+   * The figure whose date the page's period narrows this dataset by, its
+   * first. None when it answers no figure, and none on a table with
+   * `period: false`, which every path reads without a period.
+   */
+  dated?: string;
+};
 
 /**
  * The datasets a table reads: its main one first, which decides the rows and
@@ -1024,6 +1033,7 @@ export function tableParts(
       parts.push(part);
     }
     if (!part.metrics.includes(column.name)) part.metrics.push(column.name);
+    if (inputs.period !== false) part.dated ??= column.name;
   }
   return parts;
 }

@@ -1319,10 +1319,16 @@ the proof and the `suggestion` a form that passes. It reads these forms:
 
 The rows follow the page's period through the first metric of the main dataset.
 Without one that has a date in `semantic/metric_values.yml`, the table lists rows
-of every date, the page, `get_page` and the exports say so on it (`All dates`),
-and `mb check` warns with `pages.table_period`, naming a metric to add. Write
-`period: false` on a table meant to list every date. A page where nothing follows
-the period offers no period or comparison filter.
+of every date and `mb check` warns with `pages.table_period`, naming a metric to
+add. Write `period: false` on a table meant to list every date, such as a list of
+how things stand now. The whole table is then read without a period, also where
+its metrics have a date: rows, columns of other datasets, totals and opened rows,
+on the screen, in `get_page` and in every export. Without it, a page that lists no
+period still narrows a table with dated metrics to the shell's default period.
+`change` compares two periods, so `mb check` refuses it there
+(`pages.table_change`). On a page that lists a period, a table of every date says
+`All dates`. A page where nothing follows the period offers no period or
+comparison filter.
 
 A `map` block places one point per value of `points` (a dimension such as
 `stores.location_id`) at its `latitude` and `longitude`, two dimensions of the

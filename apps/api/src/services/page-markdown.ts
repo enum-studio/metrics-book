@@ -1679,11 +1679,11 @@ export function createPageMarkdown(deps: Deps) {
       return ({ name }: TableColumn) =>
         facts.get(name) ?? { tags: [], format: null };
     }
-    /** The date field a table's query on one dataset filters: its first metric's. */
-    async function tableDate({ dataset, metrics: [first] }: TablePart) {
-      if (first === undefined) return null;
+    /** The date field a table's query on one dataset filters, or null without one. */
+    async function tableDate({ dataset, dated }: TablePart) {
+      if (dated === undefined) return null;
       return (
-        (await metric({ dataset, metric: figureMetric(first) })).values?.date ??
+        (await metric({ dataset, metric: figureMetric(dated) })).values?.date ??
         null
       );
     }
@@ -1899,7 +1899,8 @@ export function createPageMarkdown(deps: Deps) {
             first && !joins
               ? await metric({ dataset, metric: first.metric })
               : null;
-          const date = detail?.values?.date;
+          const date =
+            parts[0].dated === undefined ? undefined : detail?.values?.date;
           const qualify = (field: string) =>
             field.includes(".") || !model ? field : `${model.name}.${field}`;
           type Column =

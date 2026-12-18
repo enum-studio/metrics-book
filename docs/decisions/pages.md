@@ -539,6 +539,16 @@ period and comparison out of a page where no block follows them, so the screen
 and every export print one answer. `mb check` warns (`pages.table_period`) and
 never dates the rows itself: a list of customers would silently shrink to the
 ones of the period.
+With `period: false` no query of the table has a period, whatever dates its
+metrics have (18 December 2026). Until then only a `custom` block honoured it,
+and a list of how things stand now came back empty under the shell's default
+period. `tableParts` in `packages/charts` names the metric that dates each
+dataset, and none for such a table, so the screen, the page read, `get_page`, the
+exports, totals and opened rows agree; `mb build` marks the table `dates: all`.
+It covers the other datasets' columns too, since one table with two rules for its
+days could not say which dates it covers. An export pins no dates for the table's
+datasets, for the whole page, as for a drawing that sets its own days.
+This stops being right when a table needs a period on one column alone.
 A renderer refuses to join rather than show a number twice: when a key repeats,
 when a mask gives rows one key, or when a cut answer lacks a row's key.
 This stops being right when the semantic layer answers metrics of several

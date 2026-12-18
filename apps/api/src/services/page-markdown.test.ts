@@ -1675,6 +1675,25 @@ describe("a table of several datasets", () => {
     },
   } satisfies Record<string, { rows: Rows; total: string }>;
 
+  it.each([
+    ["one query", { columns: [{ metric: "net_sales", dataset: "sales" }] }],
+    ["one query per dataset and total", { totals: true }],
+  ])("reads period: false without dates in %s", async (_, inputs) => {
+    const asked = async (table: object) => {
+      const { markdown, reads } = joinedReader(answers);
+      await markdown(
+        principal,
+        joinedPage({ totals: false, ...inputs, ...table }),
+      );
+      return reads.flatMap(({ input }) => (input.aql === "" ? [] : input.aql));
+    };
+    const dated = await asked({});
+    const whole = await asked({ period: false });
+    expect(dated.every((aql) => aql.includes("filters { "))).toBe(true);
+    expect(whole).toHaveLength(dated.length);
+    expect(whole.join()).not.toContain("filters");
+  });
+
   it("shows observed comparison-only groups and the anonymous cap in Markdown", async () => {
     const { markdown, dependencies } = reader();
     const ask = dependencies.queries.queryDataset;

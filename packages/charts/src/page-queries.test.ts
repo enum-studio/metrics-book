@@ -675,9 +675,13 @@ describe("a table of several datasets", () => {
 
   it("names its main dataset first and each metric once", () => {
     expect(tableParts(table, "sales")).toEqual([
-      { dataset: "sales", metrics: ["net_sales", "orders"] },
-      { dataset: "costs", metrics: ["cost"] },
-      { dataset: "site", metrics: ["visits"] },
+      {
+        dataset: "sales",
+        metrics: ["net_sales", "orders"],
+        dated: "net_sales",
+      },
+      { dataset: "costs", metrics: ["cost"], dated: "cost" },
+      { dataset: "site", metrics: ["visits"], dated: "visits" },
     ]);
     // A main dataset that answers no metric still decides the rows.
     expect(
@@ -687,7 +691,13 @@ describe("a table of several datasets", () => {
       ),
     ).toEqual([
       { dataset: "sales", metrics: [] },
+      { dataset: "costs", metrics: ["cost"], dated: "cost" },
+    ]);
+    // With period: false no dataset is narrowed by a date.
+    expect(tableParts({ ...table, period: false }, "sales")).toEqual([
+      { dataset: "sales", metrics: ["net_sales", "orders"] },
       { dataset: "costs", metrics: ["cost"] },
+      { dataset: "site", metrics: ["visits"] },
     ]);
   });
 
@@ -1284,7 +1294,11 @@ describe("a figure limited by where", () => {
     const covered = "visits | where(fct_visits.coverage == 'terms')";
     expect(tableHolds(inputs, schema)).toBe(true);
     expect(tableParts(inputs, "usage")).toEqual([
-      { dataset: "usage", metrics: ["visits", uncovered, covered] },
+      {
+        dataset: "usage",
+        metrics: ["visits", uncovered, covered],
+        dated: "visits",
+      },
     ]);
     const query = tableQuery(inputs, schema, {
       entity: false,
