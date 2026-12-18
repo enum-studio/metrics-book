@@ -825,3 +825,28 @@ it("says a load that is still going is loading, not late, and never judges one w
     await done();
   }
 });
+
+it("finds a pipeline's last good load behind hundreds of runs that did not reach it", async () => {
+  const { fixture, admin, service, run, step, source, done } = await world();
+  try {
+    const old = await run("load", "manual", "2026-10-01T02:00:00Z", "passed");
+    await step(old, "dlt_pipeline", source, "2026-10-01T02:00:00Z", "passed");
+    await fixture.db.query(
+      `with later as (
+         insert into run(job,trigger,git_sha,status,started_at,finished_at)
+         select 'load','schedule',$1,'failed',at,at
+           from generate_series('2026-11-01'::timestamptz,'2026-11-01'::timestamptz + interval '519 hours','1 hour') at
+         returning id, started_at)
+       insert into run_step(run_id,kind,name,started_at,wall_ms,status)
+       select id,'dlt_pipeline','another_pipeline',started_at,1,'failed' from later`,
+      [fixture.gitSha],
+    );
+    const { sources } = await service.catalogSources(admin, {});
+    expect(sources[0]?.freshness).toMatchObject({
+      state: "unscheduled",
+      last_success_at: "2026-10-01T02:01:00.000Z",
+    });
+  } finally {
+    await done();
+  }
+});

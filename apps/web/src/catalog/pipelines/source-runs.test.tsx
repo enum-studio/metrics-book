@@ -759,6 +759,12 @@ it.each<
     return { tone, words };
   };
   expect(read()).toEqual({ tone, words });
+  // A reader who is not told of the models hears only about the loads.
+  if (words?.endsWith("up to date")) {
+    delete data.models;
+    expect(read().words).toMatch(/loaded on time$/u);
+    data.models = MODELS[models];
+  }
   // Whatever period the page shows.
   expect(read(yesterday)).toEqual({ tone, words });
 });

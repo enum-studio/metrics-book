@@ -6,11 +6,13 @@ const RUNS_READ = 50;
 /**
  * A run's status, `failed` for one whose runner is gone. The runner holds an
  * advisory lock on its run's id for as long as it lives (the runner's
- * records.py), while the row says `running` until the next run starts.
+ * records.py), while the row says `running` until the next run starts. The
+ * locks are read as they are now and the row as the reading transaction first
+ * saw it, so a run that ends in between reads as failed until the next read.
  */
 export const RUN_STATUS = `(case when r.status='running' and not exists (
   select 1 from pg_locks l
-   where l.locktype='advisory' and l.granted
+   where l.locktype='advisory' and l.granted and l.objsubid=2
      and l.database=(select oid from pg_database where datname=current_database())
      and l.classid::bigint=(hashtext('metrics_book.run')::bigint & 4294967295)
      and l.objid::bigint=(hashtext(r.id::text)::bigint & 4294967295))
@@ -89,8 +91,8 @@ const published = (run: ModelRun) =>
 /**
  * How far a failed run got with the models. A run killed while it built them
  * records no transform stage, so the run's own status decides that it failed.
- * `transform` also covers a run that ended before it reached the models: that
- * another pipeline stopped it is not told to a reader who cannot see that one.
+ * `transform` also covers a run that a load stopped before it reached the
+ * models. No pipeline is named: the reader may not be allowed to see that one.
  */
 export function brokeAt(
   run: ModelRun,

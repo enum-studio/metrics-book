@@ -349,6 +349,7 @@ it("says the data is up to date when every source is on time, and nothing more w
     client.setQueryData(sourcesQuery.queryKey, {
       truncated: false,
       sources: [source],
+      models: null,
     });
   await openAt("/catalog/data-sources", seed(onTime));
   expect(text('main section[aria-label="Status"] h2')).toBe(

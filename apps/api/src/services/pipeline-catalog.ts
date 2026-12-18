@@ -186,7 +186,7 @@ export const sourceCatalog = z.object({
   sources: z.array(source),
   truncated: z.boolean(),
   period: period.optional(),
-  /** Null before the first run; left out when the caller reads no pipeline's history. */
+  /** Null before the first run; left out for an anonymous caller and one who reads no pipeline's history. */
   models: modelsState.nullable().optional(),
 });
 

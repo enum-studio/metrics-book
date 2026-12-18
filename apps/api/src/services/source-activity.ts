@@ -20,6 +20,17 @@ import {
 /** The newest runs listed in full per pipeline; the counts cover them all. */
 export const RUNS_LISTED = 500;
 const RUNS_COUNTED = 20_000;
+/** The newest runs searched first for each pipeline's latest loads. */
+const RECENT_RUNS = 500;
+
+type LoadsRow = {
+  id: string;
+  finished_at: string | null;
+  latest_status: string | null;
+  latest_run_id: string | null;
+  first_run: Date | null;
+  loading_since: Date | null;
+};
 
 type Row = {
   source_id: string;
@@ -120,51 +131,59 @@ export async function addSourceActivity(
       : [],
   );
   const stages = await readStages(db, [...listed]);
-  const lastGood = await db.query<{
-    id: string;
-    finished_at: string | null;
-    latest_status: string | null;
-    latest_run_id: string | null;
-    first_run: Date | null;
-    loading_since: Date | null;
-  }>(
-    // A pipeline with runs before the period counts its planned loads from the
-    // period's start, so its whole history is not read for the first one.
-    `select n.id, to_char(good.finished_at at time zone 'UTC',
-              'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') as finished_at,
-            latest.status as latest_status, latest.run_id as latest_run_id,
-            case when exists (
-              select 1 from run_step x join run xr on xr.id=x.run_id
-               where x.kind='dlt_pipeline' and x.name=n.name and xr.job in ('load','chain')
-                 and xr.started_at < $3) then $3
-            else (
-              select min(xr.started_at) from run_step x join run xr on xr.id=x.run_id
-               where x.kind='dlt_pipeline' and x.name=n.name and xr.job in ('load','chain'))
-            end as first_run,
-            loading.started_at as loading_since
-       from catalog_node n
-       left join lateral (
-         select s.started_at + s.wall_ms * interval '1 millisecond' as finished_at
-           from run_step s join run sr on sr.id=s.run_id
-          where s.kind='dlt_pipeline' and s.name=n.name and s.status='passed' and sr.job in ('load','chain')
-          order by s.started_at desc, s.id desc limit 1) good on true
-       left join lateral (
-         select x.status, x.run_id from run_step x join run xr on xr.id=x.run_id
-          where x.kind='dlt_pipeline' and x.name=n.name and xr.job in ('load','chain')
-          order by x.started_at desc, x.id desc limit 1) latest on true
-       left join lateral (
-         select r.started_at from run r
-           join run_step begun on begun.run_id=r.id and begun.kind='ops' and begun.name='load_started'
-            and begun.detail->'sources' ? n.name
-          where r.job in ('load','chain') and r.status='running' and ${RUN_STATUS}='running'
-            and not exists (select 1 from run_step done where done.kind='dlt_pipeline'
-              and done.name=n.name and done.run_id=r.id)
-          order by r.started_at desc limit 1) loading on true
-      ${visible}`,
-    [...visibleArguments.slice(0, 2), new Date(period.since)],
-  );
-  const good = new Map(lastGood.rows.map((row) => [row.id, row]));
-  if (good.size) answer.models = await readModelsState(db);
+  const readLoads = (ids: string[], newest: number | null) =>
+    db.query<LoadsRow>(
+      // A pipeline with runs before the period counts its planned loads from the
+      // period's start, so its whole history is not read for the first one.
+      `with recent as materialized (
+         select r.id, r.started_at, ${RUN_STATUS} as status from run r
+          where r.job in ('load','chain') order by r.started_at desc, r.id limit $4
+       ), going as materialized (
+         select recent.id, recent.started_at, begun.detail->'sources' as sources
+           from recent join run_step begun on begun.run_id=recent.id
+            and begun.kind='ops' and begun.name='load_started'
+          where recent.status='running')
+       select n.id, to_char(good.finished_at at time zone 'UTC',
+                'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') as finished_at,
+              latest.status as latest_status, latest.run_id as latest_run_id,
+              case when exists (
+                select 1 from run_step x join run xr on xr.id=x.run_id
+                 where x.kind='dlt_pipeline' and x.name=n.name and xr.job in ('load','chain')
+                   and xr.started_at < $3) then $3
+              else (
+                select min(xr.started_at) from run_step x join run xr on xr.id=x.run_id
+                 where x.kind='dlt_pipeline' and x.name=n.name and xr.job in ('load','chain'))
+              end as first_run,
+              loading.started_at as loading_since
+         from catalog_node n
+         left join lateral (
+           select s.started_at + s.wall_ms * interval '1 millisecond' as finished_at
+             from recent join run_step s on s.run_id=recent.id
+            where s.kind='dlt_pipeline' and s.name=n.name and s.status='passed'
+            order by s.started_at desc, s.id desc limit 1) good on true
+         left join lateral (
+           select s.status, s.run_id from recent join run_step s on s.run_id=recent.id
+            where s.kind='dlt_pipeline' and s.name=n.name
+            order by s.started_at desc, s.id desc limit 1) latest on true
+         left join lateral (
+           select going.started_at from going
+            where going.sources ? n.name and not exists (
+              select 1 from run_step done where done.kind='dlt_pipeline'
+                and done.name=n.name and done.run_id=going.id)
+            order by going.started_at desc limit 1) loading on true
+        ${visible}`,
+      [ids, unrestricted, new Date(period.since), newest],
+    );
+  // The newest runs answer for nearly every pipeline, however long its history;
+  // one with no good load among them is looked up in all of it.
+  const { rows: loads } = await readLoads([...sources.keys()], RECENT_RUNS);
+  const older = loads.filter((row) => !row.finished_at).map((row) => row.id);
+  const good = new Map(loads.map((row) => [row.id, row]));
+  if (older.length)
+    for (const row of (await readLoads(older, null)).rows)
+      good.set(row.id, row);
+  // It covers runs that never reached the sample, so the demo does not get it.
+  if (good.size && !demo) answer.models = await readModelsState(db);
   for (const [id, source] of sources) {
     if (!good.has(id)) continue;
     const schedules = (source.refresh_schedules ?? []) as Schedule[];

@@ -191,12 +191,17 @@ export function verdict(
   if (models?.state === "waiting")
     return { tone: "idle", words: "Some reports still show an earlier build" };
   const fresh = of("fresh");
+  // Without the state of the models, only the loads are known to be fine.
+  const told = models !== undefined;
   if (fresh.length === data.sources.length && !data.truncated)
-    return { tone: "good", words: "All sources are up to date" };
+    return {
+      tone: "good",
+      words: told ? "All sources are up to date" : "All sources loaded on time",
+    };
   if (fresh.length)
     return {
       tone: "good",
-      words: `${sources(fresh.length)} ${fresh.length === 1 ? "is" : "are"} up to date`,
+      words: `${sources(fresh.length)} ${told ? `${fresh.length === 1 ? "is" : "are"} up to date` : "loaded on time"}`,
     };
   const newest = newestLoad(data.sources);
   return {
