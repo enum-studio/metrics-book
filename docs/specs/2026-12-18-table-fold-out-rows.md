@@ -63,8 +63,9 @@ The proof is the one a table's `rows` already gets
 (`TableBreakdowns.refusal`), taken over the pair of rows and part
 (`TableBreakdowns.part_kind`).
 
-- **`one`:** the metric splits by both dimensions. No hierarchy is asked for, so
-  "channel, then product category" passes too.
+- **`one`:** the metric splits by both dimensions at once. Each alone is not
+  enough: which model a `unique()` lists depends on every field of the grouping.
+  No hierarchy is asked for, so "channel, then product category" passes too.
 - **`several`:** the metric splits by the rows. Exactly one active join of one
   column leads from a bridge model many-to-one to the rows' model, and the finer
   dimension is on the bridge or on a model it reaches. Each part is then the
@@ -77,7 +78,7 @@ Six things break `several`. Each is refused:
 | The bridge's join is `'one_way'`. | The row's own number in every part. |
 | The metric is read on one day: a latest date or a calendar's last day. | Each part reads every day. |
 | The metric changes the bridge's join with `with_relationships`, or leaves the finer dimension out with `of_all`. | A part that is not the metric narrowed to it. |
-| The facts' join to the rows is two-way. anfra then mixes a filter on the bridge with the others: a column's own `where` on a tag loses the page's period, and a metric on its own date takes the date of the column before it. | 4 sales under "Leather" where 3 were in the period. |
+| The facts' join to the rows is two-way. anfra then mixes a filter on the bridge with the others: a filter on a tag loses the page's period, and a metric on its own date takes the date of the column before it. | 4 sales under "Leather" where 3 were in the period. |
 | The metric lists rows with `unique()`, and a third model has both its values and the part. anfra then lists that model's rows. | Parts worked out over the wrong rows. |
 | A filter reaches the metric and the bridge apart, such as the page's period on a date both have. The metric's own joins count too. | Parts dated outside the period go missing. |
 
@@ -111,7 +112,8 @@ Switching split closes every open row.
 | `sort`, the sort buttons | Order the rows. Each row's parts follow in the same column and direction. |
 | `totals` | Unchanged. A part is never counted in the Total row. |
 | `change` columns | Parts show their change. A part with numbers only in the comparison period keeps a row, as a table's rows do. |
-| `where` columns | Limit the part's number the same way. |
+| `where` columns | Limit the part's number the same way. The filter is part of the proof: every fact the metric reads must reach its field through active many-to-one joins, so a filter on a second bridge is refused as it is inside a metric. One on the `breakdown`'s own field is refused, since every other part would be empty. |
+| A `percent_of_total` column | A part shows its share of the same whole as its row does, never 100%. In the Total row it reads 100%, as today. |
 | Search, paging | Count and filter rows. A row's parts stay with it. |
 | A dimension column, a metric of another dataset, `segments`, `actions`, `draw` | Refused. |
 
@@ -123,6 +125,7 @@ Switching split closes every open row.
 | `pages.table_breakdown_fan_out` | More than one join leads from the finer dimension to the rows' model, or that join is not one column equal to one column. |
 | `pages.table_breakdown_same` | `breakdown` is the table's own `rows`. |
 | `pages.table_breakdown_unsupported` | It stands beside something F5 refuses, or there is no metric column. |
+| `pages.where_is_breakdown` (existing) | A column's `where` names the field the rows fold out into. |
 | `pages.table_splits` (existing) | It stands at the table's level beside a list of `rows`. |
 | `pages.unknown_dimension` (existing) | It names no dimension. |
 
@@ -272,10 +275,15 @@ the pinned anfra with a few products in DuckDB, with and without a period. For e
 metric and join it lists, every part equals the metric narrowed to the row and that
 value, and no part with a number is missing.
 
-- **Right:** counts, distinct counts, averages, ratios, a filter on past days, a
-  role join, `group` and `unique` pipelines, `of_all` of another field, tags behind
-  a bridge, a pair written twice, and a product in no collection.
-- **Wrong, and refused:** the six cases in F3.
+- **Right:** counts, distinct counts, averages, medians, the lowest and highest
+  value, `round`, `abs`, `case`, ratios, a filter on past days, a role join, `group`
+  and `unique` pipelines, `of_all` of another field, tags behind a bridge, a pair
+  written twice, and a product in no collection. Each was also read as a column
+  with a `where` on a product's own field and on past days.
+- **Right as a share:** `percent_of_total`. Each part is its number over the number
+  of everything the query reads.
+- **Wrong, and refused:** the six cases in F3, and a `unique()` that each field
+  alone lists from orders and both together from order lines.
 
 - **Time:** on the sample shop, net sales by country and customer over one month
   took 484 ms and the table's own query by country 328 ms, compiling included. Each
