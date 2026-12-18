@@ -114,6 +114,16 @@ export const clockIn = (value: string | number, zone: string) =>
 /** "Sat 19 Dec, 03:00" in the zone. */
 export const stampIn = (value: string | number, zone: string) =>
   STAMP(zone).format(new Date(value));
+/** "17 Dec 2026, 03:00 CET": a moment in a zone, for a sentence. */
+export function momentWords(value: string, zone: string): string {
+  const at = new Date(value);
+  const words = new Intl.DateTimeFormat("en-GB", {
+    dateStyle: "medium",
+    timeStyle: "short",
+    timeZone: zone,
+  }).format(at);
+  return `${words} ${zoneName(zone, at.getTime())}`;
+}
 const UTC_CLOCK = CLOCK("UTC");
 /** The moment in UTC, for a tooltip: "02:00 UTC". */
 export const utcClock = (value: string | number) =>

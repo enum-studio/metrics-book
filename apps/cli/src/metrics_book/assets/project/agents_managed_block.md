@@ -726,7 +726,9 @@ per-day counts with planned loads that did not happen, and `freshness`: `failed`
 when its latest load failed, `late` when nothing loaded since the schedule asked.
 One day also lists every run with its trigger (`schedule`, `manual` or `deploy`)
 and its load, transform and publish stages; a run with `loaded: false` loaded no
-source and `partial: true` built only some models. A project with no `schedules`
+source and `partial: true` built only some models. A run counts only for the
+sources it reached, and `period.counts_since` is null unless the period holds
+more runs than one read counts. A project with no `schedules`
 in `stack.yml` has runs only when a person starts them.
 `mb source preview SCHEMA.TABLE --json` reads a cached
 preview from a table with an approved sample. In a synthetic demo,
