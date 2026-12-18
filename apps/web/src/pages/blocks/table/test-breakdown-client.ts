@@ -38,8 +38,11 @@ export const breakdownClient = (
         const query = (await request.json()) as Query;
         if (!query.aql.includes("sub_category:")) {
           served.rereads.push(query);
+          const asked = METRICS.filter((name) =>
+            query.aql.includes(`${name}: `),
+          );
           return Response.json(
-            answer(["category", "net_sales"], served.again ?? shownRows()),
+            answer(["category", ...asked], served.again ?? shownRows(asked)),
           );
         }
         served.queries.push(query);
@@ -70,11 +73,13 @@ const tableAnswer = answer(
     ["Bags", 8, 5, 4],
   ],
 );
-/** The category and net sales of each row the page shows. */
-const shownRows = () => {
+/** The category and these metrics of each row the page shows. */
+const shownRows = (metrics: readonly string[]) => {
   const { result } = (served.table ?? tableAnswer) as typeof tableAnswer;
-  const at = result.fields.indexOf("net_sales");
-  return result.records.map((row) => [row[0], row[at]]);
+  return result.records.map((row) => [
+    row[0],
+    ...metrics.map((name) => row[result.fields.indexOf(name)]),
+  ]);
 };
 const pageAnswer = () =>
   [

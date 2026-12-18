@@ -65,7 +65,7 @@ def semantic(direction: str = "", extra: str = "") -> str:
         + "Dataset product_sales { data_source_name: 'serve' "
         "models: [sales, products, collections, seasons, dates, stores] "
         "relationships: [ "
-        "relationship(sales.product_id > products.product_id, true), "
+        "relationship(sales.product_id > products.product_id, true, 'one_way'), "
         f"relationship(collections.product_id > products.product_id, true{direction}), "
         "relationship(collections.old_product_id > products.product_id, false), "
         "relationship(collections.season_id > seasons.season_id, true), "
@@ -221,6 +221,16 @@ SEVERAL = {"breakdown": "collections.collection"}
         (
             SEVERAL,
             semantic(", 'one_way'"),
+            "pages.table_breakdown_dataset",
+            "columns.0",
+        ),
+        # A join without a direction is two-way, so sales filter products back.
+        (
+            SEVERAL,
+            semantic().replace(
+                "sales.product_id > products.product_id, true, 'one_way'",
+                "sales.product_id > products.product_id, true",
+            ),
             "pages.table_breakdown_dataset",
             "columns.0",
         ),

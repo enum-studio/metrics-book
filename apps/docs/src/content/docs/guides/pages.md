@@ -465,6 +465,7 @@ It refuses what it cannot prove:
 
 - `pages.table_breakdown_dataset`: a metric that does not split by both dimensions, with what stopped the proof. For a dimension with several values that includes:
   - a join written `'one_way'`, which would repeat the row's number in every part
+  - a join from the metric's own rows written without `'one_way'`, which would let a filter on one column change the parts of another
   - a metric read on one day, such as a balance or the latest number
   - a metric that changes those joins itself, or leaves the finer dimension out
   - a model whose filter reaches the metric and the finer dimension apart, such as the calendar, where the page's period would hide the parts dated outside it
