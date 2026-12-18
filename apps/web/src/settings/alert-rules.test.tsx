@@ -4,7 +4,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { api } from "../api/client";
 import type { Metric } from "../catalog/values/queries";
 import { metricQuery } from "../catalog/values/queries";
-import { inboxQuery } from "../inbox/data";
+import { alertNotificationsQuery, inboxQuery } from "../inbox/data";
 import { followUpQuery } from "../inbox/follow-up";
 import { close, openAt } from "../pages/test-open";
 import { useDialogs } from "../shell/dialog-test";
@@ -212,6 +212,11 @@ function seed(
     next_cursor: null,
     unread_count: 0,
   });
+  const latest = SPLIT_PREVIEW.periods.at(-1);
+  client.setQueryData(
+    alertNotificationsQuery(MINE.name, latest?.start ?? "").queryKey,
+    [],
+  );
 }
 const main = () => document.querySelector("main");
 function button(name: string) {
@@ -348,10 +353,9 @@ it("opens an alert with each country past the limit and lists only its follow-up
       access_version: "v1",
       theme: "system",
     });
-    client.setQueryData(inboxQuery().queryKey, {
-      next_cursor: null,
-      unread_count: 1,
-      notifications: [
+    client.setQueryData(
+      alertNotificationsQuery(MINE.name, "2026-11-01").queryKey,
+      [
         {
           kind: "alert",
           id: "4f0b9a52-0000-4000-8000-000000000002",
@@ -373,7 +377,7 @@ it("opens an alert with each country past the limit and lists only its follow-up
           read_at: null,
         },
       ],
-    });
+    );
     client.setQueryData(followUpQuery("metric_follow_up", follow).queryKey, {
       records: [
         {
@@ -405,6 +409,64 @@ it("opens an alert with each country past the limit and lists only its follow-up
     sheet?.querySelector('a[href="/catalog/metrics/shop/sales"]'),
   ).not.toBeNull();
   expect(sheet?.textContent).toContain("Edit alert");
+});
+
+it("reads a linked alert's notifications by its rule and period, every page", async () => {
+  const cursor = "4f0b9a52-0000-4000-8000-000000000009";
+  const traffic = answering((request) => {
+    const url = new URL(request.url);
+    if (url.pathname !== "/api/v1/me/notifications") return undefined;
+    return Response.json({
+      notifications: [],
+      next_cursor: url.searchParams.has("cursor") ? null : cursor,
+      unread_count: 0,
+    });
+  });
+  await openAt("/settings/alerts", (client) => {
+    seed(client);
+    client.removeQueries({ queryKey: ["notifications", "alert"] });
+  });
+  act(() => {
+    button(MINE.label).click();
+  });
+  const asked = () =>
+    traffic.requests
+      .map((request) => new URL(request.url).searchParams)
+      .filter((params) => params.has("rule"))
+      .map((params) => Object.fromEntries(params));
+  await vi.waitFor(() => {
+    expect(asked()).toEqual([
+      { rule: MINE.name, period: "2026-11-01" },
+      { rule: MINE.name, period: "2026-11-01", cursor },
+    ]);
+  });
+  traffic.done();
+});
+
+it("says that a linked alert's follow-ups could not be read", async () => {
+  const traffic = answering((request) =>
+    new URL(request.url).pathname === "/api/v1/me/notifications"
+      ? Response.json(
+          { error: "unavailable", message: "The inbox cannot be read now." },
+          { status: 503 },
+        )
+      : undefined,
+  );
+  await openAt("/settings/alerts", (client) => {
+    seed(client);
+    client.removeQueries({ queryKey: ["notifications", "alert"] });
+    // The harness retries a failed read for seconds before it shows.
+    client.setQueryDefaults(["notifications", "alert"], { retry: false });
+  });
+  act(() => {
+    button(MINE.label).click();
+  });
+  await vi.waitFor(() => {
+    expect(document.querySelector("dialog[open]")?.textContent).toContain(
+      "The inbox cannot be read now.",
+    );
+  });
+  traffic.done();
 });
 
 it("opens the alert a notification links to, on the period it was sent for", async () => {

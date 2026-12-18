@@ -776,3 +776,47 @@ it("groups the rows of one rule and period into one message per page, in order, 
   ]);
   expect(second.next_cursor).toBeNull();
 });
+
+it("narrows by rule and period within the person's own notifications only", async () => {
+  const own = await signIn(built, ["viewer"]);
+  const other = await signIn(built, ["viewer"]);
+  const userOf = async (cookie: string) => {
+    const session = await built.auth.api.getSession({
+      headers: new Headers({ cookie }),
+    });
+    if (!session) throw new Error("Missing person");
+    return session.user.id;
+  };
+  const insert = async (user: string, rule: string, period: string) => {
+    const id = randomUUID();
+    await migrator.query(
+      "insert into notification(id,recipient_user_id,rule,severity,metric,period,\"group\",withheld,link) values($1,$2,$3,'warning','shop.sales',$4,'{}',true,'/catalog/metrics/shop/sales')",
+      [id, user, rule, period],
+    );
+    return id;
+  };
+  const ownId = await userOf(own);
+  const wanted = await insert(ownId, "returns", "2026-11-16");
+  const earlier = await insert(ownId, "returns", "2026-10-19");
+  const another = await insert(ownId, "sales", "2026-11-16");
+  await insert(await userOf(other), "returns", "2026-11-16");
+  const ids = async (query: string) => {
+    const response = await from(app, `/api/v1/me/notifications?${query}`, {
+      headers: { cookie: own, origin: BASE },
+    });
+    expect(response.status, query).toBe(200);
+    return inboxAnswer
+      .parse(await response.json())
+      .notifications.map(({ id }) => id)
+      .sort();
+  };
+  expect(await ids("rule=returns&period=2026-11-16")).toEqual([wanted]);
+  expect(await ids("rule=returns")).toEqual([wanted, earlier].sort());
+  expect(await ids("period=2026-11-16")).toEqual([wanted, another].sort());
+  for (const query of ["period=0000-01-01", "rule=%00"]) {
+    const refused = await from(app, `/api/v1/me/notifications?${query}`, {
+      headers: { cookie: own, origin: BASE },
+    });
+    expect(refused.status, query).toBe(400);
+  }
+});
