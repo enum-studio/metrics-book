@@ -7948,8 +7948,10 @@ Daily digests and question events stay on the queue above.
   from a payload.
 - A person who may no longer see the numbers gets nothing more for that
   period. For a project rule's first message they get the line without
-  numbers. A personal or team alert sends no line, because the line alone
-  would tell that a limit was crossed.
+  numbers. The reviewer refuses a personal or team alert outright, because the
+  line alone would tell that a limit was crossed. It goes out only when the
+  metric has row rules, or a newer catalog was published after the approval,
+  and the same review still let that person query every dataset.
 - A message already delivered is not taken back. Rewriting it needs
   `chat.update`, which this lane does not have yet.
 - A first send that failed or is uncertain is not sent again for the same

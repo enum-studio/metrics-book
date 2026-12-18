@@ -1,5 +1,6 @@
 import {
   formatValue,
+  sentence,
   valueName,
   type NumberBrand,
   type ValueNames,
@@ -94,6 +95,14 @@ function line(value: string | null, limit: number): string {
   return `${kept.replace(/[\ud800-\udbff]$/, "")}…`;
 }
 
+/** A period's first day as the inbox writes it, such as 16 Nov 2026. */
+const dayName = new Intl.DateTimeFormat("en-GB", {
+  day: "numeric",
+  month: "short",
+  year: "numeric",
+  timeZone: "UTC",
+});
+
 const plain = (text: string): PlainText => ({
   type: "plain_text",
   text,
@@ -165,9 +174,11 @@ export function renderAlertMessage({
       number: line(formatValue(value, state.format, brand), NAME),
     }));
   const title = line(label, HEADER);
+  const day = dayName.format(new Date(`${period}T00:00:00Z`));
   const about = [
-    line(state.metric, NAME),
-    period,
+    // The metric as the inbox names it: its own name, without the dataset's.
+    line(sentence(state.metric.split(".").slice(1).join(".")), NAME),
+    day,
     `${String(state.over_count)} over the limit (${state.severity})`,
   ];
   const more = (listed: number) =>
@@ -206,7 +217,7 @@ export function renderAlertMessage({
     const shown = values.slice(0, listed);
     const rest = more(listed);
     return {
-      subject: `${title}: ${period}`,
+      subject: `${title}: ${day}`,
       text: [
         title,
         about.join(" | "),

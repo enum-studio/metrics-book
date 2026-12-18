@@ -125,8 +125,8 @@ it.each(HOSTILE)(
     const payload = slack({ state: over, label: hostile });
     expect(texts(payload.message)).toEqual([
       shown,
-      "sales.margin",
-      "2026-11-01",
+      "Margin",
+      "1 Nov 2026",
       "1 over the limit (warning)",
       shown,
       "0.1%",
@@ -146,7 +146,7 @@ it.each(HOSTILE)(
     const mail = email({ state: over, label: hostile });
     expectEmailFits(mail);
     expect(keys(mail)).toEqual(["html", "subject", "text"]);
-    expect(mail.subject).toBe(`${shown}: 2026-11-01`);
+    expect(mail.subject).toBe(`${shown}: 1 Nov 2026`);
     const read = mail.html
       .replace(ALLOWED_TAG, "\n")
       .replaceAll("&lt;", "<")
@@ -158,7 +158,7 @@ it.each(HOSTILE)(
       .filter(Boolean);
     expect(read).toEqual([
       shown,
-      "sales.margin | 2026-11-01 | 1 over the limit (warning)",
+      "Margin | 1 Nov 2026 | 1 over the limit (warning)",
       shown,
       "0.1%",
     ]);
@@ -250,7 +250,7 @@ it("replies with the gained groups only, whatever order their fields are in, and
     "0.2%",
   ]);
   const mail = email({ state: now, kind: "changed", sent: before });
-  expect(mail.subject).toBe("Margin: 2026-11-01");
+  expect(mail.subject).toBe("Margin: 1 Nov 2026");
   expect(mail.text).toContain(
     "(blank), South: 0.1%\nWest, No: 0.2%\nYes, North: 0.3%",
   );

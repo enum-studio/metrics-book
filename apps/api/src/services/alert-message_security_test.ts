@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { sentence } from "@metrics-book/charts";
 import pg from "pg";
 import { afterAll, beforeAll, beforeEach, expect, it } from "vitest";
 import { roleUrl, superuserUrl } from "../../test/database.js";
@@ -346,9 +347,9 @@ it("sends one message per channel for three values, then only what a later check
   const slack = on(first, "slack").release;
   expect(slack).toMatchObject({ kind: "fired", outcome: "send" });
   expect(textsOf(slack.payload?.message)).toEqual([
-    `message_${role}`,
-    metric,
-    PERIOD,
+    sentence(`message_${role}`),
+    "Message net sales",
+    "1 Nov 2026",
     "3 over the limit (warning)",
     ...values,
   ]);

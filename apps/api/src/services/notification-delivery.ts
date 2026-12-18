@@ -1,4 +1,8 @@
-import { DEFAULT_NUMBER_BRAND, type NumberBrand } from "@metrics-book/charts";
+import {
+  DEFAULT_NUMBER_BRAND,
+  sentence,
+  type NumberBrand,
+} from "@metrics-book/charts";
 import type pg from "pg";
 import type { Authorizer } from "../access/authorize.js";
 import { databaseRolesForUser } from "../access/database-access.js";
@@ -343,7 +347,8 @@ export function createNotificationDelivery(deps: {
               kind: claim.kind,
               state,
               sent,
-              label: claim.label,
+              // A project rule has a name and no label of its own.
+              label: owned ? claim.label : sentence(claim.label),
               period: claim.period,
               valueNames: readableValueNames(
                 deps.pages ?? {},
