@@ -36,12 +36,15 @@ _BOUND = re.compile(
 )
 _ROW_WORDS = {"true", "false", "null", "and", "or", "is", "not", "in", "between"}
 # SQL as a row-local dimension may write it. A text literal holds no backslash,
-# since warehouses disagree on whether one escapes the closing quote.
+# since warehouses disagree on whether one escapes the closing quote. A comment
+# is refused where it opens: a quote inside one would otherwise read as the
+# start of a literal and hide the code after it.
 _SQL = re.compile(
     r"""(?P<skip>\s+)
     |(?P<string>'(?:[^'\\]|'')*')
     |(?P<number>\d+(?:\.\d+)?(?![\w.]))
     |(?P<word>[A-Za-z_]\w*)
+    |(?P<comment>--|/\*|\*/|//)
     |(?P<punct>[()\[\],!=<>+\-*/])
     |(?P<other>.)""",
     re.DOTALL | re.VERBOSE,
@@ -100,14 +103,16 @@ def _row_sql_stop(expression: str) -> str | None:
 
     Every token is a literal, an operator, a null standing for one of the row's
     own columns, or a keyword of and, or, not, is, in, between, coalesce and
-    case. No expression built from those alone, however it is bracketed or
-    commented, can name another table, a subquery, a window, an aggregate or a
-    function whose answer changes between calls. So its value depends on its row
-    alone, and grouping by it is grouping by a stored column."""
+    case. A comment is no such token: --, /* and // stop the proof, so what the
+    tokens say is what the warehouse runs. No expression built from those tokens
+    alone, however it is bracketed, can name another table, a subquery, a
+    window, an aggregate or a function whose answer changes between calls. So
+    its value depends on its row alone, and grouping by it is grouping by a
+    stored column."""
     tokens = [m for m in _SQL.finditer(expression) if m.lastgroup != "skip"]
     for i, token in enumerate(tokens):
         text = token[0]
-        if token.lastgroup == "other":
+        if token.lastgroup in ("other", "comment"):
             return text
         if token.lastgroup == "word":
             word = text.lower()

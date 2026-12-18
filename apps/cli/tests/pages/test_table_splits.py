@@ -676,6 +676,18 @@ CASE_NEAR_MISSES = {
         "case when {{ #SOURCE.country }} = 'a\\\\' then 'x' else 'y' end",
         "'",
     ),
+    # A quote inside a comment must not read as the start of a literal that
+    # hides the code after it.
+    "by_block_comment": (
+        "case when {{ #SOURCE.amount }} * /* ' */ random() /* ' */ > 1 then 'some' end",
+        "/*",
+    ),
+    "by_line_comment": (
+        "case when {{ #SOURCE.amount }} > 1 -- '\n"
+        "  and random() < 0.5 -- '\n then 'some' end",
+        "--",
+    ),
+    "by_comment_alone": ("{{ #SOURCE.amount }} * /* ' */ random() /* ' */", "/*"),
     # The word case inside a literal makes nothing a case.
     "by_text_that_says_case": (
         "concat({{ #SOURCE.country }}, ' case when 1 then 2 end')",

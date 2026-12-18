@@ -88,6 +88,19 @@ METRICS = {
     "closing_units": "stock_days.units_on_hand "
     f"| where(dates.calendar_date == {LAST_PAST_DAY}) "
     f"| with_relationships({ORDERED_OFF})",
+    "opening_units": "stock_days.units_on_hand | where(dates.calendar_date == "
+    + LAST_PAST_DAY.replace("max(", "min(")
+    + ")",
+    # Two pins in one metric: shipped orders by ship day over orders by order day.
+    "shipped_share": "safe_divide(coalesce(orders.n | with_relationships("
+    f"relationship({SHIPPED}, true), {ORDERED_OFF}), 0), coalesce(orders.n "
+    "| with_relationships(relationship(orders.order_date > dates.calendar_date, "
+    "true)), 0))",
+    # A pipe binds to the value before it, not to the sum: the pin is read on
+    # the orders alone, and the stock still reaches its country.
+    "units_and_orders": "stock_days.units_on_hand + orders.n | with_relationships("
+    "relationship(stock_days.country > countries.country, false))",
+    "units_and_orders_plain": "stock_days.units_on_hand + orders.n",
     # The nearest shapes that stay refused.
     "orders_cut_from_countries": "coalesce(orders.n | with_relationships("
     "relationship(orders.country > countries.country, false)), 0)",
@@ -110,6 +123,12 @@ ACCEPTED = [
     ("closing_units", "countries.region", ["north", "central"]),
     ("closing_units", "stock_days.size_band", ["large", "small"]),
     ("closing_units", "weeks.half", ["h1", "h2"]),
+    ("opening_units", "countries.country", ["DK", "SE", "DE"]),
+    ("opening_units", "stock_days.size_band", ["large", "small"]),
+    ("shipped_share", "countries.country", ["DK", "SE", "DE"]),
+    ("shipped_share", "orders.progress", ["open", "shipped nearby", "shipped"]),
+    ("shipped_share", "dates.week", ["w1", "w2"]),
+    ("units_and_orders", "countries.country", ["DK", "SE", "DE"]),
 ]
 # The page's period and its comparison period, as filters on the calendar.
 PERIODS = [("2026-01-01", "2026-01-10"), ("2026-01-01", "2026-01-05")]
@@ -265,6 +284,19 @@ def test_each_accepted_shape_gives_every_group_the_metric_narrowed_to_it(
         closing = ("shop", "closing_units", "countries.country")
         assert answers.grouped(*closing, this) == {"DK": 8, "DE": 100}
         assert answers.grouped(*closing, before) == {"DK": 5, "SE": 15, "DE": 100}
+
+        # The first past day, for every group and in both periods.
+        opening = ("shop", "opening_units", "countries.country")
+        assert answers.grouped(*opening, this) == {"DK": 1, "SE": 11, "DE": 100}
+        assert answers.grouped(*opening, before) == {"DK": 1, "SE": 11, "DE": 100}
+        # The pin after a sum reaches the value before the pipe only. Were it
+        # read on the whole sum, the stock would lose its way to the country
+        # and every row would repeat all 917 units.
+        summed = answers.grouped("shop", "units_and_orders", "countries.country", this)
+        assert summed == {"DK": 38, "SE": 83, "DE": 801}
+        assert summed == answers.grouped(
+            "shop", "units_and_orders_plain", "countries.country", this
+        )
 
         # Near miss: a pin that switches off the join to the group. Every row
         # repeats the total, so the table would show 5 orders for each country.
