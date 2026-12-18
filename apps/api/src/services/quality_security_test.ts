@@ -33,6 +33,7 @@ import {
 } from "./quality.js";
 import { visibleDatasets } from "./visibility.js";
 import type { CatalogPage, PageCatalog } from "../access/page-catalog.js";
+import { STANDARD_LAYOUT } from "../../test/page-layouts.js";
 
 const migrator = new pg.Pool({ connectionString: roleUrl("migrator") });
 const auditPool = new pg.Pool({ connectionString: roleUrl("audit_writer") });
@@ -63,6 +64,7 @@ const page = (
   tab: path,
   subtitle: "",
   kind: "dashboard",
+  layout_definition: STANDARD_LAYOUT,
   parameter: null,
   dimension: null,
   filters: [],

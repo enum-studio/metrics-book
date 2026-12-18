@@ -16,6 +16,7 @@ import {
   inPeriod,
   latestFigure,
   latestName,
+  namedPeriod,
   limitText,
   type MetricFacts,
   useNumbers,
@@ -58,19 +59,22 @@ export function PreviewNow({
   rule,
   facts,
   filtersText,
+  past = false,
 }: {
   preview: AlertPreview;
   rule: RuleShape;
   facts: MetricFacts | undefined;
   /** What the rule is limited to, in words: "jackets and shoes". */
   filtersText?: string;
+  /** The preview reads a period a notification named, not the latest. */
+  past?: boolean;
 }) {
   const format = useNumbers(preview.format ?? facts?.format);
   const groupName = useGroupName();
   const by = preview.rule.by;
   const noun = by ? (facts?.fieldName(by) ?? "value") : "value";
   const latest = preview.periods.at(-1);
-  const period = latest ? latestName(rule.grain, latest.start) : "";
+  const period = latest ? namedPeriod(rule.grain, latest.start, past) : "";
   const limit = limitText(rule.when, format.value);
   const metric = facts?.label ?? preview.rule.metric;
   const figure = latestFigure(preview, rule.when, noun, format);
@@ -93,7 +97,9 @@ export function PreviewNow({
             <span className={over > 0 ? "text-worse" : ""}>
               {over === 0 ? `No ${noun}` : counted(over, noun)}
             </span>{" "}
-            {over > 1 ? "are" : "is"} {pastWord(rule.when)} {limit} now
+            {past ? (over > 1 ? "were" : "was") : over > 1 ? "are" : "is"}{" "}
+            {pastWord(rule.when)} {limit}
+            {past ? "" : " now"}
           </p>
           <p className="text-ink-secondary">
             {metric} {inPeriod(period)}

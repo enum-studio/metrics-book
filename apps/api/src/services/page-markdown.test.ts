@@ -78,6 +78,7 @@ import type { PageRead, PageReadOptions } from "./page-read.js";
 import type { AlertService } from "./alerts.js";
 import type { PageAsk } from "./page-plan.js";
 import { notFound, ServiceError } from "./service-error.js";
+import { STANDARD_LAYOUT } from "../../test/page-layouts.js";
 
 type AlertAnswer = Awaited<ReturnType<AlertService["evaluate"]>>[number];
 
@@ -139,6 +140,7 @@ const page: PageAnswer = {
   family: null,
   subtitle: "Daily",
   kind: "dashboard",
+  layout_definition: STANDARD_LAYOUT,
   filters: ["period", "compare", "country"],
   exports: ["markdown"],
   csv: true,

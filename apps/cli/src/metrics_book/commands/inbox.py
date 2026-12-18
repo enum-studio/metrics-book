@@ -29,6 +29,11 @@ def inbox(
 ) -> None:
     """List your inbox, 50 notifications at a time.
 
+    The answer groups the rows of this page per alert and period under
+    `messages`: each has the rule, the period, the ids of its rows and how many
+    are unread. An alert whose metric or severity changed within the period has
+    one message for each.
+
     Example: mb inbox --unread --json
     """
     if ctx.invoked_subcommand is not None:

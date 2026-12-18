@@ -729,6 +729,8 @@ export function FilterBar({
   off = [],
   compact = false,
   aboveHeading = false,
+  order = "as_listed",
+  nameWhenStuck = true,
   clear,
   views,
   trailing,
@@ -742,6 +744,13 @@ export function FilterBar({
   compact?: boolean;
   /** The full-width strip at the top of a dashboard. */
   aboveHeading?: boolean;
+  /**
+   * The layout's filters part: the period and the comparison lead, the
+   * comparison's dates beside it, or the chips stand as the page lists them.
+   */
+  order?: "period_first" | "as_listed";
+  /** The bar names the page once the heading has scrolled past it. */
+  nameWhenStuck?: boolean;
   /** Clears the page's own filters; passed only while one is set. */
   clear?: () => void;
   /** The reader's saved views, and saving what is set now as one. */
@@ -754,7 +763,8 @@ export function FilterBar({
   const set = useSetFilter();
   const write = useFilterAddress();
   const entity = useEntityName(page.parameter, useValueNames());
-  const { data: brand } = useQuery({ ...brandQuery, enabled: aboveHeading });
+  const leading = order === "period_first";
+  const { data: brand } = useQuery({ ...brandQuery, enabled: leading });
   const [menu, setMenu] = useState<Menu>(null);
   const sentinel = useRef<HTMLDivElement>(null);
   const bar = useRef<HTMLFieldSetElement>(null);
@@ -774,7 +784,7 @@ export function FilterBar({
   const added = dimensions.filter((filter) => !always.includes(filter));
   const period = shown.find((filter) => filter.kind === "period");
   const compare = shown.find((filter) => filter.kind === "compare");
-  const ordered = aboveHeading
+  const ordered = leading
     ? [
         ...(period === undefined ? [] : [period]),
         ...(compare === undefined ? [] : [compare]),
@@ -782,7 +792,7 @@ export function FilterBar({
       ]
     : shown;
   const dates =
-    aboveHeading &&
+    leading &&
     brand !== undefined &&
     compare !== undefined &&
     values.comparison !== null
@@ -869,7 +879,7 @@ export function FilterBar({
         className={`z-10 m-0 flex min-w-0 flex-wrap items-center gap-2 border-0 border-b border-border bg-surface py-2 sm:sticky sm:top-[calc(var(--viewing-bar)+var(--top-bar))] lg:top-(--viewing-bar) ${compact ? "page-filters mb-(--density-gap) px-0" : "-mx-(--sheet-pad-x) -mt-(--sheet-pad-top) mb-4 px-(--sheet-pad-x)"}`}
       >
         <legend className="sr-only">Filters</legend>
-        {(!aboveHeading || headingPast) && (
+        {nameWhenStuck && (!aboveHeading || headingPast) && (
           <span className="filter-bar-title mr-2" aria-hidden="true">
             {entity === "" || entity === undefined ? page.title : entity}
           </span>

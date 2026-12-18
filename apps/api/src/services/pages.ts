@@ -1477,6 +1477,7 @@ export function createPageService({
             labels: page.labels ?? [],
             kind: page.kind,
             ...(page.layout !== undefined && { layout: page.layout }),
+            layout_definition: page.layout_definition,
             ...(page.reading_minutes !== undefined && {
               reading_minutes: page.reading_minutes,
             }),

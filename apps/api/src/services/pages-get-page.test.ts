@@ -5,6 +5,7 @@ import type { PageCatalog } from "../access/page-catalog.js";
 import type { Principal } from "../access/principal.js";
 import type { AuditLog } from "../audit/audit-log.js";
 import { createPageService } from "./pages.js";
+import { FILL_LAYOUT, STANDARD_LAYOUT } from "../../test/page-layouts.js";
 
 // The authorizer sends every question a request asks in one turn of the event
 // loop as one Cerbos check (access/authorize.ts). These tests record the turn
@@ -25,6 +26,7 @@ const overview = {
   path: "overview",
   title: "Overview",
   kind: "dashboard",
+  layout_definition: STANDARD_LAYOUT,
   parameter: null,
   parent: null,
   subpages: [],
@@ -91,6 +93,7 @@ const customers = {
   ...overview,
   path: "customers",
   layout: "fill",
+  layout_definition: FILL_LAYOUT,
   filters: ["market", "customer", "channel"],
   filter_options: {
     market: { show: "always" },

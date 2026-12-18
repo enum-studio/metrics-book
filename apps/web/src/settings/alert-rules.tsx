@@ -43,6 +43,11 @@ import {
   teamShape,
   type OpenTeamAlert,
 } from "./team-alerts";
+import {
+  isVisible,
+  type AlertTeam,
+  type VisibleTeamAlert,
+} from "./team-alert-data";
 
 const alertRulesRoute = getRouteApi("/shell/notree/settings/alerts");
 
@@ -273,20 +278,10 @@ export default function AlertRules() {
   /** What a rule had before its switch turned it off; null is the defaults. */
   const [silenced, setSilenced] = useState<Record<string, string[] | null>>({});
   const navigate = useNavigate();
-  const { metric, starter } = alertRulesRoute.useSearch();
-  // A link to a metric or a template opens a new alert on it.
-  const linked: Sheet | null =
-    metric || starter
-      ? {
-          kind: "edit",
-          subject: { kind: "new", metric, starter },
-          opener: null,
-        }
-      : null;
-  const shown = sheet ?? linked;
+  const { metric, starter, alert, period } = alertRulesRoute.useSearch();
   const closeSheet = () => {
     setSheet(null);
-    if (metric || starter)
+    if (metric || starter || alert)
       void navigate({ to: "/settings/alerts", search: {}, replace: true });
   };
   const refresh = () =>
@@ -378,57 +373,103 @@ export default function AlertRules() {
     setNotice(undefined);
     setSheet({ kind: "edit", subject, opener });
   };
-  const openPersonal = (alert: PersonalAlert, opener: HTMLElement) => {
-    setSheet({
-      kind: "open",
-      opener,
-      rule: {
-        title: alert.label,
-        name: alert.name,
-        shape: personalShape(alert),
-        input: personalPreviewInput(alert),
-        filtersText: alert.filters.map(filterWords).join(", ").toLowerCase(),
-        onEdit: () => {
-          edit({ kind: "personal", alert }, opener);
-        },
-      },
-    });
-  };
-  const openTeam: OpenTeamAlert = (alert, team, opener) => {
-    setSheet({
-      kind: "open",
-      opener,
-      rule: {
-        title: alert.label,
-        name: alert.name,
-        shape: teamShape(alert),
-        input: teamPreviewInput(alert),
-        filtersText: (alert.filters ?? [])
-          .map(filterWords)
-          .join(", ")
-          .toLowerCase(),
-        onEdit: alert.can_edit
-          ? () => {
-              edit({ kind: "team", alert, team }, opener);
-            }
-          : undefined,
-      },
-    });
-  };
-  const openProject = (rule: ProjectRule, opener: HTMLElement) => {
+  const personalRule = (
+    alert: PersonalAlert,
+    opener: HTMLElement | null,
+  ): OpenRule => ({
+    title: alert.label,
+    name: alert.name,
+    shape: personalShape(alert),
+    input: personalPreviewInput(alert),
+    filtersText: alert.filters.map(filterWords).join(", ").toLowerCase(),
+    onEdit: () => {
+      edit({ kind: "personal", alert }, opener);
+    },
+  });
+  const teamRule = (
+    alert: VisibleTeamAlert,
+    team: AlertTeam,
+    opener: HTMLElement | null,
+  ): OpenRule => ({
+    title: alert.label,
+    name: alert.name,
+    shape: teamShape(alert),
+    input: teamPreviewInput(alert),
+    filtersText: (alert.filters ?? [])
+      .map(filterWords)
+      .join(", ")
+      .toLowerCase(),
+    onEdit: alert.can_edit
+      ? () => {
+          edit({ kind: "team", alert, team }, opener);
+        }
+      : undefined,
+  });
+  const projectOpenRule = (rule: ProjectRule): OpenRule | null => {
     const shape = projectShape(rule);
-    if (!shape) return;
-    setSheet({
-      kind: "open",
-      opener,
-      rule: {
+    return (
+      shape && {
         title: sentence(rule.name),
         name: rule.name,
         shape,
         input: projectPreviewInput(rule),
-      },
-    });
+      }
+    );
   };
+  const openPersonal = (alert: PersonalAlert, opener: HTMLElement) => {
+    setSheet({ kind: "open", opener, rule: personalRule(alert, opener) });
+  };
+  const openTeam: OpenTeamAlert = (alert, team, opener) => {
+    setSheet({ kind: "open", opener, rule: teamRule(alert, team, opener) });
+  };
+  const openProject = (rule: ProjectRule, opener: HTMLElement) => {
+    const open = projectOpenRule(rule);
+    if (open) setSheet({ kind: "open", opener, rule: open });
+  };
+  /**
+   * The alert a notification's link names (?alert=<rule>&period=<day>),
+   * among the rules the reader sees, opened on that period. Undefined while
+   * the lists load; null when the reader has no such rule, so the list shows
+   * with nothing said.
+   */
+  const named = ((): OpenRule | null | undefined => {
+    if (!alert) return null;
+    if (!personal.isSuccess || !settings.isSuccess)
+      return personal.isError || settings.isError ? null : undefined;
+    const team = teamAlerts
+      .filter(isVisible)
+      .find((each) => each.name === alert);
+    const found =
+      personalAlerts
+        .filter((each) => each.name === alert)
+        .map((each) => personalRule(each, null))[0] ??
+      (team
+        ? (() => {
+            const of = teams.find((each) => each.role === team.team);
+            return of ? teamRule(team, of, null) : undefined;
+          })()
+        : undefined) ??
+      projectRules
+        .filter((each) => each.name === alert)
+        .map(projectOpenRule)[0] ??
+      null;
+    return found && period && found.input
+      ? { ...found, period, input: { ...found.input, period } }
+      : found;
+  })();
+  // A link to a metric or a template opens a new alert on it; a link to an
+  // alert opens that alert.
+  const linked: Sheet | null =
+    metric || starter
+      ? {
+          kind: "edit",
+          subject: { kind: "new", metric, starter },
+          opener: null,
+        }
+      : named
+        ? { kind: "open", rule: named, opener: null }
+        : null;
+  const shown = sheet ?? linked;
   let content: ReactNode;
   if (settings.isPending) content = <Loading what="alert rules" />;
   else if (settings.isError) content = <AlertFailure error={settings.error} />;

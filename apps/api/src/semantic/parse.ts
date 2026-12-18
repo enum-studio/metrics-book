@@ -1,3 +1,4 @@
+import { isObject } from "./object.js";
 import { type ColumnTransform, TRANSFORM_GRAINS } from "./types.js";
 import type {
   CompileError,
@@ -25,9 +26,7 @@ function refuse(at: string, expected: string): never {
   throw new Error(`anfra answered ${at} that is not ${expected}`);
 }
 
-export function isObject(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
+export { isObject };
 
 const string: Parser<string> = (value, at) =>
   typeof value === "string" ? value : refuse(at, "a string");
