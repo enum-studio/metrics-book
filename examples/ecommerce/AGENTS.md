@@ -2019,7 +2019,8 @@ number, change or group values.
 fired over its last `--periods` (default 6, at most 12). It shows each
 period's value or how many groups crossed the threshold. For the latest
 period it ranks the groups and counts notification items before delivery
-preferences apply. If the rule fires, it includes one example notification.
+preferences apply. `--period` takes the first day a notification names, and
+reads the periods ending with that one. If the rule fires, it includes one example notification.
 Give `--metric` and a condition to preview a draft. The request is audited
 and uses your row rules and masking. A masked metric shows no numbers.
 After each publish, the jobs lane requests checks and the API fills each

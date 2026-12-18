@@ -30,6 +30,7 @@ import {
   previewCost,
   type AlertPreviewInput,
 } from "../services/alert-preview.js";
+import { alertPeriod } from "../services/alerts-arithmetic.js";
 import { openReservedRead } from "../services/query.js";
 import {
   ALERT_PREVIEW_MULTIPLE,
@@ -64,8 +65,10 @@ const evaluated: {
   principal: Principal;
   periods: number;
   requestId?: string;
+  asOf?: Date;
 }[] = [];
 const reserved: number[] = [];
+const NOW = new Date("2026-12-09T12:00:00Z");
 const refuse = (what: string) => () => {
   reached.push(what);
   return Promise.reject(new Error(`${what} is not reached`));
@@ -83,19 +86,29 @@ const alertPreview = createAlertPreview({
   baseUrl: new URL(BASE),
   alerts: {
     projectRule: (name: string) => (name === RULE ? declared : undefined),
-    authorizeSource: refuse("authorizeSource"),
+    // Only a named period asks for the source of a project rule; nothing else
+    // here may reach it.
+    authorizeSource: (_principal: Principal, rule: unknown) =>
+      rule === declared
+        ? Promise.resolve({} as never)
+        : refuse("authorizeSource")(),
+    // Weeks start on Monday; "now" is fixed so the latest complete week is
+    // the one starting 2026-11-30.
+    periodAt: (grain: "day" | "week" | "month", asOf = NOW) =>
+      alertPeriod(grain, "monday", asOf),
     evaluatePeriods: (
       principal: Principal,
       _rule: unknown,
       periods: number,
       _signal?: AbortSignal,
-      _asOf?: Date,
+      asOf?: Date,
       read?: { requestId: string },
     ) => {
       evaluated.push({
         principal,
         periods,
         ...(read && { requestId: read.requestId }),
+        ...(asOf && { asOf }),
       });
       return Promise.resolve(
         Array.from({ length: periods }, (_, index) => ({
@@ -302,6 +315,49 @@ it("lets a service account preview a project rule, its reads filed under the req
     [run?.requestId],
   );
   expect(rows).toEqual([{ decision: "allow" }]);
+});
+
+it("reads a named period as of its end, and refuses one off the grain or not complete", async () => {
+  const before = mark();
+  const response = await preview(bearer(apiKey), {
+    rule: RULE,
+    periods: 2,
+    period: "2026-11-23",
+  });
+  expect(response.status).toBe(200);
+  const [run] = evaluated.slice(before.evaluated);
+  // The week from Monday 23 November ends on Monday 30 November.
+  expect(run?.asOf?.toISOString()).toBe("2026-11-30T00:00:00.000Z");
+  expect(run?.principal).toMatchObject({ id: account.name });
+  const refusals = [
+    // A Wednesday is not the first day of a week.
+    { period: "2026-11-25", rule: /first day of a week/u, use: "2026-11-23" },
+    // The week from 7 December is not over on 9 December.
+    { period: "2026-12-07", rule: /complete/u, use: "2026-11-30" },
+  ];
+  for (const { period, rule, use } of refusals) {
+    const reads = evaluated.length;
+    const refused = await preview(bearer(apiKey), {
+      rule: RULE,
+      periods: 2,
+      period,
+    });
+    expect(refused.status, period).toBe(400);
+    const answer = await body(refused);
+    expect(answer, period).toMatchObject({
+      error: "alerts.invalid_period",
+      field: "period",
+      value: period,
+      suggestion: `Use ${use}.`,
+    });
+    expect(String(answer.rule)).toMatch(rule);
+    // Refused before any period is read.
+    expect(evaluated).toHaveLength(reads);
+  }
+  expect(
+    (await preview(bearer(apiKey), { rule: RULE, period: "2026-13-01" }))
+      .status,
+  ).toBe(400);
 });
 
 it("holds about 15 change rules at the most periods in a minute", () => {
