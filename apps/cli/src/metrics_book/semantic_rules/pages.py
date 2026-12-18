@@ -1456,11 +1456,13 @@ def check_pages(
             )
         )
         if inputs.get("period") is False:
-            found.extend(
-                table_undated_problems(
-                    document, where, inputs, row_datasets, metric_datasets
+            # A list of rows has metric columns alone, which check_splits says.
+            if at["rows"] == (*where, "rows"):
+                found.extend(
+                    table_undated_problems(
+                        document, where, inputs, row_datasets, metric_datasets
+                    )
                 )
-            )
         elif period_listed and (dated_by := planner_facts().values):
             found.extend(
                 table_period_problems(

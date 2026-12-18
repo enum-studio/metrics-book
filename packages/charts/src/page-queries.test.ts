@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   pageDates,
+  tableDatesText,
   pageReadRequest,
   ANONYMOUS_PIVOT_CELLS,
   PIVOT_MAX_CELLS,
@@ -115,7 +116,11 @@ describe("page block queries", () => {
     expect(pageDates([{ table: { ...table.table, draw: "days" } }])).toEqual([
       "All dates",
     ]);
+    // Beside a block that follows the period the table says it itself.
     expect(pageDates([table, { areas: {} }])).toBeUndefined();
+    expect(tableDatesText(table.table)).toBe("All dates");
+    expect(tableDatesText({ ...table.table, dates: "rows" })).toBe("All dates");
+    expect(tableDatesText({ rows: "shop.name" })).toBeUndefined();
   });
 
   it("keeps the period beside an own-days drawing when another shown block follows it", () => {

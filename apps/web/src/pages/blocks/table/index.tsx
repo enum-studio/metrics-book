@@ -581,7 +581,7 @@ function SplitTable({
     return without(<Loading what="the table" />, held);
   const datesText = tableDatesText(inputs);
   /** Whether the page's period leaves the rows alone. */
-  const undated = datesText !== undefined || inputs.period === false;
+  const undated = datesText !== undefined;
   const narrower = undated
     ? "Narrow a filter"
     : "Narrow the period or a filter";

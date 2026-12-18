@@ -1590,7 +1590,7 @@ it("pins no dates for the dataset of a table with period: false alone, and keeps
     ],
     columns: [RULE.metric],
   };
-  const pinned = async (shown: object) => {
+  const pinned = async (shown: object, chosen = {}) => {
     let conditions: Awaited<ReturnType<typeof pinnedConditions>> = [];
     let filters: unknown;
     await withBlocks(
@@ -1600,7 +1600,7 @@ it("pins no dates for the dataset of a table with period: false alone, and keeps
         const { export_id } = await queue(
           "pdf",
           application(undefined, { now: NOW }),
-          { channel: ["web"] },
+          { channel: ["web"], ...chosen },
           session,
         );
         conditions = await pinnedConditions(export_id);
@@ -1624,6 +1624,17 @@ it("pins no dates for the dataset of a table with period: false alone, and keeps
   expect(whole.profit).toBe(dated.profit);
   expect(whole.profit).toContain(">= @");
   expect(JSON.stringify(whole.filters)).toContain('"web"');
+  // Picked, that split's dataset is read without dates and loses them.
+  const other = await pinned(
+    {},
+    {
+      [`table.${table.rows}.by`]: [
+        "dim_ecommerce_high_level__dates.calendar_date",
+      ],
+    },
+  );
+  expect(other.profit).toBeUndefined();
+  expect(JSON.stringify(other.filters)).toContain('"web"');
 });
 
 it("widens only the windowed trend's own dataset's pinned dates", async () => {

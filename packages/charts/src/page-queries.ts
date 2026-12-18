@@ -1126,14 +1126,15 @@ export async function tableDatasetOrder(
 }
 
 /**
- * What a table says of the dates it covers, where the page lists a period the
- * rows do not follow: `mb build` writes `dates` on it. The screen, the Markdown
- * and the PDF print the same words, since a reader there cannot tell otherwise.
+ * What a table says of the dates it covers: always with `period: false`, and
+ * where the page lists a period the rows do not follow, which `mb build` marks
+ * with `dates`. The screen, the Markdown and the PDF print the same words, since
+ * a reader there cannot tell otherwise.
  */
 export const tableDatesText = (
   inputs: Readonly<Record<string, unknown>>,
 ): string | undefined =>
-  inputs.dates === "all"
+  inputs.period === false || inputs.dates === "all"
     ? "All dates"
     : inputs.dates === "rows"
       ? "Rows from all dates"

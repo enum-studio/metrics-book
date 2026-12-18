@@ -817,7 +817,7 @@
         },
         "period": {
           "const": false,
-          "description": "Read the whole table without a period, such as a list of how things stand now: its rows, every dataset's columns, its totals and opened rows cover every date, also where its metrics have a date. Every other filter still narrows it. On a page that lists a period the table says All dates. Not with a column's change, which compares two periods."
+          "description": "Read the whole table without a period, such as a list of how things stand now: its rows, every dataset's columns, its totals and opened rows cover every date, also where its metrics have a date. Every other filter still narrows it. The table says All dates. Not with a column's change, which compares two periods."
         },
         "totals": {
           "enum": [false, true, "rows"],
