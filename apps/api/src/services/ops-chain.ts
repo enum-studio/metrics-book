@@ -1,0 +1,450 @@
+import { randomUUID } from "node:crypto";
+import type { Pool } from "pg";
+import type { z } from "zod";
+import type { Authorizer } from "../access/authorize.js";
+import type { Principal } from "../access/principal.js";
+import type {
+  chainStartBody,
+  chainStarted,
+  chainStatus,
+} from "../ops/components.js";
+import type { Queryable } from "./freshness.js";
+import { RUNNER_GONE } from "./models-state.js";
+import { delegatedTo } from "./ops-action.js";
+import type { OpsAction, OpsContext } from "./ops-contracts.js";
+import { opsTransaction } from "./ops-transaction.js";
+import { notFound, ServiceError } from "./query.js";
+import { plannedIn, type Schedule } from "./source-period.js";
+
+/*
+ * Starting a chain from the API (docs/specs/2026-12-18-run-now.md). The
+ * database's request_chain is the authority: what is read here first only
+ * makes a refusal say what to do.
+ */
+
+type ChainStatus = z.infer<typeof chainStatus>;
+type Confirmed = NonNullable<z.infer<typeof chainStartBody>["confirm"]>;
+export type OpsChain = {
+  status(context: OpsContext, id?: string): Promise<ChainStatus>;
+  start(
+    context: OpsContext,
+    confirmed: Confirmed,
+  ): Promise<z.infer<typeof chainStarted>>;
+};
+
+/** Until three chains have passed, a run is taken to last this long. */
+const UNMEASURED_SECONDS = 3600;
+
+const NEWEST = `select q.id, q.requested_at, r.started_at, r.finished_at,
+    case when r.id is null then 'requested' when ${RUNNER_GONE} then 'stopped' else r.status end as state
+  from job_request q left join run r on r.id=q.run_id
+ where q.job='chain' and (r.id is not null or q.completed_at is null)`;
+
+const FACTS = `select
+  exists(select from job_request where job='rollback' and completed_at is null) as rollback_pending,
+  (select case when s.kind='rollback' then s.detail->>'run_id' end
+     from run_step s join run r on r.id=s.run_id
+    where r.trigger<>'bench' and s.status='passed' and s.kind in ('publish','rollback')
+    order by s.started_at desc, s.id desc limit 1) as rollback_run,
+  (select manual_runs from chain_limit) as allowed,
+  (select setting from chain_limit) as setting,
+  (select count(*)::int from job_request where job='chain' and trigger='manual'
+     and requested_at>=date_trunc('day',now(),'UTC')) as used,
+  (select case when count(*)>=3 then round(percentile_cont(0.5) within group (order by seconds))::int end
+     from (select extract(epoch from finished_at-started_at) as seconds from run
+            where job='chain' and status='passed' and trigger<>'bench' and finished_at is not null
+            order by started_at desc limit 10) passed) as usual_seconds,
+  (select attrs->'refresh_schedules' from catalog_node
+    where kind='source' and attrs ? 'refresh_schedules' and id not like 'template:%'
+    order by id limit 1) as schedules,
+  (select count(*)::int from personal_alert_rule where enabled)
+    +(select count(*)::int from team_alert_rule where enabled) as alert_rules`;
+
+type Row = {
+  rollback_pending: boolean;
+  rollback_run: string | null;
+  allowed: number | null;
+  setting: "manual_runs_per_day" | "max_chain_runs_per_day" | null;
+  used: number;
+  usual_seconds: number | null;
+  schedules: Schedule[] | null;
+  alert_rules: number;
+};
+type Request = NonNullable<ChainStatus["request"]>;
+type Facts = Row & {
+  start: ChainStatus["start"];
+  /** The chain that is pending or running. */
+  open: Request | null;
+};
+
+/**
+ * Who started these runs, by run: the person in the audit's allowed decision
+ * for the run's request, never the request's own `requested_by`, which the jobs
+ * lane and the host's `mbr --by` write as they like. A run started on the host
+ * has no such row. Only for a caller who holds admin/read_access (mayReadNames).
+ */
+export async function startedBy(
+  db: Queryable,
+  runs: string[],
+): Promise<Map<string, string>> {
+  if (!runs.length) return new Map();
+  const { rows } = await db.query<{ run_id: string; name: string }>(
+    `select q.run_id, u.name from job_request q ${DECIDED}
+      where q.job='chain' and q.run_id=any($1::uuid[])`,
+    [runs],
+  );
+  return new Map(rows.map((row) => [row.run_id, row.name]));
+}
+/** The decision is written just before the request, so the read of the audit is bounded. */
+const DECIDED = `join lateral (
+    select e.principal_id from audit_event e
+     where e.at between q.requested_at-interval '1 minute' and q.requested_at+interval '1 minute'
+       and e.resource_kind='ops' and e.resource_id=q.id::text and e.action='request'
+       and e.reason='chain' and e.decision='allow' and e.status='decided'
+       and e.principal_kind='person'
+     order by e.at limit 1) decided on true
+   join "user" u on u.id=decided.principal_id`;
+
+/** Whether the caller may read who started a run. */
+export async function mayReadNames(
+  authorizer: Authorizer,
+  principal: Principal,
+): Promise<boolean> {
+  if (principal.kind === "anonymous" || principal.impersonation) return false;
+  const [allowed] = await authorizer.authorize(principal, "read_access", [
+    { kind: "admin", id: "access", attr: {} },
+  ]);
+  return allowed === true;
+}
+
+/** Whether to offer the caller the button; the start itself decides again. */
+export async function canStartRun(
+  authorizer: Authorizer,
+  principal: Principal,
+): Promise<boolean> {
+  if (
+    principal.kind !== "person" ||
+    principal.impersonation ||
+    delegatedTo(principal) !== null
+  )
+    return false;
+  const ops = [{ kind: "ops" as const, id: "chain", attr: {} }];
+  const [[run], [read]] = await Promise.all([
+    authorizer.authorize(principal, "run", ops),
+    authorizer.authorize(principal, "read", ops),
+  ]);
+  return run === true && read === true;
+}
+
+const refuse = (
+  code:
+    | "ops_busy"
+    | "rollback_pending"
+    | "confirmation_required"
+    | "chain_limit"
+    | "chain_limit_unset",
+  message: string,
+  detail: {
+    field: string;
+    value?: string | number | null;
+    rule: string;
+    suggestion: string;
+  },
+) =>
+  new ServiceError(409, code, message, undefined, {
+    ...detail,
+    value: detail.value ?? undefined,
+  });
+
+const busy = (open: Request | null, name?: string) =>
+  refuse(
+    "ops_busy",
+    open === null
+      ? "Another run was started at the same moment."
+      : open.state === "stopped"
+        ? "The last run stopped before it finished, and it is being closed."
+        : `A run ${open.state === "requested" ? "is waiting to start" : "is in progress"}, asked for at ${open.requested_at}${name === undefined ? "" : ` by ${name}`}.`,
+    {
+      field: "request_id",
+      value: open?.id ?? null,
+      rule: "One run is pending or running at a time, and none waits behind it.",
+      suggestion:
+        open?.state === "stopped"
+          ? "Start again in a minute or two."
+          : "Follow the run in progress, and start another only if the data still needs it.",
+    },
+  );
+const rollbackPending = () =>
+  refuse("rollback_pending", "A rollback is pending or running.", {
+    field: "rollback",
+    rule: "A run started now would publish the build the rollback replaces.",
+    suggestion: "Wait for the rollback to finish, then decide again.",
+  });
+const unconfirmed = ({ start }: Facts, confirmed: Confirmed) => {
+  const now = {
+    ...(start.replaces !== null && { replaces: start.replaces }),
+    ...(start.rollback_run !== null && { rollback_run: start.rollback_run }),
+  };
+  const rollback =
+    (confirmed.rollback_run?.toLowerCase() ?? null) !== start.rollback_run;
+  return refuse(
+    "confirmation_required",
+    [
+      ...(start.replaces === null
+        ? []
+        : [
+            `The run planned for ${start.replaces} will not start: this run takes its place.`,
+          ]),
+      ...(start.rollback_run === null
+        ? []
+        : [
+            `A rollback to run ${start.rollback_run} is served: this run publishes over it.`,
+          ]),
+      ...(Object.keys(now).length === 0
+        ? ["What was confirmed no longer applies."]
+        : []),
+    ].join(" "),
+    {
+      field: rollback ? "confirm.rollback_run" : "confirm.replaces",
+      value: rollback ? start.rollback_run : start.replaces,
+      rule: "A confirmation names exactly what it agrees to, as it is now.",
+      suggestion: `Decide again, then send ${JSON.stringify(Object.keys(now).length ? { confirm: now } : {})}.`,
+    },
+  );
+};
+const limitUnset = () =>
+  refuse("chain_limit_unset", "The day's limit on runs is not known yet.", {
+    field: "chain_limit",
+    rule: "The build worker writes the limit when it starts.",
+    suggestion:
+      "Check that the build worker is running and on the current release.",
+  });
+const limitReached = ({ allowed, setting, used }: Facts) => {
+  const raise =
+    setting === "max_chain_runs_per_day"
+      ? "warehouse.settings.max_chain_runs_per_day"
+      : "manual_runs_per_day";
+  return refuse(
+    "chain_limit",
+    allowed === 0
+      ? "No run can be started by hand here."
+      : `The ${String(allowed ?? 0)} runs people may start in a day are used up.`,
+    {
+      field: raise,
+      value: allowed,
+      rule: `At most ${String(allowed ?? 0)} runs by hand in one UTC day, by everyone together; ${String(used)} so far.`,
+      suggestion:
+        allowed === 0
+          ? `Raise ${raise} in stack.yml through a pull request.`
+          : `Wait until 00:00 UTC, or raise ${raise} in stack.yml through a pull request.`,
+    },
+  );
+};
+/** request_chain's refusals, and the index that holds one open chain. */
+const CONSTRAINTS = new Map<unknown, ServiceError["code"]>([
+  ["job_request_pending_chain_uidx", "ops_busy"],
+  ["request_chain_rollback_pending", "rollback_pending"],
+  ["request_chain_rollback_unconfirmed", "confirmation_required"],
+  ["request_chain_limit_unset", "chain_limit_unset"],
+  ["request_chain_limit_reached", "chain_limit"],
+]);
+
+export function createOpsChain({
+  pool,
+  readPool,
+  act,
+  authorizer,
+  declared,
+  now = Date.now,
+}: {
+  pool: Pool;
+  readPool: Pool;
+  act: OpsAction;
+  authorizer: Authorizer;
+  /** What every publish sets off that the project declares in git. */
+  declared: { alertRules: number; syncs: number };
+  now?: () => number;
+}): OpsChain {
+  const transaction = opsTransaction(pool, readPool);
+  const newest = async (
+    db: Queryable,
+    condition: string,
+    values: unknown[] = [],
+  ): Promise<Request | null> => {
+    const { rows } = await db.query<{
+      id: string;
+      state: Request["state"];
+      requested_at: Date;
+      started_at: Date | null;
+      finished_at: Date | null;
+    }>(`${NEWEST} ${condition} order by q.requested_at desc limit 1`, values);
+    const [row] = rows;
+    return row === undefined
+      ? null
+      : {
+          id: row.id,
+          state: row.state,
+          requested_at: row.requested_at.toISOString(),
+          started_at: row.started_at?.toISOString() ?? null,
+          finished_at: row.finished_at?.toISOString() ?? null,
+        };
+  };
+  const readFacts = async (db: Queryable): Promise<Facts> => {
+    const open = await newest(db, "and q.completed_at is null");
+    const [row] = (await db.query<Row>(FACTS)).rows;
+    if (row === undefined) throw new Error("the facts of a start were empty");
+    const usual = row.usual_seconds ?? UNMEASURED_SECONDS;
+    const at = now();
+    const planned = (row.schedules ?? [])
+      .filter((schedule) => schedule.job === "chain" && !schedule.example)
+      .flatMap((schedule) => plannedIn(schedule, at, at + usual * 1000));
+    return {
+      ...row,
+      open,
+      start: {
+        replaces: planned.length
+          ? new Date(Math.min(...planned)).toISOString()
+          : null,
+        rollback_run: row.rollback_run,
+        usual_seconds: usual,
+        alert_rules: declared.alertRules + row.alert_rules,
+        syncs: declared.syncs,
+      },
+    };
+  };
+  const facts = () => transaction(true, readFacts);
+  const refused = async (
+    code: ServiceError["code"] | undefined,
+    found: Facts,
+    confirmed: Confirmed,
+    principal: Principal,
+  ): Promise<ServiceError | undefined> => {
+    switch (code) {
+      case "ops_busy": {
+        const { open } = found;
+        if (open === null || !(await mayReadNames(authorizer, principal)))
+          return busy(open);
+        const { rows } = await readPool.query<{ name: string }>(
+          `select u.name from job_request q ${DECIDED} where q.id=$1`,
+          [open.id],
+        );
+        return busy(open, rows[0]?.name);
+      }
+      case "rollback_pending":
+        return rollbackPending();
+      case "confirmation_required":
+        return unconfirmed(found, confirmed);
+      case "chain_limit_unset":
+        return limitUnset();
+      case "chain_limit":
+        return limitReached(found);
+      default:
+        return undefined;
+    }
+  };
+  const blocked = (found: Facts, confirmed: Confirmed) => {
+    if (found.open !== null) return "ops_busy";
+    if (found.rollback_pending) return "rollback_pending";
+    if (found.allowed === null) return "chain_limit_unset";
+    if (found.used >= found.allowed) return "chain_limit";
+    const { replaces, rollback_run } = found.start;
+    const agreed =
+      confirmed.replaces === undefined
+        ? null
+        : new Date(confirmed.replaces).toISOString();
+    return agreed === replaces &&
+      (confirmed.rollback_run?.toLowerCase() ?? null) === rollback_run
+      ? undefined
+      : "confirmation_required";
+  };
+  return {
+    status: (context, id) =>
+      act(
+        context,
+        "read",
+        id ?? "chain",
+        () =>
+          transaction(true, async (db) => {
+            const request =
+              id === undefined
+                ? await newest(db, "")
+                : await newest(db, "and q.id=$1", [id]);
+            if (id !== undefined && request === null)
+              throw notFound("ops_not_found");
+            return { request, start: (await readFacts(db)).start };
+          }),
+        { job: "chain", load: () => Promise.resolve(undefined) },
+      ),
+    async start(context, confirmed) {
+      // Made first, so the audit and the request hold the same id whatever is lost.
+      const id = randomUUID();
+      const commit = { attempted: false };
+      try {
+        return await act(
+          context,
+          "run",
+          id,
+          async () => {
+            const { principal } = context;
+            const found = await facts();
+            const refusal = await refused(
+              blocked(found, confirmed),
+              found,
+              confirmed,
+              principal,
+            );
+            if (refusal) throw refusal;
+            try {
+              await transaction(
+                false,
+                (db) =>
+                  db.query("select request_chain($1,$2,$3)", [
+                    id,
+                    principal.id,
+                    confirmed.rollback_run ?? null,
+                  ]),
+                () => {
+                  commit.attempted = true;
+                },
+              );
+            } catch (error) {
+              // Something changed since the facts were read.
+              const code =
+                !commit.attempted &&
+                error instanceof Error &&
+                "constraint" in error
+                  ? CONSTRAINTS.get(error.constraint)
+                  : undefined;
+              throw code === undefined
+                ? error
+                : ((await refused(code, await facts(), confirmed, principal)) ??
+                    error);
+            }
+            return {
+              request_id: id,
+              replaces: found.start.replaces,
+              alert_rules: found.start.alert_rules,
+              syncs: found.start.syncs,
+            };
+          },
+          { job: "chain", bucket: "chain_start" },
+        );
+      } catch (error) {
+        if (commit.attempted)
+          throw new ServiceError(
+            503,
+            "ops_write_uncertain",
+            "The run may have been asked for: its commit or its audit was not acknowledged.",
+            undefined,
+            {
+              field: "request_id",
+              value: id,
+              rule: "An uncertain start is never sent again by itself.",
+              suggestion: `Check the timeline, or read mb ops refresh-status --id ${id}, before starting another.`,
+            },
+          );
+        throw error;
+      }
+    },
+  };
+}

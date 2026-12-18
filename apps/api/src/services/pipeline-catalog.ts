@@ -69,6 +69,8 @@ const periodRun = z.object({
   job: z.string(),
   /** Why the run happened: on its schedule, by hand, on a deploy. */
   trigger: z.string(),
+  /** Who started it from Metrics Book; only for a caller who may read people's access. */
+  started_by: z.string().optional(),
   /** This pipeline's load outcome, or the run's own when it never got to it. */
   status: z.string(),
   /** The whole run's outcome: `failed` too when its runner was stopped. An anonymous caller gets `status`. */
@@ -189,6 +191,8 @@ const source = sourceNode.extend({
 export const sourceCatalog = z.object({
   sources: z.array(source),
   truncated: z.boolean(),
+  /** Whether this caller may start a run now; left out for an anonymous caller. */
+  can_start_run: z.boolean().optional(),
   period: period.optional(),
   /** Null before the first run; left out for an anonymous caller and one who reads no pipeline's history. */
   models: modelsState.nullable().optional(),

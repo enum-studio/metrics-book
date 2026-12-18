@@ -52,7 +52,10 @@ An ambiguous name lists only visible candidates.
 | `api_key_not_allowed` | 400 | Declare `api_key` in the account's `credential_kinds` in git and deploy. |
 | `api_key_not_found` | 404 | Use the API key id returned when it was created. |
 | `busy` | 409 | Retry after the concurrent key operation finishes. |
+| `chain_limit` | 409 | The day's runs by hand are used up. Wait until 00:00 UTC, or raise the setting `field` names in `stack.yml`. |
+| `chain_limit_unset` | 409 | The build worker has not written the day's limit. Check that it runs the current release. |
 | `compiled_plan_changed` | 503 | Retry after `Retry-After`: the definitions or published data changed while the query ran. |
+| `confirmation_required` | 409 | Starting a run replaces a planned one or publishes over a rollback. Read `GET /api/v1/ops/chain`, decide, then send the `confirm` the `suggestion` shows. |
 | `connection_not_found` | 404 | List admin connections and use a returned id. |
 | `curation.invalid_home` | 400 | Fix the field named in `field` (`heading`, `role` or `items`), which the database refused. |
 | `curation.item_replaced` | 409 | Read the team home again and add the item by name. |
@@ -116,7 +119,7 @@ An ambiguous name lists only visible candidates.
 | `not_ready` | 503 | Retry after the api finishes setting up the account. |
 | `ops.monitoring_not_configured` | 503 | Run the monitoring stack, or read usage by door from `GET /api/v1/usage`. |
 | `ops_budget_exceeded` | 409 | Reserved: no api route raises it today. Read the refusal's `suggestion`. |
-| `ops_busy` | 429 | Wait for an existing read request to finish: at most 20 read jobs run at once and 5 per principal. |
+| `ops_busy` | 409 or 429 | 409: the same job, or a run of the whole chain, is pending or running; `value` is its request id. 429: wait for an existing read request to finish, since at most 20 read jobs run at once and 5 per principal. |
 | `ops_invalid_input` | 400 | Remove the input `field` names: the operation takes none. |
 | `ops_no_evidence` | 409 | The disk request has no bounded recorded result. Run `mb ops disk` again. |
 | `ops_not_found` | 404 | Use the request id returned by an authorized mb ops command. |
@@ -125,7 +128,7 @@ An ambiguous name lists only visible candidates.
 | `ops_scope_required` | 403 | Sign in again with `ops:write`, as `suggestion` shows (`mb login --scope 'metrics:read ops:write'`). |
 | `ops_stale_plan` | 409 | Run `mbr run catalog` in the runner for this image, then retry. |
 | `ops_unsupported` | 409 | Reserved: no api route raises it today. Read the refusal's `suggestion`. |
-| `ops_write_uncertain` | 503 | The request may be queued. Inspect it with `mb ops request <id> --watch --json` and never submit it again. |
+| `ops_write_uncertain` | 503 | The request may be queued. Inspect it with `mb ops request <id> --watch --json`, or `mb ops refresh-status` for a run of the whole chain, and never submit it again. |
 | `page.too_many_queries` | 400 | Move the blocks the suggestion names to a sub page: a page read runs at most 40 queries. |
 | `page_not_found` | 404 | Read the shell for the pages you may open, then use a returned path. |
 | `pages.export_not_yet` | 409 | Reserved: no api route raises it today. Read the refusal's `suggestion`. |
@@ -191,6 +194,7 @@ An ambiguous name lists only visible candidates.
 | `reserved_source_check` | 400 | Rename the field, metric or alias in `field` so it does not contain `mb_source_` in any case, which the core keeps for its alert source check. |
 | `result_pending` | 503 | The answer arrived and its stored result is still being published. Retry the CSV link or the next page after the `Retry-After` interval. |
 | `result_publication_failed` | 409 | Storing the answer failed after its first page was sent. Run the query again for a new CSV link. |
+| `rollback_pending` | 409 | Wait for the rollback to finish, then decide again whether to start a run. |
 | `row_scoped_expression` | 403 | Row rules limit the rows you may read on this dataset: the AQL or query input holds something that can fail on a stored value (arithmetic, a cast, a comment or a function off the list), which the warehouse may run on rows outside your rules. `field` names where it sits and `value` the construct. Filter with plain comparisons on fields, or use a governed metric or dimension that computes the value. |
 | `row_scoped_passthrough` | 403 | Row rules limit the rows you may read on this dataset: rewrite the AQL or query input without `sql_*`, `agg_*` or `ai_*` passthrough functions. `field` names where the call sits and `value` the function. Use AQL's typed functions instead. |
 | `saved.cycle` | 409 | Pick a parent folder outside the folder being moved. |

@@ -133,6 +133,7 @@ tests:
       actions:
         - read
         - rollback
+        - run
         - discard
         - manage_credentials
         - revoke_connection
@@ -145,7 +146,12 @@ tests:
       - principal: admin
         resource: ops
         actions:
-          { read: EFFECT_ALLOW, rollback: EFFECT_ALLOW, discard: EFFECT_ALLOW }
+          {
+            read: EFFECT_ALLOW,
+            rollback: EFFECT_ALLOW,
+            run: EFFECT_ALLOW,
+            discard: EFFECT_ALLOW,
+          }
       - principal: admin
         resource: admin
         actions:
@@ -156,7 +162,7 @@ tests:
     input:
       principals: [ops_reader, admin, ops_service, admin_service]
       resources: [ops]
-      actions: [read, queue, rollback, discard]
+      actions: [read, queue, rollback, run, discard]
     expected:
       - principals: [ops_reader]
         resource: ops
@@ -167,6 +173,7 @@ tests:
           read: EFFECT_ALLOW
           queue: EFFECT_ALLOW
           rollback: EFFECT_ALLOW
+          run: EFFECT_ALLOW
           discard: EFFECT_ALLOW
       - principals: [ops_service, admin_service]
         resource: ops
@@ -180,6 +187,7 @@ tests:
           read,
           queue,
           rollback,
+          run,
           discard,
           manage_credentials,
           revoke_connection,

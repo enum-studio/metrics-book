@@ -141,3 +141,59 @@ export const opsEnqueueBody = z
     opsJobBodies.restore_test,
   ])
   .meta({ id: "OpsEnqueueBody" });
+
+/** What a person saw and agreed to when they start a run. */
+export const chainStartBody = z
+  .strictObject({
+    confirm: z
+      .strictObject({
+        /** The planned run this one takes the place of. */
+        replaces: z.iso.datetime({ offset: true }).optional(),
+        /** The run a served rollback went back to, which this run publishes over. */
+        rollback_run: z.uuid().optional(),
+      })
+      .optional(),
+  })
+  .meta({ id: "ChainStartBody" });
+const effects = {
+  /** Alert rules the publish checks, and syncs it starts: counts, since a rule or sync can be one the caller may not read. */
+  alert_rules: z.number().int().nonnegative(),
+  syncs: z.number().int().nonnegative(),
+};
+export const chainStarted = z
+  .strictObject({
+    request_id: z.uuid(),
+    /** The planned run that will not start, because this one takes its place. */
+    replaces: z.string().nullable(),
+    ...effects,
+  })
+  .meta({ id: "ChainStarted" });
+export const chainStatus = z
+  .strictObject({
+    request: z
+      .strictObject({
+        id: z.uuid(),
+        /** `stopped` is a run whose runner is gone, until its request is closed. */
+        state: z.enum([
+          "requested",
+          "running",
+          "stopped",
+          "passed",
+          "failed",
+          "skipped",
+        ]),
+        requested_at: z.string(),
+        started_at: z.string().nullable(),
+        finished_at: z.string().nullable(),
+      })
+      .nullable(),
+    /** What a start would need confirmed now, and what it would set off. */
+    start: z.strictObject({
+      replaces: z.string().nullable(),
+      rollback_run: z.string().nullable(),
+      /** The median of the last ten chains that passed; an hour with fewer than three. */
+      usual_seconds: z.number().int().nonnegative(),
+      ...effects,
+    }),
+  })
+  .meta({ id: "ChainStatus" });

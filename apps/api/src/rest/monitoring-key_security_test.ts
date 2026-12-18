@@ -419,6 +419,7 @@ it("allows a real monitoring role key only the metrics scrape among ops routes",
       ),
     ].sort(),
   ).toEqual([
+    "GET /api/v1/ops/chain",
     "GET /api/v1/ops/check",
     "GET /api/v1/ops/diff/:sha",
     "GET /api/v1/ops/disk/:request_id",

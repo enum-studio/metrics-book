@@ -3,6 +3,14 @@ import type { Queryable } from "./freshness.js";
 /** The newest runs read for the state of the models. */
 const RUNS_READ = 50;
 
+/** Whether a run `r` still says `running` while no session holds its lock. */
+export const RUNNER_GONE = `(r.status='running' and not exists (
+  select 1 from pg_locks l
+   where l.locktype='advisory' and l.granted and l.objsubid=2
+     and l.database=(select oid from pg_database where datname=current_database())
+     and l.classid::bigint=(hashtext('metrics_book.run')::bigint & 4294967295)
+     and l.objid::bigint=(hashtext(r.id::text)::bigint & 4294967295)))`;
+
 /**
  * A run's status, `failed` for one whose runner is gone. The runner holds an
  * advisory lock on its run's id for as long as it lives (the runner's
@@ -10,13 +18,7 @@ const RUNS_READ = 50;
  * locks are read as they are now and the row as the reading transaction first
  * saw it, so a run that ends in between reads as failed until the next read.
  */
-export const RUN_STATUS = `(case when r.status='running' and not exists (
-  select 1 from pg_locks l
-   where l.locktype='advisory' and l.granted and l.objsubid=2
-     and l.database=(select oid from pg_database where datname=current_database())
-     and l.classid::bigint=(hashtext('metrics_book.run')::bigint & 4294967295)
-     and l.objid::bigint=(hashtext(r.id::text)::bigint & 4294967295))
-  then 'failed' else r.status end)`;
+export const RUN_STATUS = `(case when ${RUNNER_GONE} then 'failed' else r.status end)`;
 
 export type Stage = {
   stage: "transform" | "publish";

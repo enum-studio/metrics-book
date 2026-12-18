@@ -61,6 +61,7 @@ exports[`walks every registered route and refuses every non-allowlisted route be
   "GET /api/v1/metrics/:name",
   "GET /api/v1/metrics/:name/values",
   "GET /api/v1/openapi.json",
+  "GET /api/v1/ops/chain",
   "GET /api/v1/ops/check",
   "GET /api/v1/ops/diff/:sha",
   "GET /api/v1/ops/disk/:request_id",
