@@ -755,11 +755,11 @@ async def send_channel_message(
     ui: Mapping[str, Any],
 ) -> tuple[str, Reference]:
     """Send what the api rendered for one Slack channel. The database names the
-    channel as the project does; only `stack.yml` gives its Slack id, so no
-    stored value can point a number at another channel, and the alert's own file
-    must still name it. Slack is asked about
-    the channel first, once, and nothing is sent unless the app is in it, it is
-    open, and no other organisation shares it."""
+    channel as the project does; only `stack.yml` gives its Slack id, and the
+    alert's own file must still name it, so no stored value can point a number
+    at another channel. Slack is asked about the channel first, once, and
+    nothing is sent unless the app is in it, it is open, and no other
+    organisation shares it."""
     kind, name, payload = release["kind"], release["channel_name"], release["payload"]
     if kind not in ("fired", "changed"):
         return "invalid", {}

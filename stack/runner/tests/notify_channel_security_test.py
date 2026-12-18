@@ -13,10 +13,10 @@ from typing import Any
 import pytest
 from notify_delivery_security_test import receiver  # noqa: F401
 from notify_message_security_test import (
-    BASE,
     HANDLE,
     LINK_BLOCK,
     MESSAGE,
+    METRIC_BLOCK,
     METRIC_STORED,
     REPLY,
     SLACK_CONSTANTS,
@@ -320,9 +320,11 @@ def test_a_project_without_channels_never_asks_for_one(slack) -> None:
     assert database.functions() == ["alert_message_take", "notification_delivery_take"]
 
 
-def test_the_link_opens_metrics_book_with_the_readers_own_access(slack) -> None:
+def test_the_link_is_the_cores_own_or_nothing_is_sent(slack) -> None:
     requests, _ = slack
-    sent(release(link="https://evil.example/x", metric_link="//evil.example"))
-    blocks = json.loads(requests[1][1])["blocks"]
-    assert "evil.example/x>" not in json.dumps(blocks[len(MESSAGE) :])
-    assert all(BASE in json.dumps(each) for each in blocks[len(MESSAGE) :])
+    sent(release(link="https://evil.example/x"))
+    assert json.loads(requests[1][1])["blocks"] == [*MESSAGE, METRIC_BLOCK]
+    requests.clear()
+    refused = sent(release(link="https://evil.example/x", metric_link="//evil.example"))
+    assert requests == []
+    assert refused.finished() == [(HANDLE, "invalid", "{}")]
