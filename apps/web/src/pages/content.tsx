@@ -1,6 +1,7 @@
 import { valueName } from "@metrics-book/charts";
 import { useQuery } from "@tanstack/react-query";
 import {
+  Fragment,
   createContext,
   useContext,
   useMemo,
@@ -39,6 +40,7 @@ import { BlockHint, Hinted, HintsDrawn, ToolsHint } from "./hint";
 import { PageDefinition } from "./definition-context";
 import { useEntityName } from "./entity";
 import { placement } from "./layout/placement";
+import { useLayoutWidth } from "./layout/width";
 import { TitlePart } from "./layout/title-part";
 import { PreviewIdentity } from "./preview-context";
 import {
@@ -552,15 +554,17 @@ function PageBody({
           : [],
       )
     : [];
-  // Where the layout puts the parts. The block fills the window on the live page
-  // alone: an export, Present and a preview have no window to fill, and draw it
-  // at its own height.
-  const placed = placement(page.layout_definition);
+  // Where the layout puts the parts, at the window's width. The block fills the
+  // window on the live page alone: an export, Present and a preview have no
+  // window to fill, draw it at its own height, and take the desktop's rows.
+  const width = useLayoutWidth();
+  const live =
+    exportFormat === undefined &&
+    print === null &&
+    previewIdentity === undefined;
+  const placed = placement(page.layout_definition, live ? width : "desktop");
   const fill = dashboard && placed.fills;
-  // One bar holds the title, the tabs, the filters and the buttons; else the
-  // filters have their own row, above the title's or under it.
-  const bar = dashboard && placed.oneBar;
-  const filtersFirst = dashboard && !bar && placed.filtersFirst;
+  const bar = dashboard && placed.bar;
   // On screen the (?) beside the title opens with the subtitle. Paper, a slide
   // and a picture have nothing to open, so there it keeps its line.
   const folded = dashboard && print === null && previewIdentity === undefined;
@@ -568,15 +572,20 @@ function PageBody({
     sections.flatMap(({ blocks }) => blocks.map(({ block }) => block)),
     waiting || guide || !parameter ? undefined : page,
   );
-  // A page with sub pages: its tabs share the title's row where the layout puts
-  // them there. An entity's header carries its facts on a line of their own, so
-  // its tabs keep the line under it, unless the facts stand inline.
+  // A page with sub pages: its tabs are part of the title's header where the
+  // layout puts them there. An entity's header carries its facts on a line of
+  // their own, so its tabs stand apart, unless the facts stand inline.
   const tabsInHead =
     tabs !== undefined &&
     dashboard &&
     !guide &&
-    placed.tabsWithTitle &&
+    placed.tabs !== "apart" &&
     (parameter === null || placed.parts.title.facts === "inline");
+  const filtersInHead = dashboard && placed.filtersInHead;
+  // Only a dashboard's rows move; a guide keeps its own order.
+  const order = dashboard
+    ? placed.order
+    : (["head", "tabs", "filters"] as const);
   const title = guide ? (
     <>
       {eyebrow !== undefined && (
@@ -644,36 +653,46 @@ function PageBody({
                   : [`Currency: ${filters.currency}`]),
               ].join("; ")}
             </span>
-            {filtersFirst && controls}
-            <header
-              data-dashboard-heading={dashboard && !bar ? "" : undefined}
-              className={
-                bar
-                  ? "fill-bar"
-                  : controls === undefined
-                    ? "mb-(--density-gap)"
-                    : guide
-                      ? "mb-(--density-gap) flex min-w-0 flex-wrap items-start justify-between gap-2"
-                      : "page-head"
-              }
-            >
-              <div
-                className={
-                  bar
-                    ? "fill-title"
-                    : guide
-                      ? "min-w-0 grow basis-[min(100%,18rem)] [overflow-wrap:anywhere]"
-                      : "page-head-title"
-                }
-              >
-                {title}
-              </div>
-              {headerActions}
-              {tabsInHead && tabs}
-              {bar && controls}
-            </header>
-            {!tabsInHead && tabs}
-            {!filtersFirst && !bar && controls}
+            {order.map((piece) => (
+              <Fragment key={piece}>
+                {piece === "filters" && !filtersInHead && controls}
+                {piece === "tabs" && !tabsInHead && tabs}
+                {piece === "head" && (
+                  <header
+                    data-dashboard-heading={dashboard && !bar ? "" : undefined}
+                    data-tabs-beside={
+                      tabsInHead && !bar && placed.tabs === "beside"
+                        ? ""
+                        : undefined
+                    }
+                    className={
+                      bar
+                        ? "fill-bar"
+                        : controls === undefined
+                          ? "mb-(--density-gap)"
+                          : guide
+                            ? "mb-(--density-gap) flex min-w-0 flex-wrap items-start justify-between gap-2"
+                            : "page-head"
+                    }
+                  >
+                    <div
+                      className={
+                        bar
+                          ? "fill-title"
+                          : guide
+                            ? "min-w-0 grow basis-[min(100%,18rem)] [overflow-wrap:anywhere]"
+                            : "page-head-title"
+                      }
+                    >
+                      {title}
+                    </div>
+                    {headerActions}
+                    {tabsInHead && tabs}
+                    {filtersInHead && controls}
+                  </header>
+                )}
+              </Fragment>
+            ))}
             {waiting}
             {waiting === undefined && selectedSections.length === 0 && (
               <EmptyState title="This page has no sections">

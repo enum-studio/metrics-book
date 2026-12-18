@@ -2,46 +2,77 @@ import type { Page } from "../data";
 
 /** The page's layout, resolved into its three widths by `mb build`. */
 export type LayoutDefinition = Page["layout_definition"];
+export type LayoutWidth = keyof LayoutDefinition["widths"];
 type Arrangement = LayoutDefinition["widths"]["desktop"];
 type Part = keyof Arrangement["parts"];
 type Parts = Arrangement["parts"];
 
+/** One of the three pieces at the top of a page: the title's header, and what may stand outside it. */
+export type Piece = "filters" | "head" | "tabs";
+
 /**
- * Where the page's parts stand, read from its layout
- * (docs/specs/2026-12-18-page-layouts.md). The desktop's arrangement shapes the
- * page's markup; the stylesheet draws the narrower widths' rows from that same
- * markup, as `packages/layouts` writes them, until the rows are drawn per width.
+ * Where the page's parts stand at one width, read from its layout
+ * (docs/specs/2026-12-18-page-layouts.md). The title's header takes the rows
+ * that belong to it: in a bar the `mb-bar` rows after the title's, else a row
+ * of tabs alone right under it.
  */
 export type Placement = {
   /** The one block fills the window and scrolls inside itself. */
   fills: boolean;
+  /** The pieces in the order their rows stand. */
+  order: Piece[];
+  /** The header is one slim bar. */
+  bar: boolean;
   /** The filters stand in a row above the title's. */
   filtersFirst: boolean;
-  /** The filters share the title's row: one bar holds the top of the page. */
-  oneBar: boolean;
+  /** The filters are inside the title's header. */
+  filtersInHead: boolean;
   /** The page's buttons end the filters' own row. */
   actionsWithFilters: boolean;
-  /** The tabs share the title's row. */
-  tabsWithTitle: boolean;
+  /** The tabs in the title's row, on a line of the header under it, or apart. */
+  tabs: "beside" | "under" | "apart";
   /** The questions stand under the sections, else they open in a sheet. */
   questionsBelow: boolean;
   parts: Parts;
 };
 
-export function placement(definition: LayoutDefinition): Placement {
-  const { top, body, below, parts } = definition.widths.desktop;
+type Row = Arrangement["top"][number];
+
+const held = ({ start, middle, end }: Row) => [...start, ...middle, ...end];
+const isBar = (row: Row | undefined) => row?.class.includes("mb-bar") === true;
+
+export function placement(
+  definition: LayoutDefinition,
+  width: LayoutWidth = "desktop",
+): Placement {
+  const { top, body, below, parts } = definition.widths[width];
   const rowOf = (part: Part) =>
-    top.findIndex(({ start, middle, end }) =>
-      [...start, ...middle, ...end].includes(part),
-    );
+    top.findIndex((row) => held(row).includes(part));
   const title = rowOf("title");
   const filters = rowOf("filters");
+  const tabs = rowOf("tabs");
+  const bar = isBar(top[title]) || filters === title;
+  let last = title;
+  if (bar) while (isBar(top[last + 1])) last += 1;
+  else {
+    const under = top[title + 1];
+    if (under !== undefined && held(under).join() === "tabs") last += 1;
+  }
+  const inHead = (row: number) => row >= title && row <= last;
+  // Rows as they stand; in one row the header leads and the filters end.
+  const order: [Piece, number][] = [
+    ["head", title],
+    ["tabs", tabs],
+    ["filters", filters],
+  ];
   return {
     fills: body.scroll === "block",
+    order: order.sort(([, a], [, b]) => a - b).map(([piece]) => piece),
+    bar,
     filtersFirst: filters !== -1 && filters < title,
-    oneBar: filters !== -1 && filters === title,
-    actionsWithFilters: filters !== title && rowOf("actions") === filters,
-    tabsWithTitle: rowOf("tabs") === title,
+    filtersInHead: filters !== -1 && inHead(filters),
+    actionsWithFilters: !inHead(filters) && rowOf("actions") === filters,
+    tabs: tabs === title ? "beside" : inHead(tabs) ? "under" : "apart",
     questionsBelow: below.includes("questions"),
     parts,
   };
