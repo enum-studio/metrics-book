@@ -7928,8 +7928,9 @@ runner escapes `&`, `<` and `>` in every item field, so a question title cannot
 spell a link or a mention.
 
 The guarded sender admits only core-fixed POST descriptors for
-`https://api.resend.com/emails`, `https://slack.com/api/users.lookupByEmail`
-and `https://slack.com/api/chat.postMessage`. The existing public-address check,
+`https://api.resend.com/emails`, `https://slack.com/api/users.lookupByEmail`,
+`https://slack.com/api/conversations.info` and
+`https://slack.com/api/chat.postMessage`. The existing public-address check,
 verified TLS, deadline and request/response caps apply. Provider bodies and
 errors never reach a result, only closed reasons. No retry follows an uncertain
 send. The queue marks abandoned sends failed. Daily digests fold queued rows;
@@ -7994,10 +7995,29 @@ Daily digests and question events stay on the queue above.
   number or breakdown that a tag hides from anyone refuses the whole answer. A
   total or count the tag's `aggregates` shows to every reader is not hidden. A
   policy that keeps some people out by an attribute does not match a channel,
-  which has none: it can refuse `principal_kind` `channel` instead. A refusal gives the channel nothing, since a line without the
-  number still tells that a limit was crossed. Every decision and query is
-  audited under `channel:<name>`. Nothing is sent to a channel yet: only the
-  admin dry run reads as one, and it returns no number and no group.
+  which has none: it can refuse `principal_kind` `channel` instead. A refusal
+  gives the channel nothing, since a line without the number still tells that a
+  limit was crossed. Every decision and query is audited under
+  `channel:<name>`.
+- A channel's messages have a queue of their own (`alert_channel_event`). No
+  role writes it: `api_rw` queues and approves and `sync_grant_consumer` takes,
+  releases and finishes, through security-definer functions. The queue refuses
+  a withheld state, a value behind a policy tag and a personal or team alert.
+  Before each send the api decides the channel's datasets again and audits it.
+  Release ends the event when the access revision or the catalog changed since,
+  or after ten seconds.
+- The database names a channel as the project does. Only `stack.yml` in the
+  image gives its Slack id, and the lane accepts none of a direct message, so a
+  written row cannot send a number elsewhere. Before each message the lane asks
+  Slack about that channel. It sends nothing unless the app is a member, the
+  channel is open and no other organisation shares it, and nothing without an
+  answer. Guests of the own workspace are not seen: the reviewer of the pull
+  request answers for them. Slack could change the channel between the question
+  and the post.
+- When a channel gets nothing, every admin gets an inbox notice with the alert,
+  the channel and a reason from a closed list. It holds no value, no group and
+  none of Slack's text. It is listed and counted only while its reader holds the
+  role `admin`.
 - The rendered text exists only while its send is under way. A constraint allows
   it on a sending event alone, and whatever ends the event clears it. The values
   a message showed stay on the message, so that later checks can compare with

@@ -28,6 +28,7 @@ import {
 } from "./query.js";
 import type { RecordStore } from "./record-store.js";
 import { readForChannel } from "./alert-channel-read.js";
+import { CHANNEL_FAILURES, channelFailure } from "./channel-failures.js";
 import { CURRENT_CATALOG, metricResources } from "./alert-source.js";
 import { linkTarget, resolveStored } from "./links.js";
 import type { Ui } from "./ui.js";
@@ -89,6 +90,11 @@ function withOver(
   return bounded;
 }
 
+/** The database keeps 64 characters of format; a longer one shows the plain number. */
+function shortFormat(format: string | null): string | null {
+  return format !== null && format.length <= 64 ? format : null;
+}
+
 function withoutTags<T extends { unmasked_tags: string[] }>(
   notice: T,
 ): Omit<T, "unmasked_tags"> {
@@ -140,6 +146,24 @@ export const questionNotificationShape = z.object({
   read_at: z.string().nullable(),
 });
 /**
+ * Told to an admin: a project alert did not reach the Slack channel it names.
+ * It names the alert, the channel and the reason, never a number or a group.
+ */
+export const deliveryNotificationShape = z.object({
+  kind: z.literal("delivery"),
+  id: z.uuid(),
+  alert: z.string(),
+  channel: z.string(),
+  metric: z.string(),
+  reason: channelFailure,
+  /** The reason in words, with what to do about it. */
+  message: z.string(),
+  link: z.string().nullable(),
+  link_target: linkTarget,
+  created_at: z.string(),
+  read_at: z.string().nullable(),
+});
+/**
  * One entry of the inbox: the rows of one alert rule, period, metric and
  * severity on this page, or a single row that is not an alert. A rule and period of null mean the
  * entry is that one row.
@@ -155,6 +179,7 @@ export const inboxAnswer = z.object({
     z.discriminatedUnion("kind", [
       notificationShape,
       questionNotificationShape,
+      deliveryNotificationShape,
     ]),
   ),
   /** The rows of this page grouped per alert rule, period, metric and severity, in order of first appearance. */
@@ -213,7 +238,7 @@ export function createNotifications(
         async () => {
           const { rows: listed } = await pool.query<{
             [key: string]: unknown;
-            kind: "alert" | "question";
+            kind: "alert" | "question" | "delivery";
             question_id: string | null;
             metric: string;
             label: string | null;
@@ -235,6 +260,7 @@ export function createNotifications(
               ) f on true
               where recipient_user_id=$1 and inbox_visible and (not $2 or read_at is null)
               and ($6::boolean or personal_rule_id is null)
+              and ($9::boolean or kind<>'delivery')
               and ($4::text[] is null or metric=any($4::text[]))
               and ($5::jsonb is null or exists (
                 select from jsonb_to_recordset($5::jsonb) as active(rule text, metric text, period date)
@@ -253,6 +279,7 @@ export function createNotifications(
               !principal.impersonation,
               of.rule ?? null,
               of.period ?? null,
+              principal.roles.includes("admin"),
             ],
           );
           const rows = listed.filter((row) => row.kind === "alert");
@@ -364,8 +391,13 @@ export function createNotifications(
                 follow_up_type: null,
               });
           const count = await pool.query<{ count: number }>(
-            "select count(*)::int as count from notification where recipient_user_id=$1 and inbox_visible and read_at is null and ($2::text[] is null or metric=any($2::text[])) and ($3::boolean or personal_rule_id is null)",
-            [principal.id, metrics ?? null, !principal.impersonation],
+            "select count(*)::int as count from notification where recipient_user_id=$1 and inbox_visible and read_at is null and ($2::text[] is null or metric=any($2::text[])) and ($3::boolean or personal_rule_id is null) and ($4::boolean or kind<>'delivery')",
+            [
+              principal.id,
+              metrics ?? null,
+              !principal.impersonation,
+              principal.roles.includes("admin"),
+            ],
           );
           const page = rows.filter((row) => listed.indexOf(row) < 50);
           const explainableTypes = new Set(
@@ -433,6 +465,25 @@ export function createNotifications(
           const notifications = listed.slice(0, 50).map((row) => {
             const alert = alerts.get(row.id as string);
             if (alert) return alert;
+            if (row.kind === "delivery") {
+              const told = z
+                .object({
+                  alert: z.string(),
+                  channel: z.string(),
+                  reason: channelFailure,
+                })
+                .parse(row.group);
+              return deliveryNotificationShape.parse({
+                kind: "delivery",
+                id: row.id,
+                ...told,
+                metric: row.metric,
+                message: CHANNEL_FAILURES[told.reason],
+                ...resolveStored(ui, row.link as string),
+                created_at: (row.created_at as Date).toISOString(),
+                read_at: (row.read_at as Date | null)?.toISOString() ?? null,
+              });
+            }
             const visible =
               row.question_id !== null && visibleQuestions.has(row.question_id);
             return questionNotificationShape.parse({
@@ -501,8 +552,12 @@ export function createNotifications(
         principal.id,
         async () => {
           const { rows } = await pool.query<{ unread_count: number }>(
-            "select count(*)::int as unread_count from notification where recipient_user_id=$1 and inbox_visible and read_at is null and ($2::boolean or personal_rule_id is null)",
-            [principal.id, !principal.impersonation],
+            "select count(*)::int as unread_count from notification where recipient_user_id=$1 and inbox_visible and read_at is null and ($2::boolean or personal_rule_id is null) and ($3::boolean or kind<>'delivery')",
+            [
+              principal.id,
+              !principal.impersonation,
+              principal.roles.includes("admin"),
+            ],
           );
           if (!rows[0]) throw new Error("Missing inbox count");
           return { answer: rows[0], rows: 1 };
@@ -795,12 +850,7 @@ export function createAlertChecks(deps: {
                     {
                       ...withheld,
                       withheld: false,
-                      // The database keeps 64 characters of format; a longer
-                      // one shows the plain number.
-                      format:
-                        answer.format !== null && answer.format.length <= 64
-                          ? answer.format
-                          : null,
+                      format: shortFormat(answer.format),
                       unmasked_tags: [...shown].sort(),
                     },
                     over,
@@ -874,6 +924,77 @@ export function createAlertChecks(deps: {
       sourceDigest,
       rowScoped,
     };
+  }
+  /**
+   * Queues a project alert for each Slack channel it names. A channel that may
+   * not have it gets nothing, and the admins hear why; a number that could not
+   * be read now is a failure of the check, and the next one reads it again.
+   */
+  async function queueForChannels(
+    client: pg.PoolClient,
+    check: { id: string; requested_at: Date },
+    rule: CatalogAlertRule,
+  ): Promise<number> {
+    if (deps.notificationChannels?.includes("slack") !== true) return 0;
+    const metric = `${rule.metric.dataset}.${rule.metric.metric}`;
+    let failures = 0;
+    for (const channel of new Set(
+      rule.notify.flatMap((t) => channelOf(t) ?? []),
+    ))
+      try {
+        const read = await readForChannel(
+          deps,
+          rule,
+          channel,
+          check.id,
+          check.requested_at,
+        );
+        if (read.refused === "unavailable")
+          throw new Error("Channel read unavailable");
+        if (read.refused !== null) {
+          await client.query("select alert_channel_refused($1,$2,$3,$4,$5)", [
+            check.id,
+            channel,
+            rule.name,
+            metric,
+            read.refused,
+          ]);
+          continue;
+        }
+        const { answer } = read;
+        const over = rankGroups(
+          answer.when,
+          answer.groups.filter((group) => group.triggered),
+          answer.expected,
+        );
+        if (over.length === 0) continue;
+        const state = withOver(
+          {
+            metric,
+            severity: rule.severity,
+            format: shortFormat(answer.format),
+            withheld: false,
+            unmasked_tags: [],
+            catalog_sync_id: read.catalogSyncId,
+            semantic_source_digest: read.sourceDigest,
+            personal_rule_id: null,
+            team_rule_id: null,
+            rule_revision: null,
+          },
+          over,
+        );
+        await client.query("select alert_channel_queue($1,$2,$3,$4,$5)", [
+          check.id,
+          channel,
+          rule.name,
+          answer.period.start,
+          JSON.stringify(state),
+        ]);
+      } catch (error) {
+        failures++;
+        failure(check.id, rule.name, error);
+      }
+    return failures;
   }
   async function drain() {
     const client = await deps.pool.connect();
@@ -1038,6 +1159,8 @@ export function createAlertChecks(deps: {
               failures++;
               failure(check.id, rule.name, error);
             }
+            if (!scoped && !team)
+              failures += await queueForChannels(client, check, rule);
           }
           // A refused follow-up must never suppress a notification or another rule.
           const opened = new Map<string, string | null>();

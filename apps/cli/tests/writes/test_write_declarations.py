@@ -770,6 +770,16 @@ def test_a_channel_stack_yml_does_not_list_is_refused(
     assert problem.suggestion.startswith(suggestion)
 
 
+def test_an_alert_names_each_slack_channel_once(declared: Path) -> None:
+    listed = {"leadership": "C0123ABCD", "boss": "C0123ABCD", "other": "C0999WXYZ"}
+    to_channel(declared, ["channel:leadership", "channel:other"], listed)
+    assert findings(declared) == []
+    to_channel(declared, ["channel:leadership", "channel:boss"], listed)
+    [problem] = findings(declared)
+    assert problem.code == "alerts.channel_twice"
+    assert problem.value == "channel:leadership, channel:boss"
+
+
 def test_a_channel_gets_no_number_of_a_dataset_with_a_row_rule(declared: Path) -> None:
     to_channel(declared, ["channel:leadership"], {"leadership": "C0123ABCD"})
     blocks = [

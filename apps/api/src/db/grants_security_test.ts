@@ -3209,6 +3209,62 @@ const PAGE_DELIVERY_FUNCTIONS = [
     ["sync_grant_consumer"],
   ],
   [
+    "alert_channel_approve",
+    ["uuid", "boolean", "jsonb"],
+    true,
+    "pg_catalog, pg_temp",
+    ["api_rw"],
+  ],
+  [
+    "alert_channel_finish",
+    ["uuid", "text", "jsonb"],
+    true,
+    "pg_catalog, pg_temp",
+    ["sync_grant_consumer"],
+  ],
+  [
+    "alert_channel_notice",
+    ["text", "text", "text", "text"],
+    true,
+    "pg_catalog, pg_temp",
+    [],
+  ],
+  [
+    "alert_channel_queue",
+    ["uuid", "text", "text", "date", "jsonb"],
+    true,
+    "pg_catalog, pg_temp",
+    ["api_rw"],
+  ],
+  [
+    "alert_channel_refused",
+    ["uuid", "text", "text", "text", "text"],
+    true,
+    "pg_catalog, pg_temp",
+    ["api_rw"],
+  ],
+  [
+    "alert_channel_release",
+    ["uuid"],
+    true,
+    "pg_catalog, pg_temp",
+    ["sync_grant_consumer"],
+  ],
+  [
+    "alert_channel_take",
+    [],
+    true,
+    "pg_catalog, pg_temp",
+    ["sync_grant_consumer"],
+  ],
+  [
+    "alert_channel_told",
+    ["text", "text", "date", "jsonb"],
+    true,
+    "pg_catalog, pg_temp",
+    ["api_rw"],
+  ],
+  [
     "alert_follow_up_explain",
     [
       "text",
@@ -3443,7 +3499,7 @@ async function pageDeliveryFunctionPrivileges(session: pg.PoolClient) {
           from aclexplode(coalesce(proacl,acldefault('f',proowner)))
           where privilege_type='EXECUTE' and grantee<>proowner order by 1) as grantees
         from pg_proc where pronamespace='public'::regnamespace and
-          (starts_with(proname,'action_send_') or starts_with(proname,'alert_message_') or starts_with(proname,'notification_')
+          (starts_with(proname,'action_send_') or starts_with(proname,'alert_channel_') or starts_with(proname,'alert_message_') or starts_with(proname,'notification_')
           or starts_with(proname,'page_export_') or proname in ('alert_follow_up_explain','record_apply_unchecked','page_preview_observe_catalog','declared_fields_problem','delivery_reconcile','expire_page_exports','record_fields_problem'))
         order by proname,pronargs,proargtypes`,
     )
@@ -3481,6 +3537,13 @@ it.each([
       ["api_rw", ["DELETE", "INSERT", "SELECT", "UPDATE"]],
       ["backup_reader", ["SELECT"]],
       ["jobs_rw", ["SELECT"]],
+    ],
+  ],
+  [
+    "alert_channel_event",
+    [
+      ["api_rw", ["SELECT"]],
+      ["backup_reader", ["SELECT"]],
     ],
   ],
   [

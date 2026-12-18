@@ -1,0 +1,255 @@
+import { randomUUID } from "node:crypto";
+import pg from "pg";
+import { afterAll, afterEach, beforeAll, expect, it } from "vitest";
+import { alertFixture, NOW, RULE } from "../../test/alerts-fixture.js";
+import { startCerbosPolicy } from "../../test/cerbos-policy.js";
+import { roleUrl, superuserUrl } from "../../test/database.js";
+import { logger } from "../../test/log-sink.js";
+import {
+  authorizer,
+  BASE,
+  migrator,
+  pool,
+  signIn,
+} from "../../test/service-account.js";
+import { type Authorizer, createAuthorizer } from "../access/authorize.js";
+import type { CatalogAlertRule } from "../access/page-catalog.js";
+import type { Principal } from "../access/principal.js";
+import { createAlertChecks, createNotifications } from "./alert-checks.js";
+import { createMetricOwners } from "./metric-owners.js";
+import { createNotificationDelivery } from "./notification-delivery.js";
+import { createRecordStore } from "./record-store.js";
+import { DEFAULT_UI } from "./ui.js";
+
+// A project alert from the check to what the lane may post in a Slack channel,
+// on real Postgres, Cerbos and anfra: the numbers every viewer may see, decided
+// again at the send, or nothing at all and a word to the admins.
+const open: CatalogAlertRule = {
+  ...RULE,
+  name: "channel_send",
+  notify: ["channel:leadership"],
+};
+const closed: CatalogAlertRule = {
+  ...open,
+  name: "channel_send_closed",
+  by: undefined,
+  metric: {
+    dataset: "ecommerce_profit",
+    metric: "total_cost_of_goods_sold_excl_vat",
+  },
+};
+const jobs = new pg.Pool({ connectionString: roleUrl("jobs_rw") });
+const consumer = new pg.Client({ connectionString: superuserUrl() });
+const runs: string[] = [];
+let fixture: Awaited<ReturnType<typeof alertFixture>>;
+
+beforeAll(async () => {
+  fixture = await alertFixture();
+  await consumer.connect();
+  await consumer.query("set role sync_grant_consumer");
+}, 180_000);
+afterEach(async () => {
+  await migrator.query("delete from alert_channel_event");
+  await migrator.query("delete from notification where kind='delivery'");
+  await migrator.query("delete from run where id=any($1::uuid[])", [runs]);
+});
+afterAll(async () => {
+  await Promise.all([jobs.end(), consumer.end()]);
+  await fixture.close();
+});
+
+async function check(
+  rule: CatalogAlertRule,
+  channels: readonly ("email" | "slack")[] = ["slack"],
+) {
+  const run = randomUUID();
+  runs.push(run);
+  await migrator.query(
+    "insert into run(id,job,trigger,git_sha,status) values($1,'chain','manual','test','passed')",
+    [run],
+  );
+  await migrator.query(
+    "insert into run_step(run_id,name,kind,started_at,wall_ms,status) values($1,'publish','publish',now(),0,'passed')",
+    [run],
+  );
+  const id = (
+    await jobs.query<{ id: string }>(
+      "select alert_check_enqueue($1,$2) as id",
+      [run, [rule.metric.dataset]],
+    )
+  ).rows[0]?.id;
+  await migrator.query("update alert_check set requested_at=$2 where id=$1", [
+    id,
+    NOW,
+  ]);
+  const { service } = fixture.withAuthorizer(authorizer, [rule]);
+  await createAlertChecks({
+    ui: DEFAULT_UI,
+    gitSha: "test",
+    pool,
+    listener: () => pool.connect(),
+    rules: [rule],
+    notificationChannels: channels,
+    alerts: service,
+    owners: createMetricOwners({
+      pool,
+      logger,
+      authorizer,
+      baseUrl: new URL(BASE),
+      catalog: fixture.datasets,
+    }),
+    datasets: fixture.datasets,
+    authorizer,
+    audit: fixture.audit,
+    records: createRecordStore(pool, authorizer, {
+      actions: [],
+      record_types: [],
+    }),
+    logger,
+    now: () => NOW,
+  }).drain();
+  const { rows } = await pool.query(
+    "select status,failures from alert_check where id=$1",
+    [id],
+  );
+  expect(rows).toEqual([{ status: "passed", failures: 0 }]);
+}
+const claim = async () =>
+  (
+    await consumer.query<{ claim: { handle: string } | null }>(
+      "select public.alert_channel_take() as claim",
+    )
+  ).rows[0]?.claim?.handle;
+const release = async (handle: string) =>
+  (
+    await consumer.query<{ release: Record<string, unknown> | null }>(
+      "select public.alert_channel_release($1) as release",
+      [handle],
+    )
+  ).rows[0]?.release;
+const review = (decider: Authorizer = authorizer) =>
+  createNotificationDelivery({
+    pool,
+    gitSha: "test",
+    authorizer: decider,
+    datasets: fixture.datasets,
+    audit: fixture.audit,
+    onFailure: () => {
+      throw new Error("unexpected timer");
+    },
+  }).review();
+async function identity(roles: string[]): Promise<Principal> {
+  const session = await fixture.built.auth.api.getSession({
+    headers: new Headers({ cookie: await signIn(fixture.built, roles) }),
+  });
+  if (!session) throw new Error("Missing person");
+  return {
+    kind: "person",
+    id: session.user.id,
+    roles,
+    attributes: {},
+    via: "browser",
+    client_id: null,
+  };
+}
+
+it("posts the numbers a viewer may see, decided again at the send and audited as the channel", async () => {
+  await check(open);
+  const handle = await claim();
+  if (!handle) throw new Error("Missing claim");
+  expect(await release(handle)).toBeNull();
+  await review();
+  const released = await release(handle);
+  expect(released).toMatchObject({
+    send: true,
+    channel_name: "leadership",
+    kind: "fired",
+    slack_thread: null,
+    payload: { reply: null },
+  });
+  expect(JSON.stringify(released)).toContain("Channel send");
+  const { rows } = await migrator.query(
+    "select distinct principal_kind,principal_id,action,decision from audit_event where request_id=$1 order by action",
+    [handle],
+  );
+  expect(rows).toEqual(
+    ["describe", "query"].map((action) => ({
+      principal_kind: "channel",
+      principal_id: "channel:leadership",
+      action: `notification_delivery_${action}`,
+      decision: "allow",
+    })),
+  );
+});
+
+it("queues nothing while Slack is off", async () => {
+  await check(open, []);
+  expect(await claim()).toBeUndefined();
+});
+
+it.each(["describe", "query"])(
+  "sends nothing when the policy closed %s after the check, and tells the admins",
+  async (action) => {
+    const admin = await identity(["admin"]);
+    await check(open);
+    const handle = await claim();
+    if (!handle) throw new Error("Missing claim");
+    const stricter = startCerbosPolicy({
+      "dataset.yaml": `
+    - actions: [${action}]
+      effect: EFFECT_DENY
+      roles: ["*"]
+      condition: { match: { expr: 'P.attr.principal_kind == "channel"' } }
+`,
+    });
+    try {
+      await review(createAuthorizer(stricter.url));
+    } finally {
+      stricter.close();
+    }
+    expect(await release(handle)).toEqual({ send: false });
+    const { rows } = await migrator.query(
+      `select "group" from notification where kind='delivery' and recipient_user_id=$1`,
+      [admin.id],
+    );
+    expect(rows).toEqual([
+      {
+        group: {
+          alert: open.name,
+          channel: "leadership",
+          reason: "no_longer_allowed",
+        },
+      },
+    ]);
+  },
+);
+
+it("shows an admin why a channel got nothing, without a number, and only while they are an admin", async () => {
+  const admin = await identity(["admin"]);
+  await check(closed);
+  expect(await claim()).toBeUndefined();
+  const inbox = createNotifications(pool, {
+    authorizer,
+    datasets: fixture.datasets,
+    audit: fixture.audit,
+    gitSha: "test",
+    ui: DEFAULT_UI,
+  });
+  const seen = await inbox.list(admin, false);
+  const notice = seen.notifications.find((each) => each.kind === "delivery");
+  expect(notice).toMatchObject({
+    alert: closed.name,
+    channel: "leadership",
+    metric: `${closed.metric.dataset}.${closed.metric.metric}`,
+    reason: "dataset_closed",
+    read_at: null,
+  });
+  expect(notice?.message).toContain("not open to everyone");
+  expect(seen.unread_count).toBe(1);
+  expect(await inbox.count(admin, randomUUID())).toEqual({ unread_count: 1 });
+  const former = { ...admin, roles: ["viewer"] };
+  const later = await inbox.list(former, false);
+  expect(later.notifications).toEqual([]);
+  expect(later.unread_count).toBe(0);
+  expect(await inbox.count(former, randomUUID())).toEqual({ unread_count: 0 });
+});

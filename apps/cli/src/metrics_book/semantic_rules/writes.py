@@ -951,6 +951,17 @@ def check_writes(
                         "notifications.slack_channels in stack.yml.",
                     ),
                 )
+        ids = [listed[name] for name in channels if name in listed]
+        if len(set(ids)) < len(ids):
+            refuse(
+                d,
+                "channel_twice",
+                "notify",
+                ", ".join(f"channel:{name}" for name in channels),
+                "An alert sends one message to a Slack channel, and two of these "
+                "names stand for the same one in stack.yml",
+                "Keep one of the names in notify.",
+            )
         if channels and dataset and dataset.row_rules:
             refuse(
                 d,

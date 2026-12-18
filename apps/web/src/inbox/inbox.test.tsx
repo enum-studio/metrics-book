@@ -513,6 +513,45 @@ it("lists question events with their own icon and wording, linking to the questi
   ).toBe("Mark read");
 });
 
+it("tells an admin which channel an alert did not reach, why and what to do", async () => {
+  await openAt("/inbox", (client) => {
+    putInbox(client, {
+      notifications: [
+        {
+          kind: "delivery",
+          id: "undelivered",
+          alert: "sales_down",
+          channel: "leadership",
+          metric: "shop.sales",
+          reason: "slack_channel_not_member",
+          message: "The app is not in the channel. Add it in Slack.",
+          link: "/catalog/metrics/shop/sales",
+          link_target: {
+            kind: "metric",
+            key: { dataset: "shop", name: "sales" },
+          },
+          created_at: "2026-11-25T12:00:00Z",
+          read_at: null,
+        },
+      ],
+      unread_count: 1,
+      next_cursor: null,
+    });
+  });
+  const row = document.querySelector('[data-notification="undelivered"]');
+  expect(row?.querySelector("a")?.textContent).toBe("Sales down");
+  expect(row?.querySelector("a")?.getAttribute("href")).toBe(
+    "/catalog/metrics/shop/sales",
+  );
+  expect(row?.textContent).toContain("Slack channel leadership: not delivered");
+  expect(row?.textContent).toContain(
+    "The app is not in the channel. Add it in Slack.",
+  );
+  expect(
+    row?.querySelector("[data-notification-action] button")?.textContent,
+  ).toBe("Mark read");
+});
+
 it("shows a link the api resolved to the project's template as an external link, and a null link as text", async () => {
   const alert = (id: string, link: string | null) => ({
     kind: "alert" as const,

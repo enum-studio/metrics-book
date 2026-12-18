@@ -574,6 +574,10 @@ UPDATE public.alert_message_event
 SET status='failed', reason='sender_failed', review_pending=false, payload=null,
     outcome=coalesce(outcome,'send'), released_at=coalesce(released_at,clock_timestamp())
 WHERE status IN ('pending','sending');
+UPDATE public.alert_channel_event
+SET status='failed', reason='sender_failed', review_pending=false, payload=null,
+    released_at=coalesce(released_at,clock_timestamp())
+WHERE status IN ('pending','sending');
 -- restored-delivery-finalization:end
 DELETE FROM public.change_record;
 UPDATE public.change_horizon SET horizon = pg_current_xact_id();

@@ -204,6 +204,7 @@ and add a line under Changes. Do not delete the row.
 | `alerts.channel_closed` | current |
 | `alerts.channel_policy_tag` | current |
 | `alerts.channel_row_rule` | current |
+| `alerts.channel_twice` | current |
 | `alerts.channel_unlisted` | current |
 | `alerts.dimension_other_dataset` | current |
 | `alerts.expected_range_undeclared` | current |

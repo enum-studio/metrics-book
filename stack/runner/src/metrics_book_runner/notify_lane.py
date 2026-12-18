@@ -6,8 +6,8 @@ import json
 import re
 import time
 import unicodedata
-from collections.abc import Mapping, Sequence
-from typing import Any, NoReturn
+from collections.abc import Callable, Coroutine, Mapping, Sequence
+from typing import Any, Literal, NoReturn
 from urllib.parse import quote, unquote, urlencode, urlsplit
 
 import psycopg
@@ -75,11 +75,28 @@ WITHHELD_ELSEWHERE = (
 WITHHELD_NO_LINK = "The details are not included in this message."
 # The forms of a provider's reference that the database stores.
 SLACK_CHANNEL = re.compile(r"[DCG][A-Z0-9]{2,20}")
+# A channel of the workspace, as stack.yml lists it: never a direct message.
+SLACK_TEAM_CHANNEL = re.compile(r"[CG][A-Z0-9]{2,20}")
 SLACK_TS = re.compile(r"[0-9]{10}\.[0-9]{6}")
 SLACK_USER = re.compile(r"[UW][A-Z0-9]{2,63}")
 EMAIL_ID = re.compile(r"[A-Za-z0-9-]{1,64}")
 # The only tags an alert email's html may hold, each without attributes.
 EMAIL_TAG = re.compile(r"</?(?:p|table|thead|tbody|tr|th|td|strong)>|<br>")
+# What Slack's refusal of a channel request means here. Every other error is
+# `slack_refused`; Slack's own words are never stored.
+SLACK_REFUSALS = {
+    "channel_not_found": "slack_channel_missing",
+    "not_in_channel": "slack_channel_not_member",
+    "is_archived": "slack_channel_archived",
+    "missing_scope": "slack_rights_missing",
+    "no_permission": "slack_rights_missing",
+    "not_allowed_token_type": "slack_rights_missing",
+    "invalid_auth": "slack_token_refused",
+    "not_authed": "slack_token_refused",
+    "account_inactive": "slack_token_refused",
+    "token_revoked": "slack_token_refused",
+    "token_expired": "slack_token_refused",
+}
 # A link with any of these is left out: it could end Slack's link markup.
 UNSAFE_LINK = re.compile(r"[\s<>|]")
 # The guarded sender's request cap in bytes (sync_sender.py).
@@ -542,6 +559,13 @@ def _link_section(link: str, label: str) -> dict[str, object]:
 
 
 Reference = dict[str, str]
+# No markup, no mention and no preview of a link, whatever a value holds.
+SLACK_CONSTANTS = {
+    "mrkdwn": False,
+    "parse": "none",
+    "unfurl_links": False,
+    "unfurl_media": False,
+}
 
 
 async def send_message(
@@ -630,12 +654,6 @@ async def send_message(
         )
         return result.reason, _kept(reference, result.reason, token)
 
-    constants = {
-        "mrkdwn": False,
-        "parse": "none",
-        "unfurl_links": False,
-        "unfurl_media": False,
-    }
     if kind == "changed":
         # A reply goes only to the reference the database stored, never to
         # one a payload names, and is not broadcast to the conversation.
@@ -658,7 +676,7 @@ async def send_message(
             "thread_ts": thread_ts,
             "text": FALLBACK_CHANGED,
             "blocks": slack_payload(payload, kind),
-            **constants,
+            **SLACK_CONSTANTS,
         }
         # The address can find another Slack account by now, such as after it
         # was given to someone else. The earlier account then gets nothing.
@@ -683,7 +701,7 @@ async def send_message(
             "channel": "U" + "0" * 63,
             "text": FALLBACK_FIRED,
             "blocks": blocks,
-            **constants,
+            **SLACK_CONSTANTS,
         }
         if len(json.dumps(widest).encode()) > MAX_BODY:
             return "too_large", {}
@@ -696,7 +714,7 @@ async def send_message(
             "channel": user_id,
             "text": FALLBACK_FIRED,
             "blocks": blocks,
-            **constants,
+            **SLACK_CONSTANTS,
         }
 
     def post_answer(body: bytes) -> None:
@@ -720,6 +738,147 @@ async def send_message(
     return result.reason, _kept(reference, result.reason, token)
 
 
+async def send_channel_message(
+    release: Mapping[str, object],
+    *,
+    channels: Mapping[str, str],
+    enabled: tuple[str, ...],
+    credentials: Mapping[str, str],
+    public_base_url: str,
+    key: str,
+    ui: Mapping[str, Any],
+) -> tuple[str, Reference]:
+    """Send what the api rendered for one Slack channel. The database names the
+    channel as the project does; only `stack.yml` gives its Slack id, so no
+    stored value can point a number at another channel. Slack is asked about
+    the channel first, once, and nothing is sent unless the app is in it, it is
+    open, and no other organisation shares it."""
+    kind, name, payload = release["kind"], release["channel_name"], release["payload"]
+    if kind not in ("fired", "changed"):
+        return "invalid", {}
+    if "slack" not in enabled:
+        return "channel_disabled", {}
+    channel = channels.get(name) if type(name) is str else None
+    if channel is None or not SLACK_TEAM_CHANNEL.fullmatch(channel):
+        return "slack_channel_unlisted", {}
+    operation = _operation("slack_message")
+    token = credentials.get(operation.secret_name)
+    if not token:
+        return "invalid", {}
+    credential = "Bearer " + token
+    _check_base_url(public_base_url)
+    blocks = slack_payload(payload, kind)
+    message: dict[str, object] = {"channel": channel, **SLACK_CONSTANTS}
+    if kind == "changed":
+        thread = release["slack_thread"]
+        if (
+            type(thread) is not dict
+            or set(thread) != {"channel", "ts"}
+            or type(thread["ts"]) is not str
+            or not SLACK_TS.fullmatch(thread["ts"])
+        ):
+            return "invalid", {}
+        if thread["channel"] != channel:
+            # The name stands for another channel now, without this thread.
+            return "slack_channel_changed", {}
+        message |= {
+            "thread_ts": thread["ts"],
+            "text": FALLBACK_CHANGED,
+            "blocks": blocks,
+        }
+    else:
+        linked = _message_link(default_ui(ui), release, public_base_url)
+        if linked is not None:
+            blocks = [*blocks, _link_section(*linked)]
+        message |= {"text": FALLBACK_FIRED, "blocks": blocks}
+    body = json.dumps(message).encode()
+    if len(body) > MAX_BODY:
+        return "too_large", {}
+    reason = await _slack_channel(channel, key, credential)
+    if reason != "ok":
+        return reason, {}
+    reference: Reference = {}
+    refused: list[str] = []
+
+    def post_answer(answer: bytes) -> None:
+        parsed = json.loads(answer)
+        if not isinstance(parsed, dict):
+            raise ValueError("slack_response")
+        if parsed.get("ok") is False:
+            refused.append(_slack_refusal(parsed))
+            return
+        if parsed.get("ok") is not True:
+            raise ValueError("slack_response")
+        ts = parsed.get("ts")
+        if (
+            kind == "fired"
+            and parsed.get("channel") == channel
+            and type(ts) is str
+            and SLACK_TS.fullmatch(ts)
+        ):
+            reference.update(channel=channel, ts=ts)
+
+    result = await SyncSender(operation, operation.origin).send(
+        key, body, credential, acknowledge=post_answer
+    )
+    if result.reason == "ok" and refused:
+        return refused[0], {}
+    return result.reason, _kept(reference, result.reason, token)
+
+
+def _slack_refusal(answer: Mapping[str, object]) -> str:
+    error = answer.get("error")
+    return SLACK_REFUSALS.get(error if type(error) is str else "", "slack_refused")
+
+
+async def _slack_channel(channel: str, key: str, credential: str) -> str:
+    """`ok`, or why nothing may go to this channel now. Asked once, and an
+    answer that never came or says too little sends nothing."""
+    operation = _operation("slack_channel")
+    found: list[str] = []
+
+    def answer(body: bytes) -> None:
+        parsed = json.loads(body)
+        if not isinstance(parsed, dict):
+            raise ValueError("slack_response")
+        if parsed.get("ok") is False:
+            reason = _slack_refusal(parsed)
+            found.append(
+                "slack_channel_unchecked" if reason == "slack_refused" else reason
+            )
+            return
+        about = parsed.get("channel")
+        if (
+            parsed.get("ok") is not True
+            or not isinstance(about, dict)
+            or about.get("id") != channel
+        ):
+            raise ValueError("slack_response")
+        if about.get("is_im") is True or about.get("is_mpim") is True:
+            found.append("slack_channel_missing")
+        elif about.get("is_archived") is not False:
+            found.append("slack_channel_archived")
+        elif (
+            about.get("is_ext_shared") is not False
+            or about.get("is_pending_ext_shared") is True
+        ):
+            found.append("slack_channel_shared")
+        elif about.get("is_member") is not True:
+            found.append("slack_channel_not_member")
+        else:
+            found.append("ok")
+
+    result = await SyncSender(operation, operation.origin).send(
+        key,
+        urlencode({"channel": channel}).encode(),
+        credential,
+        acknowledge=answer,
+    )
+    if result.reason != "ok" or len(found) != 1:
+        return "slack_channel_unchecked"
+    return found[0]
+
+
 def _kept(reference: Reference, reason: str, token: str) -> Reference:
     """The reference to store: only after a send that worked, and never one
     in which a provider reflected the credential."""
@@ -728,23 +887,22 @@ def _kept(reference: Reference, reason: str, token: str) -> Reference:
     return reference
 
 
-def _deliver_message(
+Send = Callable[[Mapping[str, object], str], Coroutine[Any, Any, tuple[str, Reference]]]
+
+
+def _deliver_one(
     connection: psycopg.Connection[tuple[object, ...]],
+    queue: Literal["alert_message", "alert_channel"],
     handle: str,
-    *,
-    enabled: tuple[str, ...],
-    credentials: Mapping[str, str],
-    email_from: str,
-    public_base_url: str,
-    ui: Mapping[str, Any],
+    send: Send,
 ) -> None:
-    """Wait for the api's review of one claimed alert message event, send
-    what it released, and finish it. Never retried: an uncertain send stays
-    a failure."""
+    """Wait for the api's review of one claimed event, send what it released,
+    and finish it. Never retried: an uncertain send stays a failure."""
+    finish = f"select public.{queue}_finish(%s,%s,%s::jsonb)"
     deadline = time.monotonic() + 8
     while time.monotonic() < deadline:
         row = connection.execute(
-            "select public.alert_message_release(%s)", (handle,)
+            f"select public.{queue}_release(%s)", (handle,)
         ).fetchone()
         release = None if row is None else row[0]
         if release is not None:
@@ -755,43 +913,23 @@ def _deliver_message(
             reference: Reference = {}
             if isinstance(release, dict) and release.get("send") is True:
                 try:
-                    reason, reference = asyncio.run(
-                        send_message(
-                            release,
-                            enabled=enabled,
-                            credentials=credentials,
-                            email_from=email_from,
-                            public_base_url=public_base_url,
-                            key=handle,
-                            ui=ui,
-                        )
-                    )
+                    reason, reference = asyncio.run(send(release, handle))
                 except (ValueError, KeyError, TypeError):
                     reason, reference = "invalid", {}
-            connection.execute(
-                "select public.alert_message_finish(%s,%s,%s::jsonb)",
-                (handle, reason, json.dumps(reference)),
-            )
+            connection.execute(finish, (handle, reason, json.dumps(reference)))
             return
         time.sleep(0.2)
-    connection.execute(
-        "select public.alert_message_finish(%s,%s,%s::jsonb)",
-        (handle, "sender_failed", "{}"),
-    )
+    connection.execute(finish, (handle, "sender_failed", "{}"))
 
 
-def _next_message(
+def _next_event(
     connection: psycopg.Connection[tuple[object, ...]],
-    *,
-    enabled: tuple[str, ...],
-    credentials: Mapping[str, str],
-    email_from: str,
-    public_base_url: str,
-    ui: Mapping[str, Any],
+    queue: Literal["alert_message", "alert_channel"],
+    send: Send,
 ) -> bool:
-    """Deliver one due alert message event, if there is one."""
+    """Deliver one due event of an alert queue, if there is one."""
     with connection.transaction():
-        row = connection.execute("select public.alert_message_take()").fetchone()
+        row = connection.execute(f"select public.{queue}_take()").fetchone()
     if row is None or row[0] is None:
         return False
     claim = row[0]
@@ -801,16 +939,8 @@ def _next_message(
         or type(claim["handle"]) is not str
         or not HANDLE.fullmatch(claim["handle"])
     ):
-        raise ValueError("alert_message_take")
-    _deliver_message(
-        connection,
-        claim["handle"],
-        enabled=enabled,
-        credentials=credentials,
-        email_from=email_from,
-        public_base_url=public_base_url,
-        ui=ui,
-    )
+        raise ValueError(f"{queue}_take")
+    _deliver_one(connection, queue, claim["handle"], send)
     return True
 
 
@@ -824,22 +954,46 @@ def deliver_next(
     ui: Mapping[str, Any],
     value_names: ValueNames | None = None,
     messages_first: bool = True,
+    slack_channels: Mapping[str, str] | None = None,
 ) -> bool:
     """Deliver one unit of work: an alert message event, or a batch of the
     older queue with its digests and questions. The caller varies which queue
-    goes first, so a long line in one never holds up the other."""
+    goes first, so a long line in one never holds up the other. A project that
+    lists Slack channels has at most one event a check for each, so those go
+    before the messages to people."""
     if not connection.autocommit:
         raise ValueError("notification_requires_autocommit")
 
-    def message() -> bool:
-        return _next_message(
-            connection,
+    def to_person(
+        release: Mapping[str, object], key: str
+    ) -> Coroutine[Any, Any, tuple[str, Reference]]:
+        return send_message(
+            release,
             enabled=enabled,
             credentials=credentials,
             email_from=email_from,
             public_base_url=public_base_url,
+            key=key,
             ui=ui,
         )
+
+    def to_channel(
+        release: Mapping[str, object], key: str
+    ) -> Coroutine[Any, Any, tuple[str, Reference]]:
+        return send_channel_message(
+            release,
+            channels=slack_channels or {},
+            enabled=enabled,
+            credentials=credentials,
+            public_base_url=public_base_url,
+            key=key,
+            ui=ui,
+        )
+
+    def message() -> bool:
+        if slack_channels and _next_event(connection, "alert_channel", to_channel):
+            return True
+        return _next_event(connection, "alert_message", to_person)
 
     def batch() -> bool:
         return _next_batch(

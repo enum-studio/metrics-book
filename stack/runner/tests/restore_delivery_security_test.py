@@ -34,6 +34,7 @@ def test_recovery_terminalizes_uncertain_deliveries_without_erasing_history(
         # The real dispatcher must have no unrelated work to claim in this test.
         connection.execute("delete from notification_delivery")
         connection.execute("delete from alert_message")
+        connection.execute("delete from alert_channel_event")
         user = "restore_" + uuid4().hex
         connection.execute(
             "insert into \"user\"(id,name,email,provider) values (%s,%s,%s,'dev')",
@@ -104,6 +105,15 @@ def test_recovery_terminalizes_uncertain_deliveries_without_erasing_history(
                     then '{"message":[],"reply":null}'::jsonb end)""",
                 (message, user, *[state] * 8),
             )
+            connection.execute(
+                """insert into alert_channel_event(channel,rule,period,sequence,kind,
+                status,reason,attempted_at,handle,state)
+                values ('leadership',%s,current_date,1,'fired',%s,
+                  case when %s='done' then 'ok' when %s='failed' then 'network' end,
+                  case when %s<>'pending' then now() end,
+                  case when %s='sending' then gen_random_uuid() end,'{}')""",
+                (state,) * 6,
+            )
         action_query = "select * from action_send order by id"
         event_query = (
             "select status,reason,kind,state,released_at is not null,outcome "
@@ -126,9 +136,20 @@ def test_recovery_terminalizes_uncertain_deliveries_without_erasing_history(
             ("failed", "sender_failed", "fired", {}, True, "send"),
             ("failed", "sender_failed", "fired", {}, True, "send"),
         ]
-        assert connection.execute("select public.alert_message_take()").fetchone() == (
-            None,
+        channel_query = (
+            "select status,reason,released_at is not null "
+            "from alert_channel_event order by rule"
         )
+        after_channels = connection.execute(channel_query).fetchall()
+        assert after_channels == [
+            ("done", "ok", False),
+            ("failed", "network", False),
+            ("failed", "sender_failed", True),
+            ("failed", "sender_failed", True),
+        ]
+        for queue in ("alert_message", "alert_channel"):
+            taken = connection.execute(f"select public.{queue}_take()").fetchone()
+            assert taken == (None,)
         assert connection.execute(
             "select count(*) from action_send_grant"
         ).fetchone() == (0,)
@@ -179,6 +200,7 @@ def test_recovery_terminalizes_uncertain_deliveries_without_erasing_history(
         connection.execute(recovery_finalization())
         assert connection.execute(action_query).fetchall() == after_actions
         assert connection.execute(event_query, (user,)).fetchall() == after_events
+        assert connection.execute(channel_query).fetchall() == after_channels
         assert connection.execute(delivery_query).fetchall() == after_deliveries
 
 

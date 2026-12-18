@@ -92,15 +92,32 @@ and it lists the values. Spec:
 - **The channel is chosen in git.** Project alerts alone name one, and
   `notifications.slack_channels` lists which are allowed, by Slack id. A person
   reviews both. There is no screen, so nobody can point numbers at a channel
-  without a pull request. The reviewer answers for guests and shared channels.
+  without a pull request. The reviewer answers for guests.
+- **A channel has a queue of its own.** `alert_channel_event` is keyed by
+  channel name, rule and period, and has no person in it. Nothing in it is
+  withheld: an event goes out whole or not at all. Its state says what was told,
+  as in the queue for people, so a later value is one reply in the thread.
+- **The lane asks Slack about the channel before each message.** One request to
+  `conversations.info`, which needs `channels:read` and `groups:read`. The app
+  must be in the channel, it must be open, and no other organisation may share
+  it. No answer means no message. The database holds the channel's name only;
+  its id comes from `stack.yml` in the image, so no stored value can point a
+  number at another channel. Without `chat:write.public`, Slack itself refuses a
+  channel the app is not in. Slack could still change the channel in the moment
+  between the question and the post.
+- **The admins hear why a channel got nothing.** A refusal of the policy or a
+  send that failed puts a notice in the inbox of every admin: the alert, the
+  channel and a closed reason, never a value, a group or Slack's own words. It
+  can tell an admin that the alert fired. It is shown only while its reader is
+  an admin, and the same reason comes at most once a week.
+- **A refused message is tried again, an unanswered one is not.** Slack's refusal
+  means that nothing was posted, so those values count as untold and the next
+  check queues them again. A timeout counts as told.
 - **At most 20 values are listed.** The rest is counted in one line. A name is
   cut at 120 characters and a payload at 24,000 bytes, below the sender's cap.
 
 ## Not built yet
 
-- Nothing is sent to a channel. `mb check` and the dry run of
-  `mb alerts test` use the channel's reader; the queue and the lane do not know
-  channels.
 - The first Slack message is not updated in place and not rewritten when its
   reader loses access. Both need `chat.update`, a new outbound operation with
   its own security review. Until then `withdrawn_at` only closes a message: a

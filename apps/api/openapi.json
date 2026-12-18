@@ -31774,6 +31774,113 @@
                               "read_at"
                             ],
                             "type": "object"
+                          },
+                          {
+                            "additionalProperties": false,
+                            "properties": {
+                              "alert": {
+                                "type": "string"
+                              },
+                              "channel": {
+                                "type": "string"
+                              },
+                              "created_at": {
+                                "type": "string"
+                              },
+                              "id": {
+                                "format": "uuid",
+                                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                                "type": "string"
+                              },
+                              "kind": {
+                                "const": "delivery",
+                                "type": "string"
+                              },
+                              "link": {
+                                "type": ["string", "null"]
+                              },
+                              "link_target": {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "key": {
+                                    "additionalProperties": {
+                                      "type": "string"
+                                    },
+                                    "propertyNames": {
+                                      "type": "string"
+                                    },
+                                    "type": "object"
+                                  },
+                                  "kind": {
+                                    "enum": [
+                                      "metric",
+                                      "dataset",
+                                      "term",
+                                      "model",
+                                      "report",
+                                      "page",
+                                      "question",
+                                      "inbox"
+                                    ],
+                                    "type": "string"
+                                  }
+                                },
+                                "required": ["kind", "key"],
+                                "type": "object"
+                              },
+                              "message": {
+                                "type": "string"
+                              },
+                              "metric": {
+                                "type": "string"
+                              },
+                              "read_at": {
+                                "type": ["string", "null"]
+                              },
+                              "reason": {
+                                "enum": [
+                                  "dataset_closed",
+                                  "row_rule",
+                                  "policy_tag",
+                                  "no_longer_allowed",
+                                  "slack_channel_unlisted",
+                                  "slack_channel_missing",
+                                  "slack_channel_not_member",
+                                  "slack_channel_archived",
+                                  "slack_channel_shared",
+                                  "slack_channel_unchecked",
+                                  "slack_rights_missing",
+                                  "slack_token_refused",
+                                  "slack_refused",
+                                  "channel_disabled",
+                                  "expired",
+                                  "too_large",
+                                  "invalid",
+                                  "address",
+                                  "network",
+                                  "timeout",
+                                  "redirect",
+                                  "http",
+                                  "callback",
+                                  "sender_failed"
+                                ],
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "kind",
+                              "id",
+                              "alert",
+                              "channel",
+                              "metric",
+                              "reason",
+                              "message",
+                              "link",
+                              "link_target",
+                              "created_at",
+                              "read_at"
+                            ],
+                            "type": "object"
                           }
                         ]
                       },
