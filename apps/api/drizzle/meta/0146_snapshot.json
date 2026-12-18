@@ -8029,8 +8029,8 @@
         }
       },
       "indexes": {
-        "run_load_started_idx": {
-          "name": "run_load_started_idx",
+        "run_started_at_idx": {
+          "name": "run_started_at_idx",
           "columns": [
             {
               "expression": "started_at",
@@ -8040,7 +8040,6 @@
             }
           ],
           "isUnique": false,
-          "where": "\"run\".\"job\" in ('load', 'chain')",
           "concurrently": false,
           "method": "btree",
           "with": {}

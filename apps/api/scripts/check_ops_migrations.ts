@@ -241,7 +241,7 @@ const tags = [
   "0142_record_written_xact",
   "0143_alert_filters",
   "0144_alert_message",
-  "0145_run_load_index",
+  "0145_run_started_index",
   "0146_run_now",
 ];
 const lastIndex = journal.entries.length - 1;
