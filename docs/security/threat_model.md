@@ -8128,8 +8128,8 @@ hosts on 5 November 2026. The real-account harness tries queries without
   by default). Server enforcement remains unproven until the real-account run.
   Client calls have configured timeouts. The schedule guard checks peak UTC days
   across all fourteen combinations of leap year and first weekday.
-  It counts schedules only,
-  excluding manual and API runs. The pinned emulator's second view replacement
+  It counts schedules only; runs started by hand get what the busiest day
+  leaves free, counted by request_chain. The pinned emulator's second view replacement
   raises "duplicate: table fct". A named test driver drops and creates views to
   exercise the switch through the real client.
   The emulator accepts ACL updates through PATCH or PUT but does not persist

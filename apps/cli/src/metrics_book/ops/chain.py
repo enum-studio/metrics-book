@@ -1,6 +1,7 @@
 """Start a run of the whole chain, and read the newest one
 (docs/specs/2026-12-18-run-now.md)."""
 
+import shlex
 import time
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -83,8 +84,8 @@ def _command(confirm: dict[str, str], origin: str) -> str:
         "replaces": "--confirm-replaces",
         "rollback_run": "--confirm-rollback",
     }
-    given = "".join(f" {options[name]} {value}" for name, value in confirm.items())
-    return f"mb ops refresh{given} --url {origin} --json"
+    given = [part for name in confirm for part in (options[name], confirm[name])]
+    return shlex.join(["mb", "ops", "refresh", *given, "--url", origin, "--json"])
 
 
 def _same(name: str, given: str | None, now: str | None) -> bool:
@@ -127,12 +128,24 @@ def _busy(status: JsonObject, origin: str) -> RefusalError | None:
     request = _part(status, "request")
     if request.get("state") not in OPEN:
         return None
+    inspect = f"mb ops refresh-status --id {request['id']} --url {origin} --json"
     return refuse(
         codes.OPS_CHAIN_PENDING,
-        "One run is pending or running at a time, and none waits behind it.",
+        "One run is pending or running at a time, and none waits behind it. "
+        + _going(request),
         field="request_id",
         value=str(request["id"]),
-        suggestion=_inspect(origin, str(request["id"])),
+        suggestion=f"Its runner stopped, and it is closed in a minute or two. "
+        f"Read {inspect}, then start again."
+        if request["state"] == "stopped"
+        else f"Follow it with {inspect}. Start another only if the data needs it.",
+    )
+
+
+def _going(request: JsonObject) -> str:
+    return (
+        f"Run {cell(request['id'])} is {cell(request['state'])}, "
+        f"asked for at {cell(request['requested_at'])}."
     )
 
 
@@ -341,7 +354,7 @@ def refresh(
                         ),
                         "Sends nothing now. "
                         + (
-                            "A run is already pending or running."
+                            _going(_part(status, "request"))
                             if command is None
                             else f"To start it: {command}"
                         ),

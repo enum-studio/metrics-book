@@ -2,6 +2,7 @@
 never sends twice."""
 
 import json
+import shlex
 import time
 from pathlib import Path
 
@@ -171,6 +172,24 @@ def test_a_run_that_is_going_is_said_before_anything_is_confirmed_or_approved(
             assert "To start one" not in text.stdout
             assert calls == ["GET /api/v1/ops/chain"] * 2
             assert write_credential(origin) is not None
+
+
+def test_a_run_id_from_the_warehouse_never_becomes_a_command(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from metrics_book.ops.chain import _command
+
+    hostile = "x; echo attacker #"
+    with listener([status(rollback_run=hostile)] * 2) as (origin, _):
+        transport_credential(origin, monkeypatch)
+        for arguments in (("refresh",), ("refresh", "--dry-run")):
+            exit_code, document = run(*arguments)
+            assert exit_code == 1
+            assert "attacker" not in json.dumps(document)
+    assert shlex.split(_command({"rollback_run": hostile}, "https://example.com")) == [
+        *("mb", "ops", "refresh", "--confirm-rollback", hostile),
+        *("--url", "https://example.com", "--json"),
+    ]
 
 
 def test_a_dry_run_offers_no_start_that_would_be_refused(

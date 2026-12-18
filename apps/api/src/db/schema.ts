@@ -233,6 +233,10 @@ export const run = pgTable(
     // The newest runs, read by Catalog > Data sources and the state of the
     // models, among every run ever recorded.
     index("run_started_at_idx").on(table.startedAt),
+    // The newest chains, among the many runs of every other job.
+    index("run_chain_started_idx")
+      .on(table.startedAt)
+      .where(sql`${table.job} = 'chain'`),
     // The few runs that are going, whatever their age: what holds back a start.
     index("run_running_idx")
       .on(table.job)

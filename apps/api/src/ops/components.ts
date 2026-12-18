@@ -191,8 +191,8 @@ export const chainStatus = z
     /** What a start would need confirmed now, and what it would set off. */
     start: z.strictObject({
       replaces: z.string().nullable(),
-      rollback_run: z.string().nullable(),
-      /** The median of the last ten chains that passed in 30 days, null with fewer than three. */
+      rollback_run: z.uuid().nullable(),
+      /** The median of the last ten chains that passed, null with fewer than three. */
       usual_seconds: z.number().int().nonnegative().nullable(),
       ...effects,
     }),
