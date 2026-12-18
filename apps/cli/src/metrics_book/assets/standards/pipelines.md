@@ -323,8 +323,9 @@ build file never gives back the room of replaced rows, and the lake does. Leave
 - A copy that fails changes nothing and does not stop the build. The next build
   tries again, and `mb ops doctor` says `raw_lake_copy` until one works: the
   two weeks then no longer hold.
-- The lake takes about twice its size on the disk, for the older copy stays a week
-  for readers that have it open. SIZE
+- The lake takes twice its size on the disk, for the older copy stays a week for
+  readers that have it open. A copy takes about a minute per GB. Past about 50 GB
+  the lake is the wrong place.
 - The two weeks cover this disk. The nightly backup holds the app database and not
   the lake, but an image of the whole server that a host or a person makes holds a
   deleted row for as long as that image is kept.

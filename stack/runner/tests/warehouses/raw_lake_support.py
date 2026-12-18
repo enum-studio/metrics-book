@@ -95,7 +95,7 @@ def contents(warehouse: DuckdbWarehouse) -> dict[str, list[tuple[Any, ...]]]:
     """Every row of every table, dlt's own included, in one order."""
     tables = lake_rows(
         warehouse,
-        "select schema_name || '.' || table_name from duckdb_tables() "
+        "select schema_name || '.\"' || table_name || '\"' from duckdb_tables() "
         "where database_name = 'raw_lake' order by 1",
     )
     return {
