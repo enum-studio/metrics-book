@@ -250,7 +250,7 @@ describe("who may not see the metric or a field learns nothing", () => {
     await migrator.query(
       `insert into catalog_node (id, kind, layer, name, attrs, datasets)
        values ($1, 'dimension', 'semantic', 'channel', '{"type":"text","policy_tags":["alert_preview_channel"]}'::jsonb, array[$2]),
-         ('policy_tag:alert_preview_channel','policy_tag','semantic','alert_preview_channel','{"mask":"sha256","aggregates":"count_only"}'::jsonb,'{}')`,
+         ('policy_tag:alert_preview_channel','policy_tag','semantic','alert_preview_channel','{"name":"alert_preview_channel","description":"A sales channel","applies_when":"At source","examples":[],"mask":"sha256","aggregates":"count_only"}'::jsonb,'{}')`,
       [CHANNEL, dataset],
     );
     await migrator.query(
