@@ -57,12 +57,13 @@ it.each([1280, 375])(
     if (rest.chart === null) throw new Error("No chart");
 
     // Halfway down the chart, inside the plot however many rows the legend
-    // takes above it, and across the plot's width: it stops short of the
-    // chart's right edge, where the last values are written.
+    // takes above it, and across the middle of the plot, which starts after
+    // the axis labels and stops short of the chart's right edge, where the
+    // last values are written.
     const y = rest.chart.y + rest.chart.height / 2;
-    for (let step = 0; step <= 6; step += 1) {
+    for (let step = 0; step <= 4; step += 1) {
       await page.mouse.move(
-        rest.chart.x + rest.chart.width * (0.25 + step * 0.07),
+        rest.chart.x + rest.chart.width * (0.35 + step * 0.075),
         y,
       );
       await expect
