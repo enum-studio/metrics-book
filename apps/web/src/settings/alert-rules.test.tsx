@@ -242,13 +242,16 @@ const answers: Parameters<typeof api.eject>[0][] = [];
 afterEach(() => {
   for (const middleware of answers.splice(0)) api.eject(middleware);
 });
-/** Answers every request the test lets through, and keeps them. */
+/**
+ * Answers the requests the test names, and keeps every request. One it does
+ * not answer stays in flight, so a refetch leaves the seeded data on screen.
+ */
 function answering(answer: (request: Request) => Response | undefined) {
   const requests: Request[] = [];
   const middleware = {
     onRequest: ({ request }: { request: Request }) => {
       requests.push(request.clone());
-      return answer(request) ?? Response.json({}, { status: 404 });
+      return answer(request) ?? new Promise<Response>(() => undefined);
     },
   };
   api.use(middleware);
@@ -283,7 +286,16 @@ it("shows the public demo's example rules in sentences, with nothing to save", a
   expect(
     main()?.querySelector('a[href="/settings/notifications"]'),
   ).not.toBeNull();
-  expect(fetch).not.toHaveBeenCalled();
+  // The demo reads only the metrics its sentences name: no preview of a
+  // number, and no write.
+  const asked = fetch.mock.calls.map(([input]) =>
+    input instanceof Request
+      ? `${input.method} ${new URL(input.url).pathname}`
+      : String(input),
+  );
+  expect(
+    asked.filter((call) => !/^GET \/api\/v1\/metrics\/[^/]+$/u.test(call)),
+  ).toEqual([]);
 });
 
 it("lists each alert with its sentence, latest number and how many are over", async () => {
@@ -427,10 +439,15 @@ it("creates a personal alert from a metric link, beside its preview", async () =
       "Would have alerted you in 2 of 3 months",
     );
   });
-  const asked = traffic.requests.find(
-    (request) => new URL(request.url).pathname === "/api/v1/alerts/preview",
+  // The list's own previews go first; the draft's is the one with a draft.
+  const bodies = await Promise.all(
+    traffic.requests
+      .filter(
+        (request) => new URL(request.url).pathname === "/api/v1/alerts/preview",
+      )
+      .map((request) => request.json() as Promise<Record<string, unknown>>),
   );
-  expect(await asked?.json()).toEqual({
+  expect(bodies.find((body) => "draft" in body)).toEqual({
     draft: {
       metric: "shop.sales",
       when: { above: 100 },
@@ -583,8 +600,10 @@ it("hides a withheld team alert's metric, condition and numbers", async () => {
 });
 
 it("mutes a team alert for this person alone and says so", async () => {
-  const traffic = answering(() =>
-    Response.json({ applied: true, id: TEAM_ALERT.id, muted: true }),
+  const traffic = answering((request) =>
+    request.method === "PUT"
+      ? Response.json({ applied: true, id: TEAM_ALERT.id, muted: true })
+      : undefined,
   );
   await openAt("/settings/alerts", (client) => {
     seed(client, { alerts: [], teams: [TEAM], team_alerts: [TEAM_ALERT] });
