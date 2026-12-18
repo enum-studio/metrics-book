@@ -3,7 +3,7 @@
 stage <dir>: copies examples/ecommerce to <dir> and adds the brand/ and
 catalog/*.json that mb build bakes into the api image, made by the CLI's own code.
 
-runs: two days of hourly runs for Data sources, called by check:ui alone.
+runs: a week of hourly runs for Data sources, called by check:ui alone.
 inbox <person>: fills the signed-in screenshot reader's inbox with numeric,
 withheld and read notifications after the reader's first sign-in.
 
@@ -437,7 +437,7 @@ def seed_team_alerts(
 
 
 def seed_runs(owner: psycopg.Connection[tuple[object, ...]]) -> None:
-    """Two days of hourly runs, so Data sources is shot with something on it:
+    """A week of hourly runs, so Data sources is shot with something on it:
     one failed and was run again by hand, and two planned loads did not run.
     No run has a publish step: the newest one names the served build, which
     the catalog job set."""
@@ -450,7 +450,7 @@ def seed_runs(owner: psycopg.Connection[tuple[object, ...]]) -> None:
     ).fetchall()
     now = datetime.now(UTC)
     hour = now.replace(minute=0, second=0, microsecond=0)
-    starts = [(hour - timedelta(hours=back), back) for back in range(48, -1, -1)]
+    starts = [(hour - timedelta(hours=back), back) for back in range(7 * 24, -1, -1)]
     runs = [(at, "schedule", back) for at, back in starts if back not in (7, 8)]
     runs.append((hour - timedelta(hours=4, minutes=-25), "manual", -1))
     for at, trigger, back in sorted(runs):

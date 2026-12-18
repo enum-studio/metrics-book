@@ -1,17 +1,13 @@
 import { Link } from "@tanstack/react-router";
-import type { ReactNode } from "react";
-import { DataRow, DataTable } from "../../shell/data-table";
 import { LINK_CARD_TARGET, LinkCard } from "../../shell/link-card";
 import { usePhone } from "../../shell/phone";
 import { readable } from "../../shell/text";
-import type { SourcesState } from "../../url-state";
 import {
   ageWords,
   clockIn,
   dayLabel,
   lengthWords,
   momentWords,
-  periodWords,
   readerZone,
   utcClock,
   zoneName,
@@ -272,23 +268,20 @@ function DayAxis({ day, now, zone }: { day: Day; now: number; zone: string }) {
   );
 }
 
-const dayMark = (
+/** What a day held, worst first, with how many of each. */
+function dayParts(
   day: Activity["days"][number] | undefined,
   alarms: boolean,
-): Mark | null =>
-  !day
-    ? null
-    : day.failed
-      ? "failed"
-      : day.missed && alarms
-        ? "missed"
-        : day.passed
-          ? "loaded"
-          : day.skipped
-            ? "skipped"
-            : day.planned
-              ? "planned"
-              : null;
+): [Mark, number][] {
+  if (!day) return [];
+  const parts: [Mark, number][] = [
+    ["missed", alarms ? day.missed : 0],
+    ["failed", day.failed],
+    ["skipped", day.skipped],
+    ["loaded", day.passed],
+  ];
+  return parts.filter(([, number]) => number > 0);
+}
 
 const dayWords = (day: Activity["days"][number] | undefined) =>
   !day
@@ -313,24 +306,34 @@ function DaysTrack({ source, days }: { source: Source; days: readonly Day[] }) {
         const entry = source.activity?.days.find(
           (item) => item.date === day.date,
         );
-        const className = `source-day source-mark-${dayMark(entry, alarms) ?? "none"}`;
+        const parts = dayParts(entry, alarms).map(([mark, number]) => (
+          <i
+            key={mark}
+            className={`source-part source-mark-${mark}`}
+            ref={vars({ "--n": String(number) })}
+          />
+        ));
         const words = `${dayLabel(day.date)}: ${dayWords(entry)}`;
         return tappable ? (
           <Link
             key={day.date}
             to="/catalog/data-sources"
             search={{ period: "day", day: day.date }}
-            className={className}
+            className="source-day"
             title={words}
             aria-label={`${name(source)}, ${words}. Open the day.`}
-          />
+          >
+            {parts}
+          </Link>
         ) : (
           <span
             key={day.date}
-            className={className}
+            className="source-day"
             role="img"
             aria-label={`${name(source)}, ${words}`}
-          />
+          >
+            {parts}
+          </span>
         );
       })}
     </div>
@@ -343,7 +346,7 @@ function DaysAxis({ days }: { days: readonly Day[] }) {
       {days.map((day, index) => (
         <span key={day.date} className="text-center whitespace-nowrap">
           {days.length <= 8
-            ? dayLabel(day.date).replace(/ \w+$/u, "")
+            ? dayLabel(day.date).slice(0, 3)
             : (days.length - 1 - index) % 7 === 0
               ? String(Number(day.date.slice(8)))
               : ""}
@@ -374,15 +377,7 @@ const tableCount = (source: Source) =>
  * period, and the rows it brought. The ones that need attention come first.
  * One day is a 24-hour timeline; several days are a cell each.
  */
-export function SourcesPanel({
-  data,
-  state,
-  now,
-}: {
-  data: Sources;
-  state: SourcesState;
-  now: number;
-}) {
+export function SourcesPanel({ data, now }: { data: Sources; now: number }) {
   const zone = readerZone();
   const { period } = data;
   const days = period?.days.length ? period.days : [utcDay(now)];
@@ -402,8 +397,8 @@ export function SourcesPanel({
     one
       ? rows.flatMap(({ marks }) => marks.map(({ mark }) => mark))
       : rows.flatMap(({ source }) =>
-          (source.activity?.days ?? []).map((day) =>
-            dayMark(day, everRan(source)),
+          (source.activity?.days ?? []).flatMap((day) =>
+            dayParts(day, everRan(source)).map(([mark]) => mark),
           ),
         ),
   );
@@ -420,7 +415,7 @@ export function SourcesPanel({
             <DaysAxis days={days} />
           )}
         </span>
-        <span className="source-rows">Rows {periodWords(state)}</span>
+        <span className="source-rows">Rows</span>
       </div>
       <ul>
         {rows.map(({ source, state: stands, marks }) => (
@@ -469,7 +464,7 @@ export function SourcesPanel({
             <span className="source-rows">
               {source.activity?.rows_loaded.toLocaleString("en-GB")}
               <span className="source-rows-label">
-                {source.activity && ` rows ${periodWords(state)}`}
+                {source.activity && " rows"}
               </span>
             </span>
           </LinkCard>
@@ -565,6 +560,47 @@ export function failedAfterLoad(data: Sources, now: number): string | null {
 
 const RUN_LIST_LIMIT = 100;
 
+function RunRow({ run, zone }: { run: RunGroup; zone: string }) {
+  const failing = run.outcomes.filter(({ status }) => status === "failed");
+  const status =
+    failing.length || run.broke
+      ? "failed"
+      : run.outcomes.every((outcome) => outcome.status === "skipped")
+        ? "skipped"
+        : "passed";
+  // A run that failed before its first load failed in no source.
+  const failedIn = failing.filter(({ loaded }) => loaded);
+  const target = failing[0]?.source ?? run.outcomes[0]?.source;
+  if (!target) return null;
+  const where = failedIn.length
+    ? `in ${failedIn.map(({ source }) => name(source)).join(", ")}`
+    : run.broke && `to ${run.broke}`;
+  return (
+    <LinkCard as="li" className="run-row" data-run={run.id}>
+      <Link
+        className={`row-link tabular-nums ${LINK_CARD_TARGET}`}
+        {...detailLink(target, failing.length > 0)}
+      >
+        <time dateTime={run.started_at} title={utcClock(run.started_at)}>
+          {clockIn(run.started_at, zone)}
+        </time>
+      </Link>
+      <span className="run-outcome">
+        <StatusPill status={status} />
+        {where && <span className="text-ink-secondary">{where}</span>}
+      </span>
+      <span>
+        {stageWords(run.stages)}
+        {run.partial && " (some models)"}
+      </span>
+      <span>{triggerWords(run.trigger)}</span>
+      <span className="source-rows">
+        {run.took > 0 ? lengthWords(run.took) : "Under 1 s"}
+      </span>
+    </LinkCard>
+  );
+}
+
 /** The day's runs, one row each; a period of several days has no list. */
 export function RunList({ data }: { data: Sources }) {
   const day = data.period?.days[0];
@@ -577,69 +613,20 @@ export function RunList({ data }: { data: Sources }) {
       <h2 id="day-runs" className="section-title mb-2">
         Runs <span className="tab-count">{runs.length}</span>
       </h2>
-      <DataTable
-        label="Runs"
-        head={[
-          "Started",
-          "Outcome",
-          "Ran",
-          "Started by",
-          { label: "Took", className: "num" },
-        ]}
-      >
-        {runs.slice(0, RUN_LIST_LIMIT).map((run) => {
-          const failing = run.outcomes.filter(
-            (outcome) => outcome.status === "failed",
-          );
-          const status =
-            failing.length || run.broke
-              ? "failed"
-              : run.outcomes.every((outcome) => outcome.status === "skipped")
-                ? "skipped"
-                : "passed";
-          // A run that failed before its first load failed in no source.
-          const failedIn = failing.filter((outcome) => outcome.loaded);
-          const target = failing[0]?.source ?? run.outcomes[0]?.source;
-          const time = (
-            <time
-              dateTime={run.started_at}
-              title={utcClock(run.started_at)}
-              className="tabular-nums"
-            >
-              {clockIn(run.started_at, zone)}
-            </time>
-          );
-          const cells: ReactNode[] = [
-            target ? (
-              <Link
-                className={`row-link ${LINK_CARD_TARGET}`}
-                {...detailLink(target, failing.length > 0)}
-              >
-                {time}
-              </Link>
-            ) : (
-              time
-            ),
-            <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
-              <StatusPill status={status} />
-              {failedIn.length > 0 ? (
-                <span className="text-ink-secondary">
-                  in{" "}
-                  {failedIn.map((outcome) => name(outcome.source)).join(", ")}
-                </span>
-              ) : (
-                run.broke && (
-                  <span className="text-ink-secondary">to {run.broke}</span>
-                )
-              )}
-            </span>,
-            `${stageWords(run.stages)}${run.partial ? " (some models)" : ""}`,
-            triggerWords(run.trigger),
-            run.took > 0 ? lengthWords(run.took) : "Under 1 s",
-          ];
-          return <DataRow key={run.id} linked cells={cells} />;
-        })}
-      </DataTable>
+      <div className="source-panel">
+        <div className="run-row source-head text-meta" aria-hidden="true">
+          <span>Started</span>
+          <span>Outcome</span>
+          <span>Ran</span>
+          <span>Started by</span>
+          <span className="source-rows">Took</span>
+        </div>
+        <ul>
+          {runs.slice(0, RUN_LIST_LIMIT).map((run) => (
+            <RunRow key={run.id} run={run} zone={zone} />
+          ))}
+        </ul>
+      </div>
       {runs.length > RUN_LIST_LIMIT && (
         <p className="mt-2 text-meta text-ink-muted">
           The latest {String(RUN_LIST_LIMIT)} of {String(runs.length)} runs.

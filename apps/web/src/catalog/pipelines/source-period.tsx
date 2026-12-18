@@ -37,6 +37,8 @@ export function PeriodControl({
             key={label}
             to="/catalog/data-sources"
             search={search}
+            // An address without a period is today's, not the parent of the rest.
+            activeOptions={{ exact: true }}
             aria-current={selected(state, search) ? "page" : undefined}
             className="pointer-coarse:inline-flex pointer-coarse:min-h-(--tap) pointer-coarse:items-center"
           >
@@ -47,7 +49,9 @@ export function PeriodControl({
       {/* The browser's own calendar behind a button that says the day. */}
       <label className="day-pick" data-picked={day ? "" : undefined}>
         <CalendarDays size={14} aria-hidden="true" />
-        <span aria-hidden="true">{day ? dayLabel(day) : "Pick a day"}</span>
+        <span aria-hidden="true" className="day-pick-words">
+          {day ? dayLabel(day) : "Pick a day"}
+        </span>
         <input
           type="date"
           aria-label="Pick a day"

@@ -104,6 +104,9 @@
   letter-spacing: -0.01em;
   overflow-wrap: anywhere;
 }
+.source-fact {
+  display: inline-block;
+}
 .source-fact:not(:last-child)::after {
   content: " · ";
   color: var(--mb-ink-muted);
@@ -121,7 +124,7 @@
   display: grid;
   grid-template-columns:
     minmax(0, 11.5rem) minmax(0, 10.5rem) minmax(0, 1fr)
-    5.5rem;
+    5rem;
   align-items: center;
   column-gap: var(--space-5);
   min-height: 4rem;
@@ -244,7 +247,7 @@ a.source-mark::after {
   background: var(--mb-worse);
 }
 /* A failed bar is notched, so it reads without its colour. */
-.source-mark-failed:not(.source-day) {
+.source-mark-failed {
   clip-path: polygon(
     0 0,
     100% 0,
@@ -298,13 +301,22 @@ a.source-mark::after {
   grid-template-columns: repeat(var(--days, 7), minmax(0, 1fr));
   gap: 3px;
 }
+/* A day fills by the share that loaded, failed or did not run, so one bad
+   run in an hourly day shows without painting the day red. */
 .source-day {
-  display: block;
-  height: 1.5rem;
-}
-.source-day.source-mark-planned,
-.source-day.source-mark-none {
+  display: flex;
+  overflow: hidden;
+  height: 2rem;
+  flex-direction: column;
+  gap: 1px;
   background: var(--mb-sunken);
+}
+.source-part {
+  flex: var(--n, 1) 1 0;
+  min-height: 0.3125rem;
+}
+.source-part.source-mark-failed {
+  clip-path: none;
 }
 a.source-day:hover {
   filter: brightness(1.15);
@@ -353,7 +365,38 @@ a.source-day:hover {
 /* Between a phone and a desk the rows column gives way to the timeline. */
 @media (max-width: 1023px) {
   .source-row {
-    grid-template-columns: minmax(0, 9rem) minmax(0, 9rem) minmax(0, 1fr) auto;
+    grid-template-columns: minmax(0, 9rem) minmax(0, 8rem) minmax(0, 1fr) 4rem;
+    column-gap: var(--space-4);
+    padding-inline: var(--space-4);
+  }
+}
+
+/* The day's runs, a line each. */
+.run-row {
+  display: grid;
+  grid-template-columns:
+    5rem minmax(0, 1fr) minmax(0, 12rem) minmax(0, 9rem)
+    5rem;
+  align-items: center;
+  column-gap: var(--space-5);
+  min-height: 2.25rem;
+  padding: var(--space-1) var(--space-5);
+}
+.run-row:not(.source-head) > :nth-child(n + 3) {
+  color: var(--mb-ink-secondary);
+}
+.run-outcome {
+  display: flex;
+  min-width: 0;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-2);
+}
+@media (max-width: 1023px) {
+  .run-row {
+    grid-template-columns:
+      3.5rem minmax(0, 1fr) minmax(0, 10rem) minmax(0, 7.5rem)
+      4rem;
     column-gap: var(--space-4);
     padding-inline: var(--space-4);
   }
@@ -383,7 +426,7 @@ a.source-day:hover {
   .source-track {
     height: 2rem;
   }
-  .source-panel li > .source-rows {
+  .source-row > .source-rows {
     grid-column: 1 / -1;
     color: var(--mb-ink-muted);
     font-size: var(--type-meta);
@@ -394,5 +437,37 @@ a.source-day:hover {
   }
   .source-foot {
     padding-inline: var(--space-4);
+  }
+  /* The whole row is the target, so its title needs no height of its own. */
+  .source-panel .row-link {
+    min-height: 0;
+  }
+  .day-pick:not([data-picked]) .day-pick-words {
+    display: none;
+  }
+  /* The time, outcome and length, then what ran and who started it. */
+  .run-row.source-head {
+    display: none;
+  }
+  .source-panel ul:has(> .run-row) {
+    border-top: 0;
+  }
+  .run-row {
+    grid-template-columns: 3.5rem minmax(0, 1fr) auto;
+    row-gap: 0;
+    padding-block: var(--space-2);
+  }
+  .run-row > :nth-child(n + 3) {
+    font-size: var(--type-meta);
+  }
+  .run-row > :nth-child(3) {
+    grid-area: 2 / 2;
+  }
+  .run-row > :nth-child(4) {
+    grid-area: 2 / 3;
+    text-align: end;
+  }
+  .run-row > :nth-child(5) {
+    grid-area: 1 / 3;
   }
 }

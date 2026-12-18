@@ -57,22 +57,6 @@ const DAY_LABEL = new Intl.DateTimeFormat("en-GB", {
 export const dayLabel = (date: string) =>
   DAY_LABEL.format(new Date(`${date}T00:00:00Z`));
 
-/** The period in words, after "Rows" or "Nothing ran": "today", "on Thu 17 Dec". */
-export function periodWords(state: SourcesState): string {
-  switch (state.period) {
-    case "yesterday":
-      return "yesterday";
-    case "7d":
-      return "in 7 days";
-    case "30d":
-      return "in 30 days";
-    case "day":
-      return state.day ? `on ${dayLabel(state.day)}` : "today";
-    default:
-      return "today";
-  }
-}
-
 /** A zone's short name at an instant: CET, GMT+1, UTC. */
 export function zoneName(zone: string, at: number): string {
   return (

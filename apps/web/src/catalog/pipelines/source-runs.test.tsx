@@ -18,7 +18,6 @@ import {
   lengthWords,
   momentWords,
   periodRequest,
-  periodWords,
   zoneName,
 } from "./period";
 import type { Sources, Syncs } from "./queries";
@@ -115,7 +114,7 @@ const source = (
     runs_truncated: false,
     days,
     planned,
-    run_count: runs.length,
+    run_count: days.reduce((total, entry) => total + entry.runs, 0),
     without_load: 0,
     passed: runs.filter((entry) => entry.status === "passed").length,
     failed: runs.filter((entry) => entry.status === "failed").length,
@@ -131,15 +130,11 @@ const marksOf = (track: Element | null | undefined) =>
     (mark) => /source-mark-(\w+)/u.exec(mark.className)?.[1],
   );
 
-async function show(
-  sources: Source[],
-  period: Period,
-  state: Parameters<typeof SourcesPanel>[0]["state"],
-) {
+async function show(sources: Source[], period: Period) {
   const data = { sources, period, truncated: false };
   const card = (
     <>
-      <SourcesPanel data={data} state={state} now={NOW} />
+      <SourcesPanel data={data} now={NOW} />
       <RunList data={data} />
     </>
   );
@@ -213,15 +208,13 @@ it("draws what ran by stage, the failed run as a way in, and a planned run nobod
       },
     ],
   );
-  const { host, close } = await show([orders], yesterday, {
-    period: "yesterday",
-  });
+  const { host, close } = await show([orders], yesterday);
   try {
     const track = host.querySelector('[data-source-track="Orders"]');
     expect(marksOf(track)).toEqual(["loaded", "failed", "missed"]);
     const bar = track?.querySelector<HTMLElement>(".source-mark-loaded");
     expect(bar?.title).toBe(
-      "03:00 (02:00 UTC) · loaded · load, transform, publish · schedule · took 8 min 50 s",
+      "03:00 (02:00 UTC) · loaded · load, transform, publish · schedule · took 8 min",
     );
     // 03:00 in a day of 24 hours.
     expect(bar?.style.getPropertyValue("--x")).toMatch(/^12\.5/u);
@@ -240,7 +233,7 @@ it("draws what ran by stage, the failed run as a way in, and a planned run nobod
     );
     expect(host.querySelector(".source-foot")?.textContent).toContain("CET");
     // The same runs as a list, one row each, in the reader's time.
-    const rows = [...host.querySelectorAll("tbody tr")].map(
+    const rows = [...host.querySelectorAll("[data-run]")].map(
       (row) => row.textContent,
     );
     expect(rows).toHaveLength(2);
@@ -272,9 +265,7 @@ it("shows what ran by hand when nothing is scheduled, with no planned mark", asy
       ],
     ),
   );
-  const { host, close } = await show(sources, yesterday, {
-    period: "yesterday",
-  });
+  const { host, close } = await show(sources, yesterday);
   try {
     expect(
       [...host.querySelectorAll("[data-source-track]")].map(marksOf),
@@ -302,19 +293,22 @@ it("draws a cell per day for several days and opens a day from its cell", async 
       counts("2026-12-17", { missed: 1 }),
     ],
   );
-  const { host, close } = await show([orders], period, { period: "7d" });
+  const { host, close } = await show([orders], period);
   try {
     const cells = [...host.querySelectorAll("a.source-day")];
-    expect(cells.map((cell) => cell.className.split(" ")[1])).toEqual([
-      "source-mark-loaded",
-      "source-mark-failed",
-      "source-mark-missed",
-    ]);
+    // Each day's share of what loaded, failed and did not run.
+    expect(
+      cells.map((cell) =>
+        [...cell.children].map((part) =>
+          part.className.replace("source-part source-mark-", ""),
+        ),
+      ),
+    ).toEqual([["loaded"], ["failed", "loaded"], ["missed"]]);
     expect(cells[1]?.getAttribute("href")).toBe(
       "/catalog/data-sources?period=day&day=2026-12-16",
     );
     expect(cells[1]?.getAttribute("aria-label")).toContain("2 runs, 1 failed");
-    expect(host.querySelector("tbody")).toBeNull();
+    expect(host.querySelector("[data-run]")).toBeNull();
   } finally {
     close();
   }
@@ -350,9 +344,6 @@ it("reads the period from the address and asks the api for days in the reader's 
     tz: "UTC",
   });
   expect(periodRequest({ period: "30d" }, now, "UTC").since).toBe("2026-11-19");
-  expect(periodWords({ period: "day", day: "2026-12-17" })).toBe(
-    "on Thu 17 Dec",
-  );
   expect(aheadWords(20.2 * 60_000)).toBe("in 21 min");
   expect(aheadWords(5 * 3_600_000)).toBe("in 5 h");
   expect(
@@ -400,7 +391,6 @@ it("draws a run that loaded nothing apart from a load, and says which one built 
   const { host, close } = await show(
     [orders, source("Stock", [nightly], [], [])],
     yesterday,
-    { period: "yesterday" },
   );
   try {
     const track = host.querySelector('[data-source-track="Orders"]');
@@ -411,7 +401,7 @@ it("draws a run that loaded nothing apart from a load, and says which one built 
     expect(
       track?.querySelector(".source-mark-loaded")?.getAttribute("title"),
     ).toContain("only some models");
-    const rows = [...host.querySelectorAll("tbody tr")].map(
+    const rows = [...host.querySelectorAll("[data-run]")].map(
       (row) => row.textContent,
     );
     expect(rows[0]).toContain("(some models)");
@@ -445,13 +435,12 @@ it("shows a run that failed before its first load as failed in no pipeline, and 
       });
     return built;
   });
-  const { host, close } = await show(
-    sources,
-    { ...yesterday, counts_since: "2026-12-17T02:00:10.000Z" },
-    { period: "yesterday" },
-  );
+  const { host, close } = await show(sources, {
+    ...yesterday,
+    counts_since: "2026-12-17T02:00:10.000Z",
+  });
   try {
-    const rows = [...host.querySelectorAll("tbody tr")].map(
+    const rows = [...host.querySelectorAll("[data-run]")].map(
       (row) => row.textContent,
     );
     expect(rows).toHaveLength(1);
@@ -587,11 +576,9 @@ it("marks a run whose models failed after a good load as failed, and only on a d
     ],
   });
   const orders = source("Orders", [nightly], [broken], []);
-  const { host, close } = await show([orders], yesterday, {
-    period: "yesterday",
-  });
+  const { host, close } = await show([orders], yesterday);
   try {
-    expect(host.querySelector("tbody tr")?.textContent).toContain(
+    expect(host.querySelector("[data-run]")?.textContent).toContain(
       "Failedto transform",
     );
   } finally {

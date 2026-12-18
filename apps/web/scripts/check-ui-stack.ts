@@ -104,7 +104,7 @@ function python(...argv: string[]): void {
   );
 }
 
-/** Two days of runs for Data sources; only the screenshots want them. */
+/** A week of runs for Data sources; only the screenshots want them. */
 export const seedRuns = () => {
   python("runs");
 };

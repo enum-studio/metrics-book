@@ -10,7 +10,6 @@ import {
   RefusalState,
 } from "../../shell/states";
 import { readable } from "../../shell/text";
-import type { SourcesState } from "../../url-state";
 import { aheadWords, readerZone } from "./period";
 import { sourcesFor, type Sources } from "./queries";
 import { PeriodControl } from "./source-period";
@@ -48,7 +47,7 @@ export default function DataSources() {
           ))}
         {sources.isSuccess &&
           (sources.data.sources.length ? (
-            <Overview data={sources.data} state={state} now={now} />
+            <Overview data={sources.data} now={now} />
           ) : (
             <EmptyState title="No data sources">
               Visible dlt pipelines appear here after the project publishes its
@@ -60,19 +59,11 @@ export default function DataSources() {
   );
 }
 
-function Overview({
-  data,
-  state,
-  now,
-}: {
-  data: Sources;
-  state: SourcesState;
-  now: number;
-}) {
+function Overview({ data, now }: { data: Sources; now: number }) {
   return (
     <div className="grid min-w-0 gap-5">
       <Verdict data={data} now={now} />
-      <SourcesPanel data={data} state={state} now={now} />
+      <SourcesPanel data={data} now={now} />
       <RunList data={data} />
       {data.truncated && (
         <p className="text-ink-muted">
