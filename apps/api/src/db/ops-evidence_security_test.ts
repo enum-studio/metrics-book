@@ -101,8 +101,19 @@ it("jobs_rw can retain query evidence but cannot plant or change it, and audit_w
   });
 });
 
-it("database rejects mismatched built-in args and bench scale", async () => {
-  await asRole("api_rw", async (client) => {
+// job_request_api_guard lets api_rw ask for these alone; jobs_rw asks for every job.
+const API_JOBS = [
+  "ops_explain",
+  "ops_disk",
+  "bench",
+  "rollback",
+  "restore_test",
+];
+const ASKERS = ["api_rw", "jobs_rw"] as const;
+
+it.each(ASKERS)("database rejects mismatched args from %s", async (role) => {
+  const asks = (job: string) => role === "jobs_rw" || API_JOBS.includes(job);
+  await asRole(role, async (client) => {
     for (const [job, args, trigger] of [
       ["ops_explain", { target: QUERY, dataset: "sales" }, "manual"],
       ["ops_explain", { target: MODEL }, "manual"],
@@ -124,6 +135,7 @@ it("database rejects mismatched built-in args and bench scale", async () => {
       ],
       ["kit_preview", { target: "x".repeat(200), sizes: SIZES }, "manual"],
     ] as const) {
+      if (!asks(job)) continue;
       // Each valid body stands alone; pending-job admission is tested separately.
       await client.query("savepoint valid_body");
       expect((await client.query(JOB, [job, args, trigger])).rows).toEqual([
@@ -207,6 +219,7 @@ it("database rejects mismatched built-in args and bench scale", async () => {
       ["kit_preview", { target: "overview" }, "deploy"],
       ["kit_preview", { target: "overview" }, "bench"],
     ] as const) {
+      if (!asks(job)) continue;
       expect(
         await refused(client, JOB, [job, JSON.stringify(args), trigger]),
         `${job} ${JSON.stringify(args).slice(0, 120)}`,
