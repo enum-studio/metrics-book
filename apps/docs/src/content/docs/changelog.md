@@ -13,6 +13,7 @@ Nothing yet.
 
 Project format 4. To upgrade: `mb upgrade 0.5.22`.
 
+- Group a balance or daily total beside a plain value by the fact's own field ([#783](https://github.com/enum-studio/metrics-book/pull/783))
 - Read the shown theme as light where nothing reports the system's setting ([#779](https://github.com/enum-studio/metrics-book/pull/779))
 - Draw the freshness chip as a round icon that the filter row cannot squeeze ([#778](https://github.com/enum-studio/metrics-book/pull/778))
 - Copy the changed alerts guide into the CLI's assets ([#776](https://github.com/enum-studio/metrics-book/pull/776))
