@@ -11756,6 +11756,7 @@ export interface operations {
                   at: string;
                   job: string;
                   missed: boolean;
+                  ran: boolean;
                 }[];
                 rows_loaded: number;
                 run_count: number;
@@ -11763,6 +11764,8 @@ export interface operations {
                   duration_ms: number | null;
                   finished_at: string | null;
                   job: string;
+                  loaded: boolean;
+                  partial: boolean;
                   rows_loaded: number;
                   /** Format: uuid */
                   run_id: string;
@@ -11779,6 +11782,7 @@ export interface operations {
                 }[];
                 runs_truncated: boolean;
                 skipped: number;
+                without_load: number;
               };
               description: string | null;
               execution?: {
@@ -11788,10 +11792,11 @@ export interface operations {
               freshness?: {
                 age_seconds: number | null;
                 expected_after: string | null;
+                failed_run_id: string | null;
                 grace_seconds: number | null;
                 last_success_at: string | null;
                 /** @enum {string} */
-                state: "fresh" | "late" | "never" | "unscheduled";
+                state: "fresh" | "late" | "never" | "unscheduled" | "failed";
               };
               history?: {
                 resource: string;

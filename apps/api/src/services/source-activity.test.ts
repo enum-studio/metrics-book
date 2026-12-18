@@ -19,7 +19,8 @@ afterAll(async () => {
   await Promise.all([migrator.end(), writer.end(), reader.end()]);
 });
 
-it("reads a day's runs, their stages and the schedule's misses, and says when a pipeline is behind", async () => {
+/** One catalog with one pipeline, the clock on the morning of 19 December, and ways to record runs. */
+async function world(now = "2026-12-19T09:00:00Z") {
   const fixture = await seedCatalog(migrator);
   const admin = person(["admin"]);
   const service = createCatalogService({
@@ -29,18 +30,13 @@ it("reads a day's runs, their stages and the schedule's misses, and says when a 
     authorizer,
     audit,
   });
-  // The clock reads the morning after: 19 December, 09:00 UTC.
-  vi.useFakeTimers({
-    toFake: ["Date"],
-    now: Date.parse("2026-12-19T09:00:00Z"),
-  });
-  const old = "2020-01-01T";
+  vi.useFakeTimers({ toFake: ["Date"], now: Date.parse(now) });
   const run = async (
     job: string,
     trigger: string,
     startedAt: string,
     status: string,
-    sha = fixture.gitSha,
+    sha: string = fixture.gitSha,
   ) => {
     const id = randomUUID();
     await fixture.db.query(
@@ -56,23 +52,49 @@ it("reads a day's runs, their stages and the schedule's misses, and says when a 
     startedAt: string,
     status: string,
     rows: number | null = null,
+    detail: object = {},
   ) =>
     fixture.db.query(
-      "insert into run_step(run_id,kind,name,started_at,wall_ms,status,rows) values($1,$2,$3,$4::timestamptz,60000,$5,$6)",
-      [id, kind, name, startedAt, status, rows],
+      "insert into run_step(run_id,kind,name,started_at,wall_ms,status,rows,detail) values($1,$2,$3,$4::timestamptz,60000,$5,$6,$7::jsonb)",
+      [id, kind, name, startedAt, status, rows, JSON.stringify(detail)],
     );
-  try {
-    await fixture.db.query(
+  const names = await fixture.db.query<{ source: string; resource: string }>(
+    "select s.name as source, r.name as resource from catalog_node s, catalog_node r where s.id=$1 and r.id=$2",
+    [fixture.id.source, fixture.id.resource],
+  );
+  const { source, resource } = names.rows[0] ?? { source: "", resource: "" };
+  const schedule = (daily: number) =>
+    fixture.db.query(
       `update catalog_node set attrs = attrs || jsonb_build_object('refresh_schedules', jsonb_build_array(
          jsonb_build_object('job','chain','cron','0 2 * * *','timezone','UTC','example',false,
-           'upcoming', '[]'::jsonb, 'daily_minutes', jsonb_build_array(120)))) where id = $1`,
-      [fixture.id.source],
+           'upcoming', '[]'::jsonb, 'daily_minutes', jsonb_build_array($2::int)))) where id = $1`,
+      [fixture.id.source, daily],
     );
-    const names = await fixture.db.query<{ source: string; resource: string }>(
-      "select s.name as source, r.name as resource from catalog_node s, catalog_node r where s.id=$1 and r.id=$2",
-      [fixture.id.source, fixture.id.resource],
-    );
-    const { source, resource } = names.rows[0] ?? { source: "", resource: "" };
+  const done = async () => {
+    await fixture.remove();
+    await migrator.query("delete from audit_event where principal_id = $1", [
+      admin.id,
+    ]);
+  };
+  return {
+    fixture,
+    admin,
+    service,
+    run,
+    step,
+    source,
+    resource,
+    schedule,
+    done,
+  };
+}
+
+it("reads a day's runs, their stages and the schedule's misses, and says when a pipeline is behind", async () => {
+  const { admin, service, run, step, source, resource, schedule, done } =
+    await world();
+  const old = "2020-01-01T";
+  try {
+    await schedule(120);
     // 17 December: the scheduled chain passed, with its two later stages.
     const passed = await run(
       "chain",
@@ -152,8 +174,11 @@ it("reads a day's runs, their stages and the schedule's misses, and says when a 
       failed: 1,
       rows_loaded: 127,
     });
+    // Several days come back as counts: no run is listed.
+    expect(activity?.runs).toEqual([]);
+    const dayOne = await service.catalogSources(admin, { day: "2026-12-17" });
     const listed = (id: string) =>
-      activity?.runs.find((entry) => entry.run_id === id);
+      dayOne.sources[0]?.activity?.runs.find((entry) => entry.run_id === id);
     expect(listed(passed)).toMatchObject({
       trigger: "schedule",
       status: "passed",
@@ -164,10 +189,12 @@ it("reads a day's runs, their stages and the schedule's misses, and says when a 
       "transform",
       "publish",
     ]);
-    expect(listed(manual)).toMatchObject({
-      trigger: "manual",
-      status: "passed",
-    });
+    const dayTwo = await service.catalogSources(admin, { day: "2026-12-18" });
+    expect(
+      dayTwo.sources[0]?.activity?.runs.find(
+        (entry) => entry.run_id === manual,
+      ),
+    ).toMatchObject({ trigger: "manual", status: "passed", loaded: true });
     expect(listed(older)).toMatchObject({ status: "failed" });
     expect(activity?.days[0]).toMatchObject({
       runs: 2,
@@ -194,9 +221,166 @@ it("reads a day's runs, their stages and the schedule's misses, and says when a 
     expect(copenhagen.period?.since).toBe("2026-12-17T23:00:00.000Z");
     expect(copenhagen.sources[0]?.activity?.run_count).toBe(1);
   } finally {
-    await fixture.remove();
-    await migrator.query("delete from audit_event where principal_id = $1", [
-      admin.id,
+    await done();
+  }
+});
+
+it("does not read a run that loaded nothing as a load, and marks a partial one", async () => {
+  const { admin, service, run, step, source, resource, schedule, done } =
+    await world();
+  try {
+    await schedule(120);
+    // The 02:00 chain loaded 40 rows, then built only a selection.
+    const partial = await run(
+      "chain",
+      "schedule",
+      "2026-12-18T02:00:10Z",
+      "passed",
+    );
+    await step(
+      partial,
+      "dlt_pipeline",
+      source,
+      "2026-12-18T02:00:10Z",
+      "passed",
+    );
+    await step(
+      partial,
+      "dlt_resource",
+      `${source}.${resource}`,
+      "2026-12-18T02:00:11Z",
+      "passed",
+      40,
+    );
+    await step(
+      partial,
+      "dbt_build",
+      "dbt build",
+      "2026-12-18T02:03:00Z",
+      "passed",
+      null,
+      {
+        selection: ["fct_orders"],
+      },
+    );
+    // At 09:00 a person rebuilt models from the loaded rows: no source loaded.
+    const rebuild = await run(
+      "chain",
+      "manual",
+      "2026-12-18T09:00:00Z",
+      "passed",
+    );
+    await step(
+      rebuild,
+      "ops",
+      "load",
+      "2026-12-18T09:00:00Z",
+      "skipped",
+      null,
+      {
+        skip_load: true,
+      },
+    );
+    await step(
+      rebuild,
+      "dbt_build",
+      "dbt build",
+      "2026-12-18T09:01:00Z",
+      "passed",
+    );
+    await step(rebuild, "publish", "publish", "2026-12-18T09:05:00Z", "passed");
+    const read = await service.catalogSources(admin, { day: "2026-12-18" });
+    const activity = read.sources[0]?.activity;
+    const listed = (id: string) =>
+      activity?.runs.find((entry) => entry.run_id === id);
+    expect(listed(partial)).toMatchObject({
+      loaded: true,
+      partial: true,
+      rows_loaded: 40,
+    });
+    expect(listed(rebuild)).toMatchObject({
+      loaded: false,
+      partial: false,
+      rows_loaded: 0,
+      trigger: "manual",
+    });
+    expect(listed(rebuild)?.stages.map((entry) => entry.stage)).toEqual([
+      "transform",
+      "publish",
     ]);
+    // Counted: the load. Not counted: the rebuild, which only shows beside it.
+    expect(activity).toMatchObject({
+      run_count: 1,
+      without_load: 1,
+      passed: 1,
+      rows_loaded: 40,
+    });
+    expect(activity?.days[0]).toMatchObject({
+      runs: 1,
+      passed: 1,
+      planned: 1,
+      missed: 0,
+    });
+    // The newest good load is the 02:00 one, not the 09:00 rebuild.
+    expect(read.sources[0]?.freshness?.last_success_at).toBe(
+      "2026-12-18T02:01:10.000Z",
+    );
+    expect(read.sources[0]?.freshness?.state).toBe("fresh");
+  } finally {
+    await done();
+  }
+});
+
+it("says failed, not late, when the latest load failed, and leaves out pipelines that no longer exist", async () => {
+  const { admin, service, run, step, source, schedule, done } = await world();
+  try {
+    await schedule(120);
+    const good = await run(
+      "chain",
+      "schedule",
+      "2026-12-17T02:00:10Z",
+      "passed",
+    );
+    await step(good, "dlt_pipeline", source, "2026-12-17T02:00:10Z", "passed");
+    // Nothing ran at 02:00 on the 18th, and the retry at 05:00 failed.
+    const failed = await run(
+      "load",
+      "manual",
+      "2026-12-18T05:00:00Z",
+      "failed",
+    );
+    await step(
+      failed,
+      "dlt_pipeline",
+      source,
+      "2026-12-18T05:00:00Z",
+      "failed",
+    );
+    // A pipeline the catalog no longer holds has runs, and they stay out.
+    const retired = await run(
+      "chain",
+      "schedule",
+      "2026-12-18T02:00:10Z",
+      "passed",
+    );
+    await step(
+      retired,
+      "dlt_pipeline",
+      "retired_pipeline",
+      "2026-12-18T02:00:10Z",
+      "passed",
+    );
+    const read = await service.catalogSources(admin, { day: "2026-12-18" });
+    expect(read.sources[0]?.freshness).toMatchObject({
+      state: "failed",
+      failed_run_id: failed,
+      last_success_at: "2026-12-17T02:01:10.000Z",
+    });
+    const ids = read.sources[0]?.activity?.runs.map((entry) => entry.run_id);
+    expect(ids).toEqual([failed]);
+    expect(JSON.stringify(read)).not.toContain("retired_pipeline");
+    expect(JSON.stringify(read)).not.toContain(retired);
+  } finally {
+    await done();
   }
 });

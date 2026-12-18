@@ -44,7 +44,7 @@ const nightly: Schedule = {
   upcoming: [],
   daily_minutes: [120],
   example: false,
-  summary: "Every day at 02:00 UTC",
+  summary: "Every day at 03:00 CET (02:00 UTC)",
   stages: ["load", "transform", "publish"],
   loads_pipelines: true,
 };
@@ -62,6 +62,8 @@ const run = (id: string, more: Partial<Run>): Run => ({
   finished_at: "2026-12-17T02:09:00.000Z",
   duration_ms: 120_000,
   rows_loaded: 10,
+  loaded: true,
+  partial: false,
   stages: [
     {
       stage: "transform",
@@ -96,7 +98,7 @@ const source = (
   schedules: Schedule[],
   runs: Run[],
   days: ReturnType<typeof counts>[],
-  planned: { at: string; job: string; missed: boolean }[] = [],
+  planned: { at: string; job: string; missed: boolean; ran: boolean }[] = [],
 ): Source => ({
   id: `source:${label.toLowerCase()}`,
   name: label.toLowerCase(),
@@ -110,6 +112,7 @@ const source = (
     days,
     planned,
     run_count: runs.length,
+    without_load: 0,
     passed: runs.filter((entry) => entry.status === "passed").length,
     failed: runs.filter((entry) => entry.status === "failed").length,
     skipped: 0,
@@ -174,8 +177,18 @@ it("draws what ran by stage, the failed run as a way in, and a planned run nobod
     [run("1", {}), failed],
     [counts("2026-12-17", { runs: 2, passed: 1, failed: 1 })],
     [
-      { at: "2026-12-17T02:00:00.000Z", job: "chain", missed: false },
-      { at: "2026-12-17T18:00:00.000Z", job: "chain", missed: true },
+      {
+        at: "2026-12-17T02:00:00.000Z",
+        job: "chain",
+        missed: false,
+        ran: true,
+      },
+      {
+        at: "2026-12-17T18:00:00.000Z",
+        job: "chain",
+        missed: true,
+        ran: false,
+      },
     ],
   );
   const { host, close } = await show(
@@ -188,9 +201,8 @@ it("draws what ran by stage, the failed run as a way in, and a planned run nobod
   );
   try {
     expect(host.querySelector("h2")?.textContent).toBe("Yesterday's refreshes");
-    // The schedule in words, and the same time in the reader's zone.
-    expect(host.textContent).toContain("Every day at 02:00 UTC");
-    expect(host.textContent).toContain("(03:00 CET)");
+    // The schedule in words: the reader's time first, UTC second.
+    expect(host.textContent).toContain("Every day at 03:00 CET (02:00 UTC)");
     expect(host.textContent).toContain("loads this pipeline");
     const track = host.querySelector('[data-refresh-track="Orders"]');
     const bars = track?.querySelectorAll(".refresh-actual");
@@ -348,4 +360,72 @@ it("reads the period from the address and asks the api for days in the reader's 
   expect(ageWords(40)).toBe("just now");
   expect(lengthWords(9 * 60_000)).toBe("9 min");
   expect(lengthWords(65 * 60_000)).toBe("1 h 05 min");
+});
+
+it("draws no load bar for a run that loaded nothing, marks a partial one, and names no pipeline for a job that loads none", async () => {
+  const rebuild = run("4", {
+    trigger: "manual",
+    loaded: false,
+    duration_ms: null,
+    rows_loaded: 0,
+    started_at: "2026-12-17T09:00:00.000Z",
+    finished_at: "2026-12-17T09:06:00.000Z",
+  });
+  const partial = run("5", {
+    partial: true,
+    started_at: "2026-12-17T11:00:00.000Z",
+  });
+  const rebuilds: Schedule = {
+    ...nightly,
+    job: "transform",
+    cron: "0 5 * * *",
+    summary: "Every day at 06:00 CET (05:00 UTC)",
+    stages: ["transform"],
+    loads_pipelines: false,
+  };
+  const publishes: Schedule = {
+    ...rebuilds,
+    job: "publish",
+    cron: "0 6 * * *",
+    stages: ["publish"],
+  };
+  const orders = source(
+    "Orders",
+    [nightly, rebuilds, publishes],
+    [rebuild, partial],
+    [counts("2026-12-17", { runs: 1, passed: 1 })],
+  );
+  const { host, close } = await show(
+    <RefreshesCard
+      sources={[orders, source("Stock", [nightly], [], [])]}
+      period={yesterday}
+      state={{ period: "yesterday" }}
+    />,
+    "2026-12-18T08:00:00Z",
+  );
+  try {
+    const bars = host.querySelectorAll(
+      '[data-refresh-track="Orders"] .refresh-actual',
+    );
+    expect(bars).toHaveLength(2);
+    // The rebuild shows its transform and publish stages, and no load.
+    expect(
+      [...(bars[0]?.children ?? [])].map((stage) => stage.className),
+    ).toEqual(["refresh-transform", "refresh-publish"]);
+    expect(bars[0]?.classList.contains("refresh-run-partial")).toBe(false);
+    expect(bars[1]?.classList.contains("refresh-run-partial")).toBe(true);
+    const text = host.textContent;
+    expect(text).toContain("loads all 2 pipelines");
+    expect(text).toContain("Rebuilds the models from the rows already loaded");
+    expect(text).toContain("Publishes the built models");
+    // Only the job that loads says which pipelines it loads.
+    expect(text.match(/loads all/gu)).toHaveLength(1);
+    const rows = [...host.querySelectorAll("tbody tr")].map(
+      (row) => row.textContent,
+    );
+    expect(rows[0]).toContain("(some models)");
+    expect(rows[1]).toContain("Transform, then publish");
+  } finally {
+    close();
+  }
 });

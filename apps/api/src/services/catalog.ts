@@ -2524,9 +2524,9 @@ function catalogService(
               ? await metricText(db, allowed)
               : (description: string | null) => description;
             const answer = groupSources(rows, text);
-            describeSchedules(answer);
             const now = Date.now();
             const period = resolvePeriod(query, now);
+            describeSchedules(answer, period.tz, now);
             const demo = principal.kind === "anonymous";
             const canReadHistory =
               !principal.impersonation &&

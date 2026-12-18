@@ -200,6 +200,9 @@
 .refresh-run-manual {
   border-top: 2px dotted var(--mb-ink);
 }
+.refresh-run-partial {
+  border-bottom: 2px dashed var(--mb-ink);
+}
 .refresh-mark {
   position: absolute;
   top: 0.25rem;
@@ -231,7 +234,8 @@
 .refresh-key.refresh-run-failed {
   background: var(--mb-sunken);
 }
-.refresh-key.refresh-run-manual {
+.refresh-key.refresh-run-manual,
+.refresh-key.refresh-run-partial {
   background: var(--mb-sunken);
 }
 

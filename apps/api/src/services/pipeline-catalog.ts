@@ -75,6 +75,10 @@ const periodRun = z.object({
   finished_at: z.string().nullable(),
   duration_ms: z.number().nonnegative().nullable(),
   rows_loaded: z.number().nonnegative(),
+  /** False for a run that loaded no source (a chain started with skip_load) or never got to this one. */
+  loaded: z.boolean(),
+  /** True when only a selection of models was built. */
+  partial: z.boolean(),
   stages: z.array(
     z.object({
       stage: stageName,
@@ -97,25 +101,38 @@ const dayCounts = z.object({
   rows_loaded: z.number(),
 });
 const sourceActivity = z.object({
+  /** Every run of one day, newest first; empty for a period of several days, which reads `days`. */
   runs: z.array(periodRun),
   runs_truncated: z.boolean(),
   days: z.array(dayCounts),
   /** Planned loads, listed for a period of up to two days. */
   planned: z.array(
-    z.object({ at: z.string(), job: z.string(), missed: z.boolean() }),
+    z.object({
+      at: z.string(),
+      job: z.string(),
+      /** No run started for it, and its grace has passed. */
+      missed: z.boolean(),
+      /** A scheduled run started for it. */
+      ran: z.boolean(),
+    }),
   ),
+  /** Runs that loaded this pipeline or failed; the counts below cover these. */
   run_count: z.number(),
+  /** Runs in the period that loaded nothing and are not counted. */
+  without_load: z.number(),
   passed: z.number(),
   failed: z.number(),
   skipped: z.number(),
   rows_loaded: z.number(),
 });
 const freshness = z.object({
-  state: z.enum(["fresh", "late", "never", "unscheduled"]),
+  /** `failed` when the pipeline's latest load failed, whatever the schedule says. */
+  state: z.enum(["fresh", "late", "never", "unscheduled", "failed"]),
   last_success_at: z.string().nullable(),
   age_seconds: z.number().nullable(),
   expected_after: z.string().nullable(),
   grace_seconds: z.number().nullable(),
+  failed_run_id: z.uuid().nullable(),
 });
 const period = z.object({
   since: z.string(),

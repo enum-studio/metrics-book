@@ -26,6 +26,7 @@ type Row = {
   load_status: string | null;
   load_ms: number | null;
   rows: string | null;
+  load_skipped: boolean;
 };
 type StageRow = {
   run_id: string;
@@ -33,6 +34,7 @@ type StageRow = {
   status: string;
   started_at: Date;
   wall_ms: number;
+  selected: boolean;
 };
 type Source = SourceCatalog["sources"][number];
 type Run = NonNullable<Source["activity"]>["runs"][number];
@@ -69,32 +71,44 @@ export async function addSourceActivity(
         r.started_at, r.finished_at, p.status as load_status, p.wall_ms as load_ms,
         (select sum(rs.rows) from run_step rs
           where rs.run_id=r.id and rs.kind='dlt_resource' and rs.status='passed'
-            and starts_with(rs.name, n.name||'.') and rs.name=any($3::text[])) as rows
+            and starts_with(rs.name, n.name||'.') and rs.name=any($3::text[])) as rows,
+        exists (select 1 from run_step k where k.run_id=r.id and k.kind='ops'
+          and k.name='load' and k.detail @> '{"skip_load":true}'::jsonb) as load_skipped
        from catalog_node n
        join run r on r.job in ('load','chain') and r.started_at >= $4 and r.started_at < $5
        left join lateral (
          select s.status, s.wall_ms from run_step s
           where s.run_id=r.id and s.kind='dlt_pipeline' and s.name=n.name
           order by s.id desc limit 1) p on true
-      ${visible} and (p.status is not null or r.status in ('failed','skipped'))
+      ${visible} and (p.status is not null or r.status in ('failed','skipped')
+        or exists (select 1 from run_step k where k.run_id=r.id and k.kind='ops'
+          and k.name='load' and k.detail @> '{"skip_load":true}'::jsonb))
       order by r.started_at desc, r.id limit ${String(RUNS_COUNTED)}`,
     [...visibleArguments, new Date(period.since), new Date(period.until)],
   );
   const byId = new Map<string, Row[]>();
   for (const row of runs.rows)
     byId.set(row.source_id, [...(byId.get(row.source_id) ?? []), row]);
+  // The runs themselves, with their stages, are for one day; several days
+  // come back as counts per day, so a month of hourly loads stays small.
   const listed = new Set(
-    [...byId.values()].flatMap((rows) =>
-      rows.slice(0, RUNS_LISTED).map((row) => row.run_id),
-    ),
+    period.days.length === 1
+      ? [...byId.values()].flatMap((rows) =>
+          rows.slice(0, RUNS_LISTED).map((row) => row.run_id),
+        )
+      : [],
   );
   const stages = await db.query<StageRow>(
-    `select run_id, kind, status, started_at, wall_ms from run_step
+    `select run_id, kind, status, started_at, wall_ms, detail ? 'selection' as selected
+       from run_step
       where run_id=any($1::uuid[]) and kind in ('dbt_build','publish') order by id`,
     [[...listed]],
   );
   const stagesOfRun = new Map<string, Run["stages"]>();
+  const partialRuns = new Set<string>();
   for (const step of stages.rows) {
+    if (step.kind === "dbt_build" && step.selected)
+      partialRuns.add(step.run_id);
     const stage = step.kind === "dbt_build" ? "transform" : "publish";
     const entry = stagesOfRun.get(step.run_id) ?? [];
     const same = entry.find((item) => item.stage === stage);
@@ -110,20 +124,36 @@ export async function addSourceActivity(
       });
     stagesOfRun.set(step.run_id, entry);
   }
-  const lastGood = await db.query<{ id: string; finished_at: string | null }>(
+  const lastGood = await db.query<{
+    id: string;
+    finished_at: string | null;
+    latest_status: string | null;
+    latest_run_id: string | null;
+  }>(
     `select n.id, to_char(max(s.started_at + s.wall_ms * interval '1 millisecond') at time zone 'UTC',
-              'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') as finished_at
+              'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') as finished_at,
+            max(l.status) as latest_status, max(l.run_id::text) as latest_run_id
        from catalog_node n
        left join run_step s on s.kind='dlt_pipeline' and s.name=n.name and s.status='passed'
+       left join lateral (
+         select x.status, x.run_id from run_step x join run xr on xr.id=x.run_id
+          where x.kind='dlt_pipeline' and x.name=n.name and xr.job in ('load','chain')
+          order by x.started_at desc, x.id desc limit 1) l on true
       ${visible} group by n.id`,
-    visibleArguments,
+    visibleArguments.slice(0, 2),
   );
-  const good = new Map(lastGood.rows.map((row) => [row.id, row.finished_at]));
+  const good = new Map(lastGood.rows.map((row) => [row.id, row]));
   for (const [id, source] of sources) {
     if (!good.has(id)) continue;
     const schedules = (source.refresh_schedules ?? []) as Schedule[];
     const rows = byId.get(id) ?? [];
-    const lean: LeanRun[] = rows.map((row) => ({
+    // A run that loaded nothing (a chain started with skip_load) is not a load
+    // of this pipeline: it stays in the list for its other stages and out of
+    // the counts, unless it failed.
+    const loading = rows.filter(
+      (row) => row.load_status !== null || row.run_status !== "passed",
+    );
+    const lean: LeanRun[] = loading.map((row) => ({
       job: row.job,
       trigger: row.trigger,
       started_at: row.started_at.getTime(),
@@ -131,7 +161,7 @@ export async function addSourceActivity(
       rows: Number(row.rows ?? 0),
     }));
     const { days, planned } = dayCounts(period, lean, schedules, now);
-    const shown = rows.slice(0, RUNS_LISTED);
+    const shown = period.days.length === 1 ? rows.slice(0, RUNS_LISTED) : [];
     source.activity = {
       runs: shown.map((row) => ({
         run_id: row.run_id,
@@ -142,27 +172,42 @@ export async function addSourceActivity(
         finished_at: row.finished_at?.toISOString() ?? null,
         duration_ms: row.load_ms,
         rows_loaded: Number(row.rows ?? 0),
+        loaded: row.load_status !== null,
+        partial: partialRuns.has(row.run_id),
         stages: stagesOfRun.get(row.run_id) ?? [],
       })),
-      runs_truncated: rows.length > RUNS_LISTED,
+      runs_truncated: period.days.length === 1 && rows.length > RUNS_LISTED,
       days,
       planned,
       run_count: lean.length,
+      without_load: rows.length - lean.length,
       passed: lean.filter((run) => run.status === "passed").length,
       failed: lean.filter((run) => run.status === "failed").length,
       skipped: lean.filter((run) => run.status === "skipped").length,
       rows_loaded: lean.reduce((total, run) => total + run.rows, 0),
     };
-    source.freshness = freshnessOf(schedules, good.get(id) ?? null, now);
+    const last = good.get(id);
+    source.freshness = freshnessOf(
+      schedules,
+      last?.finished_at ?? null,
+      now,
+      last?.latest_status && last.latest_run_id
+        ? { status: last.latest_status, run_id: last.latest_run_id }
+        : null,
+    );
   }
 }
 
-/** Gives each schedule its words, the stages it runs and whether it loads. */
-export function describeSchedules(answer: SourceCatalog) {
+/** Gives each schedule its words (the reader's time first), the stages it runs and whether it loads. */
+export function describeSchedules(
+  answer: SourceCatalog,
+  tz = "UTC",
+  now = Date.now(),
+) {
   for (const source of answer.sources)
     for (const schedule of source.refresh_schedules ?? []) {
       const entry = schedule as Schedule;
-      schedule.summary = describeSchedule(entry);
+      schedule.summary = describeSchedule(entry, tz, now);
       schedule.stages = stagesOf(entry.job);
       schedule.loads_pipelines = loadsPipelines(entry.job);
     }

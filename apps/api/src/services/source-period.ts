@@ -9,64 +9,81 @@ import { z } from "zod";
 
 const MINUTE = 60_000;
 const DAY = 24 * 60 * MINUTE;
-export const PERIOD_MAX_DAYS = 93;
+/** One request reads at most this many days, and starts at most this far back. */
+export const PERIOD_MAX_DAYS = 31;
+export const PERIOD_MAX_BACK_DAYS = 400;
 /** Planned instants are listed (not only counted) up to this many days. */
 export const PLANNED_LIST_DAYS = 2;
 export const PLANNED_LIST_LIMIT = 1440;
-/** A scheduled run counts as missed once this long has passed with no run. */
-export const MISSED_AFTER_MS = 30 * MINUTE;
+/** A run started this long before its planned time still counts as that run. */
+const EARLY_MS = 2 * MINUTE;
+/** A run this long after its planned time still counts as that run. */
+const LATEST_MATCH_MS = 120 * MINUTE;
 const LOOKBACK_DAYS = 35;
 
 const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/u, "Use YYYY-MM-DD.");
 const validDate = (value: string) =>
   !Number.isNaN(Date.parse(`${value}T00:00:00Z`)) &&
   new Date(`${value}T00:00:00Z`).toISOString().startsWith(value);
-const validZone = (zone: string) => {
+const ZONE_NAME = /^[A-Za-z][A-Za-z0-9_+-]*(\/[A-Za-z0-9_+-]+){0,2}$/u;
+/** The runtime's own IANA names; a name only the runtime knows as an alias also passes. */
+function validZone(zone: string): boolean {
+  if (zone === "UTC" || zoneNames().has(zone)) return true;
+  if (!ZONE_NAME.test(zone)) return false;
   try {
     new Intl.DateTimeFormat("en-GB", { timeZone: zone });
     return true;
   } catch {
     return false;
   }
-};
+}
+let names: Set<string> | undefined;
+function zoneNames(): Set<string> {
+  names ??= new Set(Intl.supportedValuesOf("timeZone"));
+  return names;
+}
 
-/** The query of the sources read; no field at all means today. */
-export const sourcesPeriodQuery = z
-  .strictObject({
-    since: date.optional(),
-    until: date.optional(),
-    day: date.optional(),
-    tz: z.string().min(1).max(64).optional(),
-  })
-  .refine(
-    ({ day, since, until }) => day === undefined || (!since && !until),
-    "Use day, or since and until, not both.",
-  )
-  .refine(({ since, until }) => !(until && !since), "Give since with until.")
-  .refine(
-    ({ day, since, until }) =>
-      [day, since, until].every(
-        (value) => value === undefined || validDate(value),
-      ),
-    "Use a real calendar date.",
-  )
-  .refine(
-    ({ tz }) => tz === undefined || validZone(tz),
-    "Use an IANA time zone such as Europe/Copenhagen.",
-  )
-  .refine(
-    ({ since, until }) => !since || !until || since <= until,
-    "since is after until.",
-  )
-  .refine(
-    ({ since, until }) =>
-      !since ||
-      !until ||
-      (Date.parse(`${until}T00:00:00Z`) - Date.parse(`${since}T00:00:00Z`)) /
-        DAY <
-        PERIOD_MAX_DAYS,
-    `A period is at most ${String(PERIOD_MAX_DAYS)} days.`,
-  );
+function distance(left: string, right: string): number {
+  let row = Array.from({ length: right.length + 1 }, (_, index) => index);
+  for (let i = 1; i <= left.length; i += 1) {
+    const next = [i];
+    for (let j = 1; j <= right.length; j += 1)
+      next[j] = Math.min(
+        (next[j - 1] ?? 0) + 1,
+        (row[j] ?? 0) + 1,
+        (row[j - 1] ?? 0) + (left[i - 1] === right[j - 1] ? 0 : 1),
+      );
+    row = next;
+  }
+  return row[right.length] ?? 0;
+}
+
+/** The nearest IANA zone to a mistyped one, or UTC when none is close. */
+export function nearestZone(zone: string): string {
+  const wanted = zone.toLowerCase();
+  let best = "UTC";
+  let bestDistance = Math.max(3, Math.floor(wanted.length / 4));
+  for (const candidate of zoneNames()) {
+    const apart = distance(wanted, candidate.toLowerCase());
+    if (apart < bestDistance) {
+      best = candidate;
+      bestDistance = apart;
+    }
+  }
+  return best;
+}
+
+/**
+ * The query of the sources read; no field at all means today. The shape is
+ * checked here; what a period may span is `periodRefusal`, which says which
+ * field to change and a value that passes.
+ */
+export const sourcesPeriodQuery = z.strictObject({
+  since: date.optional(),
+  until: date.optional(),
+  day: date.optional(),
+  tz: z.string().min(1).max(64).optional(),
+});
 export type SourcesPeriodQuery = z.infer<typeof sourcesPeriodQuery>;
 
 export type PeriodDay = { date: string; start: number; end: number };
@@ -112,7 +129,7 @@ export function dayStart(value: string, tz: string): number {
   return guess;
 }
 
-const addDays = (value: string, days: number) =>
+export const addDays = (value: string, days: number) =>
   new Date(Date.parse(`${value}T00:00:00Z`) + days * DAY)
     .toISOString()
     .slice(0, 10);
@@ -124,6 +141,85 @@ export const localDate = (instant: number, tz: string) =>
     month: "2-digit",
     day: "2-digit",
   }).format(new Date(instant));
+
+export type PeriodRefusal = {
+  field: string;
+  value: string;
+  rule: string;
+  suggestion: string;
+};
+
+/** Why a period is refused, with a value that passes; null when it is fine. */
+export function periodRefusal(
+  query: SourcesPeriodQuery,
+  now: number,
+): PeriodRefusal | null {
+  const { day, since, until } = query;
+  if (day && (since || until))
+    return {
+      field: "day",
+      value: day,
+      rule: "Use day, or since and until, not both.",
+      suggestion: `Send day=${day} alone, or since and until without day.`,
+    };
+  if (until && !since)
+    return {
+      field: "until",
+      value: until,
+      rule: "Give since with until.",
+      suggestion: `Send since=${until}&until=${until} for that one day.`,
+    };
+  for (const [field, value] of [
+    ["day", day],
+    ["since", since],
+    ["until", until],
+  ] as const)
+    if (value !== undefined && !validDate(value))
+      return {
+        field,
+        value,
+        rule: "Use a real calendar date.",
+        suggestion: `Write ${field} as YYYY-MM-DD, such as ${localDate(now, "UTC")}.`,
+      };
+  const { tz } = query;
+  if (tz !== undefined && !validZone(tz))
+    return {
+      field: "tz",
+      value: tz,
+      rule: "Use an IANA time zone such as Europe/Copenhagen.",
+      suggestion: `Send tz=${nearestZone(tz)}.`,
+    };
+  const zone = tz ?? "UTC";
+  const first = day ?? since;
+  const last = day ?? until ?? first;
+  if (first && last && first > last)
+    return {
+      field: "since",
+      value: first,
+      rule: "since is after until.",
+      suggestion: `Send since=${last} and until=${first}.`,
+    };
+  const earliest = addDays(localDate(now, zone), -PERIOD_MAX_BACK_DAYS);
+  if (first && first < earliest)
+    return {
+      field: day ? "day" : "since",
+      value: first,
+      rule: `A period starts at most ${String(PERIOD_MAX_BACK_DAYS)} days back.`,
+      suggestion: `Start on ${earliest} or later.`,
+    };
+  if (
+    first &&
+    last &&
+    (Date.parse(last) - Date.parse(first)) / DAY >= PERIOD_MAX_DAYS
+  )
+    return {
+      field: "until",
+      value: last,
+      rule: `A period is at most ${String(PERIOD_MAX_DAYS)} days.`,
+      suggestion: `Send until=${addDays(first, PERIOD_MAX_DAYS - 1)} or earlier.`,
+    };
+  return null;
+}
 
 export function resolvePeriod(query: SourcesPeriodQuery, now: number): Period {
   const tz = query.tz ?? "UTC";
@@ -223,12 +319,51 @@ function dayWords(cron: string): string {
   return "On the days the schedule names";
 }
 
-/** "Every day at 02:00 UTC": the cadence of one schedule in plain words. */
-export function describeSchedule(schedule: Schedule): string {
+/** The wall clock and zone name of a UTC minute of the day, on the day `now` falls in. */
+function localClock(minute: number, tz: string, now: number) {
+  const instant = Math.floor(now / DAY) * DAY + minute * MINUTE;
+  const parts = new Intl.DateTimeFormat("en-GB", {
+    timeZone: tz,
+    hourCycle: "h23",
+    hour: "2-digit",
+    minute: "2-digit",
+    timeZoneName: "short",
+    day: "numeric",
+  }).formatToParts(new Date(instant));
+  const part = (type: string) =>
+    parts.find((entry) => entry.type === type)?.value ?? "";
+  return {
+    clock: `${part("hour")}:${part("minute")}`,
+    zone: part("timeZoneName"),
+    day: Number(part("day")),
+    utcDay: new Date(instant).getUTCDate(),
+  };
+}
+
+/**
+ * "Every day at 03:00 CET (02:00 UTC)": one schedule's cadence in plain words,
+ * in the reader's time first and UTC second. A cadence of whole gaps ("every 6
+ * hours") needs no zone.
+ */
+export function describeSchedule(
+  schedule: Schedule,
+  tz = "UTC",
+  now = Date.now(),
+): string {
   const minutes = schedule.daily_minutes;
   if (!minutes?.length) return `On the schedule ${schedule.cron}`;
   const days = dayWords(schedule.cron);
-  if (minutes.length === 1) return `${days} at ${clock(minutes[0] ?? 0)} UTC`;
+  const at = (listed: number[], more: boolean) => {
+    const local = listed.map((minute) => localClock(minute, tz, now));
+    const utc = listed.map(clock).join(", ");
+    const tail = more ? ", and more" : "";
+    const first = local[0];
+    if (tz === "UTC" || !first)
+      return `${local.map((entry) => entry.clock).join(", ")}${tail} UTC`;
+    const shifted = local.some((entry) => entry.day !== entry.utcDay);
+    return `${local.map((entry) => entry.clock).join(", ")}${tail} ${first.zone} (${utc}${tail} UTC)${shifted ? ", on the UTC days" : ""}`;
+  };
+  if (minutes.length === 1) return `${days} at ${at([minutes[0] ?? 0], false)}`;
   const gap = (minutes[1] ?? 0) - (minutes[0] ?? 0);
   const even =
     gap > 0 &&
@@ -250,28 +385,29 @@ export function describeSchedule(schedule: Schedule): string {
               : `Every ${String(gap)} minutes`;
     const from =
       gap >= 60 && (minutes[0] ?? 0) !== 0
-        ? ` from ${clock(minutes[0] ?? 0)} UTC`
+        ? ` from ${at([minutes[0] ?? 0], false)}`
         : "";
     return days === "Every day"
       ? every + from
       : `${days}, ${every.toLowerCase()}${from}`;
   }
-  const listed = minutes.slice(0, 4).map(clock).join(", ");
-  return `${days} at ${listed}${minutes.length > 4 ? ", and more" : ""} UTC`;
+  return `${days} at ${at(minutes.slice(0, 4), minutes.length > 4)}`;
 }
 
 export type Freshness = {
-  state: "fresh" | "late" | "never" | "unscheduled";
+  state: "fresh" | "late" | "never" | "unscheduled" | "failed";
   last_success_at: string | null;
   age_seconds: number | null;
   /** The planned load the newest good load should have reached. */
   expected_after: string | null;
   /** How long after a planned load a pipeline may stay behind. */
   grace_seconds: number | null;
+  /** The run whose load of this pipeline failed last, while that is its latest. */
+  failed_run_id: string | null;
 };
 
 /** The wait after a planned load before a pipeline counts as behind. */
-function graceFor(schedules: Schedule[], planned: number): number {
+export function graceFor(schedules: Schedule[], planned: number): number {
   const loads = schedules.filter((schedule) => loadsPipelines(schedule.job));
   const times = loads
     .flatMap((schedule) =>
@@ -292,49 +428,41 @@ export function freshnessOf(
   schedules: Schedule[] | undefined,
   lastSuccess: string | null,
   now: number,
+  latest: { status: string; run_id: string } | null = null,
 ): Freshness {
   const age =
     lastSuccess === null
       ? null
       : Math.max(0, Math.round((now - Date.parse(lastSuccess)) / 1000));
-  const none = { expected_after: null, grace_seconds: null };
-  if (lastSuccess === null)
-    return {
-      state: "never",
-      last_success_at: null,
-      age_seconds: null,
-      ...none,
-    };
+  const base = {
+    last_success_at: lastSuccess,
+    age_seconds: age,
+    expected_after: null,
+    grace_seconds: null,
+    failed_run_id: null,
+  };
+  // A load that failed is the news, whatever the schedule says: Late is for a
+  // pipeline nothing loaded.
+  if (latest?.status === "failed")
+    return { ...base, state: "failed", failed_run_id: latest.run_id };
+  if (lastSuccess === null) return { ...base, state: "never" };
   const loads = (schedules ?? []).filter(
     (schedule) => !schedule.example && loadsPipelines(schedule.job),
   );
-  if (!loads.length)
-    return {
-      state: "unscheduled",
-      last_success_at: lastSuccess,
-      age_seconds: age,
-      ...none,
-    };
-  const latest = Math.max(
+  if (!loads.length) return { ...base, state: "unscheduled" };
+  const newest = Math.max(
     ...loads.flatMap((schedule) =>
       plannedIn(schedule, now - LOOKBACK_DAYS * DAY, now + 1),
     ),
     Number.NEGATIVE_INFINITY,
   );
-  if (!Number.isFinite(latest))
-    return {
-      state: "fresh",
-      last_success_at: lastSuccess,
-      age_seconds: age,
-      ...none,
-    };
-  const grace = graceFor(loads, latest);
-  const late = now > latest + grace && Date.parse(lastSuccess) < latest;
+  if (!Number.isFinite(newest)) return { ...base, state: "fresh" };
+  const grace = graceFor(loads, newest);
+  const late = now > newest + grace && Date.parse(lastSuccess) < newest;
   return {
+    ...base,
     state: late ? "late" : "fresh",
-    last_success_at: lastSuccess,
-    age_seconds: age,
-    expected_after: new Date(latest).toISOString(),
+    expected_after: new Date(newest).toISOString(),
     grace_seconds: Math.round(grace / 1000),
   };
 }
@@ -362,8 +490,9 @@ export type DayCounts = {
 
 /**
  * Per day: what ran and what was planned. A planned load is missed when no
- * scheduled run of its job started within MISSED_AFTER_MS of it, once that
- * long has passed.
+ * scheduled run of its job has started for it (from two minutes before it
+ * until the next planned time, at most two hours), once the same grace that
+ * makes a pipeline Late has passed.
  */
 export function dayCounts(
   period: Period,
@@ -372,7 +501,7 @@ export function dayCounts(
   now: number,
 ): {
   days: DayCounts[];
-  planned: { at: string; job: string; missed: boolean }[];
+  planned: { at: string; job: string; missed: boolean; ran: boolean }[];
 } {
   const loads = schedules.filter(
     (schedule) => !schedule.example && loadsPipelines(schedule.job),
@@ -386,17 +515,25 @@ export function dayCounts(
     )
     .sort((left, right) => left.at - right.at);
   const used = new Set<LeanRun>();
-  const checked = planned.map((entry) => {
+  const checked = planned.map((entry, index) => {
+    // A run belongs to this planned time until the next one, at most two
+    // hours on; a run that starts a little late is still this run.
+    const next = planned[index + 1]?.at ?? Number.POSITIVE_INFINITY;
+    const until = Math.min(next, entry.at + LATEST_MATCH_MS);
     const run = runs.find(
       (candidate) =>
         !used.has(candidate) &&
         candidate.trigger === "schedule" &&
         candidate.job === entry.job &&
-        candidate.started_at >= entry.at - 2 * MINUTE &&
-        candidate.started_at < entry.at + MISSED_AFTER_MS,
+        candidate.started_at >= entry.at - EARLY_MS &&
+        candidate.started_at < until,
     );
     if (run) used.add(run);
-    return { ...entry, missed: !run && now >= entry.at + MISSED_AFTER_MS };
+    return {
+      ...entry,
+      ran: Boolean(run),
+      missed: !run && now >= entry.at + graceFor(loads, entry.at),
+    };
   });
   const days = period.days.map((day) => {
     const inDay = runs.filter(
@@ -428,6 +565,7 @@ export function dayCounts(
       at: new Date(entry.at).toISOString(),
       job: entry.job,
       missed: entry.missed,
+      ran: entry.ran,
     })),
   };
 }

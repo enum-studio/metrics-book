@@ -705,13 +705,15 @@ Remote reads are `mb search`, `mb metric`, `mb dataset`, `mb term`,
 stay in git. Returned links and definition HTML are inert data.
 
 `mb source list --json` shows dlt sources, raw tables and load history for
-this credential. Add `--day 2026-12-17`, or `--since` and `--until` (at most
-93 days), with `--tz Europe/Copenhagen`, to read one period; the default is
-today. Each source then carries its schedule in words, every run in the period
-with its trigger (`schedule`, `manual` or `deploy`) and its load, transform and
-publish stages, per-day counts with planned loads that did not happen, and
-`freshness`: whether its newest good load is behind the schedule. A project
-with no `schedules` in `stack.yml` has runs only when a person starts them.
+this credential. Add `--day 2026-12-17` (at most 400 days back), or `--since`
+and `--until` (at most 31 days), with `--tz Europe/Copenhagen`, to read one
+period; the default is today. Each source then carries its schedule in words,
+per-day counts with planned loads that did not happen, and `freshness`: `failed`
+when its latest load failed, `late` when nothing loaded since the schedule asked.
+One day also lists every run with its trigger (`schedule`, `manual` or `deploy`)
+and its load, transform and publish stages; a run with `loaded: false` loaded no
+source and `partial: true` built only some models. A project with no `schedules`
+in `stack.yml` has runs only when a person starts them.
 `mb source preview SCHEMA.TABLE --json` reads a cached
 preview from a table with an approved sample. In a synthetic demo,
 `mb source profile SCHEMA.TABLE --json` reads its saved column statistics.

@@ -1,6 +1,6 @@
 import { Link, useNavigate } from "@tanstack/react-router";
 import type { SourcesState } from "../../url-state";
-import { dateIn, readerZone, zoneName } from "./period";
+import { dateIn, readerZone, shiftDate, zoneName } from "./period";
 
 const CHOICES = [
   { label: "Today", search: {} },
@@ -47,6 +47,7 @@ export function PeriodControl({
         <input
           type="date"
           className="field"
+          min={shiftDate(dateIn(now, zone), -400)}
           max={dateIn(now, zone)}
           value={state.period === "day" ? (state.day ?? "") : ""}
           onChange={(event) => {

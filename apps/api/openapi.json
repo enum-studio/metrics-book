@@ -20730,9 +20730,12 @@
                                     },
                                     "missed": {
                                       "type": "boolean"
+                                    },
+                                    "ran": {
+                                      "type": "boolean"
                                     }
                                   },
-                                  "required": ["at", "job", "missed"],
+                                  "required": ["at", "job", "missed", "ran"],
                                   "type": "object"
                                 },
                                 "type": "array"
@@ -20763,6 +20766,12 @@
                                     },
                                     "job": {
                                       "type": "string"
+                                    },
+                                    "loaded": {
+                                      "type": "boolean"
+                                    },
+                                    "partial": {
+                                      "type": "boolean"
                                     },
                                     "rows_loaded": {
                                       "minimum": 0,
@@ -20825,6 +20834,8 @@
                                     "finished_at",
                                     "duration_ms",
                                     "rows_loaded",
+                                    "loaded",
+                                    "partial",
                                     "stages"
                                   ],
                                   "type": "object"
@@ -20836,6 +20847,9 @@
                               },
                               "skipped": {
                                 "type": "number"
+                              },
+                              "without_load": {
+                                "type": "number"
                               }
                             },
                             "required": [
@@ -20844,6 +20858,7 @@
                               "days",
                               "planned",
                               "run_count",
+                              "without_load",
                               "passed",
                               "failed",
                               "skipped",
@@ -20876,6 +20891,18 @@
                               "expected_after": {
                                 "type": ["string", "null"]
                               },
+                              "failed_run_id": {
+                                "anyOf": [
+                                  {
+                                    "format": "uuid",
+                                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                                    "type": "string"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
                               "grace_seconds": {
                                 "type": ["number", "null"]
                               },
@@ -20887,7 +20914,8 @@
                                   "fresh",
                                   "late",
                                   "never",
-                                  "unscheduled"
+                                  "unscheduled",
+                                  "failed"
                                 ],
                                 "type": "string"
                               }
@@ -20897,7 +20925,8 @@
                               "last_success_at",
                               "age_seconds",
                               "expected_after",
-                              "grace_seconds"
+                              "grace_seconds",
+                              "failed_run_id"
                             ],
                             "type": "object"
                           },

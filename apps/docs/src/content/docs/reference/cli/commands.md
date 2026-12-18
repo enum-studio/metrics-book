@@ -5495,9 +5495,9 @@ mb source list [OPTIONS]
 
 - `--url VALUE`: Deployment origin; overrides MB_URL and the saved login.
 - `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
-- `--day VALUE`: One calendar day (YYYY-MM-DD) in --tz. Default: today.
+- `--day VALUE`: One calendar day (YYYY-MM-DD) in --tz, at most 400 days back. Default: today.
 - `--since VALUE`: First day of a period (YYYY-MM-DD), with --until.
-- `--until VALUE`: Last day of a period (YYYY-MM-DD), at most 93 days.
+- `--until VALUE`: Last day of a period (YYYY-MM-DD), at most 31 days.
 - `--tz VALUE`: IANA time zone the days are in. Default: UTC.
 
 **Example**

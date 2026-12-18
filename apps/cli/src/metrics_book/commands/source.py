@@ -18,7 +18,10 @@ def list_sources(
     json_output: JsonOption = False,
     day: Annotated[
         str | None,
-        typer.Option(help="One calendar day (YYYY-MM-DD) in --tz. Default: today."),
+        typer.Option(
+            help="One calendar day (YYYY-MM-DD) in --tz, at most 400 days back. "
+            "Default: today."
+        ),
     ] = None,
     since: Annotated[
         str | None,
@@ -26,7 +29,7 @@ def list_sources(
     ] = None,
     until: Annotated[
         str | None,
-        typer.Option(help="Last day of a period (YYYY-MM-DD), at most 93 days."),
+        typer.Option(help="Last day of a period (YYYY-MM-DD), at most 31 days."),
     ] = None,
     tz: Annotated[
         str | None,
@@ -35,11 +38,15 @@ def list_sources(
 ) -> None:
     """List visible dlt sources, resources, raw tables and what ran.
 
-    Each source carries its schedule in words (`refresh_schedules`), the runs
-    in the period with their stages and trigger, per-day counts including
-    planned loads that did not happen (`activity`), and whether its newest
-    good load is behind the schedule (`freshness`). With no period it reads
-    today. A run started by hand has trigger `manual`.
+    Each source carries its schedule in words (`refresh_schedules`, in --tz
+    first and UTC second), per-day counts including planned loads that did not
+    happen (`activity.days`), and `freshness`: `failed` when its latest load
+    failed, `late` when nothing loaded since the schedule asked, else `fresh`.
+    The runs themselves (`activity.runs`, with trigger, stages, `loaded` and
+    `partial`) come back for one day only. A run started by hand has trigger
+    `manual`; one with `loaded: false` loaded no source. With no period it
+    reads today. A bad period is refused with the field and a value that
+    passes.
 
     Example: mb source list --day 2026-12-17 --tz Europe/Copenhagen --json
     """

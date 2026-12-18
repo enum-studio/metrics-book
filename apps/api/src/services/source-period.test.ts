@@ -3,6 +3,8 @@ import {
   dayCounts,
   describeSchedule,
   freshnessOf,
+  nearestZone,
+  periodRefusal,
   plannedIn,
   resolvePeriod,
   sourcesPeriodQuery,
@@ -42,17 +44,79 @@ describe("period", () => {
     expect(range.days).toHaveLength(7);
   });
 
-  it("refuses what cannot be a period", () => {
-    const refused = (query: object) =>
-      sourcesPeriodQuery.safeParse(query).success;
-    expect(refused({ day: "2026-12-17" })).toBe(true);
-    expect(refused({ day: "2026-12-17", since: "2026-12-01" })).toBe(false);
-    expect(refused({ until: "2026-12-17" })).toBe(false);
-    expect(refused({ day: "2026-02-31" })).toBe(false);
-    expect(refused({ since: "2026-12-18", until: "2026-12-17" })).toBe(false);
-    expect(refused({ since: "2026-01-01", until: "2026-12-17" })).toBe(false);
-    expect(refused({ tz: "Mars/Olympus" })).toBe(false);
-    expect(refused({ tz: "Europe/Copenhagen" })).toBe(true);
+  it("refuses what cannot be a period, and says what passes", () => {
+    const now = at("2026-12-18T12:00:00Z");
+    const refusal = (query: object) =>
+      periodRefusal(sourcesPeriodQuery.parse(query), now);
+    expect(refusal({ day: "2026-12-17" })).toBeNull();
+    expect(refusal({ tz: "Europe/Copenhagen" })).toBeNull();
+    expect(refusal({ since: "2026-11-18", until: "2026-12-18" })).toBeNull();
+    expect(refusal({ day: "2026-12-17", since: "2026-12-01" })).toMatchObject({
+      field: "day",
+      suggestion: "Send day=2026-12-17 alone, or since and until without day.",
+    });
+    expect(refusal({ until: "2026-12-17" })).toMatchObject({ field: "until" });
+    expect(refusal({ day: "2026-02-31" })).toMatchObject({
+      field: "day",
+      rule: "Use a real calendar date.",
+    });
+    expect(refusal({ since: "2026-12-18", until: "2026-12-17" })).toMatchObject(
+      {
+        field: "since",
+        suggestion: "Send since=2026-12-17 and until=2026-12-18.",
+      },
+    );
+    // At most 31 days: 18 November to 18 December is 31 days; one more is refused.
+    expect(refusal({ since: "2026-11-17", until: "2026-12-18" })).toMatchObject(
+      {
+        field: "until",
+        suggestion: "Send until=2026-12-17 or earlier.",
+      },
+    );
+    // At most 400 days back.
+    expect(refusal({ day: "2025-11-01" })).toMatchObject({
+      field: "day",
+      suggestion: "Start on 2025-11-13 or later.",
+    });
+    expect(refusal({ day: "2025-11-13" })).toBeNull();
+  });
+
+  it("validates the zone against the runtime's list and names the nearest", () => {
+    const now = at("2026-12-18T12:00:00Z");
+    const refusal = (tz: string) => periodRefusal({ tz }, now);
+    expect(refusal("UTC")).toBeNull();
+    expect(refusal("America/Los_Angeles")).toBeNull();
+    expect(refusal("Europe/Copenhagn")).toMatchObject({
+      field: "tz",
+      value: "Europe/Copenhagn",
+      suggestion: "Send tz=Europe/Copenhagen.",
+    });
+    expect(refusal("Mars/Olympus")).toMatchObject({
+      suggestion: "Send tz=UTC.",
+    });
+    // A value that could reach SQL is a bad name, never an interpolation.
+    expect(refusal("UTC'; select 1;--")).toMatchObject({ field: "tz" });
+    expect(refusal("+05:00")).toMatchObject({ field: "tz" });
+    expect(nearestZone("europe/copenhagen")).toBe("Europe/Copenhagen");
+  });
+
+  it("starts the day at the zone's midnight across the clock change", () => {
+    const now = at("2027-03-29T12:00:00Z");
+    const days = resolvePeriod(
+      { since: "2027-03-27", until: "2027-03-29", tz: "Europe/Copenhagen" },
+      now,
+    ).days;
+    expect(days.map((day) => (day.end - day.start) / 3_600_000)).toEqual([
+      24, 23, 24,
+    ]);
+    expect(new Date(days[2]?.start ?? 0).toISOString()).toBe(
+      "2027-03-28T22:00:00.000Z",
+    );
+    const autumn = resolvePeriod(
+      { day: "2026-10-25", tz: "Europe/Copenhagen" },
+      now,
+    );
+    expect((autumn.until - autumn.since) / 3_600_000).toBe(25);
   });
 });
 
@@ -84,6 +148,35 @@ describe("schedule words", () => {
     expect(describeSchedule(daily("0 2,9,15 * * *", [120, 540, 900]))).toBe(
       "Every day at 02:00, 09:00, 15:00 UTC",
     );
+  });
+  it("names the reader's time first and UTC second", () => {
+    const winter = at("2026-12-18T12:00:00Z");
+    const summer = at("2026-07-18T12:00:00Z");
+    expect(
+      describeSchedule(daily("0 2 * * *", [120]), "Europe/Copenhagen", winter),
+    ).toBe("Every day at 03:00 CET (02:00 UTC)");
+    expect(
+      describeSchedule(daily("0 2 * * *", [120]), "Europe/Copenhagen", summer),
+    ).toBe("Every day at 04:00 CEST (02:00 UTC)");
+    expect(
+      describeSchedule(daily("0 6 * * 1", [360]), "Asia/Tokyo", winter),
+    ).toBe("Every Monday at 15:00 GMT+9 (06:00 UTC)");
+    // A cadence of whole gaps needs no zone.
+    expect(
+      describeSchedule(
+        daily("0 */6 * * *", [0, 360, 720, 1080]),
+        "Europe/Copenhagen",
+        winter,
+      ),
+    ).toBe("Every 6 hours");
+    // Past midnight in the reader's zone, the weekday is still the UTC one.
+    expect(
+      describeSchedule(
+        daily("30 23 * * 1-5", [1410]),
+        "Europe/Copenhagen",
+        winter,
+      ),
+    ).toBe("On weekdays at 00:30 CET (23:30 UTC), on the UTC days");
   });
 });
 
@@ -130,6 +223,29 @@ describe("freshness", () => {
         "2026-12-17T02:10:00.000Z",
         at("2026-12-18T03:00:00Z"),
       ).state,
+    ).toBe("fresh");
+  });
+  it("says failed, not late, when the latest load failed", () => {
+    const id = "11111111-1111-4111-8111-111111111111";
+    expect(
+      freshnessOf(schedules, "2026-12-17T02:10:00.000Z", now, {
+        status: "failed",
+        run_id: id,
+      }),
+    ).toMatchObject({
+      state: "failed",
+      failed_run_id: id,
+      last_success_at: "2026-12-17T02:10:00.000Z",
+    });
+    expect(
+      freshnessOf([], null, now, { status: "failed", run_id: id }).state,
+    ).toBe("failed");
+    // A later success leaves nothing to report but the schedule.
+    expect(
+      freshnessOf(schedules, "2026-12-18T02:10:00.000Z", now, {
+        status: "passed",
+        run_id: id,
+      }).state,
     ).toBe("fresh");
   });
   it("never calls an unscheduled project late", () => {
@@ -200,9 +316,36 @@ describe("day counts", () => {
     });
     expect(planned.map((entry) => entry.missed)).toEqual([false, true]);
   });
+  it("does not mark a planned load missed when its run starts a little late", () => {
+    const now = at("2026-12-18T12:00:00Z");
+    const period = resolvePeriod({ day: "2026-12-18" }, now);
+    const run = (started: string) => ({
+      job: "chain",
+      trigger: "schedule",
+      started_at: at(started),
+      status: "passed",
+      rows: 1,
+    });
+    const schedule = [daily("0 2 * * *", [120])];
+    for (const started of [
+      "2026-12-18T02:02:00Z",
+      "2026-12-18T01:59:00Z",
+      "2026-12-18T03:10:00Z",
+    ])
+      expect(
+        dayCounts(period, [run(started)], schedule, now).days[0],
+      ).toMatchObject({ planned: 1, missed: 0 });
+    // Not yet past its grace: nothing is missed that may still start.
+    expect(
+      dayCounts(period, [], schedule, at("2026-12-18T02:10:00Z")).days[0],
+    ).toMatchObject({ missed: 0 });
+    expect(dayCounts(period, [], schedule, now).days[0]).toMatchObject({
+      missed: 1,
+    });
+  });
   it("lists no planned instants for a long period", () => {
     const period = resolvePeriod(
-      { since: "2026-12-01", until: "2026-12-18" },
+      { since: "2026-11-20", until: "2026-12-18" },
       at("2026-12-18T12:00:00Z"),
     );
     expect(

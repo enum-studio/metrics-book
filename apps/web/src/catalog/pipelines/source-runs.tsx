@@ -31,7 +31,6 @@ type PeriodRun = Activity["runs"][number];
 type Schedule = NonNullable<Source["refresh_schedules"]>[number];
 type Day = NonNullable<Sources["period"]>["days"][number];
 
-const MINUTE = 60_000;
 const STAGE_TITLE = {
   load: "Load",
   transform: "Transform",
@@ -66,15 +65,22 @@ function distinctSchedules(sources: readonly Source[]): Schedule[] {
   return [...seen.values()];
 }
 
-/** The time of a once-a-day schedule in the reader's zone, when it differs. */
-function readerEquivalent(schedule: Schedule, now: number, zone: string) {
-  const minutes = schedule.daily_minutes;
-  if (minutes?.length !== 1) return null;
-  const midnight = Math.floor(now / 86_400_000) * 86_400_000;
-  const at = midnight + (minutes[0] ?? 0) * MINUTE;
-  const local = clockIn(at, zone);
-  const utc = clockIn(at, "UTC");
-  return local === utc ? null : `${local} ${zoneName(zone, at)}`;
+/** What a job does, without naming a pipeline it does not load. */
+function jobWords(schedule: Schedule, pipelines: number): string {
+  const stages = (schedule.stages ?? []).map((stage) => stage);
+  const loads =
+    schedule.loads_pipelines === false
+      ? ""
+      : ` · loads ${pipelines === 1 ? "this pipeline" : `all ${String(pipelines)} pipelines`}`;
+  if (schedule.loads_pipelines === false)
+    return stages.length === 1 && stages[0] === "publish"
+      ? "Publishes the built models"
+      : "Rebuilds the models from the rows already loaded";
+  return `${stages
+    .map((stage) => STAGE_TITLE[stage])
+    .join(", then ")
+    .toLowerCase()
+    .replace(/^./u, (first) => first.toUpperCase())}${loads}`;
 }
 
 function ScheduleStrip({
@@ -98,35 +104,20 @@ function ScheduleStrip({
   return (
     <div className="mb-3 grid gap-1">
       <ul className="grid gap-1">
-        {schedules.map((schedule) => {
-          const local = readerEquivalent(schedule, now, zone);
-          return (
-            <li
-              key={`${schedule.job}:${schedule.cron}`}
-              className="flex flex-wrap items-baseline gap-x-2 text-ink-secondary"
-            >
-              <span className="font-medium text-ink">
-                {schedule.example && "Example: "}
-                {schedule.summary ?? schedule.cron}
-              </span>
-              {local && <span className="text-ink-muted">({local})</span>}
-              <span className="text-ink-muted">
-                {(schedule.stages ?? [])
-                  .map((stage) => STAGE_TITLE[stage])
-                  .join(", then ")
-                  .toLowerCase()}
-                {" · "}
-                {schedule.loads_pipelines === false
-                  ? "loads no pipeline"
-                  : `loads ${
-                      defined.length === 1
-                        ? "this pipeline"
-                        : `all ${String(defined.length)} pipelines`
-                    }`}
-              </span>
-            </li>
-          );
-        })}
+        {schedules.map((schedule) => (
+          <li
+            key={`${schedule.job}:${schedule.cron}`}
+            className="flex flex-wrap items-baseline gap-x-2 text-ink-secondary"
+          >
+            <span className="font-medium text-ink">
+              {schedule.example && "Example: "}
+              {schedule.summary ?? schedule.cron}
+            </span>
+            <span className="text-ink-muted">
+              {jobWords(schedule, defined.length)}
+            </span>
+          </li>
+        ))}
       </ul>
       {upcoming && (
         <p className="text-meta text-ink-muted">
@@ -169,6 +160,15 @@ function StateLegend({ days }: { days: boolean }) {
         <span className="inline-flex items-center gap-2">
           <span className="refresh-key refresh-run-manual" aria-hidden="true" />
           Started by hand
+        </span>
+      )}
+      {!days && (
+        <span className="inline-flex items-center gap-2">
+          <span
+            className="refresh-key refresh-run-partial"
+            aria-hidden="true"
+          />
+          Only some models
         </span>
       )}
     </p>
@@ -223,16 +223,9 @@ function DayTrack({
       Date.parse(run.started_at) >= start &&
       Date.parse(run.started_at) < start + span,
   );
-  const scheduled = runs
-    .filter((run) => run.trigger === "schedule")
-    .map((run) => Date.parse(run.started_at));
   const planned = activity.planned.filter((entry) => {
     const at = Date.parse(entry.at);
-    if (entry.missed) return true;
-    if (at > now) return true;
-    return !scheduled.some(
-      (ran) => ran >= at - 2 * MINUTE && ran < at + 30 * MINUTE,
-    );
+    return entry.missed || at > now || !entry.ran;
   });
   const upcoming = planned.find((entry) => Date.parse(entry.at) > now);
   const failed = runs.filter((run) => run.status === "failed").length;
@@ -268,7 +261,9 @@ function DayTrack({
         const begin = Date.parse(run.started_at);
         const width = Math.max(0.6, percent(runEnd(run)) - percent(begin));
         const stages = [
-          { stage: "load", status: run.status, ms: run.duration_ms ?? 0 },
+          ...(run.loaded
+            ? [{ stage: "load", status: run.status, ms: run.duration_ms ?? 0 }]
+            : []),
           ...run.stages.map((entry) => ({
             stage: entry.stage,
             status: entry.status,
@@ -281,13 +276,16 @@ function DayTrack({
           run.status === "failed" && "refresh-run-failed",
           run.status === "skipped" && "refresh-run-skipped",
           run.trigger === "manual" && "refresh-run-manual",
+          run.partial && "refresh-run-partial",
         ]
           .filter(Boolean)
           .join(" ");
         const title = `${clockIn(begin, zone)} (${utcClock(begin)}) · ${stages
           .filter((entry) => entry.ms > 0 || entry.stage === "load")
           .map((entry) => STAGE_TITLE[entry.stage as "load"].toLowerCase())
-          .join(", then ")} · ${triggerWords(run.trigger)} · ${
+          .join(", then ")} · ${triggerWords(run.trigger)}${
+          run.partial ? " · only some models" : ""
+        }${run.loaded ? "" : " · loaded nothing"} · ${
           run.status === "passed" ? "Succeeded" : readable(run.status)
         }`;
         const body = stages.map((entry) => (
@@ -335,6 +333,7 @@ type RunGroup = {
   started_at: string;
   took: number;
   stages: Set<string>;
+  partial: boolean;
   outcomes: { source: Source; status: string }[];
 };
 
@@ -352,10 +351,12 @@ function groupRuns(sources: readonly Source[], day: Day): RunGroup[] {
         started_at: run.started_at,
         took: 0,
         stages: new Set<string>(),
+        partial: false,
         outcomes: [],
       };
       group.took = Math.max(group.took, runEnd(run) - at);
-      group.stages.add("load");
+      if (run.loaded) group.stages.add("load");
+      if (run.partial) group.partial = true;
       for (const stage of run.stages) group.stages.add(stage.stage);
       group.outcomes.push({ source, status: run.status });
       groups.set(run.run_id, group);
@@ -417,7 +418,8 @@ function RunList({
                   .map((stage) => STAGE_TITLE[stage])
                   .join(", then ")
                   .toLowerCase()
-                  .replace(/^./u, (first) => first.toUpperCase()),
+                  .replace(/^./u, (first) => first.toUpperCase())
+                  .concat(run.partial ? " (some models)" : ""),
                 triggerWords(run.trigger),
                 run.took > 0 ? lengthWords(run.took) : "Under a second",
                 <span

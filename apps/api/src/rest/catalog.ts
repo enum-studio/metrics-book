@@ -13,7 +13,10 @@ import {
   reverseEtlCatalog,
   sourceCatalog,
 } from "../services/pipeline-catalog.js";
-import { sourcesPeriodQuery } from "../services/source-period.js";
+import {
+  periodRefusal,
+  sourcesPeriodQuery,
+} from "../services/source-period.js";
 import { catalogTree } from "../services/catalog-tree.js";
 import {
   modelFolderAnswer,
@@ -43,6 +46,7 @@ import {
   searchInput,
   validate,
   callers,
+  invalidInput,
 } from "./validation.js";
 // Who may call these: any credential the resource takes
 callers(
@@ -160,14 +164,19 @@ export function catalogRoutes(
     describe("list_catalog_sources", "List data sources", sourceCatalog),
     validate("query", sourcesPeriodQuery),
     (c) =>
-      answer(c, async () =>
-        c.json(
-          await catalog.catalogSources(
-            c.get("principal"),
-            c.req.valid("query"),
-          ),
-        ),
-      ),
+      answer(c, async () => {
+        const query = c.req.valid("query");
+        const refused = periodRefusal(query, Date.now());
+        if (refused)
+          return invalidInput(
+            c,
+            refused.field,
+            refused.value,
+            refused.rule,
+            refused.suggestion,
+          );
+        return c.json(await catalog.catalogSources(c.get("principal"), query));
+      }),
   );
   routes.get(
     "/catalog/syncs",
