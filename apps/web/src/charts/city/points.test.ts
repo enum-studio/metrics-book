@@ -55,14 +55,15 @@ it("never gives more numbers than the map can hold", () => {
   expect(pilledPoints(points, false, VIEW, wide)?.size).toBe(MOST_PILLS);
 });
 
-it("weighs each heat place against the heaviest, and one without a number at none", () => {
+it("weighs each heat place against the heaviest, and leaves out one without a number", () => {
   const data = heatFeatures([
     point(1, 1, 100),
-    point(2, 2, 25),
     { ...point(3, 3, 0), value: null },
+    point(2, 2, 25),
+    point(4, 4, 0),
   ]);
   expect(data.features.map(({ properties }) => properties.weight)).toEqual([
-    1, 0.5, 0,
+    1, 0.5,
   ]);
   expect(data.features[1]?.geometry.coordinates).toEqual([2, 5]);
   // Gathered a few px apart as the heatmap view's points are.

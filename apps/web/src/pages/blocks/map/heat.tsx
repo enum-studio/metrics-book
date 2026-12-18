@@ -76,12 +76,17 @@ export function useHeatLayer({
     enabled: on,
     placeholderData: keepPreviousData,
   });
-  if (heat === null || drawn) return null;
   const { data, error, isPlaceholderData } = answer;
+  // A masked place or weight draws no heat at all, rather than a wrong one.
+  const drawable = useMemo(
+    () => (data?.masked === true ? { ...data, points: [] } : data),
+    [data],
+  );
+  if (heat === null || drawn) return null;
   return {
-    answer: data,
+    answer: drawable,
     pending: error === null && (data === undefined || isPlaceholderData),
-    note: heatNote(data, error, anonymous),
+    note: heatNote(drawable, error, anonymous),
     shown,
     onShown: setShown,
   };

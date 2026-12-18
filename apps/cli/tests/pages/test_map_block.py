@@ -436,7 +436,7 @@ def test_heat_names_its_dataset_when_several_hold_it(
     [problem] = problems
     assert problem.field.endswith(".map.heat.dataset")
     assert problem.value == (chosen or "customers, people")
-    assert problem.suggestion == "Set dataset to customers, people"
+    assert problem.suggestion == "Set dataset to customers or people"
 
 
 def test_catalog_refuses_a_heat_no_one_dataset_answers(page_project: Path) -> None:

@@ -597,7 +597,7 @@ def check_pages(
                     chosen,
                     "A heat layer's dataset holds every model its fields name "
                     "and its metric",
-                    "Set dataset to " + ", ".join(sorted(holders))
+                    "Set dataset to " + " or ".join(sorted(holders))
                     if holders
                     else f"Name fields and a metric one dataset holds: {listed} "
                     f"and {bare}",
@@ -629,7 +629,7 @@ def check_pages(
                 ", ".join(sorted(holders)),
                 "A heat layer whose places and metric several datasets hold "
                 "names its dataset",
-                "Set dataset to " + ", ".join(sorted(holders)),
+                "Set dataset to " + " or ".join(sorted(holders)),
             )
 
     def check_map(

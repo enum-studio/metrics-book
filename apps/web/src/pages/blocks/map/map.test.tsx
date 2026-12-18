@@ -549,9 +549,9 @@ it("draws no heat where its places are masked, says why, and keeps the points", 
     seed(HEATED, {
       "number_of_store_visits:current": answer([point("1", 100)]),
     })(client);
-    seedHeat(answer([], { label: "Number of customers", masked: true }))(
-      client,
-    );
+    seedHeat(
+      answer([point("7", 3)], { label: "Number of customers", masked: true }),
+    )(client);
   });
   expect(chart().getAttribute("data-heat")).toBe("none");
   expect(chart().getAttribute("data-points")).toBe("Store 1=100");
@@ -559,6 +559,18 @@ it("draws no heat where its places are masked, says why, and keeps the points", 
   expect(document.querySelector("[data-map-note]")?.textContent).toContain(
     "The heat is not shown",
   );
+});
+
+it("draws a map's own points as before when their answer is masked", async () => {
+  await show(
+    INPUTS,
+    seed(INPUTS, {
+      "number_of_store_visits:current": answer([point("1", 100)], {
+        masked: true,
+      }),
+    }),
+  );
+  expect(chart().getAttribute("data-points")).toBe("Store 1=100");
 });
 
 it("draws no heat and no switch on a map without one", async () => {

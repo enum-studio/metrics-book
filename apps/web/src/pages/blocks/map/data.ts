@@ -50,7 +50,8 @@ export type MapAnswer = {
   data: { columns: QueryAnswer["columns"]; rows: unknown[][] };
   /**
    * The answer masked a place's latitude or longitude, or its value, for this
-   * reader: the map cannot place or weigh what it shows, so it draws none.
+   * reader. The points draw as they always have; a heat layer cannot weigh
+   * what it shows, so it draws none.
    */
   masked?: boolean;
 };
@@ -244,9 +245,10 @@ export const mapQuery = (
       const masked =
         answer.masked_fields?.some(({ field }) => placed.includes(field)) ===
         true;
-      const { points, missing } = masked
-        ? { points: [], missing: 0 }
-        : mapPoints(fields, { fields: answer.result.fields, records: rows });
+      const { points, missing } = mapPoints(fields, {
+        fields: answer.result.fields,
+        records: rows,
+      });
       return {
         ...base,
         points,

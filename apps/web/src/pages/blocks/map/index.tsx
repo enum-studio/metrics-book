@@ -365,8 +365,9 @@ function PlainMap(
     answer === undefined ||
     brand.data === undefined ||
     (compared && comparison.data === undefined && answer.dated) ||
-    // The map draws once with its heat, so a print never misses it.
-    heat?.pending === true
+    // The map opens with its heat, so a print never misses it; after that the
+    // heat it has stays until the next one is read, as the points do.
+    (heat?.pending === true && heat.answer === undefined)
   )
     return <Loading what="the map" />;
   const csv =

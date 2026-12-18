@@ -1268,7 +1268,7 @@ dataset or `dataset.metric`:
 
 The heat follows the page's filters and its period where the metric has a date,
 never the comparison; it weighs each place by the metric against the heaviest,
-with no floor on small groups. Points stay on top and clickable, with their own
+with no floor on small groups, and a place without a value adds no heat. Points stay on top and clickable, with their own
 metric picker, `category`, `label` and `link`, and a legend under the map, or
 in the street map's bar, names the heat's metric and turns it off. Without
 `views` there is no view picker; with `views` it switches the points alone,

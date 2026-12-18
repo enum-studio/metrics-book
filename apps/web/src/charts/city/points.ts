@@ -122,12 +122,17 @@ const largestOf = (points: readonly MapPoint[]) =>
 const weightOf = (value: MapPoint["value"], largest: number) =>
   numeric(value) && value > 0 && largest > 0 ? Math.sqrt(value / largest) : 0;
 
-/** A heat layer's places as the map reads them: where each is and what it weighs. */
+/**
+ * A heat layer's places as the map reads them: where each is and what it
+ * weighs. A place without a positive value adds no heat at all, unlike a
+ * point in the heatmap view, which always shows: the heat is its metric.
+ */
 export function heatFeatures(points: readonly MapPoint[]): PointData {
   const largest = largestOf(points);
+  const weighed = points.filter(({ value }) => weightOf(value, largest) > 0);
   return {
     type: "FeatureCollection",
-    features: points.map((point, rank) => ({
+    features: weighed.map((point, rank) => ({
       type: "Feature",
       id: rank,
       properties: { weight: weightOf(point.value, largest) },
