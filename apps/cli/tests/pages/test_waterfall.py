@@ -221,7 +221,6 @@ def test_waterfall_scalars_merge_across_steps_periods_and_other_blocks() -> None
         date=lambda ref: "inventory.day",
         table_planned=lambda _: False,
         compare="prior_year",
-        period="last_month",
         entity=False,
     )
     assert [query.blocks for query in planned] == [("0.0", "0.1"), ("0.1",)]

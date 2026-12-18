@@ -12,6 +12,11 @@ import {
   tableTotalQuery,
 } from "@metrics-book/charts/page-queries";
 import {
+  type TableBreakdown,
+  tableBreakdownQueries,
+  tablePartsWhole,
+} from "@metrics-book/charts/table-breakdown";
+import {
   afterAll,
   beforeAll,
   beforeEach,
@@ -788,6 +793,138 @@ describe("a query answer", () => {
       });
       expect(asked.rows).toBe(0);
     }
+  });
+});
+
+// A table's rows fold out into a finer dimension (`breakdown`). The browser
+// sends the query the plan names through this same service, so an opened row is
+// decided, masked and audited as any query is.
+describe("the parts of a table's opened row", () => {
+  const country = `${orders}.shipping_country_code`;
+  const customer = `${orders}.customer_id`;
+  const metric = "total_net_sales_excl_vat";
+  const opened = (rows: string, by: string) => {
+    const breakdown: TableBreakdown = { by, kind: "one" };
+    const inputs = { rows, breakdown, columns: [{ metric, dataset }] };
+    const [query] = tableBreakdownQueries(
+      inputs,
+      breakdown,
+      { dataset, key: rows, date: `${orders}.order_created_date` },
+      {
+        anonymous: false,
+        range: { start: "2026-07-01", end: "2026-07-31" },
+        comparison: null,
+      },
+    );
+    if (query === undefined) throw new Error("Expected a part query");
+    const ask = async (
+      principal: Principal,
+      policy: TagPolicy = sha256,
+      limit = query.limit,
+    ) => {
+      const { queries, asked } = services(policy);
+      const answer = await queries
+        .queryDataset(principal, {
+          dataset,
+          aql: query.aql,
+          limit,
+          page_size: 1000,
+        })
+        .catch((error: unknown) => {
+          expect(asked.rows).toBe(0);
+          throw error;
+        });
+      const records = [...answer.result.records];
+      for (let cursor = answer.next_cursor; cursor !== null;) {
+        const next = await queries.readQueryPage(principal, answer.result_id, {
+          cursor,
+          page_size: 1000,
+        });
+        records.push(...next.result.records);
+        cursor = next.next_cursor;
+      }
+      const wholeOf = (read: readonly unknown[][]) =>
+        tablePartsWhole(inputs, breakdown, rows, [
+          { ...query, limit, rows: read, answer },
+        ]);
+      return {
+        answer,
+        records,
+        whole: () => wholeOf(records),
+        wholeWithoutOne: () => wholeOf(records.slice(1)),
+      };
+    };
+    return { ask };
+  };
+  const last4 = pii({ mask: "last4", aggregates: "allowed" });
+  const deny = pii({ mask: "deny", aggregates: "allowed" });
+  const total = (rows: readonly unknown[][]) =>
+    rows.reduce((sum, row) => sum + Number(row.at(-1)), 0);
+
+  it.each([
+    ["a masked part", country, customer, 1],
+    ["a masked row", customer, country, 0],
+  ] as const)(
+    "shows %s as keyed hashes, one for each value, with the numbers kept",
+    async (_, rows, by, at) => {
+      const { ask } = opened(rows, by);
+      const open = await ask(reader());
+      const masked = await ask(viewer());
+      const values = (records: readonly unknown[][]) =>
+        records.map((row) => row[at]).filter((value) => value !== null);
+      const hashes = values(masked.records);
+      expect(hashes.length).toBeGreaterThan(1);
+      expect(
+        hashes.every(
+          (value) =>
+            typeof value === "string" && /^h_[0-9a-f]{16}$/.test(value),
+        ),
+      ).toBe(true);
+      expect(new Set(hashes).size).toBe(new Set(values(open.records)).size);
+      expect(total(masked.records)).toBeCloseTo(total(open.records), 4);
+      expect(open.whole()).toBe(true);
+      expect(masked.whole()).toBe(true);
+      // A page short of the whole answer is never taken for it.
+      expect(masked.wholeWithoutOne()).toBe(false);
+    },
+  );
+
+  it.each([
+    ["part", country, customer],
+    ["row", customer, country],
+  ] as const)(
+    "refuses a %s whose mask would merge values, before any row is read",
+    async (_, rows, by) => {
+      const { ask } = opened(rows, by);
+      for (const [policy, code] of [
+        [last4, "masked_field_use"],
+        [deny, "masked_field_denied"],
+      ] as const)
+        await expect(ask(viewer(), policy)).rejects.toMatchObject({
+          status: 403,
+          code,
+          field: customer,
+        });
+    },
+  );
+
+  it("audits the read of every part once: decided before it, and what it masked after", async () => {
+    const { answer } = await opened(country, customer).ask(viewer());
+    const rows = await migrator.query<{ after: unknown; status: string }>(
+      "select after, status from audit_event where request_id = $1 and action = 'query' order by id",
+      [answer.request_id],
+    );
+    expect(rows.rows).toEqual([
+      { after: null, status: "decided" },
+      { after: { unmasked: [], masked: ["pii"] }, status: "ok" },
+    ]);
+  });
+
+  it("shows no part of a read cut at its limit", async () => {
+    const { ask } = opened(country, customer);
+    const { answer, whole } = await ask(viewer(), sha256, 3);
+    expect(answer.result.records).toHaveLength(3);
+    expect(whole()).toBe(false);
   });
 });
 

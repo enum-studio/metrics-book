@@ -2,6 +2,7 @@
 
 import json
 import os
+import random
 import sys
 from pathlib import Path
 
@@ -68,6 +69,8 @@ def main() -> None:
                 public_base_url=request["public_base_url"],
                 ui=ui,
                 value_names=_value_names(project.root),
+                # Each child delivers one thing and knows no other child.
+                messages_first=random.random() < 0.5,
             )
     except Exception:
         sys.stderr.write("notification_delivery_failed\n")

@@ -20,6 +20,7 @@ from metrics_book.definition_digest import (
     definition_covered,
     definition_digest,
     definition_excluded,
+    definition_files,
 )
 from metrics_book.init.agent_configs import UV_VERSION
 from metrics_book.templates.generated import GENERATED
@@ -679,6 +680,7 @@ def test_semantic_context_admits_only_consumed_files(
         "reader.p12",
         "token.txt",
         "x.yml/sa.json",
+        "metric_tree.yml/sa.json",
         ".github/creds.yml",
         "apps/a.html/key.pem",
         "x.aml/sa.json",
@@ -717,6 +719,7 @@ def test_semantic_context_admits_only_consumed_files(
                         relative.startswith("apps/")
                         and (path.suffix == ".html" or path.name == "_meta.yaml")
                     )
+                    or relative == "metric_tree.yml"
                     or (
                         relative.startswith("metric_tree/")
                         and path.name == "metric_tree.yml"
@@ -735,6 +738,28 @@ def test_semantic_context_admits_only_consumed_files(
         assert matcher(rules, f"semantic/models/orders.{suffix}") == (
             service == "anfra" or (service == "jobs" and suffix == "aml")
         )
+
+
+@pytest.mark.parametrize("matcher", MATCHERS)
+def test_the_jobs_image_takes_the_metric_tree_from_either_place(
+    repo_root: Path, tmp_path: Path, matcher: ContextMatcher
+) -> None:
+    places = {
+        "semantic/metric_tree.yml",
+        "semantic/metric_tree/own/metric_tree.yml",
+    }
+    for relative in places:
+        path = tmp_path / relative
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("roots: []\nedges: []\n")
+    rules = ignore_lines(
+        (repo_root / "stack/project/jobs.Dockerfile.dockerignore").read_text(newline="")
+    )
+    assert {relative for relative in places if matcher(rules, relative)} == places
+    assert {
+        path.relative_to(tmp_path).as_posix()
+        for path in definition_files(tmp_path, "semantic")
+    } == places
 
 
 @pytest.mark.parametrize(

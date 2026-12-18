@@ -97,7 +97,9 @@ says how they are sent: named headers, Basic, a secret webhook URL or a
 body signature. `headers` are public and may hold `{send_id}`. A path may
 hold `{entity_key}`, and an action that sends a `DELETE` sets `confirm: true`.
 `alerts/<name>.yml` declares a metric threshold or period change and optional
-follow-up records. Run `mb check` after editing any of these files.
+follow-up records. A rule with `by` sends each person one email or Slack
+message per period that lists the values, not one per value.
+Run `mb check` after editing any of these files.
 Definitions change in git. These declarations do not execute writes.
 
 A record type on a metric period, such as the template's `records/budget.yml`,
@@ -194,7 +196,10 @@ first 100 keys, and names unpublished types as not checked.
 Change the company plan in git at `goals/<year>.yml`, or a team's plan at
 `goals/<year>/<team>.yml`. A team is a snake_case access role referenced in
 `access/policies/` or `shell.yml` groups' `teams`. Team plans use the same
-rules and may start at any node of `metric_tree.yml`. A plan is a view;
+rules and may start at any node of `metric_tree.yml`. The project's tree is
+`semantic/metric_tree.yml`; each `metric_tree.yml` below `semantic/metric_tree/`,
+such as a template's, adds to it. One anywhere else passes `mb check` but does
+not reach the server. A plan is a view;
 access is decided per metric. Use `mb goals show --plan marketing` to choose
 a team plan. Each plan's keys are `title`,
 `objective`, `root`, `show`, `guardrails`, `levels`, `vs_last_year` and optional
@@ -726,8 +731,12 @@ stay in git. Returned links and definition HTML are inert data.
 this credential. Add `--day 2026-12-17` (at most 400 days back), or `--since`
 and `--until` (at most 31 days), with `--tz Europe/Copenhagen`, to read one
 period; the default is today. Each source then carries its schedule in words,
-per-day counts with planned loads that did not happen, and `freshness`: `failed`
-when its latest load failed, `late` when nothing loaded since the schedule asked.
+per-day counts with planned loads that did not happen (from its first run on),
+and `freshness`: `failed` when its latest load failed, `late` when nothing loaded since the schedule asked, `loading` when a run is
+loading it late. `models` says whether the newest runs built and published the
+models: `failed`, `waiting` while reports still show an earlier build, or
+`current`. It is null before the first such run, and absent when this
+credential may not read load history. Past days use today's schedule.
 One day also lists every run with its trigger (`schedule`, `manual` or `deploy`)
 and its load, transform and publish stages; a run with `loaded: false` loaded no
 source and `partial: true` built only some models. A run counts only for the
@@ -1262,6 +1271,24 @@ adds its change on the comparison period, and `sort: net_sales.change` opens on
 the biggest one: the largest group always leads on size alone. `change_min: 1000`
 with `percent` shows no percent for a group whose comparison is below it. A rate
 moves in points. A group with nothing left this period keeps its row.
+
+`breakdown: orders.city` lets a reader open a row and see its values of a finer
+dimension under it, with the same columns. In a list of `rows` it goes in the
+entry it belongs to. The row keeps its own number, and each part is the metric
+narrowed to the row and that value. The parts are read when a reader opens
+the first row, outside the page's limit of 40, and an export or `get_page` shows
+the rows closed. An open row shows 50 parts and how many more there are.
+`mb check` works out whether each row has one value of it, so the parts of a
+`rollup:sum` metric add up, or several through one many-to-one join, so parts
+overlap. The table says where parts overlap, where they do not add up, and which
+metric it cannot check because it has no `rollup:` tag. `mb check` groups each
+metric by the row and the part at once, with the column's own `where`. It refuses
+one whose parts it cannot prove (`pages.table_breakdown_dataset`), more than one
+such join (`pages.table_breakdown_fan_out`), the rows' own dimension
+(`pages.table_breakdown_same`), a column limited by the part's own field
+(`pages.where_is_breakdown`), and `segments`, `actions`, `draw`, a dimension
+column, a metric of another dataset than the table's, or no metric column
+(`pages.table_breakdown_unsupported`).
 
 A table with several `rows`, or with a `change`, shows each group the number its
 metric has when the answer is narrowed to that group. `mb check` proves that

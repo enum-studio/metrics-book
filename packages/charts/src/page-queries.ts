@@ -1334,6 +1334,8 @@ export function tableColumnsQuery(
     range: Range;
     /** Fields read beside the key, such as the label of a row only this query finds. */
     beside?: readonly string[];
+    /** False where a cut answer shows nothing, so which rows it keeps does not matter. */
+    sorted?: boolean;
   },
 ): {
   aql: string;
@@ -1350,7 +1352,7 @@ export function tableColumnsQuery(
   const measures = measuresOf(names, metrics);
   return {
     // A cut answer keeps the highest keys first, as a cut table does.
-    aql: `explore { dimensions { ${dimensions.map((field) => `${field.alias}: ${field.name}`).join(", ")} } ${measureList(measures)}${periodFilter(options.date, options.range)}${options.anonymous ? ` sorts { ${alias} desc }` : ""} }`,
+    aql: `explore { dimensions { ${dimensions.map((field) => `${field.alias}: ${field.name}`).join(", ")} } ${measureList(measures)}${periodFilter(options.date, options.range)}${options.anonymous && options.sorted !== false ? ` sorts { ${alias} desc }` : ""} }`,
     fields: [...dimensions, ...measures],
     limit: options.anonymous ? ANONYMOUS_TABLE_ROWS + 1 : 50_000,
     page_size: 1000,
@@ -1510,6 +1512,7 @@ export function unappliedTableSplit(
 ) {
   if (
     !tableSplitsOf(inputs).length &&
+    inputs.breakdown === undefined &&
     !columnsOf(inputs).some((column) => column.change)
   )
     return undefined;

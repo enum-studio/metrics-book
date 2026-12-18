@@ -102,8 +102,15 @@ Next: [Core and projects](/docs/concepts/core-and-projects/) explains where your
 
 ## When data refreshes
 
-Open **Data sources** to see upcoming refreshes across the project in UTC. A
-chain loads the sources, runs dbt and publishes the resulting tables. A
+Open **Data sources** to see whether the data is fresh. The line at the top
+judges the newest runs: a source whose load failed or is late, a run that failed
+before the models were built or published, or reports that still show an earlier
+build. Below it, every source has its loads and planned times on one timeline,
+for a day, 7 days or 30 days. A source is late once the grace after a planned
+load has passed with nothing loaded: a quarter of the time to the nearest
+planned load, at least 15 minutes and at most 2 hours.
+
+A chain loads the sources, runs dbt and publishes the resulting tables. A
 standalone load finishes after ingestion. The ecommerce demo labels illustrative
 schedules as examples. Open a source's **Load history** to see the recorded
 runs and expand a run to inspect its resource steps.

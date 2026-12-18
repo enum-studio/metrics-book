@@ -70,6 +70,13 @@ Standards: `docs/standards/python.md`; `docs/standards/pipelines.md` and
   idempotent PUT/PATCH, origin and paths. Declared connection actions additionally
   bind their deployed allow entry for one POST/PUT/PATCH send under a single-use
   API grant. Notifications bind only the core's fixed Resend and Slack endpoints.
+  An alert message is the api's rendering: the lane refuses any payload outside
+  a whitelist of plain-text Slack blocks and tagged email text, then adds only
+  the address, the core-built link and a fixed fallback line. The link opens
+  the alert on the Alerts settings screen, its rule name encoded by the lane,
+  while that screen is served, and the metric otherwise. A new value is a
+  reply in the first Slack message's thread, sent only to the reference the
+  database stored.
   The public-address guard, verified TLS,
   five-second deadline, 32 KiB request and 64 KiB response caps stay mandatory.
   No redirect, proxy, SDK socket or additional jobs-to-api route is permitted.

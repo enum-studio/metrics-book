@@ -70,6 +70,8 @@ def test_current_schema_preserves_pages_history_and_deployment_identity() -> Non
         "notification",
         "notification_delivery",
         "notification_setting",
+        "alert_message",
+        "alert_message_event",
         "action_send",
         "action_send_grant",
         "delivery_configuration",

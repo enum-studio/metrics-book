@@ -57,6 +57,7 @@ from metrics_book.semantic_rules.rules import (
     metric_links,
     metric_short_name,
 )
+from metrics_book.semantic_rules.table_breakdowns import TableBreakdowns
 from metrics_book.semantic_rules.writes import target_metrics
 
 EXPORTS = ["present", "markdown", "pdf", "pptx"]
@@ -148,6 +149,10 @@ def page_catalog_json(project_root: Path) -> str:
         or (p.code == codes.PAGES_UNKNOWN_METRIC and ".waterfall." in p.field)
         or p.code
         in (
+            codes.PAGES_TABLE_BREAKDOWN_DATASET,
+            codes.PAGES_TABLE_BREAKDOWN_FAN_OUT,
+            codes.PAGES_TABLE_BREAKDOWN_SAME,
+            codes.PAGES_TABLE_BREAKDOWN_UNSUPPORTED,
             codes.PAGES_TABLE_CHANGE,
             codes.PAGES_TABLE_DATASET,
             codes.PAGES_TABLE_SPLITS,
@@ -473,6 +478,31 @@ def page_catalog_json(project_root: Path) -> str:
             candidates &= answering
         return next(iter(candidates)) if len(candidates) == 1 else None
 
+    def folded(path: str, table: dict[str, Any]) -> dict[str, str]:
+        """What a table's rows fold out into, and whether each row of the facts
+        has `one` value of it or the rows' model has `several`: the screen says
+        which, so it is proved here and never guessed."""
+        rows, part = table["rows"], table["breakdown"]
+        matches = [rows] if "." in rows else dimensions.get(rows, [])
+        proof = TableBreakdowns(blocks)
+        kinds = {
+            proof.part_kind(dataset, metric, held[0], part)
+            for _, metric, dataset in table_metrics(table, metrics)
+            if len(
+                held := [q for q in matches if dataset in datasets_holding(blocks, q)]
+            )
+            == 1
+        }
+        kind = next(iter(kinds)) if len(kinds) == 1 else None
+        if not isinstance(kind, str):
+            raise ProjectError(
+                f"{path}: every metric column must split by {rows} and {part}",
+                field="breakdown",
+                value=part,
+                suggestion="Run mb check, which names the column that does not",
+            )
+        return {"by": part, "kind": kind}
+
     pages = []
     project_pages = load_pages(project_root)
     template = (loaded.documentation if loaded else Documentation()).template("page")
@@ -535,6 +565,8 @@ def page_catalog_json(project_root: Path) -> str:
                         dates = table_dates(main, periods)
                         if dates is not None and period_listed:
                             target["dates"] = dates
+                        if "breakdown" in own:
+                            target["breakdown"] = folded(page.path, own)
                     if splits:
                         # The block reads as a table of its first split, and
                         # the reader's choice puts another in its place.
