@@ -225,26 +225,66 @@ describe("freshness", () => {
       ).state,
     ).toBe("fresh");
   });
+  it.each([
+    ["hourly at five past", "5 * * * *", 60, 5],
+    ["every 15 minutes", "*/15 * * * *", 15, 0],
+    ["every 5 minutes", "*/5 * * * *", 5, 0],
+  ])(
+    "stays late at every minute of a dead schedule: %s",
+    (_, cron, gap, from) => {
+      const often = [
+        daily(
+          cron,
+          Array.from({ length: 1440 / gap }, (_, index) => from + index * gap),
+        ),
+      ];
+      const states = (last: string) =>
+        new Set(
+          Array.from({ length: 60 }, (_, minute) => {
+            const time = at("2026-12-18T10:00:30Z") + minute * 60_000;
+            return freshnessOf(often, last, time).state;
+          }),
+        );
+      // Nothing loaded for three days: no new planned time makes it look fine.
+      expect(states("2026-12-15T10:06:00.000Z")).toEqual(new Set(["late"]));
+      // The load of the time before is enough until this one's grace has passed.
+      const newest = at("2026-12-18T10:00:00Z") + from * 60_000;
+      const before = new Date(newest - gap * 60_000 + 60_000).toISOString();
+      expect(freshnessOf(often, before, newest + 14 * 60_000).state).toBe(
+        "fresh",
+      );
+      expect(freshnessOf(often, before, newest + 16 * 60_000).state).toBe(
+        "late",
+      );
+    },
+  );
   it("says failed, not late, when the latest load failed", () => {
     const id = "11111111-1111-4111-8111-111111111111";
     expect(
       freshnessOf(schedules, "2026-12-17T02:10:00.000Z", now, {
         status: "failed",
         run_id: id,
+        at: "2026-12-18T02:00:10.000Z",
       }),
     ).toMatchObject({
       state: "failed",
       failed_run_id: id,
+      failed_at: "2026-12-18T02:00:10.000Z",
       last_success_at: "2026-12-17T02:10:00.000Z",
     });
     expect(
-      freshnessOf([], null, now, { status: "failed", run_id: id }).state,
+      freshnessOf([], null, now, {
+        status: "failed",
+        run_id: id,
+        at: "2026-12-18T02:00:10.000Z",
+      }).state,
     ).toBe("failed");
     // A later success leaves nothing to report but the schedule.
     expect(
       freshnessOf(schedules, "2026-12-18T02:10:00.000Z", now, {
         status: "passed",
         run_id: id,
+        at: "2026-12-18T02:00:10.000Z",
       }).state,
     ).toBe("fresh");
   });
@@ -342,6 +382,37 @@ describe("day counts", () => {
     expect(dayCounts(period, [], schedule, now).days[0]).toMatchObject({
       missed: 1,
     });
+  });
+  it("keeps the planned time a first run served and the times ahead, and drops the past before it", () => {
+    const period = resolvePeriod(
+      { day: "2026-12-18" },
+      at("2026-12-18T12:00:00Z"),
+    );
+    const schedule = [daily("0 2,8,20 * * *", [120, 480, 1200])];
+    const planned = (first: string | null) =>
+      dayCounts(
+        period,
+        first
+          ? [
+              {
+                job: "chain",
+                trigger: "schedule",
+                started_at: at(first),
+                status: "passed",
+                rows: 1,
+              },
+            ]
+          : [],
+        schedule,
+        at("2026-12-18T12:00:00Z"),
+        null,
+        first ? at(first) : null,
+      ).planned.map((entry) => [entry.at.slice(11, 16), entry.missed]);
+    expect(planned("2026-12-18T08:00:09Z")).toEqual([
+      ["08:00", false],
+      ["20:00", false],
+    ]);
+    expect(planned(null)).toEqual([["20:00", false]]);
   });
   it("counts a month of every-minute loads without a plan per load", () => {
     const period = resolvePeriod(

@@ -1,12 +1,13 @@
 import { Link, useNavigate } from "@tanstack/react-router";
+import { CalendarDays } from "lucide-react";
 import type { SourcesState } from "../../url-state";
-import { dateIn, readerZone, shiftDate, zoneName } from "./period";
+import { dateIn, dayLabel, readerZone, shiftDate } from "./period";
 
 const CHOICES = [
   { label: "Today", search: {} },
   { label: "Yesterday", search: { period: "yesterday" } },
-  { label: "Last 7 days", search: { period: "7d" } },
-  { label: "Last 30 days", search: { period: "30d" } },
+  { label: "7 days", search: { period: "7d" } },
+  { label: "30 days", search: { period: "30d" } },
 ] as const satisfies readonly { label: string; search: SourcesState }[];
 
 const selected = (state: SourcesState, search: SourcesState) =>
@@ -16,7 +17,7 @@ const selected = (state: SourcesState, search: SourcesState) =>
 /**
  * The period the page looks at, in the address so a link opens the same
  * view: today, yesterday, the last 7 or 30 days, or one picked day. Days are
- * the reader's own calendar days; the zone is named beside it.
+ * the reader's own calendar days; the timeline names the zone.
  */
 export function PeriodControl({
   state,
@@ -27,14 +28,17 @@ export function PeriodControl({
 }) {
   const navigate = useNavigate();
   const zone = readerZone();
+  const day = state.period === "day" ? state.day : undefined;
   return (
-    <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+    <div className="flex min-w-0 flex-wrap items-center gap-2">
       <nav aria-label="Period" className="mb-segmented">
         {CHOICES.map(({ label, search }) => (
           <Link
             key={label}
             to="/catalog/data-sources"
             search={search}
+            // An address without a period is today's, not the parent of the rest.
+            activeOptions={{ exact: true }}
             aria-current={selected(state, search) ? "page" : undefined}
             className="pointer-coarse:inline-flex pointer-coarse:min-h-(--tap) pointer-coarse:items-center"
           >
@@ -42,29 +46,34 @@ export function PeriodControl({
           </Link>
         ))}
       </nav>
-      <label className="inline-flex items-center gap-2 text-meta text-ink-secondary">
-        Pick a day
+      {/* The browser's own calendar behind a button that says the day. */}
+      <label className="day-pick" data-picked={day ? "" : undefined}>
+        <CalendarDays size={14} aria-hidden="true" />
+        <span aria-hidden="true" className="day-pick-words">
+          {day ? dayLabel(day) : "Pick a day"}
+        </span>
         <input
           type="date"
-          className="field"
+          aria-label="Pick a day"
           min={shiftDate(dateIn(now, zone), -400)}
           max={dateIn(now, zone)}
-          value={state.period === "day" ? (state.day ?? "") : ""}
+          value={day ?? ""}
+          onClick={(event) => {
+            try {
+              event.currentTarget.showPicker();
+            } catch {
+              // A browser that opens its calendar only on its own icon.
+            }
+          }}
           onChange={(event) => {
-            const day = event.target.value;
+            const picked = event.target.value;
             void navigate({
               to: "/catalog/data-sources",
-              search: day ? { period: "day", day } : {},
+              search: picked ? { period: "day", day: picked } : {},
             });
           }}
         />
       </label>
-      <p className="ms-auto text-meta text-ink-muted">
-        Times in {zoneName(zone, now)}
-        {zone === "UTC" ? null : (
-          <span className="text-ink-muted"> · {zone}</span>
-        )}
-      </p>
     </div>
   );
 }

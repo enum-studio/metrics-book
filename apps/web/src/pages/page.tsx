@@ -57,6 +57,7 @@ import { usePageViewer } from "./viewer";
 import { ViewTabs } from "./views";
 import { ActionsPart } from "./layout/actions-part";
 import { placement } from "./layout/placement";
+import { useLayoutWidth } from "./layout/width";
 import { QuestionsPart } from "./layout/questions-part";
 
 const route = getRouteApi("/shell/wide/pages/$");
@@ -213,6 +214,7 @@ export default function PageScreen() {
     page.data !== undefined && shell.data !== undefined && values !== undefined,
   );
   const spaceOn = useSectionOn("saved");
+  const width = useLayoutWidth();
   const viewingAs = useViewing().data;
   const error = page.error ?? shell.error;
   // The sidebar opens the page for this entity again next time.
@@ -352,7 +354,10 @@ export default function PageScreen() {
     me.data?.kind === "person" &&
     viewingAs === null;
   // Where the page's parts stand: its layout, as the page answer resolves it.
-  const placed = placement(page.data.layout_definition);
+  const placed = placement(
+    page.data.layout_definition,
+    format === undefined ? width : "desktop",
+  );
   // A block that fills the window has no page around it: what stands over a
   // block or under the sections moves into its bar.
   const fill = format === undefined && placed.fills;
