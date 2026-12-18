@@ -140,7 +140,8 @@ describe("the api generation header", () => {
     const refused = await app.request("/api/v1/shell");
     const missing = await app.request("/api/v1/no-such-route");
     expect(refused.status).toBe(401);
-    expect(missing.status).toBe(404);
+    // A caller with no credential learns nothing of which routes exist.
+    expect(missing.status).toBe(401);
     const generation = refused.headers.get(HEADER);
     expect(generation).toMatch(/^[0-9a-f]{32}$/);
     expect(missing.headers.get(HEADER)).toBe(generation);
