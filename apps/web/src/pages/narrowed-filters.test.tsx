@@ -175,6 +175,15 @@ it("marks nothing after Back or Forward", async () => {
   expect(subcategoryReads()).toBe(read);
 });
 
+it("keeps the mark when the reader removes a filter the address does not hold", async () => {
+  const { router } = await openClasses("?category=Yoga&subcategory=Pilates");
+  await switchToPools();
+  // Its default is not in the address; its cross writes `level=` there.
+  await press(chip("level").querySelector(".dim-x"));
+  expect(router.state.location.search).toHaveProperty("level", "");
+  expect(chip("subcategory").textContent).toContain("no match");
+});
+
 it("takes choosing what is already chosen as no change", async () => {
   await openClasses("?category=Pools&subcategory=Pilates", "one");
   await open("subcategory");

@@ -90,10 +90,14 @@ function useFilterAddress() {
         each.kind === "dimension" ? [each.name] : [],
       );
     const next = [value ?? []].flat().filter(Boolean);
-    const held = (router.state.location.search as FilterSearch)[name];
-    // Choosing what the address already holds is no change.
-    if ([held ?? []].flat().join("\n") !== next.join("\n"))
-      noteChange(router.history, name, next, dimensions ?? []);
+    const held = (router.latestLocation.search as FilterSearch)[name];
+    // Choosing what the address already holds is no change. A key added or
+    // taken out is one, also as `country=`: the address moves.
+    const same =
+      held === undefined || value === undefined
+        ? held === value
+        : [held].flat().join("\n") === [value].flat().join("\n");
+    if (!same) noteChange(router.history, name, next, dimensions ?? []);
     return navigate({
       search: (previous: FilterSearch) => ({
         ...Object.fromEntries(

@@ -92,7 +92,7 @@ export const settle = async () => {
     });
 };
 
-const FILTERS = ["period", "compare", "category", "subcategory"];
+const FILTERS = ["period", "compare", "category", "subcategory", "level"];
 
 export async function openClasses(
   search: string,
@@ -113,6 +113,13 @@ export async function openClasses(
           name: "subcategory",
           kind: "dimension",
           dimension: "classes.subcategory",
+        },
+        // Opens on a default, on another model: it narrows nothing here.
+        {
+          name: "level",
+          kind: "dimension",
+          dimension: "rooms.level",
+          default: "Open",
         },
       ],
     });
