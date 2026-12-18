@@ -153,8 +153,8 @@ def orders(
 ### Load strategies
 
 - `merge` on DuckDB is dlt's `delete-insert`, its default. dlt has no
-  `upsert` on DuckDB; Postgres has both, and `delete-insert` is right there
-  too.
+  `upsert` on DuckDB's build file; Postgres and the raw lake (below) have both,
+  and `delete-insert` is right there too.
 - `replace` keeps dlt's default, `truncate-and-insert`. Raw tables are never
   served, and a failed load stops the chain before `publish`, so no reader
   sees the table empty.
@@ -242,6 +242,7 @@ timeout_minutes: 120        # default 360; the load stops the package after it
 buffer_max_items: 1000      # rows dlt holds per table before writing; default 5000
 file_max_bytes: 67108864    # rotate dlt's files at this size; default none
 extract_workers: 5          # threads for parallelized=True resources; default 5
+store: lake                 # raw tables in a DuckLake; default build (below)
 resources:
   customers:
     drop: [notes, avatar_base64]
@@ -292,6 +293,37 @@ resources:
   that loaded rows is a name that matched nothing; check its spelling.
 - Everything else about how dlt runs is the core's, and pipeline.yml refuses
   it: docs/decisions/runner.md, dlt in production.
+
+### Raw tables in a lake
+
+On the `duckdb` warehouse `store: lake` loads a package into a DuckLake beside
+the build file instead of into it. Choose it for a source that lands whole
+documents as JSON, or whose tables are large and change a little each load: the
+build file never gives back the room of replaced rows, and the lake does. Leave
+`store` out for everything else.
+
+- The dbt source names the lake, or `mb check` refuses it
+  (`pipelines.source_database`):
+
+  ```yaml
+  sources:
+    - name: shop
+      database: raw_lake
+      schema: raw_shop
+  ```
+
+- Partition a large table by a column that a load changes little of at a time,
+  such as a month, with dlt's own hint: `columns={"month": {"partition": True}}`.
+- `lake_raw_maintain` runs before each dbt build: it merges small files and, once
+  a file is 7 days old, rewrites it without its deleted rows. A row that was
+  deleted or replaced is off the disk within 15 days when a build runs daily.
+- Set `store` before the first load. A package whose tables are already in the
+  other store is refused (`pipelines.store_moved`). To move one, give it a new
+  name, load it from the start, point the dbt source at the new schema and drop
+  the old one through `warehouse_drops.yml`. Check first what a load from the
+  start costs the source.
+- `warehouse_drops.yml` cannot drop a schema in the lake yet: its entry waits with
+  `prune_raw_lake`.
 
 ## Nested data
 

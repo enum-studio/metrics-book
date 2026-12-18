@@ -377,7 +377,9 @@ only a column used to join, count or deduplicate; it needs the core secret
 `PIPELINES_PSEUDONYMIZE_KEY`, which a person makes with `mb secrets generate`.
 Never encrypt, rename or derive a column before the load: that is dbt's. The
 same file sets `timeout_minutes`, `buffer_max_items`, `file_max_bytes` and
-`extract_workers`; `mb check` validates it. Rules and refusals:
+`extract_workers`; `mb check` validates it. On `duckdb`, `store: lake` there loads
+the package into a DuckLake, for JSON documents and large tables that change a
+little each load; its dbt source then says `database: raw_lake`. Rules and refusals:
 `.metrics_book/standards/pipelines.md`, Before the load.
 
 For models:

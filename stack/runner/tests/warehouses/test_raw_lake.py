@@ -2,9 +2,11 @@
 
 from pathlib import Path
 
+import dlt
 import duckdb
 import pytest
 import yaml
+from dlt.pipeline.exceptions import PipelineStepFailed
 from lake_support import Step, StepFailedError, prepare
 from raw_lake_support import (
     HARD_DELETE,
@@ -92,13 +94,22 @@ def test_a_failed_load_leaves_the_last_one_readable(
     duckdb_warehouse: DuckdbWarehouse, tmp_path: Path
 ) -> None:
     load(duckdb_warehouse, tmp_path, [document(n, 1) for n in range(50)], "append")
-    with pytest.raises(Exception, match=r"(?i)cast|convert|number"):
+    # A file dlt hands over unread, whose second row DuckDB cannot load.
+    broken = tmp_path / "broken.jsonl"
+    broken.write_text(
+        '{"id": "d1", "document": {"version": 2}, "amount": 1}\n'
+        '{"id": "d2", "document": {"version": 2}, "amount": "none"}\n'
+    )
+    with pytest.raises(PipelineStepFailed):
         load(
             duckdb_warehouse,
             tmp_path,
-            [{"id": "d1", "document": {"version": 2}, "amount": "not a number"}],
+            [dlt.mark.with_file_import(str(broken), "jsonl", 2)],
             MERGE,
-            columns={"amount": {"data_type": "bigint"}},
+            columns={
+                "id": {"data_type": "text"},
+                "amount": {"data_type": "bigint"},
+            },
         )
 
     assert lake_rows(duckdb_warehouse, VERSIONS) == [(1, 50)]
@@ -271,8 +282,10 @@ def step_command(warehouse: DuckdbWarehouse, *, floor: int) -> list[str]:
 
 
 def test_prune_waits_for_a_schema_in_the_raw_lake(
-    duckdb_warehouse: DuckdbWarehouse, tmp_path: Path
+    duckdb_warehouse: DuckdbWarehouse, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    # No run holds the build lock here; the prune tests prove that guard.
+    monkeypatch.setattr(duckdb_warehouse, "confirm_prune_locks", lambda: None)
     load(duckdb_warehouse, tmp_path, [document(1, 1)], "append")
     with duckdb.connect(str(duckdb_warehouse.build_path)) as connection:
         connection.execute("create schema staging")

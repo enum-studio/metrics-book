@@ -107,6 +107,11 @@ Standards: `docs/standards/python.md`; `docs/standards/pipelines.md` and
   file written by dbt, and the build has no per-run marts folder or carry-over.
   `LAKE_URI`, `LAKE_CATALOG_MAX_BYTES`, `BUILD_DISK_FLOOR_BYTES` and
   `DUCKDB_HEADROOM_BYTES` are operator settings.
+- **A pipeline with `store: lake` loads into the raw lake**
+  (`warehouses/raw_lake*.py`, `docs/specs/2026-12-18-raw-lake.md`), a second
+  DuckLake beside the build file that no build restores or publishes. The load
+  child and `lake_raw_maintain` write it; dbt and readers attach it read only as
+  `raw_lake`. No uid 1001 process opens its catalog with DuckDB.
 - Pushing to `VICTORIAMETRICS_URL` and reporting to `GATUS_URL` happen
   only when each is set.
 - Child processes take an argv list, never a shell. Start them with

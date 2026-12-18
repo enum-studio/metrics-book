@@ -142,6 +142,29 @@ def test_missing_sources_need_declared_column_types(
     assert "declare the column with data_type in sources.yml" in str(error.value)
 
 
+def test_a_model_over_a_source_in_the_raw_lake_builds_without_one(
+    tmp_path: Path,
+) -> None:
+    project = write_project(
+        tmp_path / "acme",
+        {
+            "models/sources.yml": (
+                "sources:\n  - name: raw_shop\n    database: raw_lake\n    tables:\n"
+                "      - name: documents\n        columns:\n"
+                "          - {name: document, data_type: json}\n"
+            ),
+            "models/stg_shop__documents.sql": (
+                "select document->>'id' as document_id "
+                "from {{ source('raw_shop', 'documents') }}\n"
+            ),
+        },
+    )
+
+    failures = catalog_failures_after_build(project)
+
+    assert "stg_shop__documents" not in {f.subject for f in failures}
+
+
 @pytest.mark.parametrize("seeded", [True, False])
 def test_dbt_seed_runs_only_for_a_project_with_seeds_of_its_own(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, seeded: bool

@@ -99,9 +99,10 @@ def main(configuration: list[str]) -> None:
         marts=Path(configuration[1]),
         anfra_config=Path(configuration[2]),
     )
-    from metrics_book_runner.warehouses import diagnostics
+    from metrics_book_runner.warehouses import diagnostics, lake
 
     diagnostics.TIMEOUT_MS = int(configuration[3])
+    os.environ[lake.EXTENSION_DIRECTORY] = configuration[4]
     # DuckDB's C progress output bypasses redirect_stdout and must not enter JSON.
     with os.fdopen(os.dup(sys.stdout.fileno()), "wb") as replies, ExitStack() as stack:
         os.dup2(sys.stderr.fileno(), sys.stdout.fileno())

@@ -1059,6 +1059,9 @@ class DuckdbWarehouse(PruningWarehouse):
             str(self.marts),
             str(self.anfra_config),
             str(diagnostics.TIMEOUT_MS),
+            # The child gets no environment of the worker's, and it needs the
+            # pinned extension to read the raw lake.
+            os.environ.get(lake.EXTENSION_DIRECTORY, ""),
         ]
 
     def source_tables(self, packages: list[str]) -> object:

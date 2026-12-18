@@ -21,6 +21,7 @@ from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 import duckdb
 from sqlglot import exp
@@ -49,6 +50,7 @@ from metrics_book.output import codes
 from metrics_book.output.refusal import Refusal, refuse
 from metrics_book.output.result import sentence
 from metrics_book.project import STACK_FILE
+from metrics_book.project.pipelines import RAW_LAKE_DATABASE
 from metrics_book.project.syncs import safe_input
 
 SAMPLE_DATA_SCRIPT = "load_sample_data.py"
@@ -137,6 +139,12 @@ class Harness:
     def lake(self) -> Path:
         """The lake beside the build file, which the marts are built in."""
         return lake.folder_of(self.database)
+
+    @property
+    def raw_lake(self) -> Path:
+        """A plain DuckDB file in place of the raw lake. Nothing loads into it
+        here: it holds the empty tables of the sources that name the lake."""
+        return self.state / f"{RAW_LAKE_DATABASE}.duckdb"
 
     @property
     def target(self) -> Path:
@@ -243,8 +251,18 @@ class Harness:
         )
 
     def create_empty_sources(self, manifest: Document) -> None:
-        with duckdb.connect(str(self.database)) as connection:
-            for source in manifest["sources"].values():
+        in_lake: list[Any] = []
+        in_build: list[Any] = []
+        for source in manifest["sources"].values():
+            named = source.get("database") == RAW_LAKE_DATABASE
+            (in_lake if named else in_build).append(source)
+        self._create_empty_tables(self.database, in_build)
+        if in_lake:
+            self._create_empty_tables(self.raw_lake, in_lake)
+
+    def _create_empty_tables(self, database: Path, sources: list[Any]) -> None:
+        with duckdb.connect(str(database)) as connection:
+            for source in sources:
                 schema, table = source["schema"], source["identifier"]
                 if connection.execute(
                     "select 1 from information_schema.tables "
@@ -421,8 +439,21 @@ def dev_harness(
             if lake.catalog_of(built).is_file():
                 lake.copy(built, harness.lake)
                 moved = True
+            raw = catalog.with_name(harness.raw_lake.name)
+            if raw.is_file():
+                shutil.copyfile(raw, harness.raw_lake)
         if target is None:
+            duckdb.connect(str(harness.raw_lake)).close()
             target = duckdb_target(harness.database, moved=moved)
+            attached = target["attach"]
+            assert isinstance(attached, list)
+            attached.append(
+                {
+                    "path": str(harness.raw_lake),
+                    "alias": RAW_LAKE_DATABASE,
+                    "read_only": True,
+                }
+            )
             lake.prepare(harness.lake, moved=moved)
             if sealed:
                 # Untrusted Jinja stays in this file and the lake. The plugin

@@ -6589,6 +6589,35 @@ sealed copies of its files. The boundary moved in five places
   so rows that take ten to twenty times their size in Python stay well under the
   jobs container's memory.
 
+#### Raw tables in a lake of their own, 18 December 2026
+
+A pipeline with `store: lake` loads into `raw_lake/` beside the build file
+(`docs/specs/2026-12-18-raw-lake.md`). It holds what the build file's raw schemas
+hold, on the same volume, written by the same identity.
+
+- **Its catalog is step input.** uid 1000 writes it, and no uid 1001 process opens
+  it with DuckDB. The worker reads only whether it is there and its files' sizes.
+  Publish reads nothing from it.
+- **Readers may open one folder more.** A preview, profile or plan of a model that
+  is not a mart attaches the raw lake read only, and its DuckDB may open the marts'
+  folder and the raw lake's, then locks. A catalog edited to name a file elsewhere,
+  or a view that reads one, gives no rows. A reader of a mart gets no second
+  folder. Each path is a folder or a regular file before anything opens it.
+- **Upkeep runs no project code.** `lake_raw_maintain` is `python -I` with the
+  standard library and duckdb, gets no secret, and refuses a catalog whose data
+  path is not its own folder (`lake.option_refused`). A catalog edited to list
+  another file can make it delete only what uid 1000 could already delete.
+- **The place is not configuration.** It follows the build file, and the folder is
+  refused when another store of the stack equals, holds or sits inside it. No
+  `DESTINATION__DUCKLAKE__*` variable moves a load.
+- **Deleted rows leave the disk** within 15 days when a build runs daily. Until
+  then a deleted row is in a data file on the build volume, as it was in the build
+  file, which never gave the room back.
+- **Prune drops nothing in it.** An entry that names one of its schemas waits
+  (`prune_raw_lake`) and is never recorded as applied.
+
+Proved by `raw_lake_security_test.py`, with the real identities in the jobs image.
+
 #### Approved sync reads, not enabled
 
 Reverse ETL adds a second read path outside anfra: the isolated uid-1003
