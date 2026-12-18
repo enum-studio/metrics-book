@@ -82,7 +82,12 @@ function planningRead(seen: {
       seen.raw = raw;
       seen.options = options;
       return Promise.resolve({
-        plan: { queries: [], refused: [], dated_sql: { kept: true } },
+        plan: {
+          queries: [],
+          refused: [],
+          opens: [],
+          dated_sql: { kept: true },
+        },
         requests: [REQUEST],
         closedTrends: [],
         asks: [],

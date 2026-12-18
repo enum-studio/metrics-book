@@ -60,6 +60,10 @@ import {
   statementLines,
   statementParts,
 } from "@metrics-book/charts/profit-and-loss";
+import {
+  tableBreakdown,
+  tableBreakdownQueries,
+} from "@metrics-book/charts/table-breakdown";
 import type { OwnAsk, PageAsk, ScalarAsk } from "./page-plan.js";
 import { priorityGate } from "./priority-gate.js";
 import { ServiceError } from "./service-error.js";
@@ -154,6 +158,18 @@ export type RefusedPart = {
   withheld?: true;
 };
 
+/**
+ * A query no read of the page runs: the browser sends it when a reader opens
+ * the first row of a table that folds out.
+ */
+export type OpenAsk = {
+  block: string;
+  part: string;
+  dataset: string;
+  aql: string;
+  input: QueryInput;
+};
+
 /** A refusal as a part's line carries it: its status, code and why. */
 export const partRefusal = (error: ServiceError) => ({
   status: error.status,
@@ -222,12 +238,19 @@ export function scopedInput(
  * asks for them, each as the browser sends it once a reader picks the metric.
  * A metric the catalog refuses, or one without a date, is left out: its
  * reader gets the refusal.
+ *
+ * `opens` holds what a table's first opened row asks for, in no read.
  */
 export async function pageAsks(
   context: PageReadContext,
   lookups: PageLookups,
   only?: ReadonlySet<string>,
-): Promise<{ asks: PageAsk[]; refused: RefusedPart[]; closed: OwnAsk[] }> {
+): Promise<{
+  asks: PageAsk[];
+  refused: RefusedPart[];
+  closed: OwnAsk[];
+  opens: OpenAsk[];
+}> {
   const input = scopedInput(context.filters.input, context.parameter);
   const { range, comparison } = context.filters;
   // The plan's date and schema reads share PAGE_ASK_LOOKUPS places, in the
@@ -315,20 +338,22 @@ export async function pageAsks(
     asks: [] as PageAsk[],
     refused: [] as RefusedPart[],
     closed: [] as OwnAsk[],
+    opens: [] as OpenAsk[],
   };
   const planBlock = async ({ entry, ...at }: (typeof blocks)[number]) => {
     const asks: PageAsk[] = [];
     const refused: RefusedPart[] = [];
     const closed: OwnAsk[] = [];
+    const opens: OpenAsk[] = [];
     for (const [kind, inputs] of Object.entries(entry)) {
       try {
-        await blockAsks(kind, inputs, at, asks, refused, closed);
+        await blockAsks(kind, inputs, at, asks, refused, closed, opens);
       } catch (error) {
         if (!(error instanceof RefusedAsk)) throw error;
         refused.push({ ...at, part: error.part, error: error.cause });
       }
     }
-    return { asks, refused, closed };
+    return { asks, refused, closed, opens };
   };
   // Bound simultaneous catalog reads: at most `width` blocks plan at once,
   // and a lane takes the next block as soon as its last one settles, so a
@@ -361,6 +386,7 @@ export async function pageAsks(
       ),
     );
     result.closed.push(...block.value.closed);
+    result.opens.push(...block.value.opens);
   }
   return result;
 
@@ -371,6 +397,7 @@ export async function pageAsks(
     asks: PageAsk[],
     refused: RefusedPart[],
     closed: OwnAsk[],
+    opens: OpenAsk[],
   ) {
     const scalar = (
       part: string,
@@ -627,7 +654,16 @@ export async function pageAsks(
       if (date !== null) asks.push(scalar(part, ref, date, range));
     } else if (kind === "table") {
       const planned = await refusing(partNames.table, tableAsks(inputs));
-      for (const { part, ...ask } of planned) asks.push(own(part, ask));
+      for (const { part, ...ask } of planned.asks) asks.push(own(part, ask));
+      opens.push(
+        ...planned.opens.map(({ part, dataset, aql }) => ({
+          block: at.block,
+          part,
+          dataset,
+          aql,
+          input,
+        })),
+      );
     } else if (kind === "map") {
       // The heat layer is refused alone, so the points still read without it.
       const heat = await heatAsk(inputs);
@@ -924,8 +960,25 @@ export async function pageAsks(
         context.recordTypes,
         context.anonymous,
       );
+      const breakdown = tableBreakdown(open);
+      const opens =
+        breakdown === undefined
+          ? []
+          : tableBreakdownQueries(
+              open,
+              breakdown,
+              {
+                dataset,
+                // The key the browser groups its rows by, which a record type sets.
+                key:
+                  tableQuery(open, schema, { ...options, date, recordKey })
+                    ?.key ?? built.key,
+                date,
+              },
+              { ...options, comparison: context.filters.comparison },
+            );
       if (!readPlansTable(open, schema, { ...options, date, recordKey }))
-        return [];
+        return { asks: [], opens };
       const main = {
         part: partNames.table as string,
         dataset,
@@ -972,15 +1025,11 @@ export async function pageAsks(
                   ],
             )
           : [];
-      return [
-        main,
-        ...others,
-        ...totals,
-        ...comparedAsks(open, dataset, built.key, (name) => {
-          const at = parts.findIndex((part) => part.dataset === name);
-          return dates[at] ?? null;
-        }),
-      ];
+      const compared = comparedAsks(open, dataset, built.key, (name) => {
+        const at = parts.findIndex((part) => part.dataset === name);
+        return dates[at] ?? null;
+      });
+      return { asks: [main, ...others, ...totals, ...compared], opens };
     }
     throw new ServiceError(
       400,

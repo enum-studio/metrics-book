@@ -2835,7 +2835,12 @@ function sharedPageRead(
       calls.options = options;
       await start?.();
       return {
-        plan: { queries: [], refused: [], dated_sql: { kept: true } },
+        plan: {
+          queries: [],
+          refused: [],
+          opens: [],
+          dated_sql: { kept: true },
+        },
         requests: [],
         closedTrends: [],
         asks,
