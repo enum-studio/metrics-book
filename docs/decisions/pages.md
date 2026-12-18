@@ -1227,8 +1227,9 @@ The weeks drawn compare with as many whole weeks before them, or the same weeks
 a year earlier, so no week is compared with a part of one; under the previous
 period those weeks can reach a few days outside the period the tile's number
 compares with. A trend's `window` keeps its steps and ends on the last whole one. A running period is unchanged: its
-first step may hold fewer days and its last is "so far", dashed, with the hollow
-dot and the legend key.
+first step may hold fewer days and its last is "so far", with the hollow dot and
+those words in its tooltip. The line to it is solid: dashes and dots are kept for
+comparisons and plans.
 
 A tile's number is still the whole period, so a sparkline's points add up to less
 than it. No block states that they add up to it. A period that holds no whole

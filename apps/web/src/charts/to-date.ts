@@ -14,12 +14,28 @@ export type ToDate = {
   words: string;
 };
 
+/**
+ * The words of the step `category` starts, if it is the unfinished one. Data
+ * that ends on the day already written needs none: "30 Nov 2026" says it.
+ */
+export const wordsAfter = (
+  date: string,
+  category: string,
+  toDate: ToDate | undefined,
+) =>
+  toDate?.category === category && toDate.words !== `to ${date}`
+    ? toDate.words
+    : undefined;
+
 /** A date as a person reads it, with the words of the step it may be the start of. */
 export const withToDate = (
   date: string,
   category: string,
   toDate: ToDate | undefined,
-) => (toDate?.category === category ? `${date} ${toDate.words}` : date);
+) => {
+  const words = wordsAfter(date, category, toDate);
+  return words === undefined ? date : `${date} ${words}`;
+};
 
 /**
  * The last step of a metric's values where the api marks it as not whole. Its

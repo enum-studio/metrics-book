@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it } from "vitest";
 import { TrendTable } from "../pages/blocks/trend";
-import { lastToDate, valuesToDate } from "./to-date";
+import { lastToDate, valuesToDate, withToDate } from "./to-date";
 
 const steps = ["2026-11-23", "2026-11-30"].map((date) => ({ date, value: 1 }));
 const range = { start: "2026-11-01", end: "2026-11-30" };
@@ -42,6 +42,18 @@ it("names the last day of a metric's values that end before today", () => {
   );
   expect(valuesToDate(answer(true), "2026-09-16")?.words).toBe("to date");
   expect(valuesToDate(answer(false), "2026-12-15")).toBeUndefined();
+});
+
+it("writes one date, not a range, where the data ends on the step's first day", () => {
+  const toDate = { category: "2026-11-30", words: "to 30 Nov 2026" };
+  expect(withToDate("30 Nov 2026", "2026-11-30", toDate)).toBe("30 Nov 2026");
+  // A month's date is not the day the data ends on, so it still says it.
+  expect(
+    withToDate("Nov 2026", "2026-11-01", {
+      category: "2026-11-01",
+      words: "to 1 Nov 2026",
+    }),
+  ).toBe("Nov 2026 to 1 Nov 2026");
 });
 
 it("marks only the unfinished step's row in a trend's table", () => {

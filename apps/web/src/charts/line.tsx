@@ -82,23 +82,6 @@ const zoomedBy = (event: unknown, points: number): boolean => {
   );
 };
 
-/**
- * A line's values in two parts: without the step that is not whole, and that
- * step with its neighbours, which is drawn dashed. The second is null where
- * there is no such step or no piece of line reaches it.
- */
-function parted(
-  values: readonly (number | null)[],
-  at: number,
-): [(number | null)[], (number | null)[] | null] {
-  const reaches = at > 0 && values[at] != null && values[at - 1] != null;
-  if (!reaches) return [[...values], null];
-  return [
-    values.map((value, index) => (index === at ? null : value)),
-    values.map((value, index) => (Math.abs(index - at) <= 1 ? value : null)),
-  ];
-}
-
 /** The plot's own rectangle in px, inside its axes and legend, where it is known. */
 function plotRect(
   chart: object,
@@ -136,8 +119,6 @@ function plotRect(
     : { x, y, width, height };
 }
 
-/** What the legend calls the dashed step of a line that is not yet whole. */
-const PARTIAL = "Partial period";
 /** A legend swatch drawn as two dashes, as a dashed line is. */
 const DASHED_SWATCH = "path://M0,0 L9,0 L9,2 L0,2 Z M15,0 L24,0 L24,2 L15,2 Z";
 /** A legend swatch drawn as dots, as a plan's dotted line is. */
@@ -175,8 +156,9 @@ const END_SHARE = 0.35;
  * (`hover-sync.ts`); `zoom` lets a mouse drag across it to zoom, which a
  * "Reset zoom" button undoes. A zoom is a reading aid: it is never kept and
  * goes when the data changes.
- * `toDate` names the step that holds only part of its days: the piece of a
- * solid line that leads to it is dashed, and its tooltip says so.
+ * `toDate` names the step that holds only part of its days: the line runs on to
+ * it as it is, since dashes and dots mean a comparison or a plan, and its
+ * tooltip says so in words.
  * `dotLonePoints` marks a value with none on either side, which a line without
  * symbols does not draw. `fromZero` starts the value axis at zero instead of
  * near the smallest value.
@@ -226,8 +208,6 @@ export function LineView({
   const chartRef = useRef<ReturnType<typeof echarts.init>>(null);
   const [zoomed, setZoomed] = useState(false);
   const stepped = useRef<number | null>(null);
-  /** The series that holds the first line's unfinished step, for the arrow keys. */
-  const tail = useRef<{ series: number; at: number }>(null);
   // Read when a point is clicked, so a new handler never draws the chart again.
   const select = useRef(onSelect);
   useEffect(() => {
@@ -254,19 +234,13 @@ export function LineView({
           : roles.current;
     const unfinished =
       toDate === undefined ? -1 : categories.indexOf(toDate.category);
-    const parts = lines.map((line) =>
-      parted(
-        line.values,
-        line.previous === true || line.plan === true ? -1 : unfinished,
-      ),
-    );
     const whole = lines.map((line, index) => ({
       // Every series has an id, so a later update finds the one it means
       // although several share a line's name.
       id: `line-${String(index)}`,
       type: "line" as const,
       name: line.name,
-      data: parts[index]?.[0] ?? [],
+      data: [...line.values],
       showSymbol: false,
       // The sparkline's dot on the hovered point, in the line's own colour.
       ...(sparkline ? { symbol: "circle", symbolSize: 7 } : {}),
@@ -275,7 +249,7 @@ export function LineView({
         width:
           line.previous === true ? theme.lines.previous : theme.lines.current,
         // Told apart by pattern as well as colour: the plan is dotted, the
-        // previous period dashed, and a step not yet whole dashed too.
+        // previous period dashed. A line of its own is solid to its end.
         type:
           line.plan === true
             ? ("dotted" as const)
@@ -313,20 +287,6 @@ export function LineView({
     // The same name and colour, so the legend and the eye read one line.
     const drawn = [
       ...whole,
-      ...whole.flatMap(({ lineStyle, ...line }, index) => {
-        const data = parts[index]?.[1] ?? null;
-        return data === null
-          ? []
-          : [
-              {
-                ...line,
-                id: `dashed-${String(index)}`,
-                data,
-                lineStyle: { ...lineStyle, type: "dashed" as const },
-                markPoint: undefined,
-              },
-            ];
-      }),
       ...whole.flatMap((line, index) => {
         const values = lines[index]?.values ?? [];
         const data = values.map((value, at) =>
@@ -490,55 +450,18 @@ export function LineView({
           },
         };
       });
-    // A dashed step is explained by a key of its own, on a chart with one line
-    // too: a series with no points, in the colour of the line it dashes.
-    const partialLine = lines.find((_, index) => parts[index]?.[1] != null);
-    const showPartial = !sparkline && partialLine !== undefined;
-    const series = [
-      ...drawn,
-      ...endSeries(ends.map(() => null)),
-      ...(partialLine === undefined || !showPartial
-        ? []
-        : [
-            {
-              id: "partial",
-              name: PARTIAL,
-              type: "line" as const,
-              data: [],
-              silent: true,
-              lineStyle: {
-                color: colour(partialLine),
-                type: "dashed" as const,
-              },
-              itemStyle: { color: colour(partialLine) },
-            },
-          ]),
-    ];
-    tail.current =
-      parts[0]?.[1] == null ? null : { series: whole.length, at: unfinished };
+    const series = [...drawn, ...endSeries(ends.map(() => null))];
     const current = lines.find((line) => line.previous !== true);
     const previous = lines.find((line) => line.previous === true);
     // One line has no legend of its own; a narrow chart wraps a long one, and
-    // the plot starts under its last row. The key for a dashed step follows
-    // the legend's last item, or starts a row when it does not fit.
+    // the plot starts under its last row.
     const names = lines.length > 1 ? lines.map((line) => line.name) : [];
-    const flow = () =>
-      legendFlow(
-        showPartial ? [...names, PARTIAL] : names,
-        element.clientWidth,
-        theme.font,
-      );
     const plotTop = () =>
-      names.length > 0 || showPartial
-        ? PLOT_TOP + (flow().rows - 1) * LEGEND_ROW
+      names.length > 0
+        ? PLOT_TOP +
+          (legendFlow(names, element.clientWidth, theme.font).rows - 1) *
+            LEGEND_ROW
         : 16;
-    // Where the key sits: a plain key, not one of the legend's own items, so
-    // choosing it toggles nothing.
-    const keyAt = () => {
-      const { row, x } = flow().last;
-      return { left: LEGEND.left + x, top: (row - 1) * LEGEND_ROW };
-    };
-    let key = keyAt();
     let top = plotTop();
     let shownRight = gridRight();
     const option: ChartOption = sparkline
@@ -596,40 +519,25 @@ export function LineView({
           animation: false,
           // Series names, so a reader can tell the actual from the plan or
           // the previous period; one line needs none.
-          ...(names.length > 0 || showPartial
+          ...(names.length > 0
             ? {
                 legend: [
-                  ...(names.length > 0
-                    ? [
-                        {
-                          ...LEGEND,
-                          top: 0,
-                          itemHeight: 2,
-                          // A swatch in the line's own style, so dashed reads
-                          // as dashed.
-                          data: lines.map((line) => ({
-                            name: line.name,
-                            icon:
-                              line.plan === true
-                                ? DOTTED_SWATCH
-                                : line.previous === true
-                                  ? DASHED_SWATCH
-                                  : "path://M0,0 L24,0 L24,2 L0,2 Z",
-                          })),
-                        },
-                      ]
-                    : []),
-                  ...(showPartial
-                    ? [
-                        {
-                          ...LEGEND,
-                          ...key,
-                          itemHeight: 2,
-                          selectedMode: false,
-                          data: [{ name: PARTIAL, icon: DASHED_SWATCH }],
-                        },
-                      ]
-                    : []),
+                  {
+                    ...LEGEND,
+                    top: 0,
+                    itemHeight: 2,
+                    // A swatch in the line's own style, so dashed reads as
+                    // dashed.
+                    data: lines.map((line) => ({
+                      name: line.name,
+                      icon:
+                        line.plan === true
+                          ? DOTTED_SWATCH
+                          : line.previous === true
+                            ? DASHED_SWATCH
+                            : "path://M0,0 L24,0 L24,2 L0,2 Z",
+                    })),
+                  },
                 ],
               }
             : {}),
@@ -897,27 +805,10 @@ export function LineView({
       if (sparkline) return;
       labels = labelsFor(element.clientWidth);
       const right = gridRight();
-      const moved = keyAt();
-      if (
-        top === plotTop() &&
-        right === shownRight &&
-        moved.left === key.left &&
-        moved.top === key.top
-      )
-        return;
+      if (top === plotTop() && right === shownRight) return;
       top = plotTop();
       shownRight = right;
-      key = moved;
-      chart.setOption(
-        {
-          grid: { top, right },
-          // Merged by position: the key is the last of the legends.
-          ...(showPartial
-            ? { legend: [...(names.length > 0 ? [{}] : []), key] }
-            : {}),
-        },
-        { lazyUpdate: true },
-      );
+      chart.setOption({ grid: { top, right } }, { lazyUpdate: true });
     });
     return () => {
       gone = true;
@@ -1004,8 +895,7 @@ export function LineView({
               stepped.current = next;
               chartRef.current?.dispatchAction({
                 type: "showTip",
-                seriesIndex:
-                  tail.current?.at === next ? tail.current.series : 0,
+                seriesIndex: 0,
                 dataIndex: next,
               });
             }
