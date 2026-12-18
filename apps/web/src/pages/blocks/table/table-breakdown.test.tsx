@@ -1,7 +1,15 @@
 import { expect, it, vi } from "vitest";
 import { close } from "../../test-open";
-import { watchVersion } from "../../../api/answer-cache";
-import { button, notes, open, press, rows, TABLE } from "./test-breakdown";
+import { invalidateAnswers, watchVersion } from "../../../api/answer-cache";
+import {
+  button,
+  notes,
+  open,
+  press,
+  rows,
+  settle,
+  TABLE,
+} from "./test-breakdown";
 import { answer, parts, PARTS, served } from "./test-breakdown-client";
 
 vi.mock("../../../api/client", async (importOriginal) =>
@@ -130,6 +138,38 @@ it("asks for the version after such a publish, and not after a real difference",
   expect(notes()).toEqual([]);
   expect(served.versions).toBe(asked + 1);
   stop();
+});
+
+it("keeps the last parts while newer ones are read, and claims no difference", async () => {
+  let reread = () => Promise.resolve();
+  await open("?table.0.0.open=Bags", TABLE, {}, (client) => {
+    reread = () => invalidateAnswers(client);
+  });
+  expect(notes()).toEqual([
+    "Does not add up: the parts make 7 in Net sales, not 8.",
+  ]);
+  let arrive: (value: ReturnType<typeof parts>) => void = () => undefined;
+  served.answer = () =>
+    new Promise((resolve) => {
+      arrive = resolve;
+    });
+  served.table = answer(
+    ["category", "net_sales", "customers", "rating"],
+    [["Bags", 9, 5, 4]],
+  );
+  void reread();
+  await settle();
+  expect(rows()).toEqual([
+    ["Bags", "9", "5", "4"],
+    ["Totes", "7", "5", "4"],
+  ]);
+  arrive({
+    status: 200,
+    body: answer(PARTS, [["Bags", "Totes", 9, 5, 4]]),
+  });
+  await settle();
+  expect(rows().at(-1)).toEqual(["Totes", "9", "5", "4"]);
+  expect(notes()).toEqual([]);
 });
 
 it("shows no parts where two rows have one key", async () => {

@@ -376,6 +376,9 @@ def test_each_part_of_a_row_is_the_metric_narrowed_to_it(
         assert parts("plain", ["n"], "tags.tag_group")[("Shoes", "Material")] == {
             "n": 4
         }
+        # Of the two leather shoes one was launched in the period.
+        in_period = parts("launched", ["listed_leather"], "tags.tag", PERIOD)
+        assert in_period[("Shoes", "Leather")] == {"listed_leather": 1}
 
         # What the proof refuses, with the number a reader would have seen.
         def refused(

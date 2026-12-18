@@ -23,7 +23,7 @@ export const TABLE = {
   breakdown: { by: "products.sub_category", kind: "one" },
   columns: METRICS.map((metric) => ({ metric, dataset: "shop" })),
 };
-const settle = () =>
+export const settle = () =>
   act(async () => {
     for (let turn = 0; turn < 8; turn += 1)
       await new Promise((resolve) => setTimeout(resolve, 0));

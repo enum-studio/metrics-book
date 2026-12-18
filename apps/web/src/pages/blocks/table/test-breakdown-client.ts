@@ -17,7 +17,7 @@ export const served: {
   rereads: Query[];
   /** What such a read answers; the page's own numbers when unset. */
   again?: unknown[][] | undefined;
-  answer?: ((query: Query) => Answered) | undefined;
+  answer?: ((query: Query) => Answered | Promise<Answered>) | undefined;
   /** What the page read adds to the table's own answer. */
   table?: Record<string, unknown> | undefined;
   /** The rows of the comparison period, for a table that shows a change. */
@@ -53,7 +53,7 @@ export const breakdownClient = (
           );
         }
         served.queries.push(query);
-        const { status, body } = (served.answer ?? parts)(query);
+        const { status, body } = await (served.answer ?? parts)(query);
         return Response.json(body, { status });
       }
       return new Response(pageAnswer(), {

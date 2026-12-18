@@ -883,7 +883,7 @@ function SplitTable({
     // Past what an address holds, the row toggled first goes back.
     const { pathname } = router.state.location;
     const tooLong = () =>
-      pathname.length +
+      encodeURI(pathname).length +
         router.options.stringifySearch(searchWith(search, { [toggled]: next }))
           .length >
       OPEN_ADDRESS;
@@ -961,7 +961,10 @@ function SplitTable({
     if (folded.data === undefined || folded.data.cut) return undefined;
     const { parts, gaps, type } = folded.data;
     const own = parts.get(partsKey(row, key)) ?? [];
-    const missed = gaps.get(partsKey(row, key)) ?? [];
+    // The last parts beside a newer row: no difference of the two is real.
+    const missed = folded.isPlaceholderData
+      ? []
+      : (gaps.get(partsKey(row, key)) ?? []);
     const { by, kind } = breakdown;
     if (own.length === 0 && missed.length === 0)
       return say(
