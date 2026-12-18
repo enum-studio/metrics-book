@@ -232,7 +232,7 @@ async function sendAll() {
       claim.handle,
       "ok",
       slack
-        ? { channel: "D0123ABCD", ts: "1766051234.000100" }
+        ? { channel: "D0123ABCD", ts: "1766051234.000100", user: "U0MEMBER1" }
         : { email_id: "email-1" },
     );
   }
@@ -376,13 +376,13 @@ const eventValues = (row: EventRow) => [
   row.day ? "2026-11-02" : null,
 ];
 const SENDING = { status: "sending", attempted: true, handle: true };
-const MESSAGE = `insert into alert_message(recipient_user_id,channel,rule,period,sequence,slack_channel,slack_ts,email_id,state)
-  values('member',$1,$2,current_date,$3,$4,$5,$6,$7)`;
+const MESSAGE = `insert into alert_message(recipient_user_id,channel,rule,period,sequence,slack_channel,slack_ts,email_id,state,slack_user)
+  values('member',$1,$2,current_date,$3,$4,$5,$6,$7,$8)`;
 type MessageRow = {
   channel?: string;
   rule?: string;
   sequence?: number;
-  slack?: [string | null, string | null];
+  slack?: [string | null, string | null, (string | null)?];
   email?: string;
   state?: unknown;
 };
@@ -394,6 +394,8 @@ const messageValues = (row: MessageRow) => [
   row.slack?.[1] ?? null,
   row.email ?? null,
   row.state === undefined ? null : JSON.stringify(row.state),
+  // The account of a whole reference, unless the case names another or none.
+  row.slack?.[2] === undefined && row.slack?.[1] ? "U0MEMBER1" : row.slack?.[2],
 ];
 
 it.each<[string, MessageRow]>([
@@ -411,6 +413,15 @@ it.each<[string, MessageRow]>([
     { slack: ["<!channel>", "1766051234.000100"] },
   ],
   ["alert_message_slack_reference", { slack: ["D0123ABCD", "1766051234"] }],
+  [
+    "alert_message_slack_reference",
+    { slack: ["D0123ABCD", "1766051234.000100", null] },
+  ],
+  [
+    "alert_message_slack_reference",
+    { slack: ["D0123ABCD", "1766051234.000100", "D0123ABCD"] },
+  ],
+  ["alert_message_slack_reference", { slack: [null, null, "U0MEMBER1"] }],
   ["alert_message_email_reference", { email: "abc" }],
   ["alert_message_email_reference", { channel: "email", email: "a b" }],
   ["alert_message_state", { state: [] }],
@@ -628,6 +639,7 @@ it("queues one first message per channel, then a change only for a new value", a
     payload: reply,
     slack_channel: "D0123ABCD",
     slack_ts: "1766051234.000100",
+    slack_user: "U0MEMBER1",
   });
   await finish(handle, "ok");
 });
@@ -673,6 +685,7 @@ it("percent-encodes a rule's name in the alert link whatever it holds", async ()
       payload: EMAIL_PAYLOAD,
       slack_channel: null,
       slack_ts: null,
+      slack_user: null,
     });
   } finally {
     await consumer.query("reset datestyle");
@@ -1305,6 +1318,7 @@ it("starts a new first message for another severity or metric, and replies only 
   await sendOne(SLACK_PAYLOAD, {
     channel: "D0123ABCD",
     ts: "1766051234.000100",
+    user: "U0MEMBER1",
   });
   const critical = await edited(warning, { severity: "critical" });
   const severe = { ...SLACK, extra: { severity: "critical" } };
@@ -1316,6 +1330,7 @@ it("starts a new first message for another severity or metric, and replies only 
   const first = await sendOne(SLACK_PAYLOAD, {
     channel: "D0123ABCD",
     ts: "1766059999.000200",
+    user: "U0MEMBER1",
   });
   expect(first.released).toMatchObject({ kind: "fired", slack_ts: null });
   expect(await queue(critical, [north, south, east], severe)).toEqual(
@@ -1387,10 +1402,88 @@ it("sends a new severity's values on the next check when its first message met o
   await finish(handle, "ok", {
     channel: "D0123ABCD",
     ts: "1766051234.000100",
+    user: "U0MEMBER1",
   });
   expect(await queue(critical, [north, south], severe)).toEqual(
     slackEvent("fired", 2),
   );
+});
+
+it.each([
+  ["a later value", false],
+  ["a value already waiting", true],
+])(
+  "lets a conversation go when the address finds another Slack account, so %s starts a new message",
+  async (_, waiting) => {
+    const target = await rule();
+    const thread = async () =>
+      (
+        await owner.query<Record<string, string | null>>(
+          "select slack_channel,slack_ts,slack_user from alert_message where rule=$1",
+          [target.name],
+        )
+      ).rows[0];
+    await queue(target, [north], SLACK);
+    await sendAll();
+    expect(await thread()).toEqual({
+      slack_channel: "D0123ABCD",
+      slack_ts: "1766051234.000100",
+      slack_user: "U0MEMBER1",
+    });
+    await queue(target, [north, south], SLACK);
+    const handle = await claimed();
+    await approve(handle, "send", REPLY_PAYLOAD);
+    expect(await release(handle)).toMatchObject({ slack_user: "U0MEMBER1" });
+    if (waiting)
+      expect(await queue(target, [north, south, east], SLACK)).toEqual(
+        slackEvent("changed", 3),
+      );
+    await finish(handle, "slack_user_changed");
+    expect(await event(handle)).toMatchObject({
+      status: "failed",
+      reason: "slack_user_changed",
+      payload: false,
+    });
+    expect(await thread()).toEqual({
+      slack_channel: null,
+      slack_ts: null,
+      slack_user: null,
+    });
+    expect(await queue(target, [north, south, east], SLACK)).toEqual(
+      waiting ? NOTHING : slackEvent("fired", 3),
+    );
+    const { released } = await sendOne(SLACK_PAYLOAD, {
+      channel: "D0999WXYZ",
+      ts: "1766059999.000200",
+      user: "U0MEMBER2",
+    });
+    expect(released).toMatchObject({ kind: "fired", slack_ts: null });
+    expect(await thread()).toEqual({
+      slack_channel: "D0999WXYZ",
+      slack_ts: "1766059999.000200",
+      slack_user: "U0MEMBER2",
+    });
+  },
+);
+
+it("takes a changed Slack account only for a reply", async () => {
+  const target = await rule();
+  await queue(target, [north], SLACK);
+  const handle = await claimed();
+  await approve(handle, "send", SLACK_PAYLOAD);
+  await release(handle);
+  await expect(finish(handle, "slack_user_changed")).rejects.toMatchObject({
+    code: "22023",
+  });
+  // An account that does not fit is dropped with the conversation it names.
+  await finish(handle, "ok", { channel: "D0123ABCD", ts: "1766051234.000100" });
+  expect(
+    (
+      await owner.query("select slack_ts from alert_message where rule=$1", [
+        target.name,
+      ])
+    ).rows,
+  ).toEqual([{ slack_ts: null }]);
 });
 
 it("releases no change into a thread of another severity", async () => {
@@ -1417,7 +1510,7 @@ it("still sends the values after a message that went out without them", async ()
   await queue(target, [north], SLACK);
   await sendOne(
     {},
-    { channel: "D0123ABCD", ts: "1766051234.000100" },
+    { channel: "D0123ABCD", ts: "1766051234.000100", user: "U0MEMBER1" },
     "ok",
     "withheld",
   );
@@ -1480,7 +1573,11 @@ it("ends a send whose worker died after release within a minute, and never repea
     payload: false,
   });
   // A late answer of that worker changes nothing, and the values count as told.
-  await finish(handle, "ok", { channel: "D0123ABCD", ts: "1766051234.000100" });
+  await finish(handle, "ok", {
+    channel: "D0123ABCD",
+    ts: "1766051234.000100",
+    user: "U0MEMBER1",
+  });
   expect(await event(handle)).toMatchObject({ status: "failed" });
   expect(await queue(target, [north], SLACK)).toEqual(NOTHING);
 });

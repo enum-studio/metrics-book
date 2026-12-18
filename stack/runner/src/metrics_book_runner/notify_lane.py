@@ -76,6 +76,7 @@ WITHHELD_NO_LINK = "The details are not included in this message."
 # The forms of a provider's reference that the database stores.
 SLACK_CHANNEL = re.compile(r"[DCG][A-Z0-9]{2,20}")
 SLACK_TS = re.compile(r"[0-9]{10}\.[0-9]{6}")
+SLACK_USER = re.compile(r"[UW][A-Z0-9]{2,63}")
 EMAIL_ID = re.compile(r"[A-Za-z0-9-]{1,64}")
 # The only tags an alert email's html may hold, each without attributes.
 EMAIL_TAG = re.compile(r"</?(?:p|table|thead|tbody|tr|th|td|strong)>|<br>")
@@ -353,9 +354,7 @@ async def _slack_user(
         if parsed.get("ok") is not True or not isinstance(user, dict):
             raise ValueError("slack_response")
         identifier = user.get("id")
-        if not isinstance(identifier, str) or not re.fullmatch(
-            r"[UW][A-Z0-9]{2,63}", identifier
-        ):
+        if not isinstance(identifier, str) or not SLACK_USER.fullmatch(identifier):
             raise ValueError("slack_response")
         user_ids.append(identifier)
 
@@ -641,11 +640,14 @@ async def send_message(
         # A reply goes only to the reference the database stored, never to
         # one a payload names, and is not broadcast to the conversation.
         thread_channel, thread_ts = release["slack_channel"], release["slack_ts"]
+        thread_user = release["slack_user"]
         if (
             type(thread_channel) is not str
             or not SLACK_CHANNEL.fullmatch(thread_channel)
             or type(thread_ts) is not str
             or not SLACK_TS.fullmatch(thread_ts)
+            or type(thread_user) is not str
+            or not SLACK_USER.fullmatch(thread_user)
         ):
             return "invalid", {}
         message = {
@@ -655,6 +657,15 @@ async def send_message(
             "blocks": slack_payload(payload, kind),
             **constants,
         }
+        # The address can find another Slack account by now, such as after it
+        # was given to someone else. The earlier account then gets nothing.
+        reason, user_id = await _slack_user(
+            _operation("slack_lookup"), key, address, credential
+        )
+        if user_id is None:
+            return reason, {}
+        if user_id != thread_user:
+            return "slack_user_changed", {}
     else:
         blocks = (
             slack_payload(payload, kind)
@@ -698,7 +709,7 @@ async def send_message(
             and type(ts) is str
             and SLACK_TS.fullmatch(ts)
         ):
-            reference.update(channel=posted, ts=ts)
+            reference.update(channel=posted, ts=ts, user=user_id)
 
     result = await SyncSender(operation, operation.origin).send(
         key, json.dumps(message).encode(), credential, acknowledge=post_answer

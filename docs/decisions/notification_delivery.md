@@ -25,6 +25,12 @@ and it lists the values. Spec:
   to the inbox. It never replies under the old headline. The inbox groups its
   entries the same way. Values told at the old severity or metric do not count
   as told at the new one.
+- **A thread is one Slack account.** Before each reply the lane looks the
+  sign-in address up again, one more request. If the address now finds another
+  account, the reply is not sent and the event ends as `slack_user_changed`.
+  Its value is in the inbox, and the next new value starts a new first message
+  that lists every value over the limit. If the address finds nobody, the
+  thread is kept for when it does.
 - **The api renders, the lane checks.** The api holds the formats, the value
   names and the decision about what this person may see. The lane holds the
   credential. The lane accepts a closed list of block forms and tags, so a

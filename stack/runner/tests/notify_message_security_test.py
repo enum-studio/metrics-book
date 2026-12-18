@@ -42,6 +42,7 @@ LINK = BASE + STORED
 METRIC_LINK = BASE + METRIC_STORED
 HOSTILE = "https://evil.example/x *bold* <!channel> <@U123> & next\nline"
 SLACK_CHANNEL, SLACK_TS = "D0123ABCD", "1766051234.000100"
+SLACK_USER = "U12345"
 POSTED = json.dumps({"ok": True, "channel": SLACK_CHANNEL, "ts": SLACK_TS}).encode()
 
 
@@ -105,6 +106,7 @@ def release(**changes: object) -> dict[str, object]:
         "payload": {"message": copy.deepcopy(MESSAGE), "reply": None},
         "slack_channel": None,
         "slack_ts": None,
+        "slack_user": None,
     }
     return answer | changes
 
@@ -120,6 +122,7 @@ def reply_release(**changes: object) -> dict[str, object]:
             payload={"message": None, "reply": copy.deepcopy(REPLY)},
             slack_channel=SLACK_CHANNEL,
             slack_ts=SLACK_TS,
+            slack_user=SLACK_USER,
         )
         | changes
     )
@@ -246,6 +249,7 @@ def test_only_the_three_core_operations_reach_their_fixed_addresses(
     assert [path for path, _ in requests] == [
         "/api/users.lookupByEmail",
         "/api/chat.postMessage",
+        "/api/users.lookupByEmail",
         "/api/chat.postMessage",
         "/emails",
     ]
@@ -263,7 +267,11 @@ def test_the_api_blocks_arrive_unchanged_and_data_stays_plain_text(
         "alert_message_finish",
     ]
     assert database.finished() == [
-        (HANDLE, "ok", json.dumps({"channel": SLACK_CHANNEL, "ts": SLACK_TS}))
+        (
+            HANDLE,
+            "ok",
+            json.dumps({"channel": SLACK_CHANNEL, "ts": SLACK_TS, "user": SLACK_USER}),
+        )
     ]
     assert requests[0][1] == b"email=person%40example.com"
     body = json.loads(requests[1][1])
@@ -379,6 +387,8 @@ REFUSED = {
     "withheld with a payload": release(outcome="withheld"),
     "change without a reference": reply_release(slack_channel=None, slack_ts=None),
     "change with a malformed reference": reply_release(slack_ts="1766051234"),
+    "change without an account": reply_release(slack_user=None),
+    "change with a malformed account": reply_release(slack_user=SLACK_CHANNEL),
     "change with a null reply": reply_release(payload={"message": None, "reply": None}),
     "unknown channel": release(channel="webhook"),
     "malformed metric link": release(
@@ -402,7 +412,8 @@ def test_a_reply_goes_only_to_the_stored_thread(providers) -> None:
     # The payload cannot name a conversation: such a key is refused above.
     database = sent(reply_release())
     assert database.finished() == [(HANDLE, "ok", "{}")]
-    ((path, raw),) = requests
+    (looked_up, (path, raw)) = requests
+    assert looked_up[:2] == ("/api/users.lookupByEmail", b"email=person%40example.com")
     assert path == "/api/chat.postMessage"
     assert json.loads(raw) == {
         "channel": SLACK_CHANNEL,
@@ -414,8 +425,25 @@ def test_a_reply_goes_only_to_the_stored_thread(providers) -> None:
     # A later api's current message is checked and not sent by this lane.
     requests.clear()
     sent(reply_release(payload={"message": MESSAGE, "reply": REPLY}))
-    ((_, raw),) = requests
+    (_, (_, raw)) = requests
     assert json.loads(raw)["blocks"] == REPLY
+
+
+@pytest.mark.parametrize(
+    ("answer", "reason"),
+    [
+        (b'{"ok":true,"user":{"id":"U99999"}}', "slack_user_changed"),
+        (b'{"ok":false,"error":"users_not_found"}', "slack_user_not_found"),
+        (b'{"ok":false,"error":"token_revoked"}', "callback"),
+    ],
+)
+def test_a_reply_is_not_sent_unless_the_address_finds_the_same_account(
+    providers, answer: bytes, reason: str
+) -> None:
+    requests, responses = providers
+    responses["/api/users.lookupByEmail"] = answer
+    assert sent(reply_release()).finished() == [(HANDLE, reason, "{}")]
+    assert [path for path, _ in requests] == ["/api/users.lookupByEmail"]
 
 
 def test_a_withheld_message_carries_no_payload_text(providers) -> None:
@@ -456,7 +484,7 @@ def test_a_refused_release_and_a_late_review_send_nothing(
 @pytest.mark.parametrize(
     ("answer", "reference"),
     [
-        (POSTED, {"channel": SLACK_CHANNEL, "ts": SLACK_TS}),
+        (POSTED, {"channel": SLACK_CHANNEL, "ts": SLACK_TS, "user": SLACK_USER}),
         (b'{"ok":true,"channel":"U0123ABCD","ts":"1766051234.000100"}', {}),
         (b'{"ok":true,"channel":"D0123ABCD","ts":"1766051234.1"}', {}),
         (b'{"ok":true,"channel":"D0123ABCD\\n","ts":"1766051234.000100"}', {}),
