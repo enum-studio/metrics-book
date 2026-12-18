@@ -1,5 +1,6 @@
 """Loads into the raw lake, the way the load child writes one."""
 
+import sys
 from collections.abc import Iterable, Mapping
 from pathlib import Path
 from typing import Any
@@ -7,8 +8,10 @@ from typing import Any
 import dlt
 import duckdb
 from dlt.common.schema.typing import TColumnSchema
+from lake_support import Step
 from testkit import ducklake
 
+from metrics_book_runner.warehouses import lake, raw_lake, raw_lake_step
 from metrics_book_runner.warehouses.duckdb import DuckdbWarehouse
 from metrics_book_runner.warehouses.model_preview import ModelPreviewRelation
 
@@ -83,13 +86,41 @@ def lake_rows(warehouse: DuckdbWarehouse, sql: str) -> list[tuple[Any, ...]]:
         return connection.execute(sql).fetchall()
 
 
-def age(warehouse: DuckdbWarehouse, days: int) -> None:
-    """Moves everything the lake has done so far into the past."""
-    with catalog(warehouse) as connection:
-        connection.execute(
-            "update ducklake_snapshot set snapshot_time = snapshot_time - to_days(?)",
-            [days],
-        )
+def data_files(warehouse: DuckdbWarehouse) -> list[str]:
+    """Every data file on disk, named by the catalog or not."""
+    return sorted(str(path) for path in warehouse.raw_lake.folder.rglob("*.parquet"))
+
+
+def contents(warehouse: DuckdbWarehouse) -> dict[str, list[tuple[Any, ...]]]:
+    """Every row of every table, dlt's own included, in one order."""
+    tables = lake_rows(
+        warehouse,
+        "select schema_name || '.' || table_name from duckdb_tables() "
+        "where database_name = 'raw_lake' order by 1",
+    )
+    return {
+        table: lake_rows(warehouse, f"from raw_lake.{table} order by all")
+        for (table,) in tables
+    }
+
+
+def step_command(warehouse: DuckdbWarehouse, *, floor: int = 0) -> list[str]:
+    return [
+        sys.executable,
+        "-I",
+        raw_lake_step.__file__,
+        str(warehouse.raw_lake.folder),
+        lake.extension_directory(),
+        "1GiB",
+        "2",
+        str(floor),
+    ]
+
+
+def copy(warehouse: DuckdbWarehouse, *, floor: int = 0) -> None:
+    """The weekly copy, as the jobs lane starts it."""
+    command = step_command(warehouse, floor=floor)
+    Step().run_step(raw_lake.STEP, "dbt_build", command)
 
 
 def build_view(warehouse: DuckdbWarehouse, name: str, query: str) -> None:

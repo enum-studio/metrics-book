@@ -7,8 +7,8 @@ from pathlib import Path
 import duckdb
 import pytest
 from lake_container_support import LAKE_BUILD
-from lake_support import StepFailedError, prepare
-from raw_lake_support import RUN, build_view, catalog, document, load, relation
+from lake_support import StepFailedError
+from raw_lake_support import RUN, build_view, catalog, copy, document, load, relation
 from runner_support import REPOSITORY
 from testkit.postgres import container_name, docker
 
@@ -31,7 +31,7 @@ def test_a_reader_opens_no_file_outside_the_lake_that_its_catalog_names(
     loaded: DuckdbWarehouse, tmp_path: Path
 ) -> None:
     assert set(loaded.read_model_previews(VIEW)) == {"view"}
-    (file,) = (loaded.raw_lake.data / "raw_shop/documents").rglob("*.parquet")
+    (file,) = loaded.raw_lake.folder.glob("data-*/raw_shop/documents/*.parquet")
     outside = tmp_path / "outside.parquet"
     inside = file.with_name("moved.parquet")
     rename = (
@@ -79,7 +79,7 @@ def test_a_reader_cannot_write_to_the_lake(loaded: DuckdbWarehouse) -> None:
 
 @pytest.mark.parametrize("kind", ["link", "fifo"])
 @pytest.mark.parametrize(
-    "name", ["raw_lake.ducklake", "raw_lake.ducklake.wal", "data/raw_shop/planted"]
+    "name", ["raw_lake.ducklake", "raw_lake.ducklake.wal", "planted"]
 )
 def test_a_planted_link_or_fifo_is_refused_before_anything_opens_it(
     loaded: DuckdbWarehouse, tmp_path: Path, kind: str, name: str
@@ -102,7 +102,7 @@ def test_a_planted_link_or_fifo_is_refused_before_anything_opens_it(
     assert loaded.read_model_previews(VIEW) == {}
 
 
-def test_the_upkeep_refuses_a_lake_that_writes_somewhere_else(
+def test_the_copy_refuses_a_lake_that_writes_somewhere_else(
     loaded: DuckdbWarehouse, tmp_path: Path
 ) -> None:
     other = tmp_path / "other"
@@ -117,8 +117,8 @@ def test_the_upkeep_refuses_a_lake_that_writes_somewhere_else(
         ).fetchall()
     assert len(changed) == 1
 
-    with pytest.raises(StepFailedError):
-        prepare(loaded)
+    with pytest.raises(StepFailedError, match=r"lake\.option_refused"):
+        copy(loaded)
     assert kept.read_bytes() == b"not the lake's"
 
 

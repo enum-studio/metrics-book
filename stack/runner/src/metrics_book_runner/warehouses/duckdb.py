@@ -172,7 +172,6 @@ SETTINGS = frozenset({"path", "threads", "benchmark_run_id", "export_max_bytes"}
 BENCHMARK_ENVIRONMENT: frozenset[str] = frozenset()
 # Where a benchmark's own lake sits in its scratch folder, beside its build file.
 BENCHMARK_LAKE = "build/lake"
-BENCHMARK_RAW_LAKE = f"build/{raw_lake.FOLDER}"
 # Empty typed views answer before any run has been published.
 UNPUBLISHED = ".unpublished"
 SERVE_FILE = "serve.duckdb"
@@ -1320,14 +1319,10 @@ class DuckdbWarehouse(PruningWarehouse):
     def refuse_moved_raw(self, schema: str, *, in_lake: bool) -> None:
         self._refuse_unsafe_build_paths()
         if not in_lake:
-            found = schema in self.raw_lake.schemas()
+            found = schema in self.raw_lake.loaded_schemas()
         elif self.build_path.exists():
             with duckdb.connect(str(self.build_path), read_only=True) as connection:
-                found = connection.execute(
-                    "select exists(select 1 from duckdb_schemas() where "
-                    "schema_name = ? and database_name = current_database())",
-                    [schema],
-                ).fetchone() == (True,)
+                found = schema in raw_lake.loaded_schemas(connection)
         else:
             found = False
         if found:
@@ -1369,7 +1364,7 @@ class DuckdbWarehouse(PruningWarehouse):
         from metrics_book_runner.catalog.sources import destination_tables
 
         self._refuse_unsafe_build_paths()
-        schemas = self.raw_lake.schemas()
+        schemas = self.raw_lake.loaded_schemas()
         in_lake = [name for name in packages if f"raw_{name}" in schemas]
         in_build = [name for name in packages if name not in in_lake]
         found = dict(
@@ -1459,22 +1454,37 @@ class DuckdbWarehouse(PruningWarehouse):
         plan = super().make_prune_plan(connection, entry, current, active_pipelines)
         if not self.raw_lake.exists():
             return plan
-        # Not in the build file would otherwise read as dropped already.
         if isinstance(connection, RemoteConnection):
             # The prune session holds the one native child there may be.
-            schemas = connection.session.call("raw_lake_schemas")
-        else:
-            with native.session(self.native_configuration()) as child:
-                schemas = child.call("raw_lake_schemas")
-        held = frozenset(native.strings(schemas))
+            return self._plan_raw_lake_drops(plan, connection.session)
+        with native.session(self.native_configuration()) as child:
+            return self._plan_raw_lake_drops(plan, child)
+
+    def _plan_raw_lake_drops(
+        self, plan: PrunePlan, child: native.NativeSession
+    ) -> PrunePlan:
+        """The plan with the entry's schemas that are in the raw lake. Not being in
+        the build file would otherwise read as dropped already."""
+        entry = plan.entry
+        held = frozenset(native.strings(child.call("raw_lake_schemas")))
         named = {*entry.schemas, *(schema for schema, _ in entry.relations)}
-        waiting = {("prune_raw_lake", schema) for schema in named & held}
-        if not waiting:
-            return plan
+        exclusions = set(plan.exclusions)
+        for schema in sorted(named & held):
+            if schema not in entry.schemas:
+                # dlt's stored schema would go on naming the table.
+                exclusions.add(("prune_raw_lake", schema))
+                continue
+            unlisted = native.strings(child.call("raw_lake_unlisted", schema))
+            exclusions |= {
+                ("prune_unlisted_object", f"{schema}.{table}") for table in unlisted
+            }
+        dropped = tuple(
+            raw_lake.drop_statement(schema) for schema in sorted(named & held)
+        )
         return replace(
             plan,
-            statements=(),
-            exclusions=tuple(sorted({*plan.exclusions, *waiting})),
+            statements=() if exclusions else (*plan.statements, *dropped),
+            exclusions=tuple(sorted(exclusions)),
         )
 
     def prune_catalog(
@@ -1882,7 +1892,7 @@ class DuckdbWarehouse(PruningWarehouse):
     def prepare_lake(self, context: "JobContext") -> None:
         # The step's floor watch can stop it before its first line.
         self.clear_stale_build()
-        raw_lake.maintain(
+        raw_lake.copy_weekly(
             self.raw_lake,
             context,
             threads=self.threads,
@@ -3498,6 +3508,10 @@ class DuckdbWarehouse(PruningWarehouse):
 
     def prune_drop(self, connection: Any, statement: str) -> None:
         try:
+            if statement.startswith(raw_lake.DROP):
+                # Another database file, so it is no part of the transaction.
+                connection.session.call("raw_lake_drop", statement)
+                return
             super().prune_drop(connection, statement)
         except (duckdb.DependencyException, duckdb.CatalogException) as error:
             raise WarehouseError("prune_apply_dependency") from error
@@ -3604,7 +3618,7 @@ class DuckdbWarehouse(PruningWarehouse):
             run_id,
             self.type,
             self.threads,
-            step_folders=(BENCHMARK_LAKE, BENCHMARK_RAW_LAKE),
+            step_folders=(BENCHMARK_LAKE,),
         ) as overrides:
             yield overrides
 

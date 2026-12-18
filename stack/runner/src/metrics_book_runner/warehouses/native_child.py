@@ -158,6 +158,24 @@ def main(configuration: list[str]) -> None:
                     elif operation == "raw_lake_schemas":
                         warehouse._refuse_unsafe_build_paths()
                         result = sorted(warehouse.raw_lake.schemas())
+                    elif operation == "raw_lake_unlisted":
+                        warehouse._refuse_unsafe_build_paths()
+                        with warehouse.raw_lake.connect() as reader:
+                            listed = warehouse.stored_dlt_tables(reader, args[0])
+                            result = [
+                                table
+                                for (table,) in reader.execute(
+                                    "select table_name from duckdb_tables() where "
+                                    "database_name = current_database() "
+                                    "and schema_name = ? order by 1",
+                                    args,
+                                ).fetchall()
+                                if table not in listed
+                            ]
+                    elif operation == "raw_lake_drop":
+                        warehouse._refuse_unsafe_build_paths()
+                        warehouse.raw_lake.drop(args[0])
+                        result = None
                     elif operation == "orphans":
                         answer = warehouse._orphaned_keys(*args)
                         result = [answer.count, answer.keys]

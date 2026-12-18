@@ -3,20 +3,23 @@
 A pipeline with `store: lake` in its pipeline.yml loads here instead of into
 `build.duckdb` (docs/specs/2026-12-18-raw-lake.md). It is not the marts' lake,
 which every build restores from the served generation. The load child writes it,
-`raw_lake_step.py` keeps it tidy, and everything else opens it read only, as the
-step identity. Its catalog is step-written input: no process of the worker's
-identity opens it with DuckDB.
+`raw_lake_step.py` copies it into a new one each week, and everything else opens
+it read only, as the step identity. Its catalog is step-written input: no process
+of the worker's identity opens it with DuckDB.
 """
 
 import os
 import sys
+import tempfile
 from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import duckdb
 
 from metrics_book_runner.disk_floor import FloorWatch, build_floor_bytes
+from metrics_book_runner.refusals import StepRefusal
 from metrics_book_runner.warehouses import ddl, lake, local_file_uri, raw_lake_step
 
 if TYPE_CHECKING:
@@ -26,8 +29,13 @@ if TYPE_CHECKING:
 
 FOLDER = "raw_lake"
 ALIAS = raw_lake_step.ALIAS
-STEP = "lake_raw_maintain"
+# The api's ops doctor reads the steps of this name (services/ops-raw-lake.ts).
+STEP = "lake_raw_copy"
 STEP_TIMEOUT_SECONDS = 4 * 3600
+DROP = f"drop schema if exists {ALIAS}."
+# A night before the week is full, so a build that starts a little earlier than
+# last week's does not wait a day more.
+COPY_AFTER = timedelta(days=6, hours=12)
 
 
 @dataclass(frozen=True)
@@ -37,10 +45,6 @@ class RawLake:
     @property
     def catalog(self) -> Path:
         return self.folder / raw_lake_step.CATALOG
-
-    @property
-    def data(self) -> Path:
-        return self.folder / raw_lake_step.DATA
 
     def exists(self) -> bool:
         """Whether a load has made it. A folder this process may not enter is an
@@ -63,7 +67,7 @@ class RawLake:
         return {
             "path": f"ducklake:{scratch / raw_lake_step.CATALOG}",
             "alias": ALIAS,
-            "options": {"data_path": f"{scratch / raw_lake_step.DATA}/"},
+            "options": {"data_path": f"{scratch / 'raw_lake_data'}/"},
         }
 
     def connect(self) -> duckdb.DuckDBPyConnection:
@@ -87,6 +91,23 @@ class RawLake:
             ).fetchall()
         return frozenset(name for (name,) in rows)
 
+    def loaded_schemas(self) -> frozenset[str]:
+        """The schemas a load has completed in. A first load that failed leaves
+        one too, and that holds no data anyone reads."""
+        if not self.exists():
+            return frozenset()
+        with self.connect() as connection:
+            return loaded_schemas(connection)
+
+    def drop(self, statement: str) -> None:
+        """Drops a schema. Its rows leave the disk with the copies that follow."""
+        connection = raw_lake_step.connect(lake.extension_directory(), {})
+        try:
+            raw_lake_step.attach(connection, self.catalog, ALIAS)
+            connection.execute(statement)
+        finally:
+            connection.close()
+
     def attach_read_only(self, connection: duckdb.DuckDBPyConnection) -> None:
         directory = ddl.string_literal(lake.extension_directory())
         connection.execute("set autoinstall_known_extensions = false")
@@ -94,6 +115,27 @@ class RawLake:
         connection.load_extension("ducklake")
         catalog = ddl.string_literal(f"ducklake:{self.catalog}")
         connection.execute(f"attach {catalog} as raw_lake (read_only)")
+
+
+def drop_statement(schema: str) -> str:
+    return f"{DROP}{ddl.identifier(schema)} cascade"
+
+
+def loaded_schemas(connection: duckdb.DuckDBPyConnection) -> frozenset[str]:
+    """The schemas of the connection's own database with a completed dlt load."""
+    schemas = connection.execute(
+        "select schema_name from duckdb_tables() where table_name = '_dlt_loads' "
+        "and database_name = current_database()"
+    ).fetchall()
+    return frozenset(
+        schema
+        for (schema,) in schemas
+        if connection.execute(
+            "select exists(select 1 from "
+            f"{ddl.identifier(schema)}._dlt_loads where status = 0)"
+        ).fetchone()
+        == (True,)
+    )
 
 
 def raw_lake(build_path: Path, marts_lake: Path) -> RawLake:
@@ -127,14 +169,18 @@ def destination(
     extension = lake.extension_directory()
     if not place.exists():
         raw_lake_step.create(place.folder, extension)
+    data = raw_lake_step.current_data(place.folder, extension)
     credentials = DuckLakeCredentials(
-        ALIAS, catalog=f"duckdb:///{place.catalog}", storage=place.data.as_uri()
+        ALIAS, catalog=f"duckdb:///{place.catalog}", storage=data.as_uri()
     )
     credentials.global_config = {
         "autoinstall_known_extensions": False,
         "extension_directory": extension,
         "threads": threads,
         "memory_limit": memory_limit,
+        # The lake's connection has no file of its own to spill beside. This is
+        # the package's scratch folder, whose size the load watches.
+        "temp_directory": str(Path(tempfile.gettempdir()) / "raw_lake_spill"),
     }
     # dlt loads a listed extension before it applies the settings above.
     credentials.statements = ["load ducklake"]
@@ -146,27 +192,52 @@ def destination(
     )
 
 
-def maintain(
+def copy_is_due(context: "JobContext") -> bool:
+    """Whether the last copy that worked is a week old. One that failed counts
+    for nothing, so the next build tries again."""
+    row = context.connection.execute(
+        "select max(s.started_at) from run_step s join run r on r.id = s.run_id "
+        "where s.name = %s and s.status = 'passed' and r.trigger <> 'bench'",
+        (STEP,),
+    ).fetchone()
+    last = row[0] if row else None
+    return last is None or datetime.now(UTC) - last >= COPY_AFTER
+
+
+def copy_weekly(
     place: RawLake, context: "JobContext", *, threads: int, memory_limit: str
 ) -> None:
-    """Runs the upkeep step, when a load has made the lake."""
-    if not place.exists():
+    """Copies the raw lake when a load has made one and the week is over.
+
+    A copy that fails leaves the lake as it was, so the build goes on with it.
+    The step is recorded as failed and `mb ops doctor` says what is missed."""
+    from metrics_book_runner.context import StepFailed
+
+    if not place.exists() or not copy_is_due(context):
         return
     floor = build_floor_bytes()
-    context.run_watched_step(
-        STEP,
-        "dbt_build",
-        [
-            sys.executable,
-            "-I",
-            str(Path(raw_lake_step.__file__).resolve()),
-            str(place.folder),
-            lake.extension_directory(),
-            memory_limit,
-            str(threads),
-            str(floor),
-        ],
-        {},
-        timeout_seconds=STEP_TIMEOUT_SECONDS,
-        watch=FloorWatch([place.folder], floor),
-    )
+    try:
+        context.run_watched_step(
+            STEP,
+            "dbt_build",
+            [
+                sys.executable,
+                "-I",
+                str(Path(raw_lake_step.__file__).resolve()),
+                str(place.folder),
+                lake.extension_directory(),
+                memory_limit,
+                str(threads),
+                str(floor),
+            ],
+            {},
+            timeout_seconds=STEP_TIMEOUT_SECONDS,
+            watch=FloorWatch([place.folder], floor),
+        )
+    except (StepFailed, StepRefusal, TimeoutError) as error:
+        print(
+            f"mbr: the raw lake was not copied ({type(error).__name__}). The build "
+            "goes on with the lake as it was; deleted rows stay on the disk until "
+            "a copy works.",
+            file=sys.stderr,
+        )
