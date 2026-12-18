@@ -13,7 +13,17 @@ const FIELD = [
   ...["text", "number", "email", "url"].map((type) => `input[type="${type}"]`),
 ].join();
 
-/** What has had the focus and would be lost, and the fields typed in. */
+/**
+ * What a move would lose while it has the focus: a field, anything in a popover
+ * or a sheet, and the button of an open menu.
+ */
+const LOST = [
+  FIELD,
+  'dialog, dialog *, [role="dialog"], [role="dialog"] *',
+  '[aria-expanded="true"]',
+].join();
+
+/** What has had the focus in a part that moves, and the fields typed in. */
 const used = new WeakSet<Element>();
 const typed = new Set<Field>();
 
@@ -23,16 +33,12 @@ const elementOf = ({ target }: SyntheticEvent) =>
 /**
  * For the element around a part that can stand elsewhere at another width.
  * React brings the events of the part's popovers here too, though they are
- * drawn under `body`; a popover or sheet in use would close with the part.
+ * drawn under `body`.
  */
 export const movable = {
   onFocusCapture: (event: FocusEvent) => {
     const element = elementOf(event);
-    if (
-      element !== null &&
-      (element.matches(FIELD) || element.closest("dialog, [role=dialog]"))
-    )
-      used.add(element);
+    if (element !== null) used.add(element);
   },
   onInputCapture: (event: SyntheticEvent) => {
     const element = elementOf(event);
@@ -44,7 +50,7 @@ export const movable = {
 
 export function typing() {
   const active = document.activeElement;
-  if (active !== null && used.has(active)) return true;
+  if (active !== null && used.has(active) && active.matches(LOST)) return true;
   // One that is emptied or gone is forgotten.
   for (const field of typed)
     if (!field.isConnected || field.value === "") typed.delete(field);

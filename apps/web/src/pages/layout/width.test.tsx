@@ -216,6 +216,20 @@ it("holds while a popover of the part has the focus", () => {
   expect(page.moved()).toBe(true);
 });
 
+it("holds under an open menu's button and lets go when the menu shuts", () => {
+  const page = draw(
+    <button type="button" aria-label="Question" aria-expanded="true" />,
+  );
+  focus(field());
+  page.narrow();
+  expect(page.moved()).toBe(false);
+  act(() => {
+    field().setAttribute("aria-expanded", "false");
+  });
+  page.wait();
+  expect(page.moved()).toBe(true);
+});
+
 it("waits for a press to be released, so its click lands", () => {
   const page = draw(
     <>

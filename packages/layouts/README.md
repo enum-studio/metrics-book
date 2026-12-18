@@ -43,8 +43,8 @@ These do nothing yet:
 
 While someone is in a text box (text, number, email or URL) of the filters, the
 page's buttons or the questions, or it still holds what they typed there, the web
-app keeps the arrangement it has. A popover or sheet of theirs holds it too while
-it has the focus. Search, date and select fields and tick boxes do not, and the
+app keeps the arrangement it has. A popover, sheet or open menu of theirs holds
+it too while it has the focus. Search, date and select fields and tick boxes do not, and the
 currency only while it is in use, since the address keeps it.
 
 ## A file
