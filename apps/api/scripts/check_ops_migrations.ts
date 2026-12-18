@@ -240,6 +240,7 @@ const tags = [
   "0141_record_budget_backfill",
   "0142_record_written_xact",
   "0143_alert_filters",
+  "0144_alert_message",
 ];
 const lastIndex = journal.entries.length - 1;
 const journalTags = journal.entries.slice(17).map((entry) => entry.tag);

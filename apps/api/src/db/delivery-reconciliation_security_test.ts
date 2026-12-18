@@ -14,6 +14,8 @@ async function transaction(work: (client: pg.PoolClient) => Promise<void>) {
   try {
     await client.query("begin");
     await client.query("delete from delivery_configuration");
+    // Every count below is of this test's own rows.
+    await client.query("delete from alert_message");
     await client.query(
       `insert into delivery_configuration(project_name,digest,action_bindings,channels)
        values('delivery_test',$1,$2,array['inbox'])`,
@@ -267,6 +269,95 @@ it("cancels disabled notification channels without a sender and preserves fresh 
         )
       ).rows,
     ).toEqual([{ reason: "sender_failed" }]);
+  });
+});
+
+it("ends alert messages on a disabled channel and abandoned sends, clears their text and expires old messages without a sender", async () => {
+  await transaction(async (client) => {
+    const person = randomUUID();
+    await client.query(
+      `insert into "user"(id,name,email,provider) values($1,'Delivery test',$2,'oidc')`,
+      [person, `${person}@example.com`],
+    );
+    await client.query("update delivery_configuration set channels='{email}'");
+    const message = async (rule: string, channel: string, ages = [0, 0]) =>
+      (
+        await client.query<{ id: string }>(
+          `insert into alert_message(recipient_user_id,channel,rule,period,created_at)
+            values($1,$2,$3,(now() at time zone 'UTC')::date-$4::int,now()-make_interval(days=>$5::int)) returning id`,
+          [person, channel, rule, ...ages],
+        )
+      ).rows[0]?.id;
+    const event = async (
+      rule: string,
+      channel: string,
+      seconds: number | null,
+    ) =>
+      client.query(
+        `insert into alert_message_event(message_id,sequence,recipient_user_id,channel,rule,kind,due_at,state,
+            status,attempted_at,handle,outcome,payload,released_at)
+          select $1,1,$2,$3,$4,'fired',now(),'{}',case when $5::int is null then 'pending' else 'sending' end,
+            at,case when at is not null then gen_random_uuid() end,case when at is not null then 'send' end,
+            case when at is not null then '{"subject":"s","text":"t","html":"h"}'::jsonb end,at
+            from (select clock_timestamp()-make_interval(secs=>$5::int) as at) t`,
+        [await message(rule, channel), person, channel, rule, seconds],
+      );
+    await event("off", "slack", null);
+    await event("on", "email", null);
+    await event("fresh", "email", 5);
+    await event("abandoned", "email", 61);
+    // Expired, the last day kept, and an old period whose message is new.
+    await message("expired", "email", [91, 91]);
+    await message("last_day", "email", [90, 91]);
+    await message("new_for_old", "email", [400, 1]);
+    expect(await reconcile(client, "another_project")).toBe(0);
+    expect(await reconcile(client)).toBe(3);
+    expect(
+      (
+        await client.query(
+          `select rule,status,reason,payload is not null as payload from alert_message_event
+            where recipient_user_id=$1 order by rule`,
+          [person],
+        )
+      ).rows,
+    ).toEqual([
+      {
+        rule: "abandoned",
+        status: "failed",
+        reason: "sender_failed",
+        payload: false,
+      },
+      { rule: "fresh", status: "sending", reason: null, payload: true },
+      {
+        rule: "off",
+        status: "failed",
+        reason: "channel_disabled",
+        payload: false,
+      },
+      { rule: "on", status: "pending", reason: null, payload: false },
+    ]);
+    expect(
+      (
+        await client.query<{ rule: string }>(
+          "select rule from alert_message where recipient_user_id=$1 order by rule",
+          [person],
+        )
+      ).rows.map(({ rule }) => rule),
+    ).toEqual(["abandoned", "fresh", "last_day", "new_for_old", "off", "on"]);
+    // A message goes with its events.
+    await client.query(
+      "update alert_message set period=period-91,created_at=created_at-interval '91 days' where recipient_user_id=$1 and rule='off'",
+      [person],
+    );
+    expect(await reconcile(client)).toBe(1);
+    expect(
+      (
+        await client.query(
+          "select from alert_message_event where recipient_user_id=$1 and rule='off'",
+          [person],
+        )
+      ).rowCount,
+    ).toBe(0);
   });
 });
 
