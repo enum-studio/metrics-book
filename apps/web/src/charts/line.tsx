@@ -9,7 +9,7 @@ import { calendarDate } from "../shell/dates";
 import { useEffect, useRef, useState } from "react";
 import { pointTooltip, type Direction } from "./change";
 import { echarts, type ChartOption } from "./echarts";
-import { LEGEND, legendRows } from "./legend-rows";
+import { LEGEND, legendFlow } from "./legend-rows";
 import { redrawOnResize } from "./resize";
 import { publishHover, type SeriesScope } from "./hover-sync";
 import {
@@ -435,13 +435,10 @@ export function LineView({
           },
         };
       });
-    // A dashed step is explained in the legend by an entry of its own: a
-    // series with no points, in the colour of the line it dashes.
+    // A dashed step is explained by a key of its own, on a chart with one line
+    // too: a series with no points, in the colour of the line it dashes.
     const partialLine = lines.find((_, index) => parts[index]?.[1] != null);
-    // Only where the chart has a legend already: one line has none, and the
-    // tooltip says "to date" for it.
-    const showPartial =
-      !sparkline && partialLine !== undefined && lines.length > 1;
+    const showPartial = !sparkline && partialLine !== undefined;
     const series = [
       ...drawn,
       ...endSeries(ends.map(() => null)),
@@ -466,17 +463,27 @@ export function LineView({
       parts[0]?.[1] == null ? null : { series: whole.length, at: unfinished };
     const current = lines.find((line) => line.previous !== true);
     const previous = lines.find((line) => line.previous === true);
-    // One line has no legend; a narrow chart wraps a long one, and the plot
-    // starts under its last row.
-    const names = [
-      ...lines.map((line) => line.name),
-      ...(showPartial ? [PARTIAL] : []),
-    ];
+    // One line has no legend of its own; a narrow chart wraps a long one, and
+    // the plot starts under its last row. The key for a dashed step follows
+    // the legend's last item, or starts a row when it does not fit.
+    const names = lines.length > 1 ? lines.map((line) => line.name) : [];
+    const flow = () =>
+      legendFlow(
+        showPartial ? [...names, PARTIAL] : names,
+        element.clientWidth,
+        theme.font,
+      );
     const plotTop = () =>
-      names.length > 1
-        ? PLOT_TOP +
-          (legendRows(names, element.clientWidth, theme.font) - 1) * LEGEND_ROW
+      names.length > 0 || showPartial
+        ? PLOT_TOP + (flow().rows - 1) * LEGEND_ROW
         : 16;
+    // Where the key sits: a plain key, not one of the legend's own items, so
+    // choosing it toggles nothing.
+    const keyAt = () => {
+      const { row, x } = flow().last;
+      return { left: LEGEND.left + x, top: (row - 1) * LEGEND_ROW };
+    };
+    let key = keyAt();
     let top = plotTop();
     let shownRight = gridRight();
     const option: ChartOption = sparkline
@@ -534,26 +541,39 @@ export function LineView({
           animation: false,
           // Series names, so a reader can tell the actual from the plan or
           // the previous period; one line needs none.
-          ...(names.length > 1
+          ...(names.length > 0 || showPartial
             ? {
-                legend: {
-                  ...LEGEND,
-                  top: 0,
-                  itemHeight: 2,
-                  // A swatch in the line's own style, so dashed reads as dashed.
-                  data: [
-                    ...lines.map((line) => ({
-                      name: line.name,
-                      icon:
-                        line.plan === true || line.previous === true
-                          ? DASHED_SWATCH
-                          : "path://M0,0 L24,0 L24,2 L0,2 Z",
-                    })),
-                    ...(showPartial
-                      ? [{ name: PARTIAL, icon: DASHED_SWATCH }]
-                      : []),
-                  ],
-                },
+                legend: [
+                  ...(names.length > 0
+                    ? [
+                        {
+                          ...LEGEND,
+                          top: 0,
+                          itemHeight: 2,
+                          // A swatch in the line's own style, so dashed reads
+                          // as dashed.
+                          data: lines.map((line) => ({
+                            name: line.name,
+                            icon:
+                              line.plan === true || line.previous === true
+                                ? DASHED_SWATCH
+                                : "path://M0,0 L24,0 L24,2 L0,2 Z",
+                          })),
+                        },
+                      ]
+                    : []),
+                  ...(showPartial
+                    ? [
+                        {
+                          ...LEGEND,
+                          ...key,
+                          itemHeight: 2,
+                          selectedMode: false,
+                          data: [{ name: PARTIAL, icon: DASHED_SWATCH }],
+                        },
+                      ]
+                    : []),
+                ],
               }
             : {}),
           grid: {
@@ -741,12 +761,6 @@ export function LineView({
           if (!gone) place();
         });
       });
-    // The entry that explains a dashed step stands for no line to hide.
-    if (showPartial)
-      chart.on("legendselectchanged", (event) => {
-        if ((event as { name?: string }).name === PARTIAL)
-          chart.dispatchAction({ type: "legendSelect", name: PARTIAL });
-      });
     // ECharts draws as setOption returns, so the handler is there first.
     chart.setOption(option);
     // Drag to zoom is ECharts' toolbox data zoom with its toolbar hidden. It
@@ -826,10 +840,27 @@ export function LineView({
       if (sparkline) return;
       labels = labelsFor(element.clientWidth);
       const right = gridRight();
-      if (top === plotTop() && right === shownRight) return;
+      const moved = keyAt();
+      if (
+        top === plotTop() &&
+        right === shownRight &&
+        moved.left === key.left &&
+        moved.top === key.top
+      )
+        return;
       top = plotTop();
       shownRight = right;
-      chart.setOption({ grid: { top, right } }, { lazyUpdate: true });
+      key = moved;
+      chart.setOption(
+        {
+          grid: { top, right },
+          // Merged by position: the key is the last of the legends.
+          ...(showPartial
+            ? { legend: [...(names.length > 0 ? [{}] : []), key] }
+            : {}),
+        },
+        { lazyUpdate: true },
+      );
     });
     return () => {
       gone = true;

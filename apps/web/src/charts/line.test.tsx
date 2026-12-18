@@ -461,9 +461,9 @@ it("names a chart's series in a legend, and a single line needs none", () => {
     { name: "Actual", values: [1, 2] },
     { name: "Plan", values: [1, 2], plan: true },
   ]);
-  expect(both?.legend).toMatchObject({
-    data: [{ name: "Actual" }, { name: "Plan" }],
-  });
+  expect(both?.legend).toMatchObject([
+    { data: [{ name: "Actual" }, { name: "Plan" }] },
+  ]);
   expect(render([{ name: "Actual", values: [1, 2] }])?.legend).toBeUndefined();
 });
 
@@ -1025,7 +1025,7 @@ it("ends a line that holds more values than the axis has categories on the last 
   ]);
 });
 
-it("explains a dashed unfinished step in the legend of a chart that has one, and adds none to a single line", () => {
+it("keys a dashed unfinished step beside the legend, on a chart with one line too, and the key toggles nothing", () => {
   vi.stubGlobal(
     "ResizeObserver",
     class {
@@ -1033,8 +1033,9 @@ it("explains a dashed unfinished step in the legend of a chart that has one, and
       disconnect = vi.fn();
     },
   );
+  vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(600);
   const render = (
-    lines: { name: string; values: number[]; previous?: true }[],
+    lines: { name: string; values: number[]; previous?: true; plan?: true }[],
     toDate?: ToDate,
   ) => {
     act(() => {
@@ -1054,21 +1055,26 @@ it("explains a dashed unfinished step in the legend of a chart that has one, and
     });
     return chart.setOption.mock.calls.at(-1)?.[0];
   };
+  const unfinished = { category: "Feb", words: "to date" };
   const open = render(
     [
       { name: "Actual", values: [1, 2] },
       { name: "Last year", values: [1, 2], previous: true },
     ],
-    { category: "Feb", words: "to date" },
+    unfinished,
   );
-  // A dashed swatch in the line's own colour, after the lines' names.
-  expect(open?.legend).toMatchObject({
-    data: [
-      { name: "Actual" },
-      { name: "Last year" },
-      { name: "Partial period" },
-    ],
-  });
+  // The legend keeps its lines; the key is a legend of its own that cannot be
+  // chosen, after the last name: 24 + 5 + 6 * 7 and a gap of 20 for Actual
+  // (91), 24 + 5 + 9 * 7 and a gap for Last year (112).
+  expect(open?.legend).toMatchObject([
+    { data: [{ name: "Actual" }, { name: "Last year" }] },
+    {
+      left: 8 + 91 + 112,
+      top: 0,
+      selectedMode: false,
+      data: [{ name: "Partial period" }],
+    },
+  ]);
   const series = open?.series;
   if (!Array.isArray(series)) throw new Error("No series");
   expect(series.at(-1)).toMatchObject({
@@ -1077,27 +1083,74 @@ it("explains a dashed unfinished step in the legend of a chart that has one, and
     data: [],
     lineStyle: { color: "current-role", type: "dashed" },
   });
-  // Choosing the entry hides nothing, so the chart puts it back.
-  const handler = chart.on.mock.calls.find(
-    ([name]) => name === "legendselectchanged",
-  )?.[1] as ((event: { name: string }) => void) | undefined;
-  handler?.({ name: "Partial period" });
-  expect(chart.dispatchAction).toHaveBeenCalledWith({
-    type: "legendSelect",
-    name: "Partial period",
-  });
-  // One line has no legend, so its dashed step is left to its tooltip.
-  const single = render([{ name: "Actual", values: [1, 2] }], {
-    category: "Feb",
-    words: "to date",
-  });
-  expect(single?.legend).toBeUndefined();
+  // Nothing re-selects the key: there is no handler to do it.
   expect(
-    (Array.isArray(single?.series) ? single.series : []).some(
-      (each) => (each as { id?: string }).id === "partial",
-    ),
-  ).toBe(false);
-  expect(render([{ name: "Actual", values: [1, 2] }])?.legend).toBeUndefined();
+    chart.on.mock.calls.filter(([name]) => name === "legendselectchanged"),
+  ).toEqual([]);
+  // One line has no legend, but its dashed step has its key all the same, at
+  // the left of the first row, and the plot starts under it.
+  const single = render([{ name: "Actual", values: [1, 2] }], unfinished);
+  expect(single?.legend).toMatchObject([
+    {
+      left: 8,
+      top: 0,
+      selectedMode: false,
+      data: [{ name: "Partial period" }],
+    },
+  ]);
+  expect(single?.grid).toMatchObject({ top: 40 });
+  // With no unfinished step there is no key and the plot starts high.
+  const plain = render([{ name: "Actual", values: [1, 2] }]);
+  expect(plain?.legend).toBeUndefined();
+  expect(plain?.grid).toMatchObject({ top: 16 });
+  // A plan keeps its own entry in the legend, a different name and colour.
+  const withPlan = render(
+    [
+      { name: "Actual", values: [1, 2] },
+      { name: "Plan", values: [1, 2], plan: true },
+    ],
+    unfinished,
+  );
+  expect(withPlan?.legend).toMatchObject([
+    { data: [{ name: "Actual" }, { name: "Plan" }] },
+    { data: [{ name: "Partial period" }] },
+  ]);
+});
+
+it("starts the key on a new row where the legend leaves no room for it", () => {
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      observe = vi.fn();
+      disconnect = vi.fn();
+    },
+  );
+  // Room for 130 - 8 - 10 = 112: the first name fits, the second starts a row,
+  // and the key, 24 + 5 + 14 * 7 wide, starts a third.
+  vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(130);
+  act(() => {
+    root = createRoot(document.body.appendChild(document.createElement("div")));
+    root.render(
+      <LineView
+        categories={["Jan", "Feb"]}
+        lines={[
+          { name: "Actual", values: [1, 2] },
+          { name: "Last year", values: [1, 2], previous: true },
+        ]}
+        format="#,##0"
+        brand={{ locale: "en-US", currency: "GBP" }}
+        label="Actual"
+        toDate={{ category: "Feb", words: "to date" }}
+      />,
+    );
+  });
+  const option = chart.setOption.mock.calls.at(-1)?.[0];
+  expect(option?.legend).toMatchObject([
+    {},
+    { left: 8, top: 64, selectedMode: false },
+  ]);
+  // Three rows of legend: the plot starts under the last.
+  expect(option?.grid).toMatchObject({ top: 40 + 2 * 32 });
 });
 
 it("ends an unfinished step in a ring and a quiet label, on the last point", async () => {

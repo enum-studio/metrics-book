@@ -487,6 +487,11 @@ Reports, the Values page and Operations follow the same rules:
   comparison, a plan or an unfinished last step; sparklines have neither. The
   charts that draw their own lines (the Usage and data quality screens) have no
   end labels yet.
+- Wherever a line's unfinished last step is drawn dashed, the chart carries a
+  plain key for it, "Partial period", a dashed swatch in the line's colour with
+  the words, also on a chart with one line. It is no legend item: it has no
+  pointer, hover or click, and hides nothing. A plan keeps its own legend entry
+  in the plan's colour, so a dash is never left to guess at.
 - End labels get room on the right for the widest. Labels whose boxes overlap
   sideways move a line of text at most to stay apart and are dropped rather than
   overlapped, from the group furthest out: comparisons and plans first, then
