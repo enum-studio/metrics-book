@@ -34,11 +34,15 @@ and it lists the values. Spec:
   period.
 - **An uncertain send is never repeated, an unsent one is.** The values of an
   event the database released to the lane count as told, whatever the provider
-  answered. An event that ended before its release told nobody: the next check
-  queues its values again, and it uses up no day's email.
+  answered. An event that ended before its release told nobody, also when the
+  api could not decide it: the next check
+  queues its values again, and it uses up no day's email. An alert with more
+  than 500 values over its limit is the exception: only 500 are stored, so a
+  later message also needs a new inbox row.
 - **The inbox decides what is new.** A first message needs a new inbox row, so a
-  person who adds a channel, leaves the digest or is upgraded to this queue
-  hears nothing twice.
+  person who adds a channel, leaves the digest or is upgraded to this queue is
+  not sent the alerts they had. A value the older queue carries on the same
+  channel, such as in a digest, counts as told.
 - **The two queues take turns.** Each child of the lane sends one thing and
   picks at random which queue it asks first, so a long line of alerts holds up
   no question or digest.

@@ -133,8 +133,9 @@ const groupKey = (group: Group) =>
  * from data stands only in `plain_text` objects, in an email's plain text or
  * entity-escaped in its html, so nothing in it can become a link, a mention
  * or formatting. Every number is the evaluation's own, through the metric's
- * format. Null when a change has no value outside `told`, the groups earlier
- * messages of the period listed: there is nothing to say.
+ * format. Null when earlier messages of the period, `told`, listed every value
+ * already, a first message that may not have arrived included: there is
+ * nothing to say.
  */
 export function renderAlertMessage({
   channel,
@@ -159,7 +160,8 @@ export function renderAlertMessage({
 }): SlackPayload | EmailPayload | null {
   const known = new Set(told.map(groupKey));
   const gained = state.over.filter(({ group }) => !known.has(groupKey(group)));
-  if (kind === "changed" && gained.length === 0) return null;
+  if ((kind === "changed" || told.length > 0) && gained.length === 0)
+    return null;
   const reply = channel === "slack" && kind === "changed";
   const total = reply ? gained.length : state.over_count;
   const values = (reply ? gained : state.over)

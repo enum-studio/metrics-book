@@ -403,7 +403,11 @@ it("sends one message per channel for three values, then only what a later check
 it("says only that a project alert fired, or nothing more, once its reader lost the dataset", async () => {
   const role = newRole();
   const rules = [projectRule(role)];
+  // Signing a person in gives every earlier one their first roles again, so
+  // both are here from the start, each with an alert of their own.
+  const later = newRole();
   const before = await person(["sales_viewer", role]);
+  const after = await person(["sales_viewer", later]);
   await check(rules, ["dk"]);
   await setRoles(before, ["finance_viewer", role]);
   const denied = {
@@ -412,7 +416,9 @@ it("says only that a project alert fired, or nothing more, once its reader lost 
     decision: "deny",
     status: "forbidden",
   };
-  for (const { handle, release: released } of await sendAll()) {
+  const withheld = await sendAll();
+  expect(withheld).toHaveLength(2);
+  for (const { handle, release: released } of withheld) {
     expect(released).toMatchObject({ outcome: "withheld", payload: null });
     expect(await audits(handle)).toEqual([denied]);
   }
@@ -421,12 +427,13 @@ it("says only that a project alert fired, or nothing more, once its reader lost 
     false,
   ]);
 
-  const after = await person(["sales_viewer", role]);
-  await check(rules, ["dk"]);
+  await check([projectRule(later)], ["dk"]);
   expect(await sendAll()).toHaveLength(2);
-  await check(rules, ["dk", "sweden"]);
-  await setRoles(after, ["finance_viewer", role]);
-  for (const { handle, release: released } of await sendAll()) {
+  await check([projectRule(later)], ["dk", "sweden"]);
+  await setRoles(after, ["finance_viewer", later]);
+  const refused = await sendAll();
+  expect(refused).toHaveLength(2);
+  for (const { handle, release: released } of refused) {
     expect(await audits(handle)).toEqual([{ ...denied, principal_id: after }]);
     expect(released).toEqual({ send: false });
   }
@@ -567,8 +574,8 @@ it("never approves an event it could not decide, and still sends the others", as
   ).rejects.toThrow("Notification dataset decision unavailable");
   const released = [];
   for (const handle of handles) released.push(await release(handle));
-  expect(released.filter((each) => each?.send)).toHaveLength(2);
-  expect(released.filter((each) => each === null)).toHaveLength(2);
+  expect(released.filter((each) => each?.send === true)).toHaveLength(2);
+  expect(released.filter((each) => each?.send === false)).toHaveLength(2);
   expect((await events(sound)).map(({ outcome }) => outcome)).toEqual([
     "send",
     "send",
@@ -577,8 +584,8 @@ it("never approves an event it could not decide, and still sends the others", as
     ["email", "slack"].map((channel) => ({
       channel,
       kind: "fired",
-      status: "sending",
-      reason: null,
+      status: "failed",
+      reason: "sender_failed",
       outcome: null,
       payload: false,
       withdrawn: false,
@@ -653,8 +660,7 @@ it("sends a change on the next check when a publication overtook it, without clo
   await publish();
   const handle = await claimed();
   await review();
-  expect(await release(handle)).toBeNull();
-  await finish(handle, undefined, "sender_failed");
+  expect(await release(handle)).toEqual({ send: false });
   expect((await events(user)).at(-1)).toMatchObject({
     kind: "changed",
     outcome: null,

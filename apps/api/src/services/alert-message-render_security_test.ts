@@ -263,6 +263,9 @@ it("replies with the gained groups only, whatever order their fields are in, and
         told: now.over.map(({ group }) => group),
       }),
     ).toBeNull();
+  // A first message queued again after an uncertain one, whose new value is
+  // back within its limit by the time it is sent.
+  expect(render({ channel: "slack", state: state(told), told })).toBeNull();
 });
 
 it("names values as the pages do, an empty one as blank and a rule without a breakdown by its value", () => {
@@ -298,9 +301,9 @@ it("writes the change that fired next to its value, as the inbox does", () => {
     change: index === 0 ? "-0.125" : "0.2",
   }));
   expect(texts(slack({ state: over }).message).slice(4)).toEqual([
-    "dk",
+    "Dk",
     "12.0 (-12.50%)",
-    "se",
+    "Se",
     "12.0 (+20.00%)",
   ]);
 });

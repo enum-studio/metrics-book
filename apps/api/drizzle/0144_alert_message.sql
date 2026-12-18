@@ -199,7 +199,14 @@ begin
         left join public.catalog_node p on p.id='dataset:'||dep.name and p.kind='dataset'
         where dep.name<>n.dataset and p.attrs->'row_scoped' is distinct from 'false'::jsonb
       );
-  if generation is null then return nothing; end if;
+  if generation is null then
+    -- notification_apply just wrote these rows under the same rule, so a catalog was
+    -- published in between. Refusing undoes them, and the next check finds them new.
+    if cardinality(queued)>0 then
+      raise exception 'a newer catalog was published during the check' using errcode='40001';
+    end if;
+    return nothing;
+  end if;
   wanted=coalesce(setting.rule_channels->rule_name,to_jsonb(setting.channels));
   setting.digest='off';
   due=public.notification_due(setting,observed);
@@ -217,14 +224,23 @@ begin
     select coalesce(max(e.sequence),0)+1,coalesce(bool_or(e.released_at is not null),false)
       into next_sequence,left_once from public.alert_message_event e where e.message_id=msg.id;
     -- The groups this person was told of, or may have been: an uncertain send is never
-    -- repeated, and an event the lane never got to send has told nobody anything.
-    select coalesce(jsonb_agg(distinct v->'group'),'[]'::jsonb) into told from public.alert_message_event e
-      cross join lateral jsonb_array_elements(case when jsonb_typeof(e.state->'over')='array'
-        then e.state->'over' else '[]'::jsonb end) v
-      where e.message_id=msg.id and e.released_at is not null;
-    -- Only the first 500 ranked values are stored. Past that a new rank can look like a
-    -- new value, so it counts only with a new inbox row.
-    gained=(cardinality(queued)>0 or (current_state->>'over_count')::numeric=jsonb_array_length(current_state->'over'))
+    -- repeated, and an event the lane never got to send has told nobody anything. A
+    -- value the delivery queue carries on this channel, such as in a digest, counts too.
+    select coalesce(jsonb_agg(distinct t.g),'[]'::jsonb) into told from (
+      select v->'group' as g from public.alert_message_event e
+        cross join lateral jsonb_array_elements(case when jsonb_typeof(e.state->'over')='array'
+          then e.state->'over' else '[]'::jsonb end) v
+        where e.message_id=msg.id and e.released_at is not null
+      union all
+      select n."group" from public.notification n join public.notification_delivery d on d.notification_id=n.id
+        where n.recipient_user_id=recipient and n.rule=rule_name and n.period=target_period
+          and d.channel=channel_name and d.status in ('pending','sending','done')) t;
+    -- Only the first 500 ranked values are stored. Past that, now or in an earlier
+    -- message, a new rank can look like a new value: it counts only with a new inbox row.
+    gained=(cardinality(queued)>0 or (
+        (current_state->>'over_count')::numeric=jsonb_array_length(current_state->'over')
+        and not exists (select from public.alert_message_event e where e.message_id=msg.id and e.released_at is not null
+          and (e.state->>'over_count')::numeric>jsonb_array_length(e.state->'over'))))
       and exists (select from jsonb_array_elements(current_state->'over') c
         where not exists (select from jsonb_array_elements(told) p where p=c->'group'));
     acknowledged=msg.sequence>0 and (channel_name='email' or msg.slack_ts is not null);
@@ -253,7 +269,11 @@ begin
       follow=gained;
     end if;
     continue when not follow;
-    -- One more email per person, rule and the local day it is due: the unique index decides.
+    -- One more email per person, rule and the local day it is due. The unique index
+    -- decides among those queued; quiet hours can move one to another day than its own.
+    continue when channel_name='email' and exists (select from public.alert_message_event e
+      where e.recipient_user_id=recipient and e.rule=rule_name and e.channel='email' and e.kind='changed'
+        and (e.released_at at time zone setting.timezone)::date=(due at time zone setting.timezone)::date);
     insert into public.alert_message_event(message_id,sequence,recipient_user_id,channel,rule,kind,due_at,state,email_day)
       values(msg.id,next_sequence,recipient,channel_name,rule_name,'changed',due,current_state,
         case when channel_name='email' then (due at time zone setting.timezone)::date end)
@@ -272,7 +292,7 @@ revoke all on function public.alert_message_queue(uuid,text,text,date,uuid[],jso
 grant execute on function public.alert_message_queue(uuid,text,text,date,uuid[],jsonb,text[],text) to api_rw;
 --> statement-breakpoint
 -- The api's decision on one claimed event, within ten seconds of the claim. A null
--- outcome abandons it: release stays null and the lane finishes it sender_failed.
+-- outcome abandons it: release ends it sender_failed, and the next check may queue it again.
 create function public.alert_message_approve(handle uuid,outcome text,payload jsonb) returns void
 language plpgsql security definer set search_path=pg_catalog,pg_temp as $$
 declare chosen text=$2; body jsonb=$3; ev public.alert_message_event; msg public.alert_message;
@@ -382,7 +402,12 @@ begin
     update public.alert_message_event e set status='failed',reason='sender_failed',review_pending=false where e.handle=$1;
     return refused;
   end if;
-  if ev.review_pending or ev.outcome is null then return null; end if;
+  if ev.review_pending then return null; end if;
+  if ev.outcome is null then
+    -- The api could not decide: waiting longer would only hold the lane.
+    update public.alert_message_event e set status='failed',reason='sender_failed' where e.handle=$1;
+    return refused;
+  end if;
   -- Lock the definitions before settings so a concurrent pause or delete
   -- either precedes release or waits until this event has consumed authority.
   perform from public.personal_alert_rule p where p.id::text=ev.state->>'personal_rule_id' for share of p;

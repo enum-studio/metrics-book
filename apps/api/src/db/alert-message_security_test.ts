@@ -103,8 +103,8 @@ async function queue(
   } = {},
 ) {
   const rows = await owner.query<{ id: string }>(
-    `insert into notification(recipient_user_id,rule,severity,metric,period,"group",withheld,link)
-      select 'member',$1,'warning','sales.margin',$2,each,true,'/catalog/metrics/sales/margin'
+    `insert into notification(recipient_user_id,rule,severity,metric,period,"group",value,withheld,link)
+      select 'member',$1,'warning','sales.margin',$2,each,30,false,'/catalog/metrics/sales/margin'
         from jsonb_array_elements($3::jsonb) each where $4 on conflict do nothing returning id`,
     [
       target.name,
@@ -633,7 +633,7 @@ it("counts as told what was released, whatever became of it, and nothing else", 
   expect(await queue(target, [north], slack)).toEqual(event("fired", 1));
   const unsent = await claimed();
   await approve(unsent, null);
-  await finish(unsent, "sender_failed");
+  expect(await release(unsent)).toEqual({ send: false });
   expect(await queue(target, [north], slack)).toEqual(event("fired", 2));
   await sendAll();
   // A reply that may have arrived is not repeated. A new value still is sent.
@@ -659,6 +659,32 @@ it("counts as told what was released, whatever became of it, and nothing else", 
     NOTHING,
   );
   expect(await queue(target, [west], many)).toEqual(event("changed", 5));
+  await sendAll();
+  const beyond = { region: "Far south" };
+  expect(await queue(target, [beyond], { ...slack, inbox: false })).toEqual(
+    NOTHING,
+  );
+});
+
+it("sends no value again that a digest carries, once the digest is off", async () => {
+  const target = await rule();
+  const slack = { enabled: ["slack"] };
+  const two = [{ region: "North" }, { region: "South" }];
+  await queue(target, two.slice(0, 1), slack);
+  await sendAll();
+  const digest = (value: string) =>
+    owner.query(
+      "update notification_setting set digest=$1 where user_id='member'",
+      [value],
+    );
+  await digest("daily");
+  expect(await queue(target, two, slack)).toEqual({ digest: true, events: [] });
+  await digest("off");
+  expect(await queue(target, two, slack)).toEqual(NOTHING);
+  expect(await queue(target, [...two, { region: "East" }], slack)).toEqual({
+    digest: false,
+    events: [{ channel: "slack", kind: "changed", sequence: 2 }],
+  });
 });
 
 it("gives a day's one extra email to the day it is due, and back when it never left", async () => {
@@ -671,10 +697,12 @@ it("gives a day's one extra email to the day it is due, and back when it never l
   await queue(target, [{ region: "North" }], email);
   await sendAll();
   // Quiet from an hour ago until tomorrow, two hours before this time.
-  await owner.query(
-    `update notification_setting set quiet_start=to_char(clock_timestamp() at time zone 'UTC' - interval '1 hour','HH24:MI'),
-      quiet_end=to_char(clock_timestamp() at time zone 'UTC' - interval '2 hours','HH24:MI') where user_id='member'`,
-  );
+  const quiet = () =>
+    owner.query(
+      `update notification_setting set quiet_start=to_char(clock_timestamp() at time zone 'UTC' - interval '1 hour','HH24:MI'),
+        quiet_end=to_char(clock_timestamp() at time zone 'UTC' - interval '2 hours','HH24:MI') where user_id='member'`,
+    );
+  await quiet();
   const two = [{ region: "North" }, { region: "South" }];
   expect(await queue(target, two, email)).toEqual(changed(2));
   expect(
@@ -693,12 +721,13 @@ it("gives a day's one extra email to the day it is due, and back when it never l
   );
   const unsent = await claimed();
   await approve(unsent, null);
-  await finish(unsent, "sender_failed");
-  await owner.query(
-    "update alert_message_event set email_day=(clock_timestamp() at time zone 'UTC')::date where handle=$1",
-    [unsent],
-  );
+  expect(await release(unsent)).toEqual({ send: false });
+  await quiet();
   expect(await queue(target, two, email)).toEqual(changed(3));
+  await owner.query(
+    "update notification_setting set quiet_start=null,quiet_end=null where user_id='member'",
+  );
+  // It counted for tomorrow and left today, so today has had its one.
   await sendAll();
   expect(await queue(target, [...two, { region: "East" }], email)).toEqual(
     NOTHING,
