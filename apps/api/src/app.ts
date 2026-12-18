@@ -190,6 +190,8 @@ import {
 import { queryRoutes } from "./rest/query.js";
 import { queryResultRoutes } from "./rest/query-results.js";
 import { alertRoutes } from "./rest/alerts.js";
+import { alertPreviewRoutes } from "./rest/alert-preview.js";
+import type { AlertPreviewService } from "./services/alert-preview.js";
 import type { createAlertService } from "./services/alerts.js";
 import { createPageExportRender } from "./auth/page-export-render.js";
 import {
@@ -261,6 +263,8 @@ export type AppDeps = {
   teamAlerts?: TeamAlerts;
   alertEditors?: AlertEditors;
   personalAlerts?: ReturnType<typeof createPersonalAlerts>;
+  /** Preview and trend of an alert rule (POST /api/v1/alerts/preview). */
+  alertPreview?: AlertPreviewService;
   savedViews?: SavedViews;
   /** Reads of resources, counts only (GET /api/v1/usage); main.ts builds it. */
   resourceUsage?: ResourceUsageService;
@@ -1171,6 +1175,16 @@ export function createApp(
         authenticate,
         resources.api,
         deps.notifications,
+        crossSite,
+      ),
+    );
+  if (deps.alertPreview !== undefined)
+    app.route(
+      "/api/v1",
+      alertPreviewRoutes(
+        authenticate,
+        resources.api,
+        deps.alertPreview,
         crossSite,
       ),
     );

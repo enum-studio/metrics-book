@@ -301,6 +301,8 @@ FUNCTIONS = frozenset(
         "catalog_policy_tag_names",
         "catalog_policy_tag_maps",
         "catalog_policy_tag_keys",
+        "alert_filters_valid",
+        "alert_field_valid",
         "curation_valid_heading",
         "curation_cap",
         "curation_snapshot",
@@ -1204,6 +1206,7 @@ def restore(
         connection.execute(SYNC_PREDICATES)
         connection.execute(NOTIFICATION_TIMEZONE_PREDICATE)
         connection.execute(POLICY_TAG_PREDICATES)
+        connection.execute(ALERT_FILTER_PREDICATES)
         decrypt(context, archive, identity, environment, toc=path, deadline=deadline)
         version = connection.execute(
             "select left(hash,256) from drizzle.__drizzle_migrations "
@@ -1782,3 +1785,27 @@ create function public.catalog_policy_tag_keys(tags jsonb) returns boolean
     select 1 from jsonb_object_keys(tags) as tag where tag !~ '^[a-z][a-z0-9_]{0,62}$'
   ) end
 $$;"""
+
+# personal_alert_rule and team_alert_rule check their filters and breakdown with
+# these, so they precede both tables. The text is the migration's own (0143).
+ALERT_FILTER_PREDICATES = r"""create function public.alert_filters_valid(filters jsonb) returns boolean
+language sql immutable parallel safe set search_path=pg_catalog as $$
+  select case
+    when jsonb_typeof(filters) is distinct from 'array' or jsonb_array_length(filters)>5 or octet_length(filters::text)>4096
+      or jsonb_array_length(jsonb_path_query_array(filters,'strict $[*] ? (@.type() == "object" && @.field.type() == "string" && @.field like_regex "^[a-z][a-z0-9_]*[.][a-z][a-z0-9_]*$" && !(@.field like_regex "^.{201}") && @.values.type() == "array" && @.values.size() >= 1 && @.values.size() <= 20 && !exists(@.values[*] ? (!(@.type() == "string" || @.type() == "boolean" || (@.type() == "number" && @ <= 1e308 && @ >= -1e308)))) && !exists(@.values[*] ? (@.type() == "string" && (@ == "" || @ like_regex "^.{201}" flag "s" || @ like_regex "[\\x01-\\x1f\\x7f-\\x9f]"))) && !exists(@.keyvalue() ? (@.key != "field" && @.key != "values")))'::jsonpath))<>jsonb_array_length(filters)
+      then false
+    -- A text value refuses, anywhere in it, what a budget split value refuses
+    -- that renders as nothing or reorders the text around it: general
+    -- categories Cf and Co, fillers, braille blank and variation selectors
+    -- (the ranges of 0107, Unicode 16.0.0). A value that looks like "DK" is "DK".
+    -- Spaces stay: a stored value may hold one, and a filter must match it.
+    else coalesce((select count(distinct entry->>'field')=count(*) and bool_and((select count(distinct value)=count(*)
+          and not bool_or(jsonb_typeof(value)='string' and (value#>>'{}') collate pg_catalog.pg_unicode_fast ~ U&'[\00AD\034F\0600-\0605\061C\06DD\070F\0890-\0891\08E2\115F-\1160\17B4-\17B5\180B-\180F\200B-\200F\202A-\202E\2060-\206F\2800\3164\E000-\F8FF\FE00-\FE0F\FEFF\FFA0\FFF9-\FFFB\+0110BD\+0110CD\+013430-\+01343F\+01BCA0-\+01BCA3\+01D173-\+01D17A\+0E0000-\+0E007F\+0E0100-\+0E01EF\+0F0000-\+0FFFFD\+100000-\+10FFFD]')
+        from jsonb_array_elements(entry->'values') value))
+      from jsonb_array_elements(filters) entry),true)
+  end
+$$;
+create function public.alert_field_valid(field text) returns boolean
+language sql immutable parallel safe set search_path=pg_catalog as $$
+  select field ~ '^[a-z][a-z0-9_]*[.][a-z][a-z0-9_]*$' and length(field)<=200
+$$;"""  # noqa: E501 - the migration's own text, byte for byte
