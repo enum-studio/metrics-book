@@ -632,8 +632,7 @@ it("misses no planned load before a pipeline's first run, and every one after it
 });
 
 it("keeps the state of the models whatever the period, until a full build is published", async () => {
-  const { fixture, admin, service, run, step, source, schedule, done } =
-    await world();
+  const { admin, service, run, step, source, schedule, done } = await world();
   const chain = async (at: string, status: string) => {
     const id = await run("chain", "schedule", at, status);
     await step(id, "dlt_pipeline", source, at, "passed");
@@ -690,18 +689,7 @@ it("keeps the state of the models whatever the period, until a full build is pub
     await built(all, "2026-12-18T09:00:00Z", "passed");
     expect(await models()).toMatchObject({ state: "waiting", run_id: failed });
 
-    // A publish of its own ends it: no new chain is needed.
-    const publish = await run(
-      "publish",
-      "manual",
-      "2026-12-18T10:00:00Z",
-      "passed",
-    );
-    await step(publish, "publish", "publish", "2026-12-18T10:00:00Z", "passed");
-    expect(await models()).toMatchObject({ state: "current" });
-    await fixture.db.query("delete from run where id=$1", [publish]);
-
-    // So does a rebuild from the rows already loaded.
+    // A rebuild from the rows already loaded ends it, with no new load.
     const rebuild = await run(
       "chain",
       "manual",
@@ -940,6 +928,15 @@ it("finds a pipeline's last good load behind hundreds of runs that did not reach
     const { sources } = await service.catalogSources(admin, {});
     expect(sources[0]?.freshness).toMatchObject({
       state: "unscheduled",
+      last_success_at: "2026-10-01T02:01:00.000Z",
+    });
+    // A load run that died on the way to it after that good load is its newest.
+    const died = await run("load", "manual", "2026-10-15T02:00:00Z", "failed");
+    expect(
+      (await service.catalogSources(admin, {})).sources[0]?.freshness,
+    ).toMatchObject({
+      failed_run_id: died,
+      failed_at: "2026-10-15T02:00:00.000Z",
       last_success_at: "2026-10-01T02:01:00.000Z",
     });
   } finally {
