@@ -302,11 +302,29 @@ export function LimitBars({
     Math.abs(limit ?? 0),
     Number.EPSILON,
   );
-  const share = (value: number) =>
-    `${String(Math.min(100, (Math.abs(value) / (widest * 1.05)) * 100))}%`;
+  const percent = (value: number) =>
+    Math.min(100, (Math.abs(value) / (widest * 1.05)) * 100);
+  const share = (value: number) => `${String(percent(value))}%`;
+  // The label is centred under the line, and near either end of the track it
+  // slides to start at the line (near 0) or end at it (near the widest bar),
+  // so it never leaves the track.
+  const along = limit === null ? 0 : percent(limit);
+  const EDGE = 20;
+  const shift =
+    along < EDGE
+      ? (along / EDGE) * 50
+      : along > 100 - EDGE
+        ? 50 + ((along - (100 - EDGE)) / EDGE) * 50
+        : 50;
   return (
-    <figure className="grid gap-2" data-mb-chart aria-label={label}>
-      <ul className="grid grid-cols-[minmax(0,8rem)_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2">
+    // One set of columns for the bars and the caption, so the caption's track
+    // is the bars' track whatever width the values take.
+    <figure
+      className="grid grid-cols-[minmax(0,8rem)_minmax(0,1fr)_auto] gap-x-3 gap-y-2"
+      data-mb-chart
+      aria-label={label}
+    >
+      <ul className="col-span-3 grid grid-cols-subgrid items-center gap-y-2">
         {groups.map((group, index) => {
           const value = values[index] ?? null;
           return (
@@ -339,12 +357,15 @@ export function LimitBars({
         })}
       </ul>
       {limit !== null && (
-        <figcaption className="grid grid-cols-[minmax(0,8rem)_minmax(0,1fr)_auto] gap-x-3 text-meta text-ink-secondary">
+        <figcaption className="col-span-3 grid grid-cols-subgrid text-meta text-ink-secondary">
           <span />
           <span className="relative h-4">
             <span
-              className="absolute -translate-x-1/2 whitespace-nowrap"
-              style={{ left: share(limit) }}
+              className="absolute whitespace-nowrap"
+              style={{
+                left: `${String(along)}%`,
+                transform: `translateX(-${String(shift)}%)`,
+              }}
             >
               Limit {limitText}
             </span>

@@ -334,7 +334,7 @@ it("hides the numbers of a rule the reader may not see", async () => {
   expect(main()?.querySelector(".text-worse")).toBeNull();
 });
 
-it("opens an alert with each country past the limit and its follow-up", async () => {
+it("opens an alert with each country past the limit and lists only its follow-up", async () => {
   const follow = "0d6f3a52-0000-4000-8000-000000000001";
   await openAt("/settings/alerts", (client) => {
     seed(client);
@@ -390,14 +390,16 @@ it("opens an alert with each country past the limit and its follow-up", async ()
   const sheet = document.querySelector("dialog[open]");
   expect(sheet?.textContent).toContain("2 countries are over 100 now");
   expect(sheet?.textContent).toContain("November. 0 handled, 1 to go");
+  // Both countries have a bar, so the sheet does not list them again: only
+  // the follow-up the bars cannot show.
+  expect(sheet?.querySelector('[aria-label="Over the limit"]')).toBeNull();
   const rows = Array.from(
-    sheet?.querySelectorAll('[aria-label="Over the limit"] li') ?? [],
+    sheet?.querySelectorAll('[aria-label="Follow-ups"] li') ?? [],
   );
   expect(
     rows.map((row) => row.querySelector(".font-semibold")?.textContent),
-  ).toEqual(["DK", "SE"]);
+  ).toEqual(["DK"]);
   expect(rows[0]?.textContent).toContain("Mark handled");
-  expect(rows[1]?.textContent).not.toContain("Mark handled");
   expect(
     sheet?.querySelector('a[href="/catalog/metrics/shop/sales"]'),
   ).not.toBeNull();
