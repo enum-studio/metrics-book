@@ -200,6 +200,8 @@ export async function addSourceActivity(
   // The newest runs answer for nearly every pipeline, however long its history.
   // One that has run, with no good load among them, is looked up in its own
   // loads, however old, and in the `load` runs that died since the latest.
+  // `offset 0` keeps Postgres from planning RUN_STATUS for the runs that passed,
+  // which made this query many times slower.
   const older = loads.filter((row) => !row.finished_at && row.first_run);
   if (older.length) {
     const own = `from run_step s join run r on r.id=s.run_id
@@ -229,8 +231,11 @@ export async function addSourceActivity(
            select s.status, s.run_id, s.started_at ${own}
             order by s.started_at desc, s.id desc limit 1) latest on true
          left join lateral (
-           select r.id, r.started_at from run r
-            where r.job='load' and r.started_at > latest.started_at and ${RUN_STATUS}='failed'
+           select r.id, r.started_at from (
+             select id, status, started_at from run
+              where job='load' and status in ('failed','running') and started_at > latest.started_at
+             offset 0) r
+            where ${RUN_STATUS}='failed'
               and not exists (select 1 from run_step done where done.kind='dlt_pipeline'
                 and done.name=n.name and done.run_id=r.id)
             order by r.started_at desc limit 1) died on true
