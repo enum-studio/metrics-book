@@ -197,6 +197,36 @@ it("checks a declared relationship before aggregating order lines for an assigne
     both.result.records.filter(([value]) => value === "DK"),
   );
 });
+it("holds a table's opened rows to the assigned rows, and refuses them over a one-to-many join it cannot prove", async () => {
+  const { queries } = await services([country]);
+  const parts = `channel: ${channel.field}, type: ${order}.customer_type`;
+  const measures = `measures { orders: count(${order}.order_id) }`;
+  const both = await queries.queryDataset(reader({ markets: ["DK", "SE"] }), {
+    dataset,
+    aql: `explore { dimensions { country: ${country.field}, ${parts} } ${measures} }`,
+  });
+  const dk = await queries.queryDataset(reader({ markets: ["DK"] }), {
+    dataset,
+    aql: `explore { dimensions { ${parts} } ${measures} }`,
+  });
+  const sorted = (rows: unknown[][]) =>
+    rows.map((row) => JSON.stringify(row)).sort();
+  expect(dk.result.records.length).toBeGreaterThan(0);
+  expect(sorted(dk.result.records)).toEqual(
+    sorted(
+      both.result.records
+        .filter(([value]) => value === "DK")
+        .map((row) => row.slice(1)),
+    ),
+  );
+  // Each order can hold several quantities: the finer level is on the many side.
+  await expect(
+    queries.queryDataset(reader({ markets: ["DK"] }), {
+      dataset,
+      aql: `explore { dimensions { channel: ${channel.field}, quantity: ${line}.quantity } ${measures} }`,
+    }),
+  ).rejects.toMatchObject({ status: 403 });
+});
 it("filters related facts before independent and grouped measures in a real PostgreSQL warehouse", async () => {
   const owner = new pg.Client({ connectionString: superuserUrl() });
   const dbname = new URL(roleUrl("api_rw")).pathname.slice(1);

@@ -24814,6 +24814,12 @@ export interface operations {
               kept: boolean;
               suggestion?: string;
             };
+            opens: {
+              aql: string;
+              block: string;
+              dataset: string;
+              part: string;
+            }[];
             queries: {
               aql: string;
               dataset: string;

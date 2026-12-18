@@ -347,6 +347,33 @@ describe("a page's blocks as asks", () => {
     expect(plan).toHaveLength(14);
   });
 
+  it("names what a table asks when a row is opened, outside the read and its limit", async () => {
+    const table = {
+      rows: "orders.channel",
+      breakdown: { by: "orders.device", kind: "one" },
+      columns: [{ ...SALES, change: true }, ORDERS],
+    };
+    const opened = await pageAsks(context([{ table }]), lookups);
+    const closed = await pageAsks(
+      context([{ table: { ...table, breakdown: undefined } }]),
+      lookups,
+    );
+    expect(opened.asks).toEqual(closed.asks);
+    expect(closed.opens).toEqual([]);
+    expect(opened.opens).toEqual([
+      expect.objectContaining({
+        block: "0.0",
+        part: "table_breakdown",
+        dataset: "sales",
+        aql: expect.stringContaining("orders.device") as unknown,
+        input,
+      }),
+      expect.objectContaining({ part: "table_breakdown_comparison" }),
+    ]);
+    expect(opened.opens[1]?.aql).toContain("@2026-09-01");
+    expect(opened.opens[1]?.aql).not.toContain("orders: orders");
+  });
+
   it("asks a table's own query on the dataset that holds its rows", async () => {
     const { asks } = await pageAsks(
       context(
@@ -1236,6 +1263,29 @@ describe("a metric withheld from the reader", () => {
         "value_0: net_sales, value_1: net_sales",
       ) as unknown,
     });
+  });
+
+  it("leaves a column out of what an opened row asks, and asks nothing when it is the only one", async () => {
+    const opens = async (columns: object[]) =>
+      (
+        await pageAsks(
+          context([
+            {
+              table: {
+                rows: "orders.channel",
+                breakdown: { by: "orders.device", kind: "one" },
+                columns,
+              },
+            },
+          ]),
+          held,
+        )
+      ).opens;
+    const asked = await opens([{ ...PAID, change: true }, SALES]);
+    expect(asked.map(({ part }) => part)).toEqual(["table_breakdown"]);
+    expect(asked[0]?.aql).toContain(SALES.metric);
+    expect(JSON.stringify(asked)).not.toContain(PAID.metric);
+    expect(await opens([PAID])).toEqual([]);
   });
 
   it("leaves a table's column out of every query and names it in the layout", async () => {

@@ -12,6 +12,7 @@ Anything the proof cannot read is refused, with the construct that stopped it.
 """
 
 from collections.abc import Sequence
+from typing import Literal
 
 from metrics_book.semantic_rules.aml import AmlBlock, AmlField
 from metrics_book.semantic_rules.breakdown_metric import grouped_expression
@@ -38,6 +39,11 @@ PIPELINE = (
     "<sum, min, max, avg, count, count_distinct or median>(<name>), or the same "
     "after unique(<dimension>), over a fact that reaches the table's group "
     "through active many-to-one or one-to-one relationships."
+)
+
+FAN_OUT = (
+    "Name a dimension of a model with one active many-to-one relationship to the "
+    "rows' model, or build that model with one row for each pair"
 )
 
 GROUPS = (
@@ -136,6 +142,12 @@ class TableBreakdowns:
         # the latest date or a daily total, which anfra works out on their own.
         self.read_on: dict[str, set[object]] = {}
         self.apart: set[str] = set()
+        # What the last proved metric reads on one day or in a daily total, by
+        # the construct's name: over a one-to-many join anfra reads every day.
+        self.one_day: set[str] = set()
+        # The joins each pinned value is read on, and the models of_all drops.
+        self.scopes: list[AmlBlock] = []
+        self.left_out: set[str] = set()
 
     def _no(self, value: str, reason: str, suggestion: str = GROUPS) -> None:
         """Keep the first construct that stopped the proof: the innermost one."""
@@ -185,6 +197,26 @@ class TableBreakdowns:
             self.sources[key] = reached
         return self.sources[key]
 
+    @staticmethod
+    def _filtering(data: AmlBlock, models: set[str], *, without: int) -> set[str]:
+        """The models a filter on reaches these, over the joins in force but the
+        one `without`. A filter passes from the one side of a join to the many,
+        and back up only over a two-way join."""
+        reached = set(models)
+        while True:
+            more: set[str] = set()
+            for index, join in enumerate(data.relationships):
+                left, _, right, _, active, direction, operator = join
+                if not active or index == without:
+                    continue
+                if left in reached:
+                    more.add(right)
+                if right in reached and (direction == "two_way" or operator == "-"):
+                    more.add(left)
+            if more <= reached:
+                return reached
+            reached |= more
+
     def splits(self, dataset: str, metric: str, rows: str) -> bool:
         return self.refusal(dataset, metric, rows) is None
 
@@ -202,6 +234,9 @@ class TableBreakdowns:
         self.calendars = set()
         self.read_on = {}
         self.apart = set()
+        self.one_day = set()
+        self.scopes = []
+        self.left_out = set()
         data = self.datasets[dataset]
         group = self._dimension(data, rows)
         field = self.fields.get(f"{dataset}.{metric}")
@@ -234,6 +269,107 @@ class TableBreakdowns:
             "the check cannot prove that its definition is grouped by it",
             GROUPS,
         )
+
+    def part_kind(
+        self, dataset: str, metric: str, rows: str, part: str
+    ) -> Literal["one", "several"] | Stop:
+        """How a row's values of a finer dimension relate to the row.
+
+        `one`: every fact row has one value of each, so the parts share no row
+        and an additive metric adds up. `several`: a row of the parent's model
+        can hold many values, through one one-to-many join, so parts overlap.
+        anfra groups that join's rows by key and value before it joins them, so
+        a repeated pair counts once and no test of its uniqueness is needed.
+        Measured in test_table_breakdown_kinds_against_anfra.py."""
+        stop = self.refusal(dataset, metric, rows)
+        if stop is not None:
+            return stop
+        one_day, scopes, left_out = self.one_day, self.scopes, self.left_out
+        facts = set(self.read_on) | self.apart
+        data = self.datasets[dataset]
+        parent = self._dimension(data, rows)
+        finer = self._dimension(data, part)
+        if parent is None or finer is None:
+            return self.stop or Stop(part, "it is no field of a model", GROUPS)
+        stop = self.refusal(dataset, metric, part)
+        if stop is None:
+            return "one"
+        reached = self._sources(data, finer)
+        around = reached.union(*(self._sources(scope, finer) for scope in scopes))
+        # A fact that has one value of the finer dimension was refused for how
+        # the metric reads it, and its own join to the rows is no bridge.
+        if facts & around:
+            return stop
+        bridges = [
+            index
+            for index, join in enumerate(data.relationships)
+            if join[4] and join[2] == parent and join[0] in reached
+        ]
+        if not bridges:
+            return stop
+        join = data.relationships[bridges[0]]
+        written = f"{join[0]}.{join[1]} > {join[2]}.{join[3]}"
+        if len(bridges) > 1 or join not in data.equality_joins() or join[6] != ">":
+            return Stop(
+                ", ".join(sorted(data.relationships[i][0] for i in bridges)),
+                f"{part} reaches {parent} by more than one many-to-one join of one "
+                "column, so the parts have no one meaning",
+                FAN_OUT,
+            )
+        # A one-way join never lets the finer dimension narrow the metric:
+        # anfra then repeats the row's own number in every part.
+        if join[5] != "two_way":
+            return Stop(
+                f"relationship({written}, true, '{join[5]}')",
+                f"a one-way join does not let {join[0]} narrow {metric}, so every "
+                "part would repeat the row's own number",
+                "Write the join as 'two_way', or leave the direction out",
+            )
+        changed = [
+            own
+            for scope in scopes
+            for own, pinned in zip(data.relationships, scope.relationships, strict=True)
+            if own != pinned
+            and (own[0] in around or (own[6] == "-" and own[2] in around))
+        ]
+        if changed:
+            left, column, right, to, *_ = changed[0]
+            return Stop(
+                f"with_relationships({left}.{column} > {right}.{to})",
+                f"{metric} changes a join its parts are read through",
+                f"Leave the joins of {left} out of with_relationships",
+            )
+        # A filter that reaches the metric and the bridge apart, such as the
+        # page's period on a date both have, hides the parts whose own row lies
+        # outside it. The metric's own joins count, not only the dataset's.
+        for scope in (data, *scopes):
+            apart = self._filtering(scope, {join[0]}, without=bridges[0])
+            if shared := sorted(
+                apart & self._filtering(scope, facts, without=bridges[0])
+            ):
+                return Stop(
+                    shared[0],
+                    f"a filter on {shared[0]} reaches {metric} and {join[0]} apart, so "
+                    "it would hide parts the row still counts",
+                    f"Switch off the join that takes {shared[0]} to {join[0]}, or name "
+                    "another dimension",
+                )
+        if left_out & reached:
+            return Stop(
+                "of_all",
+                f"{metric} leaves {finer} out, so every part would repeat the row's "
+                "own number",
+                "Name another dimension, or drop the column",
+            )
+        if one_day:
+            return Stop(
+                sorted(one_day)[0],
+                f"{metric} is read on one day, and where a row of {parent} has "
+                "several values each part would read every day",
+                "Use a metric over the whole period, or name a dimension each row "
+                "has one value of",
+            )
+        return "several"
 
     def _reads(
         self, data: AmlBlock, field: AmlField, keys: set[str], seen: set[AmlField]
@@ -281,6 +417,7 @@ class TableBreakdowns:
                 if not self._reaches(scope, measure.owner, keys):
                     return None
                 self.apart.add(measure.owner)
+                self.one_day.add("a balance on the latest date")
                 return {measure.owner}
         head, *tail = stages
         if (
@@ -299,6 +436,7 @@ class TableBreakdowns:
                 reading.filters,
             )
             self.apart.update(daily or ())
+            self.one_day.add("a daily total")
             return daily
         if head[:1] == ("unique",) or any(stage[:1] == ("group",) for stage in tail):
             reads = self._pipeline(data, field, stages, keys, seen)
@@ -373,15 +511,18 @@ class TableBreakdowns:
                 )
                 return False
             self.calendars.add(calendar)
+            self.one_day.add("keep_grains")
             return all(self._reaches(data, source, {calendar}) for source in sources)
         # A latest date under with_relationships is proved only in the two
         # forms above: balance_snapshot and the calendar's own bound.
         if not self._pinned(data):
             if date := self.intervals.snapshot(data, condition):
+                self.one_day.add("max(")
                 return sources <= self._sources(
                     data, date.partition(".")[0]
                 ) | self.intervals.snapshot_sources(data, date)
             if fact := self.intervals.own_latest_date(data, condition):
+                self.one_day.add("max(")
                 return sources == {fact}
         models = self.intervals.predicate_models(condition)
         if models is None:
@@ -543,6 +684,8 @@ class TableBreakdowns:
                 scope = self.intervals.pinned_scope(
                     data, _parts(terms[pin[0] + 3 : pin[1]], ",")
                 )
+                if isinstance(scope, AmlBlock):
+                    self.scopes.append(scope)
                 if self._pinned(data):
                     self._no(
                         "with_relationships",
@@ -616,6 +759,7 @@ class TableBreakdowns:
                         f"Split by a field outside {excluded}",
                     )
                     return None
+                self.left_out.add(excluded)
                 i += 4
             elif term[0].isalpha() or term.startswith("_"):
                 if following == ("(",):
