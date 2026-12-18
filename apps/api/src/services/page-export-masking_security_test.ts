@@ -1090,14 +1090,17 @@ describe("a map on a page", () => {
         },
       });
       expect(heat[0] !== undefined && "answer" in heat[0]).toBe(false);
-      // The Markdown says the heat is not shown and names nothing of it.
+      // The Markdown says the heat is not shown, as for any refused block,
+      // and the points' table is still there.
       const { pageExports } = exports();
       const answer = await pageExports.export(viewer, "sales/heat", {
         format: "markdown",
       });
       if (!("markdown" in answer)) throw new Error("Expected Markdown");
       expect(answer.markdown).toContain("_Not shown: map heat._");
-      expect(answer.markdown).not.toContain("time_to_ship_in_hours");
+      expect(answer.markdown).toContain("You may not read it");
+      expect(answer.markdown).not.toContain("Heat under the points");
+      expect(answer.markdown).toMatch(/Top \d+ of \d+ points by/u);
       // A reader who may unmask fin gets the heat's places.
       const reader = person(`heat-reader-${randomUUID()}`, [
         "viewer",

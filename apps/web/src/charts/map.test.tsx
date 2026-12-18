@@ -62,6 +62,8 @@ const theme = vi.hoisted(
     }) as unknown as ChartTheme,
 );
 vi.mock("./theme", () => ({ useChartTheme: () => theme }));
+// The heat's ramp follows the shown theme; the tests draw in light.
+vi.mock("../shell/theme", () => ({ useShownTheme: () => "light" }));
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 let root: Root | undefined;
