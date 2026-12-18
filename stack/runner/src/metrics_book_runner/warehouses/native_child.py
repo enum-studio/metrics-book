@@ -153,13 +153,10 @@ def main(configuration: list[str]) -> None:
                                 for path in args[0]
                             ]
                     elif operation == "sources":
-                        from metrics_book_runner.catalog.sources import (
-                            destination_tables,
-                        )
-
-                        result = destination_tables(
-                            warehouse._dlt_read_destination(), args[0]
-                        )
+                        result = warehouse._source_tables(args[0])
+                    elif operation == "raw_lake_schemas":
+                        warehouse._refuse_unsafe_build_paths()
+                        result = sorted(warehouse.raw_lake.schemas())
                     elif operation == "orphans":
                         answer = warehouse._orphaned_keys(*args)
                         result = [answer.count, answer.keys]

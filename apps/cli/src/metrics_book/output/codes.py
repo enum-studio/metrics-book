@@ -8,6 +8,8 @@ from typing import Final
 TRANSACTION_BUSY: Final = "transaction.busy"
 PIPELINES_RESERVED_NAME: Final = "pipelines.reserved_name"
 PIPELINES_SETTINGS_INVALID: Final = "pipelines.settings_invalid"
+PIPELINES_SOURCE_DATABASE: Final = "pipelines.source_database"
+PIPELINES_STORE_MOVED: Final = "pipelines.store_moved"
 PIPELINES_RESOURCE_UNKNOWN: Final = "pipelines.resource_unknown"
 PIPELINES_COLUMN_CONFLICT: Final = "pipelines.column_conflict"
 PIPELINES_PSEUDONYMIZE_KEY: Final = "pipelines.pseudonymize_key"

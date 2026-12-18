@@ -146,10 +146,10 @@ def attach_read_only(
 
 
 def allow_only_directory(
-    connection: duckdb.DuckDBPyConnection, directory: Path
+    connection: duckdb.DuckDBPyConnection, *directories: Path
 ) -> None:
-    """Shuts the connection off from every file outside directory, for good."""
-    allowed = string_literal(f"{directory}/")
+    """Shuts the connection off from every file outside directories, for good."""
+    allowed = ", ".join(string_literal(f"{folder}/") for folder in directories)
     connection.execute(f"set allowed_directories = [{allowed}]")
     connection.execute("set enable_external_access = false")
     connection.execute("set lock_configuration = true")

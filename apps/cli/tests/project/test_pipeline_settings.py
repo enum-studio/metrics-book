@@ -4,7 +4,10 @@ from pathlib import Path
 
 import pytest
 
-from metrics_book.checks.project_files import pipeline_settings_findings
+from metrics_book.checks.project_files import (
+    pipeline_settings_findings,
+    raw_lake_findings,
+)
 from metrics_book.output import codes
 from metrics_book.project.pipelines import (
     DEFAULT_TIMEOUT_MINUTES,
@@ -138,3 +141,60 @@ def test_mb_check_reports_yaml_that_does_not_parse(tmp_path: Path) -> None:
 
     assert finding["code"] == codes.PIPELINES_SETTINGS_INVALID
     assert "pipelines/shop/pipeline.yml" in str(finding["what"])
+
+
+def test_a_package_loads_into_the_build_file_unless_it_says_lake(
+    tmp_path: Path,
+) -> None:
+    root = package(tmp_path, "extract_workers: 2\n")
+    package(root, "store: lake\n", name="ads")
+
+    assert load_pipeline_settings(root, "shop").store == "build"
+    assert load_pipeline_settings(root, "ads").store == "lake"
+
+
+@pytest.mark.parametrize("value", ["raw", "true", "[lake]"])
+def test_an_unknown_store_is_refused(tmp_path: Path, value: str) -> None:
+    root = package(tmp_path, f"store: {value}\n")
+
+    with pytest.raises(PipelineSettingsError, match="is build or lake"):
+        load_pipeline_settings(root, "shop")
+
+
+def sources(root: Path, text: str) -> None:
+    models = root / "transform/models/staging"
+    models.mkdir(parents=True)
+    (models / "_sources.yml").write_text(f"sources:\n{text}")
+
+
+def test_a_source_names_the_raw_lake_when_and_only_when_it_is_loaded_there(
+    tmp_path: Path,
+) -> None:
+    root = package(tmp_path, "store: lake\n")
+    package(root, None, name="ads")
+    sources(
+        root,
+        "  - {name: shop, schema: raw_shop}\n"
+        "  - {name: raw_shop, database: raw_lake}\n"
+        "  - {name: ads, schema: raw_ads, database: raw_lake}\n"
+        "  - {name: raw_ads}\n",
+    )
+
+    findings = raw_lake_findings(root, "duckdb")
+
+    assert [(finding["code"], finding["field"]) for finding in findings] == [
+        (
+            codes.PIPELINES_SOURCE_DATABASE,
+            f"transform/models/staging/_sources.yml:sources.{name}.database",
+        )
+        for name in ("shop", "ads")
+    ]
+    assert "database: raw_lake" in str(findings[0]["suggestion"])
+
+
+def test_a_raw_lake_on_another_warehouse_is_refused(tmp_path: Path) -> None:
+    root = package(tmp_path, "store: lake\n")
+
+    (finding,) = raw_lake_findings(root, "postgres")
+
+    assert finding["field"] == "pipelines/shop/pipeline.yml:store"
