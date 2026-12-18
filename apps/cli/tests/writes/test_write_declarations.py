@@ -8,7 +8,7 @@ from writes_support import BY, ENTITY, KEY, METRIC, declarations, write
 from metrics_book.checks import cerbos
 from metrics_book.checks.project_files import project_of
 from metrics_book.checks.semantic import is_semantic_input
-from metrics_book.project import ProjectError, load_project
+from metrics_book.project import ProjectError, load_project, parse_yaml
 from metrics_book.secrets import SecretsError, load_manifest
 from metrics_book.semantic_rules.__main__ import run_rules
 from metrics_book.semantic_rules.aml import read_repo
@@ -740,7 +740,7 @@ def test_explanation_target_is_the_type_read_by_trends(declared: Path) -> None:
 def to_channel(root: Path, notify: list[str], listed: dict[str, str] | None) -> None:
     document = declarations()["alerts/net_sales_up.yml"]
     write(root, "alerts/net_sales_up.yml", {**document, "notify": notify})
-    stack = yaml.safe_load((root / "stack.yml").read_text())
+    stack = parse_yaml("stack.yml", (root / "stack.yml").read_text())
     stack["notifications"] = {"slack": True}
     if listed is not None:
         stack["notifications"]["slack_channels"] = listed
@@ -798,7 +798,7 @@ def test_a_channel_gets_no_number_of_a_dataset_with_a_row_rule(declared: Path) -
 def test_a_channel_list_slack_could_not_use_is_refused(
     declared: Path, notifications: dict[str, object]
 ) -> None:
-    stack = yaml.safe_load((declared / "stack.yml").read_text())
+    stack = parse_yaml("stack.yml", (declared / "stack.yml").read_text())
     write(declared, "stack.yml", {**stack, "notifications": notifications})
     with pytest.raises(ProjectError, match="notifications"):
         load_project(declared)
