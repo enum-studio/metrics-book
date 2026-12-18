@@ -1837,7 +1837,13 @@ def render_page(
                         **(
                             {
                                 "export": output_format,
-                                "filters": json.dumps(filters or {}),
+                                # Open rows are named one by one, and the api
+                                # refuses an address past 2,048 characters.
+                                "filters": json.dumps(
+                                    filters or {},
+                                    ensure_ascii=False,
+                                    separators=(",", ":"),
+                                ),
                             }
                             if output_format in {"pdf", "pptx"}
                             else {"filters": json.dumps(filters, ensure_ascii=False)}

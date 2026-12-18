@@ -41,7 +41,12 @@ import type { createPageService } from "./pages.js";
 import type { createPageMarkdown } from "./page-markdown.js";
 import { linked } from "./links.js";
 import { refuseOpenFilters } from "./needed-filters.js";
-import { refuseBlockChoices, renderedBlockChoices } from "./block-choices.js";
+import {
+  openRowsByTable,
+  refuseBlockChoices,
+  refuseOpenRows,
+  renderedBlockChoices,
+} from "./block-choices.js";
 import type { Ui } from "./ui.js";
 import { ServiceError, unavailable, notFound } from "./query.js";
 import {
@@ -478,6 +483,8 @@ export function createPageExports(deps: {
       // Before any block is left out, so each trend keeps its name.
       refuseBlockChoices(answer.sections, input.filters ?? {}, applied);
       answer.sections = withBlockChoices(answer.sections, input.filters ?? {});
+      refuseOpenRows(answer.sections, input.filters ?? {});
+      const openRows = openRowsByTable(answer.sections, input.filters ?? {});
       const allowed = new Set(
         await visibleDatasets(
           deps.authorizer,
@@ -785,7 +792,7 @@ export function createPageExports(deps: {
           answer,
           input.filters,
           input.parameter,
-          { requestId, responseSignal },
+          { requestId, responseSignal, openRows },
         ),
         // Beside the text, for an agent: the exported file holds the page alone.
         ...(answer.about !== undefined && {

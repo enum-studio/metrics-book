@@ -110,6 +110,21 @@ def test_native_table_bound_includes_header() -> None:
         export.powerpoint(page, {}, exported_on=date(2026, 11, 25))
 
 
+def test_a_table_with_open_rows_is_cut_and_says_so() -> None:
+    look = Look("Arial", "Arial", "112233", "FFFFFF", "0000FF")
+    rows = (("Category", "Sales"), *((f"    Part {n}", "1") for n in range(300)))
+    block = Block("table", (0, 0, 400, 500), cells=rows, opened=True)
+    page = RenderedPage("Sales", look, (Section("Sales", (block,)),))
+    deck = Presentation(
+        BytesIO(export.powerpoint(page, {}, exported_on=date(2026, 11, 25)))
+    )
+    table = next(shape.table for shape in deck.slides[1].shapes if shape.has_table)
+    assert len(table.rows) == 201
+    assert table.cell(1, 0).text == "    Part 0"
+    assert table.cell(200, 0).text == "101 more lines do not fit on this slide."
+    assert table.cell(200, 0).is_merge_origin
+
+
 def test_title_uses_resolved_default_filters_from_the_rendered_page() -> None:
     page = RenderedPage(
         "Sales",

@@ -65,6 +65,15 @@ def test_capture_reads_visible_blocks_native_cells_and_2x_images() -> None:
             with Image.open(BytesIO(trend.png)) as image:
                 assert image.size == (400, 200)
                 assert image.format == "PNG"
+            assert not table.opened
+            # An open row's parts are set in under it.
+            page.locator('[data-block="table"] tbody').evaluate(
+                "body => body.insertAdjacentHTML('beforeend',"
+                " '<tr class=\"data-part\"><td>Aarhus</td><td>4.10</td><td></td></tr>')"
+            )
+            opened = capture_page(page).sections[0].blocks[0]
+            assert opened.opened
+            assert opened.cells[-1] == ("    Aarhus", "4.10")
             # Capturing an empty/failure tile retains its visible state as an image.
             page.locator('[data-block="kpi_tiles"]').evaluate(
                 "block => block.innerHTML = '<div data-kpi-tile>No value</div>'"

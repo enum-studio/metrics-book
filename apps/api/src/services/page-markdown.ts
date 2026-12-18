@@ -83,6 +83,7 @@ import {
   tableRecordKey,
   tableRowsFilter,
   tableRowsRefused,
+  tableText,
   tableTotal,
   tableTotalChanges,
   tableTotalLabel,
@@ -115,7 +116,25 @@ import {
   tilesBreakDown,
   type PivotPart,
 } from "@metrics-book/charts/page-queries";
+import {
+  BREAKDOWN_PARTS,
+  checkTableRowKeys,
+  firstParts,
+  openRowsPrefix,
+  partsKey,
+  partsText,
+  rowIsOpen,
+  tableBreakdown,
+  tableBreakdownQueries,
+  tablePartsNotes,
+  tablePartsWhole,
+  tableRowParts,
+  tableRowsStand,
+  type PartsGap,
+  type TableBreakdown,
+} from "@metrics-book/charts/table-breakdown";
 import type { CatalogBlock } from "../access/page-catalog.js";
+import type { TableOpenRows } from "./block-choices.js";
 import type { Principal } from "../access/principal.js";
 import { linkTo } from "./links.js";
 import type { Ui } from "./ui.js";
@@ -591,7 +610,12 @@ export function createPageMarkdown(deps: Deps) {
     page: PageAnswer,
     filters: FilterSearch = {},
     parameter?: string,
-    context?: { requestId: string; responseSignal?: AbortSignal },
+    context?: {
+      requestId: string;
+      responseSignal?: AbortSignal;
+      /** The rows the reader has open, by the table's own inputs. */
+      openRows?: ReadonlyMap<object, TableOpenRows>;
+    },
   ) {
     const anonymous = principal.kind === "anonymous";
     // The stored value behind each name this page wrote, by field: what an
@@ -871,9 +895,10 @@ export function createPageMarkdown(deps: Deps) {
         },
       };
     }
-    async function query(input: MarkdownQuery, linked = false) {
+    async function query(input: MarkdownQuery, linked = false, again = false) {
       reserve();
-      const read = await shared?.answer(input);
+      // Asked again, to see whether the data is still the same.
+      const read = again ? null : await shared?.answer(input);
       // A linked block needs a stored answer to link; an unstored one, sent
       // for another block with the same query, is asked again and stored.
       if (read && (!linked || read.result_id !== null)) return read;
@@ -1480,6 +1505,141 @@ export function createPageMarkdown(deps: Deps) {
         return table === undefined ? [] : [[table, key] as const];
       }),
     );
+    /** A table query's whole answer, its rows by the fields' names. */
+    async function everyRow(
+      {
+        fields,
+        ...sent
+      }: MarkdownQuery & { fields: { name: string; alias: string }[] },
+      linked: boolean,
+      again = false,
+    ) {
+      const answer = await query({ ...sent, input }, linked, again);
+      const rows: Record<string, unknown>[] = [];
+      const add = (result: QueryAnswer["result"]) => {
+        for (const row of result.records)
+          rows.push(
+            Object.fromEntries(
+              fields.map(({ name, alias }) => [
+                name,
+                row[result.fields.indexOf(alias)],
+              ]),
+            ),
+          );
+      };
+      add(answer.result);
+      const id = answer.result_id;
+      let cursor = answer.next_cursor;
+      while (id !== null && cursor !== null) {
+        const at = { cursor, page_size: 1000 };
+        const next = await read(() =>
+          deps.queries.readQueryPage(principal, id, at),
+        );
+        add(next.result);
+        cursor = next.next_cursor;
+      }
+      return { answer, rows, fields };
+    }
+    /**
+     * The parts of a table's open rows, through the queries the screen sends
+     * when a row opens, each decided, masked and audited as any other. A
+     * string is what stands in their place: a refusal, or too many to read.
+     */
+    async function openParts(
+      inputs: CatalogBlock[string],
+      breakdown: TableBreakdown,
+      {
+        dataset,
+        key,
+        rows,
+      }: {
+        dataset: string;
+        key: string;
+        rows: readonly Record<string, unknown>[];
+      },
+      linked: boolean,
+    ) {
+      const { comparison, range } = applied;
+      const columns = columnsOf(inputs, comparison !== null);
+      try {
+        checkTableRowKeys(rows, key);
+        const [part] = tableParts(inputs, dataset);
+        const date = await tableDate(part);
+        const facts = new Map(
+          await mapReads(
+            columns.filter(({ kind }) => kind === "metric"),
+            async ({ name, dataset: own = dataset }) => {
+              const metricOf = { dataset: own, metric: figureMetric(name) };
+              const { tags, format } = await metric(metricOf);
+              return [name, { tags, format }] as const;
+            },
+          ),
+        );
+        const factsOf = ({ name }: TableColumn) =>
+          facts.get(name) ?? { tags: [], format: null };
+        const reads = await mapReads(
+          tableBreakdownQueries(
+            inputs,
+            breakdown,
+            { dataset, key, date },
+            { anonymous, range, comparison },
+          ).map(({ part, metrics, ...sent }) => ({ part, metrics, sent })),
+          async ({ part, metrics, sent }) => ({
+            metrics,
+            limit: sent.limit,
+            // The parts' own CSV, which holds every part of every row.
+            ...(await everyRow(
+              sent,
+              linked && part === BREAKDOWN_PARTS.current,
+            )),
+          }),
+        );
+        if (!tablePartsWhole(inputs, breakdown, key, reads))
+          return partsText.cut(`\`${breakdown.by}\``);
+        const found = tableRowParts(
+          inputs,
+          breakdown,
+          { dataset, key, rows },
+          reads,
+          { changes: columns.filter(({ change }) => change), factsOf },
+        );
+        const tagsOf = (name: string) => facts.get(name)?.tags ?? [];
+        const csv = linked ? (reads[0]?.answer.result_id ?? null) : null;
+        if (found.gaps.size === 0)
+          return { ...found, tagsOf, csv, moved: false };
+        // The rows may be from before a publish and the parts from after it,
+        // so the rows are read again before a difference is said.
+        const metrics = [
+          ...new Set([...found.gaps.values()].flat().map((gap) => gap.column)),
+        ];
+        const again = await everyRow(
+          {
+            dataset,
+            ...tableColumnsQuery(key, metrics, { anonymous, date, range }),
+          },
+          false,
+          true,
+        );
+        return tableRowsStand({ key, rows }, found.gaps, again.rows)
+          ? { ...found, tagsOf, csv, moved: false }
+          : {
+              parts: found.parts,
+              gaps: new Map<string, readonly PartsGap[]>(),
+              tagsOf,
+              csv,
+              moved: true,
+            };
+      } catch (error) {
+        if (error instanceof TableJoinError) return error.message;
+        // A failed audit, a limit or an outage still ends the block.
+        if (!refusal(error)) throw error;
+        return `Parts by \`${breakdown.by}\` cannot be shown: ${
+          locked(error)
+            ? `a column they read is locked for everyone (\`${LINEAGE_UNTAGGED}\`) until the project declares who may see it.`
+            : error.message
+        }`;
+      }
+    }
     /**
      * Every row of a table whose metric columns come from several datasets,
      * through the queries the screen sends, joined on the row key. Each is
@@ -1507,36 +1667,6 @@ export function createPageMarkdown(deps: Deps) {
       });
       if (built === null)
         throw new Error("The table's dataset does not hold its rows.");
-      const readAll = async ({
-        fields,
-        ...sent
-      }: MarkdownQuery & { fields: { name: string; alias: string }[] }) => {
-        const answer = await query({ ...sent, input }, linked);
-        const rows: Record<string, unknown>[] = [];
-        const add = (result: QueryAnswer["result"]) => {
-          for (const row of result.records)
-            rows.push(
-              Object.fromEntries(
-                fields.map(({ name, alias }) => [
-                  name,
-                  row[result.fields.indexOf(alias)],
-                ]),
-              ),
-            );
-        };
-        add(answer.result);
-        const id = answer.result_id;
-        let cursor = answer.next_cursor;
-        while (id !== null && cursor !== null) {
-          const at = { cursor, page_size: 1000 };
-          const next = await read(() =>
-            deps.queries.readQueryPage(principal, id, at),
-          );
-          add(next.result);
-          cursor = next.next_cursor;
-        }
-        return { answer, rows, fields };
-      };
       const { aql, key, limit, page_size } = built;
       const fields = [...built.aliases, ...built.measures];
       const queries = rest.map(({ dataset, metrics }, index) => ({
@@ -1574,7 +1704,7 @@ export function createPageMarkdown(deps: Deps) {
           ...queries,
           ...changing.map((each) => each.query),
         ],
-        readAll,
+        (sent) => everyRow(sent, linked),
       );
       if (main === undefined) throw new Error("The table's rows are missing.");
       const others = beside.slice(0, queries.length);
@@ -1894,7 +2024,16 @@ export function createPageMarkdown(deps: Deps) {
           const grouped =
             tableSplitsOf(inputs).length > 0 ||
             columnsOf(inputs).some((column) => column.change !== undefined);
-          const joins = grouped || parts.length > 1 || over === "rows";
+          const breakdown = tableBreakdown(inputs);
+          const openRows =
+            breakdown === undefined
+              ? undefined
+              : context?.openRows?.get(inputs);
+          const opens =
+            openRows !== undefined &&
+            (openRows.all || openRows.named.length > 0);
+          // Nor is a row opened without every row's key.
+          const joins = grouped || parts.length > 1 || over === "rows" || opens;
           const detail =
             first && !joins
               ? await metric({ dataset, metric: first.metric })
@@ -2087,6 +2226,8 @@ export function createPageMarkdown(deps: Deps) {
             key: string | null;
             label: unknown;
             value: (column: Exclude<Column, { kind: "record" }>) => unknown;
+            /** The row by its fields' names, where the table was read whole. */
+            row?: Record<string, unknown>;
           }[] = [];
           let total = 0;
           let csv = "";
@@ -2119,11 +2260,16 @@ export function createPageMarkdown(deps: Deps) {
               key: recordKey(row[key]),
               label: label === undefined ? null : row[label],
               value: (column) => row[column.name],
+              row,
             }));
             total = rows.length;
             if (joined.csv.length > 0)
               csv = ` CSV of each dataset: ${joined.csv.join(", ")}`;
           }
+          const partsCsv = (id: string | null | undefined) =>
+            id == null
+              ? ""
+              : `${csv === "" ? " CSV of" : "; CSV of"} every row's parts: /api/v1/query-results/${id}.csv`;
           const keys = [
             ...new Set(
               shown.map(({ key }) => key).filter((key) => key !== null),
@@ -2169,15 +2315,115 @@ export function createPageMarkdown(deps: Deps) {
                   : "";
             }),
           );
+          const headings = columns.map((column, index) =>
+            index === 0 && label !== undefined
+              ? label
+              : "heading" in column
+                ? (column.heading ?? column.name)
+                : column.name,
+          );
+          const found =
+            opens && breakdown !== undefined && joined !== null
+              ? await openParts(
+                  inputs,
+                  breakdown,
+                  { dataset, key: joined.key, rows: joined.rows },
+                  linked,
+                )
+              : undefined;
+          const isOpen = (row: Record<string, unknown> | undefined) =>
+            openRows !== undefined &&
+            row !== undefined &&
+            joined !== null &&
+            rowIsOpen(openRows, tableText(row[joined.key]));
+          /** What to know of the open rows' parts, each a quoted line under the table. */
+          const said: string[] = [];
+          const anyOpen = shown.some(({ row }) => isOpen(row));
+          // An open row is followed by its parts, named in a column of their own.
+          const withParts = anyOpen && typeof found === "object";
+          if (anyOpen && typeof found === "string") said.push(found);
+          if (withParts && found.moved) said.push(partsText.moved());
+          /** A row's lines: itself, and its parts where it stands open. */
+          const linesOf = (line: unknown[], row?: Record<string, unknown>) => {
+            if (!withParts) return [line];
+            const [first, ...rest] = line;
+            const lines = [[first, "", ...rest]];
+            if (
+              !isOpen(row) ||
+              row === undefined ||
+              joined === null ||
+              breakdown === undefined
+            )
+              return lines;
+            const { by } = breakdown;
+            const under = partsKey(row, joined.key);
+            const own = found.parts.get(under) ?? [];
+            const gaps = found.gaps.get(under) ?? [];
+            const name = headerValue(first) || "No value";
+            const say = (words: string) => said.push(`${name}: ${words}`);
+            if (own.length === 0 && gaps.length === 0)
+              say(partsText.none(`\`${by}\``));
+            const bySort =
+              sortMetric || sortsChange
+                ? tableText(sort)
+                : sort === undefined
+                  ? (shownColumns.find(({ kind }) => kind === "metric")?.name ??
+                    by)
+                  : by;
+            const ordered = orderTableRows(own, (part) => part[bySort], {
+              key: by,
+              descending: direction === "desc" || sort === undefined,
+              emptyLast: sortsChange,
+            });
+            const { shown: drawn, more } = firstParts(ordered);
+            for (const part of drawn)
+              lines.push([
+                first,
+                tableText(part[by]) === "" ? "No value" : shownAs(part[by], by),
+                ...columns
+                  .slice(1)
+                  .map((column) =>
+                    column.kind === "metric"
+                      ? part[column.name]
+                      : column.kind === "change"
+                        ? saidChange(column.name, part[column.name])
+                        : "",
+                  ),
+              ]);
+            if (more > 0) say(partsText.more(more));
+            const heading = (name: string) =>
+              headings[columns.findIndex((column) => column.name === name)] ??
+              name;
+            for (const { kind, columns: about } of tablePartsNotes(
+              inputs,
+              breakdown,
+              row,
+              own,
+              found.tagsOf,
+            ))
+              say(
+                partsText.note(
+                  kind,
+                  `\`${by}\``,
+                  name,
+                  about?.map(heading).join(", "),
+                ),
+              );
+            for (const { column, sum } of gaps)
+              say(
+                partsText.gap(
+                  String(sum),
+                  heading(column),
+                  tableText(row[column]),
+                ),
+              );
+            return lines;
+          };
           text = markdownTable(
-            columns.map((column, index) =>
-              index === 0 && label !== undefined
-                ? label
-                : "heading" in column
-                  ? column.heading
-                  : column.name,
-            ),
-            rows,
+            withParts && breakdown !== undefined
+              ? [headings[0], breakdown.by, ...headings.slice(1)]
+              : headings,
+            rows.flatMap((line, at) => linesOf(line, shown[at]?.row)),
           );
           // A Total of the shown rows covers every row the table read, the
           // ones past the first page included.
@@ -2245,7 +2491,7 @@ export function createPageMarkdown(deps: Deps) {
             }
           if (totals !== undefined) {
             const answered = totals;
-            text += `\n${markdownRow(
+            const [line = []] = linesOf(
               columns.map((column, index) =>
                 index === 0
                   ? tableTotalLabel(over === "rows" ? total : undefined)
@@ -2255,7 +2501,39 @@ export function createPageMarkdown(deps: Deps) {
                       ? saidChange(column.name, answered.get(column.name))
                       : "",
               ),
-            )}`;
+            );
+            text += `\n${markdownRow(line)}`;
+          }
+          if (said.length > 0)
+            text += `\n\n${said.map((line) => `> ${line.replaceAll(/[\r\n]+/g, " ")}`).join("\n>\n")}`;
+          if (breakdown !== undefined && openRows !== undefined) {
+            const held = new Set(
+              shown.map(({ row }) =>
+                row === undefined || joined === null
+                  ? ""
+                  : tableText(row[joined.key]),
+              ),
+            );
+            const left = partsText.left(`\`${breakdown.by}\``, {
+              closed: shown.filter(({ row }) => !isOpen(row)).length,
+              shown: shown.length,
+              missing: openRows.all
+                ? 0
+                : openRows.named.filter((name) => !held.has(name)).length,
+            });
+            const prefix = openRowsPrefix(openRows.place);
+            const key =
+              joined?.key ??
+              tableQuery(inputs, schema, {
+                entity: entity !== null,
+                recordKey: tableRecordKey(inputs, page.record_types, anonymous),
+                anonymous,
+                date: null,
+                range: applied.range,
+              })?.key ??
+              inputs.rows;
+            if (left !== undefined)
+              text += `\n\n${left} Open a row by its \`${key}\` with the filter \`${prefix}open\`, or every row with \`${prefix}openall\` as 1.`;
           }
           const others = tableSplitsOf(inputs).filter(
             ({ rows }) => rows !== inputs.rows,
@@ -2266,7 +2544,7 @@ export function createPageMarkdown(deps: Deps) {
           if (changing.length > 0)
             text += `\n\nChanges are on ${applied.comparison?.start ?? ""} to ${applied.comparison?.end ?? ""}.`;
           const dates = tableDatesText(inputs);
-          text += `\n\n${dates === undefined ? "" : `${dates}. `}First ${String(shown.length)} of ${String(total)} rows.${shown.length < total ? (totals === undefined ? "" : over === "all" ? " The total covers every row." : ` The total covers all ${String(total)} rows.`) : ""}${totalMissing === undefined ? "" : ` ${totalMissing}`}${csv}`;
+          text += `\n\n${dates === undefined ? "" : `${dates}. `}First ${String(shown.length)} of ${String(total)} rows.${shown.length < total ? (totals === undefined ? "" : over === "all" ? " The total covers every row." : ` The total covers all ${String(total)} rows.`) : ""}${totalMissing === undefined ? "" : ` ${totalMissing}`}${csv}${typeof found === "object" ? partsCsv(found.csv) : ""}`;
           if (joined?.capped)
             text += " This demo table is limited to 2,000 groups.";
           break;

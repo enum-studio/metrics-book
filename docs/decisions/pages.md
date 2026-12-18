@@ -1225,6 +1225,16 @@ in one query.
   two-way join anfra let the page's filter on a tag drop its period: 4 sales
   shown where 3 were in it.
 - **One level.** A third is a page of its own behind `link`.
+- **A file shows what its reader had open and says what it leaves out.** Nobody
+  can open a row in a PDF, so a closed row without a word would read as a row
+  without parts. A key that names no table that opens is refused rather than
+  ignored, as for a split: the caller would take the closed rows for open ones.
+- **A refused part read stands under its row in a file too.** The rest of the
+  page is right, so the export goes on. A read that fails without a reason to
+  give still fails the export.
+- **The CSV with parts is written by the browser,** from the rows and parts it
+  already holds. `level` says which lines may be added up, since a CSV has no
+  place for a sentence. With every row closed the server's file is unchanged.
 
 This stops being right when a query's answer names the publish it read. The
 table can then compare the two without reading its rows again.

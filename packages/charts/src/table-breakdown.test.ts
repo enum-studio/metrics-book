@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
 import {
+  offeredOpenRows,
+  openRowsOf,
+  openRowsPlace,
+  partsText,
+  rowIsOpen,
   tableBreakdown,
   tableBreakdownQueries,
   tablePartsGaps,
@@ -178,4 +183,47 @@ describe("what a table says of a row's parts", () => {
     expect(notes(several, 2)).toEqual([{ kind: "overlap", columns: null }]);
     expect(notes(several, 1)).toEqual([]);
   });
+});
+
+describe("the open rows in an address", () => {
+  const prefix = "table.0.1.";
+  it("are those named, or every row but those", () => {
+    const some = openRowsOf(prefix, { "table.0.1.open": ["DK", ""] });
+    expect(some).toEqual({ all: false, named: ["DK"] });
+    expect([rowIsOpen(some, "DK"), rowIsOpen(some, "SE")]).toEqual([
+      true,
+      false,
+    ]);
+    const all = openRowsOf(prefix, {
+      "table.0.1.openall": ["1"],
+      "table.0.1.closed": "DK",
+      "table.0.1.open": "SE",
+    });
+    expect([rowIsOpen(all, "DK"), rowIsOpen(all, "SE")]).toEqual([false, true]);
+    expect(openRowsOf(prefix, { "table.0.2.open": "DK" }).named).toEqual([]);
+  });
+
+  it("go to an export for the tables that fold out, and no other key does", () => {
+    const search = {
+      "table.0.1.open": "DK",
+      "table.0.0.open": "SE",
+      "table.4.4.openall": 1,
+      "table.0.1.search": "a",
+      country: ["DK"],
+    };
+    expect(openRowsPlace("table.0.1.search")).toBeUndefined();
+    expect(
+      offeredOpenRows([{ blocks: [{ table: {} }, { table: inputs }] }], search),
+    ).toEqual({ "table.0.1.open": ["DK"] });
+  });
+});
+
+it("says in a file which parts it leaves out, and nothing where it leaves out none", () => {
+  const left = (closed: number, shown: number, missing: number) =>
+    partsText.left("city", { closed, shown, missing });
+  expect(left(0, 3, 0)).toBeUndefined();
+  expect(left(3, 3, 0)).toBe("Parts by city are not shown.");
+  expect(left(1, 3, 2)).toBe(
+    "Parts by city are not shown for 1 of 3 rows. 2 open rows are not among the rows shown.",
+  );
 });

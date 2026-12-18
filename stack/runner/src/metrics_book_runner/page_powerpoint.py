@@ -176,22 +176,33 @@ def _block(
         _text(slide, block.title, (x, y, width, strip), look, 11)
         y, height = y + strip, height - strip
     if block.kind == "table" and block.cells:
-        if len(block.cells) > MAX_TABLE_ROWS:
-            raise ValueError("too_large")
-        columns = max(len(row) for row in block.cells)
+        cells = block.cells
+        if len(cells) > MAX_TABLE_ROWS:
+            # A table's own rows never pass the bound; the parts of open rows can.
+            if not block.opened:
+                raise ValueError("too_large")
+            left = len(cells) - MAX_TABLE_ROWS + 1
+            cells = (
+                *cells[: MAX_TABLE_ROWS - 1],
+                (f"{left} more lines do not fit on this slide.",),
+            )
+        columns = max(len(row) for row in cells)
         table = slide.shapes.add_table(
-            len(block.cells),
+            len(cells),
             columns,
             *(Inches(value) for value in (x, y, width, height)),
         ).table
-        for row_index, row in enumerate(block.cells):
+        for row_index, row in enumerate(cells):
+            if len(row) == 1 and columns > 1:
+                # A line about the rows above it runs across the table.
+                table.cell(row_index, 0).merge(table.cell(row_index, columns - 1))
             for column_index, value in enumerate(row):
                 cell = table.cell(row_index, column_index)
                 cell.text = value
                 _fill(cell.fill, look.surface)
                 cell.margin_top = cell.margin_bottom = Inches(0)
                 cell.margin_left = cell.margin_right = Inches(0.04)
-                _style(cell.text_frame, look, min(16, height * 60 / len(block.cells)))
+                _style(cell.text_frame, look, min(16, height * 60 / len(cells)))
                 if row_index == 0:
                     cell.text_frame.paragraphs[0].font.bold = True
         # Theme table styles must not override explicit project colours.

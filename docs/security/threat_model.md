@@ -474,7 +474,12 @@ file and grants no read or write operation.
   values. An address holds row keys where a reader opened rows of a table
   (`open`, `closed`), as the api gave them to that reader: a masked key as
   masked. They travel with a shared link and stay in the browser's history,
-  as a filter's values do, and go in no query. On a later load of that exact address, with the shared filters
+  as a filter's values do, and go in no query. An export is asked with them in
+  its `filters`: a PDF or PowerPoint keeps them in its `page_export` row until
+  that expires, and the render's URL holds them, as both do for a filter's
+  values. The export reads the parts of every row by the same queries as the
+  screen, each decided, masked and audited, and the open keys only choose what
+  is drawn. On a later load of that exact address, with the shared filters
   unchanged and no kept answer, the boot script sends that body to the read
   URL it builds from the address, never one from storage, so it can only send
   the open page's read. The api decides and audits it for the session like

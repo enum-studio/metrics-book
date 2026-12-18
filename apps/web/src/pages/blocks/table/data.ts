@@ -1,4 +1,4 @@
-import { isDecimal, sameNumber } from "@metrics-book/charts";
+import { isDecimal } from "@metrics-book/charts";
 import { pageCsv, type PageCsv } from "../../page-csv";
 import {
   QueryObserver,
@@ -48,11 +48,14 @@ import {
   type TableLayout,
 } from "@metrics-book/charts/page-queries";
 import {
+  checkTableRowKeys,
   tableBreakdown,
   tableBreakdownQueries,
-  tablePartsGaps,
   tablePartsWhole,
+  tableRowParts,
+  tableRowsStand,
   type PartsGap,
+  type TableBreakdown,
 } from "@metrics-book/charts/table-breakdown";
 import type { PageFilters } from "../../filters";
 import { inputsOf, scopedInput, type Parameter } from "../types";
@@ -304,13 +307,27 @@ const CHANGE = "change:";
  * reader, which stays empty. Its columns read as the server's CSV writes
  * them: the query's names as headings, and text that a spreadsheet would run
  * as a formula quoted.
+ *
+ * With a row open (`opened`), the parts follow their row, all of them, under
+ * a column of their own beside the row's first. `level` says what each line
+ * is, since no sentence can: `parent` (a row whose parts follow), `closed` (a
+ * row without its parts), `part`, `overlapping_part` (never to be added up)
+ * and `total`.
  */
-export function tableCsv({
-  rows,
-  totals,
-  totalsOf,
-  types,
-}: Pick<TableAnswer, "rows" | "totals" | "totalsOf" | "types">): string {
+export function tableCsv(
+  {
+    rows,
+    totals,
+    totalsOf,
+    types,
+  }: Pick<TableAnswer, "rows" | "totals" | "totalsOf" | "types">,
+  opened?: TableBreakdown & {
+    /** The dimensions a row was grouped by, which its parts share with it. */
+    groups: readonly string[];
+    /** An open row's parts; undefined for a closed row, or where they could not be read. */
+    partsOf: (row: TableRow) => readonly TableRow[] | undefined;
+  },
+): string {
   const names = Object.keys(types);
   // A change reads after the metric it belongs to: net_sales, net_sales_change.
   const metrics = names.filter((name) => !name.startsWith(CHANGE));
@@ -334,19 +351,43 @@ export function tableCsv({
       ? `"${written.replaceAll('"', '""')}"`
       : written;
   };
-  return [
-    headings,
-    ...rows.map((row) => names.map((name) => row[name])),
-    ...(totals === undefined
-      ? []
+  const total = names.map((name, index) =>
+    index === 0 ? tableTotalLabel(totalsOf) : totals?.[name],
+  );
+  const line = (row: TableRow) => names.map((name) => row[name]);
+  const withPart = (level: string, [first, ...rest]: unknown[], part = "") => [
+    level,
+    first,
+    part,
+    ...rest,
+  ];
+  const lines =
+    opened === undefined
+      ? [headings, ...rows.map(line), ...(totals === undefined ? [] : [total])]
       : [
-          names.map((name, index) =>
-            index === 0 ? tableTotalLabel(totalsOf) : totals[name],
+          withPart(
+            "level",
+            headings,
+            readableAliases([...metrics, opened.by]).at(-1),
           ),
-        ]),
-  ]
-    .map((line) => `${line.map(cell).join(",")}\r\n`)
-    .join("");
+          ...rows.flatMap((row) => {
+            const parts = opened.partsOf(row);
+            return [
+              withPart(parts === undefined ? "closed" : "parent", line(row)),
+              ...(parts ?? []).map((part) =>
+                withPart(
+                  opened.kind === "one" ? "part" : "overlapping_part",
+                  names.map(
+                    (name) => (opened.groups.includes(name) ? row : part)[name],
+                  ),
+                  tableText(part[opened.by]),
+                ),
+              ),
+            ];
+          }),
+          ...(totals === undefined ? [] : [withPart("total", total)]),
+        ];
+  return lines.map((line) => `${line.map(cell).join(",")}\r\n`).join("");
 }
 
 /** The dimensions a table's rows were grouped by, and which read no value as "". */
@@ -952,9 +993,17 @@ export const tableQuery = (
     },
   });
 
-/** A row's key as the parts are kept by. */
-export const partsKey = (row: TableRow, key: string) =>
-  JSON.stringify(row[key] ?? null);
+/**
+ * Why a row's parts did not come, in one line under the row; undefined for a
+ * failure that another try may get past.
+ */
+export const partsFailure = (error: Error) =>
+  error instanceof TableJoinError ||
+  (error instanceof ApiError && error.status < 500 && error.status !== 429)
+    ? isLocked(error)
+      ? LOCKED_TEXT
+      : error.message
+    : undefined;
 
 /** What every row of a table folds out into, or that one read cannot hold it. */
 export type TableBreakdownAnswer =
@@ -967,10 +1016,9 @@ export type TableBreakdownAnswer =
       gaps: ReadonlyMap<string, readonly PartsGap[]>;
       /** The finer dimension's semantic type. */
       type: string | null;
+      /** A publish came between the rows and the parts, so no difference is known. */
+      moved?: true;
     };
-
-/** The field that names one part among every row's. No field of a dataset has a name like it. */
-const PART = "part of a row";
 
 /**
  * The parts of a table's rows, read when a reader opens the first one: the
@@ -989,6 +1037,8 @@ export const tableBreakdownQuery = (
 ) =>
   queryOptions<TableBreakdownAnswer>({
     queryKey: [...table.queryKey, "breakdown", filters.comparison],
+    // A refusal stands under its row, so a file with one is still whole.
+    meta: { says: (error: Error) => partsFailure(error) !== undefined },
     staleTime: Number.POSITIVE_INFINITY,
     retry: false,
     placeholderData: (previous, previousQuery) => {
@@ -1008,15 +1058,7 @@ export const tableBreakdownQuery = (
         throw new TableJoinError("This table has no parts to open.");
       const { by } = breakdown;
       const { key, behind, withheld = [], formats } = answer;
-      // Parts are found by the row's key, so a key on two rows has none to show.
-      if (
-        new Set(answer.rows.map((row) => partsKey(row, key))).size <
-        answer.rows.length
-      )
-        throw new TableJoinError(
-          "Several rows have the same key, so their parts cannot be told apart. Use a label with one value per row, or remove it.",
-        );
-      const tagsOf = (name: string) => answer.tags?.[name] ?? [];
+      checkTableRowKeys(answer.rows, key);
       const { dataset } = behind;
       // A column withheld from this reader is in no query, and keeps its
       // empty cells, as in the rows.
@@ -1039,63 +1081,26 @@ export const tableBreakdownQuery = (
           ...(await queryRows(client, signal, query, input)),
         })),
       );
-      const [now, before] = reads;
+      const [now] = reads;
       if (now === undefined)
         throw new TableJoinError(
           "No column of this table has a number you may see, so it has no parts to show.",
         );
       if (!tablePartsWhole(inputs, breakdown, key, reads)) return { cut: true };
-      const named = (rows: readonly TableRow[]) =>
-        rows.map((row) => ({
-          ...row,
-          [PART]: JSON.stringify([row[key] ?? null, row[by] ?? null]),
-        }));
-      const current = named(now.rows);
-      const known = new Set(current.map((row) => row[PART]));
-      const compared =
-        before === undefined
-          ? []
-          : [{ ...before, dataset, rows: named(before.rows) }];
-      // A part with nothing this period keeps its row, as a group does.
-      const lost = compared.flatMap(({ rows }) =>
-        rows
-          .filter((row) => !known.has(row[PART]))
-          .map((row): TableRow => ({
-            [PART]: row[PART],
-            [key]: (row as TableRow)[key],
-            [by]: (row as TableRow)[by],
-          })),
-      );
-      const rows = withTableChanges(
-        changesOf(inputs, filters),
-        PART,
-        dataset,
-        [...current, ...lost],
-        compared,
-        ({ name }) => ({
-          tags: tagsOf(name),
-          format: formats[name] ?? null,
-        }),
-      );
-      const parts = new Map<string, TableRow[]>();
-      for (const row of rows) {
-        const under = partsKey(row, key);
-        parts.set(under, [...(parts.get(under) ?? []), row]);
-      }
-      const gaps = new Map(
-        answer.rows.flatMap((row) => {
-          const under = partsKey(row, key);
-          const found = tablePartsGaps(
-            readable,
-            breakdown,
-            row,
-            parts.get(under) ?? [],
-            tagsOf,
-          );
-          return found.length === 0 ? [] : [[under, found] as const];
-        }),
-      );
       const type = now.types[by] ?? null;
+      const { parts, gaps } = tableRowParts(
+        readable,
+        breakdown,
+        { dataset, key, rows: answer.rows },
+        reads,
+        {
+          changes: changesOf(inputs, filters),
+          factsOf: ({ name }) => ({
+            tags: answer.tags?.[name] ?? [],
+            format: formats[name] ?? null,
+          }),
+        },
+      );
       if (gaps.size === 0) return { cut: false, parts, gaps, type };
       // The rows may be from before a publish and the parts from after it, so
       // the rows are read again before a difference is said to a reader.
@@ -1111,21 +1116,12 @@ export const tableBreakdownQuery = (
         },
         input,
       );
-      const read = new Map(again.rows.map((row) => [partsKey(row, key), row]));
-      const same = answer.rows.every((row) => {
-        const under = partsKey(row, key);
-        return (gaps.get(under) ?? []).every(({ column }) =>
-          sameNumber(
-            tableText(read.get(under)?.[column]),
-            tableText(row[column]),
-          ),
-        );
-      });
-      if (same) return { cut: false, parts, gaps, type };
+      if (tableRowsStand(answer, gaps, again.rows))
+        return { cut: false, parts, gaps, type };
       // A new version makes the page, and with it these parts, read again. The
       // anonymous demo is told no version: its rows follow at the next read.
       void client.invalidateQueries({ queryKey: cacheQuery.queryKey });
-      return { cut: false, parts, gaps: new Map(), type };
+      return { cut: false, parts, gaps: new Map(), type, moved: true };
     },
   });
 

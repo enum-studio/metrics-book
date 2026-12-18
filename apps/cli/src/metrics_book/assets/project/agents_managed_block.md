@@ -1272,8 +1272,12 @@ moves in points. A group with nothing left this period keeps its row.
 dimension under it, with the same columns. In a list of `rows` it goes in the
 entry it belongs to. The row keeps its own number, and each part is the metric
 narrowed to the row and that value. The parts are read when a reader opens
-the first row, outside the page's limit of 40, and an export or `get_page` shows
-the rows closed. An open row shows 50 parts and how many more there are.
+the first row, outside the page's limit of 40. An open row shows 50 parts and how
+many more there are. An export and `get_page` show the rows the reader has open
+and say how many are closed. Open one by its key with
+`--filter table.0.1.open=Footwear`, where 0.1 is the second block of the first
+section, or every row with `table.0.1.openall=1`; `table.0.1.closed` then closes
+one again. A place with no such table gets `pages.open_not_offered`.
 `mb check` works out whether each row has one value of it, so the parts of a
 `rollup:sum` metric add up, or several through one many-to-one join, so parts
 overlap. The table says where parts overlap, where they do not add up, and which

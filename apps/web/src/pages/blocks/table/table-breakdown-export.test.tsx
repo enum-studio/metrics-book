@@ -1,0 +1,201 @@
+import { DEFAULT_NUMBER_BRAND } from "@metrics-book/charts";
+import { QueryClient } from "@tanstack/react-query";
+import { act } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, expect, it, vi } from "vitest";
+import { treeQuery } from "../../../api/catalog";
+import { brandQuery, parseBrand } from "../../../shell/brand";
+import { DEFAULT_LOOK } from "../../../shell/brand-look.fixture";
+import { pageQuery, type Page } from "../../data";
+import { PagePreview } from "../../preview-page";
+import { previewRoot } from "../../preview-root";
+import { pageSettled } from "../../settled";
+import { PAGE } from "../../test-open";
+import { button, open, press, rows, settle, TABLE } from "./test-breakdown";
+import { METRICS, parts, served } from "./test-breakdown-client";
+
+vi.mock("../../../api/client", async (importOriginal) =>
+  (await import("./test-breakdown-client")).breakdownClient(
+    await importOriginal<typeof import("../../../api/client")>(),
+  ),
+);
+// jsdom draws no fonts, so only the marker is left out, not what decides it.
+vi.mock("../../settled", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../settled")>()),
+  watchPageSettled: () => () => undefined,
+}));
+
+let root: Root | undefined;
+afterEach(() => {
+  act(() => root?.unmount());
+  root = undefined;
+  vi.unstubAllGlobals();
+});
+
+/** The page as the renderer of a file draws it, with the filters it was asked with. */
+async function draw(
+  exportFormat: "pdf" | "pptx",
+  filters: Record<string, string | string[]>,
+) {
+  const client = new QueryClient({
+    defaultOptions: {
+      queries: { retry: false, staleTime: Number.POSITIVE_INFINITY },
+    },
+  });
+  const item = (label: string, rollup: string) => ({
+    label,
+    format: "#,##0.##",
+    tags: ["unit:count", `rollup:${rollup}`],
+    values: { date: "orders.ordered_at" },
+  });
+  client.setQueryData(pageQuery(PAGE.path, "renderer").queryKey, {
+    ...PAGE,
+    exports: ["pdf", "pptx"],
+    reference_date: "2026-11-24",
+    metric_descriptors: {
+      viewer: "person:viewer",
+      items: {
+        "shop.net_sales": item("Net sales", "sum"),
+        "shop.customers": item("Customers", "distinct"),
+        "shop.rating": item("Rating", "average"),
+      },
+    },
+    sections: [{ blocks: [{ table: TABLE }] }],
+  } as unknown as Page);
+  client.setQueryData(
+    brandQuery.queryKey,
+    parseBrand({
+      name: "Acme",
+      paths: {},
+      ...DEFAULT_NUMBER_BRAND,
+      ...DEFAULT_LOOK,
+    }),
+  );
+  client.setQueryData(treeQuery.queryKey, {
+    bridge: null,
+    domains: [],
+    datasets: [],
+    terms: [],
+    truncated: false,
+    catalog: { git_sha: "abc1234", synced_at: "2026-10-30T10:00:00Z" },
+  });
+  const preview = previewRoot(client, () => (
+    <PagePreview
+      client={client}
+      parameters={{ path: PAGE.path, theme: "light", filters, exportFormat }}
+    />
+  ));
+  await act(async () => {
+    root = createRoot(document.body.appendChild(document.createElement("div")));
+    root.render(preview.element);
+    await preview.router.load();
+  });
+  await settle();
+  return client;
+}
+const names = () => rows().map(([name]) => name);
+
+it.each(["pdf", "pptx"] as const)(
+  "draws the rows a %s was asked with, and says which stay closed",
+  async (format) => {
+    await draw(format, { "table.0.0.open": ["Footwear"] });
+    expect(served.queries).toHaveLength(1);
+    expect(names()).toEqual([
+      "Footwear",
+      "Boots",
+      "Sneakers",
+      "No value",
+      "Parts by sub category overlap in Customers: they can add up to more than Footwear.",
+      "Bags",
+      "Parts by sub category are not shown for 1 of 2 rows.",
+    ]);
+    expect(document.querySelectorAll("tr.data-part")).toHaveLength(3);
+  },
+);
+
+it("reads no part for a file with every row closed, and says so", async () => {
+  const client = await draw("pdf", {});
+  expect(served.queries).toEqual([]);
+  expect(names()).toEqual([
+    "Footwear",
+    "Bags",
+    "Parts by sub category are not shown.",
+  ]);
+  expect(pageSettled(client)).toBe("passed");
+});
+
+it("writes a refusal into the file, and fails a file whose parts did not come", async () => {
+  served.answer = () => ({
+    status: 403,
+    body: {
+      error: "masked_field_use",
+      message: "products.sub_category is masked for you.",
+    },
+  });
+  const refused = await draw("pdf", { "table.0.0.openall": "1" });
+  expect(names()).toContain("products.sub_category is masked for you.");
+  expect(document.querySelector(".data-part")).toBeNull();
+  expect(pageSettled(refused)).toBe("passed");
+  act(() => root?.unmount());
+  served.answer = () => ({
+    status: 503,
+    body: { error: "busy", message: "Busy" },
+  });
+  const broken = await draw("pdf", { "table.0.0.openall": "1" });
+  expect(pageSettled(broken)).toBe("failed");
+});
+
+it("says in a file that the data was published again while it was read", async () => {
+  served.again = [
+    ["Footwear", 30],
+    ["Bags", 7],
+  ];
+  await draw("pdf", { "table.0.0.open": "Bags" });
+  expect(names()).toContain(
+    "The data was published again while these parts were read. Read them once more.",
+  );
+  expect(names().join()).not.toContain("Does not add up");
+});
+
+it("downloads the parts of the open rows, and says of each line what it is", async () => {
+  let written = "";
+  vi.stubGlobal("Blob", function ([text]: string[]) {
+    written = text ?? "";
+  });
+  vi.stubGlobal(
+    "URL",
+    Object.assign(URL, {
+      createObjectURL: () => "blob:test",
+      revokeObjectURL: () => undefined,
+    }),
+  );
+  await open("", TABLE, { csv: true });
+  // With every row closed the file is the server's own.
+  expect(() => button("Download CSV")).toThrow();
+  await press("Show Footwear by sub category");
+  await press("Download CSV");
+  expect(written.split("\r\n")).toEqual([
+    `level,category,sub_category,${METRICS.join(",")}`,
+    "parent,Footwear,,30,12,4.5",
+    "part,Footwear,Sneakers,10,6,4.1",
+    "part,Footwear,Boots,18,9,4.8",
+    "part,Footwear,,2,1,",
+    "closed,Bags,,8,5,4",
+    "",
+  ]);
+});
+
+it("waits with the download until the parts are there, and leaves a row without them closed", async () => {
+  let release: (() => void) | undefined;
+  served.answer = () =>
+    new Promise((resolve) => {
+      release = () => {
+        resolve(parts());
+      };
+    });
+  await open("?table.0.0.open=Footwear", TABLE, { csv: true });
+  expect(button("Download CSV").disabled).toBe(true);
+  release?.();
+  await settle();
+  expect(button("Download CSV").disabled).toBe(false);
+});

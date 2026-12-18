@@ -12,6 +12,8 @@ import { inputsOf } from "./blocks/types";
 import { figureFilters, periodWords } from "./blocks/guide/value";
 import { useGuidesPlace } from "../guides/place";
 import { useScrollToHash } from "../guides/scroll-spy";
+import { withBlockChoices } from "@metrics-book/charts/page-filters";
+import { offeredOpenRows } from "@metrics-book/charts/table-breakdown";
 import { MAP_PLACE } from "./blocks/map/place";
 import { MetricSheetHost, useMetricSheetSearch } from "./blocks/metric-sheet";
 import { BlockControls, PageContent } from "./content";
@@ -296,6 +298,10 @@ export default function PageScreen() {
   const exportFilters = {
     ...ownFilters,
     ...drawnChoices,
+    ...offeredOpenRows(
+      withBlockChoices(page.data.sections, drawnChoices),
+      search,
+    ),
     ...(typeof mapPlace === "string" && { [MAP_PLACE]: mapPlace }),
   };
   // A business guide's meta line names the period its figures read.

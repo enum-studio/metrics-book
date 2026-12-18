@@ -43,7 +43,10 @@ CAPTURE_PAGE = """([titleAt, sectionsAt, blocksAt, anyBlock]) => {
     const action = block.querySelector('table tbody .data-actions')?.cellIndex;
     return Array.from(block.querySelectorAll('table tr'))
       .map(row => Array.from(row.querySelectorAll(':scope > th, :scope > td'))
-        .filter((cell, index) => index !== action).map(text));
+        .filter((cell, index) => index !== action).map((cell, index) =>
+          // A part stands under its row, set in as the page sets it in.
+          (index === 0 && row.classList.contains('data-part') ? '    ' : '')
+            + text(cell)));
   };
   const tiles = block => {
     const found = Array.from(block.querySelectorAll('[data-kpi-tile]'));
@@ -80,6 +83,7 @@ CAPTURE_PAGE = """([titleAt, sectionsAt, blocksAt, anyBlock]) => {
             index, visible: visible(block),
             kind: block.getAttribute('data-block'), box: box(block),
             cells: cells(block), tiles: tiles(block),
+            opened: block.querySelector('tr.data-part') !== null,
             title: text(block.querySelector(
               '[data-kpi-title], [data-table-dates]')),
             more_rows: Array.from(block.querySelectorAll('button'))
@@ -117,6 +121,8 @@ class Block:
     png: bytes = b""
     more_rows: bool = False
     csv: str = ""
+    # Rows of the table stand open, so their parts come on top of its rows.
+    opened: bool = False
 
 
 @dataclass(frozen=True)
@@ -180,6 +186,7 @@ def capture_page(page: Page) -> RenderedPage:
                     png=png,
                     more_rows=block["more_rows"],
                     csv=block["csv"],
+                    opened=block["opened"],
                 )
             )
         sections.append(Section(section["title"], tuple(blocks)))
