@@ -91,13 +91,15 @@ function useFilterAddress() {
       );
     const next = [value ?? []].flat().filter(Boolean);
     const held = (router.latestLocation.search as FilterSearch)[name];
-    // Choosing what the address already holds is no change. A key added or
-    // taken out is one, also as `country=`: the address moves.
+    // What the address already holds is not written again, in this form or
+    // another: there is no change to note. A key added or taken out is one,
+    // also as `country=`.
     const same =
       held === undefined || value === undefined
         ? held === value
         : [held].flat().join("\n") === [value].flat().join("\n");
-    if (!same) noteChange(router.history, name, next, dimensions ?? []);
+    if (same) return Promise.resolve();
+    noteChange(router.history, name, next, dimensions ?? []);
     return navigate({
       search: (previous: FilterSearch) => ({
         ...Object.fromEntries(

@@ -123,6 +123,8 @@ export async function openClasses(
         },
       ],
     });
+    // The test client holds every query: let a needed filter's list be read.
+    client.setQueryDefaults(["pages", "entities"], { enabled: true });
     client.setQueryData(pageQuery(PAGE.path).queryKey, {
       ...PAGE,
       filters: FILTERS,

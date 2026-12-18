@@ -170,7 +170,7 @@ it("marks nothing after Back or Forward", async () => {
   await move(() => {
     router.history.forward();
   });
-  expect(router.state.location.search).toMatchObject({ category: "Pools" });
+  expect(router.state.location.search).toMatchObject({ category: ["Pools"] });
   expect(chip("subcategory").textContent).not.toContain("no match");
   expect(subcategoryReads()).toBe(read);
 });
@@ -185,10 +185,16 @@ it("keeps the mark when the reader removes a filter the address does not hold", 
 });
 
 it("takes choosing what is already chosen as no change", async () => {
-  await openClasses("?category=Pools&subcategory=Pilates", "one");
+  const { router } = await openClasses(
+    "?category=Pools&subcategory=Pilates",
+    "one",
+  );
+  const address = router.state.location.href;
   await open("subcategory");
   await press(button(popover(), "Show all"));
   await press(button(popover(), "Pilatesno match"));
+  // Not written again in another form, which would read as a move.
+  expect(router.state.location.href).toBe(address);
   // The link's own values, so nothing is read against them.
   expect(chip("category").textContent).not.toContain("no match");
   expect(
