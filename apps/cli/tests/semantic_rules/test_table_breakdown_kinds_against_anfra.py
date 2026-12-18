@@ -134,6 +134,13 @@ CATEGORIES = ("Shoes", "Bags")
 PERIOD = "dates.calendar_date >= @2026-01-02, dates.calendar_date <= @2026-01-03"
 
 
+def columns_on(metrics: list[str]) -> list[str]:
+    """The metrics, and the columns that filter one of them."""
+    return metrics + [
+        name for name, aql in COLUMNS.items() if aql.partition(" | ")[0] in metrics
+    ]
+
+
 def measures_of(columns: list[str]) -> str:
     return ", ".join(f"v_{name}: {COLUMNS.get(name, name)}" for name in columns)
 
@@ -356,7 +363,7 @@ def test_each_part_of_a_row_is_the_metric_narrowed_to_it(
                 left_out = ("ordered", "ordered_past")
             metrics = [metric for metric in ACCEPTED if metric not in left_out]
             assert kinds(name, metrics, field) == {"several"}, (name, field)
-            holds(name, [*metrics, *COLUMNS], field, values)
+            holds(name, columns_on(metrics), field, values)
         for name, (field, values) in product(("plain", "facts_two_way"), ONE.items()):
             proved = [
                 metric
@@ -364,7 +371,7 @@ def test_each_part_of_a_row_is_the_metric_narrowed_to_it(
                 if kinds(name, [metric], field) == {"one"}
             ]
             assert {"n", "customers", "past", "latest"} <= set(proved), field
-            holds(name, [*proved, *COLUMNS], field, values)
+            holds(name, columns_on(proved), field, values)
 
         # The two shoes have 4 sales. Summer, written twice for product 1, still
         # counts each once, and product 1's two materials are one group. A bag
