@@ -39,6 +39,7 @@ button.map-heat:focus-visible {
    and on hover. */
 @container city-bar (max-width: 22rem) {
   .map-heat.city-chip {
+    flex: none;
     min-width: 0;
   }
   .map-heat.city-chip .map-heat-name {
