@@ -289,69 +289,66 @@ const seedSources = (client: QueryClient) =>
 const seedSyncs = (client: QueryClient) =>
   client.setQueryData(syncsQuery.queryKey, structuredClone(syncs));
 
-it("leads the data sources with counts and what needs attention", async () => {
-  await openAt("/catalog/data-sources", seedSources);
-  const main = document.querySelector("main");
-  expect(main?.textContent).toContain(
-    "2 pipelines · 2 resources · 2 raw tables",
-  );
-  expect(main?.textContent).toContain("1 last load failed");
-  const attention = document.querySelector(
-    'section[aria-labelledby="needs-attention"]',
-  );
-  expect(attention?.querySelector("h2")?.textContent).toBe("Needs attention 1");
-  expect(attention?.querySelectorAll("li")).toHaveLength(1);
-  expect(attention?.querySelector("a")?.getAttribute("href")).toBe(
-    "/catalog/data-sources/source%3Asample?tab=history&only=failed",
-  );
-  expect(attention?.textContent).toContain(
-    "The load at 24 Nov 2026, 11:58 CET failed in Returns.",
-  );
-  expect(attention?.textContent).toContain("Last load failed");
-  const sections = [...(main?.querySelectorAll("section h2") ?? [])].map(
-    (heading) => heading.textContent,
-  );
-  expect(sections.slice(0, 3)).toEqual([
-    "Needs attention 1",
-    "Today's refreshes",
-    "Pipelines 2",
-  ]);
-  const cards = main?.querySelectorAll(".pipeline-cards article");
-  expect(cards).toHaveLength(2);
-  expect(cards?.[0]?.textContent).toContain(
-    "Reads2 resources into 2 raw tables",
-  );
-  expect(cards?.[0]?.textContent).toContain("RefreshesDaily");
-  expect(
-    [...(cards?.[0]?.querySelectorAll("dd time") ?? [])].map((time) =>
-      time.getAttribute("datetime"),
-    ),
-  ).toEqual([
-    "2026-11-25T05:00:00.000Z",
-    "2026-11-24T10:58:00Z",
-    "2026-11-24T04:59:00Z",
-  ]);
-  expect(cards?.[0]?.textContent).toContain("Failed");
-  expect(cards?.[1]?.textContent).toContain("Refreshes0 5 * * *");
-  expect(cards?.[1]?.textContent).toContain("Latest loadTime not recorded");
-  expect(cards?.[1]?.textContent).toContain("Succeeded");
-  expect(main?.textContent).toContain(
-    "Some visible sources or tables are omitted.",
-  );
-  // Where pipelines live is for agents (AGENTS block); the list carries no note for them.
-  expect(main?.textContent).not.toContain("Pipelines are defined in git");
-});
-
-it("leaves Needs attention out when every latest load succeeded", async () => {
+it("leads the data sources with the one that needs attention, then every source on the timeline", async () => {
+  vi.spyOn(Date, "now").mockReturnValue(Date.parse("2026-11-24T12:00:00Z"));
   await openAt("/catalog/data-sources", (client) =>
     client.setQueryData(sourcesQuery.queryKey, {
-      truncated: false,
-      sources: [healthy],
+      truncated: true,
+      sources: [healthy, failing],
     }),
   );
-  expect(document.querySelector("#needs-attention")).toBeNull();
-  expect(document.querySelector("#todays-refreshes")).toBeNull();
-  expect(text("main")).not.toContain("last load failed");
+  const status = text('main section[aria-label="Status"]');
+  expect(text('main section[aria-label="Status"] h2')).toBe(
+    "Commerce feed needs attention",
+  );
+  expect(status).toContain("Last load 06:01");
+  expect(status).toContain("Next load tomorrow 06:00, in 17 h");
+  const rows = [
+    ...document.querySelectorAll('main section[aria-label="Sources"] li'),
+  ];
+  // The one that failed comes first, and its name opens the failed load.
+  expect(rows.map((row) => row.querySelector("a")?.textContent)).toEqual([
+    "Commerce feed",
+    "Rates",
+  ]);
+  expect(rows[0]?.querySelector("a")?.getAttribute("href")).toBe(
+    "/catalog/data-sources/source%3Asample?tab=history&only=failed",
+  );
+  expect(rows[0]?.textContent).toContain(
+    "Failed 11:58In Returns. Holds data from 05:59",
+  );
+  expect(rows[0]?.textContent).toContain("2 tables");
+  expect(rows[1]?.querySelector("a")?.getAttribute("href")).toBe(
+    "/catalog/data-sources/source%3Arates",
+  );
+  expect(rows[1]?.textContent).toContain("06:01");
+  // Each time is planned from the schedule when the answer lists no runs.
+  expect(
+    rows[0]?.querySelectorAll("[data-source-track] .source-mark-planned"),
+  ).toHaveLength(1);
+  expect(text("main")).toContain("Some visible sources or tables are omitted.");
+  // Where pipelines live is for agents (AGENTS block); the list carries no note for them.
+  expect(text("main")).not.toContain("Pipelines are defined in git");
+});
+
+it("says the data is up to date when every source loaded, and nothing more when none has", async () => {
+  const seed = (source: Source) => (client: QueryClient) =>
+    client.setQueryData(sourcesQuery.queryKey, {
+      truncated: false,
+      sources: [source],
+    });
+  await openAt("/catalog/data-sources", seed(healthy));
+  expect(text('main section[aria-label="Status"] h2')).toBe(
+    "All sources are up to date",
+  );
+  close();
+  await openAt(
+    "/catalog/data-sources",
+    seed({ ...healthy, execution: undefined, refresh_schedules: [] }),
+  );
+  const status = text('main section[aria-label="Status"]');
+  expect(status).toContain("Nothing has loaded yet");
+  expect(status.match(/Nothing is scheduled/gu)).toHaveLength(1);
 });
 
 it("opens a failed pipeline on a plain notice and four numbers", async () => {
@@ -376,8 +373,9 @@ it("opens a failed pipeline on a plain notice and four numbers", async () => {
   expect(text(".pipeline-stats")).toContain("12across 2 resources");
   expect(text(".pipeline-stats")).toContain("Daily");
   expect(
-    overview?.querySelector('[data-refresh-track="Commerce feed"]'),
-  ).not.toBeNull();
+    overview?.querySelector('section[aria-label="Refresh schedules"]')
+      ?.textContent,
+  ).toContain("LoadTransformPublish");
   expect(
     overview?.querySelector('table[aria-label="Resource activity"]')
       ?.textContent,

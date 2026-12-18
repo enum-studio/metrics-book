@@ -14,6 +14,7 @@ const search = (value: object) =>
   sourcesSearch(value as Parameters<typeof sourcesSearch>[0]);
 import {
   ageWords,
+  aheadWords,
   lengthWords,
   momentWords,
   periodRequest,
@@ -21,8 +22,9 @@ import {
   zoneName,
 } from "./period";
 import type { Sources, Syncs } from "./queries";
-import { RefreshesCard } from "./source-runs";
-import { behindWords, deliveryFailure, loadFailure } from "./status";
+import { failedAfterLoad, RunList, SourcesPanel } from "./source-runs";
+import { sourceState } from "./source-state";
+import { deliveryFailure, loadFailure } from "./status";
 
 vi.mock("./period", async (original) => ({
   ...(await original<typeof import("./period")>()),
@@ -122,8 +124,25 @@ const source = (
   },
 });
 
-async function show(card: React.ReactNode, now: string) {
-  vi.spyOn(Date, "now").mockReturnValue(Date.parse(now));
+const NOW = Date.parse("2026-12-18T08:00:00Z");
+
+const marksOf = (track: Element | null | undefined) =>
+  [...(track?.querySelectorAll(".source-mark") ?? [])].map(
+    (mark) => /source-mark-(\w+)/u.exec(mark.className)?.[1],
+  );
+
+async function show(
+  sources: Source[],
+  period: Period,
+  state: Parameters<typeof SourcesPanel>[0]["state"],
+) {
+  const data = { sources, period, truncated: false };
+  const card = (
+    <>
+      <SourcesPanel data={data} state={state} now={NOW} />
+      <RunList data={data} />
+    </>
+  );
   const base = createRootRoute();
   const index = createRoute({
     getParentRoute: () => base,
@@ -194,35 +213,32 @@ it("draws what ran by stage, the failed run as a way in, and a planned run nobod
       },
     ],
   );
-  const { host, close } = await show(
-    <RefreshesCard
-      sources={[orders]}
-      period={yesterday}
-      state={{ period: "yesterday" }}
-    />,
-    "2026-12-18T08:00:00Z",
-  );
+  const { host, close } = await show([orders], yesterday, {
+    period: "yesterday",
+  });
   try {
-    expect(host.querySelector("h2")?.textContent).toBe("Yesterday's refreshes");
-    // The schedule in words: the reader's time first, UTC second.
-    expect(host.textContent).toContain("Every day at 03:00 CET (02:00 UTC)");
-    expect(host.textContent).toContain("loads this pipeline");
-    const track = host.querySelector('[data-refresh-track="Orders"]');
-    const bars = track?.querySelectorAll(".refresh-actual");
-    expect(bars).toHaveLength(2);
-    expect(
-      [...(bars?.[0]?.children ?? [])].map((stage) => stage.className),
-    ).toEqual(["refresh-load", "refresh-transform", "refresh-publish"]);
+    const track = host.querySelector('[data-source-track="Orders"]');
+    expect(marksOf(track)).toEqual(["loaded", "failed", "missed"]);
+    const bar = track?.querySelector<HTMLElement>(".source-mark-loaded");
+    expect(bar?.title).toBe(
+      "03:00 (02:00 UTC) · loaded · load, transform, publish · schedule · took 8 min 50 s",
+    );
+    // 03:00 in a day of 24 hours.
+    expect(bar?.style.getPropertyValue("--x")).toMatch(/^12\.5/u);
     // A failed run opens its history, filtered to failures.
-    const failedBar = track?.querySelector("a.refresh-run-failed");
+    const failedBar = track?.querySelector("a.source-mark-failed");
     expect(failedBar?.getAttribute("href")).toBe(
       "/catalog/data-sources/source%3Aorders?tab=history&only=failed",
     );
-    expect(track?.querySelector(".refresh-run-manual")).not.toBeNull();
-    expect(track?.querySelectorAll(".refresh-missed")).toHaveLength(1);
+    expect(failedBar?.getAttribute("title")).toContain("started by hand");
     expect(track?.getAttribute("aria-label")).toBe(
-      "Orders: 2 runs, 1 failed, 1 planned load did not happen",
+      "Orders: 2 runs, 1 failed, 1 planned load did not run",
     );
+    // The legend names the marks drawn, and no others.
+    expect(host.querySelector(".source-foot > :first-child")?.textContent).toBe(
+      "LoadedFailedDid not run",
+    );
+    expect(host.querySelector(".source-foot")?.textContent).toContain("CET");
     // The same runs as a list, one row each, in the reader's time.
     const rows = [...host.querySelectorAll("tbody tr")].map(
       (row) => row.textContent,
@@ -233,7 +249,7 @@ it("draws what ran by stage, the failed run as a way in, and a planned run nobod
     expect(rows[0]).toContain("Failed");
     expect(rows[0]).toContain("in Orders");
     expect(rows[1]).toContain("03:00");
-    expect(rows[1]).toContain("Load, then transform, then publish");
+    expect(rows[1]).toContain("Load, transform, publish");
     expect(rows[1]).toContain("Schedule");
     expect(rows[1]).toContain("Succeeded");
   } finally {
@@ -241,7 +257,7 @@ it("draws what ran by stage, the failed run as a way in, and a planned run nobod
   }
 });
 
-it("says once that nothing is scheduled and still shows what ran", async () => {
+it("shows what ran by hand when nothing is scheduled, with no planned mark", async () => {
   const sources = ["Orders", "Stock", "Rates"].map((label, index) =>
     source(
       label,
@@ -256,22 +272,13 @@ it("says once that nothing is scheduled and still shows what ran", async () => {
       ],
     ),
   );
-  const { host, close } = await show(
-    <RefreshesCard
-      sources={sources}
-      period={yesterday}
-      state={{ period: "yesterday" }}
-    />,
-    "2026-12-18T08:00:00Z",
-  );
+  const { host, close } = await show(sources, yesterday, {
+    period: "yesterday",
+  });
   try {
-    expect(host.textContent.match(/Nothing is scheduled/gu)).toHaveLength(1);
-    expect(host.textContent).toContain("Runs start by hand.");
-    expect(host.textContent).not.toContain("No schedule configured");
-    expect(host.querySelectorAll(".refresh-actual")).toHaveLength(1);
     expect(
-      host.querySelectorAll("[data-refresh-track] .refresh-missed"),
-    ).toHaveLength(0);
+      [...host.querySelectorAll("[data-source-track]")].map(marksOf),
+    ).toEqual([["loaded"], [], []]);
   } finally {
     close();
   }
@@ -295,23 +302,13 @@ it("draws a cell per day for several days and opens a day from its cell", async 
       counts("2026-12-17", { missed: 1 }),
     ],
   );
-  const { host, close } = await show(
-    <RefreshesCard
-      sources={[orders]}
-      period={period}
-      state={{ period: "7d" }}
-    />,
-    "2026-12-18T08:00:00Z",
-  );
+  const { host, close } = await show([orders], period, { period: "7d" });
   try {
-    expect(host.querySelector("h2")?.textContent).toBe(
-      "Refreshes, last 7 days",
-    );
-    const cells = [...host.querySelectorAll("a.refresh-cell")];
+    const cells = [...host.querySelectorAll("a.source-day")];
     expect(cells.map((cell) => cell.className.split(" ")[1])).toEqual([
-      "refresh-cell-passed",
-      "refresh-cell-failed",
-      "refresh-cell-missed",
+      "source-mark-loaded",
+      "source-mark-failed",
+      "source-mark-missed",
     ]);
     expect(cells[1]?.getAttribute("href")).toBe(
       "/catalog/data-sources?period=day&day=2026-12-16",
@@ -353,9 +350,11 @@ it("reads the period from the address and asks the api for days in the reader's 
     tz: "UTC",
   });
   expect(periodRequest({ period: "30d" }, now, "UTC").since).toBe("2026-11-19");
-  expect(periodWords({ period: "day", day: "2026-12-17" }).title).toBe(
-    "Refreshes on Thu 17 Dec",
+  expect(periodWords({ period: "day", day: "2026-12-17" })).toBe(
+    "on Thu 17 Dec",
   );
+  expect(aheadWords(20.2 * 60_000)).toBe("in 21 min");
+  expect(aheadWords(5 * 3_600_000)).toBe("in 5 h");
   expect(
     zoneName("Europe/Copenhagen", Date.parse("2026-12-18T12:00:00Z")),
   ).toBe("CET");
@@ -365,7 +364,7 @@ it("reads the period from the address and asks the api for days in the reader's 
   expect(lengthWords(65 * 60_000)).toBe("1 h 05 min");
 });
 
-it("draws no load bar for a run that loaded nothing, marks a partial one, and names no pipeline for a job that loads none", async () => {
+it("draws a run that loaded nothing apart from a load, and says which one built some models", async () => {
   const rebuild = run("4", {
     trigger: "manual",
     loaded: false,
@@ -399,35 +398,24 @@ it("draws no load bar for a run that loaded nothing, marks a partial one, and na
     [counts("2026-12-17", { runs: 1, passed: 1 })],
   );
   const { host, close } = await show(
-    <RefreshesCard
-      sources={[orders, source("Stock", [nightly], [], [])]}
-      period={yesterday}
-      state={{ period: "yesterday" }}
-    />,
-    "2026-12-18T08:00:00Z",
+    [orders, source("Stock", [nightly], [], [])],
+    yesterday,
+    { period: "yesterday" },
   );
   try {
-    const bars = host.querySelectorAll(
-      '[data-refresh-track="Orders"] .refresh-actual',
-    );
-    expect(bars).toHaveLength(2);
-    // The rebuild shows its transform and publish stages, and no load.
+    const track = host.querySelector('[data-source-track="Orders"]');
+    expect(marksOf(track)).toEqual(["models", "loaded"]);
     expect(
-      [...(bars[0]?.children ?? [])].map((stage) => stage.className),
-    ).toEqual(["refresh-transform", "refresh-publish"]);
-    expect(bars[0]?.classList.contains("refresh-run-partial")).toBe(false);
-    expect(bars[1]?.classList.contains("refresh-run-partial")).toBe(true);
-    const text = host.textContent;
-    expect(text).toContain("loads all 2 pipelines");
-    expect(text).toContain("Rebuilds the models from the rows already loaded");
-    expect(text).toContain("Publishes the built models");
-    // Only the job that loads says which pipelines it loads.
-    expect(text.match(/loads all/gu)).toHaveLength(1);
+      track?.querySelector(".source-mark-models")?.getAttribute("title"),
+    ).toContain("transform, publish");
+    expect(
+      track?.querySelector(".source-mark-loaded")?.getAttribute("title"),
+    ).toContain("only some models");
     const rows = [...host.querySelectorAll("tbody tr")].map(
       (row) => row.textContent,
     );
     expect(rows[0]).toContain("(some models)");
-    expect(rows[1]).toContain("Transform, then publish");
+    expect(rows[1]).toContain("Transform, publish");
   } finally {
     close();
   }
@@ -458,12 +446,9 @@ it("shows a run that failed before its first load as failed in no pipeline, and 
     return built;
   });
   const { host, close } = await show(
-    <RefreshesCard
-      sources={sources}
-      period={{ ...yesterday, counts_since: "2026-12-17T02:00:10.000Z" }}
-      state={{ period: "yesterday" }}
-    />,
-    "2026-12-18T08:00:00Z",
+    sources,
+    { ...yesterday, counts_since: "2026-12-17T02:00:10.000Z" },
+    { period: "yesterday" },
   );
   try {
     const rows = [...host.querySelectorAll("tbody tr")].map(
@@ -472,7 +457,6 @@ it("shows a run that failed before its first load as failed in no pipeline, and 
     expect(rows).toHaveLength(1);
     expect(rows[0]).toContain("Failed");
     expect(rows[0]).not.toContain("in Orders");
-    expect(host.textContent).not.toContain("Nothing ran");
     expect(host.textContent).toContain(
       "The counts cover what ran after 17 Dec 2026, 03:00 CET.",
     );
@@ -511,9 +495,6 @@ it("writes the moments of a failure or a late load in the reader's zone", () => 
   expect(loadFailure(late)).toBe(
     "The load at 17 Dec 2026, 00:30 CET failed. The raw tables hold what the load at 16 Dec 2026, 03:01 CET brought.",
   );
-  expect(behindWords(late)).toBe(
-    "A load was planned for 17 Dec 2026, 03:00 CET. The raw tables hold what the load at 16 Dec 2026, 03:01 CET brought.",
-  );
   expect(
     deliveryFailure({
       destination: "salesforce",
@@ -526,4 +507,99 @@ it("writes the moments of a failure or a late load in the reader's zone", () => 
   expect(momentWords("2026-12-17T02:00:00Z", "UTC")).toBe(
     "17 Dec 2026, 02:00 UTC",
   );
+});
+
+it("says where each source stands, and what the reader can still trust", () => {
+  const stands = (more: Partial<Source>) => {
+    const { tone, words, note } = sourceState(
+      {
+        ...source("Orders", [nightly], [], []),
+        history_visible: true,
+        ...more,
+      },
+      NOW,
+      "Europe/Copenhagen",
+    );
+    return [tone, words, note];
+  };
+  const fresh = (more: object) =>
+    ({
+      freshness: {
+        state: "fresh",
+        last_success_at: "2026-12-18T02:01:00Z",
+        age_seconds: 1,
+        expected_after: "2026-12-18T02:00:00Z",
+        grace_seconds: 900,
+        failed_run_id: null,
+        ...more,
+      },
+    }) as Partial<Source>;
+  expect(stands(fresh({}))).toEqual(["good", "03:01", null]);
+  expect(
+    stands(fresh({ state: "late", last_success_at: "2026-12-17T02:01:00Z" })),
+  ).toEqual(["bad", "No load since yesterday 03:01", "Planned for 03:00"]);
+  expect(
+    stands({
+      ...fresh({ state: "failed", last_success_at: "2026-12-17T02:01:00Z" }),
+      recent_runs: [
+        {
+          run_id: "00000000-0000-4000-8000-000000000008",
+          started_at: "2026-12-18T02:00:00Z",
+          status: "failed",
+          duration_ms: 1,
+          loaded_rows: null,
+          resource_count: 1,
+          steps: [
+            {
+              run_id: "00000000-0000-4000-8000-000000000008",
+              started_at: "2026-12-18T02:00:00Z",
+              status: "failed",
+              resource: "refunds",
+              rows: null,
+            },
+          ],
+        },
+      ],
+    }),
+  ).toEqual([
+    "bad",
+    "Failed 03:00",
+    "In Refunds. Holds data from yesterday 03:01",
+  ]);
+  // Nothing has loaded: no alarm, whatever was planned.
+  expect(stands(fresh({ state: "never", last_success_at: null }))).toEqual([
+    "idle",
+    "No load yet",
+    null,
+  ]);
+  expect(stands({ history_visible: false })[1]).toBe("Not shown");
+});
+
+it("marks a run whose models failed after a good load as failed, and only on a day that is still open", async () => {
+  const broken = run("9", {
+    stages: [
+      {
+        stage: "transform",
+        status: "failed",
+        started_at: "2026-12-17T02:03:00.000Z",
+        duration_ms: 1000,
+      },
+    ],
+  });
+  const orders = source("Orders", [nightly], [broken], []);
+  const { host, close } = await show([orders], yesterday, {
+    period: "yesterday",
+  });
+  try {
+    expect(host.querySelector("tbody tr")?.textContent).toContain(
+      "Failedto transform",
+    );
+  } finally {
+    close();
+  }
+  const data = { sources: [orders], period: yesterday, truncated: false };
+  expect(failedAfterLoad(data, Date.parse("2026-12-17T10:00:00Z"))).toBe(
+    "transform",
+  );
+  expect(failedAfterLoad(data, NOW)).toBeNull();
 });

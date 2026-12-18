@@ -1,4 +1,4 @@
-/* Data sources and reverse ETL: cards, the day's refresh track and notices. */
+/* Data sources and reverse ETL: the sources' timeline, sync cards and notices. */
 
 .pipeline-cards {
   display: grid;
@@ -69,94 +69,6 @@
   color: var(--mb-worse);
 }
 
-/* The day's refreshes: one 24-hour track per pipeline. */
-.refresh-tracks {
-  display: grid;
-  gap: var(--space-2);
-}
-.refresh-row {
-  display: grid;
-  grid-template-columns: 11rem minmax(0, 1fr);
-  align-items: center;
-  gap: var(--space-3);
-}
-.refresh-row-single {
-  grid-template-columns: minmax(0, 1fr);
-}
-.refresh-track {
-  position: relative;
-  height: 1.375rem;
-  border-radius: var(--radius-control);
-  background: var(--mb-sunken);
-}
-.refresh-run {
-  position: absolute;
-  top: 0.25rem;
-  bottom: 0.25rem;
-  left: var(--x);
-  width: var(--w, 0.1875rem);
-  min-width: 0.1875rem;
-  display: flex;
-  overflow: hidden;
-  border-radius: var(--radius-control);
-}
-.refresh-run > span {
-  flex: 1 1 0;
-}
-.refresh-run-past {
-  opacity: 0.45;
-}
-.refresh-run-next {
-  outline: 2px solid var(--mb-ink);
-  outline-offset: 1px;
-}
-.refresh-stage {
-  display: inline-block;
-  flex: none;
-  width: 0.75rem;
-  height: 0.75rem;
-  border-radius: var(--radius-control);
-}
-.refresh-load {
-  background: var(--mb-current);
-}
-.refresh-transform {
-  background: var(--mb-previous);
-}
-.refresh-publish {
-  background: var(--mb-accent);
-}
-.refresh-now {
-  position: absolute;
-  top: -0.1875rem;
-  bottom: -0.1875rem;
-  left: var(--x);
-  width: 2px;
-  background: var(--mb-worse);
-}
-.refresh-axis {
-  position: relative;
-  height: 1.125rem;
-  color: var(--mb-ink-muted);
-  font-variant-numeric: tabular-nums;
-}
-.refresh-axis > span {
-  position: absolute;
-  left: var(--x);
-  transform: translateX(-50%);
-}
-.refresh-axis > span:first-child {
-  transform: none;
-}
-.refresh-axis > span:nth-child(5) {
-  transform: translateX(-100%);
-}
-.refresh-axis .refresh-now-label {
-  top: -0.125rem;
-  color: var(--mb-worse);
-  font-weight: 600;
-}
-
 .pipeline-stats {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -168,106 +80,315 @@
   }
 }
 
-@media (max-width: 639px) {
-  .refresh-row {
-    grid-template-columns: minmax(0, 1fr);
-    gap: var(--space-1);
-  }
-  .refresh-axis-row > :first-child {
-    display: none;
-  }
-  .refresh-axis .refresh-now-label {
-    display: none;
-  }
+/* Data sources: whether the data can be trusted, in one line. */
+.source-verdict {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-3);
 }
-
-/* What ran: real runs as bars split by stage, beside the planned marks. */
-.refresh-actual > span {
-  flex: var(--grow, 1) 1 0;
-}
-.refresh-run-failed {
-  outline: 2px solid var(--mb-worse);
-  outline-offset: 1px;
-}
-.refresh-run-skipped {
-  opacity: 0.5;
-  background-image: repeating-linear-gradient(
-    135deg,
-    transparent 0 3px,
-    var(--mb-surface) 3px 5px
-  );
-}
-.refresh-run-manual {
-  border-top: 2px dotted var(--mb-ink);
-}
-.refresh-run-partial {
-  border-bottom: 2px dashed var(--mb-ink);
-}
-.refresh-mark {
-  position: absolute;
-  top: 0.25rem;
-  bottom: 0.25rem;
-  left: var(--x);
-  width: 0.5rem;
-  transform: translateX(-50%);
-  border-radius: var(--radius-control);
-}
-.refresh-mark.refresh-planned {
-  border: 1.5px solid var(--mb-ink-muted);
-}
-.refresh-mark.refresh-missed {
-  border: 1.5px dashed var(--mb-worse);
-}
-.refresh-key {
-  display: inline-block;
+.source-verdict > svg {
   flex: none;
-  width: 0.875rem;
-  height: 0.75rem;
-  border-radius: var(--radius-control);
-}
-.refresh-key.refresh-planned {
-  border: 1.5px solid var(--mb-ink-muted);
-}
-.refresh-key.refresh-missed {
-  border: 1.5px dashed var(--mb-worse);
-}
-.refresh-key.refresh-run-failed {
-  background: var(--mb-sunken);
-}
-.refresh-key.refresh-run-manual,
-.refresh-key.refresh-run-partial {
-  background: var(--mb-sunken);
-}
-
-/* Several days: one cell per day, in a row per pipeline. */
-.refresh-days {
-  display: grid;
-  grid-template-columns: repeat(var(--days, 7), minmax(0, 1fr));
-  gap: 2px;
-}
-.refresh-cell {
-  display: inline-flex;
-  height: 1.375rem;
-  align-items: center;
-  justify-content: center;
-  border-radius: var(--radius-control);
-  background: var(--mb-sunken);
+  margin-top: 0.1875rem;
   color: var(--mb-ink-muted);
 }
-.refresh-cell-passed {
-  background: color-mix(in srgb, var(--mb-ink-muted) 40%, var(--mb-sunken));
+.source-verdict[data-tone="good"] > svg {
+  color: var(--mb-accent);
 }
-.refresh-cell-failed {
-  background: var(--mb-worse-soft);
-  outline: 1.5px solid var(--mb-worse);
-  outline-offset: -1.5px;
+.source-verdict[data-tone="bad"] > svg {
   color: var(--mb-worse);
 }
-.refresh-cell-missed {
-  outline: 1.5px dashed var(--mb-worse);
-  outline-offset: -1.5px;
-  color: var(--mb-worse);
+.source-verdict-words {
+  font-size: var(--type-heading);
+  font-weight: 600;
+  line-height: 1.75rem;
+  letter-spacing: -0.01em;
+  overflow-wrap: anywhere;
 }
-a.refresh-cell:hover {
-  filter: brightness(0.95);
+.source-fact:not(:last-child)::after {
+  content: " · ";
+  color: var(--mb-ink-muted);
+  white-space: pre;
+}
+
+/* One row a source, its timeline on an axis all rows share. */
+.source-panel {
+  min-width: 0;
+  overflow: hidden;
+  border: 1px solid var(--mb-border);
+  border-radius: var(--radius-card);
+}
+.source-row {
+  display: grid;
+  grid-template-columns:
+    minmax(0, 11.5rem) minmax(0, 10.5rem) minmax(0, 1fr)
+    5.5rem;
+  align-items: center;
+  column-gap: var(--space-5);
+  min-height: 4rem;
+  padding-inline: var(--space-5);
+}
+.source-panel li + li,
+.source-panel ul,
+.source-foot {
+  border-top: 1px solid var(--mb-border);
+}
+.source-head {
+  min-height: 2.25rem;
+  color: var(--mb-ink-muted);
+}
+.source-name,
+.source-state {
+  display: grid;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.source-note {
+  color: var(--mb-ink-muted);
+  font-size: var(--type-meta);
+  line-height: 1.125rem;
+}
+.source-state-words {
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+.source-row[data-tone="bad"] .source-state-words {
+  color: var(--mb-worse);
+  font-weight: 600;
+}
+.source-row[data-tone="idle"] .source-state-words {
+  color: var(--mb-ink-secondary);
+}
+.source-rows {
+  text-align: end;
+  font-variant-numeric: tabular-nums;
+}
+.source-rows-label {
+  display: none;
+}
+.source-foot {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: var(--space-1) var(--space-4);
+  padding: var(--space-2) var(--space-5);
+  color: var(--mb-ink-muted);
+}
+
+.source-axis {
+  position: relative;
+  height: 1.25rem;
+  line-height: 1.25rem;
+  font-variant-numeric: tabular-nums;
+}
+.source-axis > span {
+  position: absolute;
+  left: var(--x);
+  transform: translateX(-50%);
+}
+.source-axis > [data-edge="start"] {
+  transform: none;
+}
+.source-axis > [data-edge="end"] {
+  transform: translateX(-100%);
+}
+.source-axis > .source-axis-now {
+  color: var(--mb-ink);
+  font-weight: 600;
+}
+
+.source-track {
+  position: relative;
+  align-self: stretch;
+}
+.source-grid,
+.source-now {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: var(--x);
+  width: 1px;
+  background: var(--mb-border);
+}
+.source-now {
+  background: var(--mb-ink-muted);
+}
+.source-track > .source-mark {
+  position: absolute;
+  top: calc(50% - 0.75rem);
+  left: min(var(--x), 100% - var(--bar));
+  width: max(var(--w, 0%), var(--bar));
+  height: 1.5rem;
+  margin: 0;
+}
+/* A thumb finds a failed run's bar, however thin. */
+a.source-mark::after {
+  content: "";
+  position: absolute;
+  inset: -0.5rem;
+}
+
+/* The marks, each with its own shape beside its colour. */
+.source-mark,
+.source-key,
+.source-day {
+  border-radius: min(var(--radius-control), 0.1875rem);
+}
+.source-mark-loaded {
+  background: var(--mb-accent);
+}
+.source-mark-failed {
+  background: var(--mb-worse);
+}
+/* A failed bar is notched, so it reads without its colour. */
+.source-mark-failed:not(.source-day) {
+  clip-path: polygon(
+    0 0,
+    100% 0,
+    100% 38%,
+    0 50%,
+    0 62%,
+    100% 50%,
+    100% 100%,
+    0 100%
+  );
+}
+.source-mark-missed {
+  border: 1.5px solid var(--mb-worse);
+  background: var(--mb-surface);
+}
+.source-mark-skipped {
+  border: 1.5px solid var(--mb-ink-muted);
+  background: var(--mb-surface);
+}
+.source-mark-models {
+  background: var(--mb-ink-muted);
+  opacity: 0.55;
+}
+.source-track > .source-mark-models {
+  top: calc(50% - 0.375rem);
+  height: 0.75rem;
+}
+.source-track > .source-mark-planned {
+  top: calc(50% - 0.125rem);
+  height: 0.25rem;
+}
+.source-mark-planned {
+  background: color-mix(in srgb, var(--mb-ink-muted) 45%, var(--mb-surface));
+}
+
+.source-key {
+  display: inline-block;
+  width: 0.4375rem;
+  height: 0.75rem;
+}
+.source-key.source-mark-planned {
+  height: 0.25rem;
+}
+.source-key.source-mark-models {
+  height: 0.5rem;
+}
+
+/* Several days: one cell a day. */
+.source-days {
+  display: grid;
+  grid-template-columns: repeat(var(--days, 7), minmax(0, 1fr));
+  gap: 3px;
+}
+.source-day {
+  display: block;
+  height: 1.5rem;
+}
+.source-day.source-mark-planned,
+.source-day.source-mark-none {
+  background: var(--mb-sunken);
+}
+a.source-day:hover {
+  filter: brightness(1.15);
+}
+
+/* The browser's calendar, opened by a button that names the day. */
+.day-pick {
+  position: relative;
+  display: inline-flex;
+  height: 2rem;
+  align-items: center;
+  gap: var(--space-1);
+  padding-inline: var(--space-3);
+  border: 1px solid var(--mb-border);
+  border-radius: var(--radius-pill);
+  color: var(--mb-ink-secondary);
+  white-space: nowrap;
+  cursor: pointer;
+}
+.day-pick:hover {
+  background: var(--mb-sunken);
+}
+.day-pick[data-picked] {
+  border-color: var(--mb-accent);
+  background: var(--mb-accent-soft);
+  color: var(--mb-ink);
+  font-weight: 500;
+}
+.day-pick:has(:focus-visible) {
+  outline: var(--mb-focus-width) solid var(--mb-accent);
+  outline-offset: var(--mb-focus-offset);
+}
+.day-pick input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+@media (pointer: coarse) {
+  .day-pick {
+    min-height: var(--tap);
+  }
+}
+
+/* Between a phone and a desk the rows column gives way to the timeline. */
+@media (max-width: 1023px) {
+  .source-row {
+    grid-template-columns: minmax(0, 9rem) minmax(0, 9rem) minmax(0, 1fr) auto;
+    column-gap: var(--space-4);
+    padding-inline: var(--space-4);
+  }
+}
+
+/* A phone: the name and its state on one line, the timeline under them. */
+@media (max-width: 639px) {
+  .source-row {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    row-gap: var(--space-2);
+    padding-block: var(--space-3);
+  }
+  .source-head {
+    padding-block: var(--space-2) 0;
+  }
+  .source-head > .source-name,
+  .source-head > .source-state,
+  .source-head > .source-rows {
+    display: none;
+  }
+  .source-row > .source-state {
+    text-align: end;
+  }
+  .source-row > :nth-child(3) {
+    grid-column: 1 / -1;
+  }
+  .source-track {
+    height: 2rem;
+  }
+  .source-panel li > .source-rows {
+    grid-column: 1 / -1;
+    color: var(--mb-ink-muted);
+    font-size: var(--type-meta);
+    text-align: start;
+  }
+  .source-rows-label {
+    display: inline;
+  }
+  .source-foot {
+    padding-inline: var(--space-4);
+  }
 }
