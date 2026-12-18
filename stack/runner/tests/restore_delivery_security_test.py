@@ -103,7 +103,7 @@ def test_recovery_terminalizes_uncertain_deliveries_without_erasing_history(
             )
         action_query = "select * from action_send order by id"
         event_query = (
-            "select status,reason,kind,state from alert_message_event "
+            "select status,reason,released_at is not null from alert_message_event "
             "where recipient_user_id=%s order by rule"
         )
         delivery_query = (
@@ -113,13 +113,14 @@ def test_recovery_terminalizes_uncertain_deliveries_without_erasing_history(
         before_deliveries = connection.execute(delivery_query).fetchall()
         connection.execute(recovery_finalization())
         # An alert message event that was queued or being sent ends as a
-        # failed send; one that ended keeps its result.
+        # failed send, and counts as released: it may have left after the backup,
+        # so no later check sends it again. One that ended keeps its result.
         after_events = connection.execute(event_query, (user,)).fetchall()
         assert after_events == [
-            ("done", "ok", "fired", {}),
-            ("failed", "network", "fired", {}),
-            ("failed", "sender_failed", "fired", {}),
-            ("failed", "sender_failed", "fired", {}),
+            ("done", "ok", False),
+            ("failed", "network", False),
+            ("failed", "sender_failed", True),
+            ("failed", "sender_failed", True),
         ]
         assert connection.execute("select public.alert_message_take()").fetchone() == (
             None,

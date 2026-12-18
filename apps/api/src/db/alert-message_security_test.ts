@@ -4,7 +4,7 @@ import { afterAll, beforeAll, beforeEach, expect, it } from "vitest";
 import { createCliDatabase, superuserUrl } from "../../test/database.js";
 
 // The alert message queue of 0144: one message per person, channel, rule and
-// period, written only through its six definer functions.
+// period, written only through its five definer functions.
 let isolated: Awaited<ReturnType<typeof createCliDatabase>>;
 let owner: pg.Pool;
 let api: pg.Pool;
@@ -18,7 +18,6 @@ const FUNCTIONS: [string, string][] = [
     "alert_message_queue(uuid,text,text,date,uuid[],jsonb,text[],text)",
     "api_rw",
   ],
-  ["alert_message_withdraw(uuid,text,text,date)", "api_rw"],
   ["alert_message_approve(uuid,text,jsonb)", "api_rw"],
   ["alert_message_take()", "sync_grant_consumer"],
   ["alert_message_release(uuid)", "sync_grant_consumer"],
@@ -92,18 +91,36 @@ type Queued = {
   digest: boolean;
   events: { channel: string; kind: string; sequence: number }[];
 };
+/** Queues as a check does: with the inbox rows that are new in this period. */
 async function queue(
   target: Rule,
   groups: Group[],
-  options: { extra?: object; enabled?: string[]; period?: string } = {},
+  options: {
+    extra?: object;
+    enabled?: string[];
+    period?: string;
+    inbox?: boolean;
+  } = {},
 ) {
+  const rows = await owner.query<{ id: string }>(
+    `insert into notification(recipient_user_id,rule,severity,metric,period,"group",withheld,link)
+      select 'member',$1,'warning','sales.margin',$2,each,true,'/catalog/metrics/sales/margin'
+        from jsonb_array_elements($3::jsonb) each where $4 on conflict do nothing returning id`,
+    [
+      target.name,
+      options.period ?? PERIOD,
+      JSON.stringify(groups),
+      options.inbox ?? true,
+    ],
+  );
   return (
     await api.query<{ result: Queued }>(
-      "select alert_message_queue($1,'member',$2,$3,'{}',$4,$5,'gain') as result",
+      "select alert_message_queue($1,'member',$2,$3,$4,$5,$6,'gain') as result",
       [
         target.check,
         target.name,
         options.period ?? PERIOD,
+        rows.rows.map(({ id }) => id),
         state(target, groups, options.extra),
         options.enabled ?? ["email", "slack"],
       ],
@@ -234,7 +251,9 @@ beforeEach(async () => {
   await owner.query(
     "update notification_setting set channels=array['inbox','email','slack'],quiet_start=null,quiet_end=null,digest='off',rule_channels='{}' where user_id='member'",
   );
-  await owner.query(`update "user" set banned=false where id='member'`);
+  await owner.query(
+    `update "user" set banned=false,ban_reason=null where id='member'`,
+  );
 });
 afterAll(async () => {
   await consumer.end();
@@ -370,7 +389,7 @@ it.each<[string, MessageRow]>([
 it.each<[string, EventRow]>([
   ["alert_message_event_sequence", { sequence: 0 }],
   ["alert_message_event_kind", { kind: "shout" }],
-  ["alert_message_event_status", { status: "lost" }],
+  ["alert_message_event_lifecycle", { status: "lost" }],
   [
     "alert_message_event_reason",
     { status: "failed", reason: "because", attempted: true },
@@ -414,7 +433,7 @@ it.each<[string, EventRow]>([
       payload: { subject: "s", text: "t", html: 1 },
     },
   ],
-  ["alert_message_event_email_day", { kind: "changed" }],
+  ["alert_message_event_email_day", { channel: "email", kind: "changed" }],
   ["alert_message_event_email_day", { kind: "changed", day: true }],
   ["alert_message_event_message_fk", { channel: "email" }],
 ])("refuses an event %s does not allow", async (constraint, row) => {
@@ -549,40 +568,45 @@ it("queues one first message per channel, then a change only for a new value", a
   await finish(handle, "ok");
 });
 
-it("percent-encodes a rule's name in the alert link whatever it holds", async () => {
+/** A claimed and approved first event of a rule without a queue call behind it. */
+async function approved(name: string, changes: object = {}) {
   const handle = randomUUID();
-  // A project rule names itself: no personal or team rule stands behind it.
-  const named = "Aa0-._~ b&period=c#d%e+Å/€";
   await owner.query(
     `with message as (
       insert into alert_message(recipient_user_id,channel,rule,period)
         values('member','email',$1,'2026-03-09') returning *
-    ) insert into alert_message_event(message_id,sequence,recipient_user_id,channel,rule,kind,status,due_at,attempted_at,handle,access_revision,outcome,state)
+    ) insert into alert_message_event(message_id,sequence,recipient_user_id,channel,rule,kind,status,due_at,attempted_at,handle,access_revision,outcome,payload,state)
       select id,1,recipient_user_id,channel,rule,'fired','sending',now(),clock_timestamp(),$2,
-        (select revision from access_state where id),'withheld',$3 from message`,
+        (select revision from access_state where id),'send',$3,$4 from message`,
     [
-      named,
+      name,
       handle,
+      JSON.stringify(EMAIL_PAYLOAD),
       JSON.stringify({
-        ...state({ id: "", revision: "", check: "", name: named }, []),
-        withheld: true,
-        format: null,
+        ...state({ id: "", revision: "", check: "", name }, [{}]),
         team_rule_id: null,
         rule_revision: null,
+        ...changes,
       }),
     ],
   );
+  return handle;
+}
+
+it("percent-encodes a rule's name in the alert link whatever it holds", async () => {
+  // A project rule names itself: no personal or team rule stands behind it.
+  const handle = await approved("Aa0-._~ b&period=c#d%e+Å/€");
   await consumer.query("set datestyle to 'German, DMY'");
   try {
     expect(await release(handle)).toEqual({
       send: true,
       channel: "email",
       kind: "fired",
-      outcome: "withheld",
+      outcome: "send",
       email: "member@example.com",
       link: "/settings/alerts?alert=Aa0-._~%20b%26period%3Dc%23d%25e%2B%C3%85%2F%E2%82%AC&period=2026-03-09",
       metric_link: "/catalog/metrics/sales/margin",
-      payload: null,
+      payload: EMAIL_PAYLOAD,
       slack_channel: null,
       slack_ts: null,
     });
@@ -590,6 +614,132 @@ it("percent-encodes a rule's name in the alert link whatever it holds", async ()
     await consumer.query("reset datestyle");
   }
   await finish(handle, "ok");
+});
+
+it("counts as told what was released, whatever became of it, and nothing else", async () => {
+  const target = await rule();
+  const slack = { enabled: ["slack"] };
+  const north = { region: "North" };
+  const south = { region: "South" };
+  const event = (kind: string, sequence: number) => ({
+    digest: false,
+    events: [{ channel: "slack", kind, sequence }],
+  });
+  // Nothing new in the inbox: the person heard of it another way.
+  expect(await queue(target, [north], { ...slack, inbox: false })).toEqual(
+    NOTHING,
+  );
+  // The api never approved the first message, so the next check sends it.
+  expect(await queue(target, [north], slack)).toEqual(event("fired", 1));
+  const unsent = await claimed();
+  await approve(unsent, null);
+  await finish(unsent, "sender_failed");
+  expect(await queue(target, [north], slack)).toEqual(event("fired", 2));
+  await sendAll();
+  // A reply that may have arrived is not repeated. A new value still is sent.
+  expect(await queue(target, [north, south], slack)).toEqual(
+    event("changed", 3),
+  );
+  const uncertain = await claimed();
+  await approve(uncertain, "send", { message: null, reply: [HEADER] });
+  expect(await release(uncertain)).toMatchObject({ send: true });
+  await finish(uncertain, "timeout");
+  expect(await queue(target, [north, south], slack)).toEqual(NOTHING);
+  const east = { region: "East" };
+  expect(await queue(target, [north, east], slack)).toEqual(
+    event("changed", 4),
+  );
+  await sendAll();
+  // South comes back: it was told of already.
+  expect(await queue(target, [north, east, south], slack)).toEqual(NOTHING);
+  // More values than the state lists: another rank alone is no new value.
+  const west = { region: "West" };
+  const many = { ...slack, extra: { over_count: 600 } };
+  expect(await queue(target, [west], { ...many, inbox: false })).toEqual(
+    NOTHING,
+  );
+  expect(await queue(target, [west], many)).toEqual(event("changed", 5));
+});
+
+it("gives a day's one extra email to the day it is due, and back when it never left", async () => {
+  const target = await rule();
+  const email = { enabled: ["email"] };
+  const changed = (sequence: number) => ({
+    digest: false,
+    events: [{ channel: "email", kind: "changed", sequence }],
+  });
+  await queue(target, [{ region: "North" }], email);
+  await sendAll();
+  // Quiet from an hour ago until tomorrow, two hours before this time.
+  await owner.query(
+    `update notification_setting set quiet_start=to_char(clock_timestamp() at time zone 'UTC' - interval '1 hour','HH24:MI'),
+      quiet_end=to_char(clock_timestamp() at time zone 'UTC' - interval '2 hours','HH24:MI') where user_id='member'`,
+  );
+  const two = [{ region: "North" }, { region: "South" }];
+  expect(await queue(target, two, email)).toEqual(changed(2));
+  expect(
+    (
+      await owner.query(
+        `select due_at>now() as later,email_day=(due_at at time zone 'UTC')::date as fits
+          from alert_message_event where rule=$1 and sequence=2`,
+        [target.name],
+      )
+    ).rows,
+  ).toEqual([{ later: true, fits: true }]);
+  expect(await take()).toBeNull();
+  // Quiet hours turned off: what they held is due now.
+  await owner.query(
+    "update notification_setting set quiet_start=null,quiet_end=null where user_id='member'",
+  );
+  const unsent = await claimed();
+  await approve(unsent, null);
+  await finish(unsent, "sender_failed");
+  await owner.query(
+    "update alert_message_event set email_day=(clock_timestamp() at time zone 'UTC')::date where handle=$1",
+    [unsent],
+  );
+  expect(await queue(target, two, email)).toEqual(changed(3));
+  await sendAll();
+  expect(await queue(target, [...two, { region: "East" }], email)).toEqual(
+    NOTHING,
+  );
+});
+
+it("waits for the message before it locks an event, as a check does", async () => {
+  const target = await rule();
+  await queue(target, [{ region: "North" }], { enabled: ["email"] });
+  const handle = await claimed();
+  await approve(handle, "send", EMAIL_PAYLOAD);
+  await release(handle);
+  const holder = await owner.connect();
+  try {
+    await holder.query("begin");
+    await holder.query("select from alert_message where rule=$1 for update", [
+      target.name,
+    ]);
+    const finished = finish(handle, "ok");
+    await expect
+      .poll(
+        async () =>
+          (
+            await owner.query(
+              "select from pg_stat_activity where wait_event_type='Lock' and query like '%alert_message_finish%' and datname=current_database()",
+            )
+          ).rowCount,
+      )
+      .toBe(1);
+    // The waiting finish holds no lock a check could be waiting for in turn.
+    await holder.query(
+      "select from alert_message_event where handle=$1 for update nowait",
+      [handle],
+    );
+    await holder.query("commit");
+    await finished;
+  } finally {
+    await holder.query("rollback");
+    holder.release();
+  }
+  expect(await event(handle)).toMatchObject({ status: "done" });
 });
 
 it("never queues a first message again for the same values after a failed send", async () => {
@@ -629,9 +779,13 @@ it("queues nothing for a muted, banned, revised, stale or digest recipient", asy
       extra: { catalog_sync_id: randomUUID() },
     }),
   ).toEqual(NOTHING);
-  await owner.query(`update "user" set banned=true where id='member'`);
+  await owner.query(
+    `update "user" set banned=true,ban_reason='Test' where id='member'`,
+  );
   expect(await queue(target, [{ region: "North" }])).toEqual(NOTHING);
-  await owner.query(`update "user" set banned=false where id='member'`);
+  await owner.query(
+    `update "user" set banned=false,ban_reason=null where id='member'`,
+  );
   await owner.query(
     "update notification_setting set digest='daily' where user_id='member'",
   );
@@ -698,8 +852,8 @@ it("ends at take what can no longer be sent and keeps quiet hours", async () => 
   await queue(target, [{ region: "North" }]);
   await owner.query(
     `update notification_setting set rule_channels=jsonb_build_object($1::text,'["inbox","email"]'::jsonb),
-      quiet_start=(clock_timestamp() at time zone 'UTC' - interval '1 hour')::time,
-      quiet_end=(clock_timestamp() at time zone 'UTC' + interval '1 hour')::time where user_id='member'`,
+      quiet_start=to_char(clock_timestamp() at time zone 'UTC' - interval '1 hour','HH24:MI'),
+      quiet_end=to_char(clock_timestamp() at time zone 'UTC' + interval '1 hour','HH24:MI') where user_id='member'`,
     [target.name],
   );
   expect(await take()).toBeNull();
@@ -752,9 +906,13 @@ it("ends at take what can no longer be sent and keeps quiet hours", async () => 
 it("ends at take an event of a person who left the team or was banned", async () => {
   const target = await rule();
   await queue(target, [{ region: "North" }], { enabled: ["email"] });
-  await owner.query(`update "user" set banned=true where id='member'`);
+  await owner.query(
+    `update "user" set banned=true,ban_reason='Test' where id='member'`,
+  );
   expect(await take()).toBeNull();
-  await owner.query(`update "user" set banned=false where id='member'`);
+  await owner.query(
+    `update "user" set banned=false,ban_reason=null where id='member'`,
+  );
   await queue(target, [{ region: "North" }], {
     enabled: ["email"],
     period: "2026-12-01",
@@ -877,35 +1035,100 @@ it("releases once, only after approval, and never past the window or a changed a
   });
 });
 
-it("withholds a first message from a stale catalog and drops a Slack answer that does not fit", async () => {
+it("says after a newer catalog only that a project alert fired, and nothing of a personal or team one", async () => {
   const target = await rule();
+  const personal = (
+    await owner.query<{ id: string; revision: string }>(
+      `insert into personal_alert_rule(user_id,label,metric,condition,grain,severity)
+        values('member','Mine','sales.margin','{"below":38}','month','warning') returning id,revision`,
+    )
+  ).rows[0];
+  if (!personal) throw new Error("Missing personal rule");
+  const owned = [
+    [target.name, { team_rule_id: target.id, rule_revision: target.revision }],
+    [
+      `personal_${personal.id.replaceAll("-", "")}`,
+      { personal_rule_id: personal.id, rule_revision: personal.revision },
+    ],
+  ] as const;
   const newer = randomUUID();
-  await queue(target, [{ region: "North" }], { enabled: ["slack"] });
+  const stale: [string, () => Promise<unknown>, () => Promise<unknown>][] = [
+    [
+      "generation",
+      () =>
+        owner.query(
+          "insert into catalog_sync(id,git_sha,status,started_at,finished_at) values($1,'newer','passed',now()+interval '1 minute',now()+interval '1 minute')",
+          [newer],
+        ),
+      () => owner.query("delete from catalog_sync where id=$1", [newer]),
+    ],
+    [
+      "source",
+      () =>
+        owner.query(
+          "update catalog_node set attrs=attrs||jsonb_build_object('semantic_source_digest',repeat('b',64)) where id='dataset:sales'",
+        ),
+      () =>
+        owner.query(
+          "update catalog_node set attrs=attrs||jsonb_build_object('semantic_source_digest',repeat('a',64)) where id='dataset:sales'",
+        ),
+    ],
+  ];
+  for (const [name, change, undo] of stale) {
+    const project = await approved(`project_${name}`);
+    const others = [];
+    for (const [each, changes] of owned)
+      others.push(await approved(each, changes));
+    await change();
+    try {
+      // The metric's page only: the rule's name may say what it watches.
+      expect(await release(project)).toMatchObject({
+        send: true,
+        outcome: "withheld",
+        link: null,
+        metric_link: "/catalog/metrics/sales/margin",
+        payload: null,
+      });
+      for (const handle of others) {
+        expect(await release(handle)).toEqual({ send: false });
+        expect(await event(handle)).toMatchObject({
+          status: "failed",
+          reason: "recipient_unavailable",
+        });
+      }
+    } finally {
+      await undo();
+    }
+    await finish(project, "ok");
+    await owner.query("delete from alert_message where rule=any($1::text[])", [
+      owned.map(([each]) => each),
+    ]);
+  }
+});
+
+it("drops a Slack answer that does not fit and sends the next new value as a first message", async () => {
+  const target = await rule();
+  const slack = { enabled: ["slack"] };
+  await queue(target, [{ region: "North" }], slack);
   const handle = await claimed();
   await approve(handle, "send", SLACK_PAYLOAD);
-  await owner.query(
-    "insert into catalog_sync(id,git_sha,status,started_at,finished_at) values($1,'newer','passed',now()+interval '1 minute',now()+interval '1 minute')",
-    [newer],
-  );
-  try {
-    expect(await release(handle)).toMatchObject({
-      send: true,
-      kind: "fired",
-      outcome: "withheld",
-      payload: null,
-    });
-    await finish(handle, "ok", { channel: "<!channel>", ts: "1" });
-    expect(
-      (
-        await owner.query(
-          "select slack_channel,slack_ts,sequence from alert_message where rule=$1",
-          [target.name],
-        )
-      ).rows,
-    ).toEqual([{ slack_channel: null, slack_ts: null, sequence: 1 }]);
-  } finally {
-    await owner.query("delete from catalog_sync where id=$1", [newer]);
-  }
+  await release(handle);
+  await finish(handle, "ok", { channel: "<!channel>", ts: "1" });
+  expect(
+    (
+      await owner.query(
+        "select slack_channel,slack_ts,sequence from alert_message where rule=$1",
+        [target.name],
+      )
+    ).rows,
+  ).toEqual([{ slack_channel: null, slack_ts: null, sequence: 1 }]);
+  expect(await queue(target, [{ region: "North" }], slack)).toEqual(NOTHING);
+  expect(
+    await queue(target, [{ region: "North" }, { region: "South" }], slack),
+  ).toEqual({
+    digest: false,
+    events: [{ channel: "slack", kind: "fired", sequence: 2 }],
+  });
 });
 
 it("refuses a change and closes the message for the rest of the period", async () => {

@@ -3262,13 +3262,6 @@ const PAGE_DELIVERY_FUNCTIONS = [
     ["sync_grant_consumer"],
   ],
   [
-    "alert_message_withdraw",
-    ["uuid", "text", "text", "date"],
-    true,
-    "pg_catalog, pg_temp",
-    ["api_rw"],
-  ],
-  [
     "declared_fields_problem",
     ["text", "jsonb", "jsonb"],
     false,

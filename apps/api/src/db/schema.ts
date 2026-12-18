@@ -3726,7 +3726,7 @@ export const alertMessageEvent = pgTable(
     ),
     check(
       "alert_message_event_payload",
-      sql`${table.payload} is null or (${table.outcome}='send' and jsonb_typeof(${table.payload})='object' and octet_length(${table.payload}::text) <= 24000 and ((${table.channel}='slack' and ${table.payload} ?& array['message','reply'] and ${table.payload} - array['message','reply'] = '{}'::jsonb and jsonb_typeof(${table.payload}->'message') in ('array','null') and jsonb_typeof(${table.payload}->'reply') in ('array','null')) or (${table.channel}='email' and ${table.payload} ?& array['subject','text','html'] and ${table.payload} - array['subject','text','html'] = '{}'::jsonb and jsonb_typeof(${table.payload}->'subject')='string' and jsonb_typeof(${table.payload}->'text')='string' and jsonb_typeof(${table.payload}->'html')='string')))`,
+      sql`${table.payload} is null or (${table.outcome} is not null and ${table.outcome}='send' and jsonb_typeof(${table.payload})='object' and octet_length(${table.payload}::text) <= 24000 and ((${table.channel}='slack' and ${table.payload} ?& array['message','reply'] and ${table.payload} - array['message','reply'] = '{}'::jsonb and jsonb_typeof(${table.payload}->'message') in ('array','null') and jsonb_typeof(${table.payload}->'reply') in ('array','null')) or (${table.channel}='email' and ${table.payload} ?& array['subject','text','html'] and ${table.payload} - array['subject','text','html'] = '{}'::jsonb and jsonb_typeof(${table.payload}->'subject')='string' and jsonb_typeof(${table.payload}->'text')='string' and jsonb_typeof(${table.payload}->'html')='string')))`,
     ),
     check(
       "alert_message_event_email_day",
@@ -3747,11 +3747,13 @@ export const alertMessageEvent = pgTable(
     uniqueIndex("alert_message_event_fired")
       .on(table.messageId)
       .where(
-        sql`${table.kind}='fired' and ${table.status} in ('pending','sending','done')`,
+        sql`${table.kind}='fired' and ${table.status} in ('pending','sending')`,
       ),
     uniqueIndex("alert_message_event_email_day_once")
       .on(table.recipientUserId, table.rule, table.emailDay)
-      .where(sql`${table.channel}='email' and ${table.kind}='changed'`),
+      .where(
+        sql`${table.channel}='email' and ${table.kind}='changed' and (${table.status} in ('pending','sending') or ${table.releasedAt} is not null)`,
+      ),
   ],
 );
 

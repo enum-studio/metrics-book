@@ -426,8 +426,10 @@ it("says only that a project alert fired, or nothing more, once its reader lost 
   expect(await sendAll()).toHaveLength(2);
   await check(rules, ["dk", "sweden"]);
   await setRoles(after, ["finance_viewer", role]);
-  for (const { release: released } of await sendAll())
+  for (const { handle, release: released } of await sendAll()) {
+    expect(await audits(handle)).toEqual([{ ...denied, principal_id: after }]);
     expect(released).toEqual({ send: false });
+  }
   expect(
     (await events(after)).filter(({ kind }) => kind === "changed"),
   ).toEqual(
@@ -582,6 +584,59 @@ it("never approves an event it could not decide, and still sends the others", as
       withdrawn: false,
     })),
   );
+  // Neither told anyone anything, so the next check sends it after all.
+  for (const handle of handles)
+    await finish(handle, undefined, "sender_failed");
+  await check([projectRule(role)], ["dk"]);
+  const later = await sendAll();
+  expect(
+    later.map(({ release: { kind, outcome } }) => [kind, outcome]),
+  ).toEqual([
+    ["fired", "send"],
+    ["fired", "send"],
+  ]);
+  expect((await audits(on(later, "email").handle))[0]?.principal_id).toBe(
+    broken,
+  );
+});
+
+it("tells a team member nothing once they may not know of the metric", async () => {
+  const role = newRole();
+  const member = await person(["sales_viewer", role]);
+  const rule = (
+    await migrator.query<{ id: string }>(
+      `insert into team_alert_rule(role,label,metric,condition,grain,severity,breakdown,created_by,updated_by)
+        values($1,'Team sales',$2,'{"above":1}','month','warning',$3,$4,$4) returning id`,
+      [role, metric, FIELD, member],
+    )
+  ).rows[0]?.id;
+  try {
+    await check([], ["dk"]);
+    const handle = await claimed();
+    await createNotificationDelivery({
+      ...deliveryDeps,
+      authorizer: {
+        ...authorizer,
+        authorize: (principal, action, resources, ...rest) =>
+          action === "describe"
+            ? Promise.resolve(resources.map(() => false))
+            : authorizer.authorize(principal, action, resources, ...rest),
+      },
+    }).review();
+    expect(await release(handle)).toEqual({ send: false });
+    expect(await audits(handle)).toEqual([
+      expect.objectContaining({
+        action: "notification_delivery_query",
+        decision: "allow",
+      }),
+      expect.objectContaining({
+        action: "notification_delivery_describe",
+        decision: "deny",
+      }),
+    ]);
+  } finally {
+    await migrator.query("delete from team_alert_rule where id=$1", [rule]);
+  }
 });
 
 it("sends a change on the next check when a publication overtook it, without closing the message", async () => {

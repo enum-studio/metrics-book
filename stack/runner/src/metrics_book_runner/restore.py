@@ -194,7 +194,6 @@ FUNCTIONS = frozenset(
         "notification_delivery_approve",
         "notification_delivery_release",
         "alert_message_queue",
-        "alert_message_withdraw",
         "alert_message_approve",
         "alert_message_take",
         "alert_message_release",

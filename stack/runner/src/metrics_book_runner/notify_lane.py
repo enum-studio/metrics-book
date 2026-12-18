@@ -766,6 +766,40 @@ def _deliver_message(
     )
 
 
+def _next_message(
+    connection: psycopg.Connection[tuple[object, ...]],
+    *,
+    enabled: tuple[str, ...],
+    credentials: Mapping[str, str],
+    email_from: str,
+    public_base_url: str,
+    ui: Mapping[str, Any],
+) -> bool:
+    """Deliver one due alert message event, if there is one."""
+    with connection.transaction():
+        row = connection.execute("select public.alert_message_take()").fetchone()
+    if row is None or row[0] is None:
+        return False
+    claim = row[0]
+    if (
+        not isinstance(claim, dict)
+        or set(claim) != {"handle"}
+        or type(claim["handle"]) is not str
+        or not HANDLE.fullmatch(claim["handle"])
+    ):
+        raise ValueError("alert_message_take")
+    _deliver_message(
+        connection,
+        claim["handle"],
+        enabled=enabled,
+        credentials=credentials,
+        email_from=email_from,
+        public_base_url=public_base_url,
+        ui=ui,
+    )
+    return True
+
+
 def deliver_next(
     connection: psycopg.Connection[tuple[object, ...]],
     *,
@@ -775,31 +809,50 @@ def deliver_next(
     public_base_url: str,
     ui: Mapping[str, Any],
     value_names: ValueNames | None = None,
+    messages_first: bool = True,
 ) -> bool:
+    """Deliver one unit of work: an alert message event, or a batch of the
+    older queue with its digests and questions. The caller varies which queue
+    goes first, so a long line in one never holds up the other."""
     if not connection.autocommit:
         raise ValueError("notification_requires_autocommit")
-    # One alert message event per child, ahead of the legacy queue.
-    with connection.transaction():
-        row = connection.execute("select public.alert_message_take()").fetchone()
-    if row is not None and row[0] is not None:
-        claim = row[0]
-        if (
-            not isinstance(claim, dict)
-            or set(claim) != {"handle"}
-            or type(claim["handle"]) is not str
-            or not HANDLE.fullmatch(claim["handle"])
-        ):
-            raise ValueError("alert_message_take")
-        _deliver_message(
+
+    def message() -> bool:
+        return _next_message(
             connection,
-            claim["handle"],
             enabled=enabled,
             credentials=credentials,
             email_from=email_from,
             public_base_url=public_base_url,
             ui=ui,
         )
-        return True
+
+    def batch() -> bool:
+        return _next_batch(
+            connection,
+            enabled=enabled,
+            credentials=credentials,
+            email_from=email_from,
+            public_base_url=public_base_url,
+            ui=ui,
+            value_names=value_names,
+        )
+
+    first, second = (message, batch) if messages_first else (batch, message)
+    return first() or second()
+
+
+def _next_batch(
+    connection: psycopg.Connection[tuple[object, ...]],
+    *,
+    enabled: tuple[str, ...],
+    credentials: Mapping[str, str],
+    email_from: str,
+    public_base_url: str,
+    ui: Mapping[str, Any],
+    value_names: ValueNames | None,
+) -> bool:
+    """Deliver one due batch of the older queue, if there is one."""
     with connection.transaction():
         row = connection.execute(
             "select public.notification_delivery_take()"

@@ -1261,7 +1261,7 @@
             }
           ],
           "isUnique": true,
-          "where": "\"alert_message_event\".\"kind\"='fired' and \"alert_message_event\".\"status\" in ('pending','sending','done')",
+          "where": "\"alert_message_event\".\"kind\"='fired' and \"alert_message_event\".\"status\" in ('pending','sending')",
           "concurrently": false,
           "method": "btree",
           "with": {}
@@ -1289,7 +1289,7 @@
             }
           ],
           "isUnique": true,
-          "where": "\"alert_message_event\".\"channel\"='email' and \"alert_message_event\".\"kind\"='changed'",
+          "where": "\"alert_message_event\".\"channel\"='email' and \"alert_message_event\".\"kind\"='changed' and (\"alert_message_event\".\"status\" in ('pending','sending') or \"alert_message_event\".\"released_at\" is not null)",
           "concurrently": false,
           "method": "btree",
           "with": {}
@@ -1358,7 +1358,7 @@
         },
         "alert_message_event_payload": {
           "name": "alert_message_event_payload",
-          "value": "\"alert_message_event\".\"payload\" is null or (\"alert_message_event\".\"outcome\"='send' and jsonb_typeof(\"alert_message_event\".\"payload\")='object' and octet_length(\"alert_message_event\".\"payload\"::text) <= 24000 and ((\"alert_message_event\".\"channel\"='slack' and \"alert_message_event\".\"payload\" ?& array['message','reply'] and \"alert_message_event\".\"payload\" - array['message','reply'] = '{}'::jsonb and jsonb_typeof(\"alert_message_event\".\"payload\"->'message') in ('array','null') and jsonb_typeof(\"alert_message_event\".\"payload\"->'reply') in ('array','null')) or (\"alert_message_event\".\"channel\"='email' and \"alert_message_event\".\"payload\" ?& array['subject','text','html'] and \"alert_message_event\".\"payload\" - array['subject','text','html'] = '{}'::jsonb and jsonb_typeof(\"alert_message_event\".\"payload\"->'subject')='string' and jsonb_typeof(\"alert_message_event\".\"payload\"->'text')='string' and jsonb_typeof(\"alert_message_event\".\"payload\"->'html')='string')))"
+          "value": "\"alert_message_event\".\"payload\" is null or (\"alert_message_event\".\"outcome\" is not null and \"alert_message_event\".\"outcome\"='send' and jsonb_typeof(\"alert_message_event\".\"payload\")='object' and octet_length(\"alert_message_event\".\"payload\"::text) <= 24000 and ((\"alert_message_event\".\"channel\"='slack' and \"alert_message_event\".\"payload\" ?& array['message','reply'] and \"alert_message_event\".\"payload\" - array['message','reply'] = '{}'::jsonb and jsonb_typeof(\"alert_message_event\".\"payload\"->'message') in ('array','null') and jsonb_typeof(\"alert_message_event\".\"payload\"->'reply') in ('array','null')) or (\"alert_message_event\".\"channel\"='email' and \"alert_message_event\".\"payload\" ?& array['subject','text','html'] and \"alert_message_event\".\"payload\" - array['subject','text','html'] = '{}'::jsonb and jsonb_typeof(\"alert_message_event\".\"payload\"->'subject')='string' and jsonb_typeof(\"alert_message_event\".\"payload\"->'text')='string' and jsonb_typeof(\"alert_message_event\".\"payload\"->'html')='string')))"
         },
         "alert_message_event_email_day": {
           "name": "alert_message_event_email_day",

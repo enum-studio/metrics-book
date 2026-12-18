@@ -12,6 +12,7 @@ import type { AuditLog } from "../audit/audit-log.js";
 import { metricResources } from "./alert-source.js";
 import { maskedNow } from "./alert-checks.js";
 import {
+  alertGroups,
   alertMessageState,
   renderAlertMessage,
 } from "./alert-message-render.js";
@@ -286,7 +287,7 @@ export function createNotificationDelivery(deps: {
     period: string;
     label: string | null;
     state: unknown;
-    sent: unknown;
+    told: unknown;
   };
   /**
    * One claimed alert message, decided afresh: what its person may see in
@@ -304,7 +305,7 @@ export function createNotificationDelivery(deps: {
       ]);
     try {
       const state = alertMessageState.parse(claim.state);
-      const sent = alertMessageState.nullable().parse(claim.sent);
+      const told = alertGroups.parse(claim.told);
       const owned =
         state.personal_rule_id !== null || state.team_rule_id !== null;
       const first = claim.kind === "fired";
@@ -321,7 +322,9 @@ export function createNotificationDelivery(deps: {
           {
             ...state,
             id: claim.handle,
-            personal: state.personal_rule_id !== null,
+            // Its label is private to its owner or team: they must still be
+            // allowed to know the metric, as the inbox decides.
+            personal: owned,
             evenWithheld: owned && state.withheld,
           },
         ],
@@ -346,7 +349,7 @@ export function createNotificationDelivery(deps: {
               channel: claim.channel,
               kind: claim.kind,
               state,
-              sent,
+              told,
               // A project rule has a name and no label of its own.
               label: owned ? claim.label : sentence(claim.label),
               period: claim.period,
@@ -374,7 +377,9 @@ export function createNotificationDelivery(deps: {
               select t.label from team_alert_rule t where t.id::text=e.state->>'team_rule_id'
                 and t.revision::text=e.state->>'rule_revision')
             else e.rule end as label,
-          e.state,m.state as sent
+          e.state,coalesce((select jsonb_agg(distinct v->'group') from alert_message_event r
+              cross join lateral jsonb_array_elements(r.state->'over') v
+              where r.message_id=e.message_id and r.released_at is not null),'[]'::jsonb) as told
         from alert_message_event e join alert_message m on m.id=e.message_id
         where e.review_pending and e.status='sending' and e.kind in ('fired','changed')
           and e.attempted_at>clock_timestamp()-interval '10 seconds'

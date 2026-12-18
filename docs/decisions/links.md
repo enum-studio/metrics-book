@@ -47,7 +47,8 @@ carry a link the project did not declare. Spec:
   template while it is off, nothing otherwise. A withheld item without a link
   says "The details are not included in this message." instead of "open
   Metrics Book to see it".
-- **An alert message links to its alert.** Release answers two stored forms:
+- **An alert message links to its alert.** One without numbers links to the
+  metric, where its reader can ask for access. Release answers two stored forms:
   `/settings/alerts?alert=<rule>&period=<date>`, and the metric's path. The
   lane decodes and checks the rule name and the date, encodes the name again
   itself, and uses the alert while the `settings` section is served. While it

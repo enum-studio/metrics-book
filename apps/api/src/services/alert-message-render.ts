@@ -7,6 +7,12 @@ import {
 } from "@metrics-book/charts";
 import { z } from "zod";
 
+const alertGroup = z.record(
+  z.string(),
+  z.union([z.string(), z.boolean(), z.null()]),
+);
+export const alertGroups = z.array(alertGroup);
+type Group = z.infer<typeof alertGroup>;
 /**
  * One evaluation of an alert for one person, as `alert_message_queue` stores
  * it: what a message is rendered from and what a later check compares with.
@@ -21,7 +27,7 @@ export const alertMessageState = z.strictObject({
   over_count: z.number().int().nonnegative(),
   over: z.array(
     z.strictObject({
-      group: z.record(z.string(), z.union([z.string(), z.boolean(), z.null()])),
+      group: alertGroup,
       value: z.string(),
       change: z.string().nullable(),
     }),
@@ -35,7 +41,6 @@ export const alertMessageState = z.strictObject({
   rule_revision: z.string().nullable(),
 });
 export type AlertMessageState = z.infer<typeof alertMessageState>;
-type Over = AlertMessageState["over"][number];
 
 type PlainText = { type: "plain_text"; text: string; emoji: false };
 type Block =
@@ -118,7 +123,7 @@ const escaped = (text: string) =>
     .replaceAll("'", "&#39;");
 
 /** A group's identity, whatever order its fields are stored in. */
-const groupKey = ({ group }: Over) =>
+const groupKey = (group: Group) =>
   JSON.stringify(
     Object.entries(group).sort(([left], [right]) => (left < right ? -1 : 1)),
   );
@@ -128,14 +133,14 @@ const groupKey = ({ group }: Over) =>
  * from data stands only in `plain_text` objects, in an email's plain text or
  * entity-escaped in its html, so nothing in it can become a link, a mention
  * or formatting. Every number is the evaluation's own, through the metric's
- * format. Null when a change has no value that is new since `sent`, the state
- * the person was last told: there is nothing to say.
+ * format. Null when a change has no value outside `told`, the groups earlier
+ * messages of the period listed: there is nothing to say.
  */
 export function renderAlertMessage({
   channel,
   kind,
   state,
-  sent,
+  told,
   label,
   period,
   valueNames,
@@ -144,7 +149,7 @@ export function renderAlertMessage({
   channel: "slack" | "email";
   kind: "fired" | "changed";
   state: AlertMessageState;
-  sent: Pick<AlertMessageState, "over"> | null;
+  told: readonly Group[];
   /** The alert's label, or its name. */
   label: string;
   /** The period's first day, as YYYY-MM-DD. */
@@ -152,14 +157,14 @@ export function renderAlertMessage({
   valueNames: ValueNames;
   brand: NumberBrand;
 }): SlackPayload | EmailPayload | null {
-  const told = new Set(sent?.over.map(groupKey));
-  const gained = state.over.filter((entry) => !told.has(groupKey(entry)));
+  const known = new Set(told.map(groupKey));
+  const gained = state.over.filter(({ group }) => !known.has(groupKey(group)));
   if (kind === "changed" && gained.length === 0) return null;
   const reply = channel === "slack" && kind === "changed";
   const total = reply ? gained.length : state.over_count;
   const values = (reply ? gained : state.over)
     .slice(0, LISTED)
-    .map(({ group, value }) => ({
+    .map(({ group, value, change }) => ({
       name: line(
         Object.entries(group)
           .map(([field, member]) =>
@@ -171,7 +176,15 @@ export function renderAlertMessage({
           .join(", ") || "Value",
         NAME,
       ),
-      number: line(formatValue(value, state.format, brand), NAME),
+      // With the change that fired, written as the inbox writes it.
+      number: line(
+        `${formatValue(value, state.format, brand)}${
+          change === null
+            ? ""
+            : ` (${Number(change) > 0 ? "+" : ""}${formatValue(change, "0.00%", brand)})`
+        }`,
+        NAME,
+      ),
     }));
   const title = line(label, HEADER);
   const day = dayName.format(new Date(`${period}T00:00:00Z`));

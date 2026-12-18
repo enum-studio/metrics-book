@@ -62,7 +62,7 @@ A shared rule can also declare `follow_up: { records: sales_follow_up, assign: o
 
 Defaults use UTC with quiet hours and daily digest off. Quiet hours defer email and Slack until the window ends. Daily digest groups external delivery at the chosen local hour, which defaults to 08:00. Inbox notices appear as they happen.
 
-You get one message per alert and period on each channel. An alert that checks each group lists the groups over the limit with their numbers, furthest past the limit first. It lists up to 20 and counts the rest. A group that passes the limit later in the same period arrives as a reply in the Slack thread. On email it is one more message with the same subject, at most one a day per alert. The link opens the alert on that period, so the numbers read the same there. Each message is checked against your access when it is sent.
+Without the digest, you get one message per alert and period on each channel. An alert that checks each group lists the groups over the limit with their numbers, furthest past the limit first. It lists up to 20 and counts the rest. A group that passes the limit later in the same period arrives as a reply in the Slack thread. On email it is one more message with the same subject, at most one a day per alert. A percentage-change alert shows the change next to each number. The link opens the alert on that period, so the numbers read the same there. Each message is checked against your access when it is sent.
 
 Use the following preview after deploying the ecommerce rule. It reads your settings and shows the proposed change before saving. Remove `--dry-run` to apply it.
 

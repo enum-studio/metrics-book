@@ -571,7 +571,8 @@ UPDATE public.notification_delivery
 SET status='failed', reason='sender_failed'
 WHERE channel IN ('email','slack') AND status IN ('pending','sending');
 UPDATE public.alert_message_event
-SET status='failed', reason='sender_failed', review_pending=false
+SET status='failed', reason='sender_failed', review_pending=false,
+    released_at=coalesce(released_at,clock_timestamp())
 WHERE status IN ('pending','sending');
 -- restored-delivery-finalization:end
 DELETE FROM public.change_record;

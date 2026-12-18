@@ -69,7 +69,14 @@ function withOver(
     // A missing value never triggers.
     if (value === null) continue;
     const entry = {
-      group: by,
+      // jsonb holds no NUL, and one in a name must not cost the person the
+      // whole message.
+      group: Object.fromEntries(
+        Object.entries(by).map(([field, member]) => [
+          field,
+          typeof member === "string" ? member.replaceAll("\0", "") : member,
+        ]),
+      ),
       value,
       change: change === null ? null : String(change),
     };
@@ -945,6 +952,7 @@ export function createAlertChecks(deps: {
                           }),
                         ],
                       );
+                      await client.query("release savepoint notice");
                       const id = applied.rows[0]?.id;
                       if (id) queued.push({ rule, notice, id });
                     } catch (error) {

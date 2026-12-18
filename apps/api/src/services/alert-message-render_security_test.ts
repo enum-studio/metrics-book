@@ -48,7 +48,7 @@ type Input = Parameters<typeof renderAlertMessage>[0];
 const render = (input: Pick<Input, "channel" | "state"> & Partial<Input>) =>
   renderAlertMessage({
     kind: "fired",
-    sent: null,
+    told: [],
     label: "Margin",
     period: "2026-11-01",
     valueNames: {},
@@ -136,7 +136,7 @@ it.each(HOSTILE)(
       state: over,
       label: hostile,
       kind: "changed",
-      sent: state([]),
+      told: [],
     });
     expect(reply.message).toBeNull();
     expect(texts(reply.reply)).toEqual(["New over the limit", shown, "0.1%"]);
@@ -193,7 +193,7 @@ it.each([
       state: over,
       label,
       kind: "changed",
-      sent: state(over.over.slice(0, 1).map(({ group }) => group)),
+      told: over.over.slice(0, 1).map(({ group }) => group),
     });
     const gained = texts(reply.reply);
     expect(gained.at(-1)).toBe(
@@ -234,29 +234,34 @@ it("lists every value up to twenty, in the order it was ranked, with no rest lin
 });
 
 it("replies with the gained groups only, whatever order their fields are in, and says nothing without one", () => {
-  const before = state([
+  const told = [
     { a: "North", b: true },
     { a: "South", b: null },
-  ]);
+  ];
   const now = state([
     { b: null, a: "South" },
     { a: "West", b: false },
     { b: true, a: "North" },
   ]);
-  const reply = slack({ state: now, kind: "changed", sent: before });
+  const reply = slack({ state: now, kind: "changed", told });
   expect(texts(reply.reply)).toEqual([
     "New over the limit",
     "West, No",
     "0.2%",
   ]);
-  const mail = email({ state: now, kind: "changed", sent: before });
+  const mail = email({ state: now, kind: "changed", told });
   expect(mail.subject).toBe("Margin: 1 Nov 2026");
   expect(mail.text).toContain(
     "(blank), South: 0.1%\nWest, No: 0.2%\nYes, North: 0.3%",
   );
   for (const channel of ["slack", "email"] as const)
     expect(
-      render({ channel, state: before, kind: "changed", sent: now }),
+      render({
+        channel,
+        state: state(told),
+        kind: "changed",
+        told: now.over.map(({ group }) => group),
+      }),
     ).toBeNull();
 });
 
@@ -283,4 +288,19 @@ it("names values as the pages do, an empty one as blank and a rule without a bre
       }).message,
     ).at(-1),
   ).toMatch(/^0,00\s€$/u);
+});
+
+it("writes the change that fired next to its value, as the inbox does", () => {
+  const over = state([{ [FIELD]: "dk" }, { [FIELD]: "se" }], { format: "0.0" });
+  over.over = over.over.map((each, index) => ({
+    ...each,
+    value: "12",
+    change: index === 0 ? "-0.125" : "0.2",
+  }));
+  expect(texts(slack({ state: over }).message).slice(4)).toEqual([
+    "dk",
+    "12.0 (-12.50%)",
+    "se",
+    "12.0 (+20.00%)",
+  ]);
 });

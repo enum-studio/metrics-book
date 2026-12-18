@@ -49,7 +49,7 @@ CREATE TABLE "alert_message_event" (
 	CONSTRAINT "alert_message_event_lifecycle" CHECK (("alert_message_event"."status"='pending' and "alert_message_event"."reason" is null and "alert_message_event"."attempted_at" is null and "alert_message_event"."handle" is null) or ("alert_message_event"."status"='sending' and "alert_message_event"."reason" is null and "alert_message_event"."attempted_at" is not null and "alert_message_event"."handle" is not null) or ("alert_message_event"."status"='done' and "alert_message_event"."reason"='ok' and "alert_message_event"."attempted_at" is not null) or ("alert_message_event"."status"='failed' and "alert_message_event"."reason" is not null and "alert_message_event"."reason"<>'ok') or ("alert_message_event"."status"='cancelled' and "alert_message_event"."reason" is null)),
 	CONSTRAINT "alert_message_event_outcome" CHECK ("alert_message_event"."outcome" is null or "alert_message_event"."outcome" in ('send','withheld','withdraw')),
 	CONSTRAINT "alert_message_event_state" CHECK (jsonb_typeof("alert_message_event"."state")='object' and octet_length("alert_message_event"."state"::text) <= 262144),
-	CONSTRAINT "alert_message_event_payload" CHECK ("alert_message_event"."payload" is null or ("alert_message_event"."outcome"='send' and jsonb_typeof("alert_message_event"."payload")='object' and octet_length("alert_message_event"."payload"::text) <= 24000 and (("alert_message_event"."channel"='slack' and "alert_message_event"."payload" ?& array['message','reply'] and "alert_message_event"."payload" - array['message','reply'] = '{}'::jsonb and jsonb_typeof("alert_message_event"."payload"->'message') in ('array','null') and jsonb_typeof("alert_message_event"."payload"->'reply') in ('array','null')) or ("alert_message_event"."channel"='email' and "alert_message_event"."payload" ?& array['subject','text','html'] and "alert_message_event"."payload" - array['subject','text','html'] = '{}'::jsonb and jsonb_typeof("alert_message_event"."payload"->'subject')='string' and jsonb_typeof("alert_message_event"."payload"->'text')='string' and jsonb_typeof("alert_message_event"."payload"->'html')='string')))),
+	CONSTRAINT "alert_message_event_payload" CHECK ("alert_message_event"."payload" is null or ("alert_message_event"."outcome" is not null and "alert_message_event"."outcome"='send' and jsonb_typeof("alert_message_event"."payload")='object' and octet_length("alert_message_event"."payload"::text) <= 24000 and (("alert_message_event"."channel"='slack' and "alert_message_event"."payload" ?& array['message','reply'] and "alert_message_event"."payload" - array['message','reply'] = '{}'::jsonb and jsonb_typeof("alert_message_event"."payload"->'message') in ('array','null') and jsonb_typeof("alert_message_event"."payload"->'reply') in ('array','null')) or ("alert_message_event"."channel"='email' and "alert_message_event"."payload" ?& array['subject','text','html'] and "alert_message_event"."payload" - array['subject','text','html'] = '{}'::jsonb and jsonb_typeof("alert_message_event"."payload"->'subject')='string' and jsonb_typeof("alert_message_event"."payload"->'text')='string' and jsonb_typeof("alert_message_event"."payload"->'html')='string')))),
 	CONSTRAINT "alert_message_event_email_day" CHECK (("alert_message_event"."email_day" is not null) = ("alert_message_event"."channel"='email' and "alert_message_event"."kind"='changed'))
 );
 --> statement-breakpoint
@@ -59,9 +59,9 @@ CREATE INDEX "alert_message_event_due" ON "alert_message_event" USING btree ("du
 CREATE INDEX "alert_message_event_review" ON "alert_message_event" USING btree ("attempted_at") WHERE "alert_message_event"."review_pending";--> statement-breakpoint
 CREATE UNIQUE INDEX "alert_message_event_handle" ON "alert_message_event" USING btree ("handle") WHERE "alert_message_event"."handle" is not null;--> statement-breakpoint
 CREATE UNIQUE INDEX "alert_message_event_pending" ON "alert_message_event" USING btree ("message_id") WHERE "alert_message_event"."status"='pending';--> statement-breakpoint
-CREATE UNIQUE INDEX "alert_message_event_fired" ON "alert_message_event" USING btree ("message_id") WHERE "alert_message_event"."kind"='fired' and "alert_message_event"."status" in ('pending','sending','done');--> statement-breakpoint
-CREATE UNIQUE INDEX "alert_message_event_email_day_once" ON "alert_message_event" USING btree ("recipient_user_id","rule","email_day") WHERE "alert_message_event"."channel"='email' and "alert_message_event"."kind"='changed';--> statement-breakpoint
--- No role writes either table: the six functions below are the only writers.
+CREATE UNIQUE INDEX "alert_message_event_fired" ON "alert_message_event" USING btree ("message_id") WHERE "alert_message_event"."kind"='fired' and "alert_message_event"."status" in ('pending','sending');--> statement-breakpoint
+CREATE UNIQUE INDEX "alert_message_event_email_day_once" ON "alert_message_event" USING btree ("recipient_user_id","rule","email_day") WHERE "alert_message_event"."channel"='email' and "alert_message_event"."kind"='changed' and ("alert_message_event"."status" in ('pending','sending') or "alert_message_event"."released_at" is not null);--> statement-breakpoint
+-- No role writes either table: the five functions below are the only writers.
 revoke all on public.alert_message,public.alert_message_event from public,api_rw,jobs_rw,sync_grant_consumer,sync_result_writer;
 --> statement-breakpoint
 grant select on public.alert_message,public.alert_message_event to api_rw,backup_reader;
@@ -80,7 +80,7 @@ declare
   check_personal uuid; check_team uuid; check_datasets text[];
   personal_id uuid; team_id uuid; rule_rev uuid; metric_name text; generation uuid;
   setting public.notification_setting; wanted jsonb; observed timestamptz=clock_timestamp(); due timestamptz;
-  queued uuid[]; item uuid; channel_name text; msg public.alert_message; latest jsonb; has_event boolean;
+  queued uuid[]; item uuid; channel_name text; msg public.alert_message; told jsonb; gained boolean; left_once boolean;
   acknowledged boolean; follow boolean; next_sequence integer; created integer; events jsonb='[]'::jsonb;
 begin
   if slack_follow is null or slack_follow not in ('gain','difference') then
@@ -214,18 +214,26 @@ begin
     -- A pending event sends the newest state; its kind and due time stay.
     update public.alert_message_event e set state=current_state where e.message_id=msg.id and e.status='pending';
     continue when found;
-    select e.state,e.sequence into latest,next_sequence from public.alert_message_event e
-      where e.message_id=msg.id order by e.sequence desc limit 1;
-    has_event=found;
-    next_sequence=coalesce(next_sequence,0)+1;
+    select coalesce(max(e.sequence),0)+1,coalesce(bool_or(e.released_at is not null),false)
+      into next_sequence,left_once from public.alert_message_event e where e.message_id=msg.id;
+    -- The groups this person was told of, or may have been: an uncertain send is never
+    -- repeated, and an event the lane never got to send has told nobody anything.
+    select coalesce(jsonb_agg(distinct v->'group'),'[]'::jsonb) into told from public.alert_message_event e
+      cross join lateral jsonb_array_elements(case when jsonb_typeof(e.state->'over')='array'
+        then e.state->'over' else '[]'::jsonb end) v
+      where e.message_id=msg.id and e.released_at is not null;
+    -- Only the first 500 ranked values are stored. Past that a new rank can look like a
+    -- new value, so it counts only with a new inbox row.
+    gained=(cardinality(queued)>0 or (current_state->>'over_count')::numeric=jsonb_array_length(current_state->'over'))
+      and exists (select from jsonb_array_elements(current_state->'over') c
+        where not exists (select from jsonb_array_elements(told) p where p=c->'group'));
     acknowledged=msg.sequence>0 and (channel_name='email' or msg.slack_ts is not null);
     created=0;
     if not acknowledged then
-      -- Never send a first message again for the same values: an uncertain
-      -- send is never retried (only a value new since the latest event fires).
-      follow=not has_event or exists (select from jsonb_array_elements(current_state->'over') c
-        where not exists (select from jsonb_array_elements(case when jsonb_typeof(latest->'over')='array'
-          then latest->'over' else '[]'::jsonb end) p where p->'group'=c->'group'));
+      -- A first message needs something new in the inbox, or an earlier one that never
+      -- left. Without either, this person heard of it another way: before this table
+      -- existed, in a digest, or on the channel they had then.
+      follow=case when next_sequence=1 then cardinality(queued)>0 when not left_once then true else gained end;
       if follow then
         insert into public.alert_message_event(message_id,sequence,recipient_user_id,channel,rule,kind,due_at,state)
           values(msg.id,next_sequence,recipient,channel_name,rule_name,'fired',due,current_state) on conflict do nothing;
@@ -242,15 +250,13 @@ begin
           join jsonb_array_elements(case when jsonb_typeof(msg.state->'over')='array' then msg.state->'over'
             else '[]'::jsonb end) p on p->'group'=b->'group');
     else
-      follow=exists (select from jsonb_array_elements(current_state->'over') c
-        where not exists (select from jsonb_array_elements(case when jsonb_typeof(msg.state->'over')='array'
-          then msg.state->'over' else '[]'::jsonb end) p where p->'group'=c->'group'));
+      follow=gained;
     end if;
     continue when not follow;
-    -- One more email per person, rule and local day: the unique index decides.
+    -- One more email per person, rule and the local day it is due: the unique index decides.
     insert into public.alert_message_event(message_id,sequence,recipient_user_id,channel,rule,kind,due_at,state,email_day)
       values(msg.id,next_sequence,recipient,channel_name,rule_name,'changed',due,current_state,
-        case when channel_name='email' then (observed at time zone setting.timezone)::date end)
+        case when channel_name='email' then (due at time zone setting.timezone)::date end)
       on conflict do nothing;
     get diagnostics created=row_count;
     if created>0 then
@@ -265,32 +271,6 @@ revoke all on function public.alert_message_queue(uuid,text,text,date,uuid[],jso
 --> statement-breakpoint
 grant execute on function public.alert_message_queue(uuid,text,text,date,uuid[],jsonb,text[],text) to api_rw;
 --> statement-breakpoint
--- C only: the api of this release never calls it.
-create function public.alert_message_withdraw(check_id uuid,recipient text,rule_name text,target_period date) returns integer
-language plpgsql security definer set search_path=pg_catalog,pg_temp as $$
-declare msg public.alert_message; withdrawn integer=0; next_sequence integer; observed timestamptz=clock_timestamp();
-begin
-  perform from public.alert_check c where c.id=check_id and c.status='pending';
-  if not found then raise insufficient_privilege; end if;
-  for msg in select m.* from public.alert_message m where m.recipient_user_id=recipient and m.rule=rule_name
-      and m.period=target_period and m.withdrawn_at is null order by m.channel for update of m loop
-    update public.alert_message m set withdrawn_at=observed where m.id=msg.id;
-    update public.alert_message_event e set status='cancelled' where e.message_id=msg.id and e.status='pending';
-    if msg.channel='slack' and msg.slack_ts is not null then
-      select coalesce(max(e.sequence),0)+1 into next_sequence from public.alert_message_event e where e.message_id=msg.id;
-      insert into public.alert_message_event(message_id,sequence,recipient_user_id,channel,rule,kind,due_at,state)
-        values(msg.id,next_sequence,msg.recipient_user_id,msg.channel,msg.rule,'withdrawn',observed,'{}'::jsonb);
-    end if;
-    withdrawn=withdrawn+1;
-  end loop;
-  if withdrawn>0 then perform pg_notify('notification_delivery',''); end if;
-  return withdrawn;
-end $$;
---> statement-breakpoint
-revoke all on function public.alert_message_withdraw(uuid,text,text,date) from public;
---> statement-breakpoint
-grant execute on function public.alert_message_withdraw(uuid,text,text,date) to api_rw;
---> statement-breakpoint
 -- The api's decision on one claimed event, within ten seconds of the claim. A null
 -- outcome abandons it: release stays null and the lane finishes it sender_failed.
 create function public.alert_message_approve(handle uuid,outcome text,payload jsonb) returns void
@@ -302,10 +282,13 @@ begin
     or (chosen in ('withheld','withdraw','refuse') and body is not null) then
     raise exception 'alert message outcome and payload do not fit' using errcode='22023';
   end if;
+  -- The message row first, as queue locks them: no two callers wait on each other.
+  select m.* into msg from public.alert_message m where m.id=(
+    select e.message_id from public.alert_message_event e where e.handle=$1) for update;
+  if not found then return; end if;
   select e.* into ev from public.alert_message_event e
     where e.handle=$1 and e.status='sending' and e.review_pending for update;
   if not found then return; end if;
-  select m.* into strict msg from public.alert_message m where m.id=ev.message_id for update;
   if (chosen='withheld' and ev.kind<>'fired')
     or (chosen='withdraw' and (ev.channel<>'slack' or msg.slack_ts is null)) then
     raise exception 'alert message outcome does not fit its event' using errcode='22023';
@@ -358,11 +341,14 @@ begin
         and not exists(select from public.team_alert_mute m where m.rule_id=r.id and m.user_id=e.recipient_user_id));
   update public.alert_message_event e set status='cancelled'
     where e.status='pending' and e.created_at<observed-interval '48 hours';
-  -- A delayed scan must respect quiet hours at send time, not just at queue time.
-  update public.alert_message_event e set due_at=public.notification_due(
-    row(s.user_id,s.channels,s.timezone,s.quiet_start,s.quiet_end,'off',s.digest_hour,s.rule_channels)::public.notification_setting,observed)
-    from public.notification_setting s
-    where s.user_id=e.recipient_user_id and e.status='pending' and e.due_at<=observed and s.quiet_start is not null;
+  -- Quiet hours count as they are set now, at send time: they hold a late scan back,
+  -- and a message they held is due once they are turned off.
+  update public.alert_message_event e set due_at=f.due_at
+    from public.notification_setting s cross join lateral (select public.notification_due(
+      row(s.user_id,s.channels,s.timezone,s.quiet_start,s.quiet_end,'off',s.digest_hour,s.rule_channels)::public.notification_setting,
+      observed) as due_at) f
+    where s.user_id=e.recipient_user_id and e.status='pending'
+      and case when f.due_at>observed then e.due_at<>f.due_at else e.due_at>observed end;
   select e.* into chosen from public.alert_message_event e where e.status='pending' and e.due_at<=observed
     and not exists (select from public.alert_message_event o where o.message_id=e.message_id and o.status='sending')
     order by e.due_at,e.message_id,e.sequence for update skip locked limit 1;
@@ -387,6 +373,9 @@ declare ev public.alert_message_event; msg public.alert_message; setting public.
   refused constant jsonb='{"send":false}';
 begin
   select a.revision into current_revision from public.access_state a where a.id for share;
+  select m.* into msg from public.alert_message m where m.id=(
+    select e.message_id from public.alert_message_event e where e.handle=$1) for share;
+  if not found then return refused; end if;
   select e.* into ev from public.alert_message_event e where e.handle=$1 for update;
   if not found or ev.status<>'sending' or ev.released_at is not null then return refused; end if;
   if ev.attempted_at<=observed-interval '10 seconds' then
@@ -398,7 +387,6 @@ begin
   -- either precedes release or waits until this event has consumed authority.
   perform from public.personal_alert_rule p where p.id::text=ev.state->>'personal_rule_id' for share of p;
   perform from public.team_alert_rule r where r.id::text=ev.state->>'team_rule_id' for share of r;
-  select m.* into strict msg from public.alert_message m where m.id=ev.message_id for share of m;
   select s.* into setting from public.notification_setting s where s.user_id=ev.recipient_user_id for share of s;
   select u.email into address from public."user" u where u.id=ev.recipient_user_id and not u.banned;
   if address is null then
@@ -423,7 +411,9 @@ begin
     setting.digest='off';
     if public.notification_due(setting,observed)<>observed then ended='recipient_unavailable'; end if;
   end if;
-  -- A newer catalog generation or source: a first message says only that an alert fired.
+  -- A newer catalog generation or source: a project rule's first message says only that
+  -- the alert fired. A personal or team rule says nothing: that line alone tells a person
+  -- nobody decided on that the limit was crossed (docs/decisions/team_alerts.md).
   if ended is null and ev.kind<>'withdrawn' and not exists (
       select from (select p.id from public.catalog_sync p where p.status='passed'
         order by p.started_at desc,p.id desc limit 1) c
@@ -431,7 +421,7 @@ begin
       join public.catalog_node d on d.id='dataset:'||n.dataset and d.kind='dataset'
       where c.id::text=ev.state->>'catalog_sync_id'
         and d.attrs->>'semantic_source_digest'=ev.state->>'semantic_source_digest') then
-    if ev.kind='changed' then
+    if ev.kind='changed' or ev.state->>'personal_rule_id' is not null or ev.state->>'team_rule_id' is not null then
       ended='recipient_unavailable';
     elsif ev.outcome='send' then
       update public.alert_message_event e set outcome='withheld',payload=null where e.handle=$1;
@@ -445,14 +435,17 @@ begin
   end if;
   update public.alert_message_event e set released_at=observed where e.handle=$1;
   metric_name=ev.state->>'metric';
-  -- The alert's address: every byte of the rule name that could end a query value is
-  -- percent-encoded. The lane checks and encodes it again.
+  -- The alert's address. A withheld message has only the metric's: a rule's name can say
+  -- what it watches, and the metric's page is where its reader can ask for access.
+  -- Every byte of the name that could end a query value is percent-encoded. The lane
+  -- checks and encodes it again.
   rule_bytes=convert_to(msg.rule,'UTF8');
   select string_agg(case when b between 48 and 57 or b between 65 and 90 or b between 97 and 122 or b in (45,46,95,126)
       then chr(b) else '%'||upper(lpad(to_hex(b),2,'0')) end,'' order by i) into rule_param
     from (select i,get_byte(rule_bytes,i) as b from generate_series(0,octet_length(rule_bytes)-1) i) each_byte;
   return jsonb_build_object('send',true,'channel',ev.channel,'kind',ev.kind,'outcome',ev.outcome,'email',address,
-    'link','/settings/alerts?alert='||rule_param||'&period='||to_char(msg.period::timestamp,'YYYY-MM-DD'),
+    'link',case when ev.outcome<>'withheld' then '/settings/alerts?alert='||rule_param
+      ||'&period='||to_char(msg.period::timestamp,'YYYY-MM-DD') end,
     'metric_link',case when metric_name ~ '^[A-Za-z0-9_]+\.[A-Za-z0-9_]+$'
       then '/catalog/metrics/'||split_part(metric_name,'.',1)||'/'||split_part(metric_name,'.',2) end,
     'payload',case when ev.outcome='send' then ev.payload end,
@@ -474,6 +467,8 @@ begin
     raise exception 'alert message result is not one the lane sends' using errcode='22023';
   end if;
   answer=case when jsonb_typeof(reference)='object' then reference else '{}'::jsonb end;
+  perform from public.alert_message m where m.id=(
+    select e.message_id from public.alert_message_event e where e.handle=$1) for update;
   select e.* into ev from public.alert_message_event e where e.handle=$1 and e.status='sending' for update;
   if not found then return; end if;
   update public.alert_message_event e set status=case when result='ok' then 'done' else 'failed' end,

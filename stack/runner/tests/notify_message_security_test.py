@@ -607,6 +607,44 @@ def test_without_an_alert_message_the_legacy_path_runs_as_before(providers) -> N
     assert idle.functions() == ["alert_message_take", "notification_delivery_take"]
 
 
+def test_either_queue_can_go_first_and_one_child_sends_one_thing(providers) -> None:
+    def both() -> Database:
+        return Database(
+            {"handle": HANDLE},
+            [release()],
+            legacy_take={"batch_id": LEGACY_HANDLE, "count": 1},
+            legacy_release={
+                "channel": "email",
+                "email": "person@example.com",
+                "items": [{"withheld": True, "link": METRIC_STORED}],
+                "count": 1,
+            },
+        )
+
+    database = both()
+    assert deliver(database, messages_first=False) is True
+    assert all(each.startswith("notification_") for each in database.functions())
+    database = both()
+    assert deliver(database, messages_first=True) is True
+    assert all(each.startswith("alert_message_") for each in database.functions())
+    waiting = Database({"handle": HANDLE}, [release()])
+    assert deliver(waiting, messages_first=False) is True
+    assert waiting.functions()[:2] == [
+        "notification_delivery_take",
+        "alert_message_take",
+    ]
+
+
+def test_a_withheld_message_links_to_the_metric_only(providers) -> None:
+    requests, _ = providers
+    sent(email_release(outcome="withheld", payload=None, link=None))
+    body = json.loads(requests[0][1])
+    assert body["text"] == (
+        f"open Metrics Book to see it\n{BASE}/catalog/metrics/shop/sales"
+    )
+    assert "/settings/alerts" not in body["html"]
+
+
 def test_a_message_too_large_for_the_sender_spends_no_lookup(providers) -> None:
     requests, _ = providers
     # Each euro sign is six bytes once JSON escapes it: far over 32 KiB.

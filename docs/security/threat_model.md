@@ -7932,14 +7932,18 @@ Daily digests and question events stay on the queue above.
   `sync_grant_consumer` takes, releases and finishes, each through a
   security-definer function. The lane reads no table: it sees one event at a
   time, after approval and once.
-- Every event is decided again when it is sent, a later change like the first
-  message: Cerbos decides the recipient's datasets and unmasked tags, and the
-  audit rows are written before the api approves it. Release ends the event
+- Every event that shows a number, and every event of a personal or team alert,
+  is decided again when it is sent, a later change like the first message.
+  Cerbos decides the recipient's datasets and unmasked tags, and for a personal
+  or team alert whether they may still know of the metric. The audit rows are
+  written before the api approves it. A project alert the check itself withheld
+  shows nothing to decide: it is approved without a new decision or audit row,
+  as on the queue above. Release ends the event
   when the access revision, the ban, the rule, the team, the mute, the channel
   or quiet hours changed since, or when ten seconds passed.
 - The api renders the text. Names and numbers stand only in Slack
   `plain_text` objects and entity-escaped email text. The lane rechecks the
-  payload against a whitelist of five Slack block forms and ten email tags
+  payload against a whitelist of five Slack block forms and nine email tags
   without attributes, and sends nothing when anything else is in it. It adds
   the address, a fixed fallback line and the link, the one `mrkdwn` object, and
   encodes the rule name in that link itself.
@@ -7950,12 +7954,17 @@ Daily digests and question events stay on the queue above.
   period. For a project rule's first message they get the line without
   numbers. The reviewer refuses a personal or team alert outright, because the
   line alone would tell that a limit was crossed. It goes out only when the
-  metric has row rules, or a newer catalog was published after the approval,
-  and the same review still let that person query every dataset.
+  metric has row rules and the same review still let that person query every
+  dataset. Release refuses it too when a newer catalog or source was published
+  after the approval; a project alert's first message then loses its numbers.
+- A message without numbers links to the metric, not to the alert: the rule's
+  name, which can say what it watches, stays out of the provider's hands.
 - A message already delivered is not taken back. Rewriting it needs
   `chat.update`, which this lane does not have yet.
-- A first send that failed or is uncertain is not sent again for the same
-  values. After a restore, a pending or sending event is a failed send.
+- A value counts as told once the database released an event that held it,
+  whatever the provider answered, and is never sent again that period. An event
+  the lane never got to send has told nobody, so the next check may queue it
+  again. After a restore, a pending or sending event counts as released.
 
 The project enables channels in `stack.yml`. Their names
 `NOTIFY__EMAIL__API_KEY` and `NOTIFY__SLACK__TOKEN` must appear in `secrets.yml`

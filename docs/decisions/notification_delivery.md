@@ -16,20 +16,32 @@ and it lists the values. Spec:
   values over the limit, with other numbers, sends nothing. A value that was
   not over it before is one reply in the Slack thread. On email it is one more
   message with the same subject and the full list, at most one per person, rule
-  and local day. A unique index keeps that limit.
+  and local day, counted on the day it is due. A unique index keeps that limit.
+  A value that went back within its limit and returns the same period sends
+  nothing: the inbox adds no row for it either.
 - **The api renders, the lane checks.** The api holds the formats, the value
   names and the decision about what this person may see. The lane holds the
   credential. The lane accepts a closed list of block forms and tags, so a
   mistake in the renderer is a message not sent, never markup from data.
 - **Every send is a new decision.** The snapshot says which values the
   recipient's own evaluation found. Whether they may still see them is decided
-  and audited when the message is sent.
+  and audited when the message is sent. A personal or team alert is refused,
+  not shortened, when that decision is no or a newer catalog overtook it
+  ([team alerts](team_alerts.md)). A project alert then says only that it
+  fired, with a link to the metric and without the alert's name.
 - **The numbers are the alert's.** The message formats each value with the
   metric's own format and computes none. Its link opens the alert on the same
   period.
-- **An uncertain send is never repeated.** The same values do not queue a
-  first message again after a failure. A new value does. A failed extra email
-  uses up that day's email.
+- **An uncertain send is never repeated, an unsent one is.** The values of an
+  event the database released to the lane count as told, whatever the provider
+  answered. An event that ended before its release told nobody: the next check
+  queues its values again, and it uses up no day's email.
+- **The inbox decides what is new.** A first message needs a new inbox row, so a
+  person who adds a channel, leaves the digest or is upgraded to this queue
+  hears nothing twice.
+- **The two queues take turns.** Each child of the lane sends one thing and
+  picks at random which queue it asks first, so a long line of alerts holds up
+  no question or digest.
 - **At most 20 values are listed.** The rest is counted in one line. A name is
   cut at 120 characters and a payload at 24,000 bytes, below the sender's cap.
 
@@ -37,16 +49,22 @@ and it lists the values. Spec:
 
 - The first Slack message is not updated in place and not rewritten when its
   reader loses access. Both need `chat.update`, a new outbound operation with
-  its own security review. The tables and `alert_message_withdraw` already hold
-  what it needs.
+  its own security review. The tables already hold what it needs. The function
+  that withdraws a message comes with it.
 - A value back within its limit sends nothing.
 - A daily digest is still a count from the old queue, not a list of values.
 
 ## When the old queue goes
 
 `notification_delivery` goes when digests and question events are rendered by
-the api on the message queue. Until then both exist, and the lane takes from
-the message queue first.
+the api on the message queue. Until then both exist.
+
+## Rolling back
+
+An api from before this queue does not review it. A lane of this version then
+ends each waiting message as a failed send after eight seconds, and the older
+api does not send it again. Roll back the jobs image with the api, or expect
+the alerts waiting at that moment in the inbox only.
 
 ## Stops being right when
 

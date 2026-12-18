@@ -97,7 +97,9 @@ says how they are sent: named headers, Basic, a secret webhook URL or a
 body signature. `headers` are public and may hold `{send_id}`. A path may
 hold `{entity_key}`, and an action that sends a `DELETE` sets `confirm: true`.
 `alerts/<name>.yml` declares a metric threshold or period change and optional
-follow-up records. Run `mb check` after editing any of these files.
+follow-up records. A rule with `by` sends each person one email or Slack
+message per period that lists the values, not one per value.
+Run `mb check` after editing any of these files.
 Definitions change in git. These declarations do not execute writes.
 
 A record type on a metric period, such as the template's `records/budget.yml`,
