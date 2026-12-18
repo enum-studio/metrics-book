@@ -1555,7 +1555,7 @@ The SPA's and CLI's types come from that file.
 | Administrative connections and audit | `GET /admin/connections`, `DELETE /admin/connections/{id}`, `GET /admin/audit` |
 | Service accounts and keys | `GET /admin/service-accounts`, `POST /admin/service-accounts/{name}/keys`, `DELETE /admin/service-accounts/{name}/keys/{kid}`, `POST /admin/service-accounts/{name}/api-keys`, `DELETE /admin/service-accounts/{name}/api-keys/{id}` |
 | Operations evidence | `GET /ops/whoami`, `GET /ops/top`, `GET /ops/runs/{id}`, `GET /ops/queries`, `GET /ops/diff/{sha}`, `GET /ops/check`, `GET /ops/doctor`, `GET /ops/disk/{request_id}`, `GET /ops/usage`, `GET /ops/metrics` |
-| Operations requests and rollback state | `POST /ops/jobs/{job}`, `GET /ops/requests/{id}`, `GET /ops/rollback/current` |
+| Operations requests and rollback state | `POST /ops/jobs/{job}`, `GET /ops/requests/{id}`, `GET /ops/rollback/current`, `GET /ops/chain`, `POST /ops/chain` |
 | Syncs | `GET /sync`, `GET /sync/{name}`, `POST /sync/{name}/run`, `POST /sync/{name}/discard` |
 | Deployment review evidence | `GET /verify/review` |
 

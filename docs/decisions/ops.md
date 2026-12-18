@@ -16,10 +16,27 @@ They do not borrow credential-check connections.
 `mb verify` can tell a rollback from a forward publish.
 
 All queue requests require a person. Explain and disk need `ops/queue`;
-bench, rollback and manual restore-test need `ops/rollback`. Bearers also need
+bench, rollback and manual restore-test need `ops/rollback`; a run of the whole
+chain needs `ops/run`. Bearers also need
 the one-hour, nonrefreshable CLI `ops:write` grant. Browser sessions retain
 their origin and Cerbos checks. The runner independently schedules the monthly
 restore-test. Production agents remain read-only.
+
+A person whose role holds `ops/run` starts the whole chain (`ops_start_chain`,
+`docs/specs/2026-12-18-run-now.md`). The database is the authority: a guard
+refuses `api_rw` every direct insert into `job_request` but the seven jobs the API
+queues, and `request_chain`, owned by `chain_owner`, sets the job, its empty
+arguments and its trigger itself. It holds one transaction lock while it checks
+an open rollback, a served one and the day's limit, which the build worker wrote
+to `chain_limit` and the API may only read. It refuses a caller whose transaction
+is not read committed, and counts by the clock, so neither an old snapshot nor a
+transaction held open overnight gets past the limit. What the API reads first only
+words the refusal. The `chain_start` allowance is 5 an hour for a person, a constant: the
+day's limit is the one a project has a reason to change. Its first refusal in a
+window is audited and later ones are not, so a flood cannot grow the log. Who
+started a run is read from the audit's decision row, never from `requested_by`,
+which the jobs lane writes as it likes, and only for `admin/read_access`.
+This stops being right when a run needs arguments, or a source can load alone.
 
 HTTP 202 means accepted. `queued` and `running` are not completion.
 A passed request needs exactly one bounded, typed `ops/result` step with the

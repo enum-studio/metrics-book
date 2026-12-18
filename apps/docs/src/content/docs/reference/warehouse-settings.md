@@ -44,7 +44,7 @@ Set these under `warehouse.settings` in `stack.yml`. Secrets reach processes thr
 | `location` | Dataset location, such as `EU`. |
 | `reader_service_account` | Reader email that receives access to `marts`. Run datasets authorize the `marts` dataset's views. |
 | `max_bytes_billed_per_query` | Required positive signed 64-bit byte cap on wrapper queries and dbt queries. dlt queries are outside this cap. |
-| `max_chain_runs_per_day` | Required peak number of scheduled billable jobs per UTC day, from 1 to 1440. |
+| `max_chain_runs_per_day` | Required peak number of scheduled billable jobs per UTC day, from 1 to 1440. Runs started by hand get what the busiest scheduled day leaves free. |
 | `job_timeout_seconds` | Optional requested server job deadline and client timeout, from 1 to 3600 seconds. The default is 600. dbt receives the same execution timeout. Server deadline enforcement remains unproven until the real-account run. |
 | `threads` | Optional positive dbt thread count. |
 

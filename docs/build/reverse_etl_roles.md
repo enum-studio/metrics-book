@@ -4,6 +4,9 @@
 It also provisions NOLOGIN `sync_owner`, with only migrator allowed to assume
 it explicitly, without inheritance or membership administration. App migration
 0039 grants its required DML and transfers the sync security-definer functions.
+NOLOGIN `chain_owner` is provisioned under the same rules. App migration 0146
+gives it the few column rights `request_chain` needs and makes it that
+function's owner. Provision it before that migration, on every project.
 The worker identities receive CONNECT only. The script creates no tables,
 functions, worker or delivery path.
 Projects without syncs, connection actions or enabled notification channels need
@@ -62,7 +65,7 @@ Use the deployment's approved administrator connection if local socket access
 is unavailable. Keep credentials off command lines and out of saved output.
 Never rerun `01_roles_and_databases.sh` against an existing volume.
 Never grant CREATEROLE, superuser or any role membership to runtime roles.
-Migrator holds only the script's restricted sync_owner membership.
+Migrator holds only the script's restricted sync_owner and chain_owner memberships.
 
 Missing provisioning fails closed: authentication cannot use a missing role,
 and app GRANT statements naming it fail with SQLSTATE 42704.

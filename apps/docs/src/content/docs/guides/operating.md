@@ -51,10 +51,32 @@ Every queued job requires a person with Cerbos permission. CLI bearer writes add
 | `mb ops bench --scale 0.1 --json` | Isolated sample data only, no paid embeddings, finite scale greater than 0 and at most 10, with a 900-second wall cap. |
 | `mb ops restore-test latest --json` | An encrypted backup restored into the isolated test database. An explicit backup ID also works. |
 | `mb ops rollback --expect SERVED_RUN_ID --json` | Undo the explicitly named served run. The person chooses the expectation. |
+| `mb ops refresh --json` | Start a run of the whole chain now. [Start a run now](#start-a-run-now) |
 
-These commands support `--dry-run` and `--wait` (0-300 seconds, default 60). Acceptance is not completion. Inspect the returned request UUID with `mb ops request REQUEST_ID --watch --json`. Pending work exits 1 with `ops.pending`; inspection without `--watch` makes one read. After an uncertain submission, inspect the request and never automatically resubmit, even if it returns 404.
+These commands support `--dry-run` and `--wait` (0-300 seconds, default 60; `mb ops refresh` follows its run for up to 14400 and does not wait by default). Acceptance is not completion. Inspect the returned request UUID with `mb ops request REQUEST_ID --watch --json`. Pending work exits 1 with `ops.pending`; inspection without `--watch` makes one read. After an uncertain submission, inspect the request and never automatically resubmit, even if it returns 404.
 
 Rollback without `--expect` only reads the confirmed serving stamp and refuses; it queues nothing. With an expectation, the worker checks the warehouse under the build lock. A changed run refuses without switching. A person inspects the refusal's value and decides again. See the [rollback reference](/docs/reference/cli/commands/#rollback-with-an-explicit-expectation) before recovery.
+
+## Start a run now
+
+When last night's load did not run, or failed, a person starts the whole chain without a shell on the server:
+
+```bash
+mb login --scopes ops:write --url https://metrics.example.com
+mb ops refresh --url https://metrics.example.com --json
+mb ops refresh-status --url https://metrics.example.com --json
+```
+
+It loads every source, rebuilds the models and publishes the reports, as a scheduled run does. Publishing checks the alert rules, which can send alerts, and starts the syncs that follow a publish, which send rows to outside systems. The answer counts both.
+
+- The shipped policy lets an admin start a run. An existing project gets that rule with `mb access policies sync`. A project can give `run` to another role in `access/policies/ops.yaml`; that role needs `read` there too.
+- One run is pending or running at a time. Another is refused with the open run's request id.
+- If a planned run would fall inside the usual duration of a run, or a rollback is being served, the command refuses and prints the exact command that confirms it. Nothing is sent until then. An open rollback refuses.
+- A person may ask 5 times an hour. Everyone together may start `manual_runs_per_day` runs in one UTC day: 10 by default, 0 to 100 in `stack.yml`, and 0 turns it off. On BigQuery and Snowflake, `max_chain_runs_per_day` can allow fewer. A chain started with `mbr run chain` on the host counts toward the day, and is not refused by it.
+- Each start spends the one-hour grant, unless the API definitely refused. After `ops.write_uncertain`, read `mb ops refresh-status` and do not start another.
+- If a runner dies, its run reads `stopped`. The build worker closes it within about a minute, and a new run can start.
+
+The schedule does not change; it stays in git. A selection, `full_refresh` or `skip_load` stays an operator's `mbr run chain --args` on the host.
 
 ## Build only what changed
 
@@ -185,6 +207,12 @@ Run `mb fmt --json` to generate `.metrics_book/stack/monitoring/rules.yml` from 
 The monitoring profile ships VictoriaMetrics, vmalert, Alertmanager, Gatus, node_exporter and postgres_exporter. VictoriaMetrics keeps 31 days of samples. vmalert evaluates generated budget rules and disk projections. Alertmanager sends through native receivers configured by the operator. Gatus checks the public API health projection and scheduled job heartbeats. The runner pushes job duration, last-success time and exit code.
 
 No monitoring port is public. Usage reads reach the fixed internal monitoring services through the API with ops/read permission. Missing monitoring refuses instead of inventing zeros. **Admin > Ops** gives each cause one row: "Needs attention" for a fault, "Not set up" for a part this server never had, with the checks that could not run named in it. A check that did not run never counts as passed. After a deploy, the checks that wait for the new version's first jobs share one row under "In progress", with the job that is queued or running and since when. The row becomes a warning when a job fails, when its runner is gone, when it runs for 6 hours, or when no job starts within 5 minutes. It goes away once a chain or transform has passed on the version. The slowest steps and queries there cover the latest passed run. The selected profile has no cAdvisor or container-mounted Docker socket. A trusted host timer supplies bounded inventory, image sizes, service labels, start times, CPU and memory through node_exporter textfiles. Stale inventory over 120 seconds fails; container restarts alert over a 15-minute window. Installing the trusted host collector (`host_metrics.service` and `host_metrics.timer`) and proving CPU and memory collection on Linux are operator work. An external uptime check is required because the VM cannot report its own death.
+
+`metrics_book_job_deadline_missed` alerts when a scheduled job did not run on
+time. It watches the schedule, not the data, so it counts only runs the schedule
+started. A run started by hand that passes leaves the alert firing until the next
+scheduled run. A run started by hand that takes a planned run's place can raise it
+although the data is fresh: check **Data sources** for the last good load.
 
 `metrics_book_anfra_process_down` alerts when one of several anfra processes
 has not answered for two minutes. Pages still load from the others, only

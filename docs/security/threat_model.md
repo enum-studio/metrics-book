@@ -3498,6 +3498,44 @@ a repeated name, a slow and a stopped Cerbos
 byte equality (`apps/api/src/services/query.test.ts`), the AML reader's
 refused escapes (`apps/cli/tests/semantic_rules/test_aml.py`).
 
+#### Start a run now: who may ask, 18 December 2026
+
+A person whose role holds `ops/run` starts the whole chain through
+`POST /api/v1/ops/chain` (`docs/specs/2026-12-18-run-now.md`). It costs money and
+time, replaces what every reader sees, and can set off alerts and syncs.
+
+- A caller who is not a person is refused in code before Cerbos is asked, and
+  again by the shipped policy. A person without `run` is refused by Cerbos, and a
+  bearer without `ops:write` by the scope check. A project that has not synced
+  its policies denies everyone.
+- A cross-site request meets the origin checks of the other ops writes.
+  Impersonation can never start a run, and `can_start_run` is false during it.
+- A body field the contract does not name, and any query string, are refused,
+  never ignored. `request_chain` sets the arguments whatever the API passes.
+- The decision row is written before the insert and holds the id the request will
+  have. Without it nothing is inserted. The first attempt over a person's
+  allowance in a window writes one row and later ones write none, so a flood
+  cannot grow the log. A malformed request is refused before both.
+- "Started by" comes from the audit's allowed decision row, never from
+  `requested_by`, which the jobs lane writes as it likes. Only a caller with
+  `admin/read_access` gets the name.
+- Cost: one chain open at a time, 5 attempts an hour for a person, and the day's
+  limit for everyone, which a warehouse's `max_chain_runs_per_day` can lower.
+- Effects outside the stack: nobody gains a right to send. Each sync is still
+  decided through Cerbos and its own grants. The answers count the alert rules
+  and syncs, so the person knows before they confirm.
+- Undoing a rollback: refused while one is open, and confirmed by run id while
+  one is served.
+
+Residual: `ops-write.json` is readable by any process that runs as that user. The
+CLI spends its copy at each start, but the server does not revoke the token. A
+process that copied it first can start runs for at most an hour, within both
+limits, and the audit shows each one under that person.
+
+Tests: `apps/api/src/ops/chain-routes_security_test.ts`,
+`apps/api/src/services/source-starters_security_test.ts`,
+`apps/cli/tests/ops/ops_refresh_security_test.py`.
+
 ### B3: the api and anfra (`query`)
 
 Martin approved one rule 12 exception on 4 November 2026.
@@ -6072,8 +6110,8 @@ DuckDB external access is not a sandbox against a malicious catalog.
   files. Only fixed errors return. Native isolation limits the old parser
   exposure; statement classification alone is not a filesystem boundary.
 - The api never calls into the jobs container. It asks for a job by
-  inserting into `job_request`, which `api_rw` may insert and select but
-  never update. API inserts name only id, job, args, trigger and requested_by;
+  inserting into `job_request`, which `api_rw` may insert, for seven listed
+  jobs, and select but never update. A chain goes through `request_chain`. API inserts name only id, job, args, trigger and requested_by;
   they cannot assert requested_at, taken_at, run_id or completed_at. Taken
   requests require a linked run. `jobs_rw` updates only `taken_at` and `run_id`
   on `job_request`. Neither writer can assert the migration-only `legacy_closed`
@@ -6419,6 +6457,37 @@ Tests: `apps/api/src/db/grants_security_test.ts`,
 `stack/runner/tests/warehouses/benchmark_environment_security_test.py`,
 `apps/api/src/services/ops-work_security_test.ts` and
 `stack/runner/tests/jobs/test_ops_artifacts.py`.
+
+#### Start a run now: what the api can insert, 18 December 2026
+
+- A `BEFORE INSERT` trigger on `job_request` refuses `api_rw` every job but
+  `ops_explain`, `ops_disk`, `bench`, `rollback`, `restore_test`,
+  `model_profiles` and `page_exports`. A bare `chain`, `load` or `publish`, and
+  any job added later, needs a migration that lists it. `sync` keeps its own
+  function.
+- The one way to a chain is `request_chain`, owned by the NOLOGIN role
+  `chain_owner`. It takes no arguments for the run. Under one transaction lock it
+  checks an open rollback, a served rollback and the day's limit, then inserts.
+  It refuses a transaction that is not read committed and stamps the request by
+  the clock, so an old snapshot or an old transaction cannot pass the limit.
+- `jobs_rw` writes the limit to `chain_limit` from the project's `stack.yml`, and
+  `api_rw` only reads it. Without a row the function refuses.
+- So a compromised api can start plain chains up to the day's limit and write a
+  false person id to `requested_by`, which no screen trusts as a name. It cannot
+  add arguments, pass the limit or change it.
+- Lane isolation does not change. The build worker takes the row and runs it as
+  it runs a scheduled chain. No container, network or secret was added.
+- The idle build worker closes the run of a dead runner once a minute. The api
+  gets no update right on `run`. It reads `pg_locks` to say `stopped` and takes no
+  lock.
+
+Residual: a rollback asked for after a chain started waits or is taken first, and
+that chain then publishes after it. Scheduled chains have the same order.
+
+Tests: `apps/api/src/db/request-chain_security_test.ts`,
+`apps/api/src/db/grants_security_test.ts`,
+`apps/api/src/db/sync-roles_security_test.ts` and
+`stack/runner/tests/test_manual_runs.py`.
 
 #### Approved sync lane isolation, not enabled
 
