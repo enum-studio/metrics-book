@@ -123,7 +123,8 @@ begin
   select c.datasets into check_datasets from public.alert_check c
     where c.id=check_id and c.status='pending' and c.personal_rule_id is null and c.team_rule_id is null;
   if not found then raise insufficient_privilege; end if;
-  if channel_name is null or target_period is null or rule_name is null or jsonb_typeof(current_state) is distinct from 'object' then
+  if channel_name is null or channel_name !~ '^[a-z][a-z0-9_]{0,39}$' or rule_name is null or rule_name !~ '^[a-z][a-z0-9_]{0,249}$'
+    or target_period is null or jsonb_typeof(current_state) is distinct from 'object' then
     raise exception 'alert channel arguments do not fit' using errcode='22023';
   end if;
   -- A channel's state always shows its values and never a value behind a policy tag.

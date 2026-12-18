@@ -195,7 +195,7 @@ it("posts the numbers a viewer may see, decided again at the send and audited as
   );
 });
 
-it("renders only what is new for a thread, and drops an event a publication overtook without a word", async () => {
+it("renders only what is new for a thread, and drops an event a newer catalog overtook and tells the admins", async () => {
   const admin = await identity(["admin"]);
   await check(open);
   const first = await claim();

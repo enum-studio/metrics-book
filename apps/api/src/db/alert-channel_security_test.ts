@@ -418,7 +418,7 @@ it("refuses a metric outside the check, a personal alert's name form and a refer
     queue(["DK"], { metric: "finance.margin" }),
   ).rejects.toMatchObject({ code: "42501" });
   await expect(queue(["DK"], {}, "Not A Name")).rejects.toMatchObject({
-    code: "23514",
+    code: "22023",
   });
   await queue(["DK"]);
   await send("ok", { channel: "D0123ABCD", ts: POSTED.ts });

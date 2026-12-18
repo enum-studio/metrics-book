@@ -8018,12 +8018,15 @@ Daily digests and question events stay on the queue above.
   and the post.
 - When a channel gets nothing it should have had, every admin gets an inbox
   notice with the alert, the channel and a reason from a closed list. A message
-  that a newer catalog overtook is told too. Three cases have none: Slack turned
-  off in `stack.yml` before the check, a metric that could not be read during the
-  check, which fails the check, and a message with no new value left. The notice
-  holds no value, no group and none of Slack's text. One about a message that was refused or failed at the
-  send also tells the admin that a limit was passed. It is listed and counted
-  only while its reader holds the role `admin`.
+  that a newer catalog overtook is told too. These have none: Slack turned off in
+  `stack.yml`, before the check or while a message waits; a metric that could not
+  be read during the check, which fails the check; a message with no new value
+  left; a value found while an earlier message is being sent, which the next check
+  of the same period says; and a new value of an alert with more than 500 over its
+  limit, once the channel was told some. The notice holds no value, no group and
+  none of Slack's text. One about a message that was not decided, refused or
+  failed, at the check or the send, also tells the admin that a limit was passed.
+  It is listed and counted only while its reader holds the role `admin`.
 - The rendered text exists only while its send is under way. A constraint allows
   it on a sending event alone, and whatever ends the event clears it. The values
   a message showed stay on the message, so that later checks can compare with
