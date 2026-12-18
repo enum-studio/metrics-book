@@ -447,8 +447,9 @@ it("says that a linked alert's follow-ups could not be read", async () => {
   const traffic = answering((request) =>
     new URL(request.url).pathname === "/api/v1/me/notifications"
       ? Response.json(
+          // Refused outright: a 503 would be retried for seconds first.
           { error: "unavailable", message: "The inbox cannot be read now." },
-          { status: 503 },
+          { status: 403 },
         )
       : undefined,
   );
@@ -459,14 +460,11 @@ it("says that a linked alert's follow-ups could not be read", async () => {
   act(() => {
     button(MINE.label).click();
   });
-  await vi.waitFor(
-    () => {
-      expect(document.querySelector("dialog[open]")?.textContent).toContain(
-        "The inbox cannot be read now.",
-      );
-    },
-    { timeout: 5_000 },
-  );
+  await vi.waitFor(() => {
+    expect(document.querySelector("dialog[open]")?.textContent).toContain(
+      "The inbox cannot be read now.",
+    );
+  });
   traffic.done();
 });
 
