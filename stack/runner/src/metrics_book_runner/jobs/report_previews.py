@@ -496,6 +496,27 @@ def query_failure_code(status: int, error: str | None = None) -> str:
     return "preview_query_failed"
 
 
+# The filters that open rows of a table, and the refusals a part read of them may
+# get and still leave the file whole: the page writes why under the row
+# (partsRefused in apps/web/src/pages/blocks/table/data.ts, which a test keeps
+# equal). Each says what this reader may not see. A limit, an outage, an ended
+# sign-in or a query that did not run is none of them and fails the render.
+OPEN_ROWS_FILTER = re.compile(r"table\.[0-9]+\.[0-9]+\.open(?:all)?")
+PART_REFUSALS = frozenset(
+    {
+        "masked_field_denied",
+        "masked_field_use",
+        "policy_tags.lineage_untagged",
+        "row_scoped_expression",
+        "row_scoped_passthrough",
+    }
+)
+
+
+def opens_rows(filters: dict[str, object] | None) -> bool:
+    return any(OPEN_ROWS_FILTER.fullmatch(name) for name in filters or {})
+
+
 def api_error(body: bytes) -> str | None:
     # A proxy in front of the API can answer with a body that is not JSON, and
     # a hostile one with JSON nested past the parser's recursion limit.
@@ -1057,8 +1078,12 @@ class BrowserRequests:
         alert_rules: tuple[str, ...] | None = None,
         page: str = "",
         public: str = "",
+        opens_rows: bool = False,
     ) -> None:
         self.kind = kind
+        # The export was asked with rows of a table open, so the page sends
+        # their part reads. Said by the job's filters, never by the page.
+        self.opens_rows = kind == "page" and opens_rows
         # The sign-in page, and a report or page preview, is opened at
         # PUBLIC_BASE_URL, the origin its content policy names, and every
         # request to exactly that origin is read from the api at the same
@@ -1361,14 +1386,20 @@ class BrowserRequests:
                 return
             if path == "/api/v1/query" and response.status >= 400:
                 error = api_error(response.body())
-                self.fail(
-                    query_failure_code(response.status, error),
-                    request.method,
-                    path,
-                    "answer",
-                    response.status,
-                    error,
-                )
+                # The page's own marker must still say that it drew the refusal.
+                if not (
+                    self.opens_rows
+                    and response.status == 403
+                    and error in PART_REFUSALS
+                ):
+                    self.fail(
+                        query_failure_code(response.status, error),
+                        request.method,
+                        path,
+                        "answer",
+                        response.status,
+                        error,
+                    )
             elif path == "/api/v1/query" and response.status == 200:
                 self.result_ids.add(response.json()["result_id"])
             if path == "/api/v1/alerts" and 200 <= response.status < 300:
@@ -1752,7 +1783,15 @@ def render_page(
     pending: list[tuple[str, object]] = []
     try:
         policy = BrowserRequests(
-            api, token, assets, datasets, kind, alert_rules, page=path, public=public
+            api,
+            token,
+            assets,
+            datasets,
+            kind,
+            alert_rules,
+            page=path,
+            public=public,
+            opens_rows=opens_rows(filters),
         )
 
         def guard(route: Route) -> None:

@@ -57,6 +57,7 @@ async function read(
     again = () => ({ records: ROWS }),
     as = principal,
     page = {},
+    rows: first = ROWS,
   }: {
     inputs?: Record<string, unknown>;
     parts?: () => Answered;
@@ -64,6 +65,7 @@ async function read(
     again?: () => Answered;
     as?: Principal;
     page?: Partial<PageAnswer>;
+    rows?: unknown[][];
   } = {},
 ) {
   const asked: { as: Principal; input: QueryInput; requestId?: string }[] = [];
@@ -94,7 +96,7 @@ async function read(
           ? parts()
           : rows > 1
             ? again()
-            : { records: ROWS };
+            : { records: first };
         const measures = ["net_sales", "customers"].filter((name) =>
           input.aql.includes(`${name}: `),
         );
@@ -235,11 +237,20 @@ describe("the open rows of an export", () => {
     expect(text).toContain("1 open row is not among the rows shown.");
   });
 
-  it("asks as the reader, under the page's filters and the export's request", async () => {
-    const { asked } = await read({ "table.0.0.openall": "1" });
+  it.each([
+    ["a person", principal],
+    [
+      "the public demo",
+      { ...principal, kind: "anonymous" as const, id: "anonymous" },
+    ],
+  ])("asks as %s, under the page's filters", async (_name, as) => {
+    const { asked } = await read({ "table.0.0.openall": "1" }, { as });
+    expect(partReads(asked)).toHaveLength(1);
     for (const query of asked) {
-      expect(query.as).toBe(principal);
-      expect(query.requestId).toBe("export-request");
+      expect(query.as).toBe(as);
+      // The demo's queries carry the export's request, which its caps count by.
+      if (as.kind === "anonymous")
+        expect(query.requestId).toBe("export-request");
       // No key a caller sent is in a query: it only chooses what is drawn.
       expect(query.input.aql).not.toMatch(/Footwear|Bags/u);
       expect(query.input.input).toEqual(asked[0]?.input.input);
@@ -296,13 +307,74 @@ describe("the open rows of an export", () => {
     expect(text).not.toMatch(/Sneakers|overlap|add up|parts\.csv/u);
   });
 
-  it("fails the block on an outage instead of writing a table without its parts", async () => {
+  it.each([
+    ["an outage", 503 as const, "unavailable" as const, principal],
+    ["a rate limit", 429 as const, "rate_limited" as const, principal],
+    [
+      "an answer over its limit",
+      400 as const,
+      "answer_too_large" as const,
+      principal,
+    ],
+    [
+      "a cap of the public demo",
+      400 as const,
+      "demo_result_too_large" as const,
+      { ...principal, kind: "anonymous" as const, id: "anonymous" },
+    ],
+  ])("ends the export on %s", async (_name, status, code, as) => {
+    await expect(
+      read(OPEN, {
+        as,
+        parts: () => {
+          throw new ServiceError(status, code, "Try again.");
+        },
+      }),
+    ).rejects.toMatchObject({ status, code });
+  });
+
+  it("reads no part for an open row the table does not show", async () => {
+    const { text, asked } = await read({ "table.0.0.open": "Hats" });
+    expect(partReads(asked)).toEqual([]);
+    expect(text).toContain("1 open row is not among the rows shown.");
+    expect(text).not.toContain("parts.csv");
+  });
+
+  it("shows the rows the screen shows, the largest first, where more are read than shown", async () => {
+    const rows = Array.from({ length: 60 }, (_, index) => [
+      `Row ${String(index)}`,
+      index,
+      1,
+    ]);
+    const { text, asked } = await read(
+      { "table.0.0.open": "Row 59" },
+      { rows, parts: () => ({ records: [["Row 59", "Part", 59, 1]] }) },
+    );
+    const lines = text.split("\n").filter((line) => line.startsWith("| Row"));
+    expect(lines.slice(0, 3)).toEqual([
+      "| Row 59 |  | 59 | 1 |",
+      "| Row 59 | Part | 59 | 1 |",
+      "| Row 58 |  | 58 | 1 |",
+    ]);
+    expect(partReads(asked)).toHaveLength(1);
+    // With every row closed the warehouse puts them in the same order.
+    const closed = await read({}, { rows });
+    expect(closed.asked[0]?.input.aql).toMatch(/sorts \{ \w+ desc \}/u);
+  });
+
+  it("shows the first 50 parts and says how many more there are", async () => {
     const { text } = await read(OPEN, {
-      parts: () => {
-        throw new ServiceError(503, "unavailable", "Try again.");
-      },
-    }).catch((error: unknown) => ({ text: String(error) }));
-    expect(text).not.toContain("| Footwear |");
+      parts: () => ({
+        records: Array.from({ length: 53 }, (_, index) => [
+          "Footwear",
+          `Part ${String(index)}`,
+          index,
+          1,
+        ]),
+      }),
+    });
+    expect(text.match(/^\| Footwear \| Part/gmu)).toHaveLength(50);
+    expect(text).toMatch(/> Footwear: .*\b3\b/u);
   });
 
   it.each([
@@ -320,10 +392,21 @@ describe("the open rows of an export", () => {
 
   it("lets no value of the data write Markdown of its own in a sentence", async () => {
     const name = "[x](https://evil.example)";
-    const { text } = await read(OPEN, {
-      parts: () => ({ records: [["Footwear", name, 30, 12]] }),
-    });
-    const quoted = text.split("\n").filter((line) => line.startsWith(">"));
-    expect(quoted.join("\n")).not.toContain("evil.example");
+    const { text } = await read(
+      { "table.0.0.open": name },
+      {
+        rows: [[name, 30, 12]],
+        parts: () => ({
+          records: [
+            [name, "Boots", 20, 9],
+            [name, name, 10, 6],
+          ],
+        }),
+      },
+    );
+    const quoted = text.split("\n").filter((line) => line.startsWith("> "));
+    expect(quoted.join("\n")).toContain("overlap in customers");
+    expect(text).toContain("evil.example");
+    expect(text).not.toContain(name);
   });
 });

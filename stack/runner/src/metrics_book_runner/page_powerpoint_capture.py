@@ -83,7 +83,9 @@ CAPTURE_PAGE = """([titleAt, sectionsAt, blocksAt, anyBlock]) => {
             index, visible: visible(block),
             kind: block.getAttribute('data-block'), box: box(block),
             cells: cells(block), tiles: tiles(block),
-            opened: block.querySelector('tr.data-part') !== null,
+            opened: block.querySelector(
+              'tr.data-part, tr.data-note:not(:has([data-parts-left]))') !== null,
+            closing: block.querySelector('table tr [data-parts-left]') !== null,
             title: text(block.querySelector(
               '[data-kpi-title], [data-table-dates]')),
             more_rows: Array.from(block.querySelectorAll('button'))
@@ -123,6 +125,8 @@ class Block:
     csv: str = ""
     # Rows of the table stand open, so their parts come on top of its rows.
     opened: bool = False
+    # The last line says which parts the file leaves out. It is no row.
+    closing: bool = False
 
 
 @dataclass(frozen=True)
@@ -187,6 +191,7 @@ def capture_page(page: Page) -> RenderedPage:
                     more_rows=block["more_rows"],
                     csv=block["csv"],
                     opened=block["opened"],
+                    closing=block["closing"],
                 )
             )
         sections.append(Section(section["title"], tuple(blocks)))

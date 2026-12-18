@@ -11629,7 +11629,16 @@ reviewed definition and filters; a malformed window falls back to the page
 range. A reader may ask for a trend by another step (`trend.net_sales.grain` in
 the filters). An export refuses a step `trendSteps` does not offer, and a name
 no trend has. It stores the filters under the names its renderer gives the
-trends, and the render bearer's read must equal them. A step moves a window's
+trends, and the render bearer's read must equal them. The keys of a table's open
+rows (`table.0.1.open`, `openall`, `closed`) are refused for a place without a
+table that folds out, dropped for a table the renderer does not show, and stored
+under the place it gives the table otherwise. They add no dataset, date or
+filter to the grant: the parts are read under the table's own. The renderer
+fails on any refused query with one exception. Where the job's filters open a
+row, a 403 of `PART_REFUSALS` (a mask, a locked column, a row rule) is left to
+the page, and the file is finished only if the page's settled marker says that it
+drew the refusal. Every other status and code fails the render, an ended
+sign-in, a limit and an undeclared dataset among them. A step moves a window's
 first day back at most to the start of the week, month, quarter or
 year that holds it. Where the trend compares, its comparison becomes the one
 of its step: a month, quarter or year step, and any step of a month trend,

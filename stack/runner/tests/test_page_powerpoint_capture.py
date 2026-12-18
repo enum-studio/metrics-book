@@ -74,6 +74,15 @@ def test_capture_reads_visible_blocks_native_cells_and_2x_images() -> None:
             opened = capture_page(page).sections[0].blocks[0]
             assert opened.opened
             assert opened.cells[-1] == ("    Aarhus", "4.10")
+            assert not opened.closing
+            page.locator("tr.data-part").evaluate(
+                'row => row.outerHTML = \'<tr class="data-note">'
+                '<td colspan="3" data-parts-left>Parts are not shown.</td></tr>\''
+            )
+            closed = capture_page(page).sections[0].blocks[0]
+            assert closed.closing
+            assert not closed.opened
+            assert closed.cells[-1] == ("Parts are not shown.",)
             # Capturing an empty/failure tile retains its visible state as an image.
             page.locator('[data-block="kpi_tiles"]').evaluate(
                 "block => block.innerHTML = '<div data-kpi-tile>No value</div>'"

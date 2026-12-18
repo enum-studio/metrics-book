@@ -125,6 +125,24 @@ def test_a_table_with_open_rows_is_cut_and_says_so() -> None:
     assert table.cell(200, 0).is_merge_origin
 
 
+def test_a_full_table_keeps_the_line_about_its_closed_rows() -> None:
+    look = Look("Arial", "Arial", "112233", "FFFFFF", "0000FF")
+    rows = (("Category", "Sales"), *((f"Row {n}", "1") for n in range(200)))
+    said = ("Parts by city are not shown.",)
+    for cells, opened, lines in (
+        ((*rows, said), False, 202),
+        ((*rows, *rows[1:], said), True, 202),
+    ):
+        block = Block("table", (0, 0, 400, 500), cells, opened=opened, closing=True)
+        page = RenderedPage("Sales", look, (Section("Sales", (block,)),))
+        deck = Presentation(
+            BytesIO(export.powerpoint(page, {}, exported_on=date(2026, 11, 25)))
+        )
+        table = next(shape.table for shape in deck.slides[1].shapes if shape.has_table)
+        assert len(table.rows) == lines
+        assert table.cell(lines - 1, 0).text == said[0]
+
+
 def test_title_uses_resolved_default_filters_from_the_rendered_page() -> None:
     page = RenderedPage(
         "Sales",

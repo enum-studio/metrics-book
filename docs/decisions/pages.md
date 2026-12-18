@@ -1230,8 +1230,9 @@ in one query.
   without parts. A key that names no table that opens is refused rather than
   ignored, as for a split: the caller would take the closed rows for open ones.
 - **A refused part read stands under its row in a file too.** The rest of the
-  page is right, so the export goes on. A read that fails without a reason to
-  give still fails the export.
+  page is right, so the export goes on. Only a refusal of access to the parts
+  counts: a mask, a locked column or a row rule. A limit, an outage or an ended
+  sign-in still fails the export, since the file would then be unfinished.
 - **The CSV with parts is written by the browser,** from the rows and parts it
   already holds. `level` says which lines may be added up, since a CSV has no
   place for a sentence. With every row closed the server's file is unchanged.

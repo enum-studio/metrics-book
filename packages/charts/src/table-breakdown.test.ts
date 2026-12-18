@@ -216,6 +216,23 @@ describe("the open rows in an address", () => {
       offeredOpenRows([{ blocks: [{ table: {} }, { table: inputs }] }], search),
     ).toEqual({ "table.0.1.open": ["DK"] });
   });
+
+  it("go to an export as the screen reads them, at most as many as a filter holds", () => {
+    const offered = (search: Record<string, unknown>) =>
+      offeredOpenRows([{ blocks: [{ table: inputs }] }], search);
+    expect(offered({ "table.0.0.openall": "true" })).toEqual({});
+    expect(
+      offered({
+        "table.0.0.openall": 1,
+        "table.0.0.open": "SE",
+        "table.0.0.closed": ["DK"],
+      }),
+    ).toEqual({ "table.0.0.openall": ["1"], "table.0.0.closed": ["DK"] });
+    const many = Array.from({ length: 120 }, (_, index) => `k${String(index)}`);
+    expect(offered({ "table.0.0.open": many })).toEqual({
+      "table.0.0.open": many.slice(20),
+    });
+  });
 });
 
 it("says in a file which parts it leaves out, and nothing where it leaves out none", () => {

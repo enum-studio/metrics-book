@@ -946,7 +946,7 @@ function SplitTable({
         ? undefined
         : [{ note: partsState, kind: "state" }];
     if (folded.data === undefined || folded.data.cut) return undefined;
-    const { parts, gaps, type, moved } = folded.data;
+    const { parts, gaps, type } = folded.data;
     const own = parts.get(partsKey(row, key)) ?? [];
     // The last parts beside a newer row: no difference of the two is real.
     const missed = folded.isPlaceholderData
@@ -1011,10 +1011,6 @@ function SplitTable({
         note: gapText(row, gap),
         kind: "gap" as const,
       })),
-      // The screen reads the page again; a file cannot, so it says so.
-      ...(moved === true && preview !== undefined
-        ? [{ note: partsText.moved(), kind: "state" as const }]
-        : []),
     ];
   };
   /** A part's number in one column; its name stands in the first. */
@@ -1113,7 +1109,7 @@ function SplitTable({
               : undefined,
         };
   // Nobody opens a row on paper, so a file says which parts it leaves out.
-  const leftOut =
+  const said =
     breakdown === undefined || (preview === undefined && print === null && !pdf)
       ? undefined
       : partsText.left(partWords, {
@@ -1125,6 +1121,16 @@ function SplitTable({
                 (name) => !shown.some((row) => text(row[key]) === name),
               ).length,
         });
+  // The screen reads the page again after a publish; a file cannot, so it says so.
+  const leftOut =
+    [
+      preview !== undefined && readParts?.moved === true && shown.some(isOpen)
+        ? partsText.moved()
+        : undefined,
+      said,
+    ]
+      .filter((line) => line !== undefined)
+      .join(" ") || undefined;
   const loadingRecords = records.some((record) => record.isLoading);
   if (print !== null || pdf) {
     // A statement can omit a section with no values. An ordinary PDF keeps

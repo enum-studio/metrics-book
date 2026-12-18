@@ -1005,6 +1005,24 @@ export const partsFailure = (error: Error) =>
       : error.message
     : undefined;
 
+/**
+ * The refusals a file can hold: each says what this reader may not see. A limit
+ * or an ended sign-in is said on the screen and fails a file. The renderer
+ * allows the same codes (PART_REFUSALS in report_previews.py).
+ */
+const PART_REFUSALS: readonly string[] = [
+  "masked_field_denied",
+  "masked_field_use",
+  "policy_tags.lineage_untagged",
+  "row_scoped_expression",
+  "row_scoped_passthrough",
+];
+const partsRefused = (error: Error) =>
+  error instanceof TableJoinError ||
+  (error instanceof ApiError &&
+    error.status === 403 &&
+    PART_REFUSALS.includes(error.kind));
+
 /** What every row of a table folds out into, or that one read cannot hold it. */
 export type TableBreakdownAnswer =
   | { cut: true }
@@ -1038,7 +1056,7 @@ export const tableBreakdownQuery = (
   queryOptions<TableBreakdownAnswer>({
     queryKey: [...table.queryKey, "breakdown", filters.comparison],
     // A refusal stands under its row, so a file with one is still whole.
-    meta: { says: (error: Error) => partsFailure(error) !== undefined },
+    meta: { says: partsRefused },
     staleTime: Number.POSITIVE_INFINITY,
     retry: false,
     placeholderData: (previous, previousQuery) => {

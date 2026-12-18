@@ -176,9 +176,10 @@ def _block(
         _text(slide, block.title, (x, y, width, strip), look, 11)
         y, height = y + strip, height - strip
     if block.kind == "table" and block.cells:
-        cells = block.cells
+        closing = block.cells[-1:] if block.closing else ()
+        cells = block.cells[: len(block.cells) - len(closing)]
         if len(cells) > MAX_TABLE_ROWS:
-            # A table's own rows never pass the bound; the parts of open rows can.
+            # A table's own rows never pass the bound; what open rows add can.
             if not block.opened:
                 raise ValueError("too_large")
             left = len(cells) - MAX_TABLE_ROWS + 1
@@ -186,6 +187,7 @@ def _block(
                 *cells[: MAX_TABLE_ROWS - 1],
                 (f"{left} more lines do not fit on this slide.",),
             )
+        cells = (*cells, *closing)
         columns = max(len(row) for row in cells)
         table = slide.shapes.add_table(
             len(cells),

@@ -68,23 +68,34 @@ export function openRowsOf(prefix: string, search: Inputs): OpenRows {
 export const rowIsOpen = ({ all, named }: OpenRows, key: string): boolean =>
   named.includes(key) !== all;
 
-/** The filters that open the same rows in an export: only of a table, at the split it shows, whose rows fold out. */
+/** The most values one filter of an export holds. */
+const FILTER_VALUES = 100;
+
+/**
+ * The filters that open the same rows in an export: only of a table, at the
+ * split it shows, whose rows fold out. Over the values a filter holds, the rows
+ * opened last stay, and the file says how many are closed.
+ */
 export const offeredOpenRows = (
   sections: readonly { blocks: readonly Inputs[] }[],
   search: Inputs,
 ): FilterSearch =>
   Object.fromEntries(
-    Object.entries(search).flatMap(([key, value]) => {
-      const [section = -1, block = -1] = (openRowsPlace(key) ?? "")
-        .split(".")
-        .map(Number);
+    [...new Set(Object.keys(search).map(openRowsPlace))].flatMap((place) => {
+      if (place === undefined) return [];
+      const [section = -1, block = -1] = place.split(".").map(Number);
       const table = sections[section]?.blocks[block]?.table as
         Inputs | undefined;
-      const values = [value].flat().map(String);
-      return openRowsPlace(key) === undefined ||
-        tableBreakdown(table ?? {}) === undefined
-        ? []
-        : [[key, values] as const];
+      if (tableBreakdown(table ?? {}) === undefined) return [];
+      const prefix = openRowsPrefix(place);
+      const { all, named } = openRowsOf(prefix, search);
+      const keys = named.slice(-FILTER_VALUES);
+      return [
+        ...(all ? [[`${prefix}openall`, ["1"]] as const] : []),
+        ...(keys.length > 0
+          ? [[`${prefix}${all ? "closed" : "open"}`, keys] as const]
+          : []),
+      ];
     }),
   );
 

@@ -267,15 +267,16 @@ shows them to whoever gets it.
   opens them.
 - **CSV:** the same rows, with a `level` column only when a row is open: `parent`,
   `closed`, `part`, `overlapping_part` or `total`. It holds every part, not 50.
-- **PDF, PowerPoint and PNG:** as the screen shows the rows, with a last line
-  that says which parts are not shown.
+- **PDF and PowerPoint:** as the screen shows the rows, with a last line that
+  says which parts are not shown. A stored picture of a page shows them closed.
   `mb page export --filter table.0.1.open=Footwear` opens one, in the second block
   of the first section.
 - **A key for a table that does not open** is refused with
   `pages.open_not_offered`. A key for a row the table does not show is no
   refusal, since rows change with the period: the export says how many are
   missing.
-- **A refused part read** stands in the place of the parts, and the export goes on.
+- **A refused part read** (a mask, a locked column or a row rule) stands in the
+  place of the parts, and the export goes on. A limit or an outage fails it.
 - **A publish between the rows and the parts** is said in the file, which cannot
   read itself again.
 
@@ -312,7 +313,7 @@ extra query and no extra address key.
    for a masked row, a masked part, a row rule, a withheld metric, the audit row
    and a cut read.
 2. **The screen,** with its address keys, states and sentences.
-3. **The exports:** Markdown, `get_page`, CSV, PDF, PowerPoint and PNG.
+3. **The exports:** Markdown, `get_page`, CSV, PDF and PowerPoint.
 
 Each slice gets a security review. The screen ends with shots through the real api
 at 1280 and 375 in both themes.

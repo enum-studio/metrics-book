@@ -143,6 +143,14 @@ it("writes a refusal into the file, and fails a file whose parts did not come", 
   });
   const broken = await draw("pdf", { "table.0.0.openall": "1" });
   expect(pageSettled(broken)).toBe("failed");
+  // A limit is said on the screen, but a file is not finished with it.
+  act(() => root?.unmount());
+  served.answer = () => ({
+    status: 400,
+    body: { error: "answer_too_large", message: "Too large." },
+  });
+  const limited = await draw("pdf", { "table.0.0.openall": "1" });
+  expect(pageSettled(limited)).toBe("failed");
 });
 
 it("says in a file that the data was published again while it was read", async () => {
@@ -150,10 +158,11 @@ it("says in a file that the data was published again while it was read", async (
     ["Footwear", 30],
     ["Bags", 7],
   ];
-  await draw("pdf", { "table.0.0.open": "Bags" });
-  expect(names()).toContain(
+  await draw("pdf", { "table.0.0.openall": "1" });
+  // Once for the table, however many rows stand open.
+  expect(names().filter((name) => name?.includes("published again"))).toEqual([
     "The data was published again while these parts were read. Read them once more.",
-  );
+  ]);
   expect(names().join()).not.toContain("Does not add up");
 });
 

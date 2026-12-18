@@ -1631,12 +1631,12 @@ export function createPageMarkdown(deps: Deps) {
             };
       } catch (error) {
         if (error instanceof TableJoinError) return error.message;
-        // A failed audit, a limit or an outage still ends the block.
-        if (!refusal(error)) throw error;
+        // A failed audit, a limit or an outage still ends the export.
+        if (!notShown(error)) throw error;
         return `Parts by \`${breakdown.by}\` cannot be shown: ${
           locked(error)
             ? `a column they read is locked for everyone (\`${LINEAGE_UNTAGGED}\`) until the project declares who may see it.`
-            : error.message
+            : (error as Error).message
         }`;
       }
     }
@@ -2141,7 +2141,7 @@ export function createPageMarkdown(deps: Deps) {
           // The rows open in the table's declared order, as on the screen.
           const declaredSort = tableSortColumn(shownColumns, inputs.sort)?.name;
           const fallback =
-            grouped &&
+            (grouped || breakdown !== undefined) &&
             declaredSort === undefined &&
             (inputs.sort === undefined || inputs.sort !== label);
           const sort = fallback
@@ -2322,15 +2322,6 @@ export function createPageMarkdown(deps: Deps) {
                 ? (column.heading ?? column.name)
                 : column.name,
           );
-          const found =
-            opens && breakdown !== undefined && joined !== null
-              ? await openParts(
-                  inputs,
-                  breakdown,
-                  { dataset, key: joined.key, rows: joined.rows },
-                  linked,
-                )
-              : undefined;
           const isOpen = (row: Record<string, unknown> | undefined) =>
             openRows !== undefined &&
             row !== undefined &&
@@ -2339,6 +2330,16 @@ export function createPageMarkdown(deps: Deps) {
           /** What to know of the open rows' parts, each a quoted line under the table. */
           const said: string[] = [];
           const anyOpen = shown.some(({ row }) => isOpen(row));
+          // Nothing is read for a row the table does not show.
+          const found =
+            anyOpen && breakdown !== undefined && joined !== null
+              ? await openParts(
+                  inputs,
+                  breakdown,
+                  { dataset, key: joined.key, rows: joined.rows },
+                  linked,
+                )
+              : undefined;
           // An open row is followed by its parts, named in a column of their own.
           const withParts = anyOpen && typeof found === "object";
           if (anyOpen && typeof found === "string") said.push(found);
@@ -2363,16 +2364,10 @@ export function createPageMarkdown(deps: Deps) {
             const say = (words: string) => said.push(`${name}: ${words}`);
             if (own.length === 0 && gaps.length === 0)
               say(partsText.none(`\`${by}\``));
-            const bySort =
-              sortMetric || sortsChange
-                ? tableText(sort)
-                : sort === undefined
-                  ? (shownColumns.find(({ kind }) => kind === "metric")?.name ??
-                    by)
-                  : by;
+            const bySort = sortMetric || sortsChange ? tableText(sort) : by;
             const ordered = orderTableRows(own, (part) => part[bySort], {
               key: by,
-              descending: direction === "desc" || sort === undefined,
+              descending: direction === "desc",
               emptyLast: sortsChange,
             });
             const { shown: drawn, more } = firstParts(ordered);
