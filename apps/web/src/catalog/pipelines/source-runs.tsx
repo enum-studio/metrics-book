@@ -343,15 +343,25 @@ function DaysTrack({ source, days }: { source: Source; days: readonly Day[] }) {
 function DaysAxis({ days }: { days: readonly Day[] }) {
   return (
     <span className="source-days" ref={vars({ "--days": String(days.length) })}>
-      {days.map((day, index) => (
-        <span key={day.date} className="text-center whitespace-nowrap">
-          {days.length <= 8
+      {days.map((day, index) => {
+        const last = index === days.length - 1;
+        const label =
+          days.length <= 8
             ? dayLabel(day.date).slice(0, 3)
             : (days.length - 1 - index) % 7 === 0
-              ? String(Number(day.date.slice(8)))
-              : ""}
-        </span>
-      ))}
+              ? dayLabel(day.date).slice(4)
+              : "";
+        return (
+          <span
+            key={day.date}
+            className={`flex min-w-0 whitespace-nowrap ${
+              last && days.length > 8 ? "justify-end" : "justify-center"
+            }`}
+          >
+            {label}
+          </span>
+        );
+      })}
     </span>
   );
 }

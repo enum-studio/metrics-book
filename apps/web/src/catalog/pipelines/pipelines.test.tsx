@@ -301,7 +301,8 @@ it("leads the data sources with the one that needs attention, then every source 
   expect(text('main section[aria-label="Status"] h2')).toBe(
     "Commerce feed needs attention",
   );
-  expect(status).toContain("Last load 06:01");
+  // Not the other source's good load, beside one that failed.
+  expect(status).not.toContain("Last load");
   expect(status).toContain("Next load tomorrow 06:00, in 17 h");
   const rows = [
     ...document.querySelectorAll('main section[aria-label="Sources"] li'),

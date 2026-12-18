@@ -122,7 +122,8 @@ function Verdict({ data, now }: { data: Sources; now: number }) {
   );
   const next = nextRun(loads, now);
   const facts = [
-    lastGood && `Last load ${whenWords(lastGood, now, zone)}`,
+    // Beside a source that failed, another one's good load would mislead.
+    !bad.length && lastGood && `Last load ${whenWords(lastGood, now, zone)}`,
     next &&
       `${lastGood || !shown ? "Next" : "First"} load ${whenWords(next, now, zone)}, ${aheadWords(Date.parse(next) - now)}`,
     ...schedules.map(scheduleWords),
