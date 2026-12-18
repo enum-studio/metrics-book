@@ -17189,7 +17189,7 @@ export interface operations {
               } | null;
               position: number;
               /** @enum {string} */
-              state: "ok" | "moved_or_removed";
+              state: "ok" | "moved_or_removed" | "hidden";
               target: string;
             }[];
             revision: string;
@@ -28926,6 +28926,10 @@ export interface operations {
                 metric: string;
               }[];
             };
+            home_hidden?: {
+              dataset: string;
+              metric: string;
+            }[];
             team_names?: {
               [key: string]: string;
             };

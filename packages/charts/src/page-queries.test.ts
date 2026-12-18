@@ -7,6 +7,8 @@ import {
   type PivotPart,
   ANONYMOUS_TABLE_ROWS,
   columnsOf,
+  KEY_NUMBERS_MAX,
+  keyNumbers,
   figureAql,
   figureFilter,
   figureMetric,
@@ -1415,5 +1417,24 @@ describe("a figure limited by where", () => {
         group.tiles.map((tile) => breakdownUnsplit(answered, tile)),
       ),
     ).toEqual([[true], [false, false]]);
+  });
+});
+
+describe("keyNumbers", () => {
+  it("drops a hidden metric before it takes the first eight", () => {
+    const metrics = Array.from({ length: KEY_NUMBERS_MAX + 1 }, (_, index) => ({
+      dataset: "shop",
+      name: `n${String(index)}`,
+      tier: "north_star",
+    }));
+    const hidden = [{ dataset: "shop", metric: "n0" }];
+    const named = metrics.map(({ dataset, name }) => ({
+      dataset,
+      metric: name,
+    }));
+    for (const list of [undefined, named])
+      expect(
+        keyNumbers(metrics, list, hidden).map((metric) => metric.name),
+      ).toEqual(metrics.slice(1).map((metric) => metric.name));
   });
 });

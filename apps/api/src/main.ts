@@ -136,6 +136,7 @@ import { openReservedRead } from "./services/query.js";
 import { createPersonalAlerts } from "./services/personal-alerts.js";
 import { createPins, createTargetResolver } from "./services/pins.js";
 import { createHome } from "./services/home.js";
+import { createHiddenNumbers } from "./services/hidden-numbers.js";
 import { createRecents } from "./services/recents.js";
 import { createSaved } from "./services/saved.js";
 import { createSavedViews } from "./services/saved-views.js";
@@ -479,11 +480,19 @@ const search = createSearchService({
     },
   },
 });
+// Which home numbers a reader may not see. The query service decides it, and
+// is built below.
+const hiddenNumbers = createHiddenNumbers({
+  authorizer,
+  catalog,
+  queries: () => queries,
+});
 const pageService = createPageService({
   ...services,
   pages,
   catalogService,
   logger,
+  hidden: hiddenNumbers,
 });
 const usageVisibility = createUsageVisibility({
   pool: limiterPool,
@@ -904,7 +913,12 @@ const app = createApp({
     visibility: usageVisibility,
   }),
   questions,
-  pins: createPins({ pool: limiterPool, audit, resolve: targetResolver }),
+  pins: createPins({
+    pool: limiterPool,
+    audit,
+    resolve: targetResolver,
+    hidden: hiddenNumbers,
+  }),
   recents,
   home: createHome({
     pool: limiterPool,

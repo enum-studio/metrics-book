@@ -75,6 +75,7 @@ async function standardNumbers(client: QueryClient): Promise<string[]> {
   return keyNumbers(
     tree.domains.flatMap((domain) => domain.metrics),
     shell.home?.metrics,
+    shell.home_hidden,
   ).map((metric) => `${metric.dataset}.${metric.name}`);
 }
 

@@ -147,12 +147,13 @@ export function createHomeReads(deps: {
   const values = deps.values(oneAtATime(deps.queries));
   return async (principal, requestId) => {
     const [shell, tree] = await Promise.all([
-      deps.pages.getShell(principal, requestId),
+      deps.pages.getShell(principal, requestId, { home: true }),
       deps.catalog.catalogTree(principal),
     ]);
     return keyNumbers(
       tree.domains.flatMap(({ metrics }) => metrics),
       shell.home?.metrics,
+      shell.home_hidden,
     ).map(
       ({ dataset, name }) =>
         () =>

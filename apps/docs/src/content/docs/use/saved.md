@@ -27,6 +27,8 @@ In a data app, each block has an "Add to Your space" button in its corner. Pick 
 
 Something you saved or pinned that you can no longer open shows as "No longer available", under the name you saved it with, in its place on your home and in your space. It looks the same whether it was deleted or your access changed. Press Remove to clear it. It cannot be added back, so there is no Undo.
 
+A pinned metric that you can still open, but whose number is hidden from your role, shows as "Hidden for you" instead of an empty tile. Press Remove to clear it, or leave it: the number comes back if your access does.
+
 ## Order, rename and remove
 
 Each section and each item has a menu: Move up, Move down, move to another section, Rename and Remove. Removing a section moves what it held up a level, and Undo brings it back. The menus work the same on a phone.

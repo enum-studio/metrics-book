@@ -32628,7 +32628,7 @@
                             "type": "integer"
                           },
                           "state": {
-                            "enum": ["ok", "moved_or_removed"],
+                            "enum": ["ok", "moved_or_removed", "hidden"],
                             "type": "string"
                           },
                           "target": {
@@ -54965,6 +54965,22 @@
                       },
                       "required": ["metrics"],
                       "type": "object"
+                    },
+                    "home_hidden": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "dataset": {
+                            "type": "string"
+                          },
+                          "metric": {
+                            "type": "string"
+                          }
+                        },
+                        "required": ["metric", "dataset"],
+                        "type": "object"
+                      },
+                      "type": "array"
                     },
                     "team_names": {
                       "additionalProperties": {

@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import type { ValueNames } from "@metrics-book/charts";
 import {
   segmentKey,
@@ -38,6 +39,9 @@ import type { PageDataFreshness } from "./page-freshness.js";
 import { invalidName } from "./audit-name.js";
 import { answerVersion, FRESH_SECONDS } from "./answer-version.js";
 import { auditedRead } from "./audited-read.js";
+import { catalogTag } from "./catalog-tree.js";
+import type { HiddenNumbers, NumberRef } from "./hidden-numbers.js";
+import { served } from "./ui.js";
 import { type DatasetCatalog, notFound, unavailable } from "./query.js";
 import { inOrder } from "./priority-gate.js";
 import { recordDatasets } from "./records.js";
@@ -120,6 +124,8 @@ export type PageDeps = {
   /** Backed by the deadlined audit_writer pool. */
   audit: AuditLog;
   logger?: Logger;
+  /** Which key numbers a reader may not see, as their home leaves them out. */
+  hidden?: HiddenNumbers;
 };
 
 /** A shell filter as one page offers it. */
@@ -528,6 +534,7 @@ export function createPageService({
   catalogService,
   audit,
   logger,
+  hidden,
 }: PageDeps) {
   const byPath = new Map(pages.pages.map((page) => [page.path, page]));
   // The menu and the pages are one build, so this is empty. When it is not,
@@ -607,6 +614,27 @@ export function createPageService({
     } catch (cause) {
       throw unavailable(cause);
     }
+  }
+
+  /** The tier:north_star metrics of these datasets, which a home leads with. */
+  async function northStars(datasets: ReadonlySet<string>) {
+    const { rows } = await pool
+      .query<{ dataset: string; name: string; attrs: unknown }>(
+        `select dataset, name, attrs from catalog_node
+          where kind = 'metric' and dataset = any($1::text[])
+            and attrs->'tags' ? 'tier:north_star'
+            and id not like 'template:%' and not (attrs @> '{"hidden": true}'::jsonb)
+          order by dataset, name`,
+        [[...datasets]],
+      )
+      .catch((cause: unknown) => {
+        throw unavailable(cause);
+      });
+    return rows.flatMap((row) =>
+      catalogTag(row.attrs, "tier") === "north_star"
+        ? [{ dataset: row.dataset, metric: row.name }]
+        : [],
+    );
   }
 
   /** Whether the person may take the action on each page: a sub page needs its parent too. */
@@ -976,7 +1004,15 @@ export function createPageService({
       version: await answerVersion(pool, principal, digest),
       fresh_seconds: pages.shell.cache?.fresh_seconds ?? FRESH_SECONDS,
     }),
-    getShell: (principal: Principal, requestId?: string) =>
+    /**
+     * `home: true` is for a caller that draws the home's key numbers: it leaves
+     * out the ones this reader may not see.
+     */
+    getShell: (
+      principal: Principal,
+      requestId: string = randomUUID(),
+      options: { home?: boolean } = {},
+    ) =>
       auditedRead(
         audit,
         "page",
@@ -1112,16 +1148,29 @@ export function createPageService({
           // Only the dataset's describe decision: mb check and
           // page_catalog_json refuse hidden and template metrics at build.
           const keyNumbers = pages.shell.home?.metrics ?? [];
+          const described = keyNumbers.filter((metric) =>
+            datasets.has(metric.dataset),
+          );
+          // A number the reader may not see is left out here, so no home
+          // draws an empty tile for it. Without a list, the north stars lead.
+          const leftOut =
+            options.home === true && hidden !== undefined && served(ui, "home")
+              ? hidden
+              : undefined;
+          const leads =
+            keyNumbers.length > 0 || leftOut === undefined
+              ? described
+              : await northStars(datasets);
+          const unseen =
+            (await leftOut?.(principal, leads, requestId)) ?? new Set<string>();
+          const seen = (metric: NumberRef) =>
+            !unseen.has(`${metric.dataset}.${metric.metric}`);
           const home =
             keyNumbers.length === 0
               ? {}
-              : {
-                  home: {
-                    metrics: keyNumbers.filter((metric) =>
-                      datasets.has(metric.dataset),
-                    ),
-                  },
-                };
+              : { home: { metrics: described.filter(seen) } };
+          const homeHidden =
+            keyNumbers.length === 0 ? leads.filter((each) => !seen(each)) : [];
           return {
             // ui says what the stack serves, so it does not vary by principal.
             answer: {
@@ -1136,6 +1185,7 @@ export function createPageService({
               filters,
               ...(Object.keys(value_names).length > 0 && { value_names }),
               ...home,
+              ...(homeHidden.length > 0 && { home_hidden: homeHidden }),
               exports,
               csv,
               ui,

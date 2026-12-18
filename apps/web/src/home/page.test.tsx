@@ -1180,6 +1180,22 @@ describe("the pin menu", () => {
     ).toBe(false);
   });
 
+  it("says a pinned metric whose number is withheld is hidden, and draws no number for it", async () => {
+    const hidden = {
+      kind: "metric" as const,
+      target: "shop.cost",
+      position: 3,
+      label: "Cost",
+      href: "/catalog/metrics/shop/cost",
+      link_target: null,
+      state: "hidden" as const,
+    };
+    await open(asPerson({ pins: [...pins, hidden] }));
+    const card = document.querySelector("[data-pin-gone]");
+    expect(card?.textContent).toContain("Hidden for youCost");
+    expect(card?.querySelector("button")?.textContent).toBe("Remove");
+  });
+
   it("unpins, and Undo pins it again", async () => {
     await open(asPerson({ pins }));
     await choose("Metric m1", "Unpin");

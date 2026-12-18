@@ -30,6 +30,8 @@ sections:
   - prose:
       text: |
         Something you saved or pinned that you can no longer open shows as "No longer available", under the name you saved it with, in its place on your home and in your space. It looks the same whether it was deleted or your access changed. Press Remove to clear it. It cannot be added back, so there is no Undo.
+
+        A pinned metric that you can still open, but whose number is hidden from your role, shows as "Hidden for you" instead of an empty tile. Press Remove to clear it, or leave it: the number comes back if your access does.
 - title: Order, rename and remove
   blocks:
   - prose:

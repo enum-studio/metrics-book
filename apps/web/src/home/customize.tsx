@@ -131,13 +131,25 @@ export function CustomizeKeyNumbers({
       .filter((pin) => pin.state !== "ok")
       .map((pin): [string, Pin] => [pin.target, pin]),
   );
-  const choiceOf = (target: string): Choice =>
-    named.get(target) ?? {
+  const choiceOf = (target: string): Choice => {
+    const pin = gone.get(target);
+    const known = named.get(target);
+    if (pin === undefined && known !== undefined) return known;
+    return {
       target,
-      label: held.find((pin) => pin.target === target)?.label ?? target,
-      area: gone.has(target) ? "No longer available" : null,
-      gone: gone.has(target),
+      label:
+        known?.label ??
+        held.find((each) => each.target === target)?.label ??
+        target,
+      area:
+        pin === undefined
+          ? null
+          : pin.state === "hidden"
+            ? "Hidden for you"
+            : "No longer available",
+      gone: pin !== undefined,
     };
+  };
   const drawn = chosen.filter((target) => !gone.has(target)).length;
   const full = drawn >= VALUE_TILES;
   // While it saves, the choice stays as sent and the panel stays open, so

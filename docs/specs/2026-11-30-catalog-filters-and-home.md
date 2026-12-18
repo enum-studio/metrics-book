@@ -196,6 +196,11 @@ New table `pin`: `user_id` (FK, cascade), `kind` (`metric`, `page`, `report`,
 - A pin you can no longer see is hidden, not deleted. A pin whose target was
   renamed or removed shows as "Moved or removed" with an unpin button, the rule
   team curation uses.
+- A pinned metric whose number you may not see reads "Hidden for you", with an
+  unpin button (`state: "hidden"`). A key number of the project's that you may
+  not see is left out before the home takes its eight. The API decides both by
+  the rule a page uses (`withheldMetric`), so no tile is drawn empty (18
+  December 2026).
 
 Pin from a resource's header, from the right-click menu, from the command menu,
 and with `p` on a focused row.

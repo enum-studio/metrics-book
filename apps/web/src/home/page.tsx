@@ -9,6 +9,7 @@ import {
   Check,
   ChevronRight,
   Database,
+  EyeOff,
   FileText,
   LayoutDashboard,
   type LucideIcon,
@@ -478,7 +479,11 @@ function useStandard() {
     leads:
       where === undefined || shell.isPending
         ? undefined
-        : keyNumbers([...where.values()], shell.data?.home?.metrics),
+        : keyNumbers(
+            [...where.values()],
+            shell.data?.home?.metrics,
+            shell.data?.home_hidden,
+          ),
   };
 }
 
@@ -522,7 +527,8 @@ function StandardTiles({ leads }: { leads: readonly Located[] }) {
 /**
  * The person's key numbers: the metrics they pinned, in their order, else the
  * project's, always under the same heading with Customize beside it. A
- * metric they may no longer open is a "No longer available" tile with Remove.
+ * metric they may no longer open is a "No longer available" tile with Remove,
+ * and one whose number they may not see says "Hidden for you".
  * The first tiles draw a number and the rest are plain, so a long list reads
  * no more than the project's own does.
  */
@@ -741,15 +747,19 @@ function MetricTile({
  */
 function GoneTile({ pin, onUnpinned }: { pin: Pin; onUnpinned: OnUnpinned }) {
   const { unpin } = useSavedActions();
+  const hidden = pin.state === "hidden";
+  const Icon = hidden ? EyeOff : TriangleAlert;
   return (
     <div
       className="flex min-w-0 flex-1 flex-col items-start gap-1 rounded-card border border-border bg-surface px-3.5 py-3.5 pr-11"
       data-pin-gone
     >
       <span className="grid size-8 place-items-center rounded-nav-item bg-sunken text-ink-secondary">
-        <TriangleAlert size={17} strokeWidth={1.75} aria-hidden="true" />
+        <Icon size={17} strokeWidth={1.75} aria-hidden="true" />
       </span>
-      <span className="font-medium">No longer available</span>
+      <span className="font-medium">
+        {hidden ? "Hidden for you" : "No longer available"}
+      </span>
       <span className="text-meta [overflow-wrap:anywhere] text-ink-muted">
         {pin.label}
       </span>
