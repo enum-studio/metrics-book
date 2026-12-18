@@ -20,6 +20,7 @@ it("offers no Save, usage or questions on an entity page, which the api does not
       },
     });
   });
-  expect(document.querySelector("h1")?.textContent).toBe("no_tracked_visit");
+  // The stored key reads as a name, as every stored code does (#715).
+  expect(document.querySelector("h1")?.textContent).toBe("No Tracked Visit");
   expect(document.querySelector("[data-resource-meta]")).toBeNull();
 });
