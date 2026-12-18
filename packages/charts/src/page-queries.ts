@@ -2019,7 +2019,10 @@ export function mapHeatOf(
     named === null ||
     !name(named.metric) ||
     !name(named.dataset) ||
-    (typeof dataset === "string" && !name(dataset))
+    (typeof dataset === "string" && !name(dataset)) ||
+    // The heat runs on its metric's own dataset, the one the reader's access
+    // is decided on: a `dataset` that names another draws no heat.
+    (typeof dataset === "string" && dataset !== named.dataset)
   )
     return null;
   return {
@@ -2028,7 +2031,7 @@ export function mapHeatOf(
     longitude,
     ...(typeof label === "string" && { label }),
     metric: named,
-    dataset: typeof dataset === "string" ? dataset : named.dataset,
+    dataset: named.dataset,
   };
 }
 
