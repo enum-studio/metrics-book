@@ -61,7 +61,7 @@
 @container alert-list (width >= 56rem) {
   .alert-row {
     grid-template-columns:
-      minmax(0, 1fr) minmax(0, 11rem) minmax(0, 10rem) minmax(0, 10rem)
+      minmax(0, 1fr) minmax(0, 10rem) minmax(0, 10rem) minmax(0, 11.5rem)
       auto;
     grid-template-areas:
       "name trend figure who switch"
