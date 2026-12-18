@@ -273,6 +273,26 @@ export function LineView({
           }
         : {}),
     }));
+    // A tile's line rings the step that holds only part of its days, as a full
+    // chart's end does: a print and a picture have no tooltip to say it.
+    const [first] = whole;
+    const value = lines[0]?.values[unfinished] ?? null;
+    const ringed = sparkline && unfinished >= 0 && value !== null;
+    if (ringed && first !== undefined && toDate !== undefined)
+      Object.assign(first, {
+        markPoint: {
+          silent: true,
+          symbol: "circle",
+          symbolSize: 6,
+          itemStyle: {
+            color: roles.surface,
+            borderColor: first.itemStyle.color,
+            borderWidth: 1.5,
+          },
+          label: { show: false },
+          data: [{ coord: [toDate.category, value] }],
+        },
+      });
     // The same name and colour, so the legend and the eye read one line.
     const drawn = [
       ...whole,
@@ -456,7 +476,10 @@ export function LineView({
     const option: ChartOption = sparkline
       ? {
           animation: false,
-          grid: { left: 0, right: 0, top: 2, bottom: 2 },
+          // A ring sits on the line's end or edge, so it needs its own room.
+          grid: ringed
+            ? { left: 0, right: 4, top: 4, bottom: 4 }
+            : { left: 0, right: 0, top: 2, bottom: 2 },
           xAxis: { type: "category", show: false, data: [...categories] },
           yAxis: { type: "value", show: false, scale: true },
           tooltip: {

@@ -16,6 +16,7 @@ import {
   noteDays,
   sparkRanges,
   unfinishedStep,
+  unfinishedWords,
   wholeSteps,
   withTrendGrain,
   withTrendGrains,
@@ -621,5 +622,17 @@ describe("a period that is over draws whole steps only", () => {
     expect(
       wholeSteps({ start: "2026-11-03", end: "2026-11-05" }, "week", filters),
     ).toEqual({ start: "2026-11-03", end: "2026-11-05" });
+  });
+});
+
+describe("unfinishedWords", () => {
+  const range = { start: "2026-11-24", end: "2026-11-24" };
+
+  it("says a running step runs to date and a cut one how much it holds", () => {
+    const words = (period: "month_to_date" | "yesterday", step: string) =>
+      unfinishedWords(step, "week", { period, range });
+    expect(words("month_to_date", "2026-11-23")).toBe("to date");
+    expect(words("yesterday", "2026-11-23")).toBe("(1 of 7 days)");
+    expect(words("yesterday", "2026-11-09")).toBeNull();
   });
 });

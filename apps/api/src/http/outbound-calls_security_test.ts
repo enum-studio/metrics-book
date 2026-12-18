@@ -81,6 +81,7 @@ const FILE_IMPORTS = new Set(
     ["@metrics-book/charts/page-filters", "services/page-markdown.ts", "rangeFilter"],
     ["@metrics-book/charts/page-filters", "services/page-markdown.ts", "trendRanges"],
     ["@metrics-book/charts/page-filters", "services/page-markdown.ts", "coveredDays"],
+    ["@metrics-book/charts/page-filters", "services/page-markdown.ts", "unfinishedWords"],
     ["@metrics-book/charts/page-filters", "services/page-markdown.ts", "trendComparisonName"],
     // page-filters.ts imports nothing: pure date-range helpers, no transport.
     ["@metrics-book/charts/page-filters", "services/book-values.ts", "rangeFilter"],
