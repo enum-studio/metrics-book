@@ -7989,7 +7989,12 @@ Daily digests and question events stay on the queue above.
   encodes the rule name in that link itself.
 - A later Slack change is a reply in the first message's thread. The thread
   comes from the reference the database stored after Slack's answer, never
-  from a payload.
+  from a payload. The Slack account is stored with it, and the lane looks the
+  sign-in address up again before each reply. When the address finds another
+  account, such as after it was given to someone else, the reply is not sent
+  and the database drops the reference: the next new value is a new first
+  message to the account the address finds then. Slack could still move the
+  address between that lookup and the post.
 - A person who may no longer see the numbers gets nothing more for that
   period. For a project rule's first message they get the line without
   numbers. The reviewer refuses a personal or team alert outright, because the

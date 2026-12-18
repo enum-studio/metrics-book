@@ -242,6 +242,7 @@ const tags = [
   "0143_alert_filters",
   "0144_alert_message",
   "0145_run_started_index",
+  "0146_alert_message_slack_user",
 ];
 const lastIndex = journal.entries.length - 1;
 const journalTags = journal.entries.slice(17).map((entry) => entry.tag);
