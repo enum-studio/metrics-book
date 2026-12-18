@@ -31546,6 +31546,26 @@
                           "rule": {
                             "type": ["string", "null"]
                           },
+                          "undelivered": {
+                            "items": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "channel": {
+                                  "enum": ["email", "slack"],
+                                  "type": "string"
+                                },
+                                "message": {
+                                  "type": "string"
+                                },
+                                "reason": {
+                                  "type": "string"
+                                }
+                              },
+                              "required": ["channel", "reason", "message"],
+                              "type": "object"
+                            },
+                            "type": "array"
+                          },
                           "unread": {
                             "maximum": 9007199254740991,
                             "minimum": 0,

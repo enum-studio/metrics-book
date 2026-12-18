@@ -657,6 +657,98 @@ it("keeps the rows of an alert apart once its metric or severity was edited with
   );
 });
 
+it("says which email or Slack message of an entry did not arrive, from the newest send, and only to its reader", async () => {
+  const reader = async () => {
+    const cookie = await signIn(built, ["viewer"]);
+    const session = await built.auth.api.getSession({
+      headers: new Headers({ cookie }),
+    });
+    if (!session) throw new Error("Missing person");
+    return { cookie, id: session.user.id };
+  };
+  const [one, other] = [await reader(), await reader()];
+  const notice = async (user: string, rule: string, severity = "warning") =>
+    (
+      await migrator.query<{ id: string }>(
+        `insert into notification(recipient_user_id,rule,severity,metric,period,"group",withheld,link)
+         values($1,$2,$3,'shop.sales','2026-11-16','{}',false,'/catalog/metrics/shop/sales') returning id`,
+        [user, rule, severity],
+      )
+    ).rows[0]?.id ?? "";
+  const message = async (
+    user: string,
+    rule: string,
+    channel: string,
+    reasons: string[],
+    severity = "warning",
+  ) => {
+    const id = (
+      await migrator.query<{ id: string }>(
+        `insert into alert_message(recipient_user_id,channel,rule,period) values($1,$2,$3,'2026-11-16') returning id`,
+        [user, channel, rule],
+      )
+    ).rows[0]?.id;
+    for (const [index, reason] of reasons.entries())
+      await migrator.query(
+        `insert into alert_message_event(message_id,sequence,recipient_user_id,channel,rule,kind,due_at,state,status,reason,attempted_at)
+          values($1,$2,$3,$4,$5,'fired',now(),$6,case when $7='ok' then 'done' else 'failed' end,$7,now())`,
+        [
+          id,
+          index + 1,
+          user,
+          channel,
+          rule,
+          { metric: "shop.sales", severity },
+          reason,
+        ],
+      );
+  };
+  for (const rule of ["failed", "arrived_later", "muted", "critical_only"])
+    await notice(one.id, rule);
+  await message(one.id, "failed", "slack", ["ok", "slack_user_not_found"]);
+  await message(one.id, "failed", "email", ["ok"]);
+  await message(one.id, "arrived_later", "slack", ["network", "ok"]);
+  await message(one.id, "muted", "slack", ["recipient_unavailable"]);
+  await message(one.id, "critical_only", "slack", ["network"], "critical");
+  const digest = await notice(one.id, "digest");
+  await migrator.query(
+    `insert into notification_delivery(notification_id,channel,status,reason,due_at,batch_key,attempted_at)
+      values($1,'email','failed','timeout',now(),'test',now())
+      on conflict (notification_id,channel) do update set status='failed',reason='timeout',attempted_at=now()`,
+    [digest],
+  );
+  await notice(other.id, "failed");
+  const undelivered = async (cookie: string) =>
+    Object.fromEntries(
+      (
+        inboxAnswer.parse(
+          await (
+            await from(app, "/api/v1/me/notifications", {
+              headers: { cookie, origin: BASE },
+            })
+          ).json(),
+        ).messages ?? []
+      ).flatMap((entry) =>
+        entry.undelivered === undefined
+          ? []
+          : [
+              [
+                entry.rule,
+                entry.undelivered.map(({ channel, reason }) => [
+                  channel,
+                  reason,
+                ]),
+              ],
+            ],
+      ),
+    ) as Record<string, string[][]>;
+  expect(await undelivered(one.cookie)).toEqual({
+    failed: [["slack", "slack_user_not_found"]],
+    digest: [["email", "timeout"]],
+  });
+  expect(await undelivered(other.cookie)).toEqual({});
+});
+
 it("groups the rows of one rule and period into one message per page, in order, and recounts unread", async () => {
   const cookie = await signIn(built, ["viewer"]);
   const session = await built.auth.api.getSession({

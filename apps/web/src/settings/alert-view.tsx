@@ -11,6 +11,7 @@ import { Refused } from "../admin/ui";
 import { api, ApiError, read } from "../api/client";
 import { followUpQuery } from "../inbox/follow-up";
 import { alertNotificationsQuery } from "../inbox/data";
+import { NotDelivered } from "../inbox/not-delivered";
 import { SideSheet } from "../shell/side-sheet";
 import { ErrorState, RequestFailure } from "../shell/states";
 import { meQuery } from "../shell/theme";
@@ -50,7 +51,7 @@ type Notification = Extract<
     ReturnType<
       NonNullable<ReturnType<typeof alertNotificationsQuery>["queryFn"]>
     >
-  >[number],
+  >["notifications"][number],
   { kind: "alert" }
 >;
 
@@ -203,7 +204,7 @@ export function AlertView({
     ...alertNotificationsQuery(rule.name, latest?.start ?? ""),
     enabled: latest !== undefined,
   });
-  const notifications = (sent.data ?? []).filter(
+  const notifications = (sent.data?.notifications ?? []).filter(
     (each): each is Notification =>
       each.kind === "alert" &&
       !each.withheld &&
@@ -318,6 +319,7 @@ export function AlertView({
                 retry={() => void sent.refetch()}
               />
             )}
+            <NotDelivered messages={sent.data?.undelivered ?? []} />
             {notifications.length > 0 && handled !== undefined && (
               <p className="text-ink-secondary">
                 {period.charAt(0).toUpperCase() + period.slice(1)}.{" "}

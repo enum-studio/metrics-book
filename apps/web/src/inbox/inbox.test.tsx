@@ -859,3 +859,67 @@ it("marks one value read without touching the others", async () => {
     "POST /api/v1/me/notifications/se/read",
   ]);
 });
+
+it("says under an alert that its Slack message did not arrive, and why", async () => {
+  const one = {
+    kind: "alert" as const,
+    team: null,
+    rule: "sales",
+    severity: "warning" as const,
+    metric: "shop.sales",
+    period: "2026-11-16",
+    value: null,
+    change: null,
+    withheld: true,
+    link: null,
+    link_target: { kind: "inbox" as const, key: {} },
+    follow_up: null,
+    follow_up_type: null,
+    created_at: "2026-11-25T12:00:00Z",
+    read_at: null,
+  };
+  const failed = {
+    channel: "slack" as const,
+    reason: "slack_user_not_found",
+    message: "Slack has no account with your address.",
+  };
+  await openAt("/inbox", (client) => {
+    client.setQueryData(inboxQuery().queryKey, {
+      notifications: [
+        { ...one, id: "1", group: {} },
+        { ...one, id: "2", group: {}, rule: "costs" },
+        { ...one, id: "3", group: {}, rule: "costs" },
+        { ...one, id: "4", group: {}, rule: "quiet" },
+      ],
+      messages: [
+        {
+          rule: "sales",
+          period: one.period,
+          ids: ["1"],
+          unread: 1,
+          undelivered: [failed],
+        },
+        {
+          rule: "costs",
+          period: one.period,
+          ids: ["2", "3"],
+          unread: 2,
+          undelivered: [{ ...failed, channel: "email" as const }],
+        },
+        { rule: "quiet", period: one.period, ids: ["4"], unread: 1 },
+      ],
+      unread_count: 4,
+      next_cursor: null,
+    });
+  });
+  expect(
+    document.querySelector('[data-notification="1"] [data-undelivered]')
+      ?.textContent,
+  ).toBe("Slack: not delivered. Slack has no account with your address.");
+  const grouped = document.querySelector("[data-inbox-message]");
+  expect(grouped?.querySelectorAll("[data-undelivered]")).toHaveLength(1);
+  expect(grouped?.textContent).toContain("Email: not delivered.");
+  expect(
+    document.querySelector('[data-notification="4"] [data-undelivered]'),
+  ).toBeNull();
+});

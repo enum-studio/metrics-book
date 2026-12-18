@@ -215,7 +215,7 @@ function seed(
   const latest = SPLIT_PREVIEW.periods.at(-1);
   client.setQueryData(
     alertNotificationsQuery(MINE.name, latest?.start ?? "").queryKey,
-    [],
+    { notifications: [], undelivered: [] },
   );
 }
 const main = () => document.querySelector("main");
@@ -355,28 +355,37 @@ it("opens an alert with each country past the limit and lists only its follow-up
     });
     client.setQueryData(
       alertNotificationsQuery(MINE.name, "2026-11-01").queryKey,
-      [
-        {
-          kind: "alert",
-          id: "4f0b9a52-0000-4000-8000-000000000002",
-          rule: MINE.name,
-          team: null,
-          severity: "warning",
-          metric: MINE.metric,
-          period: "2026-11-01",
-          group: { [COUNTRY]: "DK" },
-          value: "140",
-          change: null,
-          withheld: false,
-          link: null,
-          link_target: { kind: "inbox", key: {} },
-          follow_up: follow,
-          follow_up_type: "metric_follow_up",
-          follow_up_action: { name: "explain", label: "Mark handled" },
-          created_at: "2026-12-01T06:00:00Z",
-          read_at: null,
-        },
-      ],
+      {
+        undelivered: [
+          {
+            channel: "slack" as const,
+            reason: "network",
+            message: "It is not known whether the message arrived.",
+          },
+        ],
+        notifications: [
+          {
+            kind: "alert",
+            id: "4f0b9a52-0000-4000-8000-000000000002",
+            rule: MINE.name,
+            team: null,
+            severity: "warning",
+            metric: MINE.metric,
+            period: "2026-11-01",
+            group: { [COUNTRY]: "DK" },
+            value: "140",
+            change: null,
+            withheld: false,
+            link: null,
+            link_target: { kind: "inbox", key: {} },
+            follow_up: follow,
+            follow_up_type: "metric_follow_up",
+            follow_up_action: { name: "explain", label: "Mark handled" },
+            created_at: "2026-12-01T06:00:00Z",
+            read_at: null,
+          },
+        ],
+      },
     );
     client.setQueryData(followUpQuery("metric_follow_up", follow).queryKey, {
       records: [
@@ -409,6 +418,9 @@ it("opens an alert with each country past the limit and lists only its follow-up
     sheet?.querySelector('a[href="/catalog/metrics/shop/sales"]'),
   ).not.toBeNull();
   expect(sheet?.textContent).toContain("Edit alert");
+  expect(document.querySelector("[data-undelivered]")?.textContent).toBe(
+    "Slack: not delivered. It is not known whether the message arrived.",
+  );
 });
 
 it("reads a linked alert's notifications by its rule and period, every page", async () => {

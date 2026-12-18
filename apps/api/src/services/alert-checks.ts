@@ -28,7 +28,11 @@ import {
 } from "./query.js";
 import type { RecordStore } from "./record-store.js";
 import { readForChannel } from "./alert-channel-read.js";
-import { CHANNEL_FAILURES, channelFailure } from "./channel-failures.js";
+import {
+  CHANNEL_FAILURES,
+  channelFailure,
+  PERSON_FAILURES,
+} from "./channel-failures.js";
 import { CURRENT_CATALOG, metricResources } from "./alert-source.js";
 import { linkTarget, resolveStored } from "./links.js";
 import type { Ui } from "./ui.js";
@@ -173,6 +177,16 @@ export const inboxMessage = z.object({
   period: z.string().nullable(),
   ids: z.array(z.uuid()),
   unread: z.number().int().nonnegative(),
+  /** The newest email or Slack message of this entry that did not arrive, per channel, with the reason in words. */
+  undelivered: z
+    .array(
+      z.object({
+        channel: z.enum(["email", "slack"]),
+        reason: z.string(),
+        message: z.string(),
+      }),
+    )
+    .optional(),
 });
 export const inboxAnswer = z.object({
   notifications: z.array(
@@ -528,6 +542,41 @@ export function createNotifications(
             if (entry.ids.length === 0) messages.push(entry);
             entry.ids.push(notice.id);
             if (notice.read_at === null) entry.unread += 1;
+          }
+          // The newest send of each entry and channel. Immediate messages are
+          // events of the message queue, a digest's items rows of the old one.
+          const { rows: failed } = await pool.query<{
+            id: string;
+            channel: "email" | "slack";
+            reason: string;
+          }>(
+            `select s.id,s.channel,s.reason from (
+              select distinct on (n.id,e.channel) n.id,e.channel,e.status,e.reason
+                from notification n
+                join alert_message m on m.recipient_user_id=n.recipient_user_id and m.rule=n.rule and m.period=n.period
+                join alert_message_event e on e.message_id=m.id and e.state->>'metric'=n.metric and e.state->>'severity'=n.severity
+                where n.id=any($2::uuid[]) and n.recipient_user_id=$1 and e.status<>'cancelled'
+                order by n.id,e.channel,e.sequence desc
+              ) s where s.status='failed'
+            union all
+            select d.notification_id,d.channel,d.reason from notification_delivery d
+              join notification n on n.id=d.notification_id and n.recipient_user_id=$1
+              where d.notification_id=any($2::uuid[]) and d.channel in ('email','slack') and d.status='failed'
+            order by channel`,
+            [principal.id, messages.flatMap(({ ids }) => ids)],
+          );
+          for (const entry of messages) {
+            const reasons = new Map<"email" | "slack", string>();
+            for (const { id, channel, reason } of failed)
+              if (entry.ids.includes(id) && !reasons.has(channel))
+                reasons.set(channel, reason);
+            const undelivered = [...reasons].flatMap(([channel, reason]) => {
+              const message = PERSON_FAILURES[reason];
+              return message === undefined
+                ? []
+                : [{ channel, reason, message }];
+            });
+            if (undelivered.length > 0) entry.undelivered = undelivered;
           }
           return {
             answer: {

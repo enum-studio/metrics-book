@@ -16655,6 +16655,12 @@ export interface operations {
               ids: string[];
               period: string | null;
               rule: string | null;
+              undelivered?: {
+                /** @enum {string} */
+                channel: "email" | "slack";
+                message: string;
+                reason: string;
+              }[];
               unread: number;
             }[];
             next_cursor: string | null;

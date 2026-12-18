@@ -54,6 +54,10 @@ and it lists the values. Spec:
   queues its values again, and it uses up no day's email. An alert with more than 500 values over its limit is the
   exception: only 500 are stored, so a later message also needs a new inbox
   row.
+- **A failed message is shown where the alert is.** The inbox answer carries the
+  newest send of each entry that failed, per channel, with its closed reason and
+  a sentence from the api. The inbox and the alert's page show it. A send that
+  the person's own mute or quiet hours ended is no failure and is not shown.
 - **The inbox decides what is new.** A first message needs a new inbox row, so a
   person who adds a channel, leaves the digest or is upgraded to this queue is
   not sent the alerts they had. A value the older queue carries on the same

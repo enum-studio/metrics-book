@@ -110,6 +110,8 @@ Defaults use UTC with quiet hours and daily digest off. Quiet hours defer email 
 
 Without the digest, you get one message per alert and period on each channel. An alert that checks each group lists the groups over the limit with their numbers, furthest past the limit first. It lists up to 20 and counts the rest. A group that passes the limit later in the same period arrives as a reply in the Slack thread. On email it is one more message with the same subject, at most one a day per alert. A percentage-change alert shows the change next to each number. The link opens the alert on that period, so the numbers read the same there. Each message is checked against your access when it is sent.
 
+If an email or Slack message does not arrive, the alert says so in your inbox and on its own page, such as "Slack: not delivered", with the reason. The alert itself is always in the inbox. A failed message is not sent again, because a provider's unclear answer can mean that it arrived.
+
 Use the following preview after deploying the ecommerce rule. It reads your settings and shows the proposed change before saving. Remove `--dry-run` to apply it.
 
 ```bash
