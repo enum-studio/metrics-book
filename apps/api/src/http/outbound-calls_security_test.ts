@@ -76,9 +76,11 @@ const FILE_IMPORTS = new Set(
     ["echarts", "services/metric-values.ts", "*"],
     ["@metrics-book/charts/page-filters", "services/page-exports.ts", "pageFilters"],
     ["@metrics-book/charts/page-filters", "services/page-exports.ts", "trendRanges"],
+    ["@metrics-book/charts/page-filters", "services/page-exports.ts", "noteDays"],
     ["@metrics-book/charts/page-filters", "services/page-markdown.ts", "pageFilters"],
     ["@metrics-book/charts/page-filters", "services/page-markdown.ts", "rangeFilter"],
     ["@metrics-book/charts/page-filters", "services/page-markdown.ts", "trendRanges"],
+    ["@metrics-book/charts/page-filters", "services/page-markdown.ts", "coveredDays"],
     ["@metrics-book/charts/page-filters", "services/page-markdown.ts", "trendComparisonName"],
     // page-filters.ts imports nothing: pure date-range helpers, no transport.
     ["@metrics-book/charts/page-filters", "services/book-values.ts", "rangeFilter"],
@@ -126,6 +128,7 @@ const FILE_IMPORTS = new Set(
     // Waterfall planning, formatting and decimal arithmetic are pure. The
     // chart source is scanned here alongside each of these API callers.
     ["@metrics-book/charts/page-queries", "packages/charts/src/waterfall.ts", "figureOf"],
+    ["@metrics-book/charts/page-filters", "services/page-export-periods.ts", "sparkRanges"],
     ["@metrics-book/charts/page-queries", "services/page-export-periods.ts", "figureAql"],
     ["@metrics-book/charts/waterfall", "access/page-catalog.ts", "waterfallOf"],
     ["@metrics-book/charts/waterfall", "services/page-asks.ts", "waterfallOf"],

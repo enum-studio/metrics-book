@@ -13,6 +13,7 @@ import { drizzle } from "drizzle-orm/node-postgres";
 import { and, eq, gt, sql } from "drizzle-orm";
 import {
   pageFilters,
+  noteDays,
   trendRanges,
   withBlockChoices,
   type Range,
@@ -22,7 +23,7 @@ import { randomUUID } from "node:crypto";
 import type { Authorizer } from "../access/authorize.js";
 import type { Principal } from "../access/principal.js";
 import type { AuditLog } from "../audit/audit-log.js";
-import { pageExportPeriods } from "./page-export-periods.js";
+import { pageExportPeriods, sparkPeriods } from "./page-export-periods.js";
 import { withHeaderMetrics } from "./page-metric-names.js";
 import { recordDatasets } from "./records.js";
 import {
@@ -530,7 +531,7 @@ export function createPageExports(deps: {
               {
                 metrics: trend.metrics ?? [],
                 notes: trend.annotations !== false,
-                range: ranges.range,
+                range: noteDays(trend, applied, ranges),
                 ranges: [ranges.range, ...(comparison ? [comparison] : [])],
               },
             ];
@@ -687,7 +688,7 @@ export function createPageExports(deps: {
               applied.range,
               ...(applied.comparison ? [applied.comparison] : []),
             ],
-            trendReads,
+            [...trendReads, ...sparkPeriods(answer.sections, applied)],
             {
               range: applied.range,
               comparison: applied.comparison,

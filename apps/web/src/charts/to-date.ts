@@ -10,7 +10,7 @@ import { calendarDate } from "../shell/dates";
 /** The step of a line that holds only part of its days, and how its date says so. */
 export type ToDate = {
   category: string;
-  /** Follows the step's own date: "to date", or "to 30 Nov 2026" where the period is over. */
+  /** Follows the step's own date: "to date", "to 30 Nov 2026", "only" or "(1 of 7 days)". */
   words: string;
 };
 
@@ -24,8 +24,8 @@ export const withToDate = (
 /**
  * The last step of a metric's values where the api marks it as not whole. Its
  * data can end before today, as for a metric that matures after 90 days. Where
- * it ends on the step's own first day, a day or a week is already written as
- * that day, so it says "only" and does not write the date twice.
+ * it ends on the step's own first day, a day is whole and says nothing, and a
+ * week, already written as that day, says "only".
  */
 export function valuesToDate(
   { to, grain, series }: Pick<ValuesAnswer, "to" | "grain" | "series">,
@@ -33,11 +33,11 @@ export function valuesToDate(
 ): ToDate | undefined {
   const last = series.find((each) => each.name === "current")?.points.at(-1);
   if (last?.partial !== true) return undefined;
-  const oneDay = to === last.start && (grain === "day" || grain === "week");
-  return {
-    category: last.start,
-    words: to >= today ? "to date" : oneDay ? "only" : `to ${calendarDate(to)}`,
-  };
+  const category = last.start;
+  if (to >= today) return { category, words: "to date" };
+  if (to === category && grain === "day") return undefined;
+  const oneDay = to === category && grain === "week";
+  return { category, words: oneDay ? "only" : `to ${calendarDate(to)}` };
 }
 
 /**

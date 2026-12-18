@@ -1152,6 +1152,11 @@ step the metric opens by on its own page, and the finest step a page's trend
 offers for it. So `grain: month` takes day and week off every trend that holds
 the metric, though never the step the page file sets. `grain_switch: false` on a
 trend offers no other step.
+Over a period that is over (yesterday, last month, quarter or year), a trend or
+a tile's sparkline draws whole weeks and months only, so its points can add up
+to less than the tile's number; a `window` ends on its last whole step. Where
+days of the period are left out, the chart and `get_page` say which it holds. A
+line is solid to its end: dashed means the comparison and dotted a plan.
 PDF and PowerPoint use `--pdf` and `--pptx`; the command queues the export,
 waits for it and saves the requested file. Both render as the signed-in person.
 A `statement` block sets `size: a4` or `size: letter`. Its optional `label`

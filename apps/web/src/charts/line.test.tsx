@@ -707,7 +707,7 @@ it("draws a step still running solid like the rest, and says so in words", () =>
     "Net sales: €1,000",
   ]);
   expect(element.getAttribute("aria-label")).toContain(
-    "to 30 Nov 2026 (to date), from €1,200 to €1,000",
+    "to 30 Nov 2026 to date, from €1,200 to €1,000",
   );
   act(() => {
     element.dispatchEvent(

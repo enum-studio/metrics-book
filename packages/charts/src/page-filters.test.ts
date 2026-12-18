@@ -12,6 +12,8 @@ import {
   trendGrains,
   trendRanges,
   trendSteps,
+  coveredDays,
+  noteDays,
   sparkRanges,
   unfinishedStep,
   wholeSteps,
@@ -550,6 +552,48 @@ describe("a period that is over draws whole steps only", () => {
       range: { start: "2026-10-19", end: "2026-11-29" },
       comparison: { start: "2026-09-07", end: "2026-10-18" },
     });
+  });
+
+  it("ends a window on the last whole step where the period holds none", () => {
+    // Wednesday 9 December: yesterday is a Tuesday, one day into its week.
+    const filters = pageFilters(
+      SHELL,
+      { period: "yesterday" },
+      { today: "2026-12-09", weekStarts: "monday" },
+    );
+    const ranges = trendRanges({ grain: "week", window: 13 }, filters);
+    expect(ranges.range).toEqual({ start: "2026-09-07", end: "2026-12-06" });
+    expect(coveredDays({ grain: "week", window: 13 }, filters, ranges)).toEqual(
+      ranges.range,
+    );
+    expect(noteDays({ grain: "week", window: 13 }, filters, ranges)).toEqual({
+      start: "2026-09-07",
+      end: "2026-12-08",
+    });
+  });
+
+  it("cuts a window to whole steps of the step a reader chose, then counts back", () => {
+    const inputs = withTrendGrain({ grain: "month", window: 13 }, "quarter");
+    // November ends inside the last quarter: the window ends with September.
+    expect(trendRanges(inputs, november()).range).toEqual({
+      start: "2025-07-01",
+      end: "2026-09-30",
+    });
+  });
+
+  it("says which days are held only where some are left out", () => {
+    const filters = november();
+    const weekly = trendRanges({ grain: "week" }, filters);
+    expect(coveredDays({ grain: "week" }, filters, weekly)).toEqual(
+      weekly.range,
+    );
+    expect(noteDays({ grain: "week" }, filters, weekly)).toEqual(filters.range);
+    const daily = trendRanges({ grain: "day" }, filters);
+    expect(coveredDays({ grain: "day" }, filters, daily)).toBeNull();
+    const months = { grain: "month", window: 13 };
+    expect(
+      coveredDays(months, filters, trendRanges(months, filters)),
+    ).toBeNull();
   });
 
   it("starts a month step on the first of the next month when the period starts inside one", () => {

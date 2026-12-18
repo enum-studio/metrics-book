@@ -445,19 +445,20 @@ function authorRange(inputs: TrendInputs, page: TrendPage): Range {
 }
 
 /**
- * The days a trend draws at one step. A step the reader chose keeps the
- * author's days; a window then starts where that step starts, so its first
- * point is whole.
+ * The days a trend draws at one step. A period that is over draws whole steps
+ * only (`wholeSteps`); a window ends on the last whole one and counts back
+ * from there. A step the reader chose keeps the author's days, and a window
+ * then starts where that step starts, so its first point is whole.
  */
 function rangeAt(
   inputs: TrendInputs,
   page: TrendPage,
   grain: TrendGrain,
 ): Range {
-  const range = authorRange(inputs, page);
-  return windowSteps(inputs) === null
-    ? range
-    : { ...range, start: stepStart(range.start, grain, page.weekStarts) };
+  if (windowSteps(inputs) === null) return wholeSteps(page.range, grain, page);
+  const end = wholeEnd(page.range.end, grain, page);
+  const range = authorRange(inputs, { ...page, range: { ...page.range, end } });
+  return { start: stepStart(range.start, grain, page.weekStarts), end };
 }
 
 /** A chart reads well between these many points. */
@@ -791,11 +792,8 @@ export function trendRanges(inputs: TrendInputs, page: TrendPage): TrendRanges {
       ? undefined
       : trendSteps(inputs, page).find((each) => each === inputs.shown_grain)) ??
     own;
-  // A period that is over draws whole steps only (`wholeSteps`); the window
-  // and the comparison follow the days that stay.
-  const whole = wholeSteps(page.range, grain, page);
-  const drawn = { ...page, range: whole };
-  const range = rangeAt(inputs, drawn, grain);
+  // The comparison follows the days drawn.
+  const range = rangeAt(inputs, page, grain);
   if (page.comparison === null) return { grain, range, comparison: null };
   if (MONTHS[grain] !== null || MONTHS[own] !== null)
     return { grain, range, comparison: yearEarlier(range, grain) };
@@ -920,12 +918,46 @@ export function wholeSteps(
       : months === null
         ? addDays(first, grain === "week" ? 7 : 1)
         : addMonths(first, months);
-  const last = stepStart(range.end, grain, weekStarts);
-  const end =
-    stepEnd(last, grain) <= range.end
-      ? stepEnd(last, grain)
-      : addDays(last, -1);
+  const end = wholeEnd(range.end, grain, { period, weekStarts });
   return start <= end ? { start, end } : range;
+}
+
+/** The last day, up to `end`, that ends a whole step of a period that is over. */
+function wholeEnd(
+  end: string,
+  grain: TrendGrain,
+  { period, weekStarts }: Pick<PageFilters, "period" | "weekStarts">,
+): string {
+  if (grain === "day" || !ENDED.includes(period)) return end;
+  const last = stepStart(end, grain, weekStarts);
+  return stepEnd(last, grain) <= end ? stepEnd(last, grain) : addDays(last, -1);
+}
+
+/**
+ * The days a trend draws where whole steps leave some of the period's days
+ * out, so a reader can be told which it holds; else null.
+ */
+export function coveredDays(
+  inputs: TrendInputs,
+  page: TrendPage,
+  { range }: TrendRanges,
+): Range | null {
+  const leftOut =
+    range.end < page.range.end ||
+    (windowSteps(inputs) === null && range.start > page.range.start);
+  return leftOut ? range : null;
+}
+
+/** The days a trend's notes cover: those it draws, and any that whole steps leave out. */
+export function noteDays(
+  inputs: TrendInputs,
+  page: TrendPage,
+  { range }: TrendRanges,
+): Range {
+  return {
+    start: windowSteps(inputs) === null ? page.range.start : range.start,
+    end: page.range.end,
+  };
 }
 
 /**

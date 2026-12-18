@@ -137,10 +137,7 @@ export function rangeSummary({
     dateGrain === undefined ? category : calendarDate(category, dateGrain);
   // The range is its steps' own dates; a step that holds only part of its
   // days says so beside its date, not glued on to it.
-  const lastDate =
-    toDate?.category === last.category
-      ? `${date(last.category)} (${toDate.words})`
-      : date(last.category);
+  const lastDate = withToDate(date(last.category), last.category, toDate);
   const money = (value: number) => formatValue(value, format, brand);
   const numbers = shown.map((point) => point.value);
   return `${label}: ${date(first.category)} to ${lastDate}, from ${money(first.value)} to ${money(last.value)}, low ${money(Math.min(...numbers))}, high ${money(Math.max(...numbers))}`;

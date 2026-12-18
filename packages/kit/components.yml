@@ -114,7 +114,7 @@ components:
     class: mb-trend
     use_for: a metric over time
     variants: []
-    do: current solid, previous grey, plan dashed, one axis; an optional area under the current line
+    do: current solid, previous grey, plan dotted, one axis; an optional area under the current line
     dont: a second axis; more than eight series
     markup: |
       <figure class="mb-trend">
