@@ -96,6 +96,11 @@ function parted(
   ];
 }
 
+/** What the legend calls the dashed step of a line that is not yet whole. */
+const PARTIAL = "Partial period";
+/** A legend swatch drawn as two dashes, as a dashed line is. */
+const DASHED_SWATCH = "path://M0,0 L9,0 L9,2 L0,2 Z M15,0 L24,0 L24,2 L15,2 Z";
+
 /** Where the plot starts under one row of legend, and what each more row adds. */
 const PLOT_TOP = 40;
 const LEGEND_ROW = 12 + LEGEND.itemGap;
@@ -388,14 +393,40 @@ export function LineView({
           },
         };
       });
-    const series = [...drawn, ...endSeries(ends.map(() => null))];
+    // A dashed step is explained in the legend by an entry of its own: a
+    // series with no points, in the colour of the line it dashes.
+    const partialLine = lines.find((_, index) => parts[index]?.[1] != null);
+    const showPartial = !sparkline && partialLine !== undefined;
+    const series = [
+      ...drawn,
+      ...endSeries(ends.map(() => null)),
+      ...(partialLine === undefined || sparkline
+        ? []
+        : [
+            {
+              id: "partial",
+              name: PARTIAL,
+              type: "line" as const,
+              data: [],
+              silent: true,
+              lineStyle: {
+                color: colour(partialLine),
+                type: "dashed" as const,
+              },
+              itemStyle: { color: colour(partialLine) },
+            },
+          ]),
+    ];
     tail.current =
       parts[0]?.[1] == null ? null : { series: whole.length, at: unfinished };
     const current = lines.find((line) => line.previous !== true);
     const previous = lines.find((line) => line.previous === true);
     // One line has no legend; a narrow chart wraps a long one, and the plot
     // starts under its last row.
-    const names = lines.map((line) => line.name);
+    const names = [
+      ...lines.map((line) => line.name),
+      ...(showPartial ? [PARTIAL] : []),
+    ];
     const plotTop = () =>
       names.length > 1
         ? PLOT_TOP +
@@ -458,20 +489,25 @@ export function LineView({
           animation: false,
           // Series names, so a reader can tell the actual from the plan or
           // the previous period; one line needs none.
-          ...(lines.length > 1
+          ...(names.length > 1
             ? {
                 legend: {
                   ...LEGEND,
                   top: 0,
                   itemHeight: 2,
                   // A swatch in the line's own style, so dashed reads as dashed.
-                  data: lines.map((line) => ({
-                    name: line.name,
-                    icon:
-                      line.plan === true || line.previous === true
-                        ? "path://M0,0 L9,0 L9,2 L0,2 Z M15,0 L24,0 L24,2 L15,2 Z"
-                        : "path://M0,0 L24,0 L24,2 L0,2 Z",
-                  })),
+                  data: [
+                    ...lines.map((line) => ({
+                      name: line.name,
+                      icon:
+                        line.plan === true || line.previous === true
+                          ? DASHED_SWATCH
+                          : "path://M0,0 L24,0 L24,2 L0,2 Z",
+                    })),
+                    ...(showPartial
+                      ? [{ name: PARTIAL, icon: DASHED_SWATCH }]
+                      : []),
+                  ],
                 },
               }
             : {}),
@@ -611,6 +647,12 @@ export function LineView({
           queued = false;
           if (!gone) place();
         });
+      });
+    // The entry that explains a dashed step stands for no line to hide.
+    if (showPartial)
+      chart.on("legendselectchanged", (event) => {
+        if ((event as { name?: string }).name === PARTIAL)
+          chart.dispatchAction({ type: "legendSelect", name: PARTIAL });
       });
     // ECharts draws as setOption returns, so the handler is there first.
     chart.setOption(option);

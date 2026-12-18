@@ -1004,3 +1004,54 @@ it("ends a line that holds more values than the axis has categories on the last 
     { id: "end-1", data: [null, null, 6, null, null] },
   ]);
 });
+
+it("explains a dashed unfinished step in the legend, which a line without one does not need", () => {
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      observe = vi.fn();
+      disconnect = vi.fn();
+    },
+  );
+  const render = (toDate?: ToDate) => {
+    act(() => {
+      root = createRoot(
+        document.body.appendChild(document.createElement("div")),
+      );
+      root.render(
+        <LineView
+          categories={["Jan", "Feb"]}
+          lines={[{ name: "Actual", values: [1, 2] }]}
+          format="#,##0"
+          brand={{ locale: "en-US", currency: "GBP" }}
+          label="Actual"
+          toDate={toDate}
+        />,
+      );
+    });
+    return chart.setOption.mock.calls.at(-1)?.[0];
+  };
+  const open = render({ category: "Feb", words: "to date" });
+  // A dashed swatch in the line's own colour, beside the line's name.
+  expect(open?.legend).toMatchObject({
+    data: [{ name: "Actual" }, { name: "Partial period" }],
+  });
+  const series = open?.series;
+  if (!Array.isArray(series)) throw new Error("No series");
+  expect(series.at(-1)).toMatchObject({
+    id: "partial",
+    name: "Partial period",
+    data: [],
+    lineStyle: { color: "current-role", type: "dashed" },
+  });
+  // Choosing the entry hides nothing, so the chart puts it back.
+  const handler = chart.on.mock.calls.find(
+    ([name]) => name === "legendselectchanged",
+  )?.[1] as ((event: { name: string }) => void) | undefined;
+  handler?.({ name: "Partial period" });
+  expect(chart.dispatchAction).toHaveBeenCalledWith({
+    type: "legendSelect",
+    name: "Partial period",
+  });
+  expect(render()?.legend).toBeUndefined();
+});
