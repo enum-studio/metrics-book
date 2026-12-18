@@ -52,6 +52,12 @@ MODELS = {
         "mailings",
         [("id", "number"), ("collection_id", "number"), ("sent", "date")],
     ),
+    "stock": model(
+        "stock", [("id", "number"), ("product_id", "number"), ("counted", "date")]
+    ),
+    "clicks": model(
+        "clicks", [("id", "number"), ("sale_id", "number"), ("collection_id", "number")]
+    ),
     "dates": model("dates", [("calendar_date", "date"), ("is_past", "truefalse")]),
     "sales": model(
         "sales",
@@ -83,6 +89,7 @@ ACCEPTED = {
     "| where(dates.is_past == true), 0)",
     "per_day": "sales | group(sales.sale_date) | select(x: sales.n) | avg(x)",
     "per_listed_day": "unique(sales.sale_date) | select(x: sales.n) | avg(x)",
+    "per_stocked": "stock | group(products.product_id) | select(x: sales.n) | sum(x)",
     "share": "safe_divide(sales.n, sales.n | of_all(dates.calendar_date))",
 }
 ONE_DAY = {
@@ -121,6 +128,7 @@ def dataset(
     sold: str = "true",
     added: str = "",
     mailed: str = "",
+    clicked: bool = False,
 ) -> str:
     joins = [
         f"relationship(sales.product_id > products.product_id, true, '{facts}')",
@@ -130,7 +138,14 @@ def dataset(
         "relationship(product_tags.product_id > products.product_id, true, "
         f"'{bridge}')",
         f"relationship(product_tags.tag_id > tags.tag_id, true, '{tags}')",
+        "relationship(stock.product_id > products.product_id, true, 'one_way')",
+        "relationship(stock.counted > dates.calendar_date, true, 'one_way')",
     ]
+    if clicked:
+        joins += [
+            "relationship(clicks.sale_id > sales.id, true, 'one_way')",
+            "relationship(clicks.collection_id > collections.id, true, 'one_way')",
+        ]
     if added:
         joins.append(
             f"relationship(collections.added > dates.calendar_date, true, '{added}')"
@@ -148,7 +163,7 @@ def dataset(
     return (
         f"Dataset {name} {{\n  label: '{name}'\n  data_source_name: 'serve'\n"
         "  models: [sales, products, collections, product_tags, tags, mailings, "
-        "dates]\n  relationships: [\n    "
+        "stock, clicks, dates]\n  relationships: [\n    "
         + ",\n    ".join(joins)
         + f"\n  ]\n{fields}\n}}\n"
     )
@@ -184,6 +199,15 @@ def shop() -> duckdb.DuckDBPyConnection:
             "id, product_id, tag_id",
             "(1,1,1),(2,1,2),(3,2,1),(4,3,1),(5,3,3),(6,3,4)",
         ),
+        # Product 3 is stocked on a day its Gifts collection was not there yet.
+        (
+            "stock",
+            "id, product_id, counted",
+            "(1,1,date '2026-01-02'),(2,2,date '2026-01-03'),(3,3,date '2026-01-02'),"
+            "(4,4,date '2026-01-02')",
+        ),
+        # Only the first sale was clicked, from Summer.
+        ("clicks", "id, sale_id, collection_id", "(1,1,1),(2,1,1)"),
         (
             "mailings",
             "id, collection_id, sent",
@@ -220,9 +244,10 @@ SHAPES = {
     "added_two_way": dataset("added_two_way", added="two_way"),
     # No date filters the sales until a metric switches its own join on.
     "added_undated": dataset("added_undated", sold="false", added="one_way"),
+    "clicked": dataset("clicked", clicked=True),
     "mailed_two_way": dataset("mailed_two_way", mailed="two_way"),
 }
-RIGHT = ("plain", "tags_one_way", "facts_two_way", "mailed")
+RIGHT = ("plain", "tags_one_way", "facts_two_way", "mailed", "clicked")
 
 
 def test_each_part_of_a_row_is_the_metric_narrowed_to_it(
@@ -292,11 +317,12 @@ def test_each_part_of_a_row_is_the_metric_narrowed_to_it(
             }
 
         for name, (field, values) in product(RIGHT, VALUES.items()):
-            metrics = [
-                metric
-                for metric in ACCEPTED
-                if name != "facts_two_way" or metric not in OWN_JOIN
-            ]
+            left_out: tuple[str, ...] = ()
+            if name == "facts_two_way":
+                left_out = OWN_JOIN
+            if name == "clicked" and field == "collections.collection":
+                left_out = ("per_listed_day",)
+            metrics = [metric for metric in ACCEPTED if metric not in left_out]
             assert kinds(name, metrics, field) == {"several"}, (name, field)
             holds(name, metrics, field, values)
         for name, (field, values) in product(("plain", "facts_two_way"), ONE.items()):
@@ -346,7 +372,11 @@ def test_each_part_of_a_row_is_the_metric_narrowed_to_it(
             for metric in ("n", "past"):
                 refused(name, metric, "dates", gifts, None, 2, PERIOD)
         # The metric's own date join counts too: one sale was ordered in time.
-        refused("added_undated", "ordered_past", "dates", gifts, None, 2)
+        refused("added_undated", "ordered", "dates", basics, None, 1, PERIOD)
+        # It lists the stock, which the period reaches on its own.
+        refused("added_undated", "per_stocked", "dates", gifts, None, 2, PERIOD)
+        # A click has a sale and a collection, so anfra lists the days of clicks.
+        refused("clicked", "per_listed_day", "unique()", ("Shoes", "Summer"), None, 1)
         # Product 2 was ordered in time and sold after it.
         refused(
             "facts_two_way",

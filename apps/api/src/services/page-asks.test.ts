@@ -575,7 +575,20 @@ describe("a page's blocks as asks", () => {
     };
     const recordTypes = [{ entity: "orders.id", key: "orders.order_ref" }];
     const keyed = await pageAsks(context([table], { recordTypes }), lookups);
-    expect(keyed).toEqual({ asks: [], refused: [], closed: [] });
+    expect(keyed).toEqual({ asks: [], refused: [], closed: [], opens: [] });
+    // An opened row asks by the record key too, so its parts find the row.
+    const folded = {
+      table: {
+        ...table.table,
+        breakdown: { by: "orders.channel", kind: "one" },
+      },
+    };
+    const { opens } = await pageAsks(
+      context([folded], { recordTypes }),
+      lookups,
+    );
+    expect(opens[0]?.aql).toContain("orders.order_ref");
+    expect(opens[0]?.aql).not.toContain("orders.id");
     // A visitor has no record key, and a key equal to the rows' own changes nothing.
     expect(
       (

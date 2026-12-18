@@ -834,12 +834,24 @@ describe("the parts of a table's opened row", () => {
           expect(asked.rows).toBe(0);
           throw error;
         });
+      const records = [...answer.result.records];
+      for (let cursor = answer.next_cursor; cursor !== null;) {
+        const next = await queries.readQueryPage(principal, answer.result_id, {
+          cursor,
+          page_size: 1000,
+        });
+        records.push(...next.result.records);
+        cursor = next.next_cursor;
+      }
+      const wholeOf = (read: readonly unknown[][]) =>
+        tablePartsWhole(inputs, breakdown, rows, [
+          { ...query, limit, rows: read, answer },
+        ]);
       return {
         answer,
-        whole: () =>
-          tablePartsWhole(inputs, breakdown, rows, [
-            { ...query, limit, rows: answer.result.records, answer },
-          ]),
+        records,
+        whole: () => wholeOf(records),
+        wholeWithoutOne: () => wholeOf(records.slice(1)),
       };
     };
     return { ask };
@@ -860,7 +872,7 @@ describe("the parts of a table's opened row", () => {
       const masked = await ask(viewer());
       const values = (records: readonly unknown[][]) =>
         records.map((row) => row[at]).filter((value) => value !== null);
-      const hashes = values(masked.answer.result.records);
+      const hashes = values(masked.records);
       expect(hashes.length).toBeGreaterThan(1);
       expect(
         hashes.every(
@@ -868,15 +880,12 @@ describe("the parts of a table's opened row", () => {
             typeof value === "string" && /^h_[0-9a-f]{16}$/.test(value),
         ),
       ).toBe(true);
-      expect(new Set(hashes).size).toBe(
-        new Set(values(open.answer.result.records)).size,
-      );
-      expect(total(masked.answer.result.records)).toBeCloseTo(
-        total(open.answer.result.records),
-        4,
-      );
+      expect(new Set(hashes).size).toBe(new Set(values(open.records)).size);
+      expect(total(masked.records)).toBeCloseTo(total(open.records), 4);
       expect(open.whole()).toBe(true);
       expect(masked.whole()).toBe(true);
+      // A page short of the whole answer is never taken for it.
+      expect(masked.wholeWithoutOne()).toBe(false);
     },
   );
 
@@ -899,13 +908,14 @@ describe("the parts of a table's opened row", () => {
     },
   );
 
-  it("writes one audit row for the read of every part, with what it masked", async () => {
+  it("audits the read of every part once: decided before it, and what it masked after", async () => {
     const { answer } = await opened(country, customer).ask(viewer());
     const rows = await migrator.query<{ after: unknown; status: string }>(
-      "select after, status from audit_event where request_id = $1 and action = 'query'",
+      "select after, status from audit_event where request_id = $1 and action = 'query' order by id",
       [answer.request_id],
     );
     expect(rows.rows).toEqual([
+      { after: null, status: "decided" },
       { after: { unmasked: [], masked: ["pii"] }, status: "ok" },
     ]);
   });

@@ -956,7 +956,14 @@ export async function pageAsks(
           : tableBreakdownQueries(
               open,
               breakdown,
-              { dataset, key: built.key, date },
+              {
+                dataset,
+                // The key the browser groups its rows by, which a record type sets.
+                key:
+                  tableQuery(open, schema, { ...options, date, recordKey })
+                    ?.key ?? built.key,
+                date,
+              },
               { ...options, comparison: context.filters.comparison },
             );
       if (!readPlansTable(open, schema, { ...options, date, recordKey }))

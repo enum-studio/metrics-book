@@ -225,7 +225,10 @@ it("holds a table's opened rows to the assigned rows, and refuses them over a on
       dataset,
       aql: `explore { dimensions { channel: ${channel.field}, quantity: ${line}.quantity } ${measures} }`,
     }),
-  ).rejects.toMatchObject({ status: 403 });
+  ).rejects.toMatchObject({
+    status: 403,
+    message: "The semantic query could not prove every row restriction.",
+  });
 });
 it("filters related facts before independent and grouped measures in a real PostgreSQL warehouse", async () => {
   const owner = new pg.Client({ connectionString: superuserUrl() });

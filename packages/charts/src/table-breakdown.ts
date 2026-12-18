@@ -78,7 +78,8 @@ export function tableBreakdownQueries(
 
 /**
  * Whether the answers of a table's part reads can be shown. False when one was
- * cut at its limit: which rows it holds whole cannot be told, so none is shown.
+ * cut at its limit, or when `rows` is not every page of it: which rows it holds
+ * whole cannot be told, so none is shown.
  * Throws where the parts would land under a wrong row: a key masked to a value
  * that several rows share, or a grouping that was not applied.
  */
@@ -91,12 +92,20 @@ export function tablePartsWhole(
     rows: readonly unknown[];
     fields: readonly { name: string; alias: string }[];
     answer: {
+      /** The rows of the whole answer, over all its pages. */
+      total_rows: number;
       masked_fields?: readonly { field: string; mask: unknown }[];
       warnings?: readonly { code: string; metric?: string; field?: string }[];
     };
   }[],
 ): boolean {
-  if (reads.some(({ limit, rows }) => rows.length >= limit)) return false;
+  if (
+    reads.some(
+      ({ limit, rows, answer }) =>
+        rows.length >= limit || rows.length < answer.total_rows,
+    )
+  )
+    return false;
   for (const { answer } of reads) {
     const problem = unappliedTableSplit(inputs, answer.warnings);
     if (problem !== undefined) throw new TableJoinError(problem);

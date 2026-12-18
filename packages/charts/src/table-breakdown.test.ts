@@ -79,7 +79,7 @@ describe("the answers of a table's parts", () => {
       { name: category, alias: "category" },
       { name: sub, alias: "sub_category" },
     ],
-    answer,
+    answer: { total_rows: rows, ...answer },
   });
   const masked = (field: string, mask: string) => ({
     masked_fields: [{ field, mask }],
@@ -91,6 +91,8 @@ describe("the answers of a table's parts", () => {
     expect(whole(read(), read())).toBe(true);
     expect(whole(read({}, 3))).toBe(false);
     expect(whole(read(), read({}, 3))).toBe(false);
+    // One page of an answer that has more.
+    expect(whole(read({ total_rows: 5 }))).toBe(false);
   });
 
   it("are refused under a row key a mask merges, and kept under a hashed one", () => {

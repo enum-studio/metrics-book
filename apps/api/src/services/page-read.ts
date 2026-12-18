@@ -543,7 +543,8 @@ export function createPageRead(deps: Deps) {
       refused: [...refused, ...outside],
       alerts,
       closedTrends,
-      opens,
+      // An export prints a page and opens no row.
+      opens: [],
       withholding,
     };
   }

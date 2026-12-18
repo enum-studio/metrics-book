@@ -142,6 +142,9 @@ class TableBreakdowns:
         # the latest date or a daily total, which anfra works out on their own.
         self.read_on: dict[str, set[object]] = {}
         self.apart: set[str] = set()
+        # The models it lists rows of, with a table or with unique().
+        self.listed: set[str] = set()
+        self.uniques: set[str] = set()
         # What the last proved metric reads on one day or in a daily total, by
         # the construct's name: over a one-to-many join anfra reads every day.
         self.one_day: set[str] = set()
@@ -236,6 +239,8 @@ class TableBreakdowns:
         self.calendars = set()
         self.read_on = {}
         self.apart = set()
+        self.listed = set()
+        self.uniques = set()
         self.one_day = set()
         self.scopes = []
         self.left_out = set()
@@ -287,7 +292,8 @@ class TableBreakdowns:
         if stop is not None:
             return stop
         one_day, scopes, left_out = self.one_day, self.scopes, self.left_out
-        facts = set(self.read_on) | self.apart
+        uniques = self.uniques
+        facts = set(self.read_on) | self.apart | self.listed
         data = self.datasets[dataset]
         parent = self._dimension(data, rows)
         finer = self._dimension(data, part)
@@ -308,7 +314,12 @@ class TableBreakdowns:
             if join[4] and join[2] == parent and join[0] in reached
         ]
         if not bridges:
-            return stop
+            return Stop(
+                part,
+                f"{metric} does not split by it, and no join leads from its model "
+                f"straight to {parent}, whose rows would fold out",
+                f"Name a dimension of a model that joins {parent} itself",
+            )
         join = data.relationships[bridges[0]]
         written = f"{join[0]}.{join[1]} > {join[2]}.{join[3]}"
         if len(bridges) > 1 or join not in data.equality_joins() or join[6] != ">":
@@ -361,6 +372,18 @@ class TableBreakdowns:
                     f"Switch off the join that takes {shared[0]} to {join[0]}, or name "
                     "another dimension",
                 )
+        # anfra lists a unique() from a fact that has both its values and the
+        # part, if there is one, and leaves the metric's own rows out.
+        for scope in (data, *scopes):
+            for source in sorted(uniques):
+                other = self._sources(scope, finer) & self._sources(scope, source)
+                if other:
+                    return Stop(
+                        f"unique() of {source}",
+                        f"anfra would list it from {sorted(other)[0]}, which has "
+                        f"{source} and {finer}, and not from the metric's own rows",
+                        "Name another dimension, or a metric without unique()",
+                    )
         if left_out & reached:
             return Stop(
                 "of_all",
@@ -659,6 +682,9 @@ class TableBreakdowns:
         # Merely reaching a pair of shared dimensions does not identify it.
         if unique and operands != {source}:
             return None
+        self.listed.add(source)
+        if unique:
+            self.uniques.add(source)
         return operands | {source}
 
     def _scalar(
