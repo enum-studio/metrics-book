@@ -46,6 +46,8 @@ def test_every_phase_6_operation_has_a_response_contract() -> None:
         "ops_disk_report",
         "ops_enqueue_job",
         "ops_request",
+        "ops_chain",
+        "ops_start_chain",
         "ops_rollback_current",
         "ops_usage",
     }

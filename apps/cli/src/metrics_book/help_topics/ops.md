@@ -19,6 +19,8 @@ codes. Those command references are authoritative.
 | `mb ops bench --help` | Queue an isolated sample benchmark. |
 | `mb ops rollback --help` | Inspect the confirmed run, then explicitly name the run to undo. |
 | `mb ops restore-test --help` | Queue a backup restore into the sandbox only. |
+| `mb ops refresh --help` | Start a run of the whole chain now, with what it needs confirmed. |
+| `mb ops refresh-status --help` | Read the newest run of the whole chain. |
 | `mb ops request --help` | Inspect a queued request's actual worker outcome. |
 
 Put `--url` and `--json` after the leaf, for example
@@ -31,7 +33,8 @@ JSON stdout is one Result. Exit 0 means the requested action finished, 1 means
 a refusal or failed check, and 2 means misuse. Refusals carry `code`, `field`,
 `value`, `rule` and `suggestion`. Remote API codes remain in `api_error`;
 local codes include `ops.pending`, `ops.request_failed`, `ops.check_failed`,
-`ops.write_uncertain` and `ops.expected_run_required`.
+`ops.write_uncertain`, `ops.expected_run_required`,
+`ops.confirmation_required` and `ops.write_required`.
 
 An enqueue with `--wait 0` finishes the submission and reports acceptance.
 `queued` and `running` never mean the job completed. A passed job needs its
@@ -49,7 +52,16 @@ All enqueues require a person. Bench, rollback and manual restore-test also
 require `ops/rollback`. A CLI bearer needs an explicit, one-hour `ops:write`
 device grant, requested with `mb login --scopes ops:write --url <origin>`.
 It has no refresh token. Service accounts may inspect authorized evidence but
-cannot queue a job. Agents never queue production work.
+cannot queue a job. Agents never queue production work, except a run of the whole
+chain when a person tells them to: `mb ops refresh`, which needs `ops/run`.
+
+`mb ops refresh` reads `mb ops refresh-status` first. What a start needs confirmed,
+a planned run it takes the place of or a served rollback it publishes over, is
+refused with `ops.confirmation_required` and the exact command, and spends no
+grant. Show the person that refusal and let them decide. A start spends the grant,
+checks alert rules and starts the syncs that follow a publish. After
+`ops.write_uncertain` read `mb ops refresh-status`; never start another blindly.
+Its `--dry-run` makes that one read and sends no start.
 
 Rollback without an expectation reads the confirmed serving run and refuses
 without submitting. A person inspects it before using `--expect <run_id>`.

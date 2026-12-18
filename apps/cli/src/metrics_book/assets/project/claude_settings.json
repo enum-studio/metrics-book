@@ -33,6 +33,8 @@
       "Bash(*mb *ops *bench*)",
       "Bash(*mb *ops *explain*)",
       "Bash(*mb *ops *restore-test*)",
+      "Bash(*mb *ops *refresh)",
+      "Bash(*mb *ops *refresh *)",
       "Bash(*mb *auth *token*)",
       "Bash(*mb *sa *keygen*)",
       "Bash(*mb *sa *revoke*)",

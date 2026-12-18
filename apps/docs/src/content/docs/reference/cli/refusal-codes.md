@@ -472,10 +472,12 @@ and add a line under Changes. Do not delete the row.
 | `name_length` | current |
 | `ops.chain_pending` | current |
 | `ops.check_failed` | current |
+| `ops.confirmation_required` | current |
 | `ops.expected_run_required` | current |
 | `ops.external_check_missing` | current |
 | `ops.pending` | current |
 | `ops.request_failed` | current |
+| `ops.write_required` | current |
 | `ops.write_uncertain` | current |
 | `pages.entity_parameter` | current |
 | `pages.app_guide_too_long` | current |
@@ -1140,6 +1142,10 @@ owner and decides access; a label never does (`docs/decisions/access.md`).
   verification or docs request. `questions.rate_limited` carries `retry_after`.
 
 ## Changes
+
+- 2026-12-18: `ops.confirmation_required` and `ops.write_required` added.
+  `mb ops refresh` refuses when a run takes the place of a planned one or
+  publishes over a rollback, and when this machine holds no `ops:write` grant.
 
 - 2026-12-18: `pages.table_dataset` accepts three more forms in a table with
   several `rows` or a `change`: a value under `with_relationships` inside a
