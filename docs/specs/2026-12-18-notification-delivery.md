@@ -765,6 +765,10 @@ builds.
 1. One message per alert and period for the inbox, email and Slack direct
    messages, with thread replies and the in-place update, each a new
    evaluation. Security review and threat model: a new outbound operation.
+   It lands as three pull requests: the inbox entry, then one message with
+   thread replies, then the in-place update with the new operation. Daily
+   digests and question events stay on the older queue, and the pull request
+   that moves them removes it.
 2. Requests to the lane, and "where it reaches you" with a test to myself.
    Security review: lane isolation and a new database role function.
 3. The Slack connection and directory: the Delivery overview, the Slack page,

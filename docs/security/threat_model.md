@@ -7923,6 +7923,38 @@ errors never reach a result, only closed reasons. No retry follows an uncertain
 send. The queue marks abandoned sends failed. Daily digests fold queued rows;
 quiet hours use the recipient's IANA zone and postpone delivery to their end.
 
+Alerts leave as one message per person, channel, rule and period, from a queue
+of their own (`alert_message`, `alert_message_event`,
+[notification delivery decision](../decisions/notification_delivery.md)).
+Daily digests and question events stay on the queue above.
+
+- No role writes either table. `api_rw` queues and approves, and
+  `sync_grant_consumer` takes, releases and finishes, each through a
+  security-definer function. The lane reads no table: it sees one event at a
+  time, after approval and once.
+- Every event is decided again when it is sent, a later change like the first
+  message: Cerbos decides the recipient's datasets and unmasked tags, and the
+  audit rows are written before the api approves it. Release ends the event
+  when the access revision, the ban, the rule, the team, the mute, the channel
+  or quiet hours changed since, or when ten seconds passed.
+- The api renders the text. Names and numbers stand only in Slack
+  `plain_text` objects and entity-escaped email text. The lane rechecks the
+  payload against a whitelist of five Slack block forms and ten email tags
+  without attributes, and sends nothing when anything else is in it. It adds
+  the address, a fixed fallback line and the link, the one `mrkdwn` object, and
+  encodes the rule name in that link itself.
+- A later Slack change is a reply in the first message's thread. The thread
+  comes from the reference the database stored after Slack's answer, never
+  from a payload.
+- A person who may no longer see the numbers gets nothing more for that
+  period. For a project rule's first message they get the line without
+  numbers. A personal or team alert sends no line, because the line alone
+  would tell that a limit was crossed.
+- A message already delivered is not taken back. Rewriting it needs
+  `chat.update`, which this lane does not have yet.
+- A first send that failed or is uncertain is not sent again for the same
+  values. After a restore, a pending or sending event is a failed send.
+
 The project enables channels in `stack.yml`. Their names
 `NOTIFY__EMAIL__API_KEY` and `NOTIFY__SLACK__TOKEN` must appear in `secrets.yml`
 with `used_by: [jobs]`. The API holds neither secret. The uid1003 dispatcher
@@ -11329,6 +11361,10 @@ in one transaction. Unique keys suppress rerun duplicates and return no new ID.
 A separate `notification_attach_follow_up` definer links a record only when
 this check inserted the notification and the record matches its rule, period
 and group. It audits `attach_follow_up` in the same transaction.
+For email and Slack the check hands `alert_message_queue` one snapshot per
+recipient, rule and period: the values over the limit as that recipient's own
+evaluation answered them. The definer checks its shape, the pending check, the
+rule's revision and membership, and the catalog generation again.
 Inbox routes authenticate independently, require a person and filter by that
 person's id. A read of another person's notification answers like a missing
 id. Inbox reads check current dataset permissions and redact stored values,
