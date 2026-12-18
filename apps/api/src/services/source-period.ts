@@ -498,13 +498,16 @@ export type DayCounts = {
  * Per day: what ran and what was planned. A planned load is missed when no
  * scheduled run of its job has started for it (from two minutes before it
  * until the next planned time, at most two hours), once the same grace that
- * makes a pipeline Late has passed.
+ * makes a pipeline Late has passed. `countsSince` is the oldest run's start
+ * when the runs were cut there: a load planned before it is not called missed,
+ * since its run may be among those left out.
  */
 export function dayCounts(
   period: Period,
   runs: LeanRun[],
   schedules: Schedule[],
   now: number,
+  countsSince: number | null = null,
 ): {
   days: DayCounts[];
   planned: { at: string; job: string; missed: boolean; ran: boolean }[];
@@ -569,7 +572,10 @@ export function dayCounts(
     return {
       ...entry,
       ran: Boolean(run),
-      missed: !run && now >= entry.at + (neighbours.get(entry.at) ?? 0),
+      missed:
+        !run &&
+        (countsSince === null || entry.at - EARLY_MS > countsSince) &&
+        now >= entry.at + (neighbours.get(entry.at) ?? 0),
     };
   });
   const days = period.days.map((day) => {
