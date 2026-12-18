@@ -61,7 +61,9 @@ export function PeriodControl({
       </label>
       <p className="ms-auto text-meta text-ink-muted">
         Times in {zoneName(zone, now)}
-        <span className="text-ink-muted"> · {zone}</span>
+        {zone === "UTC" ? null : (
+          <span className="text-ink-muted"> · {zone}</span>
+        )}
       </p>
     </div>
   );
