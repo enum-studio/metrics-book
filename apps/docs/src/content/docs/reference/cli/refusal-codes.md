@@ -511,6 +511,10 @@ and add a line under Changes. Do not delete the row.
 | `pages.subpage_nested` | current |
 | `pages.subpage_orphan` | current |
 | `pages.subpage_unlisted` | current |
+| `pages.table_breakdown_dataset` | current |
+| `pages.table_breakdown_fan_out` | current |
+| `pages.table_breakdown_same` | current |
+| `pages.table_breakdown_unsupported` | current |
 | `pages.table_change` | current |
 | `pages.table_dataset` | current |
 | `pages.table_period` | current |
@@ -1141,6 +1145,14 @@ owner and decides access; a label never does (`docs/decisions/access.md`).
 
 ## Changes
 
+- 2026-12-18: `pages.table_breakdown_dataset`, `pages.table_breakdown_fan_out`,
+  `pages.table_breakdown_same` and `pages.table_breakdown_unsupported` added for a
+  table's `breakdown`. `mb check` refuses one whose metrics it cannot prove to
+  split by both dimensions, one that more than one many-to-one join reaches, the
+  rows' own dimension, and one beside `segments`, `actions`, `draw`, a dimension
+  column or a second dataset. `pages.where_is_breakdown` also refuses a column
+  limited by the `breakdown`'s own field. No screen draws a `breakdown` yet: a
+  table that has one shows its rows as before.
 - 2026-12-18: `pages.table_dataset` accepts three more forms in a table with
   several `rows` or a `change`: a value under `with_relationships` inside a
   wrapper such as `coalesce`, a balance on a calendar's last day kept with

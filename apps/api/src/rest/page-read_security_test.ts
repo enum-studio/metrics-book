@@ -1452,6 +1452,7 @@ describe("who may read a page's data", () => {
     };
     expect(plan).toEqual({
       queries: [],
+      opens: [],
       refused: [],
       dated_sql: {
         kept: false,

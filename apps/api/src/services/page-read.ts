@@ -156,6 +156,18 @@ export const pagePlanAnswer = z.object({
       sql_kept: z.enum(["every_day", "utc_day", "undated_only"]),
     }),
   ),
+  /**
+   * The queries no read runs: the browser sends a table's when a reader opens
+   * its first row (a table's `breakdown`). They are outside the limit of 40.
+   */
+  opens: z.array(
+    z.object({
+      block: z.string(),
+      part: z.string(),
+      dataset: z.string(),
+      aql: z.string(),
+    }),
+  ),
   /** The parts refused before any query, such as a metric the reader may not see. */
   refused: z.array(
     planPart.extend({
@@ -439,6 +451,7 @@ export function createPageRead(deps: Deps) {
       asks: found,
       refused,
       closed: closedTrends,
+      opens,
     } = await pageAsks(
       {
         sections,
@@ -517,6 +530,7 @@ export function createPageRead(deps: Deps) {
         refused,
         alerts,
         closedTrends,
+        opens,
         withholding,
       };
     }
@@ -529,6 +543,8 @@ export function createPageRead(deps: Deps) {
       refused: [...refused, ...outside],
       alerts,
       closedTrends,
+      // An export prints a page and opens no row.
+      opens: [],
       withholding,
     };
   }
@@ -638,6 +654,7 @@ export function createPageRead(deps: Deps) {
         deferred,
         alerts,
         closedTrends,
+        opens,
         withholding,
       } = await prepare(principal, path, raw, requestId, options);
       const plan: PagePlanAnswer = {
@@ -658,6 +675,12 @@ export function createPageRead(deps: Deps) {
           priority,
           error: refusalOf(error),
           ...(withheld && { withheld }),
+        })),
+        opens: opens.map(({ block, part, dataset, aql }) => ({
+          block,
+          part,
+          dataset,
+          aql,
         })),
         dated_sql: datedSql(deps.datasets),
       };

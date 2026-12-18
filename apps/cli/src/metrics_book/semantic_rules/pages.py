@@ -70,7 +70,7 @@ from metrics_book.semantic_rules.rules import (
     metric_links,
     metric_short_name,
 )
-from metrics_book.semantic_rules.table_breakdowns import TableBreakdowns
+from metrics_book.semantic_rules.table_breakdowns import FAN_OUT, TableBreakdowns
 from metrics_book.semantic_rules.terms import Document, invalid_yaml, read_document
 from metrics_book.templates.library import MANIFEST
 
@@ -1044,7 +1044,7 @@ def check_pages(
         before = len(found)
         for k, table in enumerate(split_tables(inputs)):
             at: dict[str, tuple[str | int, ...]] = {
-                key: (*where, key) for key in ("rows", "label", "link")
+                key: (*where, key) for key in ("rows", "label", "link", "breakdown")
             }
             if splits:
                 entry = (*where, "rows", k)
@@ -1052,6 +1052,7 @@ def check_pages(
                 at = {key: (*entry, key) for key in at}
                 at["rows"] = (*entry, "dimension") if named else entry
             check_rows(document, where, table, at, scope, period_listed)
+            check_breakdown(document, where, table, at["breakdown"])
             # Older plain tables retain their format. A selectable split or a
             # cross-period change needs every metric to group on its key.
             if splits or any(
@@ -1115,6 +1116,145 @@ def check_pages(
                 once.append(problem)
         found[before:] = once
 
+    def check_breakdown(
+        document: Document,
+        where: tuple[str | int, ...],
+        table: dict[str, Any],
+        at: tuple[str | int, ...],
+    ) -> None:
+        """What a row folds out into: one finer dimension every metric column
+        splits by, in a table of one dataset whose rows are plain groups."""
+        part = table.get("breakdown")
+        if part is None:
+            return
+        rows = table["rows"]
+        if part in (rows, *(q for q in qualified if q.rpartition(".")[2] == rows)):
+            refuse_at(
+                document,
+                at,
+                codes.PAGES_TABLE_BREAKDOWN_SAME,
+                part,
+                "A row folds out into another dimension than its own",
+                "Name a finer dimension, or remove breakdown",
+            )
+            return
+        for key in ("segments", "actions", "draw"):
+            if key in table:
+                refuse_at(
+                    document,
+                    (*where, key),
+                    codes.PAGES_TABLE_BREAKDOWN_UNSUPPORTED,
+                    key,
+                    f"A table whose rows fold out has no {key}: a part is no row "
+                    "of its own to choose or act on",
+                    f"Remove {key}, or leave breakdown out",
+                )
+        for k, column in enumerate(table.get("columns", [])):
+            name = column if isinstance(column, str) else column.get("metric")
+            if name is not None and (not isinstance(column, str) or name in metrics):
+                continue
+            refuse_at(
+                document,
+                (*where, "columns", k),
+                codes.PAGES_TABLE_BREAKDOWN_UNSUPPORTED,
+                name if isinstance(column, str) else next(iter(column.values())),
+                "A table whose rows fold out has metric columns only: a part has "
+                "no value of a row's own dimension or record",
+                "Remove this column, or leave breakdown out",
+            )
+        dimension(document, at, part)
+        if part not in qualified:
+            return
+        asked = [
+            (index, metric, dataset)
+            for index, metric, dataset in table_metrics(table, metric_datasets)
+        ]
+        # The dataset that decides the rows is the one a part is read from.
+        main = table.get("dataset") or next((dataset for _, _, dataset in asked), None)
+        if not asked:
+            refuse_at(
+                document,
+                at,
+                codes.PAGES_TABLE_BREAKDOWN_UNSUPPORTED,
+                part,
+                "A table whose rows fold out has a metric column: a part shows "
+                "the same numbers as its row",
+                "Add a metric to columns, or leave breakdown out",
+            )
+        kinds: set[str] = set()
+        for index, metric, dataset in asked:
+            column_at = (*where, "columns", index)
+            if dataset != main:
+                refuse_at(
+                    document,
+                    column_at,
+                    codes.PAGES_TABLE_BREAKDOWN_UNSUPPORTED,
+                    dataset,
+                    "A table whose rows fold out reads one dataset, and "
+                    f"{metric} is of {dataset}, not {main}",
+                    f"Use a metric of {main}, or leave breakdown out",
+                )
+                continue
+            matches = [q for q in qualified if rows in (q, q.rpartition(".")[2])]
+            matches = [q for q in matches if dataset in datasets_holding(blocks, q)]
+            if not matches:
+                continue  # check_rows reports the unresolved rows
+            column = table["columns"][index]
+            # A name the metric does not offer is refused by check_figure_where.
+            limits = {
+                name: field
+                for name in (column if isinstance(column, dict) else {}).get(
+                    "where", {}
+                )
+                if (
+                    field := breakdown_field(
+                        planner_facts().values, dataset, metric, name
+                    )
+                )
+                in dimension_fields
+            }
+            for name, field in limits.items():
+                if field == part:
+                    refuse_at(
+                        document,
+                        (*column_at, "where", name),
+                        codes.PAGES_WHERE_IS_BREAKDOWN,
+                        name,
+                        "A row folds out into another field than the one a column "
+                        "is limited by",
+                        "Name another breakdown, or limit the column by another field",
+                    )
+            kind = (
+                table_breakdowns.part_kind(
+                    dataset, metric, matches[0], part, list(limits.values())
+                )
+                if len(matches) == 1
+                else table_breakdowns.ambiguous(rows, matches)
+            )
+            if isinstance(kind, str):
+                kinds.add(kind)
+                continue
+            refuse_at(
+                document,
+                column_at,
+                codes.PAGES_TABLE_BREAKDOWN_FAN_OUT
+                if kind.suggestion == FAN_OUT
+                else codes.PAGES_TABLE_BREAKDOWN_DATASET,
+                kind.value,
+                f"{metric} must split by {rows} and {part} in {dataset}: {kind.reason}",
+                kind.suggestion,
+            )
+        if len(kinds) > 1:
+            refuse_at(
+                document,
+                at,
+                codes.PAGES_TABLE_BREAKDOWN_DATASET,
+                part,
+                f"Each fact row has one {part} for some columns and several for "
+                "others, so no one note is true of the parts",
+                "Keep the columns of one kind, or split the table in two",
+            )
+
     def check_splits(
         document: Document, where: tuple[str | int, ...], inputs: dict[str, Any]
     ) -> bool:
@@ -1141,6 +1281,7 @@ def check_pages(
         for key, hint in (
             ("label", "Move label into the entry of rows it names"),
             ("link", "Move link into the entry of rows it opens"),
+            ("breakdown", "Move breakdown into the entry of rows it opens"),
             ("segments", "Remove segments, or make each a page filter"),
             ("actions", "Remove actions, or give the table one dimension in rows"),
             ("draw", "Remove draw, or give the table one dimension in rows"),

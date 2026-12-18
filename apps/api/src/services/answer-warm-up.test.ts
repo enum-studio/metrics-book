@@ -70,7 +70,12 @@ function harness(
           }),
         });
         return Promise.resolve({
-          plan: { queries: [], refused: [], dated_sql: { kept: true } },
+          plan: {
+            queries: [],
+            refused: [],
+            opens: [],
+            dated_sql: { kept: true },
+          },
           requests: [],
           run: () => Promise.resolve(),
         } as never);
@@ -275,7 +280,12 @@ describe("a warm-up pass", () => {
           pageRead: {
             start: () =>
               Promise.resolve({
-                plan: { queries: [], refused: [], dated_sql: { kept: true } },
+                plan: {
+                  queries: [],
+                  refused: [],
+                  opens: [],
+                  dated_sql: { kept: true },
+                },
                 requests: [],
                 run: async () => {
                   inFlight++;
@@ -695,7 +705,12 @@ describe("a warm-up pass's decisions", () => {
         start: (_principal, path) => {
           memos.push({ path, memo: decisionMemo() });
           return Promise.resolve({
-            plan: { queries: [], refused: [], dated_sql: { kept: true } },
+            plan: {
+              queries: [],
+              refused: [],
+              opens: [],
+              dated_sql: { kept: true },
+            },
             requests: [],
             run: () => Promise.resolve(),
           } as never);

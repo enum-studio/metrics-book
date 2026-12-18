@@ -9,6 +9,7 @@ import yaml
 
 from metrics_book.conventions.exceptions import Exceptions
 from metrics_book.conventions.load import load_conventions
+from metrics_book.layouts import resolve_layout
 from metrics_book.output.refusal import RefusalError
 from metrics_book.page_catalog import page_catalog_json
 from metrics_book.project import ProjectError
@@ -77,7 +78,10 @@ def test_hints_compile_with_the_metrics_they_link(page_project: Path) -> None:
 
 def test_a_page_without_a_hint_compiles_as_it_did(page_project: Path) -> None:
     write(page_project)
-    assert "hint" not in json.dumps(compiled(page_project))
+    page = compiled(page_project)
+    # Every page carries its layout, which names where a hint would be drawn.
+    assert page.pop("layout_definition") == resolve_layout("standard")
+    assert "hint" not in json.dumps(page)
 
 
 def test_a_hint_holds_400_characters(page_project: Path) -> None:
