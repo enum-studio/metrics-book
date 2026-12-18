@@ -86,7 +86,12 @@ const alertPreview = createAlertPreview({
   baseUrl: new URL(BASE),
   alerts: {
     projectRule: (name: string) => (name === RULE ? declared : undefined),
-    authorizeSource: refuse("authorizeSource"),
+    // Only a named period asks for the source of a project rule; nothing else
+    // here may reach it.
+    authorizeSource: (_principal: Principal, rule: unknown) =>
+      rule === declared
+        ? Promise.resolve({} as never)
+        : refuse("authorizeSource")(),
     // Weeks start on Monday; "now" is fixed so the latest complete week is
     // the one starting 2026-11-30.
     periodAt: (grain: "day" | "week" | "month", asOf = NOW) =>

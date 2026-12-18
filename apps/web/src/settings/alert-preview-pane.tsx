@@ -16,6 +16,7 @@ import {
   inPeriod,
   latestFigure,
   latestName,
+  namedPeriod,
   limitText,
   type MetricFacts,
   useNumbers,
@@ -73,7 +74,7 @@ export function PreviewNow({
   const by = preview.rule.by;
   const noun = by ? (facts?.fieldName(by) ?? "value") : "value";
   const latest = preview.periods.at(-1);
-  const period = latest ? latestName(rule.grain, latest.start) : "";
+  const period = latest ? namedPeriod(rule.grain, latest.start, past) : "";
   const limit = limitText(rule.when, format.value);
   const metric = facts?.label ?? preview.rule.metric;
   const figure = latestFigure(preview, rule.when, noun, format);

@@ -52,6 +52,9 @@ const draft = z.strictObject({
  * caller's own personal rule, a team rule they see, or a project rule by
  * name; and how many complete periods back, the latest last.
  */
+/** The oldest first day a preview's `period` may name. */
+const FIRST_PERIOD = "2000-01-01";
+
 export const alertPreviewInput = z
   .strictObject({
     draft: draft.optional(),
@@ -519,15 +522,9 @@ export function createAlertPreview(deps: {
    * The moment a preview reads as of, so its latest period is the one asked
    * for: the end of the period that starts on `period`. Refused unless
    * `period` is the first day of a period on the rule's grain that is
-   * already complete.
+   * already complete, no older than FIRST_PERIOD.
    */
   const readAsOf = (grain: Described["grain"], period: string): Date => {
-    const start = new Date(`${period}T00:00:00Z`);
-    const end =
-      grain === "month"
-        ? new Date(Date.UTC(start.getUTCFullYear(), start.getUTCMonth() + 1, 1))
-        : new Date(start.getTime() + (grain === "week" ? 7 : 1) * 86_400_000);
-    const found = deps.alerts.periodAt(grain, end);
     const latest = deps.alerts.periodAt(grain);
     const refuse = (rule: string, suggested: string) =>
       new ServiceError(
@@ -542,14 +539,43 @@ export function createAlertPreview(deps: {
           suggestion: `Use ${suggested}.`,
         },
       );
+    // Both are bounded before any date arithmetic reads them.
+    if (period < FIRST_PERIOD)
+      throw refuse(
+        `a preview reads periods from ${FIRST_PERIOD}`,
+        latest.start,
+      );
+    if (period > latest.start)
+      throw refuse("a preview reads periods that are complete", latest.start);
+    const start = new Date(`${period}T00:00:00Z`);
+    const end =
+      grain === "month"
+        ? new Date(Date.UTC(start.getUTCFullYear(), start.getUTCMonth() + 1, 1))
+        : new Date(start.getTime() + (grain === "week" ? 7 : 1) * 86_400_000);
+    const found = deps.alerts.periodAt(grain, end);
     if (found.start !== period)
       throw refuse(
         `a period starts on the first day of a ${grain}`,
-        found.start,
+        found.start < FIRST_PERIOD ? latest.start : found.start,
       );
-    if (found.start > latest.start)
-      throw refuse("a preview reads periods that are complete", latest.start);
     return end;
+  };
+  /**
+   * The same, after the rule's source is decided for the caller: the period's
+   * refusal names the rule's grain, so a rule they may not read answers as a
+   * missing one, whatever period it is asked for.
+   */
+  const asOfFor = async (
+    principal: Principal,
+    rule: string | EvaluatedAlertRule,
+    grain: Described["grain"],
+    period: string,
+  ): Promise<Date> => {
+    const source =
+      typeof rule === "string" ? deps.alerts.projectRule(rule) : rule;
+    if (!source || !(await deps.alerts.authorizeSource(principal, source)))
+      throw hidden();
+    return readAsOf(grain, period);
   };
   const subject = (input: AlertPreviewInput): string => {
     if (input.draft) return `draft:${input.draft.metric}`;
@@ -581,7 +607,7 @@ export function createAlertPreview(deps: {
           const asOf =
             input.period === undefined
               ? undefined
-              : readAsOf(described.grain, input.period);
+              : await asOfFor(principal, rule, described.grain, input.period);
           const answers = await deps.alerts.evaluatePeriods(
             principal,
             rule,

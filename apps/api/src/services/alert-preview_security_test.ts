@@ -144,6 +144,7 @@ function preview(
   alerts: AlertService,
   options: {
     authorizer?: Authorizer;
+    personalAlerts?: unknown[];
     teamAlerts?: unknown[];
   } = {},
 ) {
@@ -151,7 +152,10 @@ function preview(
     ui: DEFAULT_UI,
     baseUrl: new URL(BASE),
     alerts,
-    personal: { list: () => Promise.resolve({ alerts: [] }) },
+    personal: {
+      list: () =>
+        Promise.resolve({ alerts: (options.personalAlerts ?? []) as never[] }),
+    },
     teams: {
       list: () =>
         Promise.resolve({
@@ -198,6 +202,10 @@ describe("who may not see the metric or a field learns nothing", () => {
         periods: 6,
       },
       { rule: "no_such_rule", periods: 6 },
+      // A Wednesday starts no week. Naming the grain would tell a hidden
+      // rule from a missing one.
+      { rule: total.name, periods: 6, period: "2026-09-30" },
+      { rule: "no_such_rule", periods: 6, period: "2026-09-30" },
     ];
     const refusals = [];
     for (const input of asks) {
@@ -210,11 +218,99 @@ describe("who may not see the metric or a field learns nothing", () => {
       });
       expect(await audited(requestId)).toMatchObject([{ decision: "deny" }]);
     }
-    // One answer for all three: the refusal tells no rule or metric apart.
+    // One answer for all: the refusal tells no rule or metric apart.
     expect(refusals).toEqual(
       asks.map(() => ({ status: 404, code: "not_found" })),
     );
     expect(reads).toEqual([]);
+  });
+
+  it("decides a period after the source, for project, draft, personal and team previews", async () => {
+    const { service, reads } = maskingAlerts([total]);
+    const personalId = randomUUID();
+    const teamId = randomUUID();
+    const saved = {
+      label: "Sales",
+      metric: metricKey,
+      when: { above: 0 },
+      grain: "week",
+      severity: "warning",
+      filters: [],
+      by: null,
+    };
+    const shown = preview(service, {
+      personalAlerts: [
+        {
+          ...saved,
+          id: personalId,
+          name: `personal_${personalId.replaceAll("-", "")}`,
+        },
+      ],
+      teamAlerts: [
+        {
+          ...saved,
+          id: teamId,
+          name: `team_${teamId.replaceAll("-", "")}`,
+          withheld: false,
+        },
+      ],
+    });
+    const asks: AlertPreviewInput[] = [
+      { rule: total.name, periods: 2 },
+      {
+        draft: {
+          metric: metricKey,
+          when: { above: 0 },
+          grain: "week",
+          severity: "warning",
+        },
+        periods: 2,
+      },
+      { personal: personalId, periods: 2 },
+      { team: teamId, periods: 2 },
+    ];
+    for (const input of asks) {
+      const kind = Object.keys(input)[0] ?? "";
+      for (const period of ["2026-09-30", "2026-09-28"]) {
+        const hidden = await refusal(
+          shown.preview(caller([]), randomUUID(), { ...input, period }),
+        );
+        expect(hidden, `${kind} ${period}`).toMatchObject({
+          status: 404,
+          code: "not_found",
+        });
+      }
+    }
+    expect(reads).toEqual([]);
+    const viewer = caller(["viewer"]);
+    for (const input of asks) {
+      const kind = Object.keys(input)[0] ?? "";
+      for (const [period, use] of [
+        ["2026-09-30", "2026-09-28"],
+        ["2026-12-07", "2026-10-12"],
+        ["0000-01-01", "2026-10-12"],
+      ] as const) {
+        const before = reads.length;
+        const refused = await refusal(
+          shown.preview(viewer, randomUUID(), { ...input, period }),
+        );
+        expect(refused, `${kind} ${period}`).toMatchObject({
+          status: 400,
+          code: "alerts.invalid_period",
+          suggestion: `Use ${use}.`,
+        });
+        expect(reads).toHaveLength(before);
+      }
+      const answer = await shown.preview(viewer, randomUUID(), {
+        ...input,
+        period: "2026-09-28",
+      });
+      expect(answer.latest.start, kind).toBe("2026-09-28");
+      expect(
+        answer.periods.map((each) => each.start),
+        kind,
+      ).toEqual(["2026-09-21", "2026-09-28"]);
+    }
   });
 
   it("checks every source before giving a draft's date or field hints", async () => {

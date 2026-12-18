@@ -15,6 +15,7 @@ import {
   savedPreviewInput,
   type AlertPreview,
 } from "./alert-preview-data";
+import { inPeriod, namedPeriod } from "./alert-words";
 import {
   notificationSettingsQuery,
   type NotificationSettings,
@@ -423,6 +424,38 @@ it("opens the alert a notification links to, on the period it was sent for", asy
   // The period it was sent for, not now.
   expect(sheet?.textContent).toContain("2 countries were over 100");
   expect(sheet?.textContent).not.toContain("over 100 now");
+});
+
+it("names an old week a notification links to by its date, not as last week", async () => {
+  const at = {
+    ...savedPreviewInput({ kind: "personal", id: MINE.id }),
+    period: "2026-11-02",
+  };
+  await openAt(
+    `/settings/alerts?alert=${MINE.name}&period=2026-11-02`,
+    (client) => {
+      seed(client, {
+        alerts: [{ ...MINE, grain: "week" }],
+        teams: [],
+        team_alerts: [],
+      });
+      client.setQueryData(alertPreviewQuery(at).queryKey, {
+        ...SPLIT_PREVIEW,
+        rule: { ...SPLIT_PREVIEW.rule, grain: "week" },
+        periods: [
+          { ...period(11, 2, null), start: "2026-11-02", end: "2026-11-09" },
+        ],
+      });
+    },
+  );
+  const sheet = document.querySelector("dialog[open]");
+  expect(sheet?.textContent).toContain("2 countries were over 100");
+  expect(sheet?.textContent).toContain("in the week of 2 Nov");
+  expect(sheet?.textContent).not.toContain("last week");
+  // A day is "on" its date, with the year once it is another one.
+  expect(
+    inPeriod(namedPeriod("day", "2026-11-02", true, new Date("2027-01-05"))),
+  ).toBe("on 2 Nov 2026");
 });
 
 it("opens the plain list for an alert the reader does not have, saying nothing", async () => {

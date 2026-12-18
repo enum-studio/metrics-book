@@ -23,7 +23,12 @@ import {
   usePreview,
 } from "./alert-preview-pane";
 import type { RuleShape } from "./alert-row";
-import { counted, latestName, useMetricFacts, useNumbers } from "./alert-words";
+import {
+  counted,
+  namedPeriod,
+  useMetricFacts,
+  useNumbers,
+} from "./alert-words";
 
 /** A saved rule as the open sheet reads it. */
 export type OpenRule = {
@@ -233,7 +238,9 @@ export function AlertView({
       : group.value === null
         ? "No value"
         : format.value(group.value);
-  const period = latest ? latestName(rule.shape.grain, latest.start) : "";
+  const period = latest
+    ? namedPeriod(rule.shape.grain, latest.start, rule.period !== undefined)
+    : "";
   return (
     <SideSheet
       label={rule.title}
