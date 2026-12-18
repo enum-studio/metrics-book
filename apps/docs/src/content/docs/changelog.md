@@ -9,6 +9,17 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 Nothing yet.
 
+## 0.5.23 (2026-12-18)
+
+Project format 4. To upgrade: `mb upgrade 0.5.23`.
+
+0.5.22 was tagged but never published: one line of the api failed the lint of
+the release checks. Everything listed under 0.5.22 is in this release, with its
+migration `0143_alert_filters`.
+
+- Fix two web tests that fail on main ([#784](https://github.com/enum-studio/metrics-book/pull/784))
+- Show what ran and what is planned on Data sources, for any day ([#777](https://github.com/enum-studio/metrics-book/pull/777))
+
 ## 0.5.22 (2026-12-18)
 
 Project format 4. To upgrade: `mb upgrade 0.5.22`.
