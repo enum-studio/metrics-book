@@ -12699,6 +12699,602 @@
         "tags": ["Alerts"]
       }
     },
+    "/api/v1/alerts/preview": {
+      "post": {
+        "operationId": "preview_alert",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "draft": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "by": {
+                        "anyOf": [
+                          {
+                            "maxLength": 200,
+                            "pattern": "^[a-z][a-z0-9_]*\\.[a-z][a-z0-9_]*$",
+                            "type": "string"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "filters": {
+                        "items": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "field": {
+                              "maxLength": 200,
+                              "pattern": "^[a-z][a-z0-9_]*\\.[a-z][a-z0-9_]*$",
+                              "type": "string"
+                            },
+                            "values": {
+                              "items": {
+                                "anyOf": [
+                                  {
+                                    "maxLength": 200,
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  {
+                                    "maximum": 1e308,
+                                    "minimum": -1e308,
+                                    "type": "number"
+                                  },
+                                  {
+                                    "type": "boolean"
+                                  }
+                                ]
+                              },
+                              "maxItems": 20,
+                              "minItems": 1,
+                              "type": "array"
+                            }
+                          },
+                          "required": ["field", "values"],
+                          "type": "object"
+                        },
+                        "maxItems": 5,
+                        "type": "array"
+                      },
+                      "grain": {
+                        "enum": ["day", "week", "month"],
+                        "type": "string"
+                      },
+                      "label": {
+                        "maxLength": 120,
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "metric": {
+                        "maxLength": 200,
+                        "pattern": "^[a-z][a-z0-9_]*\\.[a-z][a-z0-9_]*$",
+                        "type": "string"
+                      },
+                      "severity": {
+                        "default": "warning",
+                        "enum": ["info", "warning", "critical"],
+                        "type": "string"
+                      },
+                      "when": {
+                        "anyOf": [
+                          {
+                            "additionalProperties": false,
+                            "properties": {
+                              "against": {
+                                "enum": ["prior_period", "prior_year"],
+                                "type": "string"
+                              },
+                              "change": {
+                                "pattern": "^[+\\-±][0-9]+(?:\\.[0-9]+)?%$",
+                                "type": "string"
+                              }
+                            },
+                            "required": ["change", "against"],
+                            "type": "object"
+                          },
+                          {
+                            "additionalProperties": false,
+                            "properties": {
+                              "above": {
+                                "type": "number"
+                              },
+                              "at_most": {
+                                "type": "number"
+                              }
+                            },
+                            "required": ["above"],
+                            "type": "object"
+                          },
+                          {
+                            "additionalProperties": false,
+                            "properties": {
+                              "at_least": {
+                                "type": "number"
+                              },
+                              "below": {
+                                "type": "number"
+                              }
+                            },
+                            "required": ["below"],
+                            "type": "object"
+                          }
+                        ]
+                      }
+                    },
+                    "required": ["metric", "when", "grain"],
+                    "type": "object"
+                  },
+                  "periods": {
+                    "default": 6,
+                    "maximum": 12,
+                    "minimum": 1,
+                    "type": "integer"
+                  },
+                  "personal": {
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                    "type": "string"
+                  },
+                  "rule": {
+                    "maxLength": 128,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "team": {
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "fired_periods": {
+                      "anyOf": [
+                        {
+                          "maximum": 9007199254740991,
+                          "minimum": -9007199254740991,
+                          "type": "integer"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "format": {
+                      "type": ["string", "null"]
+                    },
+                    "latest": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "end": {
+                          "format": "date",
+                          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$",
+                          "type": "string"
+                        },
+                        "groups": {
+                          "items": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "by": {
+                                "additionalProperties": {
+                                  "type": ["string", "boolean", "null"]
+                                },
+                                "propertyNames": {
+                                  "type": "string"
+                                },
+                                "type": "object"
+                              },
+                              "change": {
+                                "type": ["number", "null"]
+                              },
+                              "compared": {
+                                "type": ["string", "null"]
+                              },
+                              "triggered": {
+                                "type": "boolean"
+                              },
+                              "value": {
+                                "type": ["string", "null"]
+                              }
+                            },
+                            "required": [
+                              "by",
+                              "value",
+                              "compared",
+                              "change",
+                              "triggered"
+                            ],
+                            "type": "object"
+                          },
+                          "type": "array"
+                        },
+                        "groups_total": {
+                          "anyOf": [
+                            {
+                              "maximum": 9007199254740991,
+                              "minimum": -9007199254740991,
+                              "type": "integer"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "notification_items": {
+                          "anyOf": [
+                            {
+                              "maximum": 9007199254740991,
+                              "minimum": 0,
+                              "type": "integer"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "start": {
+                          "format": "date",
+                          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "start",
+                        "end",
+                        "groups",
+                        "groups_total",
+                        "notification_items"
+                      ],
+                      "type": "object"
+                    },
+                    "masked": {
+                      "type": "boolean"
+                    },
+                    "masked_fields": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "field": {
+                            "type": "string"
+                          },
+                          "tag": {
+                            "type": "string"
+                          }
+                        },
+                        "required": ["field", "tag"],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "message": {
+                      "type": ["string", "null"]
+                    },
+                    "periods": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "compared": {
+                            "type": ["string", "null"]
+                          },
+                          "end": {
+                            "format": "date",
+                            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$",
+                            "type": "string"
+                          },
+                          "fired": {
+                            "type": ["boolean", "null"]
+                          },
+                          "over": {
+                            "anyOf": [
+                              {
+                                "maximum": 9007199254740991,
+                                "minimum": -9007199254740991,
+                                "type": "integer"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "start": {
+                            "format": "date",
+                            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$",
+                            "type": "string"
+                          },
+                          "value": {
+                            "type": ["string", "null"]
+                          },
+                          "values": {
+                            "anyOf": [
+                              {
+                                "maximum": 9007199254740991,
+                                "minimum": -9007199254740991,
+                                "type": "integer"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          }
+                        },
+                        "required": [
+                          "start",
+                          "end",
+                          "value",
+                          "compared",
+                          "values",
+                          "over",
+                          "fired"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "rule": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "by": {
+                          "type": ["string", "null"]
+                        },
+                        "filters": {
+                          "items": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "field": {
+                                "maxLength": 200,
+                                "pattern": "^[a-z][a-z0-9_]*\\.[a-z][a-z0-9_]*$",
+                                "type": "string"
+                              },
+                              "values": {
+                                "items": {
+                                  "anyOf": [
+                                    {
+                                      "maxLength": 200,
+                                      "minLength": 1,
+                                      "type": "string"
+                                    },
+                                    {
+                                      "maximum": 1e308,
+                                      "minimum": -1e308,
+                                      "type": "number"
+                                    },
+                                    {
+                                      "type": "boolean"
+                                    }
+                                  ]
+                                },
+                                "maxItems": 20,
+                                "minItems": 1,
+                                "type": "array"
+                              }
+                            },
+                            "required": ["field", "values"],
+                            "type": "object"
+                          },
+                          "maxItems": 5,
+                          "type": "array"
+                        },
+                        "grain": {
+                          "enum": ["day", "week", "month"],
+                          "type": "string"
+                        },
+                        "kind": {
+                          "enum": ["draft", "personal", "team", "project"],
+                          "type": "string"
+                        },
+                        "label": {
+                          "type": ["string", "null"]
+                        },
+                        "metric": {
+                          "type": "string"
+                        },
+                        "name": {
+                          "type": ["string", "null"]
+                        },
+                        "severity": {
+                          "enum": ["info", "warning", "critical"],
+                          "type": "string"
+                        },
+                        "when": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "kind",
+                        "name",
+                        "label",
+                        "metric",
+                        "when",
+                        "grain",
+                        "severity",
+                        "filters",
+                        "by"
+                      ],
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "rule",
+                    "format",
+                    "masked",
+                    "periods",
+                    "latest",
+                    "fired_periods",
+                    "message"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The authorized result."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "Invalid input."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthRefusal"
+                }
+              }
+            },
+            "description": "A valid API credential is required."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Refusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AuthRefusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/OriginRefusal"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "The caller is not allowed."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "Missing or unavailable to this caller."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "The request conflicts with current state."
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BodyTooLargeRefusal"
+                }
+              }
+            },
+            "description": "The request body is too large."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Refusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AuthMessageRefusal"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "The request limit was reached."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Refusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AuthRefusal"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "The request failed."
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "A required service failed."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Refusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AuthMessageRefusal"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "A required service is unavailable."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "cliToken": ["metrics:read"]
+          },
+          {
+            "sessionCookie": []
+          }
+        ],
+        "summary": "Preview an alert rule over its recent periods",
+        "tags": ["Alerts"]
+      }
+    },
     "/api/v1/alerts/{rule}/test": {
       "post": {
         "operationId": "test_alert",
@@ -26602,6 +27198,18 @@
                       "items": {
                         "additionalProperties": false,
                         "properties": {
+                          "by": {
+                            "anyOf": [
+                              {
+                                "maxLength": 200,
+                                "pattern": "^[a-z][a-z0-9_]*\\.[a-z][a-z0-9_]*$",
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
                           "channels": {
                             "anyOf": [
                               {
@@ -26619,6 +27227,44 @@
                           },
                           "enabled": {
                             "type": "boolean"
+                          },
+                          "filters": {
+                            "items": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "field": {
+                                  "maxLength": 200,
+                                  "pattern": "^[a-z][a-z0-9_]*\\.[a-z][a-z0-9_]*$",
+                                  "type": "string"
+                                },
+                                "values": {
+                                  "items": {
+                                    "anyOf": [
+                                      {
+                                        "maxLength": 200,
+                                        "minLength": 1,
+                                        "type": "string"
+                                      },
+                                      {
+                                        "maximum": 1e308,
+                                        "minimum": -1e308,
+                                        "type": "number"
+                                      },
+                                      {
+                                        "type": "boolean"
+                                      }
+                                    ]
+                                  },
+                                  "maxItems": 20,
+                                  "minItems": 1,
+                                  "type": "array"
+                                }
+                              },
+                              "required": ["field", "values"],
+                              "type": "object"
+                            },
+                            "maxItems": 5,
+                            "type": "array"
                           },
                           "grain": {
                             "enum": ["day", "week", "month"],
@@ -26701,7 +27347,9 @@
                           "grain",
                           "severity",
                           "enabled",
-                          "channels"
+                          "channels",
+                          "filters",
+                          "by"
                         ],
                         "type": "object"
                       },
@@ -26711,6 +27359,18 @@
                       "items": {
                         "additionalProperties": false,
                         "properties": {
+                          "by": {
+                            "anyOf": [
+                              {
+                                "maxLength": 200,
+                                "pattern": "^[a-z][a-z0-9_]*\\.[a-z][a-z0-9_]*$",
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
                           "can_edit": {
                             "type": "boolean"
                           },
@@ -26729,6 +27389,51 @@
                           },
                           "enabled": {
                             "type": "boolean"
+                          },
+                          "filters": {
+                            "anyOf": [
+                              {
+                                "items": {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "field": {
+                                      "maxLength": 200,
+                                      "pattern": "^[a-z][a-z0-9_]*\\.[a-z][a-z0-9_]*$",
+                                      "type": "string"
+                                    },
+                                    "values": {
+                                      "items": {
+                                        "anyOf": [
+                                          {
+                                            "maxLength": 200,
+                                            "minLength": 1,
+                                            "type": "string"
+                                          },
+                                          {
+                                            "maximum": 1e308,
+                                            "minimum": -1e308,
+                                            "type": "number"
+                                          },
+                                          {
+                                            "type": "boolean"
+                                          }
+                                        ]
+                                      },
+                                      "maxItems": 20,
+                                      "minItems": 1,
+                                      "type": "array"
+                                    }
+                                  },
+                                  "required": ["field", "values"],
+                                  "type": "object"
+                                },
+                                "maxItems": 5,
+                                "type": "array"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
                           },
                           "grain": {
                             "enum": ["day", "week", "month"],
@@ -26787,6 +27492,19 @@
                                       {
                                         "additionalProperties": false,
                                         "properties": {
+                                          "by": {
+                                            "anyOf": [
+                                              {
+                                                "maxLength": 200,
+                                                "pattern": "^[a-z][a-z0-9_]*\\.[a-z][a-z0-9_]*$",
+                                                "type": "string"
+                                              },
+                                              {
+                                                "type": "null"
+                                              }
+                                            ],
+                                            "default": null
+                                          },
                                           "condition": {
                                             "anyOf": [
                                               {
@@ -26859,6 +27577,55 @@
                                           "enabled": {
                                             "type": "boolean"
                                           },
+                                          "filters": {
+                                            "anyOf": [
+                                              {
+                                                "items": {
+                                                  "additionalProperties": false,
+                                                  "properties": {
+                                                    "field": {
+                                                      "maxLength": 200,
+                                                      "pattern": "^[a-z][a-z0-9_]*\\.[a-z][a-z0-9_]*$",
+                                                      "type": "string"
+                                                    },
+                                                    "values": {
+                                                      "items": {
+                                                        "anyOf": [
+                                                          {
+                                                            "maxLength": 200,
+                                                            "minLength": 1,
+                                                            "type": "string"
+                                                          },
+                                                          {
+                                                            "maximum": 1e308,
+                                                            "minimum": -1e308,
+                                                            "type": "number"
+                                                          },
+                                                          {
+                                                            "type": "boolean"
+                                                          }
+                                                        ]
+                                                      },
+                                                      "maxItems": 20,
+                                                      "minItems": 1,
+                                                      "type": "array"
+                                                    }
+                                                  },
+                                                  "required": [
+                                                    "field",
+                                                    "values"
+                                                  ],
+                                                  "type": "object"
+                                                },
+                                                "maxItems": 5,
+                                                "type": "array"
+                                              },
+                                              {
+                                                "type": "null"
+                                              }
+                                            ],
+                                            "default": []
+                                          },
                                           "grain": {
                                             "enum": ["day", "week", "month"],
                                             "type": "string"
@@ -26883,6 +27650,8 @@
                                           "metric",
                                           "grain",
                                           "severity",
+                                          "filters",
+                                          "by",
                                           "condition",
                                           "enabled"
                                         ],
@@ -26903,6 +27672,19 @@
                                       {
                                         "additionalProperties": false,
                                         "properties": {
+                                          "by": {
+                                            "anyOf": [
+                                              {
+                                                "maxLength": 200,
+                                                "pattern": "^[a-z][a-z0-9_]*\\.[a-z][a-z0-9_]*$",
+                                                "type": "string"
+                                              },
+                                              {
+                                                "type": "null"
+                                              }
+                                            ],
+                                            "default": null
+                                          },
                                           "condition": {
                                             "anyOf": [
                                               {
@@ -26975,6 +27757,55 @@
                                           "enabled": {
                                             "type": "boolean"
                                           },
+                                          "filters": {
+                                            "anyOf": [
+                                              {
+                                                "items": {
+                                                  "additionalProperties": false,
+                                                  "properties": {
+                                                    "field": {
+                                                      "maxLength": 200,
+                                                      "pattern": "^[a-z][a-z0-9_]*\\.[a-z][a-z0-9_]*$",
+                                                      "type": "string"
+                                                    },
+                                                    "values": {
+                                                      "items": {
+                                                        "anyOf": [
+                                                          {
+                                                            "maxLength": 200,
+                                                            "minLength": 1,
+                                                            "type": "string"
+                                                          },
+                                                          {
+                                                            "maximum": 1e308,
+                                                            "minimum": -1e308,
+                                                            "type": "number"
+                                                          },
+                                                          {
+                                                            "type": "boolean"
+                                                          }
+                                                        ]
+                                                      },
+                                                      "maxItems": 20,
+                                                      "minItems": 1,
+                                                      "type": "array"
+                                                    }
+                                                  },
+                                                  "required": [
+                                                    "field",
+                                                    "values"
+                                                  ],
+                                                  "type": "object"
+                                                },
+                                                "maxItems": 5,
+                                                "type": "array"
+                                              },
+                                              {
+                                                "type": "null"
+                                              }
+                                            ],
+                                            "default": []
+                                          },
                                           "grain": {
                                             "enum": ["day", "week", "month"],
                                             "type": "string"
@@ -26999,6 +27830,8 @@
                                           "metric",
                                           "grain",
                                           "severity",
+                                          "filters",
+                                          "by",
                                           "condition",
                                           "enabled"
                                         ],
@@ -27127,6 +27960,8 @@
                           "when",
                           "grain",
                           "severity",
+                          "filters",
+                          "by",
                           "withheld",
                           "id",
                           "name",
@@ -27319,6 +28154,18 @@
               "schema": {
                 "additionalProperties": false,
                 "properties": {
+                  "by": {
+                    "anyOf": [
+                      {
+                        "maxLength": 200,
+                        "pattern": "^[a-z][a-z0-9_]*\\.[a-z][a-z0-9_]*$",
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
                   "channels": {
                     "anyOf": [
                       {
@@ -27333,6 +28180,44 @@
                         "type": "null"
                       }
                     ]
+                  },
+                  "filters": {
+                    "items": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "field": {
+                          "maxLength": 200,
+                          "pattern": "^[a-z][a-z0-9_]*\\.[a-z][a-z0-9_]*$",
+                          "type": "string"
+                        },
+                        "values": {
+                          "items": {
+                            "anyOf": [
+                              {
+                                "maxLength": 200,
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              {
+                                "maximum": 1e308,
+                                "minimum": -1e308,
+                                "type": "number"
+                              },
+                              {
+                                "type": "boolean"
+                              }
+                            ]
+                          },
+                          "maxItems": 20,
+                          "minItems": 1,
+                          "type": "array"
+                        }
+                      },
+                      "required": ["field", "values"],
+                      "type": "object"
+                    },
+                    "maxItems": 5,
+                    "type": "array"
                   },
                   "grain": {
                     "enum": ["day", "week", "month"],
@@ -27413,6 +28298,18 @@
                 "schema": {
                   "additionalProperties": false,
                   "properties": {
+                    "by": {
+                      "anyOf": [
+                        {
+                          "maxLength": 200,
+                          "pattern": "^[a-z][a-z0-9_]*\\.[a-z][a-z0-9_]*$",
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
                     "channels": {
                       "anyOf": [
                         {
@@ -27430,6 +28327,44 @@
                     },
                     "enabled": {
                       "type": "boolean"
+                    },
+                    "filters": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "field": {
+                            "maxLength": 200,
+                            "pattern": "^[a-z][a-z0-9_]*\\.[a-z][a-z0-9_]*$",
+                            "type": "string"
+                          },
+                          "values": {
+                            "items": {
+                              "anyOf": [
+                                {
+                                  "maxLength": 200,
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                {
+                                  "maximum": 1e308,
+                                  "minimum": -1e308,
+                                  "type": "number"
+                                },
+                                {
+                                  "type": "boolean"
+                                }
+                              ]
+                            },
+                            "maxItems": 20,
+                            "minItems": 1,
+                            "type": "array"
+                          }
+                        },
+                        "required": ["field", "values"],
+                        "type": "object"
+                      },
+                      "maxItems": 5,
+                      "type": "array"
                     },
                     "grain": {
                       "enum": ["day", "week", "month"],
@@ -27512,7 +28447,9 @@
                     "grain",
                     "severity",
                     "enabled",
-                    "channels"
+                    "channels",
+                    "filters",
+                    "by"
                   ],
                   "type": "object"
                 }
@@ -53747,6 +54684,56 @@
               "schema": {
                 "additionalProperties": false,
                 "properties": {
+                  "by": {
+                    "anyOf": [
+                      {
+                        "maxLength": 200,
+                        "pattern": "^[a-z][a-z0-9_]*\\.[a-z][a-z0-9_]*$",
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "filters": {
+                    "items": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "field": {
+                          "maxLength": 200,
+                          "pattern": "^[a-z][a-z0-9_]*\\.[a-z][a-z0-9_]*$",
+                          "type": "string"
+                        },
+                        "values": {
+                          "items": {
+                            "anyOf": [
+                              {
+                                "maxLength": 200,
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              {
+                                "maximum": 1e308,
+                                "minimum": -1e308,
+                                "type": "number"
+                              },
+                              {
+                                "type": "boolean"
+                              }
+                            ]
+                          },
+                          "maxItems": 20,
+                          "minItems": 1,
+                          "type": "array"
+                        }
+                      },
+                      "required": ["field", "values"],
+                      "type": "object"
+                    },
+                    "maxItems": 5,
+                    "type": "array"
+                  },
                   "grain": {
                     "enum": ["day", "week", "month"],
                     "type": "string"
@@ -53835,6 +54822,18 @@
                     "alert": {
                       "additionalProperties": false,
                       "properties": {
+                        "by": {
+                          "anyOf": [
+                            {
+                              "maxLength": 200,
+                              "pattern": "^[a-z][a-z0-9_]*\\.[a-z][a-z0-9_]*$",
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
                         "can_edit": {
                           "type": "boolean"
                         },
@@ -53853,6 +54852,51 @@
                         },
                         "enabled": {
                           "type": "boolean"
+                        },
+                        "filters": {
+                          "anyOf": [
+                            {
+                              "items": {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "field": {
+                                    "maxLength": 200,
+                                    "pattern": "^[a-z][a-z0-9_]*\\.[a-z][a-z0-9_]*$",
+                                    "type": "string"
+                                  },
+                                  "values": {
+                                    "items": {
+                                      "anyOf": [
+                                        {
+                                          "maxLength": 200,
+                                          "minLength": 1,
+                                          "type": "string"
+                                        },
+                                        {
+                                          "maximum": 1e308,
+                                          "minimum": -1e308,
+                                          "type": "number"
+                                        },
+                                        {
+                                          "type": "boolean"
+                                        }
+                                      ]
+                                    },
+                                    "maxItems": 20,
+                                    "minItems": 1,
+                                    "type": "array"
+                                  }
+                                },
+                                "required": ["field", "values"],
+                                "type": "object"
+                              },
+                              "maxItems": 5,
+                              "type": "array"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
                         },
                         "grain": {
                           "enum": ["day", "week", "month"],
@@ -53911,6 +54955,19 @@
                                     {
                                       "additionalProperties": false,
                                       "properties": {
+                                        "by": {
+                                          "anyOf": [
+                                            {
+                                              "maxLength": 200,
+                                              "pattern": "^[a-z][a-z0-9_]*\\.[a-z][a-z0-9_]*$",
+                                              "type": "string"
+                                            },
+                                            {
+                                              "type": "null"
+                                            }
+                                          ],
+                                          "default": null
+                                        },
                                         "condition": {
                                           "anyOf": [
                                             {
@@ -53983,6 +55040,52 @@
                                         "enabled": {
                                           "type": "boolean"
                                         },
+                                        "filters": {
+                                          "anyOf": [
+                                            {
+                                              "items": {
+                                                "additionalProperties": false,
+                                                "properties": {
+                                                  "field": {
+                                                    "maxLength": 200,
+                                                    "pattern": "^[a-z][a-z0-9_]*\\.[a-z][a-z0-9_]*$",
+                                                    "type": "string"
+                                                  },
+                                                  "values": {
+                                                    "items": {
+                                                      "anyOf": [
+                                                        {
+                                                          "maxLength": 200,
+                                                          "minLength": 1,
+                                                          "type": "string"
+                                                        },
+                                                        {
+                                                          "maximum": 1e308,
+                                                          "minimum": -1e308,
+                                                          "type": "number"
+                                                        },
+                                                        {
+                                                          "type": "boolean"
+                                                        }
+                                                      ]
+                                                    },
+                                                    "maxItems": 20,
+                                                    "minItems": 1,
+                                                    "type": "array"
+                                                  }
+                                                },
+                                                "required": ["field", "values"],
+                                                "type": "object"
+                                              },
+                                              "maxItems": 5,
+                                              "type": "array"
+                                            },
+                                            {
+                                              "type": "null"
+                                            }
+                                          ],
+                                          "default": []
+                                        },
                                         "grain": {
                                           "enum": ["day", "week", "month"],
                                           "type": "string"
@@ -54007,6 +55110,8 @@
                                         "metric",
                                         "grain",
                                         "severity",
+                                        "filters",
+                                        "by",
                                         "condition",
                                         "enabled"
                                       ],
@@ -54027,6 +55132,19 @@
                                     {
                                       "additionalProperties": false,
                                       "properties": {
+                                        "by": {
+                                          "anyOf": [
+                                            {
+                                              "maxLength": 200,
+                                              "pattern": "^[a-z][a-z0-9_]*\\.[a-z][a-z0-9_]*$",
+                                              "type": "string"
+                                            },
+                                            {
+                                              "type": "null"
+                                            }
+                                          ],
+                                          "default": null
+                                        },
                                         "condition": {
                                           "anyOf": [
                                             {
@@ -54099,6 +55217,52 @@
                                         "enabled": {
                                           "type": "boolean"
                                         },
+                                        "filters": {
+                                          "anyOf": [
+                                            {
+                                              "items": {
+                                                "additionalProperties": false,
+                                                "properties": {
+                                                  "field": {
+                                                    "maxLength": 200,
+                                                    "pattern": "^[a-z][a-z0-9_]*\\.[a-z][a-z0-9_]*$",
+                                                    "type": "string"
+                                                  },
+                                                  "values": {
+                                                    "items": {
+                                                      "anyOf": [
+                                                        {
+                                                          "maxLength": 200,
+                                                          "minLength": 1,
+                                                          "type": "string"
+                                                        },
+                                                        {
+                                                          "maximum": 1e308,
+                                                          "minimum": -1e308,
+                                                          "type": "number"
+                                                        },
+                                                        {
+                                                          "type": "boolean"
+                                                        }
+                                                      ]
+                                                    },
+                                                    "maxItems": 20,
+                                                    "minItems": 1,
+                                                    "type": "array"
+                                                  }
+                                                },
+                                                "required": ["field", "values"],
+                                                "type": "object"
+                                              },
+                                              "maxItems": 5,
+                                              "type": "array"
+                                            },
+                                            {
+                                              "type": "null"
+                                            }
+                                          ],
+                                          "default": []
+                                        },
                                         "grain": {
                                           "enum": ["day", "week", "month"],
                                           "type": "string"
@@ -54123,6 +55287,8 @@
                                         "metric",
                                         "grain",
                                         "severity",
+                                        "filters",
+                                        "by",
                                         "condition",
                                         "enabled"
                                       ],
@@ -54251,6 +55417,8 @@
                         "when",
                         "grain",
                         "severity",
+                        "filters",
+                        "by",
                         "withheld",
                         "id",
                         "name",
@@ -54683,8 +55851,58 @@
               "schema": {
                 "additionalProperties": false,
                 "properties": {
+                  "by": {
+                    "anyOf": [
+                      {
+                        "maxLength": 200,
+                        "pattern": "^[a-z][a-z0-9_]*\\.[a-z][a-z0-9_]*$",
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
                   "enabled": {
                     "type": "boolean"
+                  },
+                  "filters": {
+                    "items": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "field": {
+                          "maxLength": 200,
+                          "pattern": "^[a-z][a-z0-9_]*\\.[a-z][a-z0-9_]*$",
+                          "type": "string"
+                        },
+                        "values": {
+                          "items": {
+                            "anyOf": [
+                              {
+                                "maxLength": 200,
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              {
+                                "maximum": 1e308,
+                                "minimum": -1e308,
+                                "type": "number"
+                              },
+                              {
+                                "type": "boolean"
+                              }
+                            ]
+                          },
+                          "maxItems": 20,
+                          "minItems": 1,
+                          "type": "array"
+                        }
+                      },
+                      "required": ["field", "values"],
+                      "type": "object"
+                    },
+                    "maxItems": 5,
+                    "type": "array"
                   },
                   "grain": {
                     "enum": ["day", "week", "month"],
@@ -54776,6 +55994,18 @@
                     "alert": {
                       "additionalProperties": false,
                       "properties": {
+                        "by": {
+                          "anyOf": [
+                            {
+                              "maxLength": 200,
+                              "pattern": "^[a-z][a-z0-9_]*\\.[a-z][a-z0-9_]*$",
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
                         "can_edit": {
                           "type": "boolean"
                         },
@@ -54794,6 +56024,51 @@
                         },
                         "enabled": {
                           "type": "boolean"
+                        },
+                        "filters": {
+                          "anyOf": [
+                            {
+                              "items": {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "field": {
+                                    "maxLength": 200,
+                                    "pattern": "^[a-z][a-z0-9_]*\\.[a-z][a-z0-9_]*$",
+                                    "type": "string"
+                                  },
+                                  "values": {
+                                    "items": {
+                                      "anyOf": [
+                                        {
+                                          "maxLength": 200,
+                                          "minLength": 1,
+                                          "type": "string"
+                                        },
+                                        {
+                                          "maximum": 1e308,
+                                          "minimum": -1e308,
+                                          "type": "number"
+                                        },
+                                        {
+                                          "type": "boolean"
+                                        }
+                                      ]
+                                    },
+                                    "maxItems": 20,
+                                    "minItems": 1,
+                                    "type": "array"
+                                  }
+                                },
+                                "required": ["field", "values"],
+                                "type": "object"
+                              },
+                              "maxItems": 5,
+                              "type": "array"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
                         },
                         "grain": {
                           "enum": ["day", "week", "month"],
@@ -54852,6 +56127,19 @@
                                     {
                                       "additionalProperties": false,
                                       "properties": {
+                                        "by": {
+                                          "anyOf": [
+                                            {
+                                              "maxLength": 200,
+                                              "pattern": "^[a-z][a-z0-9_]*\\.[a-z][a-z0-9_]*$",
+                                              "type": "string"
+                                            },
+                                            {
+                                              "type": "null"
+                                            }
+                                          ],
+                                          "default": null
+                                        },
                                         "condition": {
                                           "anyOf": [
                                             {
@@ -54924,6 +56212,52 @@
                                         "enabled": {
                                           "type": "boolean"
                                         },
+                                        "filters": {
+                                          "anyOf": [
+                                            {
+                                              "items": {
+                                                "additionalProperties": false,
+                                                "properties": {
+                                                  "field": {
+                                                    "maxLength": 200,
+                                                    "pattern": "^[a-z][a-z0-9_]*\\.[a-z][a-z0-9_]*$",
+                                                    "type": "string"
+                                                  },
+                                                  "values": {
+                                                    "items": {
+                                                      "anyOf": [
+                                                        {
+                                                          "maxLength": 200,
+                                                          "minLength": 1,
+                                                          "type": "string"
+                                                        },
+                                                        {
+                                                          "maximum": 1e308,
+                                                          "minimum": -1e308,
+                                                          "type": "number"
+                                                        },
+                                                        {
+                                                          "type": "boolean"
+                                                        }
+                                                      ]
+                                                    },
+                                                    "maxItems": 20,
+                                                    "minItems": 1,
+                                                    "type": "array"
+                                                  }
+                                                },
+                                                "required": ["field", "values"],
+                                                "type": "object"
+                                              },
+                                              "maxItems": 5,
+                                              "type": "array"
+                                            },
+                                            {
+                                              "type": "null"
+                                            }
+                                          ],
+                                          "default": []
+                                        },
                                         "grain": {
                                           "enum": ["day", "week", "month"],
                                           "type": "string"
@@ -54948,6 +56282,8 @@
                                         "metric",
                                         "grain",
                                         "severity",
+                                        "filters",
+                                        "by",
                                         "condition",
                                         "enabled"
                                       ],
@@ -54968,6 +56304,19 @@
                                     {
                                       "additionalProperties": false,
                                       "properties": {
+                                        "by": {
+                                          "anyOf": [
+                                            {
+                                              "maxLength": 200,
+                                              "pattern": "^[a-z][a-z0-9_]*\\.[a-z][a-z0-9_]*$",
+                                              "type": "string"
+                                            },
+                                            {
+                                              "type": "null"
+                                            }
+                                          ],
+                                          "default": null
+                                        },
                                         "condition": {
                                           "anyOf": [
                                             {
@@ -55040,6 +56389,52 @@
                                         "enabled": {
                                           "type": "boolean"
                                         },
+                                        "filters": {
+                                          "anyOf": [
+                                            {
+                                              "items": {
+                                                "additionalProperties": false,
+                                                "properties": {
+                                                  "field": {
+                                                    "maxLength": 200,
+                                                    "pattern": "^[a-z][a-z0-9_]*\\.[a-z][a-z0-9_]*$",
+                                                    "type": "string"
+                                                  },
+                                                  "values": {
+                                                    "items": {
+                                                      "anyOf": [
+                                                        {
+                                                          "maxLength": 200,
+                                                          "minLength": 1,
+                                                          "type": "string"
+                                                        },
+                                                        {
+                                                          "maximum": 1e308,
+                                                          "minimum": -1e308,
+                                                          "type": "number"
+                                                        },
+                                                        {
+                                                          "type": "boolean"
+                                                        }
+                                                      ]
+                                                    },
+                                                    "maxItems": 20,
+                                                    "minItems": 1,
+                                                    "type": "array"
+                                                  }
+                                                },
+                                                "required": ["field", "values"],
+                                                "type": "object"
+                                              },
+                                              "maxItems": 5,
+                                              "type": "array"
+                                            },
+                                            {
+                                              "type": "null"
+                                            }
+                                          ],
+                                          "default": []
+                                        },
                                         "grain": {
                                           "enum": ["day", "week", "month"],
                                           "type": "string"
@@ -55064,6 +56459,8 @@
                                         "metric",
                                         "grain",
                                         "severity",
+                                        "filters",
+                                        "by",
                                         "condition",
                                         "enabled"
                                       ],
@@ -55192,6 +56589,8 @@
                         "when",
                         "grain",
                         "severity",
+                        "filters",
+                        "by",
                         "withheld",
                         "id",
                         "name",
@@ -55436,6 +56835,19 @@
                               {
                                 "additionalProperties": false,
                                 "properties": {
+                                  "by": {
+                                    "anyOf": [
+                                      {
+                                        "maxLength": 200,
+                                        "pattern": "^[a-z][a-z0-9_]*\\.[a-z][a-z0-9_]*$",
+                                        "type": "string"
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ],
+                                    "default": null
+                                  },
                                   "condition": {
                                     "anyOf": [
                                       {
@@ -55505,6 +56917,52 @@
                                   "enabled": {
                                     "type": "boolean"
                                   },
+                                  "filters": {
+                                    "anyOf": [
+                                      {
+                                        "items": {
+                                          "additionalProperties": false,
+                                          "properties": {
+                                            "field": {
+                                              "maxLength": 200,
+                                              "pattern": "^[a-z][a-z0-9_]*\\.[a-z][a-z0-9_]*$",
+                                              "type": "string"
+                                            },
+                                            "values": {
+                                              "items": {
+                                                "anyOf": [
+                                                  {
+                                                    "maxLength": 200,
+                                                    "minLength": 1,
+                                                    "type": "string"
+                                                  },
+                                                  {
+                                                    "maximum": 1e308,
+                                                    "minimum": -1e308,
+                                                    "type": "number"
+                                                  },
+                                                  {
+                                                    "type": "boolean"
+                                                  }
+                                                ]
+                                              },
+                                              "maxItems": 20,
+                                              "minItems": 1,
+                                              "type": "array"
+                                            }
+                                          },
+                                          "required": ["field", "values"],
+                                          "type": "object"
+                                        },
+                                        "maxItems": 5,
+                                        "type": "array"
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ],
+                                    "default": []
+                                  },
                                   "grain": {
                                     "enum": ["day", "week", "month"],
                                     "type": "string"
@@ -55525,6 +56983,8 @@
                                   "metric",
                                   "grain",
                                   "severity",
+                                  "filters",
+                                  "by",
                                   "condition",
                                   "enabled"
                                 ],
@@ -55545,6 +57005,19 @@
                               {
                                 "additionalProperties": false,
                                 "properties": {
+                                  "by": {
+                                    "anyOf": [
+                                      {
+                                        "maxLength": 200,
+                                        "pattern": "^[a-z][a-z0-9_]*\\.[a-z][a-z0-9_]*$",
+                                        "type": "string"
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ],
+                                    "default": null
+                                  },
                                   "condition": {
                                     "anyOf": [
                                       {
@@ -55614,6 +57087,52 @@
                                   "enabled": {
                                     "type": "boolean"
                                   },
+                                  "filters": {
+                                    "anyOf": [
+                                      {
+                                        "items": {
+                                          "additionalProperties": false,
+                                          "properties": {
+                                            "field": {
+                                              "maxLength": 200,
+                                              "pattern": "^[a-z][a-z0-9_]*\\.[a-z][a-z0-9_]*$",
+                                              "type": "string"
+                                            },
+                                            "values": {
+                                              "items": {
+                                                "anyOf": [
+                                                  {
+                                                    "maxLength": 200,
+                                                    "minLength": 1,
+                                                    "type": "string"
+                                                  },
+                                                  {
+                                                    "maximum": 1e308,
+                                                    "minimum": -1e308,
+                                                    "type": "number"
+                                                  },
+                                                  {
+                                                    "type": "boolean"
+                                                  }
+                                                ]
+                                              },
+                                              "maxItems": 20,
+                                              "minItems": 1,
+                                              "type": "array"
+                                            }
+                                          },
+                                          "required": ["field", "values"],
+                                          "type": "object"
+                                        },
+                                        "maxItems": 5,
+                                        "type": "array"
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ],
+                                    "default": []
+                                  },
                                   "grain": {
                                     "enum": ["day", "week", "month"],
                                     "type": "string"
@@ -55634,6 +57153,8 @@
                                   "metric",
                                   "grain",
                                   "severity",
+                                  "filters",
+                                  "by",
                                   "condition",
                                   "enabled"
                                 ],

@@ -56,8 +56,23 @@ export const RECENT_VISIT_RATE_LIMIT: RateLimit = {
   limit: 120,
   windowSeconds: 60,
 };
+/**
+ * Queries a principal's alert previews may read in a minute, apart from the
+ * query bucket, so the Alert rules screen never starves a person's ad hoc
+ * queries, search and alerts. A preview reads one query a period, two for a
+ * change rule, up to PREVIEW_PERIODS.max (12): at most 24. The screen previews
+ * every listed rule over 12 periods and the draft being edited over 6, so 480
+ * holds about 15 change rules (360) and ten draft previews (120) a minute.
+ * A preview reserves its whole cost before it reads (openReservedRead in
+ * query.ts): it is refused whole, spending nothing, or runs to the end.
+ */
+export const ALERT_PREVIEW_RATE_LIMIT: RateLimit = {
+  limit: 480,
+  windowSeconds: 60,
+};
 export type RateBucket =
   | "query"
+  | "alert_preview"
   | "ops_request"
   | "question"
   | "question_answer"
@@ -93,6 +108,16 @@ export interface RateLimiter {
     purpose?: "dataset_query" | "prefetch",
   ): Promise<Taken>;
   /**
+   * Takes `cost` tokens at once when all of them fit the principal's window,
+   * and none otherwise: a read that knows its whole cost is refused before it
+   * starts, never partway. Absent on a stand-in limiter.
+   */
+  reserve?(
+    principal: Principal,
+    bucket: RateBucket,
+    cost: number,
+  ): Promise<Taken>;
+  /**
    * Says whether one more take would fit the principal's window, and counts
    * nothing: the check a caller makes before the work the count protects.
    */
@@ -123,6 +148,18 @@ const COUNT_PREFETCH = `with window_of as (
   select $1, $2, start, 1, $4 from window_of
   on conflict (bucket, principal_kind, principal_id, window_start)
   do update set count = query_rate.count + 1 where query_rate.count < $5::int
+  returning count`;
+
+// One statement, so two reservations at once cannot both take the last places;
+// a reservation that does not fit counts nothing.
+const RESERVE = `with window_of as (
+    select to_timestamp(floor(extract(epoch from now()) / $3::int) * $3::int) as start
+  )
+  insert into query_rate (principal_kind, principal_id, window_start, count, bucket)
+  select $1, $2, start, $5::int, $4 from window_of where $5::int <= $6::int
+  on conflict (bucket, principal_kind, principal_id, window_start)
+  do update set count = query_rate.count + $5::int
+    where query_rate.count + $5::int <= $6::int
   returning count`;
 
 const PEEK = `with window_of as (
@@ -164,6 +201,7 @@ export function createRateLimiter(
     if (bucket === "question_verify") return QUESTION_VERIFY_RATE_LIMIT;
     if (bucket === "recent_visit") return RECENT_VISIT_RATE_LIMIT;
     if (bucket === "browser_read") return BROWSER_READ_RATE_LIMIT;
+    if (bucket === "alert_preview") return ALERT_PREVIEW_RATE_LIMIT;
     if (
       configured === QUERY_RATE_LIMIT &&
       purpose === "dataset_query" &&
@@ -270,6 +308,40 @@ export function createRateLimiter(
     return promise;
   };
   return {
+    async reserve(principal, bucket, cost) {
+      if (!Number.isSafeInteger(cost) || cost < 1)
+        throw new Error("a reservation takes a whole number of tokens");
+      if (principal.kind === "anonymous" && hasAnonymousAdmission())
+        return { allowed: true };
+      const limits = limitsFor(principal, bucket);
+      const { rows } = await pool.query<{ count: number }>(RESERVE, [
+        principal.kind,
+        principal.id,
+        limits.windowSeconds,
+        bucket,
+        cost,
+        limits.limit,
+      ]);
+      const [row] = rows;
+      if (row !== undefined) {
+        // A principal's first reservation of a window is when old windows go.
+        if (row.count === cost) sweep();
+        return { allowed: true };
+      }
+      const peeked = await pool.query<{ retry_after: number }>(PEEK, [
+        principal.kind,
+        principal.id,
+        limits.windowSeconds,
+        bucket,
+      ]);
+      return {
+        allowed: false,
+        retryAfter: Math.max(
+          1,
+          peeked.rows[0]?.retry_after ?? limits.windowSeconds,
+        ),
+      };
+    },
     async peek(principal, bucket = "query", purpose) {
       if (principal.kind === "anonymous" && hasAnonymousAdmission())
         return { allowed: true };

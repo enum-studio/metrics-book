@@ -212,6 +212,8 @@ it("says what is true on each settings page, in amber when it needs action", asy
       metric: "ecommerce_sales.total_net_sales_excl_vat",
       name,
       severity: "warning" as const,
+      filters: [],
+      by: null,
       when: { above: 1 },
     });
     client.setQueryData(personalAlertsQuery.queryKey, {

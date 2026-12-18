@@ -449,6 +449,8 @@ it.each([
           when,
           grain: "week",
           severity: "warning",
+          filters: [],
+          by: null,
           enabled: true,
           revision: "current-revision",
           muted: false,
