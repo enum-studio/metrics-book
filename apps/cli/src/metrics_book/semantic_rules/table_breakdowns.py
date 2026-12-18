@@ -198,7 +198,9 @@ class TableBreakdowns:
         return self.sources[key]
 
     @staticmethod
-    def _filtering(data: AmlBlock, models: set[str], *, without: int) -> set[str]:
+    def _filtering(
+        data: AmlBlock, models: set[str], *, without: int | None = None
+    ) -> set[str]:
         """The models a filter on reaches these, over the joins in force but the
         one `without`. A filter passes from the one side of a join to the many,
         and back up only over a two-way join."""
@@ -325,19 +327,24 @@ class TableBreakdowns:
                 "part would repeat the row's own number",
                 "Write the join as 'two_way', or leave the direction out",
             )
+        # A filter reaches the bridge through the rows' model too, and it takes the
+        # dataset's joins there, never the metric's own: over a two-way join of the
+        # facts, a metric on its own date would lose parts by the other date.
+        through = around | self._filtering(data, {join[0]})
         changed = [
             own
             for scope in scopes
             for own, pinned in zip(data.relationships, scope.relationships, strict=True)
             if own != pinned
-            and (own[0] in around or (own[6] == "-" and own[2] in around))
+            and (own[0] in through or (own[6] == "-" and own[2] in through))
         ]
         if changed:
             left, column, right, to, *_ = changed[0]
             return Stop(
                 f"with_relationships({left}.{column} > {right}.{to})",
                 f"{metric} changes a join its parts are read through",
-                f"Leave the joins of {left} out of with_relationships",
+                f"Leave the joins of {left} out of with_relationships"
+                + (f", or join {left} to {parent} 'one_way'" if left in facts else ""),
             )
         # A filter that reaches the metric and the bridge apart, such as the
         # page's period on a date both have, hides the parts whose own row lies

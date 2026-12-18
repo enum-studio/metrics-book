@@ -11,7 +11,7 @@ const inputs = {
   rows: category,
   breakdown: { by: sub, kind: "one" },
   columns: [
-    { metric: "net_sales", dataset: "sales", change: true },
+    { metric: "net_sales", dataset: "sales", change: "percent" },
     { metric: "orders", dataset: "sales" },
   ],
 };

@@ -351,7 +351,7 @@ describe("a page's blocks as asks", () => {
     const table = {
       rows: "orders.channel",
       breakdown: { by: "orders.device", kind: "one" },
-      columns: [{ ...SALES, change: true }, ORDERS],
+      columns: [{ ...SALES, change: "percent" }, ORDERS],
     };
     const opened = await pageAsks(context([{ table }]), lookups);
     const closed = await pageAsks(
@@ -1281,9 +1281,15 @@ describe("a metric withheld from the reader", () => {
           held,
         )
       ).opens;
-    const asked = await opens([{ ...PAID, change: true }, SALES]);
-    expect(asked.map(({ part }) => part)).toEqual(["table_breakdown"]);
-    expect(asked[0]?.aql).toContain(SALES.metric);
+    const asked = await opens([
+      { ...PAID, change: "percent" },
+      { ...SALES, change: "percent" },
+    ]);
+    expect(asked.map(({ part }) => part)).toEqual([
+      "table_breakdown",
+      "table_breakdown_comparison",
+    ]);
+    for (const { aql } of asked) expect(aql).toContain(SALES.metric);
     expect(JSON.stringify(asked)).not.toContain(PAID.metric);
     expect(await opens([PAID])).toEqual([]);
   });

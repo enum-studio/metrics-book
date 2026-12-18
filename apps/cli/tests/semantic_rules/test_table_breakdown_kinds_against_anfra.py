@@ -90,6 +90,9 @@ ONE_DAY = {
     "balance": "sales.n | where(dates.calendar_date == (max(dates "
     "| filter(dates.is_past == true), dates.calendar_date) | keep_grains(dates)))",
 }
+# A metric that switches the facts' date join. Over a two-way join of the facts a
+# filter on the dates reaches the bridge by the dataset's own join.
+OWN_JOIN = ("ordered", "ordered_past")
 REFUSED = ONE_DAY | {
     "cut_off": "coalesce(sales.n | with_relationships(relationship("
     "collections.product_id > products.product_id, false)), 0)",
@@ -289,16 +292,21 @@ def test_each_part_of_a_row_is_the_metric_narrowed_to_it(
             }
 
         for name, (field, values) in product(RIGHT, VALUES.items()):
-            assert kinds(name, list(ACCEPTED), field) == {"several"}, (name, field)
-            holds(name, list(ACCEPTED), field, values)
-        for field, values in ONE.items():
+            metrics = [
+                metric
+                for metric in ACCEPTED
+                if name != "facts_two_way" or metric not in OWN_JOIN
+            ]
+            assert kinds(name, metrics, field) == {"several"}, (name, field)
+            holds(name, metrics, field, values)
+        for name, (field, values) in product(("plain", "facts_two_way"), ONE.items()):
             proved = [
                 metric
                 for metric in ACCEPTED | ONE_DAY
-                if kinds("plain", [metric], field) == {"one"}
+                if kinds(name, [metric], field) == {"one"}
             ]
             assert {"n", "customers", "past", "latest"} <= set(proved), field
-            holds("plain", proved, field, values)
+            holds(name, proved, field, values)
 
         # The two shoes have 4 sales. Summer, written twice for product 1, still
         # counts each once, and product 1's two materials are one group. A bag
@@ -339,6 +347,15 @@ def test_each_part_of_a_row_is_the_metric_narrowed_to_it(
                 refused(name, metric, "dates", gifts, None, 2, PERIOD)
         # The metric's own date join counts too: one sale was ordered in time.
         refused("added_undated", "ordered_past", "dates", gifts, None, 2)
+        # Product 2 was ordered in time and sold after it.
+        refused(
+            "facts_two_way",
+            "ordered_past",
+            "with_relationships(sales.order_date",
+            ("Shoes", "Summer"),
+            3,
+            4,
+        )
         # A mailing that filters its collection hides those mailed outside it.
         refused("mailed_two_way", "n", "dates", basics, None, 2, PERIOD)
         # A metric that cuts the bridge, or counts past the part, has no part of
