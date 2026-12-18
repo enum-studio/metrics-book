@@ -302,11 +302,22 @@ export function LimitBars({
     Math.abs(limit ?? 0),
     Number.EPSILON,
   );
-  const share = (value: number) =>
-    `${String(Math.min(100, (Math.abs(value) / (widest * 1.05)) * 100))}%`;
+  const percent = (value: number) =>
+    Math.min(100, (Math.abs(value) / (widest * 1.05)) * 100);
+  const share = (value: number) => `${String(percent(value))}%`;
+  // The label sits under the line, shifted by as much of its own width as
+  // the line is along the track: centred in the middle, starting at the line
+  // near 0 and ending at it near the widest bar, so it never leaves the track.
+  const along = limit === null ? 0 : percent(limit);
   return (
-    <figure className="grid gap-2" data-mb-chart aria-label={label}>
-      <ul className="grid grid-cols-[minmax(0,8rem)_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2">
+    // One set of columns for the bars and the caption, so the caption's track
+    // is the bars' track whatever width the values take.
+    <figure
+      className="grid grid-cols-[minmax(0,8rem)_minmax(0,1fr)_auto] gap-x-3 gap-y-2"
+      data-mb-chart
+      aria-label={label}
+    >
+      <ul className="col-span-3 grid grid-cols-subgrid items-center gap-y-2">
         {groups.map((group, index) => {
           const value = values[index] ?? null;
           return (
@@ -339,12 +350,15 @@ export function LimitBars({
         })}
       </ul>
       {limit !== null && (
-        <figcaption className="grid grid-cols-[minmax(0,8rem)_minmax(0,1fr)_auto] gap-x-3 text-meta text-ink-secondary">
+        <figcaption className="col-span-3 grid grid-cols-subgrid text-meta text-ink-secondary">
           <span />
           <span className="relative h-4">
             <span
-              className="absolute -translate-x-1/2 whitespace-nowrap"
-              style={{ left: share(limit) }}
+              className="absolute whitespace-nowrap"
+              style={{
+                left: `${String(along)}%`,
+                transform: `translateX(-${String(along)}%)`,
+              }}
             >
               Limit {limitText}
             </span>
