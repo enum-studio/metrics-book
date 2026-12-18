@@ -272,7 +272,7 @@ function TileView({
   const link = useRef<HTMLAnchorElement>(null);
   const hintId = useId();
   const hover = useHoveredPoint();
-  const { period, range, weekStarts } = filters;
+  const { period, range, compare, weekStarts } = filters;
   // A tile's sparkline is weekly over the weeks the page's range holds whole
   // once it is over.
   const { range: weekRange } = useMemo(
@@ -281,9 +281,10 @@ function TileView({
         period,
         range,
         comparison: filters.comparison,
+        compare,
         weekStarts,
       }),
-    [period, range, filters.comparison, weekStarts],
+    [period, range, filters.comparison, compare, weekStarts],
   );
   const { start, end } = weekRange;
   const scope = useMemo<SeriesScope>(

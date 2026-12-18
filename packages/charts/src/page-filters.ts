@@ -777,7 +777,8 @@ export const offeredBlockChoices = (
  *   month. A windowed day or week trend compares the window a year earlier
  *   under `prior_year`, or moved back by its own length under
  *   `prior_period`. A day or week trend without a window compares the page's
- *   comparison range.
+ *   comparison range, but whole weeks of a period that is over compare with as
+ *   many whole weeks (`weeksBack`).
  * - A day trend the reader draws by week compares as a windowed one does:
  *   whole weeks back, so each week meets one with as many days.
  * - With the page comparing nothing, the comparison is null. The block's own
@@ -798,11 +799,13 @@ export function trendRanges(inputs: TrendInputs, page: TrendPage): TrendRanges {
   if (page.comparison === null) return { grain, range, comparison: null };
   if (MONTHS[grain] !== null || MONTHS[own] !== null)
     return { grain, range, comparison: yearEarlier(range, grain) };
-  if (windowSteps(inputs) === null && (grain === own || grain === "day"))
+  if (windowSteps(inputs) === null && grain === "day")
+    return { grain, range, comparison: page.comparison };
+  if (windowSteps(inputs) === null && grain === own)
     return {
       grain,
       range,
-      comparison: movedWith(page.comparison, page.range, whole),
+      comparison: weeksBack(range, page.comparison, page),
     };
   if (page.compare === "prior_year")
     return { grain, range, comparison: yearEarlier(range, grain) };
@@ -869,13 +872,30 @@ export function unfinishedStep(
   return running ? "running" : "cut";
 }
 
-/** `compared` moved by as many days at each end as `from` was cut to `to`, so the two stay aligned. */
-function movedWith(compared: Range, from: Range, to: Range): Range {
-  const days = (a: string, b: string) =>
-    Math.round((date(b).getTime() - date(a).getTime()) / DAY);
+/**
+ * What weeks compare with. Over the whole weeks of a period that is over, it is
+ * as many weeks back, or the same weeks a year earlier, so each week meets a
+ * whole one. Otherwise it is the page's comparison.
+ */
+function weeksBack(
+  range: Range,
+  compared: Range,
+  {
+    period,
+    compare,
+    weekStarts,
+  }: Pick<PageFilters, "period" | "compare" | "weekStarts">,
+): Range {
+  const whole =
+    ENDED.includes(period) &&
+    stepStart(range.start, "week", weekStarts) === range.start &&
+    stepEnd(stepStart(range.end, "week", weekStarts), "week") === range.end;
+  if (!whole) return compared;
+  if (compare === "prior_year") return yearEarlier(range, "week");
+  const length = stepsIn(range, "week", weekStarts) * 7;
   return {
-    start: addDays(compared.start, days(from.start, to.start)),
-    end: addDays(compared.end, days(from.end, to.end)),
+    start: addDays(range.start, -length),
+    end: addDays(range.end, -length),
   };
 }
 
@@ -910,11 +930,14 @@ export function wholeSteps(
 
 /**
  * The weekly points a tile's sparkline draws, and those of its comparison: the
- * page's period and comparison cut to whole weeks (`wholeSteps`). The tile's
- * number stays the period's total.
+ * page's period cut to whole weeks (`wholeSteps`), and as many whole weeks to
+ * compare with (`weeksBack`). The tile's number stays the period's total.
  */
 export function sparkRanges(
-  filters: Pick<PageFilters, "period" | "range" | "comparison" | "weekStarts">,
+  filters: Pick<
+    PageFilters,
+    "period" | "range" | "comparison" | "compare" | "weekStarts"
+  >,
 ): { range: Range; comparison: Range | null } {
   const range = wholeSteps(filters.range, "week", filters);
   return {
@@ -922,7 +945,7 @@ export function sparkRanges(
     comparison:
       filters.comparison === null
         ? null
-        : movedWith(filters.comparison, filters.range, range),
+        : weeksBack(range, filters.comparison, filters),
   };
 }
 

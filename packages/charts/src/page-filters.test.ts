@@ -527,13 +527,21 @@ describe("a period that is over draws whole steps only", () => {
     expect(wholeSteps(filters.range, "week", filters)).toEqual(drawn);
   });
 
-  it("moves the comparison by the days each end was cut, so the two stay aligned", () => {
+  it("compares as many whole weeks before them, so no week meets a part of one", () => {
     const filters = november();
-    // October, a day in at the start and a day short at the end.
-    const moved = { start: "2026-10-02", end: "2026-10-30" };
-    expect(trendRanges({ grain: "week" }, filters).comparison).toEqual(moved);
-    expect(sparkRanges(filters).comparison).toEqual(moved);
+    const before = { start: "2026-10-05", end: "2026-11-01" };
+    expect(trendRanges({ grain: "week" }, filters).comparison).toEqual(before);
+    expect(sparkRanges(filters).comparison).toEqual(before);
     expect(sparkRanges({ ...filters, comparison: null }).comparison).toBeNull();
+  });
+
+  it("compares the same whole weeks a year earlier", () => {
+    const filters = november({ compare: "prior_year" });
+    const yearBefore = { start: "2025-11-03", end: "2025-11-30" };
+    expect(trendRanges({ grain: "week" }, filters).comparison).toEqual(
+      yearBefore,
+    );
+    expect(sparkRanges(filters).comparison).toEqual(yearBefore);
   });
 
   it("keeps a window's steps, ending on the last whole one", () => {

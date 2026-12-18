@@ -159,7 +159,7 @@ describe("a page's blocks as asks", () => {
       },
     });
     expect(ask("tile:0:previous_spark")).toMatchObject({
-      series: { range: { start: "2026-10-02", end: "2026-10-30" } },
+      series: { range: { start: "2026-10-05", end: "2026-11-01" } },
     });
   });
 
