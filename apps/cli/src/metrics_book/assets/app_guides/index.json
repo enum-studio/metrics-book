@@ -11,7 +11,7 @@
     "feature": null,
     "order": 1,
     "section": "start",
-    "digest": "070c51e6cd05b173",
+    "digest": "df73e138127f76a4",
     "jobs": []
   },
   {
@@ -160,7 +160,7 @@
     "feature": null,
     "order": 10,
     "section": "follow",
-    "digest": "822a0bf24ce3682e",
+    "digest": "a7ae18f03c0e2959",
     "jobs": [
       {
         "title": "Save a view",

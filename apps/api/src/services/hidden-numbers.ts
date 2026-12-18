@@ -5,6 +5,12 @@ import { visibleDatasets } from "./visibility.js";
 
 export type NumberRef = { dataset: string; metric: string };
 
+/** A `dataset.metric` target, as pins and team homes name a metric. */
+export function numberRef(target: string): NumberRef {
+  const dot = target.indexOf(".");
+  return { dataset: target.slice(0, dot), metric: target.slice(dot + 1) };
+}
+
 /**
  * Which of these metrics a home draws no number of for this reader, as
  * `dataset.metric`: the ones a page would leave out (`withheldMetric`), and

@@ -18,13 +18,11 @@ import {
   Table2,
   TriangleAlert,
 } from "lucide-react";
-import { keyNumbers } from "@metrics-book/charts/page-queries";
 import { type ReactNode, useRef, useState } from "react";
 import { type Tree, treeQuery } from "../api/catalog";
 import { ownHomeQuery } from "../api/curation";
 import { followsQuery } from "../catalog/metric/ownership";
 import { inboxCountQuery } from "../inbox/data";
-import { shellQuery } from "../pages/data";
 import { personalCountQuery } from "../questions/data";
 import {
   pinsQuery,
@@ -64,6 +62,8 @@ import {
 import { CustomizeKeyNumbers } from "./customize";
 import { ConnectNudge } from "./connect-nudge";
 import { TeamSection } from "./team";
+import { standardLead } from "./lead";
+import { useTeamChoice } from "../pages/rail";
 
 /** Yours and Following show this many rows before "All". */
 const SHORT_LIST = 5;
@@ -116,7 +116,7 @@ export default function Home() {
       ) : (
         <div className="mt-6 grid gap-8">
           <KeyNumbers />
-          <TeamSection />
+          <TeamPages pinned={false} />
         </div>
       )}
     </>
@@ -189,7 +189,7 @@ function PersonHome({ email }: { email: string }) {
         <Recent items={recent} />
         <Yours email={email} wide={!pair} health={health} />
         <Following email={email} wide={!pair} />
-        <TeamSection />
+        <OwnTeamPages />
       </div>
     </>
   );
@@ -469,37 +469,84 @@ const TILE_GRID = "grid grid-cols-2 gap-3 min-w-0 xl:grid-cols-4 [&>*]:min-w-0";
 
 type OnUnpinned = (message: string, undo?: () => Promise<unknown>) => void;
 
-/** The metrics the project leads its home with, as far as the reader's catalog lists them. */
+/**
+ * The metrics a home leads with when nothing is pinned, the picked team's or
+ * the project's, as far as the reader's catalog lists them.
+ */
 function useStandard() {
   const tree = useQuery(treeQuery);
-  const shell = useQuery(shellQuery);
+  const { shell, me, curated, choices, selected } = useTeamChoice();
+  const home = useQuery({ ...ownHomeQuery, enabled: me?.kind === "person" });
   const where = tree.data && locate(tree.data);
+  const waiting =
+    where === undefined ||
+    shell.isPending ||
+    me === undefined ||
+    (me.kind === "person" && home.isPending);
+  const { leads, team } = waiting
+    ? { leads: undefined, team: undefined }
+    : standardLead([...where.values()], shell.data, curated, selected);
   return {
     where,
-    leads:
-      where === undefined || shell.isPending
-        ? undefined
-        : keyNumbers(
-            [...where.values()],
-            shell.data?.home?.metrics,
-            shell.data?.home_hidden,
-          ),
+    leads,
+    team,
+    title:
+      team === undefined
+        ? "Key numbers"
+        : `Key numbers · ${choices.get(team.role) ?? sentence(team.role)}`,
   };
 }
 
 /**
- * Key numbers: what the project leads its home with, as tiles with a value,
- * its change on last year and a trend. It gives a home with no pinned metric
- * numbers at a glance: the demo's visitor, a service account, an admin
+ * Your team's pages. Where its numbers lead the home, their name cards go: the
+ * tiles above name them. A person's own pins lead instead of them.
+ */
+function TeamPages({ pinned }: { pinned: boolean }) {
+  const { leads = [], team } = useStandard();
+  return (
+    <TeamSection
+      led={
+        pinned || team === undefined
+          ? undefined
+          : {
+              role: team.role,
+              targets: new Set(
+                leads.map((metric) => `${metric.dataset}.${metric.name}`),
+              ),
+            }
+      }
+    />
+  );
+}
+
+/** The team's pages for a person, whose pins are read; until then every card stays. */
+function OwnTeamPages() {
+  const pins = useQuery(pinsQuery);
+  return (
+    <TeamPages
+      pinned={
+        pins.data === undefined ||
+        pins.data.items.some(
+          (pin) => pin.kind === "metric" && pin.state === "ok",
+        )
+      }
+    />
+  );
+}
+
+/**
+ * Key numbers: what the team or the project leads its home with, as tiles with
+ * a value, its change on last year and a trend. It gives a home with no pinned
+ * metric numbers at a glance: the demo's visitor, a service account, an admin
  * viewing as someone, and a person who has pinned no metric. Each number is
  * the values read a pinned tile makes; a refused read leaves its tile empty.
  * Absent when there is no key number to show.
  */
 function KeyNumbers() {
-  const { leads = [] } = useStandard();
+  const { leads = [], title } = useStandard();
   if (leads.length === 0) return null;
   return (
-    <HomeSection id="key-numbers" title="Key numbers">
+    <HomeSection id="key-numbers" title={title}>
       <ul className={TILE_GRID}>
         <StandardTiles leads={leads} />
       </ul>
@@ -534,7 +581,7 @@ function StandardTiles({ leads }: { leads: readonly Located[] }) {
  */
 function OwnKeyNumbers({ onUnpinned }: { onUnpinned: OnUnpinned }) {
   const answer = useQuery(pinsQuery);
-  const { where, leads } = useStandard();
+  const { where, leads, title } = useStandard();
   const [opener, setOpener] = useState<HTMLElement | null>(null);
   const pins = (answer.data?.items ?? [])
     .filter((pin) => pin.kind === "metric")
@@ -556,7 +603,7 @@ function OwnKeyNumbers({ onUnpinned }: { onUnpinned: OnUnpinned }) {
   return (
     <HomeSection
       id="key-numbers"
-      title="Key numbers"
+      title={open.length === 0 ? title : "Key numbers"}
       aside={
         customize ? (
           <button

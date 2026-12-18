@@ -85,7 +85,7 @@ export function CustomizeKeyNumbers({
   opener,
   onClose,
 }: {
-  /** The project's key numbers, by target, in order. */
+  /** The team's or the project's key numbers, by target, in order. */
   standard: readonly string[];
   metrics: readonly Choice[];
   opener: HTMLElement | null;

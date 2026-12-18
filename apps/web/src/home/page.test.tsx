@@ -702,6 +702,63 @@ it("shows a failed session read instead of an empty home", async () => {
   );
 });
 
+it("leads with the team's numbers, without their name cards, until the person pins", async () => {
+  const team: TeamHome = {
+    ...TEAM,
+    items: [
+      ...TEAM.items,
+      {
+        id: "00000000-0000-4000-8000-000000000004",
+        position: 3,
+        kind: "metric",
+        label: "Metric m5",
+        target_name: "shop.m5",
+        link: "/catalog/metrics/shop/m5",
+        link_target: {
+          kind: "metric",
+          key: { dataset: "shop", name: "m5" },
+        },
+      },
+    ],
+    key_numbers: [{ dataset: "shop", metric: "m5" }],
+  };
+  await open(asPerson({ team: [team] }));
+  const numbers = () =>
+    document.querySelector("[data-home-section=key-numbers]");
+  expect(numbers()?.querySelector("h2")?.textContent).toBe(
+    "Key numbers · Finance",
+  );
+  expect(
+    [...document.querySelectorAll("[data-key-number]")].map((tile) =>
+      tile.getAttribute("data-key-number"),
+    ),
+  ).toEqual(["shop.m5"]);
+  expect(document.querySelector("[data-team-item=metric]")).toBeNull();
+
+  act(() => root?.unmount());
+  document.body.replaceChildren();
+  await open(
+    asPerson({
+      team: [team],
+      pins: [
+        {
+          kind: "metric",
+          target: "shop.m1",
+          position: 0,
+          label: "Metric m1",
+          href: "/catalog/metrics/shop/m1",
+          link_target: null,
+          state: "ok",
+        },
+      ],
+    }),
+  );
+  expect(numbers()?.querySelector("h2")?.textContent).toBe("Key numbers");
+  expect(
+    document.querySelector("[data-team-item=metric]")?.getAttribute("href"),
+  ).toBe("/catalog/metrics/shop/m5");
+});
+
 it("reads only the team's pages while an admin views as someone", async () => {
   const client = await open((cache) => {
     asPerson({ team: [TEAM] })(cache);

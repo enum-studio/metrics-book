@@ -11,7 +11,7 @@ import { linked, linkTarget, served, type LinkTarget } from "./links.js";
 import { ServiceError } from "./service-error.js";
 import type { Ui } from "./ui.js";
 import { visibleDatasets } from "./visibility.js";
-import type { HiddenNumbers } from "./hidden-numbers.js";
+import { numberRef, type HiddenNumbers } from "./hidden-numbers.js";
 
 /**
  * A person's pins and saved things (docs/specs/2026-11-30-saved-usage-questions-adoption.md
@@ -584,13 +584,7 @@ export function createPins(deps: {
           );
           const unseen = await deps.hidden?.(
             principal,
-            open.map(({ target }) => {
-              const dot = target.indexOf(".");
-              return {
-                dataset: target.slice(0, dot),
-                metric: target.slice(dot + 1),
-              };
-            }),
+            open.map(({ target }) => numberRef(target)),
             requestId,
           );
           // Every pin keeps its place: one the person may no longer open,

@@ -137,6 +137,7 @@ import { createPersonalAlerts } from "./services/personal-alerts.js";
 import { createPins, createTargetResolver } from "./services/pins.js";
 import { createHome } from "./services/home.js";
 import { createHiddenNumbers } from "./services/hidden-numbers.js";
+import { createTeamNumbers } from "./services/team-numbers.js";
 import { createRecents } from "./services/recents.js";
 import { createSaved } from "./services/saved.js";
 import { createSavedViews } from "./services/saved-views.js";
@@ -798,8 +799,14 @@ const railQueries = createRailQueries({
   catalog: catalogService,
   weekStarts: queries.weekStarts,
 });
+const teamNumbers = createTeamNumbers({
+  pool: limiterPool,
+  teams,
+  hidden: hiddenNumbers,
+});
 const homeReads = createHomeReads({
   shell: pages.shell,
+  teamNumbers: teamNumbers.ofRoles,
   pages: pageService,
   catalog: catalogService,
   queries,
@@ -927,6 +934,7 @@ const app = createApp({
     resolve: targetResolver,
     catalog: catalogService,
     quality,
+    numbers: teamNumbers,
   }),
   saved: createSaved({
     pool: limiterPool,

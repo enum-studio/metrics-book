@@ -142,17 +142,23 @@ function subscribeRailPreferences(listener: () => void) {
   };
 }
 
+/** A preference as this browser saved it now, "" for none. */
+export function railPreference(preference: string) {
+  const key = `mb-page-rail:${preference}`;
+  const session = sessionPreferences.get(key);
+  if (session !== undefined) return session;
+  try {
+    return localStorage.getItem(key) ?? "";
+  } catch {
+    return "";
+  }
+}
+
 export function useRailPreference(preference: string) {
   const key = `mb-page-rail:${preference}`;
-  const value = useSyncExternalStore(subscribeRailPreferences, () => {
-    const session = sessionPreferences.get(key);
-    if (session !== undefined) return session;
-    try {
-      return localStorage.getItem(key) ?? "";
-    } catch {
-      return "";
-    }
-  });
+  const value = useSyncExternalStore(subscribeRailPreferences, () =>
+    railPreference(preference),
+  );
   return [
     value,
     (next: string) => {

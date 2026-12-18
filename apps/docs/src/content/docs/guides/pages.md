@@ -338,6 +338,8 @@ home:
 
 A reader sees only the numbers their access lets them see: a metric whose value is hidden from them is left out, and the next one moves up, so no tile is empty. A person who has chosen key numbers of their own sees those instead, with "Hidden for you" on one whose value is hidden from them. Without `home`, the home shows the project's `tier:north_star` metrics. `mb check` refuses a metric the catalog does not list, a repeat and more than 8, and suggests the nearest metric name.
 
+A team's own numbers lead its members' home instead. Where [the home of a team](#curate-a-teams-home) holds metrics, those are its members' key numbers, in the team's order, under a title that names the team, such as "Key numbers · Sales and marketing". Someone in two teams sees the team the Team switcher shows, or the first in `shell.yml` when none is picked. `home.metrics` is for everyone else: a reader in no team, a team whose home holds no metric the reader may see, and the demo's visitor.
+
 ## Choose what the web app serves
 
 An optional `ui` block in `shell.yml` says which screens the web app serves and where a link goes when our screen for it is off. Every key is optional, and a project without `ui` serves everything.
@@ -358,7 +360,7 @@ Link kinds are `metric` ({dataset}, {name}), `dataset`, `term` and `model` ({nam
 
 The teams are the names under `teams:` on the groups in `shell.yml`, in that order. Each is also a role: give it to the team's people in **People**. A role that no group names as a team gives access only, so it has no home and no alert editors. An admin can add a Page to a team's shortcuts as soon as it is deployed. Open **Teams** in **Settings**, select the team and enter a **Heading**. Choose **Page** under **Item kind**, enter `sales/overview` in **Target**, then select **Add item**. Use **Up** and **Down** to order links and **Save** to apply the change. You can also pin areas, metrics and HTML reports. Link to an entity Page from its table using the row's key. If another admin saves first, use **Reload team** before saving.
 
-A curated home can hold up to 50 items. It resolves links using the current reader's access. Use **Impersonate** beside their name in **People** to check what the team member sees under Your team on their home and in the sidebar. The CLI can also read a resolved home with `mb curation home --json`. See the [team curation commands](/docs/reference/cli/commands/#curation).
+A curated home can hold up to 50 items. It resolves links using the current reader's access. Its metrics lead the home of the team's members as [key numbers](#choose-the-homes-key-numbers): the first 8 the member may see, with a value, a change and a trend. They are not repeated as cards under Your team, where its pages, areas and reports stay. Use **Impersonate** beside their name in **People** to check what the team member sees under Your team on their home and in the sidebar. The CLI can also read a resolved home with `mb curation home --json`, where each team lists its `key_numbers`. See the [team curation commands](/docs/reference/cli/commands/#curation).
 
 ## Join datasets in a table
 
