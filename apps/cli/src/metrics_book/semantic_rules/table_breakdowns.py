@@ -131,6 +131,8 @@ class TableBreakdowns:
         # The calendars whose own first or last day the last proved metric is
         # read on. Only a period on that calendar moves the day.
         self.calendars: set[str] = set()
+        # Each fact the last metric reads, with every set of joins it is read on.
+        self.read_on: dict[str, set[object]] = {}
 
     def _no(self, value: str, reason: str, suggestion: str = GROUPS) -> None:
         """Keep the first construct that stopped the proof: the innermost one."""
@@ -195,6 +197,7 @@ class TableBreakdowns:
         group's number is proved to be the metric narrowed to that group."""
         self.stop = None
         self.calendars = set()
+        self.read_on = {}
         data = self.datasets[dataset]
         group = self._dimension(data, rows)
         field = self.fields.get(f"{dataset}.{metric}")
@@ -203,7 +206,19 @@ class TableBreakdowns:
             and field is not None
             and self._reads(data, field, {group}, set())
         ):
-            return None
+            # anfra works out values of one fact on different joins apart only
+            # when the group is another model's. Grouped by the fact's own
+            # field it reads them all in one query, on the first value's joins.
+            if len(self.read_on.get(group, ())) < 2:
+                return None
+            self._no(
+                "with_relationships",
+                f"{metric} reads {group} on more than one set of joins, and a "
+                f"table grouped by a field of {group} itself reads every value "
+                "on the first",
+                f"Split by a field of another model, or read every value of "
+                f"{group} under the same with_relationships",
+            )
         return self.stop or Stop(
             metric,
             "the check cannot prove that its definition is grouped by it",
@@ -218,6 +233,7 @@ class TableBreakdowns:
             if (why := self.intervals.row_stop(field)) is not None:
                 self._row_stop(f"{field.owner}.{field.name}", why)
                 return None
+            self.read_on.setdefault(source, set()).add(data.relationships)
             return {source} if self._reaches(data, source, keys) else None
         if field in seen or not field.definition or not field.aql:
             self._no(
@@ -254,6 +270,7 @@ class TableBreakdowns:
                     return None
                 if not self._reaches(scope, measure.owner, keys):
                     return None
+                self.read_on.setdefault(measure.owner, set()).add(scope.relationships)
                 return {measure.owner}
         head, *tail = stages
         if (
@@ -262,7 +279,7 @@ class TableBreakdowns:
             and len(tail) == 3
             and _call(tail[-1], {"with_relationships"})
         ):
-            return self.intervals.daily_total(
+            daily = self.intervals.daily_total(
                 data,
                 head[2],
                 keys,
@@ -271,6 +288,9 @@ class TableBreakdowns:
                 tail[1],
                 reading.filters,
             )
+            for fact in daily or ():
+                self.read_on.setdefault(fact, set()).add(tail[-1])
+            return daily
         if head[:1] == ("unique",) or any(stage[:1] == ("group",) for stage in tail):
             reads = self._pipeline(data, field, stages, keys, seen)
         else:
@@ -519,6 +539,23 @@ class TableBreakdowns:
                         "with_relationships",
                         "one with_relationships is written inside another",
                         "Write one with_relationships around the value it changes",
+                    )
+                    return None
+                # anfra applies a pipe to everything before it, up to the
+                # bracket or comma: a + b | with_relationships(...) reads a on
+                # the pinned joins too. So a pinned value stands alone between
+                # brackets or commas, where what it applies to is plain.
+                before = terms[start - 1] if start else "("
+                after = terms[pin[1] + 1 : pin[1] + 2] or (")",)
+                if before not in ("(", ",", ":") or after[0] not in (")", ",", "|"):
+                    written = terms[max(start - 1, 0) : pin[1] + 2]
+                    self._no(
+                        show(" ".join(written)),
+                        "a pipe applies to everything before it, so the check "
+                        "reads a with_relationships only on a value that stands "
+                        "alone between brackets or commas",
+                        "Put the value and its pipe in brackets: "
+                        "(<value> | with_relationships(...))",
                     )
                     return None
                 if isinstance(scope, Stop):

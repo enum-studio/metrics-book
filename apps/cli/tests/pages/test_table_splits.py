@@ -553,6 +553,8 @@ SHOP_METRICS = {
     f"| with_relationships({SHIPPED}), 0)",
     "shipped_in_the_north": f"coalesce(orders.n | with_relationships({SHIPPED}), 0) "
     "| where(countries.region == 'north')",
+    # In brackets a pin reaches the one value before it.
+    "orders_and_shipped": f"orders.n + (orders.n | with_relationships({SHIPPED}))",
     # The balance on the calendar's last past day, other date joins switched off.
     "closing_units": f"{CLOSING} | with_relationships({ORDERED_OFF})",
     "opening_units": CLOSING.replace("max(", "min("),
@@ -586,7 +588,13 @@ SHOP_NEAR_MISSES = {
     "day_from_a_count": CLOSING.replace(
         "dates.is_past == true", "count(dates.week) > 1"
     ),
+    # Without brackets a pipe applies to the whole sum before it.
+    "pin_after_a_sum": f"orders.n + orders.n | with_relationships({SHIPPED})",
+    "pin_before_a_sum": f"orders.n | with_relationships({SHIPPED}) + orders.n",
 }
+# One fact read on two sets of joins: anfra works the values out apart only
+# when the group is another model's.
+ON_TWO_JOINS = ["shipped_share", "orders_and_shipped"]
 SHOP = """
 Model dates { type: 'table'
   dimension calendar_date { type: 'date' primary_key: true }
@@ -723,10 +731,13 @@ def test_a_table_regroups_and_compares_pinned_values_calendar_balances_and_cases
 ) -> None:
     # Every fact reaches these fields through joins the metric leaves in force,
     # and the balances read one day whichever group is asked for.
-    rows = ["countries.country", "countries.region", "orders.size_band"]
+    rows = ["countries.country", "countries.region", "dates.week"]
     orders = [m for m in SHOP_METRICS if "units" not in m]
     assert check(shop_project, {"rows": rows, "columns": orders}) == []
-    assert check(shop_project, {"rows": [*rows, "dates.week"], "columns": orders}) == []
+    own = [m for m in orders if m not in ON_TWO_JOINS]
+    assert (
+        check(shop_project, {"rows": ["orders.size_band", *rows], "columns": own}) == []
+    )
     balances = ["closing_units", "opening_units"]
     assert (
         check(
@@ -736,8 +747,13 @@ def test_a_table_regroups_and_compares_pinned_values_calendar_balances_and_cases
         == []
     )
     # One split with a change asks the same proof of the comparison period.
-    for row in ("countries.country", "orders.size_band"):
-        assert check(shop_project, {"rows": row, "columns": changes(orders)}) == []
+    assert (
+        check(shop_project, {"rows": "countries.country", "columns": changes(orders)})
+        == []
+    )
+    assert (
+        check(shop_project, {"rows": "orders.size_band", "columns": changes(own)}) == []
+    )
     assert (
         check(shop_project, {"rows": "countries.region", "columns": changes(balances)})
         == []
@@ -770,6 +786,8 @@ def test_a_near_miss_of_a_pinned_value_or_a_calendar_balance_stays_refused(
         "day_flagged_by_a_fact": "max(",
         "day_of_another_date": "max(",
         "day_from_a_count": "max(",
+        "pin_after_a_sum": f"+ orders.n | with_relationships({SHIPPED})",
+        "pin_before_a_sum": f"orders.n | with_relationships({SHIPPED}) +",
     }
     # The refusal says what stopped the proof and names a form that passes.
     cut = problems[0]
@@ -786,6 +804,27 @@ def test_a_near_miss_of_a_pinned_value_or_a_calendar_balance_stays_refused(
         {"rows": "countries.country", "columns": changes(list(SHOP_NEAR_MISSES))},
     )
     assert [p.value for p in compared] == list(stopped.values())
+
+
+def test_one_fact_on_two_sets_of_joins_is_not_grouped_by_its_own_field(
+    shop_project: Path,
+) -> None:
+    # anfra reads both values in one query when the group is a field of the
+    # fact itself, on the joins of the first: the share would read 1.
+    for table in (
+        {"rows": ["orders.size_band", "countries.country"], "columns": ON_TWO_JOINS},
+        {"rows": "orders.size_band", "columns": changes(ON_TWO_JOINS)},
+    ):
+        problems = check(shop_project, table)
+        assert [(p.code, p.value) for p in problems] == [
+            ("pages.table_dataset", "with_relationships")
+        ] * len(ON_TWO_JOINS)
+        assert problems[0].rule == (
+            "shipped_share must split by orders.size_band in shop: shipped_share "
+            "reads orders on more than one set of joins, and a table grouped by a "
+            "field of orders itself reads every value on the first"
+        )
+        assert problems[0].suggestion.startswith("Split by a field of another model")
 
 
 def test_a_balance_is_not_split_by_its_own_calendar_and_changes_by_its_date(

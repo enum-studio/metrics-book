@@ -1137,7 +1137,14 @@ three pages of the same columns.
     but one column equal to one column, or that sits inside another pin is
     refused. So is a pin that switches off the join towards the row field:
     every group would then repeat the total. A latest date under a pin is read
-    only in the two forms below.
+    only in the two forms below. Two limits come from how anfra reads a pipe,
+    both measured against the pinned anfra. A pipe applies to everything before
+    it up to the bracket or comma: `a + b | with_relationships(...)` pins `a`
+    too, so a pinned value must stand alone between brackets or commas. And
+    anfra works out values of one fact on different joins apart only when the
+    table is grouped by another model's field. Grouped by a field of the fact's
+    own model it reads them in one query on the first value's joins, so a
+    metric that reads one fact on two sets of joins is refused for those rows.
   - A balance on a calendar's first or last day passing the calendar's own row
     filter, `<date> == (max(<calendar> | filter(...), <date>) |
     keep_grains(<calendar>))`. `keep_grains` drops every grouping and filter on

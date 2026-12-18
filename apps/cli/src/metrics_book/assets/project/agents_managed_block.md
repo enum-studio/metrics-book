@@ -1242,10 +1242,14 @@ the proof and the `suggestion` a form that passes. It reads these forms:
   equal to one column, many-to-one or one-to-one, with `coalesce`, `round`,
   `abs`, `safe_divide`, `case`, arithmetic and `| where(<row filter>)` around
   its measures;
-- a value under `| with_relationships(...)`, also inside `coalesce(..., 0)`.
-  Each pin names one join of the dataset, and the facts must reach the row field
-  on the joins the pins leave. Switch on a role join, never off the join towards
-  the row field;
+- a value under `| with_relationships(...)` that stands alone between brackets
+  or commas: `coalesce(<measure> | with_relationships(...), 0)` or
+  `(<measure> | with_relationships(...))`. A pipe applies to everything before
+  it, so `a + b | with_relationships(...)` is refused. Each pin names one join
+  of the dataset, and the facts must reach the row field on the joins the pins
+  leave. Switch on a role join, never off the join towards the row field. A
+  metric that reads one fact on two sets of joins is split by another model's
+  field, never by a field of that fact's own model;
 - a balance on one day of a calendar: `| where(dates.calendar_date ==
   (max(dates | filter(dates.is_past == true), dates.calendar_date) |
   keep_grains(dates)))`. The filter names the calendar's own columns and

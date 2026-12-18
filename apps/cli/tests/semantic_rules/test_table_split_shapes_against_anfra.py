@@ -96,12 +96,15 @@ METRICS = {
     f"relationship({SHIPPED}, true), {ORDERED_OFF}), 0), coalesce(orders.n "
     "| with_relationships(relationship(orders.order_date > dates.calendar_date, "
     "true)), 0))",
-    # A pipe binds to the value before it, not to the sum: the pin is read on
-    # the orders alone, and the stock still reaches its country.
+    # A pinned value in brackets beside a plain one of another fact.
+    "units_and_shipped": "stock_days.units_on_hand + coalesce("
+    f"orders.n | with_relationships({SHIPPED}), 0)",
+    "orders_and_shipped": f"orders.n + (orders.n | with_relationships({SHIPPED}))",
+    # The nearest shapes that stay refused.
+    # A pipe applies to the whole sum before it, so this pin cuts the stock
+    # from its country although it is written after the orders.
     "units_and_orders": "stock_days.units_on_hand + orders.n | with_relationships("
     "relationship(stock_days.country > countries.country, false))",
-    "units_and_orders_plain": "stock_days.units_on_hand + orders.n",
-    # The nearest shapes that stay refused.
     "orders_cut_from_countries": "coalesce(orders.n | with_relationships("
     "relationship(orders.country > countries.country, false)), 0)",
     "units_on_each_groups_last_day": "stock_days.units_on_hand | where("
@@ -126,9 +129,10 @@ ACCEPTED = [
     ("opening_units", "countries.country", ["DK", "SE", "DE"]),
     ("opening_units", "stock_days.size_band", ["large", "small"]),
     ("shipped_share", "countries.country", ["DK", "SE", "DE"]),
-    ("shipped_share", "orders.progress", ["open", "shipped nearby", "shipped"]),
     ("shipped_share", "dates.week", ["w1", "w2"]),
-    ("units_and_orders", "countries.country", ["DK", "SE", "DE"]),
+    ("units_and_shipped", "countries.country", ["DK", "SE", "DE"]),
+    ("units_and_shipped", "dates.week", ["w1", "w2"]),
+    ("orders_and_shipped", "countries.country", ["DK", "SE", "DE"]),
 ]
 # The page's period and its comparison period, as filters on the calendar.
 PERIODS = [("2026-01-01", "2026-01-10"), ("2026-01-01", "2026-01-05")]
@@ -289,14 +293,25 @@ def test_each_accepted_shape_gives_every_group_the_metric_narrowed_to_it(
         opening = ("shop", "opening_units", "countries.country")
         assert answers.grouped(*opening, this) == {"DK": 1, "SE": 11, "DE": 100}
         assert answers.grouped(*opening, before) == {"DK": 1, "SE": 11, "DE": 100}
-        # The pin after a sum reaches the value before the pipe only. Were it
-        # read on the whole sum, the stock would lose its way to the country
-        # and every row would repeat all 917 units.
-        summed = answers.grouped("shop", "units_and_orders", "countries.country", this)
-        assert summed == {"DK": 38, "SE": 83, "DE": 801}
-        assert summed == answers.grouped(
-            "shop", "units_and_orders_plain", "countries.country", this
-        )
+
+        # Near miss: a pin written after a sum. anfra applies it to the whole
+        # sum, so the stock loses its way to the country and every row repeats
+        # all 917 units beside its own orders.
+        summed = proof.refusal("shop", "units_and_orders", "countries.country")
+        assert summed is not None and "with_relationships" in summed.value
+        assert summed.suggestion.startswith("Put the value and its pipe in brackets")
+        assert answers.grouped(
+            "shop", "units_and_orders", "countries.country", this
+        ) == {"DK": 919, "SE": 919, "DE": 918}
+        # Near miss: one fact read on two sets of joins, grouped by its own
+        # field. anfra then reads both values in one query on the first pin, so
+        # the share of orders shipped reads 1 where a third were shipped.
+        own = ("shop", "shipped_share", "orders.progress")
+        mixed = proof.refusal(*own)
+        assert mixed is not None and mixed.value == "with_relationships"
+        assert answers.grouped(*own, before) == {"shipped nearby": 1.0}
+        third = answers.narrowed(*own, "shipped nearby", before)
+        assert abs(third - 1 / 3) < 1e-9
 
         # Near miss: a pin that switches off the join to the group. Every row
         # repeats the total, so the table would show 5 orders for each country.
