@@ -20,12 +20,13 @@ it("labels every tick apart, with the digits of its step", () => {
   expect(new Set(total).size).toBe(total.length);
   expect(total[1]).toMatch(/^€1\.15m$/iu);
   // A format of whole units still writes a step of two and a half.
-  expect(axisTicks([0, 10]).map(money.tick)).toEqual([
+  expect(axisTicks([0, 12]).map(money.tick)).toEqual([
     "€0",
     "€2.5",
     "€5",
     "€7.5",
     "€10",
+    "€12.5",
   ]);
   const count = numbers("#,##0", DEFAULT_NUMBER_BRAND);
   expect(axisTicks([0, 1], true).map(count.tick)).toEqual(["0", "1"]);
