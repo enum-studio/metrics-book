@@ -3210,7 +3210,7 @@ const PAGE_DELIVERY_FUNCTIONS = [
   ],
   [
     "alert_channel_approve",
-    ["uuid", "boolean", "jsonb"],
+    ["uuid", "text", "jsonb"],
     true,
     "pg_catalog, pg_temp",
     ["api_rw"],

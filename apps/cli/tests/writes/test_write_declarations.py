@@ -776,12 +776,14 @@ def test_the_sender_reads_which_alert_names_which_channel(declared: Path) -> Non
     to_channel(declared, ["owner", "channel:leadership"], {"leadership": "C0123ABCD"})
     [name] = alert_channels(declared)
     assert alert_channels(declared) == {name: ("leadership",)}
-    for name, text in (
+    for unread, text in (
         ("broken", "notify: [channel:leadership\n"),
         ("empty", "notify:\n"),
         ("odd", "notify: [1, {a: b}]\n"),
+        ("number", "notify: 5\n"),
+        ("flag", "notify: true\n"),
     ):
-        (declared / f"alerts/{name}.yml").write_text(text)
+        (declared / f"alerts/{unread}.yml").write_text(text)
     assert alert_channels(declared) == {name: ("leadership",)}
 
 

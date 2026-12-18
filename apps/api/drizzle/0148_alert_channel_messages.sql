@@ -164,7 +164,16 @@ begin
         left join public.catalog_node p on p.id='dataset:'||dep.name and p.kind='dataset'
         where dep.name<>n.dataset and p.attrs->'row_scoped' is distinct from 'false'::jsonb
       );
-  if not found then return false; end if;
+  if not found then
+    -- The alert was read before the catalog changed, and no other check may follow: a
+    -- value the channel was never told is said to the admins.
+    told=public.alert_channel_told(channel_name,rule_name,target_period,current_state);
+    if exists (select from jsonb_array_elements(current_state->'over') c
+        where not exists (select from jsonb_array_elements(told) p where p=c->'group')) then
+      perform public.alert_channel_notice(channel_name,rule_name,metric_name,'not_reviewed');
+    end if;
+    return false;
+  end if;
   perform pg_advisory_xact_lock(hashtextextended('alert_channel_event:'||channel_name||':'||rule_name||':'||target_period::text,0));
   -- The one open event, waiting or being sent. Locked before anything is read of the others,
   -- so a send that ends meanwhile is seen as ended. One being sent decides what the next one
@@ -207,8 +216,8 @@ revoke all on function public.alert_channel_queue(uuid,text,text,date,jsonb) fro
 grant execute on function public.alert_channel_queue(uuid,text,text,date,jsonb) to api_rw;
 --> statement-breakpoint
 -- The api's decision on one claimed event, within ten seconds of the claim: 'send' with a
--- payload; 'refused' by the policies; 'nothing' when it has become out of date or has no new
--- value left; or 'failed' when it could not be decided. Only the first is sent.
+-- payload; 'refused' by the policies; 'nothing' when it has no new value left; or 'failed'
+-- when it could not be decided, or not on the catalog it was read on. Only the first is sent.
 create function public.alert_channel_approve(handle uuid,decision text,payload jsonb) returns void
 language plpgsql security definer set search_path=pg_catalog,pg_temp as $$
 declare body jsonb=$3; ev public.alert_channel_event; ended text;
@@ -283,17 +292,16 @@ begin
       where (e.channel,e.rule,e.period)=(ev.channel,ev.rule,ev.period) and e.kind='fired' and e.status='done'
       order by e.sequence desc limit 1;
   end if;
-  -- A newer catalog generation or source brings a check of its own, which reads the alert again.
-  if not exists (
+  -- Read on an older catalog or source. A run writes its catalog after its alerts are
+  -- checked, so no other check need follow, and the admins are told.
+  if ev.attempted_at<=observed-interval '10 seconds' or not ev.approved
+    or ev.access_revision is distinct from current_revision or not exists (
       select from (select p.id from public.catalog_sync p where p.status='passed'
         order by p.started_at desc,p.id desc limit 1) c
       join public.catalog_node n on n.id='metric:'||(ev.state->>'metric') and n.kind='metric'
       join public.catalog_node d on d.id='dataset:'||n.dataset and d.kind='dataset'
       where c.id::text=ev.state->>'catalog_sync_id'
         and d.attrs->>'semantic_source_digest'=ev.state->>'semantic_source_digest') then
-    ended='superseded';
-  elsif ev.attempted_at<=observed-interval '10 seconds' or not ev.approved
-    or ev.access_revision is distinct from current_revision then
     ended='not_reviewed';
   elsif ev.kind='changed' and (thread.slack_ts is null or thread.state->'metric' is distinct from ev.state->'metric'
       or thread.state->'severity' is distinct from ev.state->'severity') then
@@ -301,9 +309,7 @@ begin
   end if;
   if ended is not null then
     update public.alert_channel_event e set status='failed',reason=ended,review_pending=false,payload=null where e.handle=$1;
-    if ended<>'superseded' then
-      perform public.alert_channel_notice(ev.channel,ev.rule,ev.state->>'metric',ended);
-    end if;
+    perform public.alert_channel_notice(ev.channel,ev.rule,ev.state->>'metric',ended);
     return refused;
   end if;
   update public.alert_channel_event e set released_at=observed where e.handle=$1;

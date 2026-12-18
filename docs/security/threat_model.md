@@ -8017,10 +8017,11 @@ Daily digests and question events stay on the queue above.
   request answers for them. Slack could change the channel between the question
   and the post.
 - When a channel gets nothing it should have had, every admin gets an inbox
-  notice with the alert, the channel and a reason from a closed list. Only a
-  message that a newer publication overtook ends without one, because that
-  publication has a check of its own. It holds no value, no group and
-  none of Slack's text. One about a message that was refused or failed at the
+  notice with the alert, the channel and a reason from a closed list. A message
+  that a newer catalog overtook is told too. Three cases have none: Slack turned
+  off in `stack.yml` before the check, a metric that could not be read during the
+  check, which fails the check, and a message with no new value left. The notice
+  holds no value, no group and none of Slack's text. One about a message that was refused or failed at the
   send also tells the admin that a limit was passed. It is listed and counted
   only while its reader holds the role `admin`.
 - The rendered text exists only while its send is under way. A constraint allows

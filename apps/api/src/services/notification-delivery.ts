@@ -433,8 +433,8 @@ export function createNotificationDelivery(deps: {
         [{ ...state, id: claim.handle, personal: true, evenWithheld: false }],
       );
       if (!allowed.has(claim.handle)) {
-        // An older catalog is no refusal: the newer one has a check of its own.
-        await approve(stale.has(claim.handle) ? "nothing" : "refused");
+        // Read on an older catalog, it cannot be decided: that is no refusal.
+        await approve(stale.has(claim.handle) ? "failed" : "refused");
         return;
       }
       const payload = renderAlertMessage({

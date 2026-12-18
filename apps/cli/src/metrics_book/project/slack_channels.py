@@ -24,9 +24,10 @@ def slack_channels(root: Path) -> dict[str, str]:
 
 def channel_targets(alert: Mapping[str, Any]) -> tuple[str, ...]:
     """The channels an alert's notify names, in order."""
+    notify = alert.get("notify")
     return tuple(
         target.removeprefix(PREFIX)
-        for target in alert.get("notify") or ()
+        for target in (notify if isinstance(notify, list) else ())
         if isinstance(target, str) and target.startswith(PREFIX)
     )
 

@@ -59,9 +59,12 @@ and it lists the values. Spec:
   a sentence from the api. It says "not confirmed" when the answer left it open
   whether the message arrived. The inbox shows it, and the alert's page beside
   the numbers. A send that the person's own choice ended, such as a mute or a
-  channel they turned off, is no failure and is not shown. Two gaps stay: a
-  person who left the inbox out of the alert's channels sees nothing, and a
-  reply that arrives hides an earlier one that did not.
+  channel they turned off, is no failure and is not shown. Three gaps stay. A person who
+  left the inbox out of the alert's channels sees nothing. A later message that
+  arrives hides an earlier one that did not. And two reasons that mostly stand for
+  the person's own choice can have another cause, which is then not shown either:
+  `recipient_unavailable` a newer catalog or an access change, and
+  `channel_disabled` a channel the project turned off.
 - **The inbox decides what is new.** A first message needs a new inbox row, so a
   person who adds a channel, leaves the digest or is upgraded to this queue is
   not sent the alerts they had. A value the older queue carries on the same
@@ -120,8 +123,9 @@ and it lists the values. Spec:
   can tell an admin that the alert fired. It is shown only while its reader is
   an admin, and the same reason comes at most once a calendar week. A message
   that the api did not decide in time is told too, because a daily alert's next
-  check looks at another day. Two ends stay quiet: a newer publication, which
-  brings a check of its own, and a message with no value left to say.
+  check looks at another day. So is one that a newer catalog overtook: a run
+  writes its catalog after its alerts are checked, so no other check follows.
+  Only a message with no value left to say ends without a notice.
 - **A refused message is tried again, an unanswered one is not.** Slack's refusal
   means that nothing was posted, so those values count as untold and the next
   check of the same period queues them again. A timeout counts as told, and so does one of Slack's
