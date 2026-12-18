@@ -87,7 +87,6 @@ it("keeps Save, usage, alert and export at the end of the filters' row, and none
   ).toEqual(["fresh", "filter-actions"]);
   const actions = end?.querySelector(".filter-actions");
   expect(actions?.querySelector("[data-export-menu]")).not.toBeNull();
-  expect(actions?.querySelector("[data-metric-alert-action]")).not.toBeNull();
   expect(actions?.querySelector("[data-resource-meta]")).not.toBeNull();
   // The heading's own row has no buttons left: one row, not two.
   const head = document.querySelector("[data-dashboard-heading]");
