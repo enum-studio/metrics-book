@@ -65,10 +65,12 @@ saved can be previewed.
 ### A Slack channel has no rights of its own
 
 An admin links a channel to one team, once. A message to that channel holds
-only what the team's role itself may see. A metric that is masked or limited by
-row rules posts with no numbers and no values. Anyone in the channel can read
-it, and the screen says so where the channel is chosen. Only the team's alert
-editors send a team alert to it.
+only what the team's role itself may see. A metric the role is refused or
+masked on, or one in a dataset with a row rule, is not posted there at all: a
+notice without numbers would still say that the limit was crossed. Anyone in
+the channel can read it, and the screen says so where the channel is chosen.
+Only the team's alert editors send a team alert to it. In full:
+[notification delivery](2026-12-18-notification-delivery.md), D1.
 
 ### Responsible person per value
 
