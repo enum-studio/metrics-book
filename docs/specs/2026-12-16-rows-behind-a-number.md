@@ -259,7 +259,8 @@ page declares.
 
 ## Choosing the columns
 
-Status: proposed on 18 December 2026.
+Status: approved with two changes on 18 December 2026, and built: a column whose
+join loses a row is left out instead (R11), and at most seven are chosen (R10).
 
 R3's list opens with ids. A reader of net sales sees `ol_000123`, an order id and
 a product id, where they need the order's number and the product's title. A
@@ -294,8 +295,10 @@ rows:
 - **One choice per model**, for every metric and dataset that lists its rows.
   There is no choice per metric until a project shows two metrics over one model
   that need different columns.
-- The screen shows one to eight chosen columns in the order written, then what
-  the row adds. It shows no key and no id that was not chosen.
+- The screen shows one to seven chosen columns in the order written, then what
+  the row adds, so eight at most. It shows no key and no id that was not chosen.
+  Where none of them is this reader's, it shows the key. A count shows no value
+  column, since each of its rows adds 1.
 - The CSV opens with the same columns. After them come the key, the date, the
   foreign keys and the model's visible dimensions, so no id is lost.
 - **A column that a dataset cannot reach is left out there.** The sales dataset
@@ -304,9 +307,12 @@ rows:
 - A model without a choice keeps R3's columns, with R12's names.
 
 `mb metric columns [MODEL] --json` reads the project's files and needs no
-deployment. For each dataset it gives the chosen columns, the joins each one
-comes through, and those left out. It also lists every column the model could
-take, with its label and tags, so an agent can pick from what works.
+deployment. It lists every column the model could take by the model it is of,
+with its label, its place in the choice and its tags. For each dataset it gives
+the joins that lead there, whether every row keeps its place, and whether the
+dataset's row rules leave those columns out. It says what a reader who may not
+see a column's tags gets, the value's hash or nothing, and names the models whose
+columns no list can take, with the reason. So an agent can pick from what works.
 
 ### R11. A joined column may not repeat a row
 
@@ -325,7 +331,7 @@ and a suggestion that passes:
 | `metric_values.rows_repeat` | a column whose join finds several rows, such as an order's lines |
 | `metric_values.rows_unreachable` | a column that no dataset with the model can join |
 | `metric_values.unreachable_field` | a list anfra does not compile, such as one with two ways to a model |
-| `metric_values.schema` | no column, more than eight, or one named twice |
+| `metric_values.schema` | no column, more than seven, or one named twice |
 
 The check reads declared cardinality, which data can break. So R2 stays as it
 is: the answer counts the rows and the different keys among them, and a list
@@ -333,11 +339,32 @@ whose join repeats a row says `rows_repeat` and is never shown as adding up.
 
 A join can also lose a row. anfra 0.26.0 writes a `one_way` relationship as a
 `LEFT JOIN` and a two-way one, the default, as an `INNER JOIN`. A row whose id
-finds nothing then drops out when a column is taken through a two-way join. R2
-sees that where the row added something to a sum or a count, and the answer says
-so with both totals. A lost row that leaves an average, a median, a lowest or a
-highest value unchanged is not seen. A project that has such ids writes the
-relationship `one_way`, and the guide says so.
+finds nothing then drops out when a column is taken through a two-way join. A
+column only describes a row, so it must never remove one:
+
+- **The rows are counted without the joined columns.** The check query asks for
+  one more measure, how many keys the list has under the number's own conditions.
+  It is compared with the keys in the list. So a lost row is seen for an average, a
+  median, a lowest and a highest value too. A count needs no measure of its own:
+  its value is how many rows it has.
+- **Where the list has fewer, it is made again** without the columns that came
+  over a two-way join, and the answer names them in `dropped_columns`. The rows
+  and the number are then those of a project that chose no such column. The
+  second list is used only where it really has more rows, as a number that counts
+  a row twice is larger too.
+- **Where the rows cannot be counted, the column stays** and the answer names it in
+  `unchecked_columns`. That is past the 50,000 rows, where the key or the field
+  the number skips empty values of is masked, and where a tag with
+  `aggregates: deny` sits elsewhere on the model. The proof refuses a count there,
+  and the number is then asked for again without it.
+- **Under a row rule no count is asked.** The proof accepts no second measure with
+  conditions of its own. None is needed where the only way from a row to the
+  rule's model passes the joined model: the rule asks for those rows
+  already, so the column can lose no more. Any other column is named as unchecked.
+
+`mb check` points at a chosen column over a two-way join with
+`metric_values.rows_two_way` and suggests `one_way`. It is a note and fails
+nothing, because a metric may count on the join to leave those rows out.
 
 ### R12. Without a choice, an id shows its name where the project declares one
 
@@ -389,13 +416,24 @@ the catalog shows this reader of this dataset.
 - An error names no value. The audit is R6's, unchanged.
 - `hidden_columns` gives a label that the catalog already shows this reader.
 
+- **The second list of R11 is the same query with fewer columns**: the same reader,
+  filters, pins and sort, decided, proved and audited again. It can hold no row
+  that the reader's list without a choice would not. `dropped_columns` gives a
+  label and no row, value or count.
+- A join that the proof refuses all the same is no reason to keep the rows from
+  the reader. They are asked for once more without any joined column, and those
+  columns are named in `hidden_columns`. A list whose own columns are refused is
+  refused again.
+
 No boundary moves: same door, same query, same decision. The threat model's
 entry for the route gains the joined columns and the two join rules.
 
 ### R15. What it costs
 
 A click still costs two queries, the rows and the check. A joined column adds a
-join to the first one. A link adds one Cerbos decision per entity page shown.
+join to the first one, and one over a two-way join a measure to the second. A
+link adds one Cerbos decision per entity page shown. A third query runs where a
+join lost a row, where a tag refuses the count, or where the proof refuses a join.
 
 Measured on the sample data in Postgres, 12 runs of each list through
 `queryDataset` with the cache missed, on a server other work shared. "Joined" adds
