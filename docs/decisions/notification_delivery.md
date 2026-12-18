@@ -32,7 +32,7 @@ and it lists the values. Spec:
   that lists every value over the limit. If the address finds nobody, the
   thread is kept for when it does.
   A thread from before the account was stored takes no more replies, and a lane
-  older than the database sends none.
+  older than the database sends no reply.
 - **The api renders, the lane checks.** The api holds the formats, the value
   names and the decision about what this person may see. The lane holds the
   credential. The lane accepts a closed list of block forms and tags, so a

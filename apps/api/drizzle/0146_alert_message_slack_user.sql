@@ -14,7 +14,7 @@ ALTER TABLE "alert_message" ADD CONSTRAINT "alert_message_slack_reference" CHECK
 ALTER TABLE "alert_message_event" ADD CONSTRAINT "alert_message_event_reason" CHECK ("alert_message_event"."reason" is null or "alert_message_event"."reason" in ('ok','invalid','address','network','timeout','too_large','redirect','http','callback','slack_user_not_found','provider_refused','channel_disabled','recipient_unavailable','sender_failed','no_longer_allowed','slack_user_changed'));
 --> statement-breakpoint
 -- As 0144 wrote it, with the conversation and its account under one new name: a lane from
--- before this migration does not find the old ones, and sends nothing.
+-- before this migration does not find the old ones, and sends no reply.
 create or replace function public.alert_message_release(handle uuid) returns jsonb
 language plpgsql security definer set search_path=pg_catalog,pg_temp as $$
 declare ev public.alert_message_event; msg public.alert_message; setting public.notification_setting;

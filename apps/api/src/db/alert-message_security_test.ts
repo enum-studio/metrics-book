@@ -637,9 +637,11 @@ it("queues one first message per channel, then a change only for a new value", a
     link: `/settings/alerts?alert=${target.name}&period=${PERIOD}`,
     metric_link: "/catalog/metrics/sales/margin",
     payload: reply,
-    slack_channel: "D0123ABCD",
-    slack_ts: "1766051234.000100",
-    slack_user: "U0MEMBER1",
+    slack_thread: {
+      channel: "D0123ABCD",
+      ts: "1766051234.000100",
+      user: "U0MEMBER1",
+    },
   });
   await finish(handle, "ok");
 });
@@ -683,9 +685,7 @@ it("percent-encodes a rule's name in the alert link whatever it holds", async ()
       link: "/settings/alerts?alert=Aa0-._~%20b%26period%3Dc%23d%25e%2B%C3%85%2F%E2%82%AC&period=2026-03-09",
       metric_link: "/catalog/metrics/sales/margin",
       payload: EMAIL_PAYLOAD,
-      slack_channel: null,
-      slack_ts: null,
-      slack_user: null,
+      slack_thread: null,
     });
   } finally {
     await consumer.query("reset datestyle");
@@ -1083,8 +1083,7 @@ it("releases once, only after approval, and never past the window or a changed a
     send: true,
     outcome: "send",
     payload: EMAIL_PAYLOAD,
-    slack_channel: null,
-    slack_ts: null,
+    slack_thread: null,
   });
   expect(await release(handle)).toEqual({ send: false });
   await expect(finish(handle, "recipient_unavailable")).rejects.toMatchObject({
