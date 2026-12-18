@@ -9636,7 +9636,10 @@ Only core.yml supplies core credentials. Project entries must have exactly
 `DESTINATION__<destination>__API_KEY|TOKEN` name a sync in `syncs.yml` declares
 for a registered destination adapter;
 `SOURCES__SAMPLE_ECOMMERCE__*` remains core-only.
-The reserved names remain a second layer. Projects cannot configure another
+The reserved names remain a second layer. Two tests keep the list complete: they
+find every setting the api and the runner name, through a constant, a helper's
+argument or a child's environment too, and no light run or release check passes
+without them. Projects cannot configure another
 consumer or influence process loading, DNS resolution or core service settings.
 A project cannot replace API origins, process modes, proxy trust, authorization
 or query destinations, project roots or provider selection through secrets.yml.

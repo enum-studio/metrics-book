@@ -13,6 +13,7 @@ from secrets_support import VALUE, Mb, Terminal, names_held, stack_yml
 from metrics_book.dev.stack import ROLE_PASSWORD_NAMES
 from metrics_book.project import parse_stack
 from metrics_book.secrets import CONTAINERS, load_manifest
+from metrics_book.secrets.manifest import WAREHOUSE_DBT_SECRETS
 from metrics_book_runner.warehouses import WarehouseError, load_warehouse
 
 OPTIONAL_NAMES = {
@@ -143,6 +144,35 @@ NOT_SECRETS = {
     "DLT_LOCAL_DIR": "the pipeline's local source package directory",
     "DLT_PROJECT_DIR": "the pipeline's project configuration directory",
     "RUNTIME__DLTHUB_TELEMETRY": "the pipeline's telemetry opt-in setting",
+    "LOAD__DELETE_COMPLETED_JOBS": "whether dlt deletes a loaded package's files",
+    "LOAD__TRUNCATE_STAGING_DATASET": "whether dlt empties a merge's staging copy",
+    "NORMALIZE__WORKERS": "the processes dlt normalizes in",
+    "EXTRACT__WORKERS": "the threads dlt extracts in",
+    "DATA_WRITER__BUFFER_MAX_ITEMS": "the rows dlt holds before it writes a file",
+    "DATA_WRITER__FILE_MAX_BYTES": "the size at which dlt starts another file",
+    "MB_WAREHOUSE_PIPELINE_ENGINE": "which warehouse a monitored child queries",
+    "MB_WAREHOUSE_PIPELINE_ID": "the random id that labels a child's queries",
+    "MB_WAREHOUSE_PIPELINE_BYTE_CAP": "the most bytes a child's query may bill",
+    "MB_WAREHOUSE_PIPELINE_PROJECT": "the cloud project a child's queries run in",
+    "MB_WAREHOUSE_PIPELINE_LOCATION": "the region a child's queries run in",
+    "MB_WAREHOUSE_PIPELINE_RECEIPT_FD": "the socket a child reports its queries on",
+    "MB_RUN_ID": "the run a dbt step belongs to",
+    "MB_RUN_PROFILES_DIR": "the folder of a run's own dbt profile",
+    "DBT_ENGINE_WARN_ERROR": "whether dbt's warnings fail a build of no node",
+    "DBT_SEND_ANONYMOUS_USAGE_STATS": "dbt's telemetry opt-out",
+    "SNOWFLAKE_DISABLE_PLATFORM_DETECTION": "stops the driver probing cloud metadata",
+    "MB_DUCKDB_EXTENSION_DIR": "the jobs image's folder of pinned DuckDB extensions",
+    "DUCKDB_JE_MALLOC_CONF": "the jobs image's allocator policy for DuckDB",
+    "PLAYWRIGHT_BROWSERS_PATH": "the jobs image's folder of the pinned browser",
+    "PGCONNECT_TIMEOUT": "the seconds a restore's libpq child waits to connect",
+    "SOURCES__SAMPLE_ECOMMERCE__END_DATE": "the last day of the sample data",
+    "SOURCES__SAMPLE_ECOMMERCE__SEED": "the seed the sample data is made from",
+    "LC_ALL": "the container's locale",
+    "LC_CTYPE": "the container's character set",
+    "XDG_DATA_HOME": "removed, so dlt keeps its state in the child's own folder",
+    "MB_DEMO_PAGE_READS": "the pages the public demo reads at once",
+    "MB_DEMO_REQUESTS_PER_MINUTE": "one address's request cap on the public demo",
+    "MB_DEMO_QUERIES_PER_MINUTE": "one address's query cap on the public demo",
     "HOME": "the container user's home directory",
     "TMPDIR": "the container's temporary directory",
 }
@@ -154,11 +184,31 @@ IDENTITY = {
 }
 # The restore test's own server makes its logins from these, not postgres.
 SANDBOX_PASSWORDS = {"RESTORE_OWNER_PASSWORD", "RESTORE_ADMIN_PASSWORD"}
-API_READS = re.compile(r"\b(?:environment|process\.env)(?:\.|,\s*\")([A-Z][A-Z0-9_]*)")
+API_READS = re.compile(
+    r"\b(?:environment|process\.env)(?:\??\.|,\s*\")([A-Z][A-Z0-9_]*)"
+)
 RUNNER_READS = re.compile(
     r"(?:environ(?:\.get)?[\[(]|required\(|environment\(|_VARIABLE = )"
     r"\"([A-Z][A-Z0-9_]*)\""
 )
+# A setting reaches its reader through a constant, a helper's argument or the
+# dictionary a child starts with, not only as os.environ["NAME"]. So any string
+# shaped like a setting's name counts as one, unless it is listed here.
+SETTING = r"[A-Z][A-Z0-9]*(?:_+[A-Z0-9]+)+"
+NOT_SETTINGS = {
+    "stack/runner/src": {
+        *("OWNER_VARIABLE", "READER_VARIABLE", "URL_VARIABLE"),
+        *("READER_URL_VARIABLE", "PUBLISHER_URL_VARIABLE"),
+        *("BENCHMARK_URL_VARIABLE", "DIAGNOSTICS_URL_VARIABLE"),
+        # The end of SOURCES__SAMPLE_ECOMMERCE__END_DATE.
+        "END_DATE",
+        *("ABORT_DETACHED_QUERY", "QUERY_TAG", "SNOWFLAKE_JWT", "INFORMATION_SCHEMA"),
+        *("STATEMENT_TIMEOUT_IN_SECONDS", "STATEMENT_QUEUED_TIMEOUT_IN_SECONDS"),
+        *("TIMESTAMP_S", "TIMESTAMP_MS", "TIMESTAMP_NS"),
+        *("O_PATH", "STREET_ZOOMS"),
+    },
+    "apps/api/src": {"EAI_AGAIN"},
+}
 
 
 def listed(mb: Mb) -> dict[str, set[str]]:
@@ -299,8 +349,55 @@ def read_by(
             r'(?:CREDENTIALS_JSON|PRIVATE_KEY))"'
         ),
     )
-    read["api"] |= names_in(repo_root / "apps/api/src", "*.ts", API_READS)
+    read["api"] |= settings_of(repo_root, "apps/api/src")
     return read
+
+
+def runner_settings(source: str) -> set[str]:
+    """Every string and keyword argument shaped like a setting's name."""
+    found = set(RUNNER_READS.findall(source))
+    for node in ast.walk(ast.parse(source)):
+        if isinstance(node, ast.Constant) and isinstance(node.value, str):
+            name: str | None = node.value
+        elif isinstance(node, ast.keyword):
+            name = node.arg
+        else:
+            continue
+        if name and re.fullmatch(SETTING, name):
+            found.add(name)
+    return found
+
+
+def api_settings(source: str) -> set[str]:
+    """Every name read off the environment, every quoted one in a module that
+    takes the environment, and every one held in a constant anywhere, which a
+    module that takes the environment may import. Elsewhere a quoted name is an
+    error code or a parser's own constant.
+    """
+    quoted = rf"[\"'`]({SETTING})[\"'`]"
+    found = set(API_READS.findall(source))
+    found.update(re.findall(rf"\b(?:const|let)\s[^=;]+=\s*{quoted}", source))
+    if re.search(r"\benvironment\b|\bprocess\.env\b", source):
+        found.update(re.findall(quoted, source))
+    for names in re.findall(r"\{([^{}]*)\}\s*=\s*(?:environment|process\.env)", source):
+        found.update(re.findall(rf"\b{SETTING}\b", names))
+    return found
+
+
+def settings_of(repo_root: Path, folder: str) -> set[str]:
+    """The settings a service's own code names, however it reads them."""
+    pattern, names = {
+        "stack/runner/src": ("*.py", runner_settings),
+        "apps/api/src": ("*.ts", api_settings),
+    }[folder]
+    found = {
+        name
+        for source in (repo_root / folder).rglob(pattern)
+        if ".test." not in source.name and "_security_test." not in source.name
+        for name in names(source.read_text())
+    }
+    assert NOT_SETTINGS[folder] <= found, "Take out what the code no longer names."
+    return found - NOT_SETTINGS[folder]
 
 
 def names_in(folder: Path, pattern: str, reads: re.Pattern[str]) -> set[str]:
@@ -310,6 +407,41 @@ def names_in(folder: Path, pattern: str, reads: re.Pattern[str]) -> set[str]:
         if ".test." not in source.name and "_security_test." not in source.name
         for name in reads.findall(source.read_text())
     }
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        'os.environ["MB_NEW"]',
+        'NEW = "MB_NEW"\nos.environ[NEW]',
+        'NEW: Final = "MB_NEW"\nos.environ.pop(NEW)',
+        'def environment(self):\n    return {"MB_NEW": "1"}',
+        'os.environ.update({"MB_NEW": "1"})',
+        'environment.update(MB_NEW="1")',
+        'for name in ("MB_NEW",):\n    os.getenv(name)',
+    ],
+)
+def test_the_guards_see_a_setting_however_the_runner_reads_it(source: str) -> None:
+    assert runner_settings(source) == {"MB_NEW"}
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "environment.MB_NEW",
+        "environment?.MB_NEW",
+        'environment["MB_NEW"]',
+        "process.env['MB_NEW']",
+        'const value = environment[name];\nlimit(\n  "MB_NEW",\n  4,\n)',
+        'readDatabaseUrl(process.env, "MB_NEW")',
+        'export const NEW = "MB_NEW";',
+        'const NEW: string = "MB_NEW" as const;',
+        "const { MB_NEW } = process.env;",
+        "const { MB_NEW: renamed = '4' } = environment;",
+    ],
+)
+def test_the_guards_see_a_setting_however_the_api_reads_it(source: str) -> None:
+    assert api_settings(source) == {"MB_NEW"}
 
 
 def test_every_variable_a_core_container_reads_is_declared_or_not_a_secret(
@@ -336,7 +468,7 @@ def test_every_variable_a_core_container_reads_is_declared_or_not_a_secret(
         c: {s.name for s in manifest.for_container(c) if not s.held_by} for c in read
     }
     # jobs, serve_init and restore run the same runner code, so its reads go to either.
-    runner = names_in(repo_root / "stack/runner/src", "*.py", RUNNER_READS)
+    runner = settings_of(repo_root, "stack/runner/src")
     production = yaml.safe_load((repo_root / "stack/compose.yml").read_text())
 
     for container in read:
@@ -385,6 +517,9 @@ def test_every_variable_a_core_container_reads_is_declared_or_not_a_secret(
     assert (
         not runner
         - set(NOT_SECRETS)
+        - IDENTITY
+        # What a warehouse calls a core credential when it hands it to dbt.
+        - set(WAREHOUSE_DBT_SECRETS)
         - core["jobs"]
         - core["serve_init"]
         - core["restore"]

@@ -232,6 +232,7 @@ Changed API integration and security files appear under `area_tests_not_run`.
 `stack/e2e` and the paid `stack/e2e_real` are never in the light set.
 
 The fast suite is `apps/cli/tests/agent_first`, `apps/cli/tests/dev/test_shipped_files.py`, `apps/cli/tests/test_help.py` and the two guards of reserved variable names, named as single tests in `FAST_NODES` of `checks/light.py`.
+Neither guard can stop running unseen: `testkit/name_guards.py` fails a run that skips or leaves out one it names, and `agent_first/reserved_name_guards_security_test.py` fails when the light set or the release checks no longer name both.
 Light mode replaces whole-package pytest, Vitest and `stack_tests` invocations with selected tests.
 Other applicable checks remain, including dbt, SQL, monitoring, access, sync, Cerbos and template checks.
 A light plan can therefore still need Docker.

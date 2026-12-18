@@ -737,6 +737,9 @@ PROJECT_PROBES = sorted(
             # and the operator the other in a Compose override.
             "DBT_ENGINE_WARN_ERROR",
             "MB_ALERT_PREVIEW_QUERY_MULTIPLE",
+            "MB_DEMO_PAGE_READS",
+            "MB_WAREHOUSE_PIPELINE_ENGINE",
+            "LOAD__DELETE_COMPLETED_JOBS",
             "TMPDIR",
         ]
     )
@@ -787,7 +790,7 @@ def test_project_control_names_have_structured_refusal(
 
 
 def test_every_compose_interpolation_is_reserved_for_projects(repo_root: Path) -> None:
-    from test_core_secrets import NOT_SECRETS
+    from test_core_secrets import NOT_SECRETS, settings_of
 
     from metrics_book.secrets.manifest import (
         CORE_MANIFEST,
@@ -823,6 +826,14 @@ def test_every_compose_interpolation_is_reserved_for_projects(repo_root: Path) -
         names.update(
             re.findall(r'\benvironment\["([A-Z][A-Z0-9_]*)"\]', source.read_text())
         )
+    # One of each way the code reads a setting besides naming it in place.
+    for folder, expected in (
+        ("apps/api/src", {"MB_DEMO_PAGE_READS"}),
+        ("stack/runner/src", {"MB_WAREHOUSE_PIPELINE_ID", "EXTRACT__WORKERS"}),
+    ):
+        read = settings_of(repo_root, folder)
+        assert expected <= read
+        names.update(read)
     # A name a warehouse passes its own step replaces any value the project set,
     # so every one of them, in every warehouse and step kind, must be reserved.
     core = read_entries(CORE_MANIFEST, core=True)
