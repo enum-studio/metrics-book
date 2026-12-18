@@ -420,7 +420,11 @@ describe("a list adds up to its number, or says it does not", () => {
       limit: 50_000,
       page_size: 100,
     });
-    expect(own.total_rows).toBe(answer.rows?.listed);
+    // Their query returns every row, and the answer accounts for each of them.
+    expect(own.total_rows).toBe(answer.rows?.total);
+    expect(own.total_rows).toBe(
+      (answer.rows?.listed ?? 0) + (answer.rows?.left_out ?? 0),
+    );
   });
 
   it("leaves out the rows that add nothing to a sum, and says how many", async () => {
