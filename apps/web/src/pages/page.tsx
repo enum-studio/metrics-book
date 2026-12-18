@@ -4,7 +4,6 @@ import { noEntity } from "@metrics-book/charts/page-queries";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { getRouteApi, Link } from "@tanstack/react-router";
 import { ApiError } from "../api/client";
-import { MetricAlertAction } from "../settings/metric-alert-action";
 import { ErrorState, Loading, RefusalState } from "../shell/states";
 import { useRecordVisit } from "../home/record-visit";
 import { meQuery, useShownTheme } from "../shell/theme";
@@ -36,12 +35,8 @@ import {
 } from "./filters";
 import { FreshnessPill } from "./freshness";
 import { PageTabs } from "./page-tabs";
-import { QuestionsSection } from "../questions/questions-section";
-import { ResourceMeta } from "../shell/resource-meta";
 import { Present } from "./present";
-import { ExportMenu } from "./export-menu";
 import { exportFormat } from "./export-formats";
-import { pageAlertChoices } from "./metric-alert-choices";
 import { rememberEntity } from "./shared-filters";
 import {
   ClearFilters,
@@ -60,7 +55,9 @@ import { watchPageTiming } from "./page-timing";
 import { BlockChoicesContext, type BlockChoices } from "./block-choices";
 import { usePageViewer } from "./viewer";
 import { ViewTabs } from "./views";
+import { ActionsPart } from "./layout/actions-part";
 import { placement } from "./layout/placement";
+import { QuestionsPart } from "./layout/questions-part";
 
 const route = getRouteApi("/shell/wide/pages/$");
 
@@ -384,56 +381,39 @@ export default function PageScreen() {
   // of a dashboard when the layout puts them there.
   const onBar = live && placed.actionsWithFilters;
   const actionsNode = (
-    <div
-      className={
-        onBar
-          ? "filter-actions flex items-center gap-2"
-          : "page-actions flex flex-wrap items-center gap-2"
-      }
-    >
-      {resource && (
-        <ResourceMeta
-          kind="page"
-          target={path}
-          label={page.data.title}
-          questions={placed.questionsBelow ? "below" : "sheet"}
-        />
-      )}
-      {/* Only for a block the page draws, as over a block. */}
-      {fill &&
+    <ActionsPart
+      onBar={onBar}
+      path={path}
+      page={page.data}
+      named={resource}
+      questions={placed.questionsBelow ? "below" : "sheet"}
+      // Only for a block the page draws, as over a block.
+      added={
+        fill &&
         !waiting &&
         filled !== undefined &&
-        blockControls?.("0.0", filled)}
-      {format === undefined && (
-        <MetricAlertAction
-          key={path}
-          context="page"
-          {...pageAlertChoices(page.data)}
-        />
-      )}
-      {!waiting && (
-        <ExportMenu
-          signedIn={me.data?.kind === "person"}
-          page={page.data}
-          filters={exportFilters}
-          theme={theme}
-          present={() => {
-            if (document.fullscreenEnabled)
-              void document.documentElement.requestFullscreen().then(
-                () => true,
-                () => false,
-              );
-            void navigate({
-              search: (previous) => ({
-                ...previous,
-                export: "present",
-                step: "1",
-              }),
-            });
-          }}
-        />
-      )}
-    </div>
+        blockControls?.("0.0", filled)
+      }
+      live={format === undefined}
+      waiting={waiting}
+      signedIn={me.data?.kind === "person"}
+      exportFilters={exportFilters}
+      theme={theme}
+      present={() => {
+        if (document.fullscreenEnabled)
+          void document.documentElement.requestFullscreen().then(
+            () => true,
+            () => false,
+          );
+        void navigate({
+          search: (previous) => ({
+            ...previous,
+            export: "present",
+            step: "1",
+          }),
+        });
+      }}
+    />
   );
   const bar = (
     <FilterBar
@@ -523,23 +503,11 @@ export default function PageScreen() {
             />
           </BlockChoicesContext.Provider>
           {resource && !waiting && placed.questionsBelow && (
-            <div
-              className={
-                page.data.kind === "guide" ? "guide-reading mt-12" : "mt-8"
-              }
-            >
-              <div
-                className={
-                  page.data.kind === "guide" ? "guide-main" : "contents"
-                }
-              >
-                <QuestionsSection
-                  kind="page"
-                  target={path}
-                  label={page.data.title}
-                />
-              </div>
-            </div>
+            <QuestionsPart
+              guide={page.data.kind === "guide"}
+              path={path}
+              label={page.data.title}
+            />
           )}
         </ClearFilters.Provider>
       </PageReadContext.Provider>
