@@ -6,6 +6,8 @@ number is the metric narrowed to the group. Here anfra compiles both queries
 for a case dimension, a value under a role join and a calendar balance, DuckDB
 runs them on a small shop, and the two agree for every group and both periods.
 The nearest shapes the proof refuses are run too, to show what would go wrong.
+A balance on a fact's latest date and a daily total are run beside a plain
+value of the same fact, grouped by that fact's own field.
 """
 
 from pathlib import Path
@@ -75,6 +77,21 @@ MODELS = {
         "definition: @aql count(orders.id) ;; }",
     ),
 }
+# Offers open from one day until another: an interval, not a row per day.
+MODELS["listings"] = model(
+    "listings",
+    [
+        ("id", "number"),
+        ("listed_from", "date"),
+        ("listed_until", "date"),
+        ("country", "text"),
+        ("units", "number"),
+    ],
+    "  dimension size_band { label: 'Size band' type: 'text' definition: @sql "
+    "case when {{ #SOURCE.units }} >= 10 then 'large' else 'small' end;; }\n"
+    "  measure listed_units { label: 'Units' type: 'number' "
+    "definition: @aql sum(listings.units) ;; }",
+)
 LAST_PAST_DAY = (
     "(max(dates | filter(dates.is_past == true), dates.calendar_date) "
     "| keep_grains(dates))"
@@ -110,6 +127,34 @@ METRICS = {
     "units_on_each_groups_last_day": "stock_days.units_on_hand | where("
     "dates.calendar_date == (max(dates | filter(dates.is_past == true), "
     "dates.calendar_date)))",
+}
+# A balance on the fact's latest date and a daily total over the days it was
+# open, each beside a value read on the dataset's own joins.
+LISTED = {
+    "latest_listed": "listings.listed_units "
+    "| where(listings.listed_from == max(listings.listed_from)) "
+    f"| with_relationships({ORDERED_OFF}, relationship('open_listing', false), "
+    "relationship(listings.listed_from > dates.calendar_date, true, 'one_way'))",
+    "unit_days": "unique(dates.calendar_date) | where(dates.is_past) "
+    "| select(piece: listings.listed_units | where("
+    "coalesce(listings.listed_until, @2099-12-31) > dates.calendar_date)) "
+    f"| sum(piece) | with_relationships({ORDERED_OFF})",
+    "latest_share": "safe_divide(latest_listed, listings.listed_units)",
+    "latest_and_all": "latest_listed + listings.listed_units",
+    "days_per_unit": "safe_divide(unit_days, listings.listed_units)",
+    "all_and_unit_days": "listings.listed_units + unit_days",
+    "latest_and_unit_days": "latest_listed + unit_days",
+}
+# Not measured, so refused on the fact's own field: the balance beside a value
+# under a pin of its own.
+LATEST_AND_PINNED = (
+    "latest_listed + (listings.listed_units | with_relationships("
+    "relationship(orders.order_date > dates.calendar_date, false)))"
+)
+LISTED_FIELDS = {
+    "listings.size_band": ["large", "small"],
+    "listings.country": ["DK", "SE", "DE"],
+    "countries.country": ["DK", "SE", "DE"],
 }
 # Accepted: the metric, the field a table groups by, and that field's values.
 ACCEPTED = [
@@ -160,6 +205,33 @@ def dataset(name: str, stock_direction: str) -> str:
     )
 
 
+def listed_shop() -> str:
+    joins = [
+        "relationship(open_listing, true)",
+        "relationship(orders.order_date > dates.calendar_date, true, 'one_way')",
+        "relationship(listings.listed_from > dates.calendar_date, false, 'one_way')",
+        "relationship(listings.country > countries.country, true, 'one_way')",
+        "relationship(orders.country > countries.country, true, 'one_way')",
+    ]
+    fields = "\n".join(
+        f"  metric {metric} {{ label: '{metric}' type: 'number' "
+        f"definition: @aql {definition} ;; }}"
+        for metric, definition in (
+            LISTED | {"latest_and_pinned": LATEST_AND_PINNED}
+        ).items()
+    )
+    return (
+        "Relationship open_listing { type: 'many_to_many' from: r(listings.id) "
+        "to: r(dates.calendar_date)\n  match: @aql listings.listed_from <= "
+        "dates.calendar_date and coalesce(listings.listed_until, @2099-12-31) > "
+        "dates.calendar_date ;; }\n"
+        "Dataset listed_shop {\n  label: 'listed_shop'\n"
+        "  data_source_name: 'serve'\n"
+        "  models: [listings, orders, dates, countries]\n"
+        "  relationships: [\n    " + ",\n    ".join(joins) + f"\n  ]\n{fields}\n}}\n"
+    )
+
+
 def shop() -> duckdb.DuckDBPyConnection:
     """Ten days of which eight are past. SE stops counting stock on day 6."""
     con = duckdb.connect()
@@ -196,6 +268,16 @@ def shop() -> duckdb.DuckDBPyConnection:
         "(4, date '2026-01-06', null, 'SE'),"
         "(5, date '2026-01-07', date '2026-01-08', 'DE')) "
         "t(id, order_date, shipped_date, country)"
+    )
+    con.execute(
+        "create table marts.listings as select * from (values "
+        "(1, date '2026-01-01', date '2026-01-04', 'DK', 5),"
+        "(2, date '2026-01-02', null, 'DK', 20),"
+        "(3, date '2026-01-03', date '2026-01-09', 'SE', 7),"
+        "(4, date '2026-01-06', null, 'SE', 30),"
+        "(5, date '2026-01-06', date '2026-01-08', 'DE', 100),"
+        "(6, date '2026-01-07', null, 'DE', 3)) "
+        "t(id, listed_from, listed_until, country, units)"
     )
     return con
 
@@ -250,6 +332,7 @@ def test_each_accepted_shape_gives_every_group_the_metric_narrowed_to_it(
             **{f"models/{name}.model.aml": text for name, text in MODELS.items()},
             "datasets/shop.dataset.aml": dataset("shop", "one_way"),
             "datasets/loose_shop.dataset.aml": dataset("loose_shop", "two_way"),
+            "datasets/listed_shop.dataset.aml": listed_shop(),
         },
     )
     proof = TableBreakdowns(read_repo(repo))
@@ -272,8 +355,50 @@ def test_each_accepted_shape_gives_every_group_the_metric_narrowed_to_it(
                             value,
                             period,
                         )
+        # A balance on the latest date and a daily total are each worked out in
+        # a query of their own, so beside a value read on the dataset's joins
+        # every group still gets its own number, also grouped by the fact's
+        # own field.
+        for metric in LISTED:
+            for field, values in LISTED_FIELDS.items():
+                assert proof.refusal("listed_shop", metric, field) is None, (
+                    metric,
+                    field,
+                )
+                for period in PERIODS:
+                    grouped = answers.grouped("listed_shop", metric, field, period)
+                    assert set(grouped) <= set(values), (metric, field, grouped)
+                    for value in values:
+                        alone = answers.narrowed(
+                            "listed_shop", metric, field, value, period
+                        )
+                        assert (grouped.get(value) or 0) == (alone or 0), (
+                            metric,
+                            field,
+                            value,
+                            period,
+                        )
         # A role join counts orders on the day they shipped, not were placed.
         this, before = PERIODS
+        band = "listings.size_band"
+        unmeasured = proof.refusal("listed_shop", "latest_and_pinned", band)
+        assert unmeasured is not None and unmeasured.value == "with_relationships"
+        assert (
+            proof.refusal("listed_shop", "latest_and_pinned", "countries.country")
+            is None
+        )
+        assert answers.grouped("listed_shop", "latest_listed", band, this) == {
+            "large": 130,
+            "small": 3,
+        }
+        assert answers.grouped("listed_shop", "latest_and_all", band, this) == {
+            "large": 280,
+            "small": 18,
+        }
+        assert answers.grouped("listed_shop", "all_and_unit_days", band, this) == {
+            "large": 580,
+            "small": 78,
+        }
         by_week = answers.grouped(
             "shop", "number_of_shipped_orders", "dates.week", this
         )

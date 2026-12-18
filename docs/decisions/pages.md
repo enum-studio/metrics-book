@@ -1143,8 +1143,16 @@ three pages of the same columns.
     too, so a pinned value must stand alone between brackets or commas. And
     anfra works out values of one fact on different joins apart only when the
     table is grouped by another model's field. Grouped by a field of the fact's
-    own model it reads them in one query on the first value's joins, so a
-    metric that reads one fact on two sets of joins is refused for those rows.
+    own model it reads the values of one expression in one query on the first
+    value's joins, so a metric whose expression reads one fact on two sets of
+    joins is refused for those rows. A balance on the fact's latest date
+    (`<measure> | where(<date> == max(<date>)) | with_relationships(...)`) and
+    a daily total (`unique(<day>) | ... | sum(...) | with_relationships(...)`)
+    are not such values: anfra works each out in a query of its own. Beside a
+    value read on the dataset's joins, and beside each other, every group
+    equals its narrowed answer, also grouped by the fact's own field, so those
+    stay accepted as before. Beside a value under a pin of its own they are not
+    measured and are refused for those rows.
   - A balance on a calendar's first or last day passing the calendar's own row
     filter, `<date> == (max(<calendar> | filter(...), <date>) |
     keep_grains(<calendar>))`. `keep_grains` drops every grouping and filter on
