@@ -5,6 +5,7 @@ import {
 } from "@metrics-book/charts";
 import { useQuery } from "@tanstack/react-query";
 import { metricQuery } from "../catalog/values/queries";
+import { compactValue } from "../charts/compact-value";
 import { brandQuery } from "../shell/brand";
 import { sentence, spelled } from "../shell/text";
 import type {
@@ -83,7 +84,10 @@ export function numbers(format: string | null, brand: NumberBrand) {
       signDisplay: "exceptZero",
       maximumFractionDigits: Math.abs(fraction) < 0.1 ? 1 : 0,
     }).format(fraction);
-  return { value, change };
+  /** A value as an axis writes it: short once it is long. */
+  const tick = (number: number) =>
+    compactValue(number, format, brand) ?? value(number);
+  return { value, change, tick };
 }
 
 /** An English plural for a dimension's name: "country" is "countries". */

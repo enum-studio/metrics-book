@@ -46,6 +46,24 @@ function scale(values: readonly number[], limit: number | null) {
   return { low: low - pad, high: high + pad };
 }
 
+/** Round numbers that cover the values, about five steps apart. */
+export function axisTicks(values: readonly number[]): number[] {
+  const low = Math.min(...values);
+  const high = Math.max(...values);
+  const rough = (high - low || Math.abs(high) || 1) / 5;
+  const power = 10 ** Math.floor(Math.log10(rough));
+  const step =
+    power * ([1, 2, 2.5, 5].find((each) => each * power >= rough) ?? 10);
+  const first = Math.floor(low / step);
+  const last = Math.max(Math.ceil(high / step), first + 1);
+  return Array.from({ length: last - first + 1 }, (_, index) =>
+    Number(((first + index) * step).toPrecision(12)),
+  );
+}
+
+const GRID = "var(--mb-chart-grid)";
+const AXIS = "var(--mb-chart-axis)";
+
 /**
  * A row's trend: the rule's own number over its periods with its limit as a
  * dashed line, or, for a rule that checks each value of a breakdown, a bar a
@@ -167,12 +185,15 @@ export function LimitLine({
   when,
   grain,
   limitText,
+  tickText,
   label,
 }: {
   preview: AlertPreview;
   when: Condition;
   grain: Grain;
   limitText: string;
+  /** A number as the value axis writes it. */
+  tickText: (value: number) => string;
   label: string;
 }) {
   const points = trendPoints(preview, when);
@@ -181,7 +202,12 @@ export function LimitLine({
   const width = 600;
   const height = 180;
   const limit = limitOf(when);
-  const { low, high } = scale(known, limit);
+  const spread = scale(known, limit);
+  // The padding never takes the axis below zero when no number is.
+  const floor = Math.min(...known, limit ?? 0) >= 0 ? 0 : spread.low;
+  const ticks = axisTicks([Math.max(spread.low, floor), spread.high]);
+  const low = ticks[0] as number;
+  const high = ticks.at(-1) as number;
   const x = (index: number) => (index / (points.length - 1)) * (width - 16) + 8;
   const y = (value: number) =>
     height - 8 - ((value - low) / (high - low)) * (height - 16);
@@ -194,9 +220,32 @@ export function LimitLine({
   const last = points.at(-1);
   const fired = preview.periods.at(-1)?.fired === true;
   const up = overIsUp(when);
-  const ticks = [0, Math.floor((points.length - 1) / 2), points.length - 1];
+  const dated = [0, Math.floor((points.length - 1) / 2), points.length - 1];
   return (
-    <figure className="grid gap-1" data-mb-chart>
+    <figure
+      className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-2 gap-y-1"
+      data-mb-chart
+    >
+      <div
+        aria-hidden="true"
+        className="relative h-44 text-meta text-ink-muted tabular-nums"
+      >
+        {ticks.map((tick) => (
+          // Unseen, they give the column the width of the longest label.
+          <span key={tick} className="invisible block h-0 whitespace-nowrap">
+            {tickText(tick)}
+          </span>
+        ))}
+        {ticks.map((tick) => (
+          <span
+            key={tick}
+            className="absolute right-0 -translate-y-1/2 whitespace-nowrap"
+            style={{ top: `${String((y(tick) / height) * 100)}%` }}
+          >
+            {tickText(tick)}
+          </span>
+        ))}
+      </div>
       <div className="relative">
         <svg
           role="img"
@@ -225,6 +274,17 @@ export function LimitLine({
               />
             </>
           )}
+          {ticks.map((tick) => (
+            <line
+              key={tick}
+              x1={0}
+              x2={width}
+              y1={y(tick)}
+              y2={y(tick)}
+              style={{ stroke: tick === 0 ? AXIS : GRID }}
+              vectorEffect="non-scaling-stroke"
+            />
+          ))}
           <polyline
             points={path}
             fill="none"
@@ -253,8 +313,8 @@ export function LimitLine({
           </span>
         )}
       </div>
-      <figcaption className="flex justify-between text-meta text-ink-muted">
-        {ticks.map((tick, index) => {
+      <figcaption className="col-start-2 flex justify-between text-meta text-ink-muted">
+        {dated.map((tick, index) => {
           const period = preview.periods[tick];
           return (
             <span key={`${String(tick)}:${String(index)}`}>
@@ -275,8 +335,8 @@ export const groupPoint = (group: PreviewGroup, when: Condition) => {
 };
 
 /**
- * One bar a value of the breakdown, over the limit in the alarm colour,
- * with the limit drawn across all of them.
+ * One bar a value of the breakdown, over the limit in the alarm colour, on
+ * a value axis with the limit drawn across all of them.
  */
 export function LimitBars({
   groups,
@@ -284,6 +344,7 @@ export function LimitBars({
   name,
   text,
   limitText,
+  tickText,
   label,
 }: {
   groups: readonly PreviewGroup[];
@@ -293,21 +354,24 @@ export function LimitBars({
   /** A group's value, as the metric writes it. */
   text: (group: PreviewGroup) => string;
   limitText: string;
+  /** A number as the value axis writes it. */
+  tickText: (value: number) => string;
   label: string;
 }) {
   const limit = limitOf(when);
   const values = groups.map((group) => groupPoint(group, when));
-  const widest = Math.max(
-    ...values.map((value) => Math.abs(value ?? 0)),
-    Math.abs(limit ?? 0),
-    Number.EPSILON,
-  );
-  const percent = (value: number) =>
-    Math.min(100, (Math.abs(value) / (widest * 1.05)) * 100);
-  const share = (value: number) => `${String(percent(value))}%`;
-  // The label is centred under the line, and near either end of the track it
-  // slides to start at the line (near 0) or end at it (near the widest bar),
-  // so it never leaves the track.
+  // From zero, both ways: a change past a rule that watches a fall may rise.
+  const ticks = axisTicks([
+    0,
+    ...values.filter((value): value is number => value !== null),
+    ...(limit === null ? [] : [limit]),
+  ]);
+  const low = ticks[0] as number;
+  const high = ticks.at(-1) as number;
+  const percent = (value: number) => ((value - low) / (high - low)) * 100;
+  const at = (value: number) => `${String(percent(value))}%`;
+  // The label is centred over the line, and near either end of the track it
+  // slides to start at the line or end at it, so it never leaves the track.
   const along = limit === null ? 0 : percent(limit);
   const EDGE = 20;
   const shift =
@@ -317,13 +381,26 @@ export function LimitBars({
         ? 50 + ((along - (100 - EDGE)) / EDGE) * 50
         : 50;
   return (
-    // One set of columns for the bars and the caption, so the caption's track
+    // One set of columns for the bars, the axis and the limit, so each track
     // is the bars' track whatever width the values take.
     <figure
       className="grid grid-cols-[minmax(0,8rem)_minmax(0,1fr)_auto] gap-x-3 gap-y-2"
       data-mb-chart
       aria-label={label}
     >
+      {limit !== null && (
+        <figcaption className="relative col-start-2 h-4 text-meta text-ink-secondary">
+          <span
+            className="absolute whitespace-nowrap"
+            style={{
+              left: `${String(along)}%`,
+              transform: `translateX(-${String(shift)}%)`,
+            }}
+          >
+            Limit {limitText}
+          </span>
+        </figcaption>
+      )}
       <ul className="col-span-3 grid grid-cols-subgrid items-center gap-y-2">
         {groups.map((group, index) => {
           const value = values[index] ?? null;
@@ -333,17 +410,31 @@ export function LimitBars({
                 {name(group)}
               </span>
               <span className="relative h-5">
+                {ticks.map((tick) => (
+                  <span
+                    key={tick}
+                    aria-hidden="true"
+                    className="absolute -inset-y-1 w-px"
+                    style={{
+                      left: at(tick),
+                      background: tick === 0 ? AXIS : GRID,
+                    }}
+                  />
+                ))}
                 {value !== null && (
                   <span
-                    className={`absolute inset-y-0 left-0 rounded-sm ${group.triggered ? "bg-worse" : "bg-accent"}`}
-                    style={{ width: share(value) }}
+                    className={`absolute inset-y-0 rounded-sm ${group.triggered ? "bg-worse" : "bg-accent"}`}
+                    style={{
+                      left: at(Math.min(0, value)),
+                      width: `${String(Math.abs(percent(value) - percent(0)))}%`,
+                    }}
                   />
                 )}
                 {limit !== null && (
                   <span
                     aria-hidden="true"
                     className="absolute -inset-y-1 w-px bg-ink"
-                    style={{ left: share(limit) }}
+                    style={{ left: at(limit) }}
                   />
                 )}
               </span>
@@ -356,23 +447,24 @@ export function LimitBars({
           );
         })}
       </ul>
-      {limit !== null && (
-        <figcaption className="col-span-3 grid grid-cols-subgrid text-meta text-ink-secondary">
-          <span />
-          <span className="relative h-4">
-            <span
-              className="absolute whitespace-nowrap"
-              style={{
-                left: `${String(along)}%`,
-                transform: `translateX(-${String(shift)}%)`,
-              }}
-            >
-              Limit {limitText}
-            </span>
+      <div
+        aria-hidden="true"
+        className="relative col-start-2 h-4 text-meta text-ink-muted tabular-nums"
+      >
+        {ticks.map((tick, index) => (
+          <span
+            key={tick}
+            // A phone's track has room for every other one.
+            className={`absolute whitespace-nowrap ${index % 2 ? "max-sm:hidden" : ""}`}
+            style={{
+              left: at(tick),
+              transform: `translateX(-${index === 0 ? "0" : index === ticks.length - 1 ? "100" : "50"}%)`,
+            }}
+          >
+            {tickText(tick)}
           </span>
-          <span />
-        </figcaption>
-      )}
+        ))}
+      </div>
     </figure>
   );
 }
