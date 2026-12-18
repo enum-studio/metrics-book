@@ -196,7 +196,10 @@ first 100 keys, and names unpublished types as not checked.
 Change the company plan in git at `goals/<year>.yml`, or a team's plan at
 `goals/<year>/<team>.yml`. A team is a snake_case access role referenced in
 `access/policies/` or `shell.yml` groups' `teams`. Team plans use the same
-rules and may start at any node of `metric_tree.yml`. A plan is a view;
+rules and may start at any node of `metric_tree.yml`. The project's tree is
+`semantic/metric_tree.yml`; each `metric_tree.yml` below `semantic/metric_tree/`,
+such as a template's, adds to it. One anywhere else passes `mb check` but does
+not reach the server. A plan is a view;
 access is decided per metric. Use `mb goals show --plan marketing` to choose
 a team plan. Each plan's keys are `title`,
 `objective`, `root`, `show`, `guardrails`, `levels`, `vs_last_year` and optional

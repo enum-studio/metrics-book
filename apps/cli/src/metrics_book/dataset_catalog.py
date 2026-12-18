@@ -422,7 +422,10 @@ def metric_documentation(
     commits = definition_history(root, files) if history else None
     edges: list[dict[str, Any]] = []
     roots: set[str] = set()
-    for path in sorted(definition_inputs(root, f"{SEMANTIC_FOLDER}/metric_tree")):
+    for path in (
+        *definition_inputs(root, f"{SEMANTIC_FOLDER}/metric_tree.yml"),
+        *sorted(definition_inputs(root, f"{SEMANTIC_FOLDER}/metric_tree")),
+    ):
         tree = parse_yaml(str(path), path.read_text())
         edges.extend(tree["edges"])
         roots.update(tree["roots"])
