@@ -11741,6 +11741,7 @@ export interface operations {
         content: {
           "application/json": {
             period?: {
+              counts_since: string | null;
               days: {
                 date: string;
                 end: string;

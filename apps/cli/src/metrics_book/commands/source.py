@@ -44,7 +44,9 @@ def list_sources(
     failed, `late` when nothing loaded since the schedule asked, else `fresh`.
     The runs themselves (`activity.runs`, with trigger, stages, `loaded` and
     `partial`) come back for one day only. A run started by hand has trigger
-    `manual`; one with `loaded: false` loaded no source. With no period it
+    `manual`; one with `loaded: false` loaded no source. A run counts only for
+    the sources it reached. `period.counts_since` is null when the counts cover
+    every run; a busier period counts only the runs after it. With no period it
     reads today. A bad period is refused with the field and a value that
     passes.
 
