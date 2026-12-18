@@ -194,9 +194,7 @@ def phase_7(
 ) -> Iterator[E2eStack]:
     started = time.monotonic()
     stack = group_stack(request)
-    # Prune asks no CLI command.
-    if stack.group != "ops_prune":
-        sign_in(stack)
+    sign_in(stack)
     selected = (
         item.name.split("[")[0]
         for item in request.session.items
