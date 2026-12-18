@@ -435,6 +435,38 @@ The largest group wins every ranking by size. `change` on a metric column adds i
 - A group with nothing this period but something in the comparison period still has its row, since a group that fell to nothing is what the column is for.
 - Without a comparison period the change columns are not there. Each dataset with a change is one more query, and one more again with `totals`.
 
+## Fold a row out into a finer dimension
+
+`breakdown` lets a reader open a row and see its parts under it, such as the new and returning customers of a country. The parts have the same columns:
+
+```yaml
+- table:
+    rows: fct_orders_base__orders.shipping_country_code
+    breakdown: fct_orders_base__orders.customer_type
+    columns:
+      - metric: total_net_sales_excl_vat
+        change: percent
+      - number_of_orders
+```
+
+- The row keeps its own number: the metric for that row, never a sum of its parts. Each part is the metric narrowed to the row and that value.
+- Nothing more is read until a reader opens a row. The first one opened reads the parts of every row in one query, or two with a `change`, so the next rows open at once. Neither counts toward the Page's limit of 40, and `mb pages plan` lists them under `opens`.
+- Open rows stand in the address, so a shared link opens the same ones. "Open all" opens every row.
+- There is one level. A part does not open, and it has no link of its own.
+- In a table with a list of `rows`, write `breakdown` in the entry it belongs to. An entry without it does not open.
+
+`mb check` works out how the two dimensions relate, and the table says what that means for the numbers:
+
+- **Each row has one value**, such as a customer's type. The parts of a sum or a count add up to the row. Where they do not, the table shows the difference in a row of its own and says so.
+- **Each row can have several values**, such as a store's services, held in a model with one row per store and service. A store with two services is in both parts, so the parts can add up to more than the row. The table says that under them and never adds them up. Two rows for the same store and service count once.
+
+It refuses what it cannot prove:
+
+- `pages.table_breakdown_dataset`: a metric that does not split by both dimensions, with what stopped the proof. For a dimension with several values that includes a join written `'one_way'`, which would repeat the row's number in every part, and a metric read on one day, such as a balance or the latest number.
+- `pages.table_breakdown_fan_out`: more than one many-to-one join leads from the finer dimension to the rows.
+- `pages.table_breakdown_same`: the finer dimension is the rows' own.
+- `pages.table_breakdown_unsupported`: `segments`, `actions`, `draw`, a dimension column or a second dataset in the same table.
+
 ## Show places on a map
 
 A `map` block draws one point per place, sized and coloured by a governed metric under the page filters. Name the dimension with one value per place in `points`, and its `latitude` and `longitude`. Both must be dimensions of the same model, and so must the optional `label` and `category`.

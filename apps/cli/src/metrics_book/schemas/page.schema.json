@@ -629,6 +629,12 @@
                         "minLength": 1,
                         "description": "The entity page a row of this dimension opens, as a table's link.",
                         "examples": ["partners/[partner]"]
+                      },
+                      "breakdown": {
+                        "type": "string",
+                        "pattern": "^[a-z][a-z0-9_]*\\.[a-z][a-z0-9_]*$",
+                        "description": "The finer dimension a row of this dimension folds out into, as a table's breakdown.",
+                        "examples": ["orders.city"]
                       }
                     },
                     "required": ["dimension"]
@@ -643,6 +649,12 @@
           "pattern": "^[a-z][a-z0-9_]*\\.[a-z][a-z0-9_]*$",
           "description": "Display-name dimension of the rows' model, shown in the first column instead of the row key; the key still links and scopes the row. The picker of the entity page these rows are, or link to, uses the same names.",
           "examples": ["orders.order_number"]
+        },
+        "breakdown": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_]*\\.[a-z][a-z0-9_]*$",
+          "description": "A finer dimension, as model.field: the reader opens a row and sees its values of it, with the same columns. The parts are read when a first row is opened, never with the page, and a row keeps the metric's own number. Every metric column must split by it. One level only. With a list of rows, write it in the entry it opens.",
+          "examples": ["orders.city"]
         },
         "dataset": {
           "type": "string",
