@@ -3,7 +3,7 @@ import type { Principal } from "../access/principal.js";
 import type { ShowDataset } from "../semantic/types.js";
 import type { MetricAnswer, PolicyTagNote } from "./catalog-shapes.js";
 import type { Field } from "./metric-rows-layout.js";
-import { NO_CHOICE } from "./metric-rows-choice.js";
+import { NO_CHOICE } from "./metric-rows-layout.js";
 import { auditedFilters, createMetricRows } from "./metric-rows.js";
 import { type RowsAnswer, rowsInput } from "./metric-rows-shapes.js";
 import type { ResultTally } from "./query-results-store.js";

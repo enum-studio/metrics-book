@@ -84,12 +84,3 @@ export function createRowsChoice({
     },
   };
 }
-
-/** A project that chooses nothing. */
-export const NO_CHOICE: RowsChoice = {
-  columns: () => undefined,
-  named: () => undefined,
-  entity: () => undefined,
-  ruled: () => [],
-  open: () => Promise.resolve(new Set()),
-};

@@ -3,6 +3,7 @@ import type { ShowDataset } from "../semantic/types.js";
 import type { RowSchema } from "./catalog.js";
 import type { PolicyTagNote } from "./catalog-shapes.js";
 import {
+  NO_CHOICE,
   describeParts,
   exposes,
   type Field,
@@ -11,7 +12,6 @@ import {
   namesRows,
   type Taken,
 } from "./metric-rows-layout.js";
-import { NO_CHOICE } from "./metric-rows-choice.js";
 import type { RowList } from "./metric-rows-plan.js";
 import type { RowsFilter } from "./metric-rows-shapes.js";
 

@@ -1,8 +1,9 @@
 import type { Principal } from "../access/principal.js";
 import type { CatalogService, RowSchema } from "./catalog.js";
 import type { PolicyTagNote } from "./catalog-shapes.js";
-import { NO_CHOICE, type RowsChoice } from "./metric-rows-choice.js";
+import type { RowsChoice } from "./metric-rows-choice.js";
 import {
+  NO_CHOICE,
   type Column,
   describeParts,
   exposes,

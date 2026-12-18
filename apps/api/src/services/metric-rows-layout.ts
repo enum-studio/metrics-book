@@ -12,6 +12,15 @@ import type { RowsAnswer, RowsFilter } from "./metric-rows-shapes.js";
  * (docs/specs/2026-12-16-rows-behind-a-number.md, R3 and R5).
  */
 
+/** A project that chooses nothing. */
+export const NO_CHOICE: RowsChoice = {
+  columns: () => undefined,
+  named: () => undefined,
+  entity: () => undefined,
+  ruled: () => [],
+  open: () => Promise.resolve(new Set()),
+};
+
 /** One answer's most columns. */
 const MAX_COLUMNS = 50;
 /** The most a screen shows, what the row adds included. A choice is of one fewer. */
