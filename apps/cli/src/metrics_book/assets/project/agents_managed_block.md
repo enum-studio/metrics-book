@@ -784,11 +784,13 @@ come from a model each row finds one of; `mb metric columns MODEL --json` shows
 which, over which joins, and what a reader without a policy tag gets.
 `mb check` refuses a column that would repeat rows
 (`metric_values.rows_repeat`) or whose model is reached more than one way
-(`metric_values.unreachable_field`). It notes one over a two-way join
+(`metric_values.unreachable_field`); a join written with `=` or another operator
+than `>` and `-` counts as a way even where it is inactive. It notes one over a two-way join
 (`metric_values.rows_two_way`), and what to check first: that join drops a row
 that finds nothing, and the list is then made again without the column, named in
 `dropped_columns`. It also notes a choice that some list never shows
-(`metric_values.rows_unused`).
+(`metric_values.rows_unused`), such as that of a metric that joins the model itself
+with `with_relationships`: its list names no one over that join.
 Give every name of a person its policy tag before you choose columns.
 Without a choice the list shows the key, the date, the value, then the model's
 visible dimensions, with an entity page's label in the place of an id over a

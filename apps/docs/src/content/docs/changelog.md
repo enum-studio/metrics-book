@@ -52,6 +52,14 @@ is never filled in, nor one whose id has a tag: choose it to show it. `mb metric
 now prints the columns a person sees; `--json` prints all of them. No project has
 to change anything.
 
+A list no longer shows another model's columns where more than one join may lead to
+it. That holds for a distinct count whose dataset has two ways to the thing it
+counts, and for a metric that joins the model itself with `with_relationships`. The
+list shows the id.
+
+**Upgrade the deployment before you use this version's `mb metric rows`.** Against an
+older API it stops with `remote.protocol` and asks you to check the versions.
+
 ## 0.5.23 (2026-12-18)
 
 Project format 4. To upgrade: `mb upgrade 0.5.23`.

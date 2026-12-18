@@ -357,6 +357,23 @@ refuses the column, and names the joins. The API leaves it out for a deployment
 that was not checked. Where only one dataset has two ways, the other datasets'
 metrics can keep it under `metrics.<dataset>.<metric>.rows`.
 
+**Every join anfra may take counts as a way.** A wrong name beside a number is worse
+than none, so what is not known counts against a column:
+
+- A join written with `<`, `=`, `==`, `>=`, `<=` or `!=`. anfra takes it as a
+  one-to-one join, and the catalog names only its two models. It counts from both
+  sides, also where it is inactive. Write it with `-` to have it read as it is.
+- A join that a metric sets for itself with `with_relationships`, on or off. An
+  order's amount may be joined to its recipient where the dataset joins orders to
+  their buyer, and its list then takes the recipient too. So a list of that metric
+  takes no column, name or link over a way such a join could be part of. A
+  relationship given by its name does not say its models, and then no column of
+  another model is taken. `mb check` notes the metrics as `rows_unused`, and
+  `mb metric columns` names them in `left_out_of_metrics`.
+- A join the reader's catalog does not show. Where the catalog cuts a dataset's
+  models or joins short, or was written before it named such joins, no column of
+  another model is taken.
+
 **A distinct count's columns are those of the thing counted.** Its list is read
 from the rows that name the thing: a count of ordering customers joins from the
 orders. So a column is taken only where the one way from those rows passes the
@@ -365,7 +382,7 @@ both have one, the column is left out of that list, unnamed, as it is where a
 dataset cannot reach it. `mb check` compiles such a list by the counted field too,
 and notes what it leaves out as `metric_values.rows_unused`, which fails nothing.
 The same note says that a metric's own choice names a model none of its lists has
-rows of.
+rows of, such as one the metric only filters by.
 
 The check reads declared cardinality, which data can break. So R2 stays as it
 is: the answer counts the rows and the different keys among them, and a list
@@ -557,6 +574,12 @@ order's number and refuses the product's title, and a rule on the product's
 brand that does the reverse. Each becomes a security test that the list leaves
 the refused column out and still adds up. So do a locked column, a model the
 reader may not see, a page they may not open, and a join that repeats a row.
+
+Two more run on an anfra that serves orders with a second city. A sum and a distinct
+count that join that city never show its name beside the one an order ships to, and
+a product's title goes where an `==` join also leads to the product. A list whose
+column the proof refuses under a row rule leaves one denied and one allowed audit
+row, and only the reader's rows.
 
 ## Not in this change
 

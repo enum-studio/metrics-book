@@ -748,7 +748,11 @@ file and grants no read or write operation.
     whose own mask cannot stand for a value. With a hash it shows the hash.
     A field marked `hidden` is not named. A model reached more than one way is
     left out, and so is a distinct count's column that the counting rows reach
-    past the counted field, as it might not be the thing's own.
+    past the counted field, as it might not be the thing's own. What anfra may
+    take and the catalog does not tell of counts as one more way: a join with an
+    operator the catalog leaves out, one the caller's catalog does not show, and
+    one the metric sets with `with_relationships`. Where the catalog is cut short
+    or cannot say, no joined column is taken.
     An entity page's label is never filled in by default where it, its key or the
     id has a policy tag, whoever reads it. Only the project's choice shows it.
   - A row rule narrows a joined model as it narrows any other. Under one, a
@@ -762,6 +766,8 @@ file and grants no read or write operation.
     where the key is a column of the list and is not masked.
   - Each query's audit row keeps the metric and its filters under
     `after.rows_behind`. The values of a filter on a tagged field are left out.
+    The `rows` of a list's audit row counts only the rows kept, without those that
+    add nothing.
   - The public demo's visitor reaches the route through `isMetricRowsRequest`
     on the door list (`apps/api/src/access/anonymous.ts`), under the query
     allowance. The impersonation guard refuses it, unlike `POST /api/v1/query`:
