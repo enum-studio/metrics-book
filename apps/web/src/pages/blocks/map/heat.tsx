@@ -3,7 +3,7 @@ import {
   partNames,
   type MapHeat,
 } from "@metrics-book/charts/page-queries";
-import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { Flame } from "lucide-react";
 import { useMemo, useState } from "react";
 import { heatRamp } from "../../../charts/map";
@@ -70,12 +70,9 @@ export function useHeatLayer({
     anonymous,
   );
   const on = heat !== null && !drawn && descriptor !== null && read !== null;
-  // A street map keeps its heat while the next is read, as it keeps its points.
-  const answer = useQuery({
-    ...query,
-    enabled: on,
-    placeholderData: keepPreviousData,
-  });
+  // The page read keeps the heat it has while the next is read for the same
+  // filters, as it keeps the points; new filters wait for their own heat.
+  const answer = useQuery({ ...query, enabled: on });
   const { data, error, isPlaceholderData } = answer;
   // A masked place or weight draws no heat at all, rather than a wrong one.
   const drawable = useMemo(

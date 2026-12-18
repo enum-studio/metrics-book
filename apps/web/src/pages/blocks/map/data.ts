@@ -79,6 +79,25 @@ function valueCell(cell: unknown): MapPoint["value"] {
 }
 
 /**
+ * An answer's points, and whether it masked where they are or what they weigh.
+ * The points are the rows as they came, masked or not, as a map without a heat
+ * has always drawn them; only a heat layer leaves masked places out.
+ */
+export function placedPoints(
+  fields: MapFields,
+  answer: Pick<QueryAnswer, "masked_fields" | "result">,
+  rows: readonly (readonly unknown[])[],
+): { points: MapPoint[]; missing: number; masked: boolean } {
+  const placed = [fields.latitude, fields.longitude, fields.value];
+  const masked =
+    answer.masked_fields?.some(({ field }) => placed.includes(field)) === true;
+  return {
+    ...mapPoints(fields, { fields: answer.result.fields, records: rows }),
+    masked,
+  };
+}
+
+/**
  * The answer's rows as points. A row without a latitude in -90..90 or a
  * longitude in -180..180 has no place on the map and is only counted.
  */
@@ -240,15 +259,11 @@ export const mapQuery = (
             );
       const capped = rows.length > cap;
       if (capped) rows.length = cap;
-      const { fields } = built;
-      const placed = [fields.latitude, fields.longitude, fields.value];
-      const masked =
-        answer.masked_fields?.some(({ field }) => placed.includes(field)) ===
-        true;
-      const { points, missing } = mapPoints(fields, {
-        fields: answer.result.fields,
-        records: rows,
-      });
+      const { points, missing, masked } = placedPoints(
+        built.fields,
+        answer,
+        rows,
+      );
       return {
         ...base,
         points,
