@@ -36,6 +36,10 @@ actions.unknown_operation
 actions.unknown_record_type
 alert_editors.not_member
 alert_editors.unknown_team
+alerts.channel_closed
+alerts.channel_policy_tag
+alerts.channel_row_rule
+alerts.channel_unlisted
 alerts.dimension_other_dataset
 alerts.expected_range_undeclared
 alerts.follow_up_attach

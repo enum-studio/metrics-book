@@ -1,3 +1,4 @@
+import { CHANNEL_TARGET } from "./channel-reader.js";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -742,6 +743,7 @@ export const namedAlertRecipient = z
 const alertRecipient = z.union([
   z.string().regex(/^[a-z][a-z0-9_]*$/u),
   namedAlertRecipient,
+  z.string().regex(CHANNEL_TARGET),
 ]);
 const alertRule = z.strictObject({
   name: sharedAlertName,

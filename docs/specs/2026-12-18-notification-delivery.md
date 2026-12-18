@@ -813,5 +813,17 @@ builds.
   each one's rights at every send, which Slack's membership does not allow.
 - A receiving system needs tagged values in clear. That is `unmask` on the
   connection in git (D1), designed and reviewed on its own.
-- Project alerts in git need to name a channel. The destination then needs a
-  name declared in git and not only a row an admin makes.
+- Project alerts in git need to name a channel. This has happened: see
+  "A project alert names a channel" below.
+
+### A project alert names a channel
+
+Added on 18 December 2026, ahead of the linked destinations of D7. A project
+alert may name `channel:<name>` in `notify`. `stack.yml` lists the allowed
+channels as `notifications.slack_channels: {<name>: <Slack channel id>}`. Both
+change in a pull request, so there is no link, no screen and no table for them.
+Their readers are not counted: the channel gets only what the role `viewer` may
+see, otherwise nothing at all, and the reviewer answers for guests. The rule is
+in [the decision](../decisions/notification_delivery.md). A team's linked
+channel (D7) stays as designed, and its switch in `stack.yml` then needs another
+name than `slack_channels`.

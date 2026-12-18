@@ -722,7 +722,7 @@
                   "type": "string"
                 },
                 "principal_kind": {
-                  "enum": ["person", "service_account"],
+                  "enum": ["person", "service_account", "channel"],
                   "type": "string"
                 },
                 "principal_label": {
@@ -13347,6 +13347,38 @@
                 "schema": {
                   "additionalProperties": false,
                   "properties": {
+                    "channels": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "channel": {
+                            "type": "string"
+                          },
+                          "refused": {
+                            "anyOf": [
+                              {
+                                "enum": [
+                                  "dataset_closed",
+                                  "row_rule",
+                                  "policy_tag",
+                                  "unavailable"
+                                ],
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "would_send": {
+                            "type": "boolean"
+                          }
+                        },
+                        "required": ["channel", "would_send", "refused"],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
                     "failures": {
                       "maximum": 9007199254740991,
                       "minimum": 0,
@@ -13448,7 +13480,7 @@
                       "type": "array"
                     }
                   },
-                  "required": ["failures", "notifications"],
+                  "required": ["failures", "channels", "notifications"],
                   "type": "object"
                 }
               }

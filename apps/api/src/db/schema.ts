@@ -413,7 +413,7 @@ export const auditEvent = pgTable(
   (table) => [
     check(
       "audit_event_principal_kind_check",
-      sql`${table.principalKind} in ('person', 'service_account', 'anonymous', 'system')`,
+      sql`${table.principalKind} in ('person', 'service_account', 'anonymous', 'system', 'channel')`,
     ),
     check(
       "audit_event_via_check",

@@ -69,6 +69,7 @@ from metrics_book.project.policy_tags import (
     meta_tags,
     read_document,
 )
+from metrics_book.project.slack_channels import PREFIX as CHANNEL
 from metrics_book.semantic_rules.aml import AmlBlock, AmlField, AmlReadError, read_repo
 from metrics_book.semantic_rules.tagged_fields import Read, TaggedFields
 from metrics_book.semantic_rules.writes import target_metrics
@@ -114,7 +115,7 @@ def project_of(path: Path) -> Path | None:
                 return root
             if relative == Path("semantic") / METRIC_VALUES:
                 return root
-            if top == "records" and path.suffix == ".yml":
+            if top in ("records", "alerts") and path.suffix == ".yml":
                 return root
             return None
     return None
@@ -340,6 +341,71 @@ def findings(root: Path) -> Iterator[Finding]:
     yield from _narrow_by_tagged(root, names, fields.dimension_tags)
     yield from _values_tagged(root, fields.dimension_tags)
     yield from _targets_untagged(root, declared, fields)
+    yield from _channel_alerts_tagged(root, declared, fields)
+
+
+def _channel_alerts_tagged(
+    root: Path, declared: Mapping[str, Mapping[str, Any]], fields: TaggedFields
+) -> Iterator[Finding]:
+    """Refuses a channel alert on a number or breakdown a policy tag covers. Who
+    reads a channel is not known, so no tag's reader role can be asked for."""
+    alerts = root / "alerts"
+    for path in sorted(alerts.glob("*.yml")) if alerts.is_dir() else ():
+        try:
+            text = path.read_text()
+            document = yaml.safe_load(text)
+        except (OSError, yaml.YAMLError):
+            continue  # The write declarations check refuses a file it cannot read.
+        if not isinstance(document, dict) or not isinstance(
+            document.get("notify"), list
+        ):
+            continue
+        channels = [
+            target
+            for target in document["notify"]
+            if isinstance(target, str) and target.startswith(CHANNEL)
+        ]
+        if not channels:
+            continue
+        metric = str(document.get("metric"))
+        tagged = {
+            metric: {
+                tag
+                for field, block in fields.metrics(metric.rpartition(".")[2])
+                if "." not in metric or block.name == metric.partition(".")[0]
+                for read in fields.reads(field, block)
+                for tag in read.tags
+                if _withholds(tag, declared[tag], read, field.type)
+            }
+        }
+        for dimension in document.get("by") or ():
+            tagged[str(dimension)] = fields.dimension_tags(str(dimension))
+        file = path.relative_to(root).as_posix()
+        for name, tags in tagged.items():
+            if not tags:
+                continue
+            listed = ", ".join(sorted(tags))
+            yield _finding(
+                root,
+                file,
+                next(
+                    (
+                        number
+                        for number, line in enumerate(text.splitlines(), 1)
+                        if name in line
+                    ),
+                    None,
+                ),
+                codes.ALERTS_CHANNEL_POLICY_TAG,
+                f"{path.stem} sends {name} to a Slack channel, and it carries the "
+                f"policy tag{'s' if len(tags) > 1 else ''} {listed}",
+                f"{file}:notify",
+                channels[0],
+                "A channel gets only what every viewer may see, and a policy tag "
+                "hides a value from those without its reader role.",
+                f"Notify people or roles instead of {channels[0]}, or use a metric "
+                "and breakdown without a policy tag.",
+            )
 
 
 def _tagged_fields(

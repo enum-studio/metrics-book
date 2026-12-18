@@ -74,7 +74,7 @@
       "uniqueItems": true,
       "items": {
         "type": "string",
-        "pattern": "^(?:[a-z][a-z0-9_]*|person:[A-Za-z0-9_-]{1,200})$"
+        "pattern": "^(?:[a-z][a-z0-9_]*|person:[A-Za-z0-9_-]{1,200}|channel:[a-z][a-z0-9_]{0,39})$"
       }
     },
     "follow_up": {

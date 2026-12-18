@@ -1473,3 +1473,45 @@ def test_the_suggested_column_passes_the_whole_check(
     found = by_code(root)
     found.pop(codes.POLICY_TAGS_DECLASSIFIED, None)
     assert found == {}
+
+
+def channel_project(tmp_path: Path, by: str, notify: str) -> Path:
+    root = notes_project(tmp_path)
+    (root / "records/annotation.yml").unlink()
+    (root / "alerts").mkdir()
+    (root / "alerts/notes.yml").write_text(
+        f"metric: notes\nwhen: {{ above: 5 }}\nby: [{by}]\ngrain: week\n"
+        f"severity: info\nnotify: [{notify}]\n"
+    )
+    return root
+
+
+def test_a_channel_alert_on_a_tagged_breakdown_is_refused(tmp_path: Path) -> None:
+    root = channel_project(
+        tmp_path, "fct_notes.customer_email", "owner, channel:leadership"
+    )
+
+    (refused,) = by_code(root)[codes.ALERTS_CHANNEL_POLICY_TAG]
+
+    assert "severity" not in refused
+    assert refused["field"] == "alerts/notes.yml:notify"
+    assert refused["value"] == "channel:leadership"
+    assert refused["line"] == 3
+    assert "pii" in str(refused["what"])
+    assert policy_tags.project_of(root / "alerts/notes.yml") == root
+
+
+@pytest.mark.parametrize(
+    ("by", "notify"),
+    [
+        ("fct_notes.channel", "channel:leadership"),
+        # A person is masked for by their own roles.
+        ("fct_notes.customer_email", "owner"),
+    ],
+)
+def test_an_alert_no_unknown_reader_sees_a_tag_of_passes(
+    tmp_path: Path, by: str, notify: str
+) -> None:
+    root = channel_project(tmp_path, by, notify)
+
+    assert codes.ALERTS_CHANNEL_POLICY_TAG not in by_code(root)

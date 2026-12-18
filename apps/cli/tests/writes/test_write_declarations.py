@@ -734,3 +734,70 @@ def test_explanation_target_is_the_type_read_by_trends(declared: Path) -> None:
     assert any(
         p.path == path and p.code == "actions.invalid" for p in findings(declared)
     )
+
+
+def to_channel(root: Path, notify: list[str], listed: dict[str, str] | None) -> None:
+    document = declarations()["alerts/net_sales_up.yml"]
+    write(root, "alerts/net_sales_up.yml", {**document, "notify": notify})
+    stack = yaml.safe_load((root / "stack.yml").read_text())
+    stack["notifications"] = {"slack": True}
+    if listed is not None:
+        stack["notifications"]["slack_channels"] = listed
+    write(root, "stack.yml", stack)
+
+
+def test_an_alert_names_a_channel_stack_yml_lists(declared: Path) -> None:
+    to_channel(declared, ["owner", "channel:leadership"], {"leadership": "C0123ABCD"})
+    assert findings(declared) == []
+    load_project(declared)
+
+
+@pytest.mark.parametrize(
+    ("listed", "suggestion"),
+    [
+        ({"leadership": "C0123ABCD"}, "channel:leadership"),
+        (None, "Add leaders: <Slack channel id> under "),
+    ],
+)
+def test_a_channel_stack_yml_does_not_list_is_refused(
+    declared: Path, listed: dict[str, str] | None, suggestion: str
+) -> None:
+    to_channel(declared, ["channel:leaders"], listed)
+    [problem] = findings(declared)
+    assert problem.code == "alerts.channel_unlisted"
+    assert (problem.field, problem.value) == ("notify", "channel:leaders")
+    assert problem.suggestion.startswith(suggestion)
+
+
+def test_a_channel_gets_no_number_of_a_dataset_with_a_row_rule(declared: Path) -> None:
+    to_channel(declared, ["channel:leadership"], {"leadership": "C0123ABCD"})
+    blocks = [
+        replace(block, row_rules=((BY, "country"),))
+        if block.kind == "dataset" and any(f.name == METRIC for f in block.fields)
+        else block
+        for block in read_repo(declared / "semantic")
+    ]
+    [problem] = check_writes(declared / "semantic", blocks)
+    assert problem.code == "alerts.channel_row_rule"
+    assert (problem.field, problem.value) == ("notify", "channel:leadership")
+
+
+@pytest.mark.parametrize(
+    "notifications",
+    [
+        # A name, not an id, and an id no channel has.
+        {"slack": True, "slack_channels": {"leadership": "#leadership"}},
+        {"slack": True, "slack_channels": {"leadership": "U0123ABCD"}},
+        {"slack": True, "slack_channels": {"Leadership": "C0123ABCD"}},
+        # A channel without the Slack sender would stay silent.
+        {"slack": False, "slack_channels": {"leadership": "C0123ABCD"}},
+        {"slack_channels": {"leadership": "C0123ABCD"}},
+    ],
+)
+def test_a_channel_list_slack_could_not_use_is_refused(
+    declared: Path, notifications: dict[str, object]
+) -> None:
+    stack = yaml.safe_load((declared / "stack.yml").read_text())
+    write(declared, "stack.yml", {**stack, "notifications": notifications})
+    with pytest.raises(ProjectError, match="notifications"):
+        load_project(declared)

@@ -36,6 +36,7 @@ from metrics_book.assets import ASSETS
 from metrics_book.checks.files import project_root
 from metrics_book.checks.registry import Check, register
 from metrics_book.checks.tools import words
+from metrics_book.dataset_catalog import dataset_catalog
 from metrics_book.dev import DevError
 from metrics_book.dev.images import COMPOSE_FILE, base_images
 from metrics_book.init.compose import STACK, project_compose
@@ -46,13 +47,16 @@ from metrics_book.monitoring_paths import (
     mode_differs,
     validate_path,
 )
-from metrics_book.output.codes import WAREHOUSE_TYPE_INVALID
+from metrics_book.output.codes import ALERTS_CHANNEL_CLOSED, WAREHOUSE_TYPE_INVALID
 from metrics_book.output.refusal import Refusal
 from metrics_book.project import STACK_FILE, ProjectError, parse_yaml
 from metrics_book.project.connection_operations import has_connection_actions
 from metrics_book.project.notification_operations import has_notifications
+from metrics_book.project.slack_channels import PREFIX, channel_targets
 from metrics_book.project.warehouse_traits import warehouse_gateway
-from metrics_book.project.writes import load_writes
+from metrics_book.project.writes import load_writes, read_writes
+from metrics_book.semantic_roots import SEMANTIC_FOLDER
+from metrics_book.semantic_rules.aml import AmlReadError, read_repo
 from metrics_book.semantic_rules.writes import nearest
 
 ACCESS_FOLDER = "access"
@@ -63,6 +67,8 @@ MOUNTED = ("policies", "tests")
 # policy; a suite is named exactly so, in lower case.
 SUITE_SUFFIXES = ("_test.yaml", "_test.yml", "_test.json")
 SUITE_OPTIONS = frozenset({"now"})
+# The core's own suite for alerts that name a Slack channel, beside the project's.
+CHANNEL_SUITE = "core_alert_channels_test.yaml"
 CERBOS_CONFIG = Path(STACK) / "cerbos/config.yaml"
 # Files beside compose.yml that compose reads: it prefers compose.yaml to
 # compose.yml, and merges an override file over the base.
@@ -156,6 +162,9 @@ def compile_access(project: Path) -> str | None:
             (Path(work) / "tests/core_alert_follow_ups_test.yaml").write_text(
                 yaml.safe_dump(suite)
             )
+        channels, channel_alerts = channel_policy_suite(project)
+        if channel_alerts:
+            (Path(work) / "tests" / CHANNEL_SUITE).write_text(yaml.safe_dump(channels))
         if binary:
             command = [
                 binary,
@@ -202,7 +211,11 @@ def compile_access(project: Path) -> str | None:
     if code == TESTS_FAILED:
         failed = "a policy test failed or errored"
         failures = "\n".join(
-            [*_failures(report), *follow_up_policy_refusals(report, follow_ups)]
+            [
+                *_failures(report),
+                *follow_up_policy_refusals(report, follow_ups),
+                *channel_policy_refusals(report, channel_alerts),
+            ]
         )
         return f"{access}: {failed} (cerbos exit {code})\n{failures}"
     if skipped := _skipped(report):
@@ -211,7 +224,9 @@ def compile_access(project: Path) -> str | None:
     project_suites = [
         suite
         for suite in report["suites"]
-        if not str(suite.get("file", "")).endswith("core_alert_follow_ups_test.yaml")
+        if not str(suite.get("file", "")).endswith(
+            ("core_alert_follow_ups_test.yaml", CHANNEL_SUITE)
+        )
     ]
     if not any(suite.get("testCases") for suite in project_suites):
         return (
@@ -328,6 +343,116 @@ def follow_up_policy_refusals(
         for name, result in results
         if name in findings and result != PASSED
     ]
+
+
+def channel_policy_suite(
+    project: Path,
+) -> tuple[dict[str, Any], dict[str, dict[str, Any]]]:
+    """Ask the deployed policy whether a channel's reader may read the dataset of
+    each alert that names a channel, with the attributes the api sends."""
+    suite: dict[str, Any] = {
+        "name": "CoreAlertChannels",
+        "principals": {
+            "core_channel": {
+                "id": "channel:core",
+                "roles": ["viewer"],
+                "attr": {"principal_kind": "channel"},
+            }
+        },
+        "resources": {},
+        "tests": [],
+    }
+    findings: dict[str, dict[str, Any]] = {}
+    try:
+        alerts = [
+            (item, channels)
+            for item in read_writes(project, "alerts")
+            if isinstance(item.document, dict)
+            and (channels := channel_targets(item.document))
+        ]
+        if not alerts:
+            return suite, findings
+        blocks = read_repo(project / SEMANTIC_FOLDER)
+        datasets = {str(each["name"]): each for each in dataset_catalog(project)}
+    except (AmlReadError, ProjectError, OSError, TypeError):
+        # The semantic and project checks refuse what cannot be read here.
+        return suite, findings
+    for item, channels in alerts:
+        metric = str(item.document.get("metric"))
+        wanted, _, name = metric.rpartition(".")
+        dataset = next(
+            (
+                block.name
+                for block in blocks
+                if block.kind == "dataset"
+                and wanted in ("", block.name)
+                and any(f.kind == "metric" and f.name == name for f in block.fields)
+            ),
+            None,
+        )
+        if dataset is None or dataset not in datasets:
+            continue  # The write declarations check refuses an unknown metric.
+        found = datasets[dataset]
+        suite["resources"][dataset] = {
+            "kind": "dataset",
+            "id": dataset,
+            # As the api sends it (apps/api/src/access/catalog.ts).
+            "attr": {
+                "tags": found["tags"],
+                "template": found["template"],
+                "domain": found["domain"] or "",
+                "restricted": found["domain"] is None or found["restricted"],
+                "declared": found["domain"] is not None,
+            },
+        }
+        suite["tests"].append(
+            {
+                "name": item.name,
+                "input": {
+                    "principals": ["core_channel"],
+                    "resources": [dataset],
+                    "actions": ["describe", "query"],
+                },
+                "expected": [
+                    {
+                        "principals": ["core_channel"],
+                        "resource": dataset,
+                        "actions": {
+                            "describe": "EFFECT_ALLOW",
+                            "query": "EFFECT_ALLOW",
+                        },
+                    }
+                ],
+            }
+        )
+        findings[item.name] = {
+            "file": str(item.path),
+            "line": 0,
+            "what": f"{dataset} is not open to every viewer, so nothing would be "
+            f"sent to channel {channels[0]}",
+            "code": ALERTS_CHANNEL_CLOSED,
+            "field": "notify",
+            "value": f"{PREFIX}{channels[0]}",
+            "rule": "A channel gets only what every viewer may see: the dataset's "
+            "domain is declared and not restricted, and the policies let viewer "
+            "describe and query it",
+            "suggestion": "Notify people or roles instead of the channel, or use a "
+            "metric of a dataset every viewer may read.",
+        }
+    return suite, findings
+
+
+def channel_policy_refusals(
+    report: dict[str, Any], findings: dict[str, dict[str, Any]]
+) -> list[str]:
+    """One refusal for each alert the policy kept a channel from."""
+    refused = {
+        case["name"]
+        for suite, case, _, _, action in _actions(report)
+        if str(suite.get("file", "")).endswith(CHANNEL_SUITE)
+        and action["details"]["result"] != PASSED
+    }
+    return [json.dumps(found) for name, found in findings.items() if name in refused]
 
 
 class UnreadableError(Exception):
