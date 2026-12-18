@@ -848,7 +848,7 @@
             }
           ],
           "isUnique": true,
-          "where": "\"alert_channel_event\".\"status\"='pending'",
+          "where": "\"alert_channel_event\".\"status\" in ('pending','sending')",
           "concurrently": false,
           "method": "btree",
           "with": {}
@@ -875,7 +875,7 @@
         },
         "alert_channel_event_rule": {
           "name": "alert_channel_event_rule",
-          "value": "\"alert_channel_event\".\"rule\" ~ '^[a-z][a-z0-9_]{0,62}$'"
+          "value": "\"alert_channel_event\".\"rule\" ~ '^[a-z][a-z0-9_]{0,249}$'"
         },
         "alert_channel_event_sequence": {
           "name": "alert_channel_event_sequence",

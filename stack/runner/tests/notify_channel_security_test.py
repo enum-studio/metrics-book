@@ -28,10 +28,13 @@ from notify_message_security_test import (
     deliver,
 )
 
+from metrics_book_runner import notify_lane
 from metrics_book_runner.notify_lane import FALLBACK_CHANGED, FALLBACK_FIRED
+from metrics_book_runner.sync_sender import SendResult
 
 CHANNEL = "C0123ABCD"
 CHANNELS = {"leadership": CHANNEL, "other": "C0999WXYZ"}
+NAMED = {"sales_down": ("leadership", "dm")}
 THREAD = {"channel": CHANNEL, "ts": SLACK_TS}
 INFO, POST = "/api/conversations.info", "/api/chat.postMessage"
 
@@ -46,6 +49,7 @@ def about(**changes: object) -> bytes:
         "is_ext_shared": False,
         "is_private": True,
         "is_im": False,
+        "is_mpim": False,
     }
     kept = {k: v for k, v in (channel | changes).items() if v is not None}
     return json.dumps({"ok": True, "channel": kept}).encode()
@@ -80,6 +84,7 @@ def release(**changes: object) -> dict[str, object]:
     answer: dict[str, object] = {
         "send": True,
         "channel_name": "leadership",
+        "rule": "sales_down",
         "kind": "fired",
         "payload": {"message": copy.deepcopy(MESSAGE), "reply": None},
         "link": STORED,
@@ -102,7 +107,8 @@ def reply(**changes: object) -> dict[str, object]:
 
 def sent(one: object, **changes: Any) -> ChannelDatabase:
     database = ChannelDatabase(one)
-    assert deliver(database, **({"slack_channels": CHANNELS} | changes)) is True
+    listed = {"slack_channels": CHANNELS, "alert_channels": NAMED}
+    assert deliver(database, **(listed | changes)) is True
     return database
 
 
@@ -172,6 +178,11 @@ def test_a_thread_of_another_channel_gets_no_reply(slack) -> None:
             {"slack_channels": {"leadership": "D0123ABCD"}},
             "slack_channel_unlisted",
         ),
+        # Listed, but not in the alert's own file.
+        (release(channel_name="other"), {}, "slack_channel_unlisted"),
+        (release(rule="costs"), {}, "slack_channel_unlisted"),
+        (release(rule=None), {}, "slack_channel_unlisted"),
+        (release(), {"alert_channels": {}}, "slack_channel_unlisted"),
         (release(), {"enabled": ("email",)}, "channel_disabled"),
         (release(), {"credentials": {}}, "invalid"),
         (release(kind="withheld"), {}, "invalid"),
@@ -202,11 +213,13 @@ def test_what_the_project_does_not_allow_asks_slack_nothing(
         (about(is_pending_ext_shared=True), "slack_channel_shared"),
         (about(is_im=True), "slack_channel_missing"),
         (about(is_mpim=True), "slack_channel_missing"),
+        (about(is_mpim=None), "slack_channel_missing"),
         (about(id="C0999WXYZ"), "slack_channel_unchecked"),
         (refusal("channel_not_found"), "slack_channel_missing"),
         (refusal("missing_scope"), "slack_rights_missing"),
         (refusal("token_revoked"), "slack_token_refused"),
         (refusal("ratelimited"), "slack_channel_unchecked"),
+        (refusal("internal_error"), "slack_channel_unchecked"),
         (refusal(TOKEN), "slack_channel_unchecked"),
         (b"not json", "slack_channel_unchecked"),
         (b'{"ok":true}', "slack_channel_unchecked"),
@@ -231,11 +244,14 @@ def test_nothing_is_sent_unless_slack_says_the_channel_can_take_it(
         (refusal("is_archived"), "slack_channel_archived"),
         (refusal("invalid_auth"), "slack_token_refused"),
         (refusal(TOKEN), "slack_refused"),
+        # Slack's own failures can follow a message that was posted.
+        (refusal("internal_error"), "callback"),
+        (refusal("fatal_error"), "callback"),
         (b'{"ok":"yes"}', "callback"),
         (b"", "callback"),
     ],
 )
-def test_a_refused_post_says_why_and_is_not_sent_again(
+def test_a_failed_post_says_why_and_is_posted_once(
     slack, answer: bytes, reason: str
 ) -> None:
     requests, responses = slack
@@ -260,6 +276,31 @@ def test_a_reference_is_kept_only_for_this_channel(
     _, responses = slack
     responses[POST] = json.dumps({"ok": True, **answer}).encode()
     assert sent(release()).finished() == [(HANDLE, "ok", "{}")]
+
+
+@pytest.mark.parametrize(
+    ("result", "reason"),
+    [
+        # Slack posts nothing when it limits the rate; the next check tries again.
+        (SendResult("http", 429, 1, 1, 1), "slack_refused"),
+        (SendResult("http", 500, 1, 1, 1), "http"),
+        # An answer the sender could not take, after the message had left.
+        (SendResult("invalid", 200, 1, 1, 1), "callback"),
+    ],
+)
+def test_only_an_answer_that_posted_nothing_counts_as_a_refusal(
+    slack, monkeypatch: pytest.MonkeyPatch, result: SendResult, reason: str
+) -> None:
+    real = notify_lane.SyncSender
+
+    class Answering(real):  # type: ignore[misc, valid-type]
+        async def send(self, *args: Any, **kwargs: Any) -> SendResult:
+            if self._descriptor.name == "slack_message":
+                return result
+            return await super().send(*args, **kwargs)
+
+    monkeypatch.setattr(notify_lane, "SyncSender", Answering)
+    assert sent(release()).finished() == [(HANDLE, reason, "{}")]
 
 
 def test_a_refused_or_unreviewed_release_sends_nothing(slack) -> None:

@@ -19,7 +19,7 @@ CREATE TABLE "alert_channel_event" (
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
 	CONSTRAINT "alert_channel_event_pk" PRIMARY KEY("channel","rule","period","sequence"),
 	CONSTRAINT "alert_channel_event_channel" CHECK ("alert_channel_event"."channel" ~ '^[a-z][a-z0-9_]{0,39}$'),
-	CONSTRAINT "alert_channel_event_rule" CHECK ("alert_channel_event"."rule" ~ '^[a-z][a-z0-9_]{0,62}$'),
+	CONSTRAINT "alert_channel_event_rule" CHECK ("alert_channel_event"."rule" ~ '^[a-z][a-z0-9_]{0,249}$'),
 	CONSTRAINT "alert_channel_event_sequence" CHECK ("alert_channel_event"."sequence" >= 1),
 	CONSTRAINT "alert_channel_event_kind" CHECK ("alert_channel_event"."kind" in ('fired','changed')),
 	CONSTRAINT "alert_channel_event_reason" CHECK ("alert_channel_event"."reason" is null or "alert_channel_event"."reason" in ('ok','invalid','address','network','timeout','too_large','redirect','http','callback','channel_disabled','expired','sender_failed','superseded','no_longer_allowed','slack_channel_unlisted','slack_channel_missing','slack_channel_not_member','slack_channel_archived','slack_channel_shared','slack_channel_unchecked','slack_rights_missing','slack_token_refused','slack_refused')),
@@ -33,7 +33,7 @@ ALTER TABLE "notification" DROP CONSTRAINT "notification_kind";--> statement-bre
 ALTER TABLE "notification" DROP CONSTRAINT "notification_link";--> statement-breakpoint
 CREATE INDEX "alert_channel_event_due" ON "alert_channel_event" USING btree ("created_at") WHERE "alert_channel_event"."status"='pending';--> statement-breakpoint
 CREATE UNIQUE INDEX "alert_channel_event_handle" ON "alert_channel_event" USING btree ("handle") WHERE "alert_channel_event"."handle" is not null;--> statement-breakpoint
-CREATE UNIQUE INDEX "alert_channel_event_open" ON "alert_channel_event" USING btree ("channel","rule","period") WHERE "alert_channel_event"."status"='pending';--> statement-breakpoint
+CREATE UNIQUE INDEX "alert_channel_event_open" ON "alert_channel_event" USING btree ("channel","rule","period") WHERE "alert_channel_event"."status" in ('pending','sending');--> statement-breakpoint
 ALTER TABLE "notification" ADD CONSTRAINT "notification_kind" CHECK (("notification"."kind"='alert' and "notification"."severity" is not null and "notification"."metric" is not null and "notification"."period" is not null
       and "notification"."question_id" is null and "notification"."question_event" is null and "notification"."question_label" is null and "notification"."question_routed_to" is null)
       or ("notification"."kind"='question' and "notification"."question_id" is not null and "notification"."question_event" in ('asked','answered','verified')
@@ -80,7 +80,7 @@ begin
   perform from public.alert_check c where c.id=check_id and c.status='pending' and c.personal_rule_id is null
     and c.team_rule_id is null and split_part(metric_name,'.',1)=any(c.datasets);
   if not found then raise insufficient_privilege; end if;
-  if channel_name is null or channel_name !~ '^[a-z][a-z0-9_]{0,39}$' or rule_name is null or rule_name !~ '^[a-z][a-z0-9_]{0,62}$'
+  if channel_name is null or channel_name !~ '^[a-z][a-z0-9_]{0,39}$' or rule_name is null or rule_name !~ '^[a-z][a-z0-9_]{0,249}$'
     or metric_name !~ '^[A-Za-z0-9_]+\.[A-Za-z0-9_]+$' or why is null or why not in ('dataset_closed','row_rule','policy_tag') then
     raise exception 'alert channel refusal does not fit' using errcode='22023';
   end if;
@@ -166,9 +166,6 @@ begin
       );
   if not found then return false; end if;
   perform pg_advisory_xact_lock(hashtextextended('alert_channel_event:'||channel_name||':'||rule_name||':'||target_period::text,0));
-  -- One being sent now decides what the next one is: the next check says what is left.
-  perform from public.alert_channel_event e where (e.channel,e.rule,e.period)=(channel_name,rule_name,target_period) and e.status='sending';
-  if found then return false; end if;
   -- The thread is the newest first message that arrived, while it is about the same metric
   -- and severity: a critical value is never a reply under a warning.
   select e.* into first_event from public.alert_channel_event e
@@ -180,6 +177,10 @@ begin
   update public.alert_channel_event e set state=current_state,kind=case when same then 'changed' else 'fired' end
     where (e.channel,e.rule,e.period)=(channel_name,rule_name,target_period) and e.status='pending';
   if found then return true; end if;
+  -- One being sent now decides what the next one is: the next check says what is left. Looked for after
+  -- the one that waits, because a claim turns that one into this.
+  perform from public.alert_channel_event e where (e.channel,e.rule,e.period)=(channel_name,rule_name,target_period) and e.status='sending';
+  if found then return false; end if;
   told=public.alert_channel_told(channel_name,rule_name,target_period,current_state);
   if not exists (select from jsonb_array_elements(current_state->'over') c
       where not exists (select from jsonb_array_elements(told) p where p=c->'group')) then return false; end if;
@@ -227,18 +228,22 @@ revoke all on function public.alert_channel_approve(uuid,boolean,jsonb) from pub
 --> statement-breakpoint
 grant execute on function public.alert_channel_approve(uuid,boolean,jsonb) to api_rw;
 --> statement-breakpoint
--- The lane's claim of the oldest event. One left behind by a lost sender ends first: it may
--- have arrived, so it is told to the admins and never sent again.
+-- The lane's claim of the oldest event. One left behind by a lost sender ends first. After
+-- its release it may have arrived, so it is told to the admins and never sent again. Before
+-- it, nothing was sent and the next check queues it again.
 create function public.alert_channel_take() returns jsonb
 language plpgsql security definer set search_path=pg_catalog,pg_temp as $$
 declare chosen public.alert_channel_event; lost record; claim uuid=gen_random_uuid(); observed timestamptz=clock_timestamp();
 begin
   if not pg_try_advisory_xact_lock(hashtextextended('alert_channel_event',0)) then return null; end if;
-  for lost in update public.alert_channel_event e set status='failed',reason='sender_failed',review_pending=false,payload=null
+  for lost in update public.alert_channel_event e set status='failed',review_pending=false,payload=null,
+      reason=case when e.released_at is null then 'superseded' else 'sender_failed' end
     where e.status='sending' and e.attempted_at<observed-interval '1 minute'
-    returning e.channel,e.rule,e.state->>'metric' as metric
+    returning e.channel,e.rule,e.reason,e.state->>'metric' as metric
   loop
-    perform public.alert_channel_notice(lost.channel,lost.rule,lost.metric,'sender_failed');
+    if lost.reason='sender_failed' then
+      perform public.alert_channel_notice(lost.channel,lost.rule,lost.metric,lost.reason);
+    end if;
   end loop;
   -- What waited two days is ended by reconciliation.
   select e.* into chosen from public.alert_channel_event e
@@ -293,7 +298,7 @@ begin
   end if;
   update public.alert_channel_event e set released_at=observed where e.handle=$1;
   metric_name=ev.state->>'metric';
-  return jsonb_build_object('send',true,'channel_name',ev.channel,'kind',ev.kind,'payload',ev.payload,
+  return jsonb_build_object('send',true,'channel_name',ev.channel,'rule',ev.rule,'kind',ev.kind,'payload',ev.payload,
     'link','/settings/alerts?alert='||ev.rule||'&period='||to_char(ev.period::timestamp,'YYYY-MM-DD'),
     'metric_link','/catalog/metrics/'||split_part(metric_name,'.',1)||'/'||split_part(metric_name,'.',2),
     'slack_thread',case when ev.kind='changed' then jsonb_build_object('channel',thread.slack_channel,'ts',thread.slack_ts) end);
@@ -319,6 +324,10 @@ begin
   if not found then return; end if;
   if ev.released_at is null and result<>'sender_failed' then
     raise exception 'an alert cannot be sent to a channel before its release' using errcode='22023';
+  end if;
+  if ev.released_at is null then
+    update public.alert_channel_event e set status='failed',reason='superseded',review_pending=false,payload=null where e.handle=$1;
+    return;
   end if;
   if result='slack_channel_changed' then
     if ev.kind<>'changed' then
@@ -401,10 +410,11 @@ begin
   delete from public.alert_message m using candidates c where m.id=c.id;
   get diagnostics expired=row_count;
   -- The project turned Slack off, no sender took the message for two days, or one was lost
-  -- while sending. Turning Slack off is a choice and needs no notice; the others do.
+  -- while sending. Turning Slack off is a choice and needs no notice, and neither does one
+  -- the api never released: nothing was sent, and the next check queues it again.
   for ended in with candidates as materialized (
-    select e.channel,e.rule,e.period,e.sequence,case when e.status='sending' then 'sender_failed'
-      when not 'slack'=any(deployed.channels) then 'channel_disabled' else 'expired' end as reason
+    select e.channel,e.rule,e.period,e.sequence,case when e.status='sending' and e.released_at is null then 'superseded'
+      when e.status='sending' then 'sender_failed' when not 'slack'=any(deployed.channels) then 'channel_disabled' else 'expired' end as reason
     from public.alert_channel_event e
     where (e.status='pending' and (not 'slack'=any(deployed.channels) or e.created_at<observed-interval '48 hours'))
       or (e.status='sending' and e.attempted_at<observed-interval '1 minute')
@@ -415,7 +425,7 @@ begin
     returning e.channel,e.rule,e.reason,e.state->>'metric' as metric
   loop
     channels=channels+1;
-    if ended.reason<>'channel_disabled' then
+    if ended.reason in ('sender_failed','expired') then
       perform public.alert_channel_notice(ended.channel,ended.rule,ended.metric,ended.reason);
     end if;
   end loop;

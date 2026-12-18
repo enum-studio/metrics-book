@@ -220,6 +220,7 @@ it("sends one message per channel and period, and a later value in its thread", 
   expect(first).toEqual({
     send: true,
     channel_name: "leadership",
+    rule: "margin_low",
     kind: "fired",
     payload: PAYLOAD,
     link: `/settings/alerts?alert=margin_low&period=${PERIOD}`,
@@ -248,6 +249,18 @@ it("sends one message per channel and period, and a later value in its thread", 
     { sequence: 1, kind: "fired", status: "done", reason: "ok", thread: true },
   ]);
   expect(await notices()).toEqual([]);
+});
+
+it("adds nothing beside a message that is being sent, and says what is left at the next check", async () => {
+  await queue(["DK"]);
+  const handle = await take();
+  if (!handle) throw new Error("Missing claim");
+  expect(await queue(["DK", "SE"])).toBe(false);
+  await approve(handle);
+  await release(handle);
+  await finish(handle, "ok", POSTED);
+  expect(await queue(["DK", "SE"])).toBe(true);
+  expect(await send()).toMatchObject({ kind: "changed", slack_thread: POSTED });
 });
 
 it("starts a new message for another severity, and for a name that now means another channel", async () => {
@@ -396,6 +409,26 @@ it("ends a lost send without repeating it, and tells the admins", async () => {
   expect(await notices()).toEqual([notice("sender_failed")]);
   await finish(handle, "ok", POSTED);
   expect((await events())[0]).toMatchObject({ reason: "sender_failed" });
+});
+
+it("says nothing about a message the api never released, and queues it again", async () => {
+  for (const end of [
+    (handle: string) => finish(handle, "sender_failed"),
+    async () => {
+      await owner.query(
+        "update alert_channel_event set attempted_at=now()-interval '2 minutes' where status='sending'",
+      );
+      expect(await take()).toBeUndefined();
+    },
+  ]) {
+    expect(await queue(["DK"])).toBe(true);
+    const handle = await take();
+    if (!handle) throw new Error("Missing claim");
+    await end(handle);
+    expect((await events()).at(-1)).toMatchObject({ reason: "superseded" });
+  }
+  expect(await queue(["DK"])).toBe(true);
+  expect(await notices()).toEqual([]);
 });
 
 it("goes back without a trace of a channel", async () => {

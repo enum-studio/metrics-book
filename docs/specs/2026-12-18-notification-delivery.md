@@ -453,7 +453,10 @@ channel of `stack.yml`, see
 ### D12. New outbound operations
 
 All are fixed-host operations of the notification lane, admitted by the
-isolated Python sender like the three that exist. The api gains none.
+isolated Python sender like the four that exist: `resend_email`,
+`slack_lookup`, `slack_message` and, since project alerts can name a channel,
+`slack_channel` (`POST https://slack.com/api/conversations.info`). The api gains
+none.
 
 | Operation | Method and address | Used for |
 |---|---|---|

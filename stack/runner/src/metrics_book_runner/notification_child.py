@@ -13,7 +13,7 @@ from metrics_book.project import ProjectError, load_project
 from metrics_book.project.metric_values import read_metric_values
 from metrics_book.project.notification_operations import NOTIFICATION_SECRET_NAMES
 from metrics_book.project.pages import load_shell
-from metrics_book.project.slack_channels import slack_channels
+from metrics_book.project.slack_channels import alert_channels, slack_channels
 from metrics_book.project.ui import default_ui
 from metrics_book.project.value_names import ValueNames
 from metrics_book.semantic_rules.aml import AmlReadError, read_repo
@@ -71,6 +71,7 @@ def main() -> None:
                 ui=ui,
                 value_names=_value_names(project.root),
                 slack_channels=slack_channels(project.root),
+                alert_channels=alert_channels(project.root),
                 # Each child delivers one thing and knows no other child.
                 messages_first=random.random() < 0.5,
             )

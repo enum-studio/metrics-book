@@ -8007,8 +8007,10 @@ Daily digests and question events stay on the queue above.
   Release ends the event when the access revision or the catalog changed since,
   or after ten seconds.
 - The database names a channel as the project does. Only `stack.yml` in the
-  image gives its Slack id, and the lane accepts none of a direct message, so a
-  written row cannot send a number elsewhere. Before each message the lane asks
+  image gives its Slack id, the lane accepts none of a direct message, and the
+  alert's file there must still name the channel. A written row cannot send a
+  number to a channel the project did not choose for that alert. The api is
+  trusted for the text. Before each message the lane asks
   Slack about that channel. It sends nothing unless the app is a member, the
   channel is open and no other organisation shares it, and nothing without an
   answer. Guests of the own workspace are not seen: the reviewer of the pull
@@ -8016,7 +8018,8 @@ Daily digests and question events stay on the queue above.
   and the post.
 - When a channel gets nothing, every admin gets an inbox notice with the alert,
   the channel and a reason from a closed list. It holds no value, no group and
-  none of Slack's text. It is listed and counted only while its reader holds the
+  none of Slack's text. One about a message that was refused or failed at the
+  send also tells the admin that a limit was passed. It is listed and counted only while its reader holds the
   role `admin`.
 - The rendered text exists only while its send is under way. A constraint allows
   it on a sending event alone, and whatever ends the event clears it. The values

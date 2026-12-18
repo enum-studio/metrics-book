@@ -3818,7 +3818,7 @@ export const alertChannelEvent = pgTable(
     ),
     check(
       "alert_channel_event_rule",
-      sql`${table.rule} ~ '^[a-z][a-z0-9_]{0,62}$'`,
+      sql`${table.rule} ~ '^[a-z][a-z0-9_]{0,249}$'`,
     ),
     check("alert_channel_event_sequence", sql`${table.sequence} >= 1`),
     check(
@@ -3853,7 +3853,7 @@ export const alertChannelEvent = pgTable(
       .where(sql`${table.handle} is not null`),
     uniqueIndex("alert_channel_event_open")
       .on(table.channel, table.rule, table.period)
-      .where(sql`${table.status}='pending'`),
+      .where(sql`${table.status} in ('pending','sending')`),
   ],
 );
 
