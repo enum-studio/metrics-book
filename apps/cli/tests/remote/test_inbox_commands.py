@@ -27,6 +27,12 @@ def test_inbox_uses_person_remote_authorization(args: list[str]) -> None:
             "/api/v1/me/notifications?unread=true",
             {"notifications": [], "unread_count": 2, "next_cursor": None},
         ),
+        (
+            ["--rule", "net_sales_down", "--period", "2026-11-01"],
+            "GET",
+            "/api/v1/me/notifications?unread=false&rule=net_sales_down&period=2026-11-01",
+            {"notifications": [], "unread_count": 0, "next_cursor": None},
+        ),
         (["read-all"], "POST", "/api/v1/me/notifications/read", {"read": True}),
         (
             ["read", "00000000-0000-4000-8000-000000000001"],
